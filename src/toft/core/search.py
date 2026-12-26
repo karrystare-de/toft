@@ -51,6 +51,11 @@ _OTHER_LENGTH = re.compile(
 )
 _TONES = "\u0300\u0301\u0303\u0309\u0323"  # of Vietnamese: grave, acute, tilde, hook, dot below
 _TWO_WAYS = ("oa", "oe", "uy")  # where a tone stands on either letter: `hoà` or `hòa`
+# what FTS5's tokenizer reads as one word, marks and all: any other mark parts two, as the dots of
+# `ガ` do where they are a character of their own
+_ONE_WORD = re.compile(
+    r"(?:[^\W_]|[\u0300-\u0304\u0306-\u030c\u030f\u0311\u031b\u0323-\u0328\u032d\u032e\u0330\u0331])+"
+)
 _FTS5_PARTS = ("data", "idx", "content", "docsize", "config")
 _FTS5_WORDS_ALONE = ("data", "idx", "config")
 _A_TURN = 1000  # rows that go into a search index at once: between two, toft says how far it is
@@ -68,7 +73,13 @@ def folded(text: str) -> str:
 
 def folded_words(typed: str) -> list[str]:
     """The words a person typed to filter a list by, `folded`; none when nothing was typed."""
-    return folded(typed).split()
+    return _asking(folded(typed).split())
+
+
+def _asking(words: list[str]) -> list[str]:
+    """Those of `words` that ask for something: one without a letter or a digit does not (the dash
+    of a title that was pasted, an emoji), unless each of them is such a one."""
+    return [word for word in words if any(map(str.isalnum, word))] or words
 
 
 def holds_words(text: str, words: Iterable[str]) -> bool:
@@ -98,9 +109,9 @@ def phrase(word: str) -> str:
 
 def search_words(text: str, example: str) -> list[str]:
     """The words of what a person typed to search for, read in NFC. A character that shows
-    nothing (a control character) separates words, as FTS5's tokenizer would, and marks with no
-    letter are no word. INVALID_PARAMS, whose hint is `example` (a search that runs), when there
-    is none."""
+    nothing (a control character) separates words, as FTS5's tokenizer would, and a word without a
+    letter or a digit asks for nothing, as in a filter. INVALID_PARAMS, whose hint is `example` (a
+    search that runs), when there is none."""
     shown = "".join(c if c.isprintable() else " " for c in unicodedata.normalize("NFC", text))
     words = [word for word in shown.split() if folded(word)]
     if not words:
@@ -110,7 +121,7 @@ def search_words(text: str, example: str) -> list[str]:
             "there is no text to search for",
             f"Pass the words: {example}",
         )
-    return words
+    return _asking(words)
 
 
 def fts_query(text: str, example: str, term: Callable[[str], str] = phrase) -> str:
@@ -252,14 +263,19 @@ class Typed:
     @property
     def query(self) -> str:
         """The FTS5 query for the same, of an index that keeps the marks (`remove_diacritics 0`):
-        there a text with loose marks holds other words than one without."""
+        there a text with loose marks holds other words than one without, and a word may be
+        several. To FTS5 a letter that is newer than it is a sign, which parts two words."""
         end = "*" if self._starts else ""
+
+        def held(way: str) -> str:
+            return " AND ".join(map(_quoted, _ONE_WORD.findall(way))) + end
+
         either = [
-            [unicodedata.normalize(form, way) for way in ways for form in ("NFC", "NFD")]
+            {held(unicodedata.normalize(form, way)) for way in ways for form in ("NFC", "NFD")}
             for ways in self._words
         ]
         return " AND ".join(
-            f"({' OR '.join(_quoted(way) + end for way in ways)})" for ways in either
+            f"({' OR '.join(f'({way})' for way in sorted(ways))})" for ways in either
         )
 
 
@@ -341,6 +357,9 @@ class SearchIndex:
     (`rebuild_index`). One that is not `copied` is FTS5's external content: it keeps the words
     alone, and reads the text where the catalog has it (a document's version).
 
+    Migration `since` made it as it is, with another name than the one there was, `before`: that one
+    can stay where it is when it can't be dropped (`replace_index`).
+
     `marks` names a second table that `statements` make, of the same texts with their marks
     (`Typed.query`), where the texts are too long to be read for each search. It keeps the words
     alone too, and not even how many: `detail = none, columnsize = 0`."""
@@ -356,6 +375,8 @@ class SearchIndex:
     triggers: tuple[str, ...] = ()
     copied: bool = True
     marks: str = ""
+    before: str = ""
+    since: int = 0
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -386,8 +407,8 @@ class IndexedCatalog(Catalog):
     """A catalog with a search index (`INDEX`). A damaged one, or a write that fails because
     it, or a part of it, is gone (a trigger writes to it), is SEARCH_INDEX_STALE,
     whose hint rebuilds it: what it is made from is whole, so it is never restored from a backup.
-    `index_problem` tells a doctor what is wrong with it; `rebuild_index` makes it again, and so
-    does a migration that changes how it is made (`make_index_again`).
+    `index_problem` tells a doctor what is wrong with it; `rebuild_index` makes it again, and
+    `replace_index` makes it in a migration that changes how it is made.
 
     Its connection knows `has_marks(text, asked)`: whether a text has the marks that were typed
     (`Typed.asked`), to order the hits by."""
@@ -436,20 +457,68 @@ class IndexedCatalog(Catalog):
     def rebuild_index(self, fill: Callable[[], None] | None = None) -> None:
         """Make the search index and its triggers again, in a transaction of its own, filled by
         `fill`, or as the catalog itself fills it (`fill_index`)."""
-        with self.transaction():
-            self.make_index_again(fill)
+        with self._making(), self.transaction():
+            self._make_index(fill)
 
-    def make_index_again(self, fill: Callable[[], None] | None = None) -> None:
-        """The same in the transaction that is open: a rebuild's or a migration's. Dropping the one
-        there is reads none of it, so a damaged one goes too, or one of which a part is gone."""
+    def migrated(self, version: int) -> None:
+        if version == self.INDEX.since:
+            self.replace_index()
+
+    def replace_index(self, fill: Callable[[], None] | None = None) -> None:
+        """In a migration: make the search index, and drop the one there was. That one stays, and is
+        read and written by nobody from then on, when a page of it is damaged: SQLite reads each
+        page of a table to drop it. With a damaged page in the rows there is no index afterwards,
+        and what a search then says leads to the damage; the rest of the catalog goes on."""
         index = self.INDEX
-        for trigger in index.triggers:
+        with self._making():
+            if self._is_whole(f"{index.before}_{part}" for part in _FTS5_PARTS):
+                self._drop_index(index.before)
+            if index.rows and not self._is_whole([index.rows]):
+                self._drop_triggers()
+            else:
+                self._make_index(fill)
+
+    def _is_whole(self, tables: Iterable[str]) -> bool:
+        """Whether SQLite can read every page of those of `tables` that there are. It is asked
+        beside the open transaction, which could write nothing more after a damaged one."""
+        if not self.path.exists():
+            return True  # a new catalog, which is not in its place yet
+        with self.beside() as cat:
+            try:
+                held = {r["name"] for r in cat.query("SELECT name FROM sqlite_master")}
+                there = held.intersection(tables)
+                said = [cat.one(f"PRAGMA quick_check({name})") for name in there]
+            except HandlerError as exc:
+                if exc.code not in ("CATALOG_CORRUPT", INDEX_STALE):
+                    raise
+                return False
+        return all(row == {"quick_check": "ok"} for row in said)
+
+    def _drop_triggers(self) -> None:
+        for trigger in self.INDEX.triggers:
             self.execute(f"DROP TRIGGER IF EXISTS {trigger}")
+
+    def _make_index(self, fill: Callable[[], None] | None = None) -> None:
+        """Make it in the transaction that is open, in the place of the one of its name. That one
+        may lack a part, or hold what is not its own, but no page of it may be damaged."""
+        index = self.INDEX
+        self._drop_triggers()
         for name in index.names:
             self._drop_index(name)
         for statement in index.statements:
             self.execute(statement)
         (fill or self.fill_index)()
+
+    @contextmanager
+    def _making(self) -> Iterator[None]:
+        """While the index is made, a failure that says to make it again says that the file is
+        damaged: its list of empty pages, for one, without which it takes no new page."""
+        try:
+            yield
+        except HandlerError as exc:
+            if exc.code != INDEX_STALE:
+                raise
+            raise super()._damaged("SQLITE_CORRUPT") from exc
 
     def fill_index(self) -> None:
         """Fill the empty search index from the rows, some at a time, and say how far that is

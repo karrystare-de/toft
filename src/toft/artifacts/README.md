@@ -202,9 +202,9 @@ What matches what:
   go by the same rule.
 - **Words** are split at spaces and punctuation only. A run of Chinese, Japanese or Korean
   letters with no space is one word: `東京タワー` finds `東京タワー guide`, but `東京` does
-  not. An emoji is no letter, so it is never part of a word and can't be searched: a word
-  that is only emoji matches nothing, and since every word must match, `launch 🚀` finds
-  nothing (`launch` finds `launch 🚀 plan`).
+  not. A sign, a dash or an emoji is no letter, so it is never part of a word and can't be searched:
+  beside a word it asks for nothing (`launch 🚀 – 12` finds `launch plan 12`), and alone it finds
+  nothing.
 
 The index lives in the catalog beside the rows, and each change to an artifact rewrites its
 entry in the same statement, so the two never disagree. If the index is damaged anyway (a
@@ -213,6 +213,7 @@ disk fault, a hand edit), the artifacts are not: `toft artifacts doctor` finds i
 gains the index, built from its rows, the first time its own level opens it (personal's
 in a personal session: see `personal:` above), and so does one whose index did not find a word
 without its marks: 100,000 artifacts take 4 s. An older toft can't open the catalog afterwards.
+A damaged page in the index from before stops none of it: that index stays in the file, unread.
 Search is a read (S0): it works in an
 archived tenant and on personal from a tenant, and moves no `@last`. Run history keeps the
 search text as its length and the tags filter as how many tags it holds, and never a

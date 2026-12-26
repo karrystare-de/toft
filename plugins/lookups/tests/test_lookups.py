@@ -16,6 +16,7 @@ from toft.core.errors import ErrorCategory
 from toft.core.names import ROW_NAME_RULE
 from toft.core.params import MAX_NESTING
 from toft.core.tenant import TenantContext, toft_home
+from toft.testing import damage_page
 from toft_lookups.catalog import MIGRATIONS
 
 from .conftest import CURRENCY, ok, put, refused
@@ -149,10 +150,10 @@ def test_what_has_the_marks_as_they_were_typed_comes_first(s, personal):
     assert names("doi")[0] == "doi"  # no mark typed: the best first
 
 
-def test_a_catalog_from_before_finds_a_word_without_its_marks(s, monkeypatch):
-    put(s, "partner", "Đối tác", description="Đơn")
+def from_before() -> None:
+    """The level's catalog as it was before its index found a word without its marks."""
     with closing(sqlite3.connect(catalog_file())) as con, con:
-        con.execute("DROP TABLE lookups_search")
+        con.execute("DROP TABLE lookups_words")
         for trigger in ("add", "drop", "change"):
             con.execute(f"DROP TRIGGER lookups_search_{trigger}")
         con.execute("DROP TABLE lookups")
@@ -163,9 +164,14 @@ def test_a_catalog_from_before_finds_a_word_without_its_marks(s, monkeypatch):
                 (name, value),
             )
         con.execute("PRAGMA user_version = 1")
+
+
+def test_a_catalog_from_before_finds_a_word_without_its_marks(s, monkeypatch):
+    put(s, "partner", "Đối tác", description="Đơn")
+    from_before()
+    with closing(sqlite3.connect(catalog_file())) as con:
         matching = "SELECT count(*) FROM lookups_search WHERE lookups_search MATCH ?"
         assert con.execute(matching, ("đối",)).fetchone() == (1,)
-        con.commit()
 
         def stopped(progress: object, n: int) -> None:
             raise KeyboardInterrupt
@@ -181,6 +187,17 @@ def test_a_catalog_from_before_finds_a_word_without_its_marks(s, monkeypatch):
     assert ok(s.dispatch("lookups.doctor")).report["findings"] == []
     put(s, "third", "đơn")  # and what is set from now on
     assert len(ok(s.dispatch("lookups.search", text="don")).report["lookups"]) == 1
+
+
+@pytest.mark.parametrize("part", ["data", "idx", "content", "docsize", "config"])
+def test_a_damaged_page_in_the_index_from_before_stops_no_step(s, part):
+    put(s, "partner", 1)
+    from_before()
+    damage_page(catalog_file(), f"lookups_search_{part}")
+    put(s, "third", "đối")
+    found = ok(s.dispatch("lookups.search", text="doi")).report["lookups"]
+    assert {r["name"] for r in found} == {"partner", "third"}
+    assert ok(s.dispatch("lookups.doctor")).report["findings"] == []
 
 
 def test_search_stops_at_its_limit(s):

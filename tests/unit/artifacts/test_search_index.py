@@ -18,6 +18,7 @@ from toft.cli import main
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session
+from toft.testing import damage_page
 
 from .conftest import err, ok, reg
 
@@ -34,13 +35,13 @@ def in_step(path: Path) -> bool:
     its tokenizer keeps, no more, and its words are those of that text (FTS5's integrity check)."""
     con = sqlite3.connect(path, autocommit=True)
     try:
-        held = con.execute(f"SELECT {TEXT} FROM artifacts_search ORDER BY rowid").fetchall()
+        held = con.execute(f"SELECT {TEXT} FROM artifacts_words ORDER BY rowid").fetchall()
         rows = con.execute(
             "SELECT rowid, name, description, "
             "(SELECT group_concat(value, ', ') FROM json_each(tags)), name_key "
             "FROM artifacts ORDER BY rowid"
         ).fetchall()
-        con.execute("INSERT INTO artifacts_search (artifacts_search) VALUES ('integrity-check')")
+        con.execute("INSERT INTO artifacts_words (artifacts_words) VALUES ('integrity-check')")
     finally:
         con.close()
     letters = str.maketrans({"đ": "d", "Đ": "D", "ß": "ss", "ẞ": "ss"})
@@ -172,6 +173,24 @@ def test_a_step_that_is_killed_leaves_the_catalog_as_it_was_and_begins_again(hom
     assert in_step(path)
 
 
+@pytest.mark.parametrize("part", ["data", "idx", "content", "docsize", "config"])
+def test_a_damaged_page_in_the_index_from_before_stops_no_step(home, part):
+    path = catalog_path(home)
+    with WithMarks(path) as old:
+        old.execute(
+            "INSERT INTO artifacts (id, type, module, name, name_key, tags, created_at, "
+            "updated_at) VALUES ('01OLD', 'report', 'maker', 'Đơn hàng', 'đơn hàng', '[]', "
+            "'2026-12-01', '2026-12-01')"
+        )
+    damage_page(path, f"artifacts_search_{part}")
+    with Session("acme") as s:
+        assert [id_ for id_, _ in found(s, "don")] == ["01OLD"]
+        ok(s.dispatch("artifacts.describe", id="01OLD", text="đối soát"))
+        assert [id_ for id_, _ in found(s, "doi don")] == ["01OLD"]
+        assert ok(s.dispatch("artifacts.doctor"))["findings"] == []
+    assert in_step(path)
+
+
 def test_a_failed_change_leaves_the_rows_and_the_index_as_they_were(s, home):
     """Each write to the rows updates the index in the same statement (a trigger), so there is
     no moment between the two: a transaction that fails takes back both."""
@@ -205,7 +224,7 @@ def test_doctor_finds_an_index_out_of_step_and_repair_writes_it_again(s, home):
     con = sqlite3.connect(catalog_path(home), autocommit=True)
     try:  # as a VACUUM that renumbered the rows would leave it
         con.execute(
-            "UPDATE artifacts_search SET description = 'vineyard' WHERE name = 'plum ledger'"
+            "UPDATE artifacts_words SET description = 'vineyard' WHERE name = 'plum ledger'"
         )
     finally:
         con.close()
@@ -238,11 +257,11 @@ def damage(path: Path, statement: str) -> None:
 # (else a search silently misses artifacts): a search, and a change (its trigger writes the
 # index).
 DAMAGE = {
-    "a block zeroed": ("UPDATE artifacts_search_data SET block = zeroblob(length(block)) "
+    "a block zeroed": ("UPDATE artifacts_words_data SET block = zeroblob(length(block)) "
                        "WHERE id > 10", ()),
-    "blocks deleted": ("DELETE FROM artifacts_search_data WHERE id > 10", ("search",)),
+    "blocks deleted": ("DELETE FROM artifacts_words_data WHERE id > 10", ("search",)),
     "a trigger dropped": ("DROP TRIGGER artifacts_search_change", ()),
-    "the index dropped": ("DROP TABLE artifacts_search", ("search", "describe")),
+    "the index dropped": ("DROP TABLE artifacts_words", ("search", "describe")),
 }  # fmt: skip
 
 
@@ -271,7 +290,7 @@ def test_doctor_finds_a_damaged_search_index_and_repair_rebuilds_it(s, home, how
 def test_personal_s_damaged_index_is_left_out_of_a_tenant_s_search(home):
     with Session("personal") as p:
         reg(p, "plum notes", "note")
-    damage(catalog_path(home, "personal"), "DELETE FROM artifacts_search_data WHERE id > 10")
+    damage(catalog_path(home, "personal"), "DELETE FROM artifacts_words_data WHERE id > 10")
     with Session("acme") as s:
         mine = reg(s, "plum pie")
         result = s.dispatch("artifacts.search", text="plum")

@@ -117,7 +117,7 @@ def titles(result: ExecutionResult) -> list[str]:
 def index_before(con: sqlite3.Connection) -> None:
     """Give the docs catalog the search index that it had before one found a word without its
     marks (`WITHOUT_MARKS`)."""
-    con.execute("DROP TABLE documents_search")
+    con.execute("DROP TABLE documents_words")
     con.execute("DROP TABLE documents_marks")
     con.execute("DROP VIEW last_words")
     con.execute(

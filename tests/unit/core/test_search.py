@@ -8,6 +8,7 @@ import json
 import sqlite3
 import sys
 import time
+import unicodedata
 from dataclasses import replace
 from pathlib import Path
 
@@ -30,8 +31,10 @@ from toft.core.search import (
     holds_words,
     index_text,
     phrase,
+    search_words,
     snippet_of,
 )
+from toft.testing import damage_page
 
 
 def test_each_word_is_a_quoted_phrase_and_every_word_must_match():
@@ -42,8 +45,11 @@ def test_each_word_is_a_quoted_phrase_and_every_word_must_match():
     assert fts_query("Straße", "e", term=lambda w: f"({phrase(w)} OR x)") == '("Strasse" OR x)'
 
 
-def test_marks_with_no_letter_are_no_word():
+def test_a_word_without_a_letter_or_a_digit_asks_for_nothing():
     assert fts_query("\u0301 launch", "e") == '"launch"'
+    assert fts_query("Kế hoạch – tháng 12 (*)", "e") == '"Kế" AND "hoạch" AND "tháng" AND "12"'
+    assert fts_query("🚀 C++ ₫ 5€", "e") == '"C++" AND "5€"'
+    assert fts_query("– *", "e") == '"–" AND "*"'  # nothing else was typed: it finds nothing
     with pytest.raises(HandlerError):
         fts_query("\u0301", "e")
 
@@ -186,20 +192,19 @@ def test_a_long_making_of_the_index_says_how_far_it_is(notes, monkeypatch, capsy
 
 
 class Later(Notes):
-    """Notes whose second migration makes the search index again, in a larger way."""
+    """Notes whose second migration makes the search index in a larger way."""
 
     INDEX = replace(
         Notes.INDEX,
+        name="notes_parts",
+        before="notes_search",
+        since=2,
         statements=(
-            "CREATE VIRTUAL TABLE notes_search USING fts5(body, tokenize = 'trigram')",
-            Notes.INDEX.statements[1],
+            "CREATE VIRTUAL TABLE notes_parts USING fts5(body, tokenize = 'trigram')",
+            Notes.INDEX.statements[1].replace("INTO notes_search", "INTO notes_parts"),
         ),
     )
     MIGRATIONS = (*Notes.MIGRATIONS, "")
-
-    def migrated(self, version: int) -> None:
-        if version == 2:
-            self.make_index_again()
 
 
 @pytest.fixture
@@ -213,8 +218,61 @@ def many(tmp_path):
 
 
 def _plums(catalog: Notes) -> int:
-    found = "SELECT count(*) AS n FROM notes_search WHERE notes_search MATCH 'plum'"
-    return catalog.one(found)["n"]
+    name = catalog.INDEX.name
+    return catalog.one(f"SELECT count(*) AS n FROM {name} WHERE {name} MATCH 'plum'")["n"]
+
+
+@pytest.mark.parametrize("part", [None, "data", "idx", "content", "docsize", "config"])
+def test_an_index_with_a_damaged_page_stays_where_it_is_and_stops_no_step(many, part):
+    """SQLite could not drop it: that reads each of its pages."""
+    if part is not None:
+        damage_page(many, f"notes_search_{part}")
+    with Later(many) as after:
+        assert _plums(after) == 2500 and after.index_problem() is None
+        after.execute("INSERT INTO notes (body) VALUES ('a plum')")
+        assert _plums(after) == 2501
+        after.rebuild_index()
+        left = after.query("SELECT 1 FROM sqlite_master WHERE name = 'notes_search'")
+        assert len(left) == (0 if part is None else 1)
+        after.execute("ALTER TABLE notes ADD COLUMN more TEXT")  # what a later step may do
+    with Later(many) as again:
+        assert _plums(again) == 2501
+
+
+def test_rows_with_a_damaged_page_leave_no_index_and_a_catalog_that_opens(many):
+    damage_page(many, "notes")
+    with Later(many) as after:
+        with pytest.raises(HandlerError) as raised:
+            _plums(after)
+        assert raised.value.code == INDEX_STALE and "is missing" in raised.value.message
+        with pytest.raises(HandlerError) as raised:
+            after.rebuild_index()
+        assert raised.value.code == "CATALOG_CORRUPT" and "backup restore" in raised.value.hint
+
+
+def test_a_row_whose_number_is_no_count_goes_into_the_index_too(notes):
+    """Another program may give a row any: SQLite numbers one from the last."""
+    for number in (-(2**62), -1, 0):
+        notes.execute("INSERT INTO notes (rowid, body) VALUES (?, 'plum')", (number,))
+    notes.rebuild_index()
+    assert _plums(notes) == 4 and notes.index_problem() is None
+
+
+def test_a_file_that_takes_no_new_page_is_said_to_be_damaged_and_not_its_index(many):
+    """A repair could not make the index either, so the refusal does not name it."""
+    with Notes(many) as before:
+        before.execute("CREATE TABLE gone (body TEXT)")
+        before.execute("INSERT INTO gone SELECT hex(zeroblob(4000)) FROM notes LIMIT 100")
+        before.execute("DROP TABLE gone")
+    damage_page(many, None)
+    with pytest.raises(HandlerError) as raised:
+        Later(many).open()
+    assert raised.value.code == "CATALOG_CORRUPT" and "backup restore" in raised.value.hint
+    with Notes(many) as before:
+        assert _plums(before) == 2500  # as before: what needs no new page goes on
+        with pytest.raises(HandlerError) as raised:
+            before.rebuild_index()
+        assert raised.value.code == "CATALOG_CORRUPT"
 
 
 @pytest.mark.parametrize("turn", [0, 1, 2])
@@ -365,6 +423,11 @@ def test_words_are_found_with_or_without_their_marks_in_any_order(text, typed, f
     assert holds_words(text, folded_words(typed)) is found
 
 
+@pytest.mark.parametrize("text, typed, found", WORDS["signs"])
+def test_a_filter_looks_for_signs_when_nothing_else_was_typed(text, typed, found):
+    assert holds_words(text, folded_words(typed)) is found
+
+
 @pytest.mark.parametrize("text, typed, found", WORDS["found"])
 def test_a_search_index_finds_what_a_filter_finds(text, typed, found):
     """FTS5's tokenizer strips the marks; `index_text` gives it the letters it leaves."""
@@ -416,6 +479,28 @@ def test_an_index_that_keeps_the_marks_tells_the_same(text):
         words = Typed(typed.split(), starts=starts)
         found = con.execute("SELECT 1 FROM t WHERE t MATCH ?", (words.query,)).fetchone()
         assert (bool(found), words.in_text(text)) == (same, same)
+
+
+@pytest.mark.parametrize(
+    "script",
+    ["ガイド", "がい", "한국", "שָׁלוֹם", "مُحَمَّد", "أحمد", "ด้วย", "น้ำ", "हिन्दी", "क़लम",
+     "👩\u200d💻", "Йод", "ἀρχή", "x\u0305y", "①②", "𝒜b"],
+)  # fmt: skip
+@pytest.mark.parametrize("form", ["NFC", "NFD"])
+def test_a_word_of_any_script_beside_marks_makes_a_query_the_index_reads(script, form):
+    """This index has no order of words, so a word that FTS5 reads as two is no phrase of it."""
+    con = sqlite3.connect(":memory:")
+    keeps = "detail=none, tokenize='unicode61 remove_diacritics 0'"
+    con.execute(f"CREATE VIRTUAL TABLE t USING fts5(x, {keeps})")
+    for typed in (f"Café{script}", f"{script}é", f"é {script}"):
+        con.execute("INSERT INTO t VALUES (?)", (unicodedata.normalize(form, typed),))
+        for starts in (False, True):
+            words = Typed(search_words(typed, "e"), starts=starts)
+            assert words
+            query = "SELECT max(rowid) FROM t WHERE t MATCH ?"
+            last = con.execute("SELECT max(rowid) FROM t").fetchone()
+            assert con.execute(query, (words.query,)).fetchone() == last, typed
+            assert words.in_text(unicodedata.normalize(form, typed)), typed
 
 
 def test_the_start_of_a_word_is_told_by_its_marks_too():

@@ -300,7 +300,7 @@ def test_a_gc_that_fails_says_how_many_it_deleted(s, clock, monkeypatch):
 def test_gc_with_a_damaged_index_deletes_and_says_that_words_may_be_left(s, clock):
     two_past_restoring(s, clock)
     with closing(sqlite3.connect(catalog_file())) as con:
-        con.execute("DELETE FROM documents_search_data")
+        con.execute("DELETE FROM documents_words_data")
         con.commit()
     result = s.dispatch("docs.gc")
     assert result.report["deleted"] == 2

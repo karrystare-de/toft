@@ -7,7 +7,7 @@ size the file was written with, which tell a file changed by hand. Revisions are
 1 and never change, and `latest` is the number of the one saved last: saving an earlier
 revision's text makes that one the latest again. `updated_at` is when the latest one became so.
 
-The search index (`query_search`, FTS5) holds the SQL of each query's latest revision, under
+The search index (`query_words`, FTS5) holds the SQL of each query's latest revision, under
 the query's `num`: its words as `index_text` writes them, and beside them, not indexed, the SQL
 itself, which a search shows. `keep` writes it in the transaction that makes the revision the
 latest, so no crash falls between the two. The text is in no row, so the search index is made
@@ -45,14 +45,16 @@ from toft.core.search import (
 )
 from toft.dispatch.named import RevNumbers, next_rev
 
-SEARCH = "query_search"
-# `words` is indexed; `text` is the SQL itself, for a search to show. Neither is called `sql`, so a
-# toft that opened the catalog before migration 4 can't write here, and saves without the index
+SEARCH = "query_words"
+# `words` is indexed; `text` is the SQL itself, for a search to show
 SEARCH_TABLE = f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(
         words, text UNINDEXED, tokenize = 'unicode61 remove_diacritics 2'
     )"""
+WITHOUT_MARKS = 4  # the migration that made it find a word without its marks
 INDEX = SearchIndex(
     name=SEARCH,
+    before="query_search",
+    since=WITHOUT_MARKS,
     what="the saved queries",
     statements=(SEARCH_TABLE,),
     repair="toft query doctor --repair",
@@ -118,9 +120,9 @@ MIGRATIONS = (
     # 4: a search index that finds a word without its marks (`QueryCatalog.migrated` makes it)
     "",
 )
-WITHOUT_MARKS = 4  # that migration
-# of a query, by its `num`, in the index that was there before
-_ITS_TEXT = f"SELECT sql FROM {SEARCH} WHERE rowid = ?"
+# where the index that was there before kept its texts, each under its query's `num`: they are read
+# there also when its words are damaged
+_TEXTS = f"{INDEX.before}_content"
 _REVISION = "query_id, rev, sha256, bytes, saved_at, added, removed, changed"
 _DRAFT = "of, edit, writer, number, typed_at, sql, after, rev, name, engine, description"
 _NUMBERS = (RevNumbers("queries", "id", "latest"), RevNumbers("revisions", "query_id", "rev"))
@@ -398,21 +400,19 @@ class QueryCatalog(IndexedCatalog):
     # -- the search index --------------------------------------------------------------------
 
     def migrated(self, version: int) -> None:
-        """Make the search index again, of the texts that the one before had: the files are not the
+        """Make the search index of the texts that the one before had: the files are not the
         catalog's to read. When one of them can't be read there is none afterwards, rather than one
         that lacks some: a search then says how to make it from the files."""
-        if version != WITHOUT_MARKS:
-            return
-        if self.one("SELECT 1 AS one FROM queries LIMIT 1") is None:
-            return self.make_index_again()  # nor is a new catalog in its place yet, to be read
+        if version != WITHOUT_MARKS or not self.path.exists():
+            return super().migrated(version)  # one that is not in its place yet is new, and empty
         with self.beside() as before:
             try:
-                self.make_index_again(lambda: self._fill_from(before))
+                self.replace_index(lambda: self._fill_from(before))
             except _Unread:
                 self._drop_index(SEARCH)
 
     def _fill_from(self, before: Self) -> None:
-        """Fill the search index with the texts of the one in `before`, made as it was then."""
+        """Fill the search index with the texts of the one there was, which `before` still has."""
 
         def read(sql: str, *args: Any) -> list[dict[str, Any]]:
             try:
@@ -422,10 +422,10 @@ class QueryCatalog(IndexedCatalog):
                     raise
                 raise _Unread from None
 
-        numbers = [r["num"] for r in read(f"SELECT rowid AS num FROM {SEARCH} ORDER BY rowid")]
+        numbers = [r["num"] for r in read(f"SELECT id AS num FROM {_TEXTS}")]
         with self.telling(len(numbers)) as done:
             for num in numbers:  # one at a time: each may be 1 MB
-                ((sql,),) = (r.values() for r in read(_ITS_TEXT, num))
+                ((sql,),) = (r.values() for r in read(f"SELECT c0 FROM {_TEXTS} WHERE id = ?", num))
                 self._index(num, sql)
                 done(1)
 

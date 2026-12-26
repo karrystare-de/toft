@@ -135,11 +135,18 @@ def test_what_has_the_marks_as_they_were_typed_comes_first(s, part):
     assert names(s, "doi", part=part)[0] == "doi doi doi"  # no mark typed: the best first
 
 
+def test_the_start_of_a_word_has_the_marks_too_and_what_is_inside_one_comes_last(s):
+    for name in ("Phủ đồi", "doi doi", "Đối tác"):
+        reg(s, name)
+    assert names(s, "đố", part=True) == ["Đối tác", "doi doi", "Phủ đồi"]
+    reg(s, "xđối")  # as it was typed, inside a word: after each word that starts so
+    assert names(s, "đố", part=True) == ["Đối tác", "doi doi", "Phủ đồi", "xđối"]
+
+
 def test_a_run_of_cjk_is_one_word_and_an_emoji_is_no_word_as_the_readme_says(s):
     """The limits of SQLite's unicode61 tokenizer: it splits words at spaces and punctuation
     only, so a run of CJK letters with no space is one word; an emoji is no letter, so it
-    is never part of a word: a word that is only emoji matches nothing, and as every word
-    must match, a search holding one finds nothing."""
+    is never part of a word: beside a word it asks for nothing, and alone it finds nothing."""
     tower = reg(s, "東京タワー guide")
     reg(s, "launch 🚀 plan")
 
@@ -149,8 +156,7 @@ def test_a_run_of_cjk_is_one_word_and_an_emoji_is_no_word_as_the_readme_says(s):
     assert names("東京タワー") == ["東京タワー guide"]
     assert names("東京") == [] and names("タワー") == []  # part of the run: no match
     assert names("🚀") == []
-    assert names("launch 🚀") == []  # every word must match, and the emoji never does
-    assert names("launch plan") == ["launch 🚀 plan"]
+    assert names("launch 🚀") == names("launch – plan") == ["launch 🚀 plan"]
     assert ok(s.dispatch("artifacts.get", id=tower))["name"] == "東京タワー guide"
 
 

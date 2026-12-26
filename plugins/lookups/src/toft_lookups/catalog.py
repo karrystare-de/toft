@@ -2,7 +2,7 @@
 value as JSON text, its tags (a JSON list), its description, and for a copy of one of
 personal's, where it came from (`derived_from`).
 
-The search index that `lookups.search` reads (`lookups_search`, FTS5) holds each lookup's
+The search index that `lookups.search` reads (`lookups_words`, FTS5) holds each lookup's
 name, description, tags and value, under the lookup's rowid. Triggers keep it in step, so
 every write to a row writes the index in the same statement and no crash can fall between
 the two; `lookups.doctor` finds it out of step and makes it again from the rows. It holds the
@@ -21,7 +21,8 @@ from typing import Any
 
 from toft.core.search import IndexedCatalog, SearchIndex, Typed, index_text
 
-SEARCH = "lookups_search"
+SEARCH = "lookups_words"
+_BEFORE = "lookups_search"  # the index that it took the place of
 # what the index holds of a row (`new`, `old` or the table), in the index's column order:
 # the tags as words (`fx iso`)
 _VALUES = (
@@ -45,21 +46,21 @@ def _indexed_before(row: str) -> str:
 TRIGGERS = ("lookups_search_add", "lookups_search_drop", "lookups_search_change")
 
 
-def _index(indexed: Callable[[str], str]) -> tuple[str, ...]:
-    """The search index and what keeps it in step, with what `indexed` has of a row."""
+def _index(name: str, indexed: Callable[[str], str]) -> tuple[str, ...]:
+    """The search index `name` and what keeps it in step, with what `indexed` has of a row."""
     return (
-        f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(
+        f"""CREATE VIRTUAL TABLE {name} USING fts5(
         {_INDEXED}, tokenize = 'unicode61 remove_diacritics 2'
     )""",
         f"""CREATE TRIGGER {TRIGGERS[0]} AFTER INSERT ON lookups BEGIN
-        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {indexed("new")});
+        INSERT INTO {name} (rowid, {_INDEXED}) VALUES (new.rowid, {indexed("new")});
     END""",
         f"""CREATE TRIGGER {TRIGGERS[1]} AFTER DELETE ON lookups BEGIN
-        DELETE FROM {SEARCH} WHERE rowid = old.rowid;
+        DELETE FROM {name} WHERE rowid = old.rowid;
     END""",
         f"""CREATE TRIGGER {TRIGGERS[2]} AFTER UPDATE ON lookups BEGIN
-        DELETE FROM {SEARCH} WHERE rowid = old.rowid;
-        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {indexed("new")});
+        DELETE FROM {name} WHERE rowid = old.rowid;
+        INSERT INTO {name} (rowid, {_INDEXED}) VALUES (new.rowid, {indexed("new")});
     END""",
     )
 
@@ -69,14 +70,17 @@ REPAIR = "toft lookups doctor --repair"
 PERSONAL_REPAIR = "toft --tenant personal lookups doctor --repair"
 # how a person brings personal's catalog up to date: a personal session opens it to write
 UPGRADE = "toft --tenant personal lookups doctor"
+WITHOUT_MARKS = 2  # the migration that made it find a word without its marks
 INDEX = SearchIndex(
     name=SEARCH,
+    before=_BEFORE,
+    since=WITHOUT_MARKS,
     rows="lookups",
     what="the lookups",
     columns=tuple(_INDEXED.split(", ")),
     values=_indexed,
     triggers=TRIGGERS,
-    statements=_index(_indexed),
+    statements=_index(SEARCH, _indexed),
     repair=REPAIR,
     personal_repair=PERSONAL_REPAIR,
 )
@@ -92,16 +96,15 @@ MIGRATIONS = (
         updated_at TEXT NOT NULL,
         derived_from TEXT
     )""",
-            *_index(_indexed_before),
-            f"""INSERT INTO {SEARCH} (rowid, {_INDEXED})
+            *_index(_BEFORE, _indexed_before),
+            f"""INSERT INTO {_BEFORE} (rowid, {_INDEXED})
         SELECT rowid, {_indexed_before("lookups")} FROM lookups""",
         )
     ),
     # 2: a search index that finds a word without its marks (`index_text`):
-    # `LookupCatalog.migrated` makes it again from the rows
+    # `IndexedCatalog.migrated` makes it from the rows
     "",
 )
-WITHOUT_MARKS = 2  # that migration
 # How much a match counts in each indexed column (bm25), in the index's order: the name most,
 # then a tag, then the description and the value, so a lookup named by the words comes first.
 WEIGHTS = {"name": 8.0, "description": 1.0, "tags": 2.0, "value": 1.0}
@@ -167,10 +170,6 @@ class LookupCatalog(IndexedCatalog):
     NAME = "lookups"
     MIGRATIONS = MIGRATIONS
     INDEX = INDEX
-
-    def migrated(self, version: int) -> None:
-        if version == WITHOUT_MARKS:
-            self.make_index_again()
 
     def entry(self, name: str) -> LookupRow | None:
         return self.one(f"SELECT {_ROW} FROM lookups WHERE name = ?", (name,), row=LookupRow.read)

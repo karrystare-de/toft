@@ -119,6 +119,9 @@ describe('one rule for finding words, which the server holds to the same table',
     expect(holds(text, wordsOf(typed))).toBe(found)
     expect(found && !!wordsOf(typed).length).toBe(found && marked(text, wordsOf(typed)).some(({ hit }) => hit))
   })
+  it.each(words.signs as [string, string, boolean][])('%j for %j, signs alone: %s', (text, typed, found) => {
+    expect(holds(text, wordsOf(typed))).toBe(found)
+  })
   it('every hit in random texts is one the rule finds, and what is marked joins to the text', () => {
     const parts = ['Đ', 'ố', 'o\u0302\u0301', 'i', ' ', 'ß', 'İ', '🚀', '\u0301', 'a', 'đ\u0323', '한', '\u1112\u1161', '_', 'Ω', 'й', 'и\u0306']
     let seed = 7

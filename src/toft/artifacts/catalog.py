@@ -81,52 +81,65 @@ def _indexed_before(row: str) -> str:
     return ", ".join(value.format(row) for value in _VALUES)
 
 
-SEARCH = "artifacts_search"
+SEARCH = "artifacts_words"
+_BEFORE = "artifacts_search"  # the index that it took the place of
 TRIGGERS = ("artifacts_search_add", "artifacts_search_drop", "artifacts_search_change")
 
 
-def _index_table(options: str = "") -> str:
-    return f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(
+def _index_table(name: str, options: str = "") -> str:
+    return f"""CREATE VIRTUAL TABLE {name} USING fts5(
         {_INDEXED}, tokenize = 'unicode61 remove_diacritics 2'{options}
     )"""
 
 
-def _kept_in_step(indexed: Callable[[str], str]) -> tuple[str, ...]:
-    """The triggers that write what `indexed` has of a row."""
+def _kept_in_step(name: str, indexed: Callable[[str], str]) -> tuple[str, ...]:
+    """The triggers that write what `indexed` has of a row into the search index `name`."""
     return (
         f"""CREATE TRIGGER {TRIGGERS[0]} AFTER INSERT ON artifacts BEGIN
-        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {indexed("new")});
+        INSERT INTO {name} (rowid, {_INDEXED}) VALUES (new.rowid, {indexed("new")});
     END""",
         f"""CREATE TRIGGER {TRIGGERS[1]} AFTER DELETE ON artifacts BEGIN
-        DELETE FROM {SEARCH} WHERE rowid = old.rowid;
+        DELETE FROM {name} WHERE rowid = old.rowid;
     END""",
         f"""CREATE TRIGGER {TRIGGERS[2]}
         AFTER UPDATE OF name, name_key, description, tags ON artifacts BEGIN
-        DELETE FROM {SEARCH} WHERE rowid = old.rowid;
-        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {indexed("new")});
+        DELETE FROM {name} WHERE rowid = old.rowid;
+        INSERT INTO {name} (rowid, {_INDEXED}) VALUES (new.rowid, {indexed("new")});
     END""",
     )
 
 
-_FILL_BEFORE = f"""INSERT INTO {SEARCH} (rowid, {_INDEXED})
+_FILL_BEFORE = f"""INSERT INTO {_BEFORE} (rowid, {_INDEXED})
         SELECT rowid, {_indexed_before("artifacts")} FROM artifacts"""
 # with an index of its own for the first one to three letters of each word: search as you type
 # asks for words that start so
-_QUICK_TABLE = _index_table(", prefix = '1 2 3'")
-# a text that was replaced leaves the index at once, not when FTS5 merges its parts some day
-_SAFE_DELETE = f"INSERT INTO {SEARCH} ({SEARCH}, rank) VALUES ('secure-delete', 1)"
+_QUICK = ", prefix = '1 2 3'"
+
+
+def _safe_delete(name: str) -> str:
+    """A text that was replaced leaves the index at once, not when its parts are merged some day."""
+    return f"INSERT INTO {name} ({name}, rank) VALUES ('secure-delete', 1)"
+
+
 INDEX_BROKEN = INDEX_STALE  # the search index is out of step, damaged or gone
 # how a person rebuilds the index of their level, and of personal from a tenant
 REPAIR = "toft artifacts doctor --repair"
 PERSONAL_REPAIR = "toft --tenant personal artifacts doctor --repair"
+WITHOUT_MARKS = 7  # the migration that made it find a word without its marks
 INDEX = SearchIndex(
     name=SEARCH,
+    before=_BEFORE,
+    since=WITHOUT_MARKS,
     rows="artifacts",
     what="the artifacts",
     columns=tuple(WEIGHTS),
     values=_indexed,
     triggers=TRIGGERS,
-    statements=(_QUICK_TABLE, _SAFE_DELETE, *_kept_in_step(_indexed)),
+    statements=(
+        _index_table(SEARCH, _QUICK),
+        _safe_delete(SEARCH),
+        *_kept_in_step(SEARCH, _indexed),
+    ),  # fmt: skip
     repair=REPAIR,
     personal_repair=PERSONAL_REPAIR,
 )
@@ -189,8 +202,8 @@ MIGRATIONS = (
     ";\n".join(
         (
             "ALTER TABLE artifacts ADD COLUMN kind TEXT",
-            _index_table(),
-            *_kept_in_step(_indexed_before),
+            _index_table(_BEFORE),
+            *_kept_in_step(_BEFORE, _indexed_before),
             _FILL_BEFORE,
         )
     ),
@@ -199,9 +212,9 @@ MIGRATIONS = (
     # count them without their rows) and one in the order a list has (its first page is read
     # alone), a view that can be pinned, and what the owner's last changes replaced, for undo
     f"""
-    DROP TABLE {SEARCH};
-    {_QUICK_TABLE};
-    {_SAFE_DELETE};
+    DROP TABLE {_BEFORE};
+    {_index_table(_BEFORE, _QUICK)};
+    {_safe_delete(_BEFORE)};
     {_FILL_BEFORE};
     CREATE INDEX artifacts_told_apart ON artifacts (type, kind, stage, status, tags);
     CREATE INDEX artifacts_newest ON artifacts (updated_at, id);
@@ -234,10 +247,9 @@ MIGRATIONS = (
     # 6: which revision of its target a link means, for a copy that was made of it
     "ALTER TABLE links ADD COLUMN revision TEXT NOT NULL DEFAULT ''",
     # 7: a search index that finds a word without its marks (`index_text`):
-    # `ArtifactCatalog.migrated` makes it again from the rows
+    # `IndexedCatalog.migrated` makes it from the rows
     "",
 )
-WITHOUT_MARKS = 7  # that migration
 
 
 def now() -> str:
@@ -565,10 +577,6 @@ class ArtifactCatalog(IndexedCatalog):
         for name, takes, function in FUNCTIONS:
             con.create_function(name, takes, function, deterministic=True)
         super()._prepare(con)
-
-    def migrated(self, version: int) -> None:
-        if version == WITHOUT_MARKS:
-            self.make_index_again()
 
     # -- artifacts ----------------------------------------------------------------------------
 

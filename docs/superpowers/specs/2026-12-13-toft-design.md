@@ -8403,13 +8403,19 @@ criteria of the tickets that were still open.
     In Global, and in a level that is not the change's, a notice says its operation, level and time, and
     no name of a tag, document or file.
 - **One rule for finding words,** in every index, filter and highlight: no marks, `đ` as `d`, any
-  case, words in any order. What has the marks as they were typed comes first. *(Built and settled
-  with ticket 117:)*
+  case, words in any order. What has the marks as they were typed comes first; the Search page and
+  Ctrl+K show what is called so before what says so, and that order holds within each of the two.
+  *(Built and settled with ticket 117:)*
   - **The rule is one function in each language,** `folded` in `toft.core.search` and in the
     console's `marks.ts`, held to one table of cases (`console/tests/words.json`). A Latin letter
     loses its marks, `đ` is `d` and `ß` is `ss`; every other letter is itself, as SQLite's
-    tokenizer has it (`й` is no `и`, a dotless `ı` is no `i`). A text whose marks are characters
-    of their own reads the same.
+    tokenizer has it (`й` is no `и`, a dotless `ı` is no `i`). A Latin letter whose marks are
+    characters of their own reads the same. In another alphabet a filter reads it so too, and the search
+    of documents and lookups does not find it: SQLite's tokenizer parts `ガ` or `한` that is written as
+    two or three characters.
+  - **A word without a letter or a digit asks for nothing,** so a title that is pasted, "Kế hoạch – tháng
+    12", finds what is called so. When nothing else was typed, a filter looks for the sign, and a search
+    finds nothing.
   - **A wrong mark still finds.** `đồi` finds `đối`, after what has `đồi`. A mark that was typed only
     orders the hits, so nobody has to know how a name was spelled. A word with no mark asks for none,
     and the order is by rank as before. A tone in its old or its new place (`hoà`, `hòa`) is the same.
@@ -8422,7 +8428,10 @@ criteria of the tickets that were still open.
     twentieth to the catalog. The other catalogs look at the rows they found.
   - **Each catalog makes its index again once,** in one transaction, from what it is made of
     already. It says how far it is on a terminal, and a second toft says what it waits for. A step that
-    is killed, or runs out of disk, leaves the catalog as it was. The texts of saved queries are in no
+    is killed, or runs out of disk, leaves the catalog as it was. The new index has a name of its own, so
+    the old one can stay where it is when a page of it is damaged: SQLite can't drop a table whose
+    pages it can't read. A damaged page of the rows leaves the catalog without an index, and the rest
+    of it goes on. The texts of saved queries are in no
     row: when the old index of them can't be read whole, there is none afterwards rather than half of
     one, and a search says how to make it from the files. A toft that had the catalog open before the
     step goes on, but can't write to the new index of documents or queries: their columns have other

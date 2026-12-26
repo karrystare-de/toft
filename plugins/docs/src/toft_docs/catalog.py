@@ -17,7 +17,7 @@ sends a draft every two seconds, and that stays a change of one row. Both are wr
 version, in its transaction (`left` says what that leaves to be done outside it):
 
 - the search index holds the words of it, under its document's rowid, and reads the text itself
-  from `last_texts`, so no text is kept twice. It is two FTS5 tables: `documents_search` has the
+  from `last_texts`, so no text is kept twice. It is two FTS5 tables: `documents_words` has the
   words without their marks, which finds them, and `documents_marks` has them as they are written,
   which only says what comes first. A version is kept also when the index is broken: `docs.doctor`
   makes it again;
@@ -68,11 +68,14 @@ from toft_docs.library_catalog import LibraryTable
 from toft_docs.starts_catalog import MIGRATION as STARTS
 from toft_docs.starts_catalog import StartsTable
 
-SEARCH = "documents_search"
+SEARCH = "documents_words"
 MARKS = "documents_marks"
 _WORDS = {SEARCH: ("words", index_text("?1")), MARKS: ("text", "?1")}  # what each holds of a text
+WITHOUT_MARKS = 7  # the migration that made it find a word without its marks
 INDEX = SearchIndex(
     name=SEARCH,
+    before="documents_search",
+    since=WITHOUT_MARKS,
     marks=MARKS,
     what="the documents",
     # Made empty: FTS5's own 'rebuild' stops at the first text it can't read. The column is no
@@ -231,12 +234,11 @@ MIGRATIONS = (
     # 6: the projects that are being started from designs (`toft_docs.starts_catalog`)
     STARTS,
     # 7: a search index that finds a word without its marks (`index_text`), and one that has them;
-    # both are made from the texts by `DocsCatalog.migrated`
+    # both are made from the texts by `IndexedCatalog.migrated`
     f"CREATE VIEW last_words AS SELECT num, {index_text('text')} AS words FROM last_texts",
 )
 WORDS_IN = 2  # the migrations that read the documents made before (`DocsCatalog.migrated`)
 LIBRARY_IN = MIGRATIONS.index(LIBRARY_FILES) + 1
-WITHOUT_MARKS = 7
 _ADD_WORDS_BEFORE = (  # migration 2's
     "INSERT INTO documents_search (rowid, text) SELECT rowid, ? FROM documents WHERE id = ?"
 )
@@ -246,8 +248,7 @@ def _add_words(name: str) -> str:
     """No `INSERT ... SELECT`: before each of those, SQLite has every FTS5 table write what it holds
     in memory, and to index many texts takes three times as long."""
     column, words = _WORDS[name]
-    num = "(SELECT rowid FROM documents WHERE id = ?2)"
-    return f"INSERT INTO {name} (rowid, {column}) VALUES ({num}, {words})"
+    return f"INSERT INTO {name} (rowid, {column}) VALUES (?2, {words})"
 
 
 _ROW = """d.id, d.fields, d.edit, d.writer, d.number, d.trashed_at,
@@ -503,8 +504,7 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
     def migrated(self, version: int) -> None:
         """For the documents made before: their words, and the names they mention; and what they
         show, which was kept as if they named it, also by a rename that is not done yet."""
-        if version == WITHOUT_MARKS:
-            self.make_index_again()
+        super().migrated(version)
         made_before = "SELECT 1 AS one FROM documents LIMIT 1"
         if version not in (WORDS_IN, LIBRARY_IN) or self.one(made_before) is None:
             return
@@ -590,9 +590,19 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
     def matching(self, query: str, typed: Typed) -> list[tuple[str, Rank]]:
         """The documents whose last version an FTS5 `query` matches, but for those in the trash,
         each with its rank (lower is better), the best first: before all, those that have the
-        marks that were `typed`."""
-        others, asked = "0", ()
+        marks that were `typed`. What only orders costs no answer: with nothing to be had from
+        its index, which is broken, or knows a letter less, the best alone come first."""
         if typed:
+            try:
+                return self._ranked(query, typed)
+            except HandlerError as exc:
+                if exc.code not in _INDEX_FAILS:
+                    raise
+        return self._ranked(query)
+
+    def _ranked(self, query: str, typed: Typed | None = None) -> list[tuple[str, Rank]]:
+        others, asked = "0", ()
+        if typed is not None:
             others = f"d.rowid NOT IN (SELECT rowid FROM {MARKS} WHERE {MARKS} MATCH ?)"
             asked = (typed.query,)
         rows = self.query(
@@ -790,13 +800,15 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
 
     def _index(self, id_: str, last: str | None, text: str | None) -> None:
         """Have the search index hold `text` for the document, in place of `last` (None: none)."""
+        row = self.one("SELECT rowid AS num FROM documents WHERE id = ?", (id_,))
+        assert row is not None  # its versions refer to it
         for name, (column, words) in _WORDS.items() if last is not None else ():
-            drop = f"INSERT INTO {name} ({name}, rowid, {column}) SELECT 'delete', rowid, {words}"
-            self._to_index(f"{drop} FROM documents WHERE id = ?2", (last, id_))
+            drop = f"INSERT INTO {name} ({name}, rowid, {column}) VALUES ('delete', ?2, {words})"
+            self._to_index(drop, (last, row["num"]))
         for name in _WORDS if text is not None else ():
-            self._to_index(_add_words(name), (text, id_))
+            self._to_index(_add_words(name), (text, row["num"]))
 
-    def _to_index(self, sql: str, args: tuple[str, ...] = ()) -> None:
+    def _to_index(self, sql: str, args: tuple[str | int, ...] = ()) -> None:
         """Write to the search index. One that is broken is left so: what it is made from is kept
         without it.
 
@@ -817,13 +829,18 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
         self.execute("RELEASE to_index")
 
     def fill_index(self) -> None:
-        if self.one("SELECT 1 AS one FROM documents LIMIT 1") is None:
-            return  # nor is a new catalog in its place yet, to be read beside this
-        with self.telling(len(self.ids())) as done:
-            for id_, text in self.last_texts():
-                for name in _WORDS:
-                    self.execute(_add_words(name), (text, id_))
-                done(1)
+        """With the last version of each document, but for one that can't be read (`last_texts`)."""
+        if not self.path.exists():
+            return  # a new catalog, which is not in its place yet
+        with self.beside() as cat:
+            numbers = "SELECT rowid AS num, id FROM documents"
+            rows = unless_damaged(lambda: cat.query(numbers)) or []
+            with self.telling(len(rows)) as done:
+                for row in rows:
+                    if (last := cat.last(row["id"])) is not None:
+                        for name in _WORDS:
+                            self.execute(_add_words(name), (last[1], row["num"]))
+                    done(1)
 
     def forget_words(self) -> None:
         """Have the search index drop the words of what is gone. It marks them only, as a text is

@@ -29,7 +29,13 @@ export function folded(text: string): string {
   for (const letter of text.normalize('NFC')) all += foldOf(letter)
   return all
 }
-export const wordsOf = (typed: string): string[] => folded(typed).split(/\s+/).filter(Boolean)
+/** The words that were typed, `folded`; one without a letter or a digit asks for nothing (the dash of a title
+ * that was pasted), unless each of them is such a one. */
+export function wordsOf(typed: string): string[] {
+  const words = folded(typed).split(/\s+/).filter(Boolean)
+  const asking = words.filter((word) => /[\p{L}\p{N}]/u.test(word))
+  return asking.length ? asking : words
+}
 
 /** Whether `text` holds each of `words` (`wordsOf`), in any order, with or without their marks. */
 export function holds(text: string, words: readonly string[]): boolean {

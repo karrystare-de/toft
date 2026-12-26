@@ -158,7 +158,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   the trash not until it is restored, and an archived one is, with its status. From a tenant it
   searches personal's too. The index of a level from before toft found words without their marks is
   made again once, when the level is first opened: 100,000 documents take about a minute, and a
-  terminal is told how far it is. An older toft can't open the level's documents afterwards. A word of
+  terminal is told how far it is. An older toft can't open the level's documents afterwards. A damaged
+  page in the index from before stops none of it: that index stays in the file, unread. A word of
   the title alone is for `docs list --title`, or `artifacts search`; the console's `Ctrl`+`K` shows
   what both searches find in one list.
 - **`[[Name]]` in a text is a link** of type `mentions` to the artifact of that name, in any case. A

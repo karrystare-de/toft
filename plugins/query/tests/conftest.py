@@ -89,8 +89,8 @@ def names(result: ExecutionResult) -> list[str]:
 def index_before(con: sqlite3.Connection) -> None:
     """Give the query catalog the search index that it had before one found a word without its
     marks (`WITHOUT_MARKS`)."""
-    con.execute("CREATE TEMP TABLE texts AS SELECT rowid AS num, text FROM query_search")
-    con.execute("DROP TABLE query_search")
+    con.execute("CREATE TEMP TABLE texts AS SELECT rowid AS num, text FROM query_words")
+    con.execute("DROP TABLE query_words")
     con.execute(
         "CREATE VIRTUAL TABLE query_search USING fts5(sql, tokenize = "
         "'unicode61 remove_diacritics 2')"

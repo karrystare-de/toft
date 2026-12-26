@@ -62,7 +62,9 @@ time to close them: they show as open until they expire, or until **Finish now**
 - **Words are found with or without their marks**, here, in every filter of a list and in the rows of a
   result: `doi soat don hang` finds "Đối soát đơn hàng", in any case and any order. What lights up is
   the text's own word. In a search, what has the marks as you typed them comes first (`đối` finds "Đối
-  tác" before "Đồi chè"); a filter keeps the order of its list.
+  tác" before "Đồi chè"); here, what is called so is before the documents that say it, each in that order.
+  A filter keeps the order of its list. A sign between the words, such as the dash of a title you pasted,
+  asks for nothing.
 - **Search and commands** (screen 4) is the same on a page of its own, with filters. It shows the
   best 200 matches, and its filters count those. What you type to look for something is in
   no address, here and on every other screen, as it may be words of a text that is yours alone. It
