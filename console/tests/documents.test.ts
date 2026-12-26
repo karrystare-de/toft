@@ -793,6 +793,15 @@ describe('a field of the level’s own template', () => {
     await page.press('Alt+K')
     expect(posted(page, 'fields')).toEqual([{ fields: { status: 'rejected' } }])
   })
+  it('shows what another window set, and offers nothing to set', async () => {
+    const page = await show({ [`${AT}/words`]: words(['open', 'kept']), [`${AT}/${ID}`]: () => ({ ...now, own_fields: { outcome: 'open' } }) })
+    const outcome = () => says(page.the('select[aria-label=Outcome]', '') as HTMLSelectElement)[0]
+    expect(outcome()).toBe('open')
+    page.answers[`${AT}/${ID}`] = () => ({ ...now, own_fields: { outcome: 'kept' } })
+    await later(30_000)
+    expect(outcome()).toBe('kept')
+    expect(page.all('button').some((one) => one.textContent?.includes('Set '))).toBe(false)
+  })
   it('that the template has no more shows with its value, and can be cleared', async () => {
     const page = await show({
       [`${AT}/words`]: DOCS.words,

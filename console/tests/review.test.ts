@@ -67,6 +67,8 @@ function server(all: Things = ALL, more: Partial<Found> = {}): Answers {
     },
   }
 }
+/** What it answers from now on, as another window left it. */
+const waiting = (things: Things) => server(things)[QUEUE] as object
 const show = (answers: Answers = server(), address = '/l/acme/review-queue') => open(address, answers)
 const link = (page: ShownPage, name: string) => page.all('.to-review [data-row] a').find((one) => one.textContent === name) as HTMLElement
 const links = (page: ShownPage) => page.all('.to-review [data-row] a').map((one) => one.textContent)
@@ -130,6 +132,13 @@ describe('the list', () => {
     await settled()
     expect(at()).toBe('Load failed')
   })
+  it('is asked for again and again, and stays at the row its reader is at', async () => {
+    const page = await show(server({ ...ALL, unsorted: [] }))
+    await go(page, 'Lake R')
+    page.answers[QUEUE] = waiting(ALL)
+    await later(16_000)
+    expect([links(page).slice(0, 2), at()]).toEqual([['Load failed', 'Thought B'], 'Lake R'])
+  })
   it('says in a tenant how many Personal has of its own, never which', async () => {
     const page = await show({ ...server(), '/api/levels/personal/review-queue/counts': { waiting: 4 } })
     expect(page.link('Personal has 4 of its own').getAttribute('href')).toBe('/l/personal/review-queue')
@@ -166,6 +175,27 @@ describe('a capture', () => {
     const page = await show()
     await page.click(page.button('Use it for Thought B'))
     expect(sent(page, '/inbox/sort')).toEqual([{ captures: ['B'], as_: 'note', initiative: 'I1' }])
+  })
+  it('that comes back with Undo has the suggested one picked again', async () => {
+    const page = await show()
+    await page.press(' ')
+    await page.click(page.the('.sort-card .choice', 'idea'))
+    await page.press('Alt+S')
+    await page.press('Ctrl+Z')
+    await rest()
+    await page.press(' ')
+    expect(page.the('.sort-card .choice:has(input:checked)', '').textContent?.trim()).toBe('problem')
+  })
+  it('that another window filed has no form any more, also when it is back', async () => {
+    const page = await show()
+    await page.press(' ')
+    expect(page.all('.sort-card')).toHaveLength(1)
+    page.answers[QUEUE] = waiting({ ...ALL, unsorted: ALL.unsorted.slice(1) })
+    await later(16_000)
+    expect(links(page)[0]).toBe('Thought B')
+    page.answers[QUEUE] = waiting(ALL)
+    await later(16_000)
+    expect([links(page)[0], page.all('.sort-card').length]).toEqual(['Load failed', 0])
   })
   it('keeps what was picked while its reader is at another one, whose key does not file it', async () => {
     const page = await show()
@@ -208,6 +238,20 @@ describe('an open question', () => {
     await page.click(box)
     expect(sent(page, '/tick')).toEqual([{ doc: 'Q', key: 'Q-Until when?' }])
     expect((document.activeElement as HTMLElement).dataset.question).toBe('Q-Which reader?')
+  })
+  it('leaves its reader where they went while it was ticked', async () => {
+    let say: () => void = () => undefined
+    const answers = server()
+    const tick = answers[`POST ${QUEUE}/tick`] as (asked: Asked) => object
+    const page = await show({ ...answers, [`POST ${QUEUE}/tick`]: (asked: Asked) => new Promise((then) => { say = () => then(tick(asked)) }) })
+    await go(page, 'Lake Q')
+    await page.press(' ')
+    await tickIt(page)
+    await go(page, 'Old S')
+    say()
+    await settled()
+    expect(rowOf(page, 'Lake Q')).toContain('2 of 4 answered')
+    expect([at(), document.activeElement?.tagName]).toEqual(['Old S', 'A'])
   })
   it('the last one takes its document out of the list, and an Undo puts it back', async () => {
     const page = await show()
@@ -267,6 +311,30 @@ describe('archiving', () => {
       await rest()
     }
   })
+  it('has an Undo that leaves its reader where they are by then', async () => {
+    const page = await show()
+    await go(page, 'Old T')
+    await page.press('Delete')
+    const chip = page.the('.review .chips .choice', 'All').querySelector('input') as HTMLElement
+    chip.focus()
+    await page.press('Ctrl+Z')
+    expect(links(page)).toContain('Old T')
+    expect(document.activeElement).toBe(chip)
+  })
+  it('of a query waits for the pipelines that run it, and nothing else is archived meanwhile', async () => {
+    let say: (answer: unknown) => void = () => undefined
+    const page = await show({ ...server(), '/api/levels/acme/pipelines/uses': () => new Promise((then) => { say = then }) })
+    const archived = () => page.asked.filter(({ method, path }) => method === 'POST' && path.endsWith('/status')).map(({ path }) => path.split('/').at(-2))
+    await go(page, 'orders')
+    await page.press('Delete')
+    await go(page, 'Old S')
+    await later(600)
+    await page.press('Delete')
+    expect(archived()).toEqual([])
+    say({ pipelines: [], may: [], contracts: [], said: [] })
+    await settled()
+    expect(archived()).toEqual(['U'])
+  })
   it('Del in the form of a capture, and Del with no row, archive nothing', async () => {
     const page = await show()
     await page.press(' ')
@@ -324,6 +392,32 @@ describe('beside the list', () => {
     await later(600)
     expect([at(), side()]).toEqual(['orders', ['acme', '/l/acme/queries/orders']])
   })
+  it('Alt+Enter that is held shows it once', async () => {
+    const page = await show()
+    await page.press('Alt+Enter')
+    const shown = beside.value
+    await page.press('Alt+Enter', undefined, true)
+    expect(beside.value).toBe(shown)
+  })
+  it('shows nothing more there once the list was left', async () => {
+    const page = await show()
+    await page.press('Alt+Enter')
+    await page.press('ArrowDown')
+    await page.click(page.all('a[href="/l/acme/runs"]')[0] as HTMLElement)
+    await later(600)
+    expect([location.pathname, side()]).toEqual(['/l/acme/runs', ['acme', '/l/acme/documents/A']])
+  })
+  it('the queue that is itself beside a page opens a row in its own place, and stays the way back', async () => {
+    const page = await open('/l/acme/runs', server())
+    beside.value = { level: 'acme', place: '/l/acme/review-queue' }
+    await later(600)
+    link(page, 'Old S').focus()
+    await page.press('Alt+Enter')
+    await later(600)
+    expect(page.of('/documents/S')).toHaveLength(1)
+    expect([page.all('.beside-page').length, location.pathname]).toEqual([1, '/l/acme/runs'])
+    expect(document.activeElement?.closest('.beside-page')).toBeTruthy()
+  })
   it('a late answer of the page beside moves neither the focus nor the row', async () => {
     let say: (answer: unknown) => void = () => undefined
     const page = await show({ ...server(), '/api/levels/acme/documents/A': () => new Promise((then) => { say = then }) })
@@ -372,6 +466,11 @@ it('Global says how many wait in each level, and never which', async () => {
   const page = await show(counts, '/global/review-queue')
   expect(page.all('.levels a').map((one) => one.textContent)).toEqual(['Personalnothing left', 'acme700 to look at', 'borealis1,400 to look at'])
   expect(page.of('/review-queue')).toEqual([])
+})
+it('Global says which level is archived', async () => {
+  const levels = [level('personal', 1, null), level('acme', 2, 'blue', { status: 'archived' })]
+  const page = await show({ '/api/start': { ...START, levels }, '/api/levels/personal/review-queue/counts': { waiting: 1 }, '/api/levels/acme/review-queue/counts': { waiting: 0 } }, '/global/review-queue')
+  expect(page.all('.levels a').map((one) => one.textContent)).toEqual(['Personal1 to look at', 'acmenothing left · archived'])
 })
 
 it('the server’s own answers show as they are', async () => {

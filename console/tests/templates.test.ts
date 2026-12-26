@@ -184,6 +184,39 @@ describe('what is typed', () => {
     expect(page.text).toContain('TEMPLATE_CHANGED')
     expect([await textOf(page), page.drafts.texts(DRAFT)?.text]).toEqual([`${TEXT}\nMore\n`, `${TEXT}\nMore\n`])
   })
+  it('says why it is not saved in a notice when its page was left', async () => {
+    let answer: (said: Response) => void = () => undefined
+    const page = await show({ [AT]: SAID.list, [`POST ${AT}/decision/save`]: () => new Promise((ok) => { answer = ok }) })
+    await write(page, 'x')
+    await page.press('Ctrl+S')
+    await go(page, '/l/acme/templates')
+    answer(refused(409, 'LEVEL_BUSY', 'another process writes', 'Try again.'))
+    await later(300)
+    expect(notice.value?.text).toContain('Acme’s decision template was not saved: another process writes')
+    expect(page.drafts.texts(DRAFT)).toEqual({ text: `${TEXT}x` })
+  })
+  it('says that it was saved after all, when the answer alone was lost', async () => {
+    const page = await show({ [`POST ${AT}/decision/save`]: (asked: Asked) => {
+      page.answers[`${AT}/decision`] = { ...SAID.page, version: 3, text: `${TEXT}x` }
+      page.drafts.after(asked, SAID.saved) // it is saved, and nobody hears of it
+      return refused(503, 'CONSOLE_STOPPING', 'the console is stopping', 'Start it again.')
+    } })
+    await write(page, 'x')
+    await page.press('Ctrl+S')
+    await later(600)
+    expect(notice.value?.text).toBe('Acme’s decision template was saved after all.')
+    expect(page.text).not.toContain('CONSOLE_STOPPING')
+    expect([page.text, page.all('.template-unsaved').length]).toEqual([expect.stringContaining('version 3'), 0])
+  })
+  it('is no draft any more once another page saved the same', async () => {
+    const page = await show()
+    await write(page, 'x')
+    await later(2500)
+    expect(page.drafts.texts(DRAFT)).toEqual({ text: `${TEXT}x` })
+    page.answers[`${AT}/decision`] = { ...SAID.page, version: 3, text: `${TEXT}x` }
+    await later(11_000)
+    expect([page.drafts.texts(DRAFT), page.all('.template-unsaved').length]).toEqual([null, 0])
+  })
   it('says what the save takes away, until that is closed or another one is used', async () => {
     const warned = () => ({ ...SAID.warned, template: 'decision', version: 3, was: 2, ...undoneBy(() => { page.answers[`${AT}/decision`] = SAID.page; return {} }) })
     const page = await show({ [`POST ${AT}/decision/save`]: () => { page.answers[`${AT}/decision`] = { ...SAID.page, version: 3, text: `${TEXT}x` }; return warned() } })
@@ -426,6 +459,17 @@ describe('its fields', () => {
     await later(100)
     expect(saves(page)).toEqual([{ fields: { weight: 'light|heavy' }, starts: { weight: 'heavy' }, after: 2 }])
   })
+  it('are changed where they stand, and start as they did', async () => {
+    const field = { name: 'outcome', help: '', choices: ['kept', 'dropped'], default: 'dropped', own: true }
+    const page = await show({ [`${AT}/decision`]: { ...SAID.page, fields: [...SAID.page.fields.filter(({ own }) => !own), field, { ...field, name: 'weight' }] } })
+    await page.click(page.button('Edit…: outcome'))
+    await page.fill('One of', 'kept, for now | dropped')
+    await page.press('Ctrl+Enter')
+    expect(page.all('.template-fields tbody tr').map((one) => one.querySelector('b')?.textContent)).toEqual(['status', 'outcome', 'weight'])
+    await page.press('Ctrl+S')
+    await later(100)
+    expect(saves(page)).toEqual([{ fields: { outcome: 'kept, for now|dropped' }, starts: { outcome: 'dropped' }, after: 2 }])
+  })
   it('go out with an Undo, and the built-in ones have no button', async () => {
     const page = await show()
     expect(page.all('.template-fields button').map((one) => one.getAttribute('aria-label') ?? one.textContent?.trim())).toHaveLength(2)
@@ -488,6 +532,22 @@ describe('the way back', () => {
     await page.press('Alt+Z')
     await later(600)
     expect(await textOf(page)).toBe(TEXT)
+  })
+  it('to the built-in one shows in the versions at once, which are all still there', async () => {
+    const page = await show({
+      [`${AT}/decision/versions`]: SAID.versions,
+      [`POST ${AT}/decision/reset`]: () => {
+        page.answers[`${AT}/decision`] = { ...SAID.builtin.page, latest: SAID.page.latest }
+        page.answers[`${AT}/decision/versions`] = { versions: SAID.versions.versions.map((one) => ({ ...one, in_use: false })) }
+        return { ...SAID.reset, ...undoneBy() }
+      },
+    })
+    const used = () => page.all('.template-versions li').filter((one) => one.textContent?.includes('used now')).map((one) => one.querySelector('b')?.textContent)
+    await later(100)
+    expect(used()).toEqual(['Version 2'])
+    await click(page, 'Back to the built-in one')
+    await later(600)
+    expect([used(), page.all('.template-versions li').length]).toEqual([['The built-in one'], 3])
   })
   it('is not there while something is typed: it would leave a text of nothing', async () => {
     const page = await show()
