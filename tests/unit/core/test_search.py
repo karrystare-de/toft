@@ -25,6 +25,7 @@ from toft.core.search import (
     IndexedCatalog,
     SearchIndex,
     Typed,
+    bare,
     check_limit,
     folded,
     folded_words,
@@ -641,6 +642,11 @@ def test_words_are_found_with_or_without_their_marks_in_any_order(text, typed, f
 @pytest.mark.parametrize("text, typed, found", WORDS["signs"])
 def test_a_filter_looks_for_signs_when_nothing_else_was_typed(text, typed, found):
     assert holds_words(text, folded_words(typed)) is found
+
+
+@pytest.mark.parametrize("word, plain", WORDS["bare"])
+def test_a_word_that_was_copied_is_bare_of_the_signs_around_it(word, plain):
+    assert bare(word) == plain
 
 
 @pytest.mark.parametrize("text, typed, found", WORDS["found"])

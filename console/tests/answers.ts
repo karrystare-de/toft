@@ -12,6 +12,7 @@ import type { Counts as InitiativeCounts, Found as Initiatives, In, Linked, Stat
 import type { Captured, Found as Waiting, Sorted } from '../src/screens/inbox/shapes'
 import type { Call, Listed, Past } from '../src/screens/promote/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
+import type { Deep, From } from '../src/screens/search/deeper'
 import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
 import type { BegunRows, Diff as SqlDiff, Drafted as Drafted_, LastRuns, LastText, Library, OnWhat, QueryAnswer, Remembered, Told as RowsTold, Typed } from '../src/screens/queries/shapes'
@@ -63,6 +64,7 @@ interface Real {
   changed: Warned
   search: Hits & Warned
   matches: { artifacts: number; more: boolean } & Warned
+  elsewhere: Record<From, Told<Deep> & Warned> & { closest: Pick<Hits, 'artifacts'> & Warned }
   graph: { level: GraphAnswer & Warned; near: GraphAnswer & Warned }
   views: Saved & Warned
   operations: Operation[]

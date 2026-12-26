@@ -84,6 +84,7 @@ NOTHING: Mapping[str, Answer] = {
     "runs.ended": {"runs": []},
     "artifacts.saved": {"views": [], "pins": [], "recent": []},
     "backup.list": {"backups": []},
+    "dataset.tables": {"tables": []},
     "docs.show": DOCUMENT,
     "pipeline.uses": {"pipelines": [], "may": [], "contracts": []},
     **dict.fromkeys(

@@ -18,7 +18,7 @@ const props = defineProps<{
 const editing = ref(false)
 const button = useTemplateRef('button')
 const place = computed(() => noteOf(props.level, props.table))
-const opens = computed(() => (props.table.note ? 'Edit the note' : 'Write one'))
+const opens = computed(() => (props.table.note ? 'Edit the note' : 'Write a note'))
 const said = ({ note }: Record<string, unknown>) => `${note ? 'Kept' : 'Cleared'} the note of ${visible(props.table.table)} (dataset.annotate).`
 </script>
 
