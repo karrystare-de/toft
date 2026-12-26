@@ -9957,6 +9957,8 @@ starts that time again *(owner, ticket 56)*.
     the same work. Every one of them has a row, with nothing cut. A tick, a day for several and a drop are
     changes of the tasks themselves, each one run with one Undo; a task that changed since its row was
     drawn is left as it is, and that is told. A task is dropped with its subtasks that are still to do.
+    A day for several is for those that are ticked, and a press meant for them never takes others once the
+    ticks went. All of them is a button of its own, which asks first and says how many that is.
   - **The server says whether all is decided,** as the week is finished, and never the page. A part that
     can't be read refuses it, and so does one of which something was left out, such as a task of which a half is
     lost, its title or all but that: nobody knows that it is planned, and one that got done would be missing

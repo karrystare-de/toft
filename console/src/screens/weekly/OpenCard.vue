@@ -12,6 +12,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useKey } from '../../keys'
 import { notActive, pageIn } from '../../levels'
+import { MOMENT } from '../../moment'
 import { inRow } from '../../rows'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
@@ -61,15 +62,22 @@ function tick({ id }: OpenTask): void {
   if (!now.delete(id)) now.add(id)
   ticked.value = now
 }
-const those = computed(() => (chosen.value.length ? chosen.value : tasks.value).slice(0, MOST))
-const theirs = computed(() => {
-  if (chosen.value.length) return `The ${chosen.value.length === 1 ? 'one' : those.value.length.toLocaleString('en')} ticked to`
-  return tasks.value.length > MOST ? `The first ${MOST} tasks to` : `All ${many(tasks.value.length, 'task')} to`
-})
-const planThose = (day: string) => props.plan(those.value, day)
+const those = computed(() => chosen.value.slice(0, MOST))
+const theirs = computed(() => `The ${those.value.length === 1 ? 'one' : those.value.length.toLocaleString('en')} ticked to`)
+const planThose = (day: string) => void (those.value.length && props.plan(those.value, day))
+// The buttons for what is ticked go with the ticks, whoever took those. What was pressed or typed for them is
+// for nothing else: all of it has a button of its own, which asks, and takes no press for a moment then.
+let wentAt = -Infinity
+watch(() => chosen.value.length, (now, was) => { if (was && !now) wentAt = performance.now() })
+const all = computed(() => `${tasks.value.length > MOST ? 'the first' : 'all'} ${Math.min(tasks.value.length, MOST).toLocaleString('en')}`)
+function askAll(): void {
+  if (performance.now() - wentAt < MOMENT) return
+  const its = tasks.value.slice(0, MOST) // those there are as it is pressed, not those that come while it asks
+  asked.value = { title: `Give ${all.value} tasks a day`, note: 'Each task that is left to plan or to drop, also those that the list does not show.', give: (day, refused) => props.plan(its, day, refused) }
+}
 
 // -- one of them
-const asked = shallowRef<{ title: string; give: (day: string, refused: (failure: Failure) => void) => Promise<boolean> } | null>(null)
+const asked = shallowRef<{ title: string; note?: string; give: (day: string, refused: (failure: Failure) => void) => Promise<boolean> } | null>(null)
 const askDay = (task: OpenTask) => { asked.value = { title: `Give “${titleOf(task)}” a day`, give: (day, refused) => props.plan([task], day, refused) } }
 const askTaskDay = (one: Capture) => { asked.value = { title: `Make “${visible(one.name)}” a task for a day`, give: (day, refused) => props.file(one, day, refused) } }
 const [giveDay, drop, remove] = [inRow('giveDay'), inRow('drop'), inRow('remove')]
@@ -84,9 +92,15 @@ defineExpose({ box: () => card.value?.box })
   <PartCard ref="card" :part="part" title="Still open" :count="count" rows="open">
     <p v-if="tasks.length" class="muted small">Plan each for a day, or drop it.</p>
     <div v-if="tasks.length > 1 && !fixed" class="row tight week-several" role="group" aria-label="Several at once">
-      <span class="muted small" role="status">{{ theirs }}</span>
-      <DayPick :label="theirs" :unavailable="making" @pick="planThose" @enter="planThose" />
-      <KeyButton v-if="chosen.length" alike small :unavailable="making" @press="emit('drop', chosen)">Drop {{ chosen.length === 1 ? 'it' : 'them' }}</KeyButton>
+      <template v-if="chosen.length">
+        <span class="muted small" role="status">{{ theirs }}</span>
+        <DayPick :label="theirs" :unavailable="making" @pick="planThose" @enter="planThose" />
+        <KeyButton alike small :unavailable="making" @press="emit('drop', chosen)">Drop {{ chosen.length === 1 ? 'it' : 'them' }}</KeyButton>
+      </template>
+      <template v-else>
+        <span class="muted small" role="status">Tick some to plan or drop them together, or</span>
+        <KeyButton alike small :unavailable="making" @press="askAll">Give {{ all }} a day…</KeyButton>
+      </template>
     </div>
     <WeekRows :rows="tasks" name="open">
       <template #default="{ row: task }">
@@ -119,6 +133,6 @@ defineExpose({ box: () => card.value?.box })
     </section>
     <p v-if="part.is?.unlisted" class="small">{{ many(part.is.unlisted, 'task') }} of which a half is lost {{ part.is.unlisted === 1 ? 'counts' : 'count' }} too, and {{ part.is.unlisted === 1 ? 'has' : 'have' }} no row here. This brings {{ part.is.unlisted === 1 ? 'it' : 'them' }} back: <TypedCommand :command="`--tenant ${level} work doctor --repair`" /></p>
     <p v-if="part.is?.to_decide === 0 && isNow && part.whole" class="muted">Nothing is left to plan or to drop.</p>
-    <DayBox v-if="asked" :title="asked.title" :give="asked.give" @close="asked = null" />
+    <DayBox v-if="asked" :title="asked.title" :give="asked.give" @close="asked = null"><p v-if="asked.note" class="muted small">{{ asked.note }}</p></DayBox>
   </PartCard>
 </template>

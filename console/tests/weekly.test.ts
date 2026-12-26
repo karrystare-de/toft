@@ -249,29 +249,92 @@ describe('what is still open', () => {
     expect(posted(page, 'status')).toEqual([expect.objectContaining({ tasks: [one('owner').id] })])
     expect(has(page, TASK)).toBe(true)
   })
-  it('is given a day at once: all of it, or what is ticked', async () => {
+  /** The buttons for several at once. */
+  const several = (page: ShownPage) => page.all('[aria-label="Several at once"] button').map((one) => plain(one.textContent))
+  const tickOf = (page: ShownPage, title: string) => page.the('input[type=checkbox]', title)
+  /** Enter where the focus is: a browser presses the button that has it. */
+  const enter = async (page: ShownPage) => {
+    const at = document.activeElement
+    await page.press('Enter')
+    if (at instanceof HTMLButtonElement) await page.click(at)
+  }
+  /** The focus is there, and on nothing that a press does something with. */
+  const isAtTheList = () => {
+    expect(document.activeElement?.closest('section')?.getAttribute('aria-label')).toBe('Still open')
+    expect(document.activeElement?.matches('a, button, input')).toBe(false)
+  }
+  const givenTo = (page: ShownPage) => posted(page, 'due').map((said) => new Set((said as { tasks: string[] }).tasks))
+  it('is given a day at once where it is ticked', async () => {
     const page = await show()
-    const all = week.open.open.tasks.map(({ id }) => id)
-    expect(said(page, 'Still open')).toContain('All 3 tasks to')
-    await page.click(page.the('input[type=checkbox]', TASK))
-    await page.click(page.the('input[type=checkbox]', 'owner'))
+    expect(several(page)).toEqual(['Give all 3 a day…Enter'])
+    await page.click(tickOf(page, TASK))
+    await page.click(tickOf(page, 'owner'))
     expect(said(page, 'Still open')).toContain('The 2 ticked to')
-    const two = [one(TASK).id, one('owner').id]
     await page.fill('The 2 ticked to: another day', '24 Dec')
     await page.press('Enter')
-    expect(new Set((posted(page, 'due')[0] as { tasks: string[] }).tasks)).toEqual(new Set(two))
+    expect(givenTo(page)).toEqual([new Set([one(TASK).id, one('owner').id])])
     expect(posted(page, 'due')[0]).toMatchObject({ due: '24 Dec' })
-    await later(ENOUGH)
-    await page.click(page.button('Undo'))
-    await later(ENOUGH)
-    await page.click(page.the('[data-rows=open] button', 'Tomorrow'))
-    expect(new Set((posted(page, 'due')[1] as { tasks: string[] }).tasks)).toEqual(new Set(all))
+  })
+  it('is given a day, all of it, by a press of its own, which says how many', async () => {
+    const page = await show()
+    const its = week.open.open.tasks.map(({ id, edit }) => [id, edit])
+    await page.click(page.button('Give all 3 a day…'))
+    expect(posted(page, 'due')).toEqual([])
+    expect(asked(page)).toBe('Give all 3 tasks a day')
+    await page.click(inBox(page, 'Tomorrow'))
+    expect(posted(page, 'due')).toEqual([{ due: 'tomorrow', tasks: its.map(([id]) => id), seen: Object.fromEntries(its) }])
     expect(said(page, 'Still open')).not.toContain('Several at once')
+  })
+  it('counts among all of it what the list does not show', async () => {
+    const [first] = week.open.open.tasks
+    if (!first) throw new Error('nothing is open')
+    week.open.open.tasks = Array.from({ length: 14 }, (_, at) => ({ ...first, id: `T${at}`, title: `Task ${at}` }))
+    const page = await show()
+    expect(rows(page, 'open').length).toBeLessThan(14)
+    await page.click(page.button('Give all 14 a day…'))
+    expect(asked(page)).toBe('Give all 14 tasks a day')
+    expect(plain(page.all('.form-box')[0]?.textContent ?? '')).toContain('also those that the list does not show')
+    await page.click(inBox(page, 'Tomorrow'))
+    expect(givenTo(page)[0]?.size).toBe(14)
+  })
+  it('never goes from what was ticked to all of it: by the same press again', async () => {
+    const page = await show()
+    await page.click(tickOf(page, TASK))
+    page.the('[aria-label="Several at once"] button', 'Tomorrow').focus()
+    await enter(page)
+    expect(givenTo(page)).toEqual([new Set([one(TASK).id])])
+    isAtTheList()
+    for (let n = 0; n < 3; n += 1) {
+      await later(ENOUGH)
+      await enter(page)
+    }
+    expect(givenTo(page)).toHaveLength(1)
+    expect(page.all('.form-box')).toEqual([])
+  })
+  it('never goes from what was ticked to all of it: as another window took the ticked one', async () => {
+    const page = await show()
+    await page.click(tickOf(page, TASK))
+    page.the('[aria-label="Several at once"] button', 'Tomorrow').focus()
+    week.open.open.tasks = week.open.open.tasks.filter(({ title }) => title !== TASK)
+    await later(60_000)
+    expect(has(page, TASK)).toBe(false)
+    isAtTheList()
+    await enter(page)
+    expect(posted(page, 'due')).toEqual([])
+  })
+  it('takes the second click of two for none, once the ticks went', async () => {
+    const page = await show()
+    await page.click(tickOf(page, TASK))
+    await page.click(page.the('[aria-label="Several at once"] button', 'Tomorrow'))
+    await page.click(page.button('Give all 2 a day…'))
+    expect(page.all('.form-box')).toEqual([])
+    await later(ENOUGH)
+    await page.click(page.button('Give all 2 a day…'))
+    expect(asked(page)).toBe('Give all 2 tasks a day')
   })
   it('is dropped at once only where it was ticked', async () => {
     const page = await show()
-    const several = () => page.all('[aria-label="Several at once"] button').map((one) => plain(one.textContent))
-    expect(several().some((name) => name.startsWith('Drop'))).toBe(false)
+    expect(several(page).some((name) => name.startsWith('Drop'))).toBe(false)
     await page.click(page.the('input[type=checkbox]', TASK))
     await page.click(page.the('[aria-label="Several at once"] button', 'Drop it'))
     expect((posted(page, 'status')[0] as { tasks: string[] }).tasks).toEqual([one(TASK).id])

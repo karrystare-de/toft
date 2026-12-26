@@ -25,6 +25,7 @@ async function send(day: string): Promise<void> {
 
 <template>
   <FormBox :title="title" @cancel="emit('close')">
+    <slot />
     <DayPick label="The day it is due" :unavailable="giving" @pick="send" @type="typed = $event" @enter="send" />
     <ErrorBox v-if="why" :issue="why" />
     <div class="row end">
