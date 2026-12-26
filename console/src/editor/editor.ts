@@ -26,6 +26,7 @@ import { arrive, held } from './held'
 import { goOn } from './lists'
 import { look, marked } from './look'
 import { slash } from './menu'
+import { picked } from './picked'
 import { preview } from './preview'
 import { sectionAt } from './sections'
 import { sheets } from './sheets'
@@ -125,7 +126,7 @@ const marks = new Compartment()
 /** What helps with Markdown. Shift+Enter is a new line and nothing more, wherever it is pressed. */
 const helpers = keymap.of([{ key: 'Enter', run: goOn, shift: insertNewline }, { key: 'Mod-.', run: tick }, { key: 'Mod-b', run: bold }, { key: 'Mod-i', run: italic }])
 /** Shows the Markdown formatted and helps with it, or not: from the change on that makes a paragraph too
- * long, not after. `asked`: the page's part in it. */
+ * long, not after. `asks` and `copies`: what the page does for it. */
 const colours = (doc: Text, { asks, copies }: Pick<Opening, 'asks' | 'copies'>): Extension => {
   const marksFor = (without: string | null) => (without === null ? [
     marked(), preview(copies), slash(!!asks), helpers, tabs, sheets, copies ? keymap.of([{ key: 'Mod-Shift-h', run: copyBlock(copies) }]) : [],
@@ -177,7 +178,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       doc,
       selection: { anchor: cursor },
       extensions: [
-        exact(ends), history(), language === 'sql' ? [sql(engine), sqlBox(!!chooses)] : [follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
+        exact(ends), history(), language === 'sql' ? [sql(engine), sqlBox(!!chooses)] : [picked, follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
         takes ? files(takes, asks) : [], keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,

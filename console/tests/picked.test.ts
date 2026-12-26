@@ -2,7 +2,7 @@
 // place (`picked.ts`). That the browser would take rows of a table apart is only to be seen in a
 // browser: here it is that the event is ours, and what it writes. `«` and `»` stand around what is picked.
 import type { EditorView } from '@codemirror/view'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { now, opened, pressIn, useEditors } from './hands'
 
 useEditors()
@@ -84,6 +84,19 @@ describe('the word of an input method', () => {
     const last = view.contentDOM.querySelector('.cm-line:last-child') as HTMLElement
     await first(view, 'v', [last, last.childNodes.length])
     expect(now(view)).toBe('one\nv¦four')
+  })
+  it('also in a text that is too long for a look', () => {
+    const view = opened(`${'a '.repeat(60_000)}\n«one» three`)
+    composition(view, 'compositionstart')
+    expect(view.state.doc.toString().slice(-7)).toBe('\n three')
+  })
+  it('a first event without letters moves no cursor', () => {
+    const view = opened('one\n«two\nthree\n»four')
+    composition(view, 'compositionstart')
+    view.contentDOM.querySelector('.cm-line:last-child')?.append('xyz')
+    const moves = vi.spyOn(document.getSelection() as Selection, 'collapse')
+    view.contentDOM.dispatchEvent(new InputEvent('input', { inputType: 'deleteContentBackward', bubbles: true, composed: true }))
+    expect(moves).not.toHaveBeenCalled()
   })
   it('no line changes its look before the word is done', async () => {
     const rowsIn = (view: EditorView) => view.contentDOM.querySelectorAll('.cm-row').length

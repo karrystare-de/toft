@@ -1,9 +1,10 @@
 // Ctrl+B and Ctrl+I: the picked words are bold, or in italics, and again they are not. What is written
-// is Markdown's own sign around the words of each line, so nothing shows that is not in the text.
+// is Markdown's own sign around the words of each line, so nothing shows that is not in the text. The same
+// key pressed again leaves the text as it was.
 import { isolateHistory } from '@codemirror/commands'
 import { ensureSyntaxTree } from '@codemirror/language'
-import type { ChangeSpec, EditorState, Line } from '@codemirror/state'
-import type { Command } from '@codemirror/view'
+import type { ChangeSpec, EditorSelection, EditorState, Line, Text, TransactionSpec } from '@codemirror/state'
+import type { Command, EditorView } from '@codemirror/view'
 import type { SyntaxNode, Tree } from '@lezer/common'
 import { linksIn } from './links'
 import { leadOf, lengthOf } from './lists'
@@ -123,6 +124,33 @@ function on(state: EditorState, tree: Tree, kind: Kind, span: Span): ChangeSpec[
   ]
 }
 
+/** The signs of the kind around `span`, or at its ends, that Markdown takes for letters: it does so between a
+ * full stop and a letter (`**two.**Three`), and in Chinese at every one. */
+function loose(state: EditorState, tree: Tree, { sign: { length: many } }: Kind, { from, to }: Span): [Span, Span] | null {
+  const line = state.doc.lineAt(from)
+  const isOne = (run: string) => (many === 2 ? run.length > 1 : run.length % 2 === 1)
+  const isSign = (at: number) => tree.resolveInner(at, 1).name === 'EmphasisMark'
+  const text = line.text.slice(0, to - line.from)
+  const endOf = (words: string) => /(?<!\\)\**$/.exec(words)?.[0] ?? '' // behind a `\` one is a letter
+  const startOf = (words: string) => /^\**/.exec(words)?.[0] ?? ''
+  const words = text.slice(from - line.from)
+  if (isOne(endOf(text.slice(0, from - line.from))) && isOne(startOf(line.text.slice(text.length))) && !isSign(from - 1) && !isSign(to)) {
+    return [{ from: from - many, to: from }, { from: to, to: to + many }]
+  }
+  const [first, last] = [startOf(words), endOf(words)]
+  if (first.length + last.length >= words.length || !isOne(first) || !isOne(last) || isSign(from) || isSign(to - 1)) return null
+  return [{ from, to: from + many }, { from: to - many, to }]
+}
+
+/** What takes back what the key did last, as long as the text and what is picked are as it left them. */
+const presses = new WeakMap<EditorView, { kind: Kind; doc: Text; selection: EditorSelection; back: TransactionSpec }>()
+function press(view: EditorView, kind: Kind, spec: TransactionSpec): void {
+  const { state } = view
+  const tr = state.update(spec, { scrollIntoView: true, annotations: isolateHistory.of('full') })
+  view.dispatch(tr)
+  presses.set(view, { kind, doc: view.state.doc, selection: view.state.selection, back: { changes: tr.changes.invert(state.doc), selection: state.selection, userEvent: 'input.format' } })
+}
+
 /** With nothing picked, and the cursor in no word: signs for what is typed next, or the end of them. */
 function atCursor(state: EditorState, tree: Tree, kind: Kind, at: number): { changes: ChangeSpec[]; cursor: number } | null {
   const { from, text } = state.doc.lineAt(at)
@@ -148,12 +176,16 @@ const turn = (kind: Kind): Command => (view) => {
   const { main } = state.selection
   const tree = ensureSyntaxTree(state, state.doc.lineAt(main.to).to, SOON)
   if (!tree) return true
-  const annotations = isolateHistory.of('full')
+  const last = presses.get(view)
+  if (last?.kind === kind && last.doc === state.doc && last.selection.eq(state.selection)) {
+    press(view, kind, last.back)
+    return true
+  }
   const word = main.empty ? state.wordAt(main.head) : null
   const isIn = word && word.from < main.head && word.to > main.head
   if (main.empty && !isIn) {
     const now = atCursor(state, tree, kind, main.head)
-    if (now) view.dispatch({ changes: now.changes, selection: { anchor: now.cursor }, scrollIntoView: true, annotations, userEvent: now.changes.length ? 'input.format' : 'select' })
+    if (now) press(view, kind, { changes: now.changes, selection: { anchor: now.cursor }, userEvent: now.changes.length ? 'input.format' : 'select' })
     return true
   }
   const picked: Span = isIn ? word : main
@@ -163,13 +195,17 @@ const turn = (kind: Kind): Command => (view) => {
     words.push(...wordsIn(state, tree, line, picked))
     at = line.to + 1
   }
-  const [first, last] = [words[0], words.at(-1)]
-  if (!first || !last) return true
-  const isDone = words.every((span) => isAll(state, tree, kind, span))
-  const changes = state.changes(isDone ? words.flatMap((span) => off(state, tree, kind, span)) : words.filter((span) => !isAll(state, tree, kind, span)).flatMap((span) => on(state, tree, kind, span)))
-  const [start, end] = [changes.mapPos(first.from, 1), changes.mapPos(last.to, -1)]
-  const [anchor, head] = main.empty ? [changes.mapPos(main.head), changes.mapPos(main.head)] : main.anchor > main.head ? [end, start] : [start, end]
-  view.dispatch({ changes, selection: { anchor, head }, scrollIntoView: true, annotations, userEvent: 'input.format' })
+  const [first, end] = [words[0], words.at(-1)]
+  if (!first || !end) return true
+  const has = words.map((span) => ({ span, isAll: isAll(state, tree, kind, span), signs: loose(state, tree, kind, span) }))
+  const isDone = has.every((one) => one.isAll || one.signs)
+  const changes = state.changes(has.flatMap(({ span, isAll, signs }): ChangeSpec[] => {
+    if (isDone) return isAll ? off(state, tree, kind, span) : signs ?? []
+    return isAll || signs ? [] : on(state, tree, kind, span)
+  }))
+  const [start, stop] = [changes.mapPos(first.from, 1), changes.mapPos(end.to, -1)]
+  const [anchor, head] = main.empty ? [changes.mapPos(main.head), changes.mapPos(main.head)] : main.anchor > main.head ? [stop, start] : [start, stop]
+  press(view, kind, { changes, selection: { anchor, head }, userEvent: 'input.format' })
   return true
 }
 export const bold = turn(BOLD)

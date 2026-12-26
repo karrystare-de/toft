@@ -354,7 +354,7 @@ address for good, stop the console and delete `console.json`.
   are large, words between `**` bold, a list has its dots, a checklist its boxes. The line the cursor is
   in, and each line you picked, shows its Markdown signs, as long as the text has the focus. That is how
   it looks and no more: what is stored, what you copy and what a search finds is the Markdown, letter for
-  letter as you typed it. An older version, and two that are compared, show as plain Markdown. So do, in
+  letter as you typed it. Two versions that are compared show as plain Markdown. So do, in
   the text, a `[word]` with no address, a heading that has a line of `===` under it, HTML and front
   matter. A picture of another computer is not loaded, and its line says so.
 - **What toft puts in a text** is only what one of these keys asks for, and one `Ctrl`+`Z` takes it out:
@@ -364,7 +364,8 @@ address for good, stop the console and delete `console.json`.
   - `Ctrl`+`.` ticks the line, or takes the tick off; so does a click on its box. With several lines
     picked, all are ticked when one is open.
   - `Ctrl`+`B` and `Ctrl`+`I` put `**` and `*` around the words you picked, in each line of them, or
-    around the word the cursor is in; pressed again, they take them off.
+    around the word the cursor is in; pressed again, they take them off. Markdown does not take every such sign:
+    right between a full stop or a bracket and a letter (`**two.**Three`) the stars stay in sight.
   - `/` at the start of a line, or after a space, opens a menu. Type on to narrow it, and `Enter` takes what
     is marked. With the `/` alone nothing is, and behind other words neither, as `Run chkdsk /f` is a sentence: `Enter`
     is a line end then, until you mark one with `↓`. A click takes one at once. `Esc` leaves what you typed. It

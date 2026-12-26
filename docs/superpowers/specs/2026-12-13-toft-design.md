@@ -9336,6 +9336,8 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
 - **Enter** goes on with a list, a checklist or a quote, and on an empty line ends it, one level at a time.
   Later numbers stay as they are: to number them anew would change lines nobody touched. Shift+Enter is a
   line end alone. **Ctrl+.** ticks a line (Ctrl+Enter opens a link already). Ctrl+B and Ctrl+I give each picked line its own signs.
+  Pressed twice they leave the text and what is picked as they were. That also holds where Markdown takes the signs for
+  letters, as in `**two.**Three`: they come off again, at once or later.
 - **The `/` menu** opens only for a `/` that is typed at a line's start or after a space, and never in code, nor in a
   code word that has no end yet. With the `/` alone, Enter is a line end: a line that ends in `/` must be possible to
   type. With letters behind it Enter takes the first that fits, but only at the start of a line: behind blanks, the

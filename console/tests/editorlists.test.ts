@@ -177,3 +177,59 @@ it('what Ctrl+B and Ctrl+I write shows as they mean it', () => {
   view.dispatch({ selection: { anchor: view.state.doc.length } })
   expect([view.state.doc.toString(), linesShown(view)[0]]).toEqual(['- one ***two*** three\n', '- one two three'])
 })
+describe('Ctrl+B and Ctrl+I pressed twice', () => {
+  it.each(['one «two.»Three', 'a«(b)»c', '“«a»”b', 'các«“từ”»này', '中文«中文。»中文', '**ab**«cd»', '«a **b» c**', '**a «b» c**', '***«a»***', 'a ¦', 'a **b¦**', 'a b¦c d', '- «a.»b\n- c.\n\n| «d» | e |'])('leave %s as it was', (before) => {
+    for (const keys of ['Ctrl+B', 'Ctrl+I']) {
+      const view = opened(before)
+      for (let i = 0; i < 3; i += 1) {
+        pressIn(view, keys)
+        pressIn(view, keys)
+        expect(now(view)).toBe(now(opened(before)))
+      }
+      editor()?.close()
+    }
+  })
+  it('do so later too, where Markdown takes no sign, and with both keys', () => {
+    const view = opened('one «two.»Three')
+    const again = (from: number, to: number, keys: string) => {
+      view.dispatch({ selection: { anchor: 0 } })
+      view.dispatch({ selection: { anchor: from, head: to } })
+      pressIn(view, keys)
+      return now(view)
+    }
+    pressIn(view, 'Ctrl+B')
+    expect(now(view)).toBe('one **«two.»**Three')
+    expect(again(6, 10, 'Ctrl+I')).toBe('one ***«two.»***Three')
+    expect(again(7, 11, 'Ctrl+B')).toBe('one *«two.»*Three')
+    expect(again(5, 9, 'Ctrl+I')).toBe('one «two.»Three')
+    expect(again(4, 8, 'Ctrl+B')).toBe('one **«two.»**Three')
+    expect(again(4, 12, 'Ctrl+B')).toBe('one «two.»Three') // with its signs picked
+  })
+  it('leave a sign that is a letter', () => {
+    const view = opened('2 \\*«3»\\* 4')
+    pressIn(view, 'Ctrl+I')
+    expect(now(view)).toBe('2 \\**«3»*\\* 4')
+  })
+  it('leave any words as they were, at once and later', () => {
+    let seed = 58
+    const any = <T>(...all: T[]): T => { seed = (seed * 1103515245 + 12345) % 2147483648; return all[Math.floor(seed / 2147483648 * all.length)] as T }
+    const view = opened('')
+    for (let i = 0; i < 400; i += 1) {
+      const words = Array.from({ length: any(3, 6, 9, 12) }, () => any('a', 'b', 'c ', ' ', '(', ')', '.', '“', '”', ',', '中文', 'từ', '1', '-', '!', '\n'))
+      const [text, anchor, head] = [words.join(''), any(0, 1, 2, 3, 4), any(2, 3, 5, 6, 8)]
+      const [from, to] = [anchor, head].map((at) => Math.min(at, text.length)) as [number, number]
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: from, head: to } })
+      const keys = any('Ctrl+B', 'Ctrl+I')
+      pressIn(view, keys)
+      const [once, { main }] = [view.state.doc.toString(), view.state.selection]
+      pressIn(view, keys)
+      expect([view.state.doc.toString(), view.state.selection.main.anchor, view.state.selection.main.head], once).toEqual([text, from, to])
+      if (from === to) continue
+      pressIn(view, keys)
+      view.dispatch({ selection: { anchor: 0 } })
+      view.dispatch({ selection: { anchor: main.anchor, head: main.head } })
+      pressIn(view, keys)
+      expect(view.state.doc.toString(), `${JSON.stringify(text)} ${from}-${to} ${keys}: ${JSON.stringify(once)}`).toBe(text)
+    }
+  })
+})

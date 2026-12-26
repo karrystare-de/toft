@@ -9,7 +9,6 @@ import { visible } from '../text'
 import { type Copies, CopyButton, sqlIn } from './code'
 import { seenIn } from './links'
 import { barePartsOf, isBare, nearChanged, nearness, type Part } from './near'
-import { picked } from './picked'
 import { Box } from './ticks'
 import { cellsOf, type Column, columnsOf, type Table, tableOf } from './tables'
 
@@ -291,4 +290,4 @@ export function hiddenTo(view: EditorView, at: number): number | null {
   return end
 }
 
-export const preview = (copies?: Copies): Extension => [nearness(), copies ? copying.of(copies) : [], picked, shown]
+export const preview = (copies?: Copies): Extension => [nearness(), copies ? copying.of(copies) : [], shown]

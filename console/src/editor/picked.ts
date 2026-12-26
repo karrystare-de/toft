@@ -45,7 +45,7 @@ const words = ViewPlugin.define((view) => {
     const letters = (event as InputEvent).data ?? ''
     const nodes = (seen?.takeRecords() ?? []).flatMap(({ addedNodes, target }) => [target, ...addedNodes]).filter((node) => node instanceof Text && node.isConnected)
     ends()
-    const node = nodes.find((one) => one.nodeValue?.includes(letters))
+    const node = letters ? nodes.find((one) => one.nodeValue?.includes(letters)) : undefined
     const root = view.root as Document // Edge and Chrome tell of the selection in a shadow tree there alone
     const selection = root.getSelection ? root.getSelection() : document.getSelection()
     if (node && selection && !nodes.includes(selection.focusNode as Node)) selection.collapse(node, (node.nodeValue?.lastIndexOf(letters) ?? 0) + letters.length)
@@ -68,4 +68,6 @@ const words = ViewPlugin.define((view) => {
   },
 })
 
+/** Before the part that draws the lines (`preview.ts`): it draws them once more without what was picked,
+ * and then not before the word is done. */
 export const picked = [letters, words]
