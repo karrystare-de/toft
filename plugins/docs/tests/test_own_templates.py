@@ -179,7 +179,10 @@ def test_a_dry_run_says_what_a_save_would_do_and_does_nothing(s):
 
 
 def test_a_save_and_a_reset_are_undone_and_nothing_written_goes(s):
-    first, second = save(s), save(s, text="## Two\n")
+    first = save(s)
+    made = ok(s.dispatch("docs.new", title="X", template="decision"))["id"]
+    was = show(s, made)
+    second = save(s, text="## Two\n")
     reset = ok(s.dispatch("docs.template_reset", template="decision"))
     offered = ok(s.dispatch("docs.undoable"))["changes"]
     assert [one["operation"] for one in offered] == [
@@ -196,6 +199,7 @@ def test_a_save_and_a_reset_are_undone_and_nothing_written_goes(s):
     assert shown(s)["own"] is False
     assert len(ok(s.dispatch("docs.template_versions", template="decision"))["versions"]) == 3
     refused(s.dispatch("docs.undo", run_id=first["undo"]), "CHANGE_NOT_FOUND")
+    assert show(s, made) == was  # the document that was made of the first is as it was
 
 
 def test_an_undo_after_another_change_is_refused(s):
