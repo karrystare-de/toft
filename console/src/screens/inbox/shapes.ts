@@ -32,8 +32,8 @@ export interface Capture {
   initiative_id: string | null
   why: string | null
 }
-/** `waiting`: how many there are, shown or not. */
-export interface Found { captures: Capture[]; waiting: number }
+/** `waiting`: how many there are, shown or not. `kinds`: what a document can be, besides a task. */
+export interface Found { captures: Capture[]; waiting: number; kinds: string[] }
 /** What became of some that were filed or deleted, and what a dry run says would. */
 export interface Sorted {
   changed: number

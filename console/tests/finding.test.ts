@@ -23,6 +23,9 @@ const rows = (page: ShownPage) => page.all('main tbody tr').filter((row) => row.
 const LISTS: [string, string, Answers, string, (page: ShownPage) => number][] = [
   ['tasks', '/l/acme/tasks', { [`${AT}/tasks`]: { ...TASKS, tasks: first(TASKS.tasks.filter((one) => one.status === 'open'), { title: SAID }) } }, 'Find a task', (page) =>
     page.all('.task-card').length],
+  ['captures', '/l/acme/inbox', { [`${AT}/inbox`]: { ...REAL.inbox.found, captures: first(REAL.inbox.found.captures, { name: SAID }) } }, 'Find a capture', (page) => page.all('.captures > li').length],
+  ['captures by a tag', '/l/acme/inbox', { [`${AT}/inbox`]: { ...REAL.inbox.found, captures: first(REAL.inbox.found.captures, { tags: `x, ${SAID}` }) } }, 'Find a capture', (page) =>
+    page.all('.captures > li').length],
   ['scopes', '/l/acme/storage', { [`${AT}/storage/scopes`]: { ...REAL.storage.scopes, scopes: first(REAL.storage.scopes.scopes, { purpose: SAID }) } }, 'Filter scopes', rows],
   ['projects', '/l/acme/projects', { [`${AT}/projects`]: { projects: first(REAL.projects.list.projects, { purpose: SAID }), more: 0 } }, 'Filter projects', rows],
   ['pipelines', '/l/acme/pipelines', { [`${AT}/pipelines`]: { pipelines: first(REAL.pipelines.list.pipelines, { description: SAID }), more: 0 } }, 'Filter pipelines', rows],

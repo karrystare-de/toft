@@ -19,10 +19,16 @@ WORDS = ("text", "about")
 
 
 def found(asked: Asked) -> Report:
-    """What waits, the last captured first, and how many there are in all."""
+    """What waits, the last captured first, how many there are in all, and what a document among
+    them can be filed as beside a task."""
     listed = asked.read("inbox.list", limit=SHOWN)["captures"]
     many = len(listed) if len(listed) < SHOWN else _waiting(asked)
-    return {"captures": listed, "waiting": many}
+    kinds = [one["name"] for one in asked.read("docs.kinds").get("kinds", [])]
+    return {
+        "captures": listed,
+        "waiting": many,
+        "kinds": [kind for kind in kinds if kind != "daily log"],  # the days have those
+    }
 
 
 def counts(asked: Asked) -> Report:

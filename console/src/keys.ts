@@ -307,6 +307,7 @@ function isKept(found: Bound, target: EventTarget | null | undefined): boolean {
 }
 /** Whether Del there means the thing that the page is about, whose button is `button`: only while no
  * more than the page itself has the focus, or what is marked `data-del`, the thing's own title and
- * buttons. All else is of another thing: a row, a tag, a line, a tab; and a link leads to one. */
+ * buttons. All else is of another thing: a row, a tag, a line, a tab; and a link leads to one. A row that
+ * is marked `data-del="row"` is what its page's button is of, while it has the focus. */
 const isOfPage = (target: Element, button?: Element | null): boolean =>
-  target === document.body || !!button && target !== button && target.contains(button) || !!target.closest('[data-del]') && !target.closest('a[href]')
+  target === document.body || !!button && target !== button && target.contains(button) || !!target.closest('[data-del=row]') || !!target.closest('[data-del]') && !target.closest('a[href]')

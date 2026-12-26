@@ -89,9 +89,9 @@ describe('in the sources', () => {
 /** The page as it is built, which the console serves: what the packages in it do, too. */
 const BUILT: [part: RegExp, way: Way, times: number, why: string][] = [
   [/^index-.*js$/, 'fetch(', 2, '`recognise.ts` and `api.ts`'],
-  [/^index-.*js$/, 'import(', 12, '`lazily` and `fromConsole`, each with the parts and styles it needs, which come with it'],
+  [/^index-.*js$/, 'import(', 13, '`lazily` and `fromConsole`, each with the parts and styles it needs, which come with it'],
   [/^index-.*js$/, 'BroadcastChannel', 1, '`othertabs.ts`'],
-  [/^kinds-.*js$/, 'XMLHttpRequest', 1, '`library/sending.ts`'],
+  [/^index-.*js$/, 'XMLHttpRequest', 1, '`library/sending.ts`, which quick capture is ready with'],
   [/^editor-.*js$/, 'new Worker', 1, '`diagrams/draw.ts`'],
   [/^draw-.*js$/, 'new Image', 1, 'Cytoscape draws a picture in a node, when its style names one: ours names none'],
 ]

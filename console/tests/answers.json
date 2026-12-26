@@ -18069,6 +18069,22 @@
     "empty": {
       "captures": [],
       "waiting": 0,
+      "kinds": [
+        "note",
+        "concept",
+        "article",
+        "idea",
+        "problem",
+        "research",
+        "design",
+        "decision",
+        "pattern",
+        "runbook",
+        "case study",
+        "meeting notes",
+        "reference",
+        "snippet"
+      ],
       "warnings": []
     },
     "made": {
@@ -18274,6 +18290,22 @@
         }
       ],
       "waiting": 6,
+      "kinds": [
+        "note",
+        "concept",
+        "article",
+        "idea",
+        "problem",
+        "research",
+        "design",
+        "decision",
+        "pattern",
+        "runbook",
+        "case study",
+        "meeting notes",
+        "reference",
+        "snippet"
+      ],
       "warnings": []
     },
     "dry": {

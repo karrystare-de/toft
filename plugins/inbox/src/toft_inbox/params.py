@@ -122,16 +122,15 @@ class SortParams(Params):
     suggested: bool = field(
         default=False,
         metadata={
-            "help": "File each as toft inbox list suggests; one it suggests nothing for is left."
+            "help": "File each as toft inbox list suggests. One it suggests nothing for is left, "
+            "unless you give an initiative or a link for all."
         },
     )
     dry_run: bool = _dry_run()
 
     def __post_init__(self) -> None:
-        if self.suggested and (self.as_ is not None or self.initiative is not None):
-            raise invalid(
-                "`suggested` goes with neither `as_` nor `initiative`", "Pass one or the other."
-            )
+        if self.suggested and self.as_ is not None:
+            raise invalid("`suggested` does not go with `as_`", "Pass one or the other.")
 
 
 @dataclass(frozen=True, kw_only=True)

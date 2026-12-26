@@ -24,6 +24,7 @@ const STATES: State[] = [...addresses.map((one) => ({ ...one, name: one.address,
 const AT_ONCE: Record<string, string> = {
   'screens/daily/CarryBox.vue leaveThem': '“Look again” brings them back',
   'screens/documents/UnkeptBox.vue add': 'a new one is made beside what there is',
+  'screens/inbox/SortCard.vue dryRun': 'it changes nothing',
   'screens/lakes/ColumnsTab.vue summarize': 'it reads',
   'screens/lakes/ContractTab.vue check': 'it reads',
   'screens/lakes/TablePage.vue check': 'it reads',

@@ -155,6 +155,18 @@ def test_filing_by_suggestion_leaves_what_has_none(s, initiative):
     assert initiative in str(ok(s.dispatch("work.show", task=task["id"])))
 
 
+def test_an_initiative_for_them_all_goes_with_the_kind_suggested_for_each(s, initiative):
+    capture(s, "Bo sits on floor 3")
+    capture(s, "Call Anna about the lock")
+    ids = [one["id"] for one in listed(s).values()]
+    given = {"captures": ids, "initiative": "Oracle move"}
+    said = ok(s.dispatch("inbox.sort", **given, suggested=True, dry_run=True))
+    assert [(one["now"], one["initiative"]) for one in said["captures"]] == [
+        ("task", "Oracle move"), ("note", "Oracle move"),
+    ]  # fmt: skip
+    refused(s.dispatch("inbox.sort", **given, suggested=True, as_="task"), "INVALID_PARAMS")
+
+
 @pytest.mark.parametrize("operation", ["inbox.sort", "inbox.delete"])
 def test_a_dry_run_says_what_would_change_and_changes_nothing(s, operation):
     ids = [capture(s, f"Load {n} failed", kind=k)["id"] for n, k in enumerate(["note", "task"])]

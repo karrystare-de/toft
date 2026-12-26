@@ -100,6 +100,8 @@ export const ALONE = {
   // shell that a dialog has for something else. An idea has no Alt+I, which Edge keeps in a text
   asNote: 'Alt+N', asTask: 'Alt+T', asIdea: 'Alt+E', asLink: 'Alt+L', asFile: 'Alt+F', asLog: 'Alt+G',
   keepOpen: 'Alt+K',
+  // the inbox
+  fileIt: 'Alt+S', sortAll: 'Alt+G',
   // the vault, promote
   giveSecret: 'Alt+S', copySecret: 'Alt+P', // not Alt+C: who copies a link everywhere else pastes it next
   scan: 'Alt+S', leaveOut: 'Alt+L',

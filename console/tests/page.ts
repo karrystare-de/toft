@@ -15,6 +15,7 @@ import { type Level, start } from '../src/levels'
 import { forgetConsole } from '../src/recognise'
 import { newRouter } from '../src/router'
 import '../src/screens/designs/pages' // loaded late by the page, and here before any test
+import '../src/screens/inbox/pages'
 import '../src/screens/initiatives/pages'
 import '../src/screens/library/pages'
 import '../src/screens/notebooks/pages'

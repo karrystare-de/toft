@@ -222,8 +222,9 @@ class Sort(Several[SortParams]):
                     one.type, one.kind, one.name, clock.day_of(one.about["created_at"])
                 )
                 filed = one.is_now if says is None else says.kind
-                part_of = named_in(one.name, initiatives)
-                why = None if says is not None else "nothing is suggested for it"
+                part_of = within or named_in(one.name, initiatives)
+                if says is None and within is None and self.about is None:
+                    why = "nothing is suggested for it"
             if why is None and one.type != DOCUMENT and filed != one.is_now:
                 why = f"a {one.is_now} can't be filed as {filed}"
             plans.append(Plan(one.id, one, filed, part_of, why))

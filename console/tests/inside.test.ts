@@ -68,6 +68,7 @@ it.each(STATES)('$name: Del is the page’s only where the page’s own thing ha
     const button = its.button?.() ?? null
     for (const one of page.all(FOCUSABLE)) {
       one.focus()
+      if (one.closest('[data-del=row]')) continue // the row that the page is about while it has the focus: tests/inbox.test.ts
       if (document.activeElement !== one || !press() || one !== button && one.contains(button)) continue
       const name = one.matches('h1') ? 'its title' : nameOf(one)
       took.get(its.file)?.add(name)

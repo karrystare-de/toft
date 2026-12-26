@@ -30,10 +30,14 @@ def writing(text: str, number: int = 1, **more: Any) -> dict[str, Any]:
 
 
 def test_the_inbox_is_read_with_recording_off(start):
-    up = start({"inbox.list": {"captures": [{"id": A}]}})
+    kinds = {"kinds": [{"name": "note"}, {"name": "daily log"}, {"name": "runbook"}]}
+    up = start({"inbox.list": {"captures": [{"id": A}]}, "docs.kinds": kinds})
     said = up.browser.get(ACME + "inbox").json()
     assert (said["captures"], said["waiting"]) == ([{"id": A}], 1)
-    assert up.session("acme").calls == [("read", "inbox.list", {"limit": 500})]
+    assert said["kinds"] == ["note", "runbook"]
+    assert up.session("acme").calls == [
+        ("read", "inbox.list", {"limit": 500}), ("read", "docs.kinds", {}),
+    ]  # fmt: skip
 
 
 def test_a_full_page_says_how_many_wait_in_all_and_global_only_that(start):
