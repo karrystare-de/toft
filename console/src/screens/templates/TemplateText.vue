@@ -104,7 +104,7 @@ defineExpose({ put, focus })
     <div v-show="open" ref="box" class="editor" />
     <p v-if="open" class="muted small">
       <template v-if="fixed">Read-only here. Ctrl+F finds in the text.</template>
-      <template v-else>Markdown. A line that begins with ## is a section. Tab leaves the text, Alt+E goes to it, and F1 shows its keys. On a ## line, Alt with ↑ or ↓ moves its section.</template>
+      <template v-else>Markdown, and / puts in what you pick. A line that begins with ## is a section. Tab leaves the text (in a table press Esc first), Alt+E goes to it, and F1 shows its keys. On a ## line, Alt with ↑ or ↓ moves its section.</template>
     </p>
     <div class="row"><h2 class="grow">Its sections</h2><KeyButton v-if="!fixed" act="addSection" small :unavailable="cannot" @press="put(withOneMore(text))">Add a section</KeyButton></div>
     <ol v-if="sections.length" class="template-parts" aria-label="Its sections">

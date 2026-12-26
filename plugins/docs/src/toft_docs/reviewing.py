@@ -114,7 +114,10 @@ class Review(DocsRead):
                 logs = catalog.logs()
                 asks = asking(catalog, logs)
                 said, drafts = catalog.said_still_right(), catalog.drafts_since(cutoff)
-        questions = self.find(type=DOCUMENT, ids=list(asks), sort="-updated_at") if asks else []
+        # the last made first: a tick changes its document, which stays where its reader has it
+        questions = sorted(
+            self.find(type=DOCUMENT, ids=list(asks)), key=lambda one: one["id"], reverse=True
+        )
         away = {*asks, *logs, *drafts, *(id_ for id_, at in said.items() if at >= cutoff)}
         stale = [
             one

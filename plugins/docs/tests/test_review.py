@@ -113,12 +113,20 @@ def test_a_question_that_a_later_daily_log_has_taken_over_is_not_asked_twice(s, 
     assert [question for _, question in asked(s)] == ["When?"]
 
 
-def test_the_last_changed_is_first_and_a_long_list_says_how_many_there_are(s):
+def test_the_last_made_is_first_and_a_long_list_says_how_many_there_are(s):
     for n in range(4):
-        aged(new(s, f"Doc {n}", ASKED), days=n + 1)
+        new(s, f"Doc {n}", ASKED)
     found = review(s, limit=2)
-    assert [one["title"] for one in found["questions"]] == ["Doc 0", "Doc 1"]
+    assert [one["title"] for one in found["questions"]] == ["Doc 3", "Doc 2"]
     assert found["counts"][1] == {"why": "questions", "things": 4}
+
+
+def test_a_tick_moves_no_document_in_the_list(s):
+    ids = [new(s, f"Doc {n}", ASKED + "- [ ] When?\n") for n in range(3)]
+    was = [title for title, _ in asked(s)][::2]
+    for id_ in (ids[1], ids[0]):
+        ok(tick(s, id_, line=3))
+        assert list(dict.fromkeys(title for title, _ in asked(s))) == was
 
 
 def test_of_a_document_that_asks_a_lot_the_first_are_listed(s):

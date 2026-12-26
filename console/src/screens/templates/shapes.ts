@@ -48,7 +48,7 @@ export interface Saved extends Told { template: string; kind: string; version: n
 /** Its name as its draft has it: `data-pipeline`. */
 export const wordOf = (name: string): string => name.replaceAll(' ', '-')
 export const bare = (name: string): string => name.replace(/^personal:/, '')
-export const capital = (text: string): string => text.replace(/^./, (first) => first.toUpperCase())
+export const capital = (text: string): string => text.replace(/^(?:api$|.)/, (first) => first.toUpperCase())
 export const many = (count: number, what: string): string => `${count.toLocaleString('en')} ${what}${count === 1 ? '' : 's'}`
 /** What one that is made of it is called: `decision document`, `data pipeline design`. */
 export const documentOf = ({ name, kind }: Pick<Line, 'name' | 'kind'>): string => `${bare(name)} ${bare(name) === kind ? 'document' : 'design'}`
