@@ -230,7 +230,7 @@ def with_field(**fields: Any) -> dict[str, Any]:
     return {**EXAMPLE.to_dict(), **fields}
 
 
-@pytest.mark.parametrize(("version", "whose"), [(2, "newer"), (0, "older")])
+@pytest.mark.parametrize(("version", "whose"), [(3, "newer"), (0, "older")])
 def test_another_schema_version_is_refused_naming_the_one_this_toft_reads(version, whose):
     with pytest.raises(HandlerError) as e:
         PipelineDocument.from_dict(with_field(schema_version=version))
@@ -239,7 +239,7 @@ def test_another_schema_version_is_refused_naming_the_one_this_toft_reads(versio
         "UNSUPPORTED_SCHEMA_VERSION",
         ErrorCategory.UNSUPPORTED,
     )
-    assert "this toft reads 1" in error.message and whose in error.hint.lower()
+    assert "this toft reads 2" in error.message and whose in error.hint.lower()
 
 
 @pytest.mark.parametrize("version", ["1", 1.0, True, None])
@@ -303,7 +303,7 @@ def test_a_field_that_may_be_a_value_is_named_by_its_place():
 
 def test_a_newer_schema_version_is_said_before_the_fields_it_brought():
     with pytest.raises(HandlerError) as e:
-        strict({**given(labels=["x"]), "schema_version": 2})
+        strict({**given(labels=["x"]), "schema_version": 3})
     assert e.value.code == "UNSUPPORTED_SCHEMA_VERSION"
 
 
@@ -900,7 +900,7 @@ def test_the_steps_of_a_stored_text_are_those_its_document_has():
         "[]",
         '{"name":"p","steps":[]}',
         '{"name":"p","schema_version":1}',
-        '{"name":"p","schema_version":2,"steps":[]}',
+        '{"name":"p","schema_version":3,"steps":[]}',
         '{"name":"p","schema_version":true,"steps":[]}',
         '{"name":"p","schema_version":1,"steps":{}}',
         '{"name":"p","schema_version":1,"steps":[3]}',

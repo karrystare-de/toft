@@ -80,6 +80,8 @@ export interface Variable {
   /** What the document holds, as a person types it. */
   value: string | null
   is_text: boolean
+  /** It is a day, or a date word such as `@yesterday`. */
+  is_date?: boolean
 }
 export interface Revision { rev: number; saved_at: string; description: string | null; steps: number | null; problem: Issue | null }
 export interface Pipeline {

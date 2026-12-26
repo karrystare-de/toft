@@ -92,6 +92,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "mail.connector_schema": {"platform": "owa"},
     "notebook.list": {},
     "notebook.reach": {},
+    "pipeline.dates": {"name": "daily"},
     "pipeline.diff": {"name": "daily", "a": 1, "b": 2},
     "pipeline.list": {},
     "pipeline.load": {"name": "daily"},

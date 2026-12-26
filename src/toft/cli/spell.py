@@ -38,8 +38,9 @@ def command(
     hard: str = "",
 ) -> str:
     """The command that calls `info`'s operation with `params`, without what starts toft: each
-    param in `asks_for` is a placeholder. `hard`: see `command_line`."""
-    fields = [f for f in describe(info.params_cls) if f.name not in asks_for]
+    param in `asks_for` is a placeholder, beside what `params` has of it (the date words of the
+    values that were dropped). `hard`: see `command_line`."""
+    fields = [f for f in describe(info.params_cls) if f.name not in asks_for or f.name in params]
     given = {f.name: params[f.name] for f in fields if said(f, params)}
     group, _, verb = info.name.partition(".")
     words = [

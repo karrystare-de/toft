@@ -341,6 +341,14 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   What else a page does with what is typed goes in the form's slots `command` and `acts`: `typed()`
   gives the values, never a hidden one, and `show()` says on the fields what is wrong with them
   (`screens/tools/SaveForm.vue`).
+- **What stands above Run of a call with date words is what the call has** (`screens/search/days.ts`): the
+  server says which day `@yesterday` is, for what is typed now, again every half minute and whenever the
+  page is shown again. The start sends it along (`days`), and when the server has another day by then, or
+  the page had none to show, nothing starts: the new days stand there, and the button rests a moment. When
+  they can't be read the line says why, and asks again. The page works out no date
+  word itself, and shows no line that is of what was typed before. A form has it when its operation says
+  so (`dated`). A word that can't be read is said at its field: a page with a field for each variable
+  gives `placed`, which finds it. What is kept of a form, in the page or as a draft, is the word.
 - **What was typed in a run form and not run is there for who comes back to it** by any way
   (`screens/search/left.ts`): by level and form, in the page's memory only, and never what is typed
   hidden. A run that ended well drops it. A form over the page keeps nothing, unless it has a `draft`:
