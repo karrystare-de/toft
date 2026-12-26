@@ -12,6 +12,7 @@ from toft.runs.facade import RunsFacade
 from toft.runs.handlers import HANDLERS
 from toft.runs.presets import ARTIFACT_TYPE
 from toft.runs.reading import no_runs
+from toft.runs.tally import TALLIED, TallyRuns
 
 
 def last_run(dispatch: Callable[..., ExecutionResult], complete: str) -> str:
@@ -31,8 +32,9 @@ def last_run(dispatch: Callable[..., ExecutionResult], complete: str) -> str:
 MODULE = ModuleSpec(
     "runs",
     RunsConfig,
-    HANDLERS,
+    (*HANDLERS, TallyRuns),
     catalog=RunCatalog,
+    tally=TALLIED,
     artifact_types=(ARTIFACT_TYPE,),
     run_store=RunHistory.for_session,
     names={

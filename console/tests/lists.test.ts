@@ -40,7 +40,7 @@ const LISTS: Record<string, List> = {
   'What is still open': { at: 'review', answers: of('review'), rows: '[data-rows=open] > .week-row', named: 'open', under: true, rest: 'Show 4 moreEnter' },
   'What is not sorted yet': { at: 'review', answers: of('review'), rows: '[data-rows=captures] .week-row', named: 'captures', under: true, rest: 'Show 3 moreEnter' },
   'What got done': { at: 'review', answers: of('review'), rows: '[data-rows=done] .week-row', named: 'done', under: true, rest: 'Show 7 moreEnter' },
-  'What has a day': { at: 'review', answers: of('review'), rows: '[data-rows=planned] .week-row', named: 'planned', under: true, rest: 'Show 3 moreEnter' },
+  'What is planned': { at: 'review', answers: of('review'), rows: '[data-rows=planned] .week-row', named: 'planned', under: true, rest: 'Show 4 moreEnter' },
   'What was written': { at: 'review', answers: of('review'), rows: '[data-rows=written] .week-row', named: 'written', under: true, rest: 'Show 5 moreEnter' },
   'What failed in the week': { at: 'review', answers: of('review'), rows: '[data-rows=failed] .week-row', named: 'failed', under: true, rest: 'Show 3 moreEnter' },
   Runs: { at: 'runs', answers: { [`${AT}/runs`]: { runs: [...'CBA'].map((id) => row(id)), more: true }, [`${AT}/runs/counts`]: counts(40) }, rows: 'table.runs tbody tr', filter: 'Filter runs', rest: '3 of 40 shown' },
@@ -81,6 +81,8 @@ const LISTS: Record<string, List> = {
   'What was promoted before': { at: 'promote', answers: { [`${AT}/promote`]: REAL.promote.list, [`${AT}/promote/before`]: before }, rows: 'table.past tbody tr', named: 'before', under: true },
   'What a search found': { at: 'search', typed: 'sales', answers: { ...of('search'), [`${AT}/search`]: { ...REAL.search, artifacts: ['H1', 'H2', 'H3'].map((id) => ({ ...REAL.search.artifacts[0], id })) } }, rows: '.result', filter: 'Search everything' },
   'The operations of a search': { at: 'search', typed: 'storage', answers: of('search'), rows: '.commands a', named: 'operations', under: true },
+  'What each level takes': { at: '/global', answers: { '/api/global': REAL.global.every }, rows: '.every-storage tbody tr', levels: true },
+  'The hours of each level': { at: '/global', answers: { '/api/global': REAL.global.every }, rows: '.every-hours tbody tr', named: 'hours', under: true, levels: true },
   'The levels, in Global': { at: '/global/search', answers: {}, rows: '.levels a', filter: 'Search every level', levels: true },
 }
 const shown = async (list: List): Promise<ShownPage> => {
@@ -217,7 +219,7 @@ it.each(LONGER)('back in %s has the row again that showed once more were asked f
  * nothing (its lists are above). */
 const NO_ROWS = ['graph', 'lakes/:name', 'promote']
 /** The tables of a page beside its list, or without one: nobody walks through sizes. */
-const NO_LIST = ['storage/usage']
+const NO_LIST = ['storage/usage', 'global']
 /** Where the things that a page lists have their pages, as in `runs` and `runs/:runId`: what the page's
  * data holds is linked there, whatever the page looks like and whether or not it marks its rows. */
 const ELSE: Record<string, string> = {

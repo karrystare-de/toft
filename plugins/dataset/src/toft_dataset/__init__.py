@@ -10,6 +10,7 @@ from toft_dataset import contracts, doctor, downloading, facts, handlers, manage
 from toft_dataset.catalog import DatasetCatalog
 from toft_dataset.configs import DatasetConfig
 from toft_dataset.facade import DatasetFacade
+from toft_dataset.tally import TALLIED, TallyTables
 
 # owns_scope=False: lakes are storage scopes of kind `lake`, which storage gives the dataset
 # module to write (its LAKE_OWNER); the module has no scope of its own
@@ -23,11 +24,13 @@ MODULE = ModuleSpec(
         *facts.HANDLERS,
         *quality.HANDLERS,
         *contracts.HANDLERS,
+        TallyTables,
         *doctor.HANDLERS,
     ),
     artifact_types=(LAKE_TABLE,),
     whereabouts={LAKE_TABLE: manage.WhereIs.name},
     catalog=DatasetCatalog,
+    tally=TALLIED,
     names={
         # a table field: the active lake_table artifacts, named alias.table (@last too)
         LAKE_TABLE: NameSource(

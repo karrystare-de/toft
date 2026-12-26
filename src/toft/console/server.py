@@ -65,6 +65,7 @@ from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.jupyter import Server as JupyterLab
 from toft.core.personal import PERSONAL
+from toft.core.tenant import locked_tenant
 
 API = "/api/"
 LEVELS = "/api/levels/"
@@ -731,6 +732,7 @@ class _Handler(RequestHandler):
         return {
             "levels": [{key: level.get(key) for key in LEVEL_KEYS} for level in listed],
             "selected": self.console.selected,
+            "held_to": locked_tenant(),
             "toft": self.console.toft,
             "version": __version__,
             "built": self.console.pages.built,
@@ -772,6 +774,8 @@ class _Handler(RequestHandler):
                 return work(None)
             said = await asyncio.to_thread(work, None)  # texts, which may be long to get ready
         elif level is None:
+            if route.apart:
+                return await levels.across(work, self._gone, **named)
             return await levels.command(work)
         else:
             if route.apart or route.brings:

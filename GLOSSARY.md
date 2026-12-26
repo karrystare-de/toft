@@ -96,7 +96,8 @@ _Avoid_: workspace, client, org
 
 **Global**:
 The view across personal and every tenant, for what is useful to see together, such as
-schedules and each tenant's metrics. It shows metadata only, never a tenant's content.
+schedules and each tenant's metrics. It shows metadata only, never a tenant's content: of an
+entry, when it is and how long.
 _Avoid_: dashboard, overview, workspace
 
 **Promote**:

@@ -33,6 +33,7 @@ from .conftest import job_starter, watched
 # {artifact} is one of its artifacts, {document} a document, {design} one that is a design, {task}
 # a task, {query} a query, {run} a run that ended, {job} one that runs
 CASES: dict[str, dict[str, Any] | str] = {
+    "artifacts.away": {"type": "task"},
     "artifacts.counts": {"level": "all", "tags": ["star"]},
     "artifacts.find": {"text": "raw", "status": "all", "level": "all", "wide": True},
     "artifacts.get": {"id": "{artifact}"},
@@ -176,6 +177,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "storage.trash_place": {"trash_id": "{trashed}"},
     "storage.whereabouts": {"id": "{artifact}"},
     "tenant.list": {},
+    "tenant.overview": "through a gateway, by itself: tests/unit/test_overview.py",
+    "tenant.week": "the same: tests/unit/test_week.py",
     "tenant.made_from": {"id": "{artifact}"},
     "tenant.personal_things": {"typed": "personal:"},
     "tenant.promote_kinds": {},
@@ -217,6 +220,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "work.undoable": {},
     "work.unfinished": {},
 }
+TOLD_FOR = "a child of tenant.overview, for every module at once: tests/unit/test_overview.py"
+CASES |= {m.tally.operation: TOLD_FOR for m in MODULES if m.tally is not None}
 # where a module keeps what its changes replaced, for the hour that each can be undone in
 KEPT_FOR_UNDO = {
     "artifacts": "changes", "day": "changes", "docs": "design_changes", "inbox": "changes",

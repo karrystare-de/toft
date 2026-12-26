@@ -254,6 +254,12 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
   'schedule/:id': { at: `schedule/${REVIEW}?on=2026-12-24T14:30`, answers: SCHEDULED },
   'tasks/:id': { at: 'tasks/W', answers: { '/api/levels/acme/tasks/W': weekly } },
 }
+const { every } = REAL.global
+/** With the month before, to pick from. */
+const EVERY_LEVEL: Answers = {
+  '/api/global': { ...every, trends: [...every.trends, { ...every.trends[0], by: 'month', begins: '2026-11-01' }] }, '/api/global/levels/acme': REAL.global.acme,
+  '/api/global/week': REAL.global.week, '/api/levels/personal/week': REAL.global.mine, '/api/levels/personal/week/free': REAL.global.free,
+}
 export const SCREENS = GROUPS.flatMap((group) => group.screens)
 export const addresses = [
   ...SCREENS.flatMap((screen) => (screen.pages ?? [screen]).map(({ path }) => ({
@@ -268,7 +274,7 @@ export const addresses = [
   // with an edit that is not saved
   { path: 'queries/:name', address: '/l/acme/queries/orders', typed: undefined, answers: { '/api/levels/acme/query/orders': REAL.queries.typed.query } },
   { path: 'schedule', address: '/l/acme/schedule?when=2026-12', typed: undefined, answers: SCHEDULED },
-  { path: GLOBAL.path, address: '/global', typed: undefined, answers: {} },
+  { path: GLOBAL.path, address: '/global?show=tasks&by=day', typed: undefined, answers: EVERY_LEVEL },
   ...SCREENS.flatMap(({ path, across }) => (across ? [{ path: `global/${path}`, address: `/global/${path}`, typed: undefined, answers: {} }] : [])),
 ]
 

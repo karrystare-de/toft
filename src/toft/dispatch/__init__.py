@@ -85,8 +85,19 @@ from toft.dispatch.module import (
 from toft.dispatch.planner import Plan, Planner, call_of, ticket_params
 from toft.dispatch.runlog import RunLog, scrubbed
 from toft.dispatch.shortcuts import RemoteFile
+from toft.dispatch.tally import (
+    Busy,
+    Daily,
+    Held,
+    Span,
+    Tallied,
+    Tally,
+    TallyHandler,
+    TallyParams,
+)
 
 __all__ = [
+    "Busy",
     "CLI_COMMANDS",
     "DOCTOR",
     "EXECUTOR_HISTORY_KEYS",
@@ -98,6 +109,7 @@ __all__ = [
     "SESSION_CALLER",
     "SHORTCUT_WORDS",
     "CsvOptions",
+    "Daily",
     "Delivery",
     "Dispatcher",
     "DoctorNote",
@@ -116,6 +128,7 @@ __all__ = [
     "HandOff",
     "HandlerState",
     "HandlerStateError",
+    "Held",
     "IfExists",
     "JsonOptions",
     "LateParams",
@@ -143,7 +156,12 @@ __all__ = [
     "RuntimeCall",
     "SafetyTier",
     "Shortcut",
+    "Span",
     "Staged",
+    "Tallied",
+    "Tally",
+    "TallyHandler",
+    "TallyParams",
     "Tenant",
     "RunThere",
     "TenantGateway",
