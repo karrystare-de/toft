@@ -21,7 +21,7 @@ from toft_schedule.addresses import addresses
 from toft_schedule.base import ScheduleRead
 from toft_schedule.changes import found_on
 from toft_schedule.entries import Entries, Entry
-from toft_schedule.occurring import Occurrence, is_series, next_ones, occurrence, rule_of
+from toft_schedule.occurring import Occurrence, is_over, is_series, next_ones, occurrence, rule_of
 from toft_schedule.params import ENTRY, ListParams, NamesParams, ShowParams, invalid
 from toft_schedule.reading import RANGE, Read, days_of, order
 from toft_schedule.telling import Line, changed_days, when_of, when_said, words_of
@@ -200,7 +200,7 @@ class Names(ScheduleRead):
     hidden = True
 
     def on_handle(self, request: Request[NamesParams]) -> Outcome:
-        its, typed, today = self.entries, request.params.typed, str(clock.today())
+        its, typed, today, zone = self.entries, request.params.typed, clock.today(), clock.zone()
         titles: dict[str, bool] = {}
         for personal in (False, True) if from_tenant(its.tenant) else (False,):
             try:
@@ -208,8 +208,9 @@ class Names(ScheduleRead):
                 if catalog is None:
                     continue
                 with catalog:
-                    over = {row.id: row.last is not None and row.last < today
-                            for row in catalog.every()}  # fmt: skip
+                    rows = catalog.every()
+                    days = catalog.days([row.id for row in rows])
+                over = {row.id: is_over(row, days[row.id], today, zone) for row in rows}
                 here = its.find(personal, status="active")
             except HandlerError:
                 if not personal:

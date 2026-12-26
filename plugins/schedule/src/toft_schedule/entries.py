@@ -34,7 +34,7 @@ from toft.core.titles import checked_title, closest, of_title
 from toft.dispatch import HandlerContext, Where
 from toft_schedule import clock
 from toft_schedule.catalog import DayRow, EntryRow, ScheduleCatalog
-from toft_schedule.occurring import rule_of
+from toft_schedule.occurring import is_over, rule_of
 from toft_schedule.params import ENTRY
 
 UPGRADE = "toft --tenant personal schedule list"
@@ -223,12 +223,13 @@ class Entries:
         if not here:
             raise self.not_found(title, personal=personal)
         catalog = self.catalog(personal=personal)
-        rows: dict[str, EntryRow] = {}
+        rows, days = dict[str, EntryRow](), dict[str, list[DayRow]]()
         if catalog is not None:
             with catalog:
                 rows = catalog.entries([own_part(one["id"]) for one in here])
-        today = str(clock.today())
-        left = [id_ for id_, row in rows.items() if row.last is None or row.last >= today]
+                days = catalog.days(rows)
+        today, zone = clock.today(), clock.zone()
+        left = [id_ for id_, row in rows.items() if not is_over(row, days[id_], today, zone)]
         ids = left if len(left) == 1 else [own_part(one["id"]) for one in here]
         if len(ids) == 1:
             return ids[0]

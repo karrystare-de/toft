@@ -183,6 +183,20 @@ def test_a_changed_day_after_an_earlier_end_is_told_of_too(s, weekly):
     assert len(changed["stays"]) == 1
 
 
+@pytest.mark.parametrize("own", [{"title": "The big one"}, {"kind": "deadline"}, {"at": "10:00"}])
+def test_a_changed_day_that_its_series_no_longer_reaches_is_not_lost(s, weekly, own):
+    """Whatever it has of its own: its time may be the series', which has ended before it, or
+    begins after it."""
+    update(s, weekly, on="10 Dec", **own)
+    update(s, weekly, on="21 Jan", **own)
+    ends = update(s, weekly, every=True, repeat="FREQ=WEEKLY;BYDAY=TH;UNTIL=20261231")
+    assert ends["stays"][-1].startswith("Thu 21 Jan 2027 ")
+    assert [day[:5] for day in days(s, "2027-01-18..2027-01-24")] == ["01-21"]
+    update(s, weekly, on="31 Dec", every=True, repeat="none")
+    assert [day[:5] for day in days(s, "2026-12-07..2026-12-13")] == ["12-10"]
+    assert [day[:5] for day in days(s, "2026-12-01..2027-01-31")] == ["12-10", "12-31", "01-21"]
+
+
 @pytest.mark.parametrize(
     ("rule", "first", "on", "to", "then"),
     [
@@ -335,3 +349,14 @@ def test_an_entry_is_named_by_its_title(s, weekly):
     new(s, "Tax", "2026-12-01")
     left = new(s, "Tax", "23 Dec")
     assert show(s, "Tax")["id"] == left
+
+
+@pytest.mark.parametrize("own", [{"day": "23 Dec"}, {"description": "Bring the forms."}])
+def test_a_series_that_has_only_a_changed_day_left_is_not_over(s, own):
+    """Its rule has ended, and one day of it is still to come: its title is not another's alone."""
+    ended = new(s, "Tax", "3 Dec", repeat="FREQ=WEEKLY;BYDAY=TH;UNTIL=20261224")
+    update(s, ended, on="24 Dec", **own)
+    update(s, ended, on="3 Dec", every=True, repeat="FREQ=WEEKLY;BYDAY=TH;UNTIL=20261217")
+    new(s, "Tax", "2026-12-31")
+    error = refused(s.dispatch("schedule.show", entry="Tax"), "ENTRY_AMBIGUOUS")
+    assert ended in error.hint

@@ -137,6 +137,12 @@ def test_the_titles_there_are(s, personal):
     assert set(names()) == {"Grants review", "Graduation", "personal:Dentist"}
 
 
+@pytest.mark.parametrize("repeat", [None, "yearly"])
+def test_what_is_next_of_an_entry_is_found_however_far_ahead(s, repeat):
+    id_ = new(s, "Passport", "2041-02-01", repeat=repeat)
+    assert show(s, id_)["coming"][0] == "Fri 1 Feb 2041 14:30-15:15"
+
+
 def test_an_entry_with_a_lost_title_or_a_damaged_rule_is_told(s):
     lost, damaged = new(s, "Lost"), new(s, "Damaged", repeat="weekly")
     rows("DELETE FROM artifacts WHERE id = ?", lost, module="artifacts")
