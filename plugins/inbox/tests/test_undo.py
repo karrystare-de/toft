@@ -3,6 +3,8 @@ is. What stops it all the same leaves a rest that the next try takes back."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -267,3 +269,17 @@ def test_a_restored_backup_keeps_no_undo_of_before_it(s):
     with InboxCatalog(staged / "inbox.sqlite") as restored:
         assert restored.change(done["undo"]) is None and restored.kept() == []
         assert restored.change(today_s["undo"]) is None
+
+
+def test_what_is_deleted_for_good_leaves_the_inbox_and_its_undo_as_they_were(s, monkeypatch):
+    """The trash is emptied while an Undo stands: that says so, and brings nothing back."""
+    ids = three(s)
+    done = ok(s.dispatch("inbox.delete", captures=ids[:2]))
+    with monkeypatch.context() as m:
+        m.setattr("toft_docs.clock.now", lambda: datetime.now(UTC) + timedelta(days=31))
+        ok(s.dispatch("docs.gc"))
+    gone = [one["id"] for one in ok(s.dispatch("artifacts.find", status="all"))["artifacts"]]
+    assert gone == ids[2:]
+    before = everything(s)
+    error = refused(s.dispatch("inbox.undo", run_id=done["undo"]), "CHANGED_SINCE")
+    assert error.hint and everything(s) == before and waiting(s) == ["Load 2 failed"]
