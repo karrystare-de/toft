@@ -46,6 +46,7 @@ HIT = {
     "snippet": str,
     "tags": list,
     "closed_at": str,
+    "updated": str,
     "level": str,
     "read_only": bool,
     "id": str,
@@ -184,7 +185,9 @@ def level_hits(
                 said = asked.may_hold(catalog.described(closed=closed, but=away))
                 best += islice(filter(asked.holds, said), p.limit - len(best))
         rows = catalog.tasks([one.id for one in best])
-    about = tasks.about(list(rows), personal=personal)
+    told = tasks.find(personal, ids=list(rows), status="all", wide=True) if rows else []
+    tasks.unsaid(*(own_part(one["name"]) for one in told))
+    about = {own_part(one["id"]): one for one in told}
     level, read_only, today = tasks.level(personal), tasks.read_only(personal), clock.today()
     found = []
     for one in best:
@@ -200,6 +203,7 @@ def level_hits(
             "snippet": snippet_of(one.text, words, starts=p.part),
             "tags": artifact["tags"].split(", ") if artifact["tags"] else [],
             "closed_at": row.closed_at,
+            "updated": artifact["updated_at"],
             "level": level,
             "read_only": read_only,
             "id": artifact["id"],

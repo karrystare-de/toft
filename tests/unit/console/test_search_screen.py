@@ -5,7 +5,9 @@ in a document names."""
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
+import pyarrow as pa
 import pytest
 
 from toft.contracts import Issue
@@ -188,3 +190,259 @@ def test_a_link_says_what_it_names(real, made):
     assert names("Mine", f"personal:{made['mine']}")["id"] == f"personal:{made['mine']}"
     assert names("Orders", made["mine"], "personal") is None  # personal learns of no tenant's
     assert names("Orders", D) is None
+
+
+# -- the SQL of queries, tasks, and the columns of tables ----------------------------------------
+
+
+def query(id_: str, **more: Any) -> dict[str, Any]:
+    return {
+        "id": id_, "name": f"name {id_}", "engine": "oracle", "rev": 3, "description": None,
+        "tags": ["a", "b/c"], "updated": "2026-12-03", "line": 12, "in_line": f"FROM **{id_}**",
+        "snippet": f"SELECT 1 FROM **{id_}** WHERE", "added": 1, "removed": 0, "changed": "x",
+    } | more  # fmt: skip
+
+
+def task(id_: str, **more: Any) -> dict[str, Any]:
+    return {
+        "id": id_, "title": f"title {id_}", "status": "open", "due": "2026-12-24", "late": False,
+        "priority": "high", "snippet": f"ask **{id_}**", "tags": ["a"], "closed_at": None,
+        "level": "tenant", "read_only": False, "updated": "2026-12-04",
+    } | more  # fmt: skip
+
+
+def told(up, source: str, query_: str = "text=q") -> dict[str, Any]:
+    said = up.browser.get(f"{ACME}search/{source}?{query_}")
+    assert said.status == 200, said.text
+    return said.json()
+
+
+def calls(up) -> list[tuple[str, dict[str, Any]]]:
+    """What was asked, in whichever session: each of these has a reader of its own."""
+    assert {how for how, _, _ in up.calls} <= {"read"}
+    return [(operation, params) for _, operation, params in up.calls]
+
+
+def test_the_sql_of_queries_is_looked_into_and_each_says_the_line(start):
+    up = start({"query.search": lambda s, limit, **p: {"queries": [
+        query("Q"), query("personal:R", in_line=None, line=None)][:limit]}})  # fmt: skip
+    said = told(up, "sql", "text=q&part=true&limit=4")
+    assert calls(up) == [
+        ("query.search", {"text": "q", "part": "true", "sql": True, "wide": True, "limit": 5})
+    ]
+    assert said == {
+        "artifacts": [
+            artifact("Q", type="query", snippet="FROM **Q**", line=12, tags="a, b/c",
+                     updated_at="2026-12-03"),
+            artifact("personal:R", type="query", snippet="SELECT 1 FROM **personal:R** WHERE",
+                     line=None, tags="a, b/c", updated_at="2026-12-03", level="personal",
+                     read_only=True),
+        ],
+        "more": False,
+        "warnings": [],
+    }  # fmt: skip
+    assert told(up, "sql", "text=q&limit=1")["more"] is True
+
+
+def test_tasks_are_found_and_each_says_how_far_it_is(start):
+    done = task("T", status="done", due=None, snippet=None)
+    up = start({"work.search": lambda s, limit, **p: {"tasks": [task("S"), done][:limit]}})
+    said = told(up, "tasks", "text=q&part=true&limit=4")
+    assert calls(up) == [("work.search", {"text": "q", "part": "true", "limit": 5})]
+    of = {"type": "task", "tags": "a", "updated_at": "2026-12-04"}
+    assert said["artifacts"] == [
+        artifact("S", **of, name="title S", snippet="ask **S**",
+                 task={"status": "open", "due": "2026-12-24", "late": False}),
+        artifact("T", **of, name="title T", snippet="",
+                 task={"status": "done", "due": None, "late": False}),
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("source", "type_", "operation"),
+    [("sql", "query", "query.search"), ("tasks", "task", "work.search"),
+     ("columns", "lake_table", "dataset.tables")],
+)  # fmt: skip
+def test_a_filter_by_another_type_asks_nothing_of_it(start, source, type_, operation):
+    up = start({})
+    said = told(up, source, "text=q&type=document")
+    assert said["artifacts"] == [] and calls(up) == []
+    told(up, source, f"text=q&type={type_}")
+    assert calls(up)[0][0] == operation
+
+
+@pytest.mark.parametrize(
+    "given",
+    [{"kind": "note"}, {"stage": "captured"}, {"tags": "a,b"}, {"level": "personal"},
+     {"since": "7d", "date": "created"}, {"before": "1d"}],
+)  # fmt: skip
+def test_the_page_s_filters_hold_for_them_too(start, given):
+    """`artifacts` knows what has a kind, a stage, a tag or a day: a query has no kind."""
+    left = {"artifacts": [artifact("B")]}
+    up = start({"query.search": {"queries": [query("A"), query("B"), query("C")]},
+                "artifacts.find": left})  # fmt: skip
+    said = told(up, "sql", "&".join(["text=q", *(f"{k}={v}" for k, v in given.items())]))
+    assert [one["id"] for one in said["artifacts"]] == ["B"] and not said["more"]
+    (_, (operation, params)) = calls(up)
+    assert operation == "artifacts.find" and params.items() >= {**given, "type": "query"}.items()
+
+
+LAKE = {
+    "dataset.tables": {"tables": [
+        {"table": "sales.orders", "artifact_id": "O"},
+        {"table": "sales.other", "artifact_id": None},
+    ]},
+    "dataset.columns": lambda s, tables, marks: {"left": [], "tables": [
+        {"table": name, "mark": "1", "problem": None,
+         "columns": [["id", "int64"], ["customer_id", "string"], ["customer", "string"],
+                     ["old_customer", "string"], ["customer_2", "string"]]}
+        for name in tables]},
+}  # fmt: skip
+
+
+def test_a_table_is_found_by_a_column_and_says_its_type(start):
+    up = start({**LAKE, "personal:dataset.tables": {"tables": [
+        {"table": "mine.orders", "artifact_id": "M"}]},
+        "personal:dataset.columns": LAKE["dataset.columns"]})  # fmt: skip
+    said = told(up, "columns", "text=orders.customer_i&part=true&limit=4")
+    first, second = said["artifacts"]
+    assert first == artifact(
+        "O", type="lake_table", name="sales.orders", snippet="**customer_id**", tags="",
+        updated_at=None, columns=[{"name": "customer_id", "type": "string"}], more_columns=0,
+    )  # fmt: skip
+    assert (second["id"], second["name"], second["level"], second["read_only"]) == (
+        "personal:M", "personal:mine.orders", "personal", True,
+    )  # fmt: skip
+    assert (said["left"], said["lost"]) == (0, 0) and said["at"]
+    said = told(up, "columns", "text=customer&limit=1")
+    (one,) = said["artifacts"]
+    assert [column["name"] for column in one["columns"]] == [
+        "customer",
+        "customer_id",
+        "customer_2",
+    ]
+    assert one["more_columns"] == 1 and said["more"] is True
+
+
+def test_the_columns_are_looked_at_before_anything_is_typed(start):
+    up = start(LAKE)
+    said = told(up, "columns", "")
+    assert (said["artifacts"], said["left"], said["warnings"]) == ([], 0, [])
+    asked = len(calls(up))
+    assert told(up, "columns", "text=customer")["artifacts"]
+    assert len(calls(up)) == asked  # what is known answers
+    assert told(up, "columns", "text=.")["artifacts"] == []
+
+
+def test_a_table_with_no_artifact_is_found_and_no_filter_keeps_it(start):
+    up = start({**LAKE, "artifacts.find": {"artifacts": [artifact("O")]}})
+    names = [one["name"] for one in told(up, "columns", "text=customer")["artifacts"]]
+    assert names == ["sales.orders", "sales.other"]
+    names = [one["name"] for one in told(up, "columns", "text=customer&tags=a")["artifacts"]]
+    assert names == ["sales.orders"]
+
+
+def test_personal_s_lakes_that_can_not_be_read_are_a_warning_in_personal_there_are_no_others(start):
+    outdated = failed("dataset.tables", "CATALOG_OUTDATED", ErrorCategory.CONFLICT)
+    up = start({**LAKE, "personal:dataset.tables": outdated})
+    said = told(up, "columns", "text=customer")
+    assert len(said["artifacts"]) == 2
+    assert [one["code"] for one in said["warnings"]] == ["CATALOG_OUTDATED"]
+    said = up.browser.get("/api/levels/personal/search/columns?text=customer").json()
+    assert {one["level"] for one in said["artifacts"]} == {"personal"} and not said["warnings"]
+
+
+def test_one_that_fails_says_so_and_never_what_was_typed(start):
+    stale = ("SEARCH_INDEX_STALE", ErrorCategory.RESOURCE, "it is damaged", "Make it again.")
+    up = start({"query.search": failed("query.search", *stale)})
+    said = up.browser.get(f"{ACME}search/sql?text=typed-word-88")
+    assert said.error["code"] == "SEARCH_INDEX_STALE" and "typed-word-88" not in said.text
+    assert up.browser.get(f"{ACME}search/tasks?text=typed-word-88").status == 200
+
+
+# -- the closest names ---------------------------------------------------------------------------
+
+NAMES = ["customer ledger 2026", "Đối soát đơn hàng", "orders", "personal:orders_old", "x"]
+
+
+def named(s, name: str, **_: Any) -> dict[str, Any]:
+    return {"artifacts": [artifact(f"id of {name}", name=name)]}
+
+
+@pytest.mark.parametrize(
+    ("typed", "closest"),
+    [
+        ("custmer ledgr", ["customer ledger 2026"]),
+        ("ordres", ["orders", "personal:orders_old"]),
+        ("dối sóat", ["Đối soát đơn hàng"]),
+        ("lgeder", ["customer ledger 2026"]),
+        ("zzyzx", []),
+        ("o", []),
+        ("or", []),
+        ("...", []),
+    ],
+)
+def test_the_closest_names_are_things_to_open(start, typed, closest):
+    listed = {"artifacts": [{"name": name, "type": "scope"} for name in NAMES]}
+    up = start({"artifacts.names": listed, "artifacts.find": named})
+    said = up.browser.get(f"{ACME}search/closest?text={quote(typed)}").json()
+    assert [one["name"] for one in said["artifacts"]] == closest
+    if closest:
+        (_, params) = calls(up)[-1]
+        assert params == {"name": closest[-1], "exact": True, "wide": True, "limit": 1}
+
+
+def test_global_counts_what_the_sql_and_the_tasks_say_too(start):
+    more = {"query.search": {"queries": [query("A"), query("Q")]},
+            "work.search": {"tasks": [task("T")]}}  # fmt: skip
+    up = start({**both([artifact("A")], [document("D")]), **more})
+    said = up.browser.get(f"{ACME}search/matches?text=plan")
+    assert said.json() == {"artifacts": 4, "more": False, "warnings": []}
+    up = start({**both([artifact("A")], []), "query.search": failed(
+        "query.search", "SEARCH_INDEX_STALE", ErrorCategory.RESOURCE)})  # fmt: skip
+    said = up.browser.get(f"{ACME}search/matches?text=plan").json()
+    assert said["artifacts"] == 1 and "without the SQL" in said["warnings"][0]["message"]
+
+
+def test_what_is_typed_reaches_no_run(start):
+    up = start({**both([], []), **LAKE, "artifacts.names": {"artifacts": []}})
+    for path in ("search", "search/sql", "search/tasks", "search/columns", "search/closest"):
+        assert up.browser.get(f"{ACME}{path}?text=typed-word-88").status == 200
+    assert {how for how, _, _ in up.calls} == {"read"}
+
+
+def test_over_real_sessions_each_is_found_with_its_line_and_no_run_is_made(real):
+    with Session("personal") as s:
+        s.dispatch("work.create", title="Mine", description="the customer").raise_for_error()
+    with Session("acme") as s:
+        sql = "SELECT 1\nFROM customer_ledger"
+        for operation, params in (
+            ("query.save", {"name": "weekly", "sql": sql, "engine": "sqlite"}),
+            ("work.create", {"title": "Call", "description": "ask\nthe customer"}),
+            ("work.create", {"title": "Customer list"}),
+            ("storage.create", {"scope": "work/sales", "kind": "lake", "alias": "sales"}),
+        ):
+            s.dispatch(operation, **params).raise_for_error()
+        rows = pa.table({"id": [1], "customer_id": [7]})
+        s.dispatch("dataset.write", rows, table="sales.orders").raise_for_error()
+    before = runs("acme")
+
+    def lines(source: str, query: str = "text=custom&part=true") -> list[tuple[Any, ...]]:
+        said = real.get(f"{ACME}search/{source}?{query}").json()
+        assert not said["warnings"], said
+        return [(one["name"], one["snippet"], one["type"]) for one in said["artifacts"]]
+
+    assert lines("sql") == [("weekly", "FROM **customer**_ledger", "query")]
+    assert lines("sql", "text=weekly") == []  # it is only called so, which `search` finds
+    assert lines("tasks") == [
+        ("Customer list", "", "task"), ("Call", "ask the **customer**", "task"),
+        ("personal:Mine", "the **customer**", "task"),
+    ]  # fmt: skip
+    assert lines("tasks", "text=customer&level=tenant&tags=none") == []
+    assert [one[0] for one in lines("tasks", "text=customer&level=personal")] == ["personal:Mine"]
+    assert lines("columns") == [("sales.orders", "**customer**_id", "lake_table")]
+    assert lines("columns", "text=orders.customer_id&since=1h")[0][0] == "sales.orders"
+    assert lines("columns", "text=customer&kind=note") == []
+    assert [one[0] for one in lines("closest", "text=wekly")] == ["weekly"]
+    assert real.get(f"{ACME}search/matches?text=custom&part=true").json()["artifacts"] == 4
+    assert runs("acme") == before

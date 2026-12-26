@@ -33,6 +33,7 @@ def test_a_task_is_found_by_its_title_or_its_description(s):
 def test_a_hit_says_what_it_is_and_shows_the_words_in_the_description(s):
     id_ = new(s, "Call the bank", description="Ask about the **big**\nledger", due="18 Dec")
     (hit,) = search(s, "ledger bank")
+    assert hit.pop("updated") == ok(s.dispatch("work.show", task=id_))["updated_at"]
     assert hit == {
         "title": "Call the bank",
         "status": "open",
