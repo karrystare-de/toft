@@ -42,6 +42,7 @@ def test_it_says_whether_jupyterlab_runs_and_never_its_token(start):
     reply = up.browser.get(f"{ACME}notebooks")
     said = reply.json()
     assert (said["server"], said["stopped"]) == (server.public(), False)
+    assert said["console"] == up.console.began
     assert TOKEN not in reply.text and up.calls == [("read", "notebook.reach", {})]
 
 

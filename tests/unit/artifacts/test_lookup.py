@@ -158,6 +158,15 @@ def test_find_and_counts_by_a_broken_link_at_either_level(s):
     assert view["artifacts"] == 3
 
 
+def test_a_description_that_somebody_changed_meanwhile_is_not_written_over(s):
+    a = reg(s, "a", description="one")
+    ok(s.dispatch("artifacts.describe", id=a, text="two", was="one"))
+    err(s.dispatch("artifacts.describe", id=a, text="three", was="one"), "DESCRIPTION_CHANGED")
+    assert ok(s.dispatch("artifacts.get", id=a))["description"] == "two"
+    ok(s.dispatch("artifacts.describe", id=a, text="", was="two"))
+    ok(s.dispatch("artifacts.describe", id=a, text="four", was=""))
+
+
 def test_tag_untag_and_describe_are_open_to_everyone(s):
     a = reg(s, "q3")
     ok(s.dispatch("artifacts.tag", id=a, tags=["Finance, q4"]))  # a tag holding commas: several

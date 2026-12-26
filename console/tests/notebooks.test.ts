@@ -272,11 +272,28 @@ describe('without the console', () => {
     page.answers[`${at()}/notebooks`] = gone
     await later(6000)
     const said = page.the('.lab-ended', '').textContent
-    expect(said).toMatch(/can’t be saved now.*a\.ipynb.*stays in this tab/s)
+    expect(said).toMatch(/has stopped.*can’t be saved.*a\.ipynb.*stays in this tab/s)
     expect(frames(page)).toEqual([frame])
     page.answers[`${at()}/notebooks`] = { ...RUNNING, server: { ...RUNNING.server, pid: PORT.acme } }
     await later(16_000)
     expect(page.all('.lab-ended')).toEqual([])
+  })
+  it('and once it was started again, JupyterLab’s page shows anew, but for one with something not saved', async () => {
+    const page = await go()
+    const { frame, says } = lab(page)
+    const again = (console: string) => ({ ...RUNNING, server: { ...RUNNING.server, pid: PORT.acme }, console })
+    page.answers[`${at()}/notebooks`] = again('later')
+    await later(6000)
+    expect(frames(page)).toHaveLength(1)
+    expect(frames(page)[0]).not.toBe(frame) // its address is gone
+    const now = lab(page)
+    await now.says({ notebook: 'a.ipynb', unsaved: ['a.ipynb'] })
+    page.answers[`${at()}/notebooks`] = again('later still')
+    await later(12_000)
+    expect(frames(page)).toEqual([now.frame])
+    expect(page.the('.lab-ended', '').textContent).toMatch(/was started again.*can’t be saved.*a\.ipynb.*Copy it.*reload this tab/s)
+    await says({ notebook: 'a.ipynb', unsaved: [] }) // of the frame that is gone
+    expect(frames(page)).toEqual([now.frame])
   })
   it('it says nothing of that when all is saved', async () => {
     const page = await go()

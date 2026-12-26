@@ -3,8 +3,10 @@ by its exact path, so no request names a file on disk."""
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -47,3 +49,9 @@ class Pages:
     @property
     def index(self) -> tuple[bytes, str]:
         return self.files[INDEX]
+
+    @cached_property
+    def built(self) -> str:
+        """Which page this is: another one after any change of it, as the names of the built files
+        go by what they hold and the page has them."""
+        return hashlib.sha256(self.index[0]).hexdigest()[:16]

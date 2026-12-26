@@ -37,6 +37,15 @@ a kernel ends. A project's tests or debug run don't: the console ran them, so wh
 later is ended, and its run says `cancelled`. Closing the window it runs in on Windows gives it no
 time to close them: they show as open until they expire, or until **Finish now**.
 
+**Its address stays the same.** The port is chosen at the first start and kept in
+`TOFT_HOME/console.json`, so each home has its own, and a bookmark or a link to a page goes on working. A
+tab that was open goes on too: open the link of the new start in the same browser. Until then what you
+typed stays in the tab, and it says that the console does not answer.
+
+While the port is taken, the console answers on another one, says why in the terminal and on the page,
+and tries the first one again at its next start. A second console of the same home does that. For another
+address for good, stop the console and delete `console.json`.
+
 ## The page
 
 - **Levels.** The switcher has personal, every tenant, and Global. The page's address names the
@@ -128,9 +137,35 @@ time to close them: they show as open until they expire, or until **Finish now**
 - **A task's page** has its status, day, priority, repeat rule, description, subtasks, tags, links
   and runs. Search, Ctrl+K and links open it for a task. Each is changed where it stands: a day is
   typed as on the command line (`fri`, `24 Dec`). A day, a rule and what it waits for are kept when
-  you leave their line; a title, a description, a tag or a subtask once you save it, so leaving the
-  page first loses that. Every change is a run, and its notice has **Undo**, as
-  `toft work undo RUN_ID` does it. A task is archived on its artifact's page.
+  you leave their line. A description is a draft until you save it (see **What you type in a form**
+  below); a title, a tag or a subtask that you have not saved goes when you leave the page. Every
+  change is a run, and its notice has **Undo**, as `toft work undo RUN_ID` does it. A task is archived
+  on its artifact's page.
+- **What you type in a form is kept too,** where it is a task's description, a new task or initiative,
+  an initiative's goal and days, an artifact's description or a table's note: as a draft, two seconds
+  after a letter. `Esc`, another page, a reload and a stopped console keep it, and nothing of it is
+  saved. The page says what is typed there and which button has it. **Discard** throws it away, with
+  **Undo**; a save drops it, and the save's **Undo** brings it back. You may close the tab as soon as
+  you pressed `Ctrl`+`Enter`: the console ends the save, and no draft of it stays.
+  - *A day that toft can't read* is said at its field, and the rest of the form stays as it was typed.
+  - *Somebody else changed the text meanwhile:* the form says what it is now, and saves over it only
+    when you press **Save mine over it** (`Alt`+`Y`), or **Go on with mine** for a goal.
+  - *Typed in two tabs at once:* the one that comes second shows both, as for a query.
+  - *Undo of a save while something else is typed there,* as the next new task: the first text would be
+    kept nowhere, so the first press says that and does nothing, and the next one undoes it.
+  - *Another text takes the place of yours,* typed in another tab or brought back by a restore: the
+    notice says so and stays until you hide it. Its **Undo** has yours again, for as long as it shows.
+  - *A line with a password or a token* is not kept: the form says which one.
+  - *What it was typed for is gone,* as after the restore of a backup that is older: its page has **Copy
+    what you typed** (`Alt`+`Y`), and any other page says that the text is on this page only, with
+    **Copy it** and **Let it go**. A table's note stays a draft without its table, and belongs to that
+    table alone: it moves along when the lake gets another alias. A page of the table's name of then,
+    gone or another table by now, shows it with **Copy it** and never puts it in its own form.
+  - *toft was updated while the page was open:* its top says so within half a minute, or as soon as
+    the new one does not know what the page asks for: reload it (`F5`). Every draft is kept. When
+    something you typed is not, it says to copy that first, and the box beside the text has **Copy it**.
+  - *The browser is killed:* what you typed in the last two seconds is lost. A tab that is closed
+    sends them as it goes.
 - **A line that adds a task,** on a task's page and an initiative's, reads a day (`fri`, `24 Dec`),
   `!high` and `#tags` at its end. What it read shows as chips while you type, and one press puts one
   back into the title. What the chips show is what is saved, also when midnight comes between; and the
@@ -356,12 +391,16 @@ time to close them: they show as open until they expire, or until **Finish now**
   **Initiative** says what it belongs to, and `Alt`+`N` puts it in one.
 - **What you type is kept as you go,** and the line beside the title says so: as a draft within 2
   seconds (up to 15 for a text of several MB), and as a version after 60 seconds without a letter,
-  when you leave the page or close the browser, and with **Save version** (`Ctrl`+`S`), which can
-  give it a name. When the document was changed elsewhere meanwhile (another tab, `toft docs edit`,
-  a notebook), neither text is lost or replaced: yours is a version named `Kept aside`, and the page
-  asks which one goes on. When the document can't take your text, it stays in the editor, with the
-  reason, and is sent again: so it is when its tenant is archived meanwhile, until the tenant is
-  back. The browser asks before it closes a page whose text is not kept yet.
+  when you leave the page or close the browser, and at once with `Ctrl`+`S`. The cursor stays where it
+  is then, also in the middle of a word that an input method makes; the notice says which version it
+  is, or that nothing is new, and **Name it** (`Alt`+`D`) gives that version a name, whatever you typed
+  since. Pressed while a version is on its way, it keeps what you typed since once that one is there.
+  The button **Save version** (`Ctrl`+`S`) asks for the name first. When the document was changed
+  elsewhere meanwhile (another tab, `toft docs edit`, a notebook), neither text is lost or replaced:
+  yours is a version named `Kept aside`, and the page asks which one goes on. When the document can't
+  take your text, it stays in the editor, with the reason, and is sent again: so it is when its tenant
+  is archived meanwhile, until the tenant is back. The browser asks before it closes a page whose text
+  is not kept yet.
 
   An error in the page can keep a letter out of the text, though you see it. The line then says "The
   editor did not take what you typed last: copy it, and reload the page", and never "Saved". The
@@ -371,9 +410,10 @@ time to close them: they show as open until they expire, or until **Finish now**
   - what you typed in the last 2 seconds (up to 15 in a text of several MB, or while two texts wait
     for your choice), when the browser or the machine is killed, or when you close the page just
     after the browser's cookies were deleted: the console takes nothing from a page it does not know;
-  - what the console never got, when you leave the page although the browser asks. A console that
-    was stopped and started again has another address, which the old page can't reach: **Copy the
-    text** first, and paste it in the new page;
+  - what the console never got, when you close the page although the browser asks. While the console is
+    stopped, leave the page open: once you opened the link of the next start in the same browser, it
+    goes on and sends what it has. When that one says it is at another address, **Copy the text** first,
+    and paste it in the new page;
   - a change of more than about 60 KB made in the last seconds, when you leave although the browser
     asks: it lets a closing page send no more. Of a longer text only what changed is sent then. If
     someone else changed the document in those same seconds, that alone is what is kept, as the
@@ -421,9 +461,8 @@ time to close them: they show as open until they expire, or until **Finish now**
   - **A line with a password or a token** is not kept: the page says which one, and has it only until
     you reload. The rest of the text is kept. Use a profile and a bind instead.
   - **When it can't be kept** (the console was stopped, the tenant is archived), the page says why and
-    tries again by itself, or at once with **Send it now**. The browser asks before it closes such a page. A
-    console that was started again has another address, which the old page can't reach: copy the text
-    first. When the browser itself is killed, what you typed in the last two seconds is lost (up to 15
+    tries again by itself, or at once with **Send it now**. The browser asks before it closes such a page. Once
+    a console was started again and its link opened, the page goes on. When the browser itself is killed, what you typed in the last two seconds is lost (up to 15
     while you type on without a pause).
 - **Run a query,** saved or edited, with `Ctrl`+`Enter`. When a text holds several statements, the one at
   the cursor runs: a blue bar stands beside its lines, and the button names it, **Run statement 2**.
@@ -718,8 +757,8 @@ not, nor is following a link, the Tools screen, a form that is only filled in, o
 Doctor is: each doctor is a run, as `toft doctor` makes it. What the page only reads (a list, a run, a log that is
 followed, how the calls go that you started, a lake's tables) is read with recording off (`Session.read`),
 so looking around adds nothing to `toft runs list`, and what shows beside JupyterLab is asked for
-every few seconds that way; nor does a draft that is kept as you type, while
-each version is a run (`docs.save`). Reading does count as use: a level's session does not expire
+every few seconds that way; nor does a draft that is kept as you type, of a document, a query or a
+form, while each version is a run (`docs.save`). Reading does count as use: a level's session does not expire
 while its page is open.
 
 A level's session opens when you first open a page of that level. As `toft.init()` does, that
@@ -728,20 +767,22 @@ session that keeps no record of itself (`levels.reader`) and leaves the level as
 
 ## Who can use it
 
-It listens on `127.0.0.1` only, on a port the system picks. Each start makes a token of 256 random
+It listens on `127.0.0.1` only, on the port that its home keeps. Each start makes a token of 256 random
 bits, which a browser holds in a cookie (`HttpOnly`, `SameSite=Strict`).
 
 A browser gets that cookie from the link it is opened with. The link has a token of its own, and
 **works once**: then it is worth nothing, also in the browser's history, and another takes its
 place. The terminal shows each fresh link, for another browser, or for the same one when it was
-closed and dropped its cookie. A browser that has the cookie is let in by a used link too.
+closed and dropped its cookie. A browser that has the cookie is let in by a used link too. With the
+answer to a link the browser drops all that it keeps of the address but its cookies, and a link that a page
+or a service worker opens lets nobody in: both are for what another program may have left there.
 
 ```text
-The console runs at http://127.0.0.1:53124/. It is open in your browser. Ctrl-C stops it.
+The console runs at http://127.0.0.1:23124/. It is open in your browser. Ctrl-C stops it.
 For another browser, or for this one once you closed it, open this link. It works once:
-  http://127.0.0.1:53124/?token=...
-A browser came in by that link. A fresh one, for another browser or this one once closed:
-  http://127.0.0.1:53124/?token=...
+  http://127.0.0.1:23124/?token=...
+That link was used. A fresh one, for another browser or this one once closed:
+  http://127.0.0.1:23124/?token=...
 ```
 
 Before anything reads a request further, a file's too, it is refused unless:
@@ -751,6 +792,19 @@ Before anything reads a request further, a file's too, it is refused unless:
 - its `Origin`, if it has one, and its `Sec-Fetch-Site` are the console's own. A change must have
   an `Origin`;
 - it carries the cookie, or opens a link that was not used. A token anywhere else is refused.
+
+**A page knows its console again.** While the console is stopped, any program of this computer can listen on
+its port, and a tab that is still open would send it what you typed. So a page is given a number and a
+key by its first answer, and asks for a proof with every request (`Toft-Page`), which the answer has to
+hold (`Toft-Here`). Only a console of the same home at the same address can give it. The page asks for one
+first, without the cookie, before every request with something typed in it, and before any other one when
+the last proof is over a tenth of a second old or a request failed. That takes about 5 ms. A picture, a
+frame, the worker that draws diagrams and a part of the page are asked for in the same way. It believes no
+answer without a proof, and says `NOT_THE_CONSOLE`. A proof lets nobody in.
+
+Not stopped: a tab that is **closed** within a second of the console's end sends what was typed in it and
+not kept, once for each text, as it has no time to ask; and JupyterLab saves its notebooks at a port of its
+own, without a proof. The design has the whole list ("The console's address").
 
 The page itself may run only the console's own files (`Content-Security-Policy`), and no other page
 may frame it. All a run stored is shown as text: HTML stays as it was typed, a terminal code shows
@@ -802,6 +856,11 @@ refused, so that none is kept.
 - *Another program that listens on `127.0.0.1`.* Cookies ignore ports, so the browser sends it the
   console's cookie if you open its page. Its page cannot ask the console anything, but the program
   has seen the token. Two consoles do not mix: the cookie's name has the port.
+- *Another program at the console's own address*, while the console is stopped or had to take another. An
+  open tab sends it nothing, but a bookmark, a reload or a download goes to it: you see its page. Don't leave
+  that open: once the console is back at the address, a page of that program that is still open in a browser you let
+  in can ask what the console's page can. Close it before you open the console's link. When the console says that
+  another program has its address, look which one it is.
 - *Another user of this machine* who can reach your `127.0.0.1` still needs the token.
 - *A program that keeps the console busy.* Any program of this machine can connect without a
   token. The console holds 100 connections at once and closes each that says nothing for 15 s, so
@@ -815,6 +874,11 @@ own, never on the console's: `http://127.0.0.1:PORT`, another port for each leve
 console's server listens from the first time a page shows that level's JupyterLab until the console
 stops. What comes there it hands on to the level's JupyterLab, which runs beside it on a port of
 its own with a token of its own (see [notebook](../notebook/README.md)).
+
+**These ports are not kept.** After the console was started again, JupyterLab is where it was with its
+kernels, and at a new address in the page: a reload finds it, and a tab that was open shows it anew within
+seconds. What was not saved in it then can't be saved from there: the tab keeps that page, and says to
+copy it.
 
 - **Its token stays with the server.** It reads it as `toft notebook open` does (`notebook.reach`, which
   is no run) and puts it on what it hands on. JupyterLab writes it in its page: it is taken out there, and covered in every
@@ -1000,7 +1064,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 
 | Request | Operation |
 | --- | --- |
-| `GET /api/start` | `tenant.list`: the levels with their numbers and colours, and the one to open at |
+| `GET /api/start` | `tenant.list`: the levels with their numbers and colours, and the one to open at; which toft it is (`version`, and `built` of its page), what a page knows this console again by, and why it is not at its usual address |
 | `GET /api/tenants` | `tenant.list`: every tenant and personal, with how many promote words each has; and the number and colour that the `next` one gets, by the rule that `tenant.create` has |
 | `POST /api/tenants`, `GET /api/tenants/command` | `tenant.create`; none: the same as a command |
 | `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
@@ -1027,6 +1091,8 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
 | `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
+| `GET …/drafts/SAVE:OF/typed` | `artifacts.typed`: what is typed and not saved for the operation SAVE (`work.update`) on the artifact or table OF (a table by its `delta_id`; by its name of then, the last one typed for such a table); without `:OF`, for what SAVE would make. `is_saved`: the run that was to save it did, so there is none |
+| `POST …/drafts/SAVE:OF/draft`, `…/drafts/SAVE:OF/left` | `artifacts.draft`: the `texts` by param, and what they said before (`was`), or without them a discard; what a closing page had. No run |
 | `GET …/changes` | `runs.ended`: what the console changed in the last hour, the newest first. Whether each can still be undone (`undoable`): `undoable` of each module that has an `undo`, `tenant.settings`, `storage.trash_list` with `runs.latest`, and what the console remembers; `runs.named` and `artifacts.named` for what each was |
 | `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`, `docs.undo`), `tenant.undo_settings` for promote words, `storage.restore` for what went to the trash, and else the calls that its row in `BACKS` names. `with`: other runs that go back with it, or none of them does |
 | `POST /api/tenants/changes/RUN_ID/undo` | the same for a tenant that was archived, brought back or given another colour |
@@ -1042,7 +1108,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/commands`, `…/commands/OPERATION` | none: the operations a page may run, and one's form |
 | `GET …/commands/OPERATION/names` | what the command line completes a field with |
 | `POST …/commands/OPERATION/command` | `runs.kept`: the call a form holds as a command, or its `problems`. No run |
-| `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed |
+| `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed. `draft`: which draft it saves (`of`, `base`, `writer`, `number`, `texts`, `was`), which is dropped once the call ended well; the routes that save one text (a task's `update`, an artifact's `describe`, a table's `note`) take it too |
 | `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), whether it waits for a program (`can_cancel`), what a job says it did so far (`report`), and its answer |
 | `POST …/started/ID/left` | nobody will ask for that answer: the browser's page goes while the call runs |
 | `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal |
@@ -1059,7 +1125,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/documents`, `…/documents/words` | `docs.list`; `docs.kinds` and `docs.settings` |
 | `GET …/documents/ID` | `docs.show`; with `unless_edit=N`, no text while it is still that one |
 | `GET …/documents/ID/versions`, `…/diff` | `docs.versions`, `docs.diff` |
-| `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |
+| `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `name_version`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |
 | `POST …/documents/ID/aside` | `docs.save` with `aside`: a text that another one came before, as a version before the document's own |
 | `POST …/documents/ID/follow` | `artifacts.mentioned`, with recording off: what a `[[link]]` names, by its `target`, as it is written |
 | `GET …/designs`, `…/designs/counts` | `docs.design_list`: the designs, with their projects, baseline and checklist, and `work.initiatives_of` those it shows (`initiative=ID`, or `none`: only its designs, by `work.initiative_things`); for Global only how many at each stage |
@@ -1137,6 +1203,8 @@ It is for the console's own page, which is built with it, and changes with it.
 | Code | What to do |
 | --- | --- |
 | `NO_TOKEN` | The link was used before, or the browser was closed and its cookie is gone. Open the newest link in the terminal the console runs in, or start it again. |
+| `LINK_PASSED_ON` | A page or a service worker opened the link, of another program that had this address before. What it left in the browser is removed: close its tabs, and open the newest link. |
+| `NOT_THE_CONSOLE` | Something else answers at the console's address, which the page sent nothing to. Stop that program, start the console again, and open its link. |
 | `NOT_THIS_ADDRESS`, `ANOTHER_SITE` | Use the address the console printed, not `localhost`. |
 | `TOKEN_MISPLACED` | The token was in an address. Leave it out: the browser sends it. |
 | `CONSOLE_STOPPING` | The console was stopped (Ctrl-C) before the request had its turn: it was not done. Start the console again, then do it again. |
@@ -1161,7 +1229,10 @@ It is for the console's own page, which is built with it, and changes with it.
 | `FORM_TOO_LARGE` | A form holds more than 1 MiB, so it was not sent. Make the call in Python, or put the data in a file. |
 | `FILE_NOT_SENT` | The page was left or its connection dropped while it sent a file: nothing of it was kept. Send it again. |
 | `NO_PREVIEW` | The browser shows no file of this type here, whatever its name says. Download it. |
-| `INVALID_REQUEST`, `METHOD_NOT_ALLOWED`, `BODY_TOO_LARGE` | The page is older than the console: reload it. |
+| `DESCRIPTION_CHANGED`, `GOAL_CHANGED`, `NOTE_CHANGED` | The text is another one than when you began: the form shows it. Save yours over it, or discard yours. |
+| `DRAFT_STALE` | Another page typed there meanwhile: the page shows both, and you pick one. |
+| `INVALID_REQUEST`, `METHOD_NOT_ALLOWED`, `BODY_TOO_LARGE` | The request is none that the page of this toft makes. |
+| `PAGE_IS_OLDER` | toft was updated while the page was open: reload it. Its top says whether what you typed is kept. |
 | `CONSOLE_NOT_BUILT` | `git checkout -- src/toft/console/web`, or build it: `console/README.md`. |
 | `CONSOLE_NOT_INSTALLED` | `uv sync --all-packages --extra all` in the checkout. |
 | `HOME_IN_CHECKOUT` | Start it from your work folder. |
@@ -1176,6 +1247,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `guard.py` | Which requests are answered, the link and the cookie; and which on JupyterLab's addresses. |
 | `levels.py` | A session and a thread for each level, opened again when its tenant is archived or brought back; and the tenant commands. |
 | `labs.py` | The address of each level's JupyterLab: what it hands on, and what it takes out. |
+| `address.py` | The port that the home keeps, what takes its place while it is taken, and the proof by which a page knows its console again. |
 | `listener.py` | How the console listens, on its own address and on those. |
 | `sizes.py` | What each scope takes, counted beside the page. |
 | `doctors.py` | Doctor, run beside the page when the owner asks. |

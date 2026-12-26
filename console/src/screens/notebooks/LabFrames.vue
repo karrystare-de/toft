@@ -2,15 +2,17 @@
 // JupyterLab's frames, over the page (`frames.ts` says why none is in it): each lies where the screen
 // of its level keeps a place for it, and out of sight and reach while none does.
 import { onBeforeUnmount, onMounted, useTemplateRef, watchEffect } from 'vue'
+import ProvenFrame from '../../components/ProvenFrame.vue'
 import { labelOf } from '../../levels'
 import { visible } from '../../text'
 import { askBeforeLosing } from '../../unsaved'
 import { forget, frames, heard, labs, notSaved, places } from './frames'
 
 const box = useTemplateRef('box')
-const had = (level: string, frame: unknown) => {
-  if (frame instanceof HTMLIFrameElement) frames.set(level, frame)
+const had = (level: string, frame: HTMLIFrameElement | null) => {
+  if (frame) frames.set(level, frame)
   else frames.delete(level)
+  lay()
 }
 
 const LOOK = 250 // ms
@@ -65,9 +67,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="box" class="labs">
-    <iframe
-      v-for="[level, lab] in labs" :key="`${lab.frame}`" :ref="(frame) => had(level, frame)" class="lab" tabindex="-1"
-      :src="`/lab/${encodeURIComponent(level)}`" :title="`JupyterLab for ${visible(labelOf(level))}`" referrerpolicy="no-referrer"
+    <ProvenFrame
+      v-for="[level, lab] in labs" :key="`${lab.frame}`" :held="(frame) => had(level, frame)" class="lab" tabindex="-1"
+      :address="`/lab/${encodeURIComponent(level)}`" :title="`JupyterLab for ${visible(labelOf(level))}`"
     />
   </div>
 </template>

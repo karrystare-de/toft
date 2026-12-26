@@ -162,6 +162,22 @@ describe('one that fails', () => {
     await later(2000)
     expect([keeper.state.phase, keeper.state.failure, server.text?.sql]).toEqual(['kept', null, 'a'])
   })
+  it('is sent as soon as the page is seen again, but not what would be refused again', async () => {
+    const keeper = begin()
+    server.fail = 'down'
+    type(keeper, 'a')
+    await later(60_000)
+    server.fail = null
+    document.dispatchEvent(new Event('visibilitychange'))
+    await later(0)
+    expect(server.text?.sql).toBe('a')
+    type(keeper, 'password')
+    await later(2000)
+    const asked = server.asked.length
+    document.dispatchEvent(new Event('visibilitychange'))
+    await later(0)
+    expect([keeper.state.stuck, server.asked.length]).toEqual([true, asked])
+  })
   it('is sent no more when it would be refused again, until it is another text', async () => {
     const keeper = begin()
     type(keeper, 'password')
@@ -389,7 +405,7 @@ describe('a save', () => {
     const seen: unknown[] = []
     expect(await keeper.saving(saved(server, 'a'), (rev, since) => { seen.push(rev, since); return null })).toBe(2)
     const [draft, save] = server.asked
-    expect(save?.body).toEqual({ sql: 'a', base: 0, writer: draft?.body.writer, number: 2 })
+    expect(save?.body).toEqual({ sql: 'a', base: 0, writer: draft?.body.writer, number: 3 })
     expect(seen).toEqual([2, null])
     expect([sqlOf(keeper), keeper.state.phase, keeper.state.failure]).toEqual([undefined, 'kept', null])
     await later(60_000)
@@ -422,6 +438,19 @@ describe('a save', () => {
       expect(sqlOf(keeper)).toBe('a')
       return done
     }, () => null)
+  })
+  it('whose page closes while it is under way leaves no draft of what it saved', async () => {
+    const keeper = begin()
+    type(keeper, 'a')
+    void keeper.saving(async (writing) => {
+      server.put(null, writing)
+      await new Promise(() => {}) // the page is closed by then
+    }, () => null)
+    await later(0)
+    leaveAll(new Event('beforeunload', { cancelable: true }))
+    await later(0)
+    expect(server.asked.at(-1)).toMatchObject({ path: 'left', keepalive: true, body: { sql: 'a' } })
+    expect(server.text).toBeNull()
   })
   it('what was typed while it was under way is an edit of what was saved', async () => {
     const keeper = begin()

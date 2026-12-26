@@ -143,6 +143,37 @@ def test_a_draft_that_changes_nothing_cuts_no_version(s):
     assert texts() == [TEXT]
 
 
+def test_a_version_gets_its_name_whatever_was_typed_since(s):
+    id_ = new(s)
+    draft(s, id_, "two\n", 1, writer="page", number=1)
+    ok(s.dispatch("docs.save", doc=id_))
+    draft(s, id_, "three\n", 2, writer="page", number=2)
+    before = show(s, id_)
+    named = s.dispatch("docs.name_version", doc=id_, of_version=2, name=" as sent ")
+    assert ok(named) == {"id": id_, "title": "Extract by SCN", "version": 2, "name": "as sent"}
+    assert named.artifacts == (id_,)
+    assert texts() == [TEXT, "two\n"]  # what was typed since is no version yet, and stays
+    assert show(s, id_) == before
+    ok(s.dispatch("docs.save", doc=id_))
+    ok(s.dispatch("docs.name_version", doc=id_, of_version=1, name="first"))
+    again = ok(s.dispatch("docs.name_version", doc=id_, of_version=2, name="sent"))
+    assert (again["name"], again["was_named"]) == ("sent", "as sent")
+    versions = ok(s.dispatch("docs.versions", doc=id_))["versions"]
+    assert [one["name"] for one in versions] == [None, "sent", "first"]
+
+
+def test_only_a_version_that_is_there_gets_a_name_of_one_line(s):
+    id_ = new(s)
+    e = refused(
+        s.dispatch("docs.name_version", doc=id_, of_version=2, name="x"), "VERSION_NOT_FOUND"
+    )
+    assert "versions 1 to 1" in e.hint
+    for name in ("", " ", "a\nb", "x" * 101):
+        refused(s.dispatch("docs.name_version", doc=id_, of_version=1, name=name), "INVALID_PARAMS")
+    ok(s.dispatch("docs.delete", doc=id_))
+    refused(s.dispatch("docs.name_version", doc=id_, of_version=1, name="x"), "DOCUMENT_TRASHED")
+
+
 @pytest.mark.parametrize(
     "text",
     [

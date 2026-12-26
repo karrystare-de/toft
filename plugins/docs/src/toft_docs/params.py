@@ -396,6 +396,20 @@ class SaveParams(DocParams, Writing):
 
 
 @dataclass(frozen=True, kw_only=True)
+class NameVersionParams(DocParams):
+    of_version: int = field(
+        metadata={"help": "Which version.", "positional": True, "revision_of": "doc"}
+    )
+    name: str = field(
+        metadata={
+            "help": "Its name, to find it by: one line. It takes the place of one it has.",
+            "positional": True,
+            "unrecorded": True,
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class RenameParams(DocParams):
     to: str = _title(help=f"The new title. {TITLE_HELP}")
     dry_run: bool = field(

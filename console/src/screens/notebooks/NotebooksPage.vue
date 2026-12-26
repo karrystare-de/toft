@@ -5,7 +5,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { HANDED } from '../../acts'
-import { type Failure, failureOf, get, inLevel } from '../../api'
+import { type Failure, failureOf, get, inLevel, isAwayNow } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -44,21 +44,21 @@ const { now: ask, failure } = usePoll<State & { missing: Failure | null }>({
     } catch (error) {
       const failure = failureOf(error)
       if (failure.code !== 'NOT_INSTALLED') throw error
-      return { server: null, stopped: false, missing: failure }
+      return { server: null, stopped: false, console: '', missing: failure }
     }
   },
   got: (answer) => {
     const first = server.value === undefined
     server.value = answer.server
     missing.value = answer.missing
-    follow(props.level, answer.server)
+    follow(props.level, answer.server, answer.console)
     if (first && !answer.server && !answer.stopped && !answer.missing && !archived.value) void begin()
   },
   every: () => 5000,
 })
 
 /** What is not saved, and can't be: the console is gone, and JupyterLab's page has no other way. */
-const kept = computed(() => (failure.value?.code === 'CONSOLE_STOPPED' ? (lab.value?.unsaved ?? []) : []))
+const kept = computed(() => (isAwayNow(failure.value) || lab.value?.isCut ? (lab.value?.unsaved ?? []) : []))
 
 async function begin(): Promise<void> {
   refused.value = null
@@ -164,8 +164,8 @@ usePartKeys({
     </div>
     <ErrorBox v-if="refused" :issue="refused" />
     <div v-if="kept.length" class="card lab-ended" role="status">
-      <b>The console has stopped, so this can’t be saved now: {{ names(kept) }}</b>
-      <span>It stays in this tab for as long as the tab is open. Copy it from the page below before you close the tab: a console that is started again opens another one.</span>
+      <b>The console {{ lab?.isCut ? 'was started again' : 'has stopped' }}, so this can’t be saved from the page below: {{ names(kept) }}</b>
+      <span>It stays in this tab for as long as the tab is open. Copy it from there, then reload this tab: JupyterLab runs on, with its kernels, and shows anew.</span>
     </div>
     <div v-else-if="server && !server.answers" class="card lab-ended" role="status">
       <b>JupyterLab for {{ name }} does not answer now</b>

@@ -12,14 +12,21 @@ from tornado.httpserver import HTTPServer
 from toft.console.guard import HERE
 
 
-def listen() -> socket.socket:
-    """A socket on this machine's own address only, on a port the system picks."""
+def listen(port: int = 0) -> socket.socket:
+    """A socket on this machine's own address only, on `port`, or on one the system picks (0). An
+    OSError when it can't be had: another program listens there, or the system keeps it back."""
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    if sys.platform == "win32":  # else another program could listen on the same port
-        listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-    listener.setblocking(False)
-    listener.bind((HERE, 0))
-    listener.listen(128)
+    try:
+        if sys.platform == "win32":  # else another program could listen on the same port
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:  # the last connections of a console that just stopped keep its port for a minute
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.setblocking(False)
+        listener.bind((HERE, port))
+        listener.listen(128)
+    except BaseException:
+        listener.close()
+        raise
     return listener
 
 

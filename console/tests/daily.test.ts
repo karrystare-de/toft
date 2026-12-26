@@ -269,7 +269,6 @@ it('asks for its links again with each version', async () => {
   const before = asked()
   await type(page, '[[Orders]]\n')
   await page.press('Ctrl+S')
-  await page.press('Enter')
   await settled()
   expect(posted(page, `${ID}/save`)).toHaveLength(1)
   expect(asked()).toBe(before + 1)
