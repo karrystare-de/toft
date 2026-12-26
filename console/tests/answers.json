@@ -30,6 +30,7 @@
       }
     ],
     "selected": "acme",
+    "held_to": null,
     "toft": "toft",
     "version": "1.2.3",
     "built": "0000000000000000",
@@ -9780,7 +9781,7 @@
       "warnings": [
         {
           "code": "LEVEL_NOT_COUNTED",
-          "message": "not all of borealis could be read: docs (CATALOG_CORRUPT)",
+          "message": "not all of borealis could be read (CATALOG_CORRUPT)",
           "hint": "See what is wrong there: toft --tenant borealis doctor"
         }
       ]

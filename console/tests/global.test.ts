@@ -92,6 +92,28 @@ const heads = (page: ShownPage) => page.all('.every-trends thead th').map(said)
 const card = (page: ShownPage) => page.the('.every-storage', '')
 
 describe('Global', () => {
+  it('says of a level that can’t be read what is wrong once, and folds what more than three say', async () => {
+    const of = world()
+    const about = (level: string, code: string) => ({ code: 'LEVEL_NOT_COUNTED', message: `not all of ${level} could be read (${code})`, hint: `toft --tenant ${level} doctor` })
+    const busy = of.quick.levels.map(({ name }) => about(name, 'CATALOG_BUSY'))
+    const answers = answersOf(of)
+    const page = await opened('/global', {
+      ...answers, '/api/global': { ...of.quick, warnings: busy },
+      '/api/global/levels/acme': { ...of.one('acme'), warnings: [about('acme', 'CATALOG_BUSY'), about('acme', 'LAKE_UNREADABLE')] },
+    })
+    await later(100)
+    const [box, ...others] = page.all('.not-answered')
+    expect(others).toEqual([])
+    const inBox = (which: string) => [...box?.querySelectorAll(which) ?? []].map(said)
+    expect(inBox('li')).toHaveLength(5)
+    expect(inBox('details li')).toEqual([expect.stringContaining('all of dunmore'), expect.stringContaining('acme could be read (LAKE_UNREADABLE)')])
+    expect(inBox('summary')).toEqual(['2 more like these'])
+    expect(box?.querySelector('details')?.open).toBe(false)
+    await close()
+    const few = await opened('/global', { ...answers, '/api/global': { ...of.quick, warnings: busy.slice(0, 3) } })
+    expect([few.all('.not-answered li').length, few.all('.not-answered details').length]).toEqual([3, 0])
+  })
+
   it('says what each level holds, in a column of its own', async () => {
     const page = await show()
     expect(page.the('h1', '').textContent).toBe('Global schedule and metrics')

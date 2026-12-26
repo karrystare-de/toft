@@ -13,21 +13,19 @@ def test_no_way_out_opens_a_level_that_is_not_there(module):
     assert "toft tenant show acme" in str(one.hint) and "--tenant" not in str(one.hint)
 
 
-def test_modules_that_the_same_helps_are_said_together():
-    out = uncounted.warnings(
-        "acme",
-        {
-            "docs": "CATALOG_CORRUPT", "work": "NOT_COUNTED", "runs": "CATALOG_OUTDATED",
-            "pipeline": "CATALOG_OUTDATED",
-        },
-    )  # fmt: skip
+def test_a_reason_is_said_once_in_the_same_words_whoever_was_asked():
+    """The page puts together what two questions about a level say: the quick one of them all, and
+    what its files take, which more modules may fail."""
+    quick = {"docs": "CATALOG_CORRUPT", "runs": "CATALOG_OUTDATED", "pipeline": "CATALOG_OUTDATED"}
+    out = uncounted.warnings("acme", quick)
     assert [one.message for one in out] == [
-        "not all of acme could be read: docs (CATALOG_CORRUPT), work (NOT_COUNTED)",
-        "not all of acme could be read: runs (CATALOG_OUTDATED)",
-        "not all of acme could be read: pipeline (CATALOG_OUTDATED)",
+        "not all of acme could be read (CATALOG_CORRUPT)",
+        "not all of acme could be read (CATALOG_OUTDATED)",
     ]
-    assert str(out[1].hint).endswith("toft --tenant acme doctor")
-    assert str(out[2].hint).endswith("toft --tenant acme pipeline list")
+    for command in ("toft --tenant acme doctor", "toft --tenant acme pipeline list"):
+        assert command in str(out[1].hint)
+    more = uncounted.warnings("acme", {**quick, "storage": "CATALOG_OUTDATED", "work": "OTHER"})
+    assert more[:2] == out and len(more) == 3
     assert uncounted.warnings("acme", {}) == []
 
 

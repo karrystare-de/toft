@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import re
 import sqlite3
 import time
 from collections.abc import Callable, Iterator
@@ -222,7 +223,7 @@ def test_a_catalog_that_can_t_be_read_costs_its_own_numbers_alone(
     assert acme["documents"] is None and week["created"] is None and other["created"] == 0
     assert acme["tasks"] == 2 and week["done"] == 1 and acme["last_active"]
     (warning,) = found.warnings
-    assert warning.code == "LEVEL_NOT_COUNTED" and f"docs ({code})" in warning.message
+    assert warning.code == "LEVEL_NOT_COUNTED" and f"acme could be read ({code})" in warning.message
     assert way in str(warning.hint)
     shown = capsys.readouterr()
     assert WORD not in repr(found) + shown.out + shown.err + caplog.text
@@ -345,8 +346,9 @@ def test_the_way_out_of_what_an_older_toft_wrote_brings_all_of_it_up_to_date(lev
     # the lakes are read through storage's catalog
     assert {row["module"] for row in found.report["unread"]} == {m.name for m in old} | {"dataset"}
     assert {"pipeline", "runs"} <= {module.name for module in old}
-    for warning in found.warnings:
-        main(str(warning.hint).split(": toft ")[1].split())
+    (warning,) = found.warnings
+    for command in re.split(": toft | and toft ", str(warning.hint))[1:]:
+        main(command.split())
     again = levels.read("tenant.overview", name="acme").raise_for_error()
     assert again.report["unread"] == [] and again.warnings == ()
 
