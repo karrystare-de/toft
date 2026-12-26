@@ -909,8 +909,8 @@ A plugin's light part (everything outside `types/`) imports with only `toft` ins
     - **A lake table's rows** are copied in a notebook, by the tenant's own `dataset.write` of what
       `s.personal.dataset.fetch_all` gives, as they are data, and nothing the owner wrote.
     - **Of these types,** a lookup has its own copy (`lookups.copy`), a toolkit's kit is the same in
-      every tenant, so what is copied is a preset of it, and a design is what personal has as a
-      template until templates are stored (ticket 61). A project is not copied down.
+      every tenant, so what is copied is a preset of it. A template is copied as text and fields, while the
+      tenant has none of its own of that name (ticket 61). A project is not copied down.
   - **Names *(owner)*.** A plain name always means the tenant's own item; a personal one
     takes the `personal:` prefix (`[[personal:orders]]`, and the same in completion, `@last`
     and `artifacts.find`). How a session reaches personal is left to the builder (a
@@ -8418,7 +8418,8 @@ link. *(call: a list that is one stop, and says which of its rows is meant, woul
   row for half a second *(call)*: the second of two quick presses was meant for the first. The arrow that
   leads there stays there within that time, as the focus took that step already. A key that is held does
   one thing.
-- Space ticks a row in the lists of tasks, the subtasks and Promote. Elsewhere it scrolls.
+- Space ticks a row in the lists of tasks, the subtasks and Promote. In the Review queue it does what puts
+  the row in order *(ticket 61)*. Elsewhere it scrolls.
 - In the trash of Storage *(ticket 130)* the next Restore button has the focus after a Restore, and not its
   row, so that several are restored one after the other. The half second holds there too: neither a second
   press nor a key that is held restores the next entry.
@@ -9361,7 +9362,37 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   one can be brought back *(owner, ticket 56)*;
   "add missing sections" brings an older document up to its template; a checklist line can be
   turned into a real task, linked both ways (never automatically); print (and so save as PDF)
-  and copy a link to any document.
+  and copy a link to any document. "Your own templates" below says what was settled.
+
+**Your own templates** *(calls, ticket 61)*:
+
+- **A template of the level's own is an artifact** of type `template`, named after its kind (or one of a
+  design's five): `decision template`. Its text and its fields are in the `docs` catalog, a row for each
+  save, none ever changed. So it is backed up with its level, and a copy of it has its `derived_from`.
+  The built-in ones stay in the code. Of one name one artifact at most is active, and that is the one in
+  use. *(A: rows in the catalog only, with nothing to link to or to copy. B, taken.)*
+- **It reaches no document that is there.** A document is filled in once, as it is made, and its text is its
+  own then. A design keeps which version it was made of; any other document has the template of its kind,
+  and "add missing sections" can compare the two later.
+- **"Back to the built-in one" throws nothing away:** it archives the artifact with every version. Undo
+  makes it active again, and any earlier version can be put into the text and saved, today or in a year.
+  A template therefore has no trash: `docs.whereabouts` says "there", archived or not.
+- **Fill-ins are `{{date}}`, `{{title}}` and `{{initiative}}`,** and any other is refused with the nearest
+  and the list. `\{{date}}` is text. What was filled in is never looked at again, so a title with braces
+  stays as it is. The document is linked to the initiative in the same change that makes it: when the link
+  fails, there is no document.
+- **What toft reads itself** stays possible to take out, and the save says what no longer happens: Plan, Log
+  and Open questions of a daily log, Context and Open questions of a design. The built-in fields (a
+  decision's status, an idea's stage) can't be changed, only your own, which are lists of words.
+- **A design has a line for each of its five templates,** where the board has one a kind.
+- **A better built-in one of a later toft** changes nothing for a level that uses its own; its page shows
+  the built-in one beside it.
+- **A new document takes the level's own template, else the built-in one,** never personal's by itself. In a
+  tenant personal's are read-only (`PERSONAL_READ_ONLY`), and "Use here" copies one while the tenant has none
+  of its own: else it is refused, where the board replaced what was there.
+- **Two windows:** a save says which version it was typed over, and is refused when another came
+  meanwhile. Going over that one is a yes of its own.
+- **A document made from the level's own template opens at the first section with nothing in it.**
 
 **What it shows, and what a key writes** *(calls, ticket 58)*:
 
@@ -9525,6 +9556,32 @@ does that *(calls, ticket 55)*:
 The Review queue screen lists unsorted items, documents with open questions, and items neither
 changed nor said to be still right for a while, so the knowledge base stays tidy. "Still right"
 starts that time again *(owner, ticket 56)*.
+
+**What was settled when it was built** *(calls, ticket 61)*:
+
+- **Each thing is there once,** for the first reason that it has: unsorted, then open questions, then not
+  looked at. Unsorted are the rows of the Inbox. Only what is active is there, and only the level's own.
+- **An open question** is an unticked line under a heading "Open questions", in a document of any kind, of
+  the draft where there is one. One in a daily log that the next day's log has too is left out, as it was
+  carried there. Ticking it in the list makes a version of the document, and is meant for the question
+  itself: one that was changed meanwhile is refused, and no other is ticked in its place.
+- **Not looked at** are documents (no daily logs), library files, queries and pipelines whose last change and
+  last "Still right" are both older than `DocsConfig.stale_after_days`, 90, the longest first. Tables,
+  runs and tasks have pages of their own that say how they are. Opening one doesn't count and leaves no run.
+- **"Still right" changes nothing of the thing:** no version, no other `updated_at`, no baseline, and it moves
+  no initiative. The day is kept beside it in the `docs` catalog. *(A: a field on every artifact, which all
+  modules would have to keep. B, taken.)*
+- **Every act has an Undo,** and none asks, but for the archiving of a query that a pipeline or a contract runs.
+- **At most 50 of each reason show,** with how many there are: with 5,000 things in a level the list is read
+  in about 0.2 s once the texts were read (1 s the first time after a start).
+- **The arrows walk all three groups as one list.** Space does what puts the row in order: it opens the form
+  of a capture, says of an old thing that it is still right, and goes to the first question, where Space ticks
+  and goes on to the next, and Esc goes back to the row. Del archives, and Alt+S files a capture whose form is
+  open; the board had E and Ctrl+Enter for these, which mean something else on every other screen.
+- **Alt+Enter shows the row's page beside the list and leaves the focus in the list** *(owner, ticket 113's
+  review)*. The arrows then show the next one there, once the row has the focus for a quarter of a second, for
+  as long as that side has what the list put there. No answer of that page moves the focus or the row.
+- **An archived tenant** shows all of it, and each button says why it does nothing.
 
 ## Design space *(owner)*
 

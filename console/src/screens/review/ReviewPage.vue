@@ -157,7 +157,7 @@ const line = computed(() => {
   <section class="page review">
     <div>
       <h1 ref="head" tabindex="-1">Review queue</h1>
-      <div class="muted">
+      <div class="row tight muted">
         <span role="status">{{ found ? line : `Asking what waits in ${name}…` }}</span>
         <PersonalsQueue v-if="level !== 'personal' && count()" />
       </div>

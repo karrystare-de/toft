@@ -176,6 +176,25 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     (`toft docs templates --level personal`, `template-show personal:decision`), and `toft use` takes a
     copy, linked `derived_from`. A tenant that has a template of its own for that kind keeps it
     (`USE_NAME_TAKEN`): go back to the built-in one first.
+- **What waits to be put in order.** `toft docs review` is what the console's Review queue shows, beside
+  what is unsorted (`toft inbox list`):
+
+  ```sh
+  toft docs review                             # open questions, and what nobody looked at for 90 days
+  toft docs review --stale-after-days 30
+  toft docs tick-question "Kafka naming" 12    # the question in line 12 is answered
+  toft docs still-right "Load the rates"       # ask me again in 90 days
+  ```
+
+  - **An open question** is a line `- [ ] Who owns it?` under a heading `Open questions`, in a document of
+    any kind. A tick makes a new version of the document. The line is the one that `docs review` gave: one
+    that is no open question any more is refused (`QUESTION_CHANGED`), and nothing else is ticked.
+  - **Not looked at** is a document, a library file, a query or a pipeline that nobody changed for
+    `DocsConfig.stale_after_days`, 90 (`toft.init(docs=DocsConfig(stale_after_days=60))`). A daily log is
+    never asked about. Opening something doesn't count, as it leaves no run.
+  - **Still right** changes nothing of the thing: it has no new version and no other date, only the word
+    that is kept beside it. What is archived, or of another type, has none (`NOT_REVIEWED`).
+  - Each of the two can be taken back for an hour, with `docs undo` and the id that it printed.
 - **The text is kept exactly:** line ends, blanks at the end of a line, tabs, control characters,
   no last newline. It is at most 10,000,000 bytes of UTF-8 (`TEXT_TOO_LARGE`; more with
   `toft.init(docs=DocsConfig(max_text_bytes=20_000_000))`). Only half of an emoji is refused: no
