@@ -35,7 +35,7 @@ function take(free: string): void {
     <div v-if="taken" :id="`${id}-why`" class="error small" role="alert">
       <span><SaidWords :text="taken.failure.message" /></span>
       <div class="fix">
-        <b>How to fix:</b> {{ taken.free ? 'give it another title.' : visible(taken.failure.hint ?? 'give it another title.') }}
+        <b>How to fix:</b> <SaidWords :text="(!taken.free && taken.failure.hint) || 'give it another title.'" />
         <KeyButton v-if="taken.free" alike small @press="take(taken.free)">Use “{{ visible(taken.free) }}”</KeyButton>
         <KeyButton v-if="taken.anyway" alike small @press="emit('anyway', text.trim())">Have them show this one</KeyButton>
       </div>

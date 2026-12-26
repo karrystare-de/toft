@@ -126,7 +126,7 @@ async function run(): Promise<void> {
             <KeyButton v-for="[day, away] in DAYS" :key="day" alike small @press="typed[name].value = plus(midnight(), away)">{{ day }}</KeyButton>
           </template>
         </span>
-        <span v-if="problem(name)" :id="`${id}-${name}-why`" class="problem">{{ problem(name)?.message }}. {{ problem(name)?.hint }}</span>
+        <span v-if="problem(name)" :id="`${id}-${name}-why`" class="problem"><SaidWords :text="problem(name)?.message ?? ''" />. <SaidWords :text="problem(name)?.hint ?? ''" /></span>
       </div>
       <label class="run-field">
         <span>Rows at a time</span>

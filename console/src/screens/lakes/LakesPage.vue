@@ -9,6 +9,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
@@ -92,7 +93,7 @@ function under({ fact, at }: Line): string {
     const named = at.length === 1 ? `column ${a}` : `columns ${a}${at.length === 2 ? ` and ${b}` : `, ${b} and ${number(at.length - 2)} more`}`
     return visible(named)
   }
-  return fact.problem ? visible(fact.problem.message) : fact.note ? visible(firstOf(fact.note)) : 'No note yet.'
+  return fact.note ? visible(firstOf(fact.note)) : 'No note yet.'
 }
 /** `4 rules · checked 14:30:05`: what its contract is, and what the word beside it goes by. */
 function goesBy({ fact, judged }: Line): string {
@@ -141,7 +142,7 @@ function goesBy({ fact, judged }: Line): string {
               <tr v-for="line in part.rows" :key="line.table" :data-row="line.table">
                 <td>
                   <RouterLink class="mono strong" :to="pageIn(level, 'lakes', line.table)">{{ visible(line.table) }}</RouterLink>
-                  <div class="muted small clamped">{{ under(line) }}</div>
+                  <div class="muted small clamped"><SaidWords v-if="line.fact?.problem && !line.at.length" :text="line.fact.problem.message" /><template v-else>{{ under(line) }}</template></div>
                 </td>
                 <td>
                   <TrustPill v-if="line.judged" :trust="line.judged.trust" /><span v-else class="muted">…</span>

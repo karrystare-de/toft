@@ -1,5 +1,5 @@
 // Finding in a run's log: the server looks through the whole of it, and the page shows the line.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { folded, wordsOf } from '../src/gridfind'
 import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage } from './page'
 
@@ -114,13 +114,34 @@ describe('finding in a run’s log', () => {
   })
   it('sends the words in no address, and keeps them nowhere', async () => {
     const page = await shown({})
-    const kept = [vi.spyOn(Storage.prototype, 'setItem'), vi.spyOn(history, 'replaceState'), vi.spyOn(history, 'pushState')]
+    const kept = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, history.state, location.href, document.cookie])
     await finds(page, 'error')
+    expect(kept()).not.toContain('error')
     await page.press('Enter')
     expect(page.of('/log/find', 'POST').map(({ body }) => body)).toEqual([{ text: 'error', after: 0 }, { text: 'error', after: LINES.slice(0, 4).join('').length }])
     expect(JSON.stringify(page.asked.map(({ path, query }) => [path, query]))).not.toContain('error')
-    expect(JSON.stringify(kept.map(({ mock }) => mock.calls))).not.toContain('error')
-    expect(location.href).not.toContain('error')
+    expect(kept()).not.toContain('error')
+    await page.press('Escape')
+    expect(kept()).not.toContain('error')
+  })
+  it('asks once for a next one that is on its way, and anew for the one before', async () => {
+    const real = served(() => LINES.join(''))
+    const page = await shown({}, { ...real, [FIND]: async (asked: Asked) => {
+      await new Promise((over) => setTimeout(over, 300))
+      return (real[FIND] as (asked: Asked) => object)(asked)
+    } })
+    await finds(page, 'error')
+    await later(300)
+    const asked = () => page.of('/log/find', 'POST').length
+    expect([asked(), said(page)]).toEqual([1, 'Line 4 of 40.'])
+    await page.press('Enter')
+    await page.press('Enter')
+    await page.press('Enter')
+    expect(asked()).toBe(2)
+    await page.press('Shift+Enter')
+    expect(asked()).toBe(3)
+    await later(1000)
+    expect(said(page)).toBe('Line 30 of 40, from the end again.')
   })
   it('of a long log goes on part by part, says how far, and Esc stops it', async () => {
     let looked = 0
@@ -172,17 +193,23 @@ describe('finding in a run’s log', () => {
     ok = true
     await page.press('Enter')
     expect(page.all('.log-card .error')).toEqual([])
-    expect(said(page)).toBe('Line 4 of 40.')
+    expect([lit(page), said(page)]).toEqual([['ERROR: row 3 is bad'], 'Line 4 of 40.'])
+    ok = false
+    await page.press('Enter')
+    expect(page.all('.log-card .error')).toHaveLength(1)
+    expect([lit(page), said(page)]).toEqual([[], '']) // beside why, no line of the look before
   })
   it('leaves Ctrl+F to the browser outside the log, and in one with nothing in it', async () => {
     const page = await shown({}, { [`${RUN}/log`]: { run_id: 'R', live: false, log: null, note: 'pruned', warnings: [] } })
-    const pressed = (at: Element) => at.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }))
+    const pressed = (at: Element, more = {}) => at.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true, ...more }))
     expect(pressed(document.body)).toBe(true)
     expect(pressed(log(page))).toBe(true)
     expect(page.button('Find').getAttribute('aria-disabled')).toBe('true')
     close()
     const full = await shown({})
     expect(pressed(document.body)).toBe(true)
+    expect(pressed(log(full), { shiftKey: true })).toBe(true) // that is another key of the browser's
+    expect(full.all('.log-find')).toEqual([])
     expect(pressed(log(full))).toBe(false)
   })
 })

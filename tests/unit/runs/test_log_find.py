@@ -265,6 +265,18 @@ def test_a_stretch_begins_with_a_whole_letter(s, running_job, before):
         log[hit["at"] : hit["end"]].decode("utf-8")  # it raises when one is cut
 
 
+def test_a_letter_that_what_is_read_beyond_a_stretch_ends_in_is_found_in_the_next(monkeypatch):
+    """Both are scrubbed as one text, in which no letter may be cut in two."""
+    monkeypatch.setattr(log_finding, "LONG", 64)
+    monkeypatch.setattr(log_finding, "REST", 40)
+    for shift in range(3):
+        line = "ộ" + "." * 61 + "." * (39 - shift) + "ộ" + "." * 100 + "\n"
+        data = line.encode()
+        held = Held(lambda a, z, d=data: d[a:z], len(data))
+        hit, _ = log_finding._Search(held, wanted_words("ộ")).back_from(len(data))
+        assert hit is not None and hit.start == 64, shift
+
+
 def test_a_line_of_10_mb_is_looked_through_quickly(s, running_job):
     write(running_job, b"a b=c " * 1_700_000 + b"needle\n")
     began = time.perf_counter()
@@ -312,9 +324,10 @@ def pieces(secret: str) -> Iterator[str]:
 def test_a_secret_is_not_found_by_its_letters_only_that_there_was_one(s, running_job):
     """The worker scrubs its log before it is written; what still looks like a secret is hidden
     from a search as it is from a reader."""
-    write(running_job, f"PGPASSWORD={MARKER}\nnext\n")
+    write(running_job, f'PGPASSWORD={MARKER}\n"postgres://bob:{MARKER}@db/x", next\n')
     for piece in pieces(MARKER):
         assert lines_with(s, running_job.run_id, piece) == [], piece
+    assert lines_with(s, running_job.run_id, 'string>",') == [2]
     assert lines_with(s, running_job.run_id, "pgpassword") == [1]
     assert lines_with(s, running_job.run_id, "redacted") == [1]
     assert lines_with(s, running_job.run_id, "PGPASSWORD=<red") == [1]
@@ -346,7 +359,7 @@ def test_a_secret_that_begins_just_before_a_part_does_not_show_by_its_pieces(s, 
 def test_a_long_secret_does_not_show_by_its_pieces_wherever_a_part_ends(s, running_job):
     """What tells that it is one, its `@`, stands far behind the stretch that it begins in."""
     unit = log_finding.LONG
-    size = min(3 * log_finding.REST // 2, 2000)  # a scrubber knows none that is much longer
+    size = min(3 * log_finding.REST, 2000)  # a scrubber knows none that is much longer
     secret = "".join(random.Random(1).choices(string.ascii_letters, k=size))
     for shift in (-unit, -200, -20, -4, 0, 3):
         lead = "." * (unit * 2 + shift - 1) + " "
@@ -386,9 +399,13 @@ def test_little_is_scrubbed_for_a_word_that_stands_in_a_secret(monkeypatch):
     log = line * 20_000 + f"PGPASSWORD={MARKER}\n" + line * 20_000
     assert searched(log.encode(), MARKER[:8]) == []
     assert len(scrubbed) == 1 and scrubbed[0] < 20_000
-    scrubbed.clear()
-    assert len(searched((line * 200).encode(), "loaded", back=True)) == 200
-    assert sum(scrubbed) < 200 * 20_000
+    # nor for a word that each line has: the first one is the hit
+    data = (line * 20_000).encode()
+    search = log_finding._Search(Held(lambda a, z: data[a:z], len(data)), ("loaded",))
+    for look in (lambda: search.on_from(0), lambda: search.back_from(len(data))):
+        scrubbed.clear()
+        assert look()[0] is not None
+        assert len(scrubbed) == 1 and scrubbed[0] < 40_000
 
 
 @pytest.mark.usefixtures("in_parts")
