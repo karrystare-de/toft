@@ -142,7 +142,7 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
 CI runs the unit tests in parts, each on a runner of its own: twelve for Windows, nine
 for macOS, six for Linux (`test (windows-latest, part 1 of 12)` and so on). The required checks
 `test (ubuntu-latest)`, `test (windows-latest)` and `test (macos-latest)` pass once every part
-of theirs has passed. It runs the console's front end in three (`console front end, part 1 of 3`
+of theirs has passed. CI runs the console's front end in three (`console front end, part 1 of 3`
 and so on), and the check `console front end` passes once those have: `console/shards.ts` deals the
 test files to them ([console/README.md](console/README.md), "The tests in CI").
 
