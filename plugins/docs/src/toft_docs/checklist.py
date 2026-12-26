@@ -77,18 +77,21 @@ class Put:
 @dataclass(frozen=True)
 class Taken:
     """A text without the lines that were put into it: how many are `gone`, and how many `stay`,
-    as they are not what they were."""
+    as they are not what they were; or, when it is not sure, as nobody can tell which of several
+    that say the same they are."""
 
     text: str
     gone: int
     stay: int
+    is_sure: bool = True
 
 
 @dataclass(frozen=True)
 class Said:
     """A point of a list as a page shows it: the number of its line, where in the text what it says
     starts and ends, and how many points of its section it is in. `ticked` is None for one that has
-    no box, and `key`, as `Unticked` has it, is empty then. It says `more` than its first line."""
+    no box, and `key` is empty then: it tells the line from every other, whatever is ticked by now
+    (`_Text.key`). It says `more` than its first line."""
 
     line: int
     start: int
@@ -180,6 +183,17 @@ class _Text:
 
     def blank(self, at: int) -> bool:
         return not self.lines[at].strip(" \t")
+
+    @cached_property
+    def bare(self) -> _Text:
+        """The text with nothing ticked, which has the same lines in the same places."""
+        text = _boxed(self.text, self.boxed.values(), _NO_TICK)
+        return self if text == self.text else _Text(text)
+
+    def key(self, line: _Line) -> str:
+        """What tells a line from the others: what it is while nothing is ticked. (`whole` is
+        another one once the line under it is ticked, or one that is under the same.)"""
+        return self.bare.boxed[line.start].whole.hex()
 
     # -- reading -------------------------------------------------------------------------------
 
@@ -557,7 +571,7 @@ def _said(read: _Text) -> Iterator[Said]:
         yield Said(
             line=point.line + 1, start=start, end=start + len(said), deep=deep[n],
             ticked=None if line is None else line.ticked,
-            key="" if line is None else line.whole.hex(),
+            key="" if line is None else read.key(line),
             more=any(m not in below and not read.blank(m) for m in rest),
         )  # fmt: skip
 
@@ -711,8 +725,8 @@ def tick(text: str, number: int, key: str | None = None) -> Ticked | None:
     line."""
     read = _Text(text)
     line = read.boxed.get(number - 1)
-    if key is not None and (line is None or line.whole.hex() != key):
-        same = [one for one in read.boxed.values() if one.whole.hex() == key]
+    if key is not None and (line is None or read.key(line) != key):
+        same = [one for one in read.boxed.values() if read.key(one) == key]
         line = same[0] if len(same) == 1 else None
     if line is None:
         return None
@@ -723,7 +737,7 @@ def tick_too(text: str, ticked: str, at: int) -> str:
     """Another text with the line ticked that was ticked in `ticked`, at `at`, when it has it."""
     before = ticked[:at] + _NO_TICK + ticked[at + 1 :]
     now = _Text(text)
-    line = _same_line(_Text(before), now, at)
+    line, _ = _same_line(_Text(before), now, at)
     return text if line is None or line.ticked else _with(now, line, TICK)
 
 
@@ -731,9 +745,9 @@ def untick(text: str, was: str, at: int, since: Callable[[str], str] | None = No
     """`text` without the tick that was put at `at` when it was `was`, as `take_out` has it."""
     starts = [m.start() for m in _LINE.finditer(was) if m[0]]
     before, now = _Text(since(was) if since else was), _Text(text)
-    line = _same_line(before, now, before.starts[bisect_right(starts, at) - 1])
-    if line is None or not line.ticked:
-        return Taken(text, 0, 1)
+    line, is_sure = _same_line(before, now, before.starts[bisect_right(starts, at) - 1])
+    if line is None or not line.ticked or not is_sure:
+        return Taken(text, 0, 1, is_sure=is_sure)
     return Taken(_with(now, line, _NO_TICK), 1, 0)
 
 
@@ -777,11 +791,9 @@ def _those(text: str, which: str) -> tuple[list[_Line], list[_Line] | None]:
 
 
 def _said_by(text: str) -> list[tuple[_Line, str]]:
-    """Each checklist line of a text, in order, with its key as it is while nothing is ticked: one
-    that is in others has another when it is ticked itself, as they have, and they when it is."""
-    lines = list(_Text(text).boxed.values())
-    none_ticked = _Text(_boxed(text, lines, _NO_TICK)).boxed.values()
-    return [(line, one.whole.hex()) for line, one in zip(lines, none_ticked, strict=True)]
+    """Each checklist line of a text, in order, with its key."""
+    read = _Text(text)
+    return [(line, read.key(line)) for line in read.boxed.values()]
 
 
 def _boxed(text: str, lines: Iterable[_Line], holds: str) -> str:
@@ -791,12 +803,22 @@ def _boxed(text: str, lines: Iterable[_Line], holds: str) -> str:
     return "".join(letters)
 
 
-def _same_line(before: _Text, now: _Text, at: int) -> _Line | None:
-    """The checklist line of `now` that is the one at `at` in `before`, when nothing in it
-    changed."""
-    n = bisect_right(before.starts, at) - 1
-    there = _same_lines(before.lines, now.lines).get(n)
-    return None if there is None else now.boxed.get(there)
+def _same_line(before: _Text, now: _Text, at: int) -> tuple[_Line | None, bool]:
+    """The checklist line of `now` that is the one at `at` in `before`, when nothing in it changed
+    but what is ticked; and whether that is sure. Of several that say the same it is the one at the
+    same place among them, between two lines that are there once and stayed: sure while there are
+    as many."""
+    old, new, n = before.bare.lines, now.bare.lines, bisect_right(before.starts, at) - 1
+    same, were, are = _same_lines(old, new), Counter(old), Counter(new)
+    stayed = [m for m in same if were[old[m]] == 1 == are[old[m]]]
+    first = max((m for m in stayed if m < n), default=-1)
+    last = min((m for m in stayed if m > n), default=len(old))
+    alike = [m for m in range(first + 1, last) if old[m] == old[n]]
+    between = range(same.get(first, -1) + 1, same.get(last, len(new)))
+    there = [m for m in between if new[m] == old[n]]
+    is_sure = not there or len(there) == len(alike)
+    line = there[alike.index(n)] if there and is_sure else same.get(n)
+    return None if line is None else now.boxed.get(line), is_sure
 
 
 def _box(line: _Line) -> int:

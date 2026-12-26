@@ -122,6 +122,29 @@ def test_of_two_lines_that_say_the_same_neither_is_taken_for_the_one_that_was_li
     assert not any(ticked(s)) and state(s, one) == "open"
 
 
+@pytest.mark.parametrize("of", ["the page", "a terminal"])
+def test_lines_of_one_list_are_ticked_by_the_keys_it_was_listed_with(s, one, of):
+    """Two presses, the second before the plan is read again: a line, and the one it is under."""
+    save_log(s, "## Plan\n\n- [ ] [[Load the ledger]]\n  - [ ] Call Anna\n  - [ ] Ask Bo\n")
+    listed = plan(s) if of == "the page" else show(s, "log")["log"]["plan"]
+    for nth in (1, 0, 2):
+        line = listed[nth]
+        closes = {"closes": line["closes"] or ""} if of == "the page" else {}
+        done = ok(s.dispatch("day.tick", line=line["line"], key=line["key"], **closes))
+        assert (done["line"], done["task"]) == (line["line"], None if nth else one)
+    assert ticked(s) == [True] * 3 and state(s, one) == "done"
+
+
+def test_an_undo_that_can_t_say_which_line_it_was_takes_back_nothing(s, one):
+    planned(s, *["[[Load the ledger]]"] * 2)
+    line = plan(s)[0]
+    done = ok(s.dispatch("day.tick", line=line["line"], key=line["key"], closes=one))
+    save_log(s, "# Today\n\n## Plan\n\n- [x] [[Load the ledger]]\n")
+    error = refused(s.dispatch("day.undo", run_id=done["undo"]), "CHANGED_SINCE")
+    assert "says the same came or went since" in error.message
+    assert ticked(s) == [True] and state(s, one) == "done"
+
+
 def test_a_line_about_two_tasks_closes_neither(s, one):
     other = new(s, "Another")
     planned(s, "[[Load the ledger]] and [[Another]]")

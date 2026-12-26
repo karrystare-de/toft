@@ -384,6 +384,8 @@ interface Real {
     line: Told<{ id: string; at: string; added: boolean }> & Warned
     seen: Told<{ seen: number; left: number }> & Warned
     after: Told<DayAnswer<'failures'>> & Warned
+    /** The log once the line that is under another one is ticked, after the first. */
+    nested: Told<DayTold['log']> & Warned
   }
   notebooks: {
     none: NotebooksState & Warned
@@ -458,6 +460,7 @@ export const entryOf = (name: keyof typeof answers.schedule.entry): WholeEntry =
 /** A day as each of its parts is told: of a level that holds nothing, and of one with some of everything. */
 export type DayTold = { [part in DayPart]: DayAnswer<part> & { [one in part]: DayParts[one] } }
 export const DAYS = { empty: REAL.today.empty as DayTold, whole: REAL.today.whole as DayTold }
+export const NESTED = REAL.today.nested as DayTold['log']
 export const LOOK = REAL.storage.doctor.look as Look
 export const artifactOf = (name: keyof typeof answers.artifact): ArtifactPage => REAL.artifact[name] as ArtifactPage
 const { vault: V } = REAL

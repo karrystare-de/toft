@@ -76,6 +76,50 @@ def test_of_two_that_say_the_same_only_the_one_that_stands_there_is_meant(s, on)
     refused(s.dispatch("docs.daily_tick", line=4, key=was), "LINE_CHANGED")
 
 
+NESTED = "## Plan\n\n- [ ] Mail\n  - [ ] Bo\n  - [ ] Ana\n    - [ ] twice\n- [ ] Load\n"
+
+
+@pytest.mark.parametrize("order", [(3, 4, 5, 6, 7), (7, 6, 5, 4, 3), (4, 5, 3, 6, 7)])
+def test_the_lines_of_one_list_are_ticked_one_after_the_other(s, on, order):
+    """Each by the key it was listed with, before any of them was ticked: neither a tick under a
+    line nor one beside it makes it another line."""
+    save(s, NESTED)
+    listed = {line: key(s, line) for line in order}
+    for n, line in enumerate(order, 1):
+        assert tick(s, line, key=listed[line])["line"] == line
+        assert text_of(s).count("[x]") == n
+    assert {line: key(s, line) for line in order} == listed
+
+
+def test_two_of_one_list_that_say_the_same_are_ticked_one_after_the_other(s, on):
+    save(s, "- [ ] Mail\n  - [ ] Bo\n  - [ ] Bo\n")
+    listed = key(s, 3)
+    assert listed == key(s, 2)
+    assert [tick(s, line, key=listed)["line"] for line in (2, 3)] == [2, 3]
+    assert text_of(s).count("- [x] Bo") == 2
+
+
+def test_a_line_that_moved_is_found_also_after_a_tick_beside_it(s, on):
+    save(s, NESTED)
+    was = key(s, 5)
+    tick(s, 4)
+    save(s, text_of(s).replace("- [ ] Mail", "- [ ] First\n- [ ] Mail"))
+    assert tick(s, 5, key=was)["line"] == 6
+    assert "- [x] Ana" in text_of(s) and text_of(s).count("[x]") == 2
+
+
+@pytest.mark.parametrize("line", ["- [ ] Mail", "  - [ ] Ana", "    - [ ] twice"])
+def test_a_line_that_was_reworded_is_refused_also_after_a_tick_beside_it(s, on, line):
+    save(s, NESTED)
+    n = NESTED.splitlines().index(line) + 1
+    was = key(s, n)
+    tick(s, 4, key=key(s, 4))
+    save(s, text_of(s).replace(line, f"{line} and Eva"))
+    before = text_of(s)
+    refused(s.dispatch("docs.daily_tick", line=n, key=was), "LINE_CHANGED")
+    assert text_of(s) == before
+
+
 def test_one_that_is_ticked_stays_so_and_makes_no_version(s, on):
     save(s, PLAN)
     tick(s, 6)
@@ -138,7 +182,65 @@ def test_it_can_t_be_undone_once_the_line_was_changed(s, on):
     done = tick(s, 6)
     for now in ("- [x] Load the orders", "- [ ] Load"):
         save(s, PLAN.replace("- [ ] Load", now))
-        refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGED_SINCE")
+        error = refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGED_SINCE")
+        assert "the lines were changed since, or are gone" in error.message
+
+
+THREE = "## Plan\n\n- [ ] Ask Bo\n- [ ] Ask Bo\n- [ ] Ask Bo\n\n## Log\n"
+
+
+def three(*ticked: int) -> str:
+    text = THREE.splitlines(keepends=True)
+    return "".join(
+        one.replace("[ ]", "[x]") if n in ticked else one for n, one in enumerate(text, 1)
+    )
+
+
+@pytest.mark.parametrize("line", [3, 4, 5])
+def test_an_undo_takes_off_its_own_tick_of_three_lines_that_say_the_same(s, on, line):
+    save(s, THREE)
+    runs = {n: tick(s, n)["undo"] for n in (line, *{3, 4, 5} - {line})}
+    ok(s.dispatch("docs.undo", run_id=runs.pop(line)))
+    assert text_of(s) == three(*runs)
+
+    def since(text: str) -> str:
+        """With a line above them, and one that says the same in a part before and one after."""
+        more = text.replace("## Plan\n\n", "## Plan\n\n- [ ] New\n")
+        return f"- [x] Ask Bo\n\n{more}\n- [x] Ask Bo\n"
+
+    save(s, since(text_of(s)))
+    for n in sorted(runs, reverse=True):
+        ok(s.dispatch("docs.undo", run_id=runs.pop(n)))
+        assert text_of(s) == since(three(*runs))
+
+
+@pytest.mark.parametrize("since", ["one more", "one less"])
+def test_an_undo_that_can_t_say_which_of_the_same_it_was_is_refused_and_says_why(s, on, since):
+    save(s, THREE)
+    done = tick(s, 4)
+    tick(s, 3)
+    tick(s, 5)
+    same = "- [x] Ask Bo\n"
+    now = text_of(s).replace(same * 3, same * (4 if since == "one more" else 2))
+    save(s, now)
+    error = refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGED_SINCE")
+    assert "says the same came or went since" in error.message
+    assert text_of(s) == now
+
+
+@pytest.mark.parametrize(("pairs", "by_now"), [(2, 1), (1, 2)])
+def test_an_undo_is_refused_when_what_is_beside_those_alike_came_or_went_with_them(
+    s, on, pairs, by_now
+):
+    """A line beside them says which it was only while it is there once itself."""
+    pair = "- [ ] Ask Bo\n- [ ] Mail\n"
+    save(s, pair * pairs)
+    done = tick(s, 1)
+    now = pair.replace("[ ] Ask", "[x] Ask") * by_now
+    save(s, now)
+    error = refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGED_SINCE")
+    assert "says the same came or went since" in error.message
+    assert text_of(s) == now
 
 
 def test_a_rename_since_is_no_change_of_the_line(s, on):
