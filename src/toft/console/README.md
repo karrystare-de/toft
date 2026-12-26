@@ -56,12 +56,13 @@ time to close them: they show as open until they expire, or until **Finish now**
   eight it shows, at least four are for texts that match, each with the words around them. When one
   of the two searches fails, the other's matches show, and a line says which part is missing and how
   to mend it.
-  Before you type it has the level's pinned views and artifacts and those opened last. The arrows
-  move, `Enter` opens, `Ctrl`+`Enter` opens in a tab, `Alt`+`Enter` beside the page, `Esc` closes.
+  Before you type it has the level's pinned views and artifacts and those opened last, by whatever
+  way (a runtime and a scope: from here). The arrows move, `Enter` opens, `Ctrl`+`Enter` opens in a
+  tab, `Alt`+`Enter` beside the page, `Esc` closes.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
   - *A screen comes first* when what you type begins its name, its number, one of its tabs or another
-    word for it: `que` and `Enter` opens Queries, and so do `21` and `sql`; `password` is Vault, `log` is
-    Runs and jobs, `trash` the trash. One that is not built yet is found, but not first.
+    word for it: `que` and `Enter` opens Queries, and so do `query`, `21` and `sql`; `password` is
+    Vault, `log` is Runs and jobs, `trash` the trash. One that is not built yet is found, but not first.
   - *Everything opens on the screen it belongs to*, here, from a link in a document and from what a run
     touched: a query in Queries, a preset in Presets, a scope with its files, a project, a runtime, a
     profile. One that is archived opens on its artifact page, which says so, as another may have its
@@ -1128,7 +1129,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/pipelines/pipeline/NAME/diff`, `…/sql` | `pipeline.diff` of `a` and `b`; `pipeline.load`: the SQL of one step |
 | `GET …/pipelines/answer/ID` | how a run that was started from the page goes, and what it found |
 | `GET …/vault`, `…/vault/count` | `vault.overview`: every profile with its last test, and its secret as a word; `vault.list`: how many, for Global |
-| `GET …/vault/profile/NAME` | the same of one, with `vault.named_by`, `runs.list` and why its last test failed. An archived one is found by its id |
+| `GET …/vault/profile/NAME` | the same of one, with `vault.named_by`, `runs.list` and why its last test failed. An archived one is found by its id, or by its artifact's, as links have it |
 | `GET …/vault/forms` | `vault.forms`: what a form asks for on each platform |
 | `GET …/vault/copied` | `vault.copied`: what became of the last secret that was copied, never the secret |
 | `POST …/vault`, `…/vault/profile/NAME/edit`, `…/archive`, `…/copy` | `vault.add`, `vault.edit`, `vault.archive`, `vault.copy`. A secret is in the body of the first two and in no answer |

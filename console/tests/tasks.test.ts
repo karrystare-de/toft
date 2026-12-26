@@ -61,7 +61,7 @@ const dueTo = (due: string | null, ids: string[], more: Partial<DueSet> = {}): D
 })
 type Page = Awaited<ReturnType<typeof open>>
 const show = (tasks: Task[] = SOME, more: Answers = {}, query = '', typed = {}) => open(`/l/acme/tasks${query}`, server(tasks, more), typed)
-const did = (page: Page) => page.asked.filter((a) => a.method === 'POST').map((a) => [a.path.replace(`${LEVEL}/`, ''), a.body])
+const did = (page: Page) => page.asked.filter((a) => a.method === 'POST' && !a.path.endsWith('/visit')).map((a) => [a.path.replace(`${LEVEL}/`, ''), a.body])
 const notice = (page: Page) => page.all('.notice').map((e) => e.textContent).join()
 const column = (page: Page, name: string) => page.the('.column', name)
 const inColumn = (page: Page, name: string) => [...column(page, name).querySelectorAll<HTMLElement>('.task-card')].map((e) => e.dataset.row)
@@ -742,7 +742,7 @@ describe('the board', () => {
     expect(locked()).toEqual([gift])
     await page.click(page.the('label.check', 'Personal').querySelector('input') as HTMLElement)
     expect(rows(page)).toEqual([own])
-    expect(page.asked.filter((a) => a.method === 'POST')).toEqual([])
+    expect(page.asked.filter((a) => a.method === 'POST' && !a.path.endsWith('/visit'))).toEqual([])
   })
 })
 

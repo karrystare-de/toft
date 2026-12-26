@@ -24,6 +24,7 @@ import { useTitle } from '../../title'
 import { inPage, takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
+import { useVisit } from '../artifacts/visit'
 import UsedIn from '../pipelines/UsedIn.vue'
 import { useUses } from '../pipelines/uses'
 import MadeFrom from '../use/MadeFrom.vue'
@@ -111,6 +112,7 @@ function isAnother({ id, name, engine }: QueryAnswer['query'], its: Keeper<Edit>
 const gone = computed(() => (failure.value?.code === 'QUERY_NOT_FOUND' ? failure.value : null))
 const query = computed(() => page.value?.query)
 useTitle(() => query.value?.name)
+useVisit(props.level, () => query.value?.id)
 const { uses, failure: noUses } = useUses(props.level, { query: props.name })
 
 const personal = computed(() => props.level !== 'personal' && props.name.startsWith('personal:'))

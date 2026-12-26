@@ -37,7 +37,7 @@ async function show(task: Whole = waiting, more: Answers = {}): Promise<Page> {
     ...more,
   })
 }
-const did = (page: Page) => page.asked.filter((a) => a.method === 'POST').map((a) => [a.path.replace(`${LEVEL}/`, '').replace(/01K0*/, ''), a.body])
+const did = (page: Page) => page.asked.filter((a) => a.method === 'POST' && !a.path.endsWith('/visit')).map((a) => [a.path.replace(`${LEVEL}/`, '').replace(/01K0*/, ''), a.body])
 const notice = (page: Page) => page.all('.notice').map((e) => e.textContent).join()
 const field = (page: Page, label: string) => page.the(`input[aria-label="${label}"]`, '') as HTMLInputElement
 const part = (page: Page, name: string) => page.the(`.part[aria-label="${name}"]`, '')
@@ -144,7 +144,7 @@ describe('a task’s page', () => {
     expect(page.link('Write the letter').getAttribute('href')).toBe(`/l/gamma/tasks/${task.subtasks[0]?.id}`)
     for (const keys of ['Alt+K', 'F2', 'Alt+E', 'Alt+L', 'Enter']) await page.press(keys)
     expect(page.all('main form, main textarea, input[aria-label=Title]')).toEqual([])
-    expect(page.asked.filter((a) => a.method === 'POST')).toEqual([])
+    expect(page.asked.filter((a) => a.method === 'POST' && !a.path.endsWith('/visit'))).toEqual([])
   })
   it('that is archived itself says where it is made active again', async () => {
     const page = await show({ ...waiting, archived: true })

@@ -3,7 +3,7 @@
 // owner may change of it. Personal's is read-only in a tenant.
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { failureOf, get, inLevel, post } from '../../api'
+import { failureOf, get, inLevel } from '../../api'
 import { useChanges } from '../../changes'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
@@ -32,6 +32,7 @@ import type { ArtifactPage } from './shapes'
 import StageField from './StageField.vue'
 import SupersedeForm from './SupersedeForm.vue'
 import TouchedBy from './TouchedBy.vue'
+import { useVisit } from './visit'
 import { useWords } from './words'
 
 const props = defineProps<{ level: string; id: string }>()
@@ -50,10 +51,7 @@ useTitle(() => artifact.value?.name)
 
 const words = useWords(props.level)
 
-// first among the recent ones; a level that can't be changed keeps none, which is no failure
-watch(() => artifact.value?.id, (id) => {
-  if (id) post(inLevel(props.level, 'artifacts', id, 'visit')).catch(() => undefined)
-}, { immediate: true })
+useVisit(props.level, () => artifact.value?.id)
 
 const personal = computed(() => props.level !== 'personal' && !!artifact.value?.id.startsWith('personal:'))
 const bare = computed(() => artifact.value?.id.replace(/^personal:/, '') ?? '')

@@ -15,6 +15,7 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
+import { useVisit } from '../artifacts/visit'
 import { number } from '../lakes/words'
 import type { Run as InHistory } from '../runs/shapes'
 import { useUsual } from '../runs/usual'
@@ -145,6 +146,7 @@ const gone = computed(() => (failure.value?.code === 'PIPELINE_NOT_FOUND' ? fail
 const drawn = computed(() => !!page.value && String(page.value.rev) === (wanted.value || String(page.value.latest)))
 const settled = computed(() => !!listed.value || !!noRuns.value) // so that the first drawing is not of another revision
 useTitle(() => page.value?.name)
+useVisit(props.level, () => page.value?.id)
 
 const failedIn = computed(() => answer.value?.failed ?? run.value?.steps?.find(({ error }) => error)?.id ?? failedInHistory.value)
 const errors = computed(() => answer.value?.errors ?? (run.value?.error ? [run.value.error] : inHistory.value?.result?.errors ?? []))

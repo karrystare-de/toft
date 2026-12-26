@@ -8309,10 +8309,14 @@ a field, an editor, a grid or a box is never the way to another screen, and a ju
 **Ctrl+K** *(calls, ticket 115)*.
 
 - A screen comes first, marked, as soon as what is typed begins its name, its number, one of its tabs
-  (Trash, Presets, Doctor) or another word for it: sql for Queries, password for Vault, log for Runs. "go to"
-  before it changes nothing. The one with the shortest first word is on top, so "run" is Runs and jobs and
-  not Runtimes. A screen that is not built yet is found but never first, or Enter would open a page
-  that only says so. With nothing typed, what is pinned and what was used last come first, as before.
+  (Trash, Presets, Doctor) or another word for it: sql for Queries, password for Vault, log for Runs. One or
+  many is the same word, so "query" and "job" are Queries and Runs and jobs, also where a scope has that very
+  name; and so is what a screen shows one of, table for Lakes. "go to" before it changes nothing. The one
+  with the shortest first word is on top, so "run" is Runs and jobs and not Runtimes. A screen that is not
+  built yet is found but never first, or Enter would open a page that only says so.
+- With nothing typed, what is pinned and what was used last come first, as before. What was used last is what
+  was opened, by whatever way: its page says so once, which is no run and asks for nothing. A runtime and a
+  scope count when Ctrl+K opens them, as their pages don't know which artifact they show.
 - **Each type has one place where it opens,** and one table says it for Ctrl+K, a link in a document, what
   a run touched, a graph, a list and every other link. A test goes through the types that toft knows, so a
   new one can't be left out.
@@ -8326,7 +8330,8 @@ a field, an editor, a grid or a box is never the way to another screen, and a ju
 | notebook, and what a type that has no screen makes | its artifact page, as nothing in the console shows one notebook by an address |
 
 - A name that is archived or superseded may be another thing's by now, so such a thing opens on its
-  artifact page, which says what became of it. One that is gone has a page that says so, never a blank one.
+  artifact page, which says what became of it. An archived profile keeps its page in Vault, by its id: its
+  settings are read there, and one like it is made from them. One that is gone has a page that says so, never a blank one.
 - What is personal's opens in the tenant where it can be read there, and the page says whose it is. A project, a
   runtime and a profile have no page in another level: theirs opens in Personal, and Ctrl+K says so before.
 

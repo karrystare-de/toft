@@ -19,7 +19,7 @@ const found = (initiatives: Line[], counts = {}) => ({ initiatives, total: initi
 type Page = Awaited<ReturnType<typeof open>>
 const list = (initiatives: Line[] = INITIATIVES.initiatives, more: Answers = {}, query = '') =>
   open(`/l/acme/initiatives${query}`, { [AT]: found(initiatives, { archived: 1 }), ...more })
-const did = (page: Page) => page.asked.filter((a) => a.method === 'POST').map((a) => [a.path.replace(`${LEVEL}/`, ''), a.body])
+const did = (page: Page) => page.asked.filter((a) => a.method === 'POST' && !a.path.endsWith('/visit')).map((a) => [a.path.replace(`${LEVEL}/`, ''), a.body])
 const notice = (page: Page) => page.all('.notice').map((e) => e.textContent).join()
 const groups = (page: Page) => Object.fromEntries(page.all('section.stack').map((e) => [e.getAttribute('aria-label'), [...e.querySelectorAll('.initiative .named a')].map((a) => a.textContent)]))
 const rowOf = (page: Page, name: string) => page.the('.initiative', name).textContent?.replace(/\s+/g, ' ') ?? ''

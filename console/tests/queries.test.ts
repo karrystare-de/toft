@@ -88,7 +88,7 @@ it('the library shows each query’s name, engine, description, tags and latest 
   expect(days).toContain('read-only here')
   expect(page.link('personal:days').getAttribute('href')).toBe('/l/acme/queries/personal%3Adays')
   await later(30_000)
-  expect(page.asked.filter(({ method }) => method !== 'GET')).toEqual([])
+  expect(page.asked.filter(({ method, path }) => method !== 'GET' && !path.endsWith('/visit'))).toEqual([])
 })
 it('the last run of each query is asked for as the page opens and is shown again, not each 10 s', async () => {
   const page = await open('/l/acme/queries', LIBRARY)
@@ -320,7 +320,7 @@ it('a query shows its text, what it is, and when it was saved', async () => {
   for (const part of ['Orders of one region.', '#sales', 'rev 2', 'Saved', 'Click the text to edit it.']) expect(page.text).toContain(part)
   expect(document.title).toContain('orders')
   expect(page.text).not.toContain('Asking for')
-  expect(page.asked.filter(({ method }) => method !== 'GET')).toEqual([])
+  expect(page.asked.filter(({ method, path }) => method !== 'GET' && !path.endsWith('/visit'))).toEqual([])
 })
 it('an edit is saved as a new revision, made from the one it began with', async () => {
   const page = await edit({ [`POST ${ONE}/save`]: () => ({ ...said.saved, rev: 3, latest: 3, ...undoneBy() }) })
@@ -913,7 +913,7 @@ it('an archived tenant’s query has its draft to read, and nothing of it is cha
   expect(page.button('Discard the edit').getAttribute('aria-disabled')).toBe('true')
   await page.fill('Rows at a time', '200')
   await later(30_000)
-  expect(page.asked.filter(({ method, path }) => method === 'POST' && !path.endsWith('/binds'))).toEqual([])
+  expect(page.asked.filter(({ method, path }) => method === 'POST' && !/\/(binds|visit)$/.test(path))).toEqual([])
 })
 it('an edit that its tenant’s archive kept out goes once the tenant is back', async () => {
   const drafts = drafting()

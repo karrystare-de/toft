@@ -19,6 +19,7 @@ import { midnight, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import TagsRow from '../artifacts/TagsRow.vue'
+import { useVisit } from '../artifacts/visit'
 import CallBox from '../search/CallBox.vue'
 import { type Added, isClosed, isPersonals, saidOfAdded, saidOfStatus as saidOfTasks, type StatusSet as TasksSet, type Typed } from '../tasks/tasks'
 import {
@@ -47,6 +48,7 @@ const gone = computed(() => (GONE.includes(failure.value?.code ?? '') ? failure.
 const one = computed(() => (gone.value ? null : found.value))
 const title = computed(() => (one.value ? nameOf(one.value) : ''))
 useTitle(() => title.value || undefined)
+useVisit(props.level, () => one.value?.id)
 
 const personal = computed(() => !!one.value && isPersonals(one.value))
 const bare = computed(() => one.value?.id.replace(/^personal:/, '') ?? '')

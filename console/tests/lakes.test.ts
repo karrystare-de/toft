@@ -60,7 +60,7 @@ const lastOf = ({ table_id: id }: Table, one: Write): Last => ({ writes: { [id]:
 const NEVER: Last = { writes: {}, named: {}, checks: {} }
 const archived = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
 const rulesOf = (page: ShownPage) => page.all<HTMLInputElement>('.run-form :is(input, textarea)')[0]?.value
-const changes = (page: ShownPage) => page.asked.filter(({ method, path }) => method !== 'GET' && !path.endsWith('/lakes/facts') && path !== '/api/calls/seen')
+const changes = (page: ShownPage) => page.asked.filter(({ method, path }) => method !== 'GET' && !path.endsWith('/lakes/facts') && !path.endsWith('/visit') && path !== '/api/calls/seen')
 
 // -- the list ------------------------------------------------------------------------------------
 

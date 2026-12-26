@@ -17,6 +17,7 @@ import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { number } from '../lakes/words'
+import { useVisit } from '../artifacts/visit'
 import ArchiveBox from './ArchiveBox.vue'
 import ProfileForm from './ProfileForm.vue'
 import SecretCard from './SecretCard.vue'
@@ -41,6 +42,7 @@ const { failure, warnings, now } = usePoll<OneProfile>({
 const gone = computed(() => (failure.value?.code === 'PROFILE_NOT_FOUND' ? failure.value : null))
 const one = computed(() => (gone.value ? null : page.value?.profile ?? null))
 useTitle(() => one.value?.name)
+useVisit(props.level, () => one.value?.artifact_id)
 const { forms } = useForms(level)
 useClipboard(level)
 const { test, asking, unask, copy, archive, keep, making } = useActs(level, now)

@@ -18,6 +18,7 @@ import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
+import { useVisit } from '../artifacts/visit'
 import ColumnsTab from './ColumnsTab.vue'
 import ContractTab from './ContractTab.vue'
 import { useLast } from './facts'
@@ -53,6 +54,9 @@ const PASSES = ['CONSOLE_STOPPED', 'CONSOLE_STOPPING', 'UNREADABLE_ANSWER', 'LEV
 const gone = computed(() => !!failure.value && !PASSES.includes(failure.value.code))
 const table = computed(() => (gone.value ? null : page.value))
 useTitle(() => props.name)
+/** The artifact that it is, as this level says it. */
+const artifactId = computed(() => page.value?.artifact_id && (theirs.value ? `personal:${bare(page.value.artifact_id)}` : page.value.artifact_id))
+useVisit(props.level, () => artifactId.value)
 
 const { last, now: askLast } = useLast(props.level, () => (judged.value?.trust === 'writing' ? 3000 : 15_000))
 const judged = computed(() => table.value && trustOf(table.value, last.value, Date.now(), theirs.value))
@@ -132,7 +136,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
       <ErrorBox :issue="failure" />
       <div v-if="gone" class="row">
         <RouterLink class="button" :to="pageIn(level, 'lakes')">See the lakes of {{ levelName }}</RouterLink>
-        <RouterLink v-if="page?.artifact_id" class="button" :to="pageIn(level, 'artifacts', theirs ? `personal:${bare(page.artifact_id)}` : page.artifact_id)">Its artifact page</RouterLink>
+        <RouterLink v-if="artifactId" class="button" :to="pageIn(level, 'artifacts', artifactId)">Its artifact page</RouterLink>
         <KeyButton v-if="typed" act="copyText" @press="copyNote">Copy the note you typed</KeyButton>
       </div>
     </div>

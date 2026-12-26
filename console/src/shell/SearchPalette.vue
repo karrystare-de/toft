@@ -5,7 +5,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { countMatches, useAcross } from '../across'
 import { ACTS } from '../acts'
-import { type Failure, failureOf, get, inLevel, once, post } from '../api'
+import { type Failure, failureOf, get, inLevel, once } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import KeyButton from '../components/KeyButton.vue'
 import KeyHint from '../components/KeyHint.vue'
@@ -21,8 +21,9 @@ import { closeBox, openOver } from '../modal'
 import { usePicker } from '../picker'
 import { usePoll } from '../poll'
 import { visible } from '../text'
-import { hasPage, openIn, opensInPersonal } from '../screens/artifacts/address'
+import { isToldBy, openIn, opensInPersonal } from '../screens/artifacts/address'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
+import { tellVisit } from '../screens/artifacts/visit'
 import { placeOfView } from '../screens/artifacts/views'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from '../screens/search/operations'
 
@@ -118,7 +119,7 @@ const plain = (text: string): Piece[] => [{ text, hit: false }]
 const artifactPick = (group: string, one: { id: string; name: string; type: string; status: string; kind: string | null }): Pick => ({
   key: `${group} ${one.id}`, label: marked(one.name, words.value),
   hint: [one.kind ?? one.type, one.status === 'active' ? '' : one.status, opensInPersonal(props.level, one) ? 'opens in Personal' : ''].filter(Boolean).join(' · '),
-  to: openIn(props.level, one), used: hasPage(one) && one.type !== 'document' ? one.id : undefined,
+  to: openIn(props.level, one), used: isToldBy(props.level, one) ? one.id : undefined,
 })
 const operationPick = ({ name, help, in: runsIn }: Operation): Pick => ({
   key: `operation ${name}`, label: marked(name, words.value), under: marked(help, words.value),
@@ -197,7 +198,7 @@ function open(where: Where, pick = active.value): void {
   if (pick) {
     if (!pick.to) return emit('keys')
     picked = true
-    if (pick.used) post(inLevel(props.level ?? '', 'artifacts', pick.used, 'visit')).catch(() => undefined) // it is among the recent ones then
+    if (pick.used) tellVisit(props.level ?? '', pick.used)
     emit('open', pick.to, where)
   } else if (waiting.value) {
     clearTimeout(pause)

@@ -253,7 +253,7 @@ describe('the page of a project', () => {
     expect(status).toMatch(/Newer releases: 1 outdated, asked .* ago .*httpx 0\.27\.0 → 0\.28\.1/)
     expect(status).toContain('It lacks parts of the template: agent files, VS Code')
     expect(page.link('its run (Last test)').getAttribute('href')).toBe(`/l/acme/runs/${ONE.last.test?.run_id}`)
-    expect(page.asked.every(({ method }) => method === 'GET')).toBe(true) // looking starts nothing, and asks no index
+    expect(page.asked.every(({ method, path }) => method === 'GET' || path.endsWith('/visit'))).toBe(true) // looking starts nothing, and asks no index
   })
   it('shows its README as text: a script in it is no script', async () => {
     const { page } = await show()
@@ -415,7 +415,7 @@ describe('its buttons', () => {
   it('only the button asks the index what is newer', async () => {
     const { page, calls } = await show()
     await later(60_000)
-    expect(page.asked.every(({ method, path }) => method === 'GET' && !path.includes('outdated'))).toBe(true)
+    expect(page.asked.every(({ method, path }) => (method === 'GET' || path.endsWith('/visit')) && !path.includes('outdated'))).toBe(true)
     await page.press('Alt+U')
     await page.press('O')
     calls.end('storage.outdated', { report: { packages: [{ name: 'httpx' }, { name: 'six' }] } })
