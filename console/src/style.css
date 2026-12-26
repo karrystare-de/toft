@@ -1437,7 +1437,6 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
 .entry-note { display: block; }
 .entry-scope { padding: 8px 10px; border-radius: 8px; background: #f6f6f3; }
 .entry-command { padding: 6px 6px 6px 10px; border-radius: 6px; background: #f6f6f3; }
-.entry-kept { flex-basis: 160px; }
 .entry-own { gap: 4px; }
 .entry-join { overflow-wrap: anywhere; }
 .import-box { width: 720px; }

@@ -420,10 +420,13 @@ describe('the form of an entry', () => {
     await page.fill('At', '15:00')
     await later(200)
     now = { ...day, title: 'Grants, again', edit: 'NEW' }
+    const before = bodies(page, '/read').length
     await page.press('Ctrl+Enter')
     expect(page.text).toContain('The form shows it as it is now, with what you typed. Save it again to keep yours.')
     expect([field(page, 'What'), field(page, 'At')]).toEqual(['Grants, again', '15:00'])
-    await later(400) // the second of two quick presses does nothing
+    await later(400)
+    expect(bodies(page, '/read').length).toBe(before + 1) // what was typed is another day by now
+    // the second of two quick presses does nothing
     await page.press('Ctrl+Enter')
     expect(bodies(page, '/update')[1]).toMatchObject({ at: '15:00', seen: 'NEW' })
     expect(page.all('dialog')).toEqual([])
