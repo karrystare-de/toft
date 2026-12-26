@@ -135,7 +135,7 @@ async function useHere(): Promise<void> {
       <ErrorBox v-if="working.refused" :issue="working.refused" />
       <div class="template-side">
         <div class="stack">
-          <TemplateText ref="textBox" v-model="text" :level="level" :name="called" :fixed="working.fixed" />
+          <TemplateText ref="textBox" v-model="text" :working="working" :name="called" />
           <p v-if="working.draft.keeper && working.draft.text" class="muted small"><KeptLine :state="working.draft.keeper.state" /> New ones start from the saved one until you save.</p>
         </div>
         <div class="stack">

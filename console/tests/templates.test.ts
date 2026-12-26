@@ -3,7 +3,8 @@
 // that was written goes without a way back.
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { notice } from '../src/notices'
+import { start } from '../src/levels'
+import { hide, notice } from '../src/notices'
 import { changesOf } from '../src/screens/templates/working'
 import { aTemplate } from './addresses'
 import { REAL } from './answers'
@@ -37,6 +38,11 @@ async function cursorAt(page: ShownPage, words: string): Promise<EditorView> {
   return editor
 }
 const click = (page: ShownPage, name: string) => page.click(page.button(name))
+/** Follow a link of the page to `href`. */
+async function go(page: ShownPage, href: string): Promise<void> {
+  await page.click(page.all('a[href]').find((one) => one.getAttribute('href') === href) as HTMLElement)
+  await later(400)
+}
 const saves = (page: ShownPage) => page.of('/save', 'POST').map(({ body }) => Object.fromEntries(Object.entries(body as object).filter(([name]) => name !== 'draft')))
 const show = async (more: Answers = {}, address = ONE) => { const page = await open(address, { ...aTemplate, ...more }); await editorOf(page); return page }
 const unavailable = (page: ShownPage, name: string) => page.button(name).getAttribute('aria-disabled') === 'true'
@@ -232,6 +238,43 @@ describe('its sections', () => {
     expect(await heads(page)).toEqual(['Why', 'What then', 'Later'])
     expect(await textOf(page)).toContain('typed since')
   })
+  it('come back into the draft when their page was left, and show once it is open again', async () => {
+    const page = await show({ [AT]: SAID.list })
+    await write(page, '\n## Mine\n\nNever saved.\n')
+    await click(page, 'Take out Mine')
+    await later(2500)
+    expect(page.drafts.texts(DRAFT)).toBeNull()
+    await go(page, '/l/acme/templates')
+    await page.press('Ctrl+Z')
+    await later(2500)
+    expect(notice.value?.text).toContain('Undone: Took out “Mine”.')
+    expect(page.drafts.texts(DRAFT)?.text).toBe(`${TEXT}\n## Mine\n\nNever saved.\n`)
+    await go(page, ONE)
+    expect(await textOf(page)).toContain('## Mine\n\nNever saved.\n')
+  })
+  it('come back into the page that was opened anew, beside what was typed on it', async () => {
+    const page = await show({ [AT]: SAID.list })
+    await write(page, '\n## Mine\n\nNever saved.\n')
+    await click(page, 'Take out Mine')
+    await go(page, '/l/acme/templates')
+    await go(page, ONE)
+    await write(page, 'typed since\n')
+    await page.press('Alt+Z')
+    await later(2500)
+    for (const text of [await textOf(page), page.drafts.texts(DRAFT)?.text]) {
+      expect(text).toContain('## Mine\n\nNever saved.\n')
+      expect(text).toContain('typed since')
+    }
+  })
+  it('stay out, as Undo says, once nothing can be changed there', async () => {
+    const page = await show()
+    await click(page, 'Take out What then')
+    start.value = ARCHIVED['/api/start'] as unknown as typeof start.value
+    await settled()
+    await page.press('Alt+Z')
+    await later(300)
+    expect(notice.value).toMatchObject({ failed: true, hint: expect.stringContaining('acme is archived') as string })
+  })
   it('get one more, with the cursor where its name goes', async () => {
     const page = await show()
     await page.press('Alt+S')
@@ -287,6 +330,19 @@ describe('its fields', () => {
     await later(100)
     expect(saves(page)).toEqual([{ drop: ['outcome'], after: 2 }])
   })
+  it('come back alone: a field that another page typed meanwhile stays', async () => {
+    const page = await show()
+    const names = () => page.all('.template-fields tbody tr b').map((one) => one.textContent)
+    await click(page, 'Take out the field outcome')
+    await later(2500)
+    const theirs = [{ name: 'theirs', help: '', choices: ['a', 'b'], default: 'a' }]
+    page.drafts.other({ fields: JSON.stringify(theirs) }, DRAFT, page.drafts.row(DRAFT).was as Record<string, string>)
+    await later(11_000)
+    expect(names()).toEqual(['status', 'theirs'])
+    hide() // the notice that has the way back to what was here before that
+    await page.press('Alt+Z')
+    expect(names()).toEqual(['status', 'outcome', 'theirs'])
+  })
   it('are refused where they are typed when they could not be kept', async () => {
     const page = await show()
     await page.press('Alt+F')
@@ -340,6 +396,48 @@ describe('the way back', () => {
     expect([await textOf(page), saves(page)]).toEqual([SAID.earlier.text, []])
     await page.press('Alt+Z')
     expect(await textOf(page)).toBe(`${TEXT}typed\n`)
+  })
+  const earlier: Answers = { [AT]: SAID.list, [`${AT}/decision`]: ({ query }: Asked) => (query.from_version ? SAID.earlier : SAID.page) }
+  it('takes out nothing that was typed since: Undo says so first, and what it takes out has an Undo too', async () => {
+    const page = await show(earlier)
+    await write(page, 'before\n')
+    await click(page, 'Put it in: version 1')
+    await later(100)
+    await write(page, 'typed since\n')
+    const since = `${SAID.earlier.text}typed since\n`
+    await page.press('Alt+Z')
+    await later(300)
+    expect([await textOf(page), notice.value?.failed]).toEqual([since, true])
+    expect(notice.value?.hint).toContain('Something was typed in acme’s decision template since')
+    await page.press('Alt+Z')
+    await later(300)
+    expect([await textOf(page), notice.value?.hint]).toEqual([`${TEXT}before\n`, 'What was typed after that is out too: Undo once more has it back.'])
+    await page.press('Alt+Z')
+    await later(2500)
+    expect([await textOf(page), page.drafts.texts(DRAFT)?.text]).toEqual([since, since])
+  })
+  it('and so it does when the page was left', async () => {
+    const page = await show(earlier)
+    await click(page, 'Put it in: version 1')
+    await later(100)
+    await write(page, 'typed since\n')
+    await go(page, '/l/acme/templates')
+    await page.press('Ctrl+Z')
+    await later(2500)
+    expect(notice.value?.failed).toBe(true)
+    expect(page.drafts.texts(DRAFT)?.text).toBe(`${SAID.earlier.text}typed since\n`)
+  })
+  it('takes the fields of that version too, and is still typed over the version it began from', async () => {
+    const page = await show(earlier)
+    await write(page, 'typed\n')
+    page.answers[`${AT}/decision`] = ({ query }: Asked) => (query.from_version ? { ...SAID.earlier, fields: SAID.builtin.page.fields } : { ...SAID.page, version: 3 })
+    await later(11_000)
+    await click(page, 'Put it in: version 1')
+    await later(100)
+    expect(page.all('.template-fields tbody tr')).toHaveLength(1)
+    expect(page.text).toContain('The template was changed since you began.')
+    await page.press('Ctrl+S')
+    expect(saves(page)).toEqual([])
   })
 })
 

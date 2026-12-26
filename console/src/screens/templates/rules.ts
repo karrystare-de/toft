@@ -104,6 +104,12 @@ export function without(text: string, at: number): Change | null {
   const [, end] = cut(text.slice(one.from))
   return { from: before.length, to: text.length, insert: before && end && '\n', cursor: before.length }
 }
+/** A section `said`, that was taken out, put in again as the one `at`; or at the end, when there are fewer now. */
+export function putIn(text: string, at: number, said: string): Change {
+  const to = sectionsOf(text)[at]?.from ?? text.length
+  const begins = to && !text.slice(0, to).endsWith('\n') ? '\n\n' : ''
+  return { from: to, to, insert: `${begins}${said}${said.endsWith('\n') ? '' : '\n'}`, cursor: to + begins.length }
+}
 /** One more at the end, whose name is to be typed. */
 export function withOneMore(text: string): Change {
   const [before] = cut(text)

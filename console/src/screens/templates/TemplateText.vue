@@ -10,12 +10,13 @@ import type { Editor } from '../../editor/editor'
 import { openWhenLoaded, UNTAKEN } from '../../editor/load'
 import { useKey, usePartKeys } from '../../keys'
 import { isTextAwaited, toText } from '../../letters'
-import { changed, tell } from '../../notices'
+import { changed } from '../../notices'
 import { visible } from '../../text'
-import { inPage } from '../../undos'
-import { type Change, changedBy, FILL_INS, type FillIn, headingAt, moved, type Section, sectionsOf, without, withOneMore } from './rules'
+import { type Change, changedBy, FILL_INS, type FillIn, headingAt, moved, putIn, type Section, sectionsOf, without, withOneMore } from './rules'
+import type { Working } from './working'
 
-const props = defineProps<{ level: string; name: string; fixed: string | null }>()
+const props = defineProps<{ working: Working; name: string }>()
+const fixed = computed(() => props.working.fixed)
 const text = defineModel<string>({ required: true })
 const box = useTemplateRef('box')
 const failure = shallowRef<Failure | null>(null)
@@ -26,7 +27,7 @@ let editor: Editor | null = null
 onMounted(async () => {
   try {
     editor = await openWhenLoaded(() => box.value && {
-      box: box.value, text: text.value, name: `Text of the ${props.name} template`, readOnly: !!props.fixed,
+      box: box.value, text: text.value, name: `Text of the ${props.name} template`, readOnly: !!fixed.value,
       typed() { if (editor) text.value = editor.text() }, untaken(is) { missed.value = is }, moves: moveHere,
     })
   } catch (error) {
@@ -38,10 +39,13 @@ onMounted(async () => {
   await nextTick() // what is not shown yet takes no focus
   if (isTextAwaited('intoText')) editor?.focus()
 })
-onBeforeUnmount(() => editor?.close())
+onBeforeUnmount(() => {
+  editor?.close()
+  editor = null // what a notice still does is done to the draft
+})
 watch(text, (now) => { if (editor && editor.text() !== now) editor.show(now) }, { flush: 'post' })
-watch(() => props.fixed, (why) => editor?.fix(!!why))
-const cannot = computed(() => props.fixed ?? (open.value ? null : 'The text is being opened'))
+watch(fixed, (why) => editor?.fix(!!why))
+const cannot = computed(() => fixed.value ?? (open.value ? null : 'The text is being opened'))
 
 const put = (change: Change) => { editor?.put(change.insert, change); editor?.focus() }
 const fillIn = (one: FillIn) => { editor?.put(`{{${one}}}`); editor?.focus() }
@@ -55,20 +59,22 @@ function move(at: number, by: -1 | 1): boolean {
 }
 /** Alt with an arrow, on a heading of the text. */
 function moveHere(by: -1 | 1): boolean {
-  return !props.fixed && !!editor && move(headingAt(editor.text(), editor.place().cursor), by)
+  return !fixed.value && !!editor && move(headingAt(editor.text(), editor.place().cursor), by)
 }
 function takeOut(at: number): void {
   const [section, change, before] = [sections.value[at], without(text.value, at), text.value]
   if (!section || !change || !editor) return
   editor.put(change.insert, change)
   const after = changedBy(before, change)
-  changed(`Took out “${nameOf(section)}”. Save to keep it so.`, inPage(props.level, async () => {
-    if (!editor || props.fixed) return tell('It is on a page that is closed by now', { hint: 'Open the template again: its draft is as you left it.' })
-    if (editor.text() === after) return editor.put(before.slice(change.from, change.to), { from: change.from, to: change.from + change.insert.length, cursor: change.from })
-    // it was typed on since: the section goes to its place among those there are, or to the end
-    const [to, its] = [sectionsOf(editor.text())[at]?.from ?? editor.text().length, before.slice(section.from, section.to)]
-    const begins = to && !editor.text().slice(0, to).endsWith('\n') ? '\n\n' : ''
-    editor.put(`${begins}${its}${its.endsWith('\n') ? '' : '\n'}`, { from: to, to, cursor: to + begins.length })
+  const { working } = props
+  changed(`Took out “${nameOf(section)}”. Save to keep it so.`, working.undoing(() => {
+    const there = editor ? editor.text() : working.now.text
+    const back = there === after
+      ? { from: change.from, to: change.from + change.insert.length, insert: before.slice(change.from, change.to), cursor: change.from }
+      : putIn(there, at, before.slice(section.from, section.to))
+    if (editor) editor.put(back.insert, back)
+    else working.type({ ...working.now, text: changedBy(there, back) })
+    return undefined
   }))
 }
 const goTo = (section: Section) => { editor?.put('', { from: section.from, to: section.from, cursor: section.from }); editor?.focus() }
@@ -79,7 +85,7 @@ usePartKeys({
   name: 'In the text', at: () => (open.value ? box.value : null), later: 'Alt+E goes into the text. F1 there shows its keys.',
   lines: () => [
     ['Find in it', 'Ctrl+F'],
-    ...(props.fixed ? [] : [
+    ...(fixed.value ? [] : [
       ['Move the line, or on a ## heading its section', 'Alt+ArrowUp | Alt+ArrowDown'], ['Copy the line', 'Shift+Alt+ArrowUp | Shift+Alt+ArrowDown'], ['Take the line out', 'Ctrl+Shift+K'],
       ['Line in, line out', 'Ctrl+] | Ctrl+['], ['Pick the next same word', 'Ctrl+D'], ['Undo what was typed', 'Ctrl+Z'], ['Type it again', 'Ctrl+Y'],
     ] as const),

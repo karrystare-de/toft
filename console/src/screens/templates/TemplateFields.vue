@@ -5,7 +5,7 @@ import { computed, ref } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { changed } from '../../notices'
 import { visible } from '../../text'
-import { inPage } from '../../undos'
+import { changedSince } from '../../undos'
 import FieldForm from './FieldForm.vue'
 import type { Own, Working } from './working'
 
@@ -16,19 +16,27 @@ const isDesign = computed(() => props.working.kind === 'design')
 const names = computed(() => [...builtin.value, ...own.value].map(({ name }) => name))
 const form = ref<{ was?: Own } | null>(null)
 
-function have(next: Own[], said: string): void {
+const called = (all: readonly Own[], name: string) => all.find((one) => one.name === name)
+/** Have `next`, which differs in the field `name` alone. Its Undo is of that one, and leaves the others as they are. */
+function have(next: Own[], name: string, said: string): void {
   const { working } = props
-  const before = working.now.own
+  const [was, left, at] = [called(own.value, name), called(next, name), own.value.findIndex((one) => one.name === name)]
   working.type({ ...working.now, own: next })
-  changed(`${said} Save to keep it.`, inPage(working.level, async () => { working.type({ ...working.now, own: before }) }))
+  changed(`${said} Save to keep it.`, working.undoing(() => {
+    const there = working.now.own
+    if (JSON.stringify(called(there, name)) !== JSON.stringify(left)) throw changedSince(`the field ${name} was changed since`)
+    const others = there.filter((one) => one.name !== name)
+    working.type({ ...working.now, own: was ? [...others.slice(0, at), was, ...others.slice(at)] : others })
+    return undefined
+  }))
 }
 function kept(field: Own): void {
   const { was } = form.value ?? {}
   form.value = null
-  if (!was) have([...own.value, field], `Added the field ${field.name}.`)
-  else if (JSON.stringify(was) !== JSON.stringify(field)) have(own.value.map((one) => (one.name === was.name ? field : one)), `Changed the field ${field.name}.`)
+  if (!was) have([...own.value, field], field.name, `Added the field ${field.name}.`)
+  else if (JSON.stringify(was) !== JSON.stringify(field)) have(own.value.map((one) => (one.name === was.name ? field : one)), field.name, `Changed the field ${field.name}.`)
 }
-const takeOut = (field: Own) => have(own.value.filter(({ name }) => name !== field.name), `Took out the field ${field.name}.`)
+const takeOut = (field: Own) => have(own.value.filter(({ name }) => name !== field.name), field.name, `Took out the field ${field.name}.`)
 </script>
 
 <template>

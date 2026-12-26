@@ -2,7 +2,7 @@
 // (`drafts.ts`) until it is saved, and what saves it, drops it and goes back to the built-in one.
 // A save says which version it was typed over, and takes the place of no other one unseen.
 import { computed, onBeforeUnmount, proxyRefs, ref, shallowRef, watch } from 'vue'
-import { type Failure, failureOf, get, inLevel, post } from '../../api'
+import { Failure, failureOf, get, inLevel, post } from '../../api'
 import { useOneAtATime } from '../../changes'
 import { savedUndo, settle, type Texts, useDraft } from '../../drafts'
 import { labelOf, notActive } from '../../levels'
@@ -10,13 +10,14 @@ import { changed, tell, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { isNotRun } from '../../sending'
 import { visible } from '../../text'
-import { inPage, takenBack } from '../../undos'
+import { changedSince, inPage, keep, takenBack, type Undo } from '../../undos'
 import { useKept } from '../../visits'
 import { bare, capital, documentOf, type Field, many, SAVE, type Saved, type Template, wordOf } from './shapes'
 
 /** A field of the level's own, as it is kept: `own` is said of each by where it stands. */
 export type Own = Omit<Field, 'own'>
-export const ownOf = (fields: readonly Field[]): Own[] => fields.filter(({ own }) => own).map(({ name, help, choices, default: starts }) => ({ name, help, choices, default: starts }))
+const plainOf = ({ name, help, choices, default: starts }: Own): Own => ({ name, help, choices, default: starts })
+export const ownOf = (fields: readonly Field[]): Own[] => fields.filter(({ own }) => own).map(plainOf)
 /** What the operation takes to make the fields `was` those that they are `now`. */
 export function changesOf(was: readonly Own[], now: readonly Own[]): Record<string, object> {
   const before = (name: string) => was.find((one) => one.name === name)
@@ -54,14 +55,15 @@ export function useWorking(level: string, name: string) {
   const draft = useDraft(() => (isTheirs ? null : { level, save: SAVE, of: wordOf(name), name: `the ${name} template` }))
 
   const saved = computed((): Typed => ({ text: page.value?.text ?? '', own: ownOf(page.value?.fields ?? []) }))
-  const textsOf = ({ text, own }: Typed) => ({ text, fields: JSON.stringify(own) })
+  const textsOf = ({ text, own }: Typed) => ({ text, fields: JSON.stringify(own.map(plainOf)) })
+  const isSame = (one: Typed, other: Typed) => JSON.stringify(textsOf(one)) === JSON.stringify(textsOf(other))
   const typed = computed(() => draft.text?.texts as Partial<ReturnType<typeof textsOf>> | undefined)
   const now = computed((): Typed => ({
     text: typed.value?.text ?? saved.value.text,
     own: typed.value?.fields === undefined ? saved.value.own : JSON.parse(typed.value.fields) as Own[],
   }))
   const version = computed(() => page.value?.version ?? 0)
-  const isSaid = (one: Typed) => JSON.stringify(textsOf(one)) === JSON.stringify(textsOf(saved.value))
+  const isSaid = (one: Typed) => isSame(one, saved.value)
   const isTyped = computed(() => !!typed.value && !isSaid(now.value))
   /** Whether another version is used than the one that it was typed over. */
   const meanwhile = computed(() => isTyped.value && !saving.value && Number(draft.text?.was.after) !== version.value)
@@ -137,16 +139,37 @@ export function useWorking(level: string, name: string) {
     await reload()
   })
 
-  /** Have `next` in the place of all that is there, unsaved: an earlier version, say. What was typed
-   * comes back with Undo. */
+  /** The way back of a change of what is typed: `back` puts in again what it took. It works in the draft, so also
+   * once this page was left. */
+  const undoing = (back: () => string | undefined): Undo => inPage(level, async () => {
+    if (fixed.value) throw changedSince(fixed.value)
+    return back()
+  })
+  /** The way back from `there` to `before`, which it took the place of. When something was typed since, it says so
+   * and does nothing at first; the next press does it, and what was typed since has a way back of its own. */
+  function backTo(before: Typed, there: Typed): Undo {
+    let isTold = false
+    return undoing(() => {
+      const since = now.value
+      const isTouched = !isSame(since, there)
+      if (isTouched && !isTold) {
+        isTold = true
+        throw new Failure({ code: 'TYPED_SINCE', message: `something was typed in ${called} since`, hint: 'It would go out of the text.' })
+      }
+      if (isTouched) keep(`Took out what was typed since in ${called}.`, backTo(since, before))
+      type(before)
+      return isTouched ? 'What was typed after that is out too: Undo once more has it back.' : undefined
+    })
+  }
+  /** Have `next` in the place of all that is there, unsaved: an earlier version, say. */
   function replace(next: Typed, said: string): void {
     const before = now.value
     type(next)
-    changed(said, inPage(level, async () => { type(before) }))
+    changed(said, backTo(before, next))
   }
 
   return proxyRefs({
-    page, failure, reload, fixed, draft, saved, now, version, isTyped, meanwhile, saving, making, refused, type, save, reset, replace,
+    page, failure, reload, fixed, draft, saved, now, version, isTyped, meanwhile, saving, making, refused, type, save, reset, replace, undoing,
     level, name, isTheirs, kind: computed(() => page.value?.kind ?? bare(name)),
   })
 }
