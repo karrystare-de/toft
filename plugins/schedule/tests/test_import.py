@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from time import perf_counter
 from typing import Any
 
 import pytest
 
+from toft.core.repeats import Repeat
 from toft.core.scoped_paths import OutsidePath
 from toft.testing import act_before, inline_session
+from toft_schedule.catalog import ScheduleCatalog
 from toft_schedule.configs import ScheduleConfig
 from toft_schedule.entries import Entries
+from toft_schedule.file_clocks import FileClock
+from toft_schedule.zones import WINDOWS
 
 from .conftest import (
     MODULES,
@@ -356,6 +361,84 @@ def test_a_series_by_a_clock_only_the_file_describes(s, bring, tmp_path):
     file = saved(tmp_path, calendar(odd, event(text, uid="odd")))
     (left,) = s.dispatch("schedule.import", file=file).report["left_out"]
     assert "no time zone this computer knows has the same time" in left["why"]
+
+
+def its_own_clock(name: str, turned: str) -> tuple[str, str]:
+    """A clock that only the file has, and a series by it."""
+    lines = f"DTSTART;TZID={name}:20261224T143000\nDURATION:PT45M\nRRULE:FREQ=WEEKLY"
+    return f"BEGIN:VTIMEZONE\nTZID:{name}\n{turned}\nEND:VTIMEZONE", event(lines, uid=name)
+
+
+def test_many_clocks_of_a_file_s_own_are_not_each_held_against_every_zone(bring, monkeypatch):
+    """2,000 of them, half a megabyte, took 37 seconds."""
+    calls = []
+    was = FileClock.like
+    monkeypatch.setattr(FileClock, "like", lambda *of: calls.append(of) or was(*of))
+    turned = (
+        "BEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:+01{0:02}\nTZOFFSETTO:+01{0:02}\n"
+        "END:STANDARD"
+    )
+    parts = [its_own_clock(f"M{at}", turned.format(at)) for at in range(1, 41)]
+    report = bring(*(clock for clock, _ in parts), *(series for _, series in parts))
+    assert (report["new"], report["out"]) == (0, 40)
+    assert "no time zone this computer knows has the same time" in report["left_out"][0]["why"]
+    assert len(calls) <= 80
+
+
+FROM_1601 = """BEGIN:STANDARD
+DTSTART:16010101T020000
+TZOFFSETFROM:-0400
+TZOFFSETTO:-0500
+RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=11
+END:STANDARD"""
+
+
+def test_a_file_that_turns_its_clocks_more_often_than_any_calendar_is_told_why(bring):
+    """1,000 lines of 600 years each, a tenth of a megabyte, took 23 seconds."""
+    mad, by_it = its_own_clock("Mad", "\n".join([FROM_1601] * 1000))
+    report = bring(mad, by_it, event(DAY, uid="other"))
+    assert report["left_out"][0]["why"] == (
+        "has its start by the clock “Mad”, which isn't read: the file turns its clocks more than "
+        "200,000 times, and no calendar does"
+    )
+    assert report["new"] == 1
+    dated = FROM_1601.replace("RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=11", "RDATE:" + ",".join(
+        ["19700101T020000"] * 200_001))  # fmt: skip
+    assert "isn't read" in bring(*its_own_clock("Mad", dated))["left_out"][0]["why"]
+
+
+def test_a_clock_for_every_zone_that_windows_has_is_read(bring):
+    """As Exchange writes them: from 1601 on, with summer time."""
+    parts = [CUSTOM.replace("Customized Time Zone", f"Zone {at}") for at in range(len(WINDOWS))]
+    line = "DTSTART;TZID=Zone {}:20270301T100000\nDURATION:PT1H\nRRULE:FREQ=WEEKLY"
+    asked = [event(line.format(at), uid=str(at)) for at in (0, len(WINDOWS) - 1)]
+    report = bring(*parts, *asked, dry_run=True)
+    assert (report["new"], report["out"]) == (2, 0)
+
+
+def test_what_a_file_brings_is_worked_out_before_the_catalog_is_held(s, bring, monkeypatch):
+    """1,000 series that end after 9,999 times held it for 16 seconds: every other change of the
+    level waited, or failed."""
+    held: list[bool] = []
+    transaction, last = ScheduleCatalog.transaction, Repeat.last
+
+    @contextmanager
+    def watched(self, *of: Any, **given: Any):
+        with transaction(self, *of, **given) as it:
+            held.append(True)
+            try:
+                yield it
+            finally:
+                held.clear()
+
+    def of_a_rule(self, first):
+        assert not held, "a rule's last day is worked out while the catalog is held"
+        return last(self, first)
+
+    monkeypatch.setattr(ScheduleCatalog, "transaction", watched)
+    monkeypatch.setattr(Repeat, "last", of_a_rule)
+    one(bring, f"{DAY}\nRRULE:FREQ=DAILY;COUNT=9999")
+    assert rows("SELECT last FROM entries") == [("2054-05-09",)]
 
 
 BUSY = "X-MICROSOFT-CDO-BUSYSTATUS"

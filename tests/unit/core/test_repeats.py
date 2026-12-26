@@ -10,6 +10,8 @@ import pytest
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.repeats import COUNT_MAX, Repeat, parse_repeat
 
+from ..conftest import is_done_in
+
 MONDAY = date(2026, 12, 21)
 
 
@@ -239,3 +241,31 @@ def test_no_date_between_two_days_is_counted_from_the_first():
 )  # fmt: skip
 def test_the_last_date_of_a_rule(text, first, last):
     assert rule(text).last(first) == last
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["DAILY", "WEEKLY", "WEEKLY;BYDAY=MO", "WEEKLY;BYDAY=TU,FR,SU", "WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+     "MONTHLY", "MONTHLY;BYMONTHDAY=1", "MONTHLY;BYMONTHDAY=29", "MONTHLY;BYMONTHDAY=30",
+     "MONTHLY;BYMONTHDAY=31", "MONTHLY;BYMONTHDAY=-1", "YEARLY", "YEARLY;BYMONTH=2;BYMONTHDAY=29",
+     "YEARLY;BYMONTH=2;BYMONTHDAY=-1", "YEARLY;BYMONTH=12;BYMONTHDAY=31"],
+)  # fmt: skip
+@pytest.mark.parametrize(
+    "first",
+    [MONDAY, date(2027, 1, 31), date(2028, 2, 29), date(2026, 12, 31), date(1900, 3, 1),
+     date(9969, 2, 28), date(9985, 6, 6), date(9997, 5, 30), date(9999, 12, 25), date.max],
+)  # fmt: skip
+def test_the_last_date_of_a_counted_rule_is_the_one_its_dates_end_with(text, first):
+    every = list(islice(rule(f"FREQ={text}").dates(first), 1600))
+    for count in (1, 2, 3, 6, 7, 8, 12, 13, 48, 100, 1599):
+        there = every[min(count, len(every)) - 1]
+        assert rule(f"FREQ={text};COUNT={count}").last(first) == there, count
+
+
+def test_the_last_date_of_a_rule_that_counts_far_is_not_counted_out():
+    """A calendar file may have a thousand of them: 7 ms each, with every other change waiting."""
+    texts = [f"FREQ={each};COUNT={COUNT_MAX}" for each in
+             ("DAILY", "WEEKLY;BYDAY=MO,TH", "MONTHLY;BYMONTHDAY=31", "YEARLY")]  # fmt: skip
+    rules = [rule(text) for text in texts]
+    days = [MONDAY + timedelta(days=n) for n in range(100)]
+    assert is_done_in(lambda: [each.last(day) for each in rules for day in days], 0.7)

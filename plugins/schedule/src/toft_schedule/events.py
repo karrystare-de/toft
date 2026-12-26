@@ -27,7 +27,7 @@ from toft.core.repeats import Repeat
 from toft.core.titles import TITLE_MAX
 from toft_schedule import clock
 from toft_schedule.addresses import addresses, refuse_secrets
-from toft_schedule.file_clocks import Clocks, Unreadable, wall_time
+from toft_schedule.file_clocks import TURNS_MAX, Clocks, Room, Unreadable, wall_time
 from toft_schedule.file_rules import NotKept, rule_in
 from toft_schedule.ics import Block, Line
 from toft_schedule.occurring import last_of, rule_of
@@ -155,10 +155,10 @@ class _Event:
 
 def read(files: Iterable[Block], here: ZoneInfo) -> Read:
     """The events of a file's calendars, for a computer whose zone is `here`."""
-    found, places = Read(), count()
+    found, places, room = Read(), count(), Room()
     of_uid: dict[str, list[_Event]] = {}
     for calendar in files:
-        clocks = Clocks.of(calendar, here)
+        clocks = Clocks.of(calendar, here, room)
         method = calendar.word("METHOD")
         zone = calendar.one("X-WR-TIMEZONE")
         for block in calendar.blocks:
@@ -228,11 +228,11 @@ def _day_name(event: _Event) -> str:
 def _former(now: _Event, others: list[_Event]) -> Iterator[LeftOut]:
     """Those of the same name that say another time or title: an older version, or another event
     that a careless program gave the same name."""
-    says = [_digest(now.block)]
+    says = {_digest(now.block)}
     for event in sorted(others, key=lambda one: one.at):
         if (digest := _digest(event.block)) in says:
             continue
-        says.append(digest)
+        says.add(digest)
         try:
             when = _time(event, _start(event), event.block.one("RRULE") is not None).time
         except (NotKept, HandlerError):
@@ -347,10 +347,11 @@ def _by_clock(event: _Event, wall: datetime, name: str, what: str) -> _Moment:
                     f"{there:%H:%M}: toft goes by {zone.key}")  # fmt: skip
         return _Moment(wall, zone=zone, note=note)
     if own is None:
-        raise NotKept(
-            f"has {what} by the clock “{name[:60]}”, which this computer doesn't know and the file "
-            "doesn't describe"
-        )
+        raise NotKept(f"has {what} by the clock “{name[:60]}”, which " + (
+            f"isn't read: the file turns its clocks more than {TURNS_MAX:,} times, and no calendar "
+            "does" if name in event.clocks.too_many
+            else "this computer doesn't know and the file doesn't describe"
+        ))  # fmt: skip
     return _Moment(wall, clock=name)
 
 
