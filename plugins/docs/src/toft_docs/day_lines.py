@@ -110,7 +110,7 @@ class DailyLines(DocsRead):
             "has_plan": found is not None,
             "plan": [
                 {"line": one.line, "key": one.key, "ticked": one.ticked, "deep": one.deep,
-                 **links.says(one.start, one)}
+                 **links.says(one.start, one), "links": links.of_line(one)}
                 for one in lines
             ],
             "plan_after": len(plan.points) - len(lines),
@@ -164,6 +164,12 @@ class Links:
         said = handler.context.read("artifacts.mentioned", texts=asked).report["texts"]
         return cls(now.text, found, said[0]["means"] if said else {})
 
+    def of_line(self, line: Said) -> list[Report]:
+        """What all of a line links to, each once, however much of it is shown."""
+        within = (one for one in self.found if line.start <= one.start < line.end)
+        named = (its for one in within if (its := self.means.get(one.link)) is not None)
+        return list({its["id"]: _thing(its) for its in named}.values())
+
     def says(self, start: int, line: Said) -> Report:
         """What a line says from `start` on, cut where it is long: its words, and each link with
         what it names (`to`), if there is such a thing."""
@@ -178,20 +184,27 @@ class Links:
             if its is None:
                 parts.append({"text": self.text[first : one.end + 2], "to": None})
             else:
-                to = {key: its[key] for key in ("id", "type", "kind", "name", "status")}
-                parts.append({"text": _shown(one, its), "to": to})
+                parts.append({"text": _shown(one, its), "to": _thing(its)})
             at = one.end + 2
         parts.append({"text": self.text[at : line.end], "to": None})
         said, cut = [], False
         for part in parts:
+            if not part["text"]:
+                continue
+            if left <= 0:  # the one before it filled the line
+                cut = True
+                break
             if len(part["text"]) > left:
                 part, cut = part | {"text": part["text"][: left - 1] + "\u2026"}, True
-            if part["text"]:
-                said.append(part)
-            left -= len(part["text"])
-            if cut or left <= 0:
+            said.append(part)
+            if cut:
                 break
+            left -= len(part["text"])
         return {"says": _joined(said), "more": line.more or cut}
+
+
+def _thing(its: Mapping[str, Any]) -> Report:
+    return {key: its[key] for key in ("id", "type", "kind", "name", "status")}
 
 
 def _shown(one: Mention, its: Mapping[str, Any]) -> str:

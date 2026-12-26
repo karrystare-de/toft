@@ -52,7 +52,8 @@ def _tasks(line: Mapping[str, Any], now: Mapping[str, Report] | None) -> list[Re
 
 def _whole(line: Mapping[str, Any], tasks: Sequence[Report] | None) -> Report:
     """A line as a page has it, with which task a tick of it marks done."""
-    return {**line, "tasks": tasks, "closes": closes(line, tasks)}
+    shown = {key: value for key, value in line.items() if key != "links"}  # `tasks` says them
+    return {**shown, "tasks": tasks, "closes": closes(line, tasks)}
 
 
 def _line(line: Mapping[str, Any], tasks: Sequence[Report] | None) -> Report:

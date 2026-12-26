@@ -119,6 +119,17 @@ def test_a_very_long_line_is_cut_and_says_so(s, on):
     assert len(said(line)) < 1000 and line["more"] is True
 
 
+@pytest.mark.parametrize("pad", range(290, 302))
+def test_a_line_says_what_all_of_it_links_to_wherever_it_is_cut(s, on, pad):
+    """The cut at 300 characters falls before, right at and after the second link."""
+    a, b = new(s, "Alpha"), new(s, "Beta")
+    save(s, f"## Plan\n\n- [ ] [[Alpha]]{'x' * pad}[[Beta]] and [[Alpha]]\n")
+    (line,) = lines(s)["plan"]
+    assert [one["id"] for one in line["links"]] == [a, b]
+    assert line["more"] is True
+    assert len(said(line)) <= 300
+
+
 def test_the_lines_of_the_last_log_are_offered(s, on):
     on(FRIDAY)
     save(s, "## Plan\n\n- [ ] Ask Bo\n- [ ] Ask Anna\n- [x] Ask Ana\n")

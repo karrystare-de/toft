@@ -90,6 +90,18 @@ def test_a_line_about_two_tasks_closes_neither(s, one):
     assert state(s, one) == state(s, other) == "open"
 
 
+@pytest.mark.parametrize("pad", [283, 284, 285, 286])
+def test_a_second_task_behind_the_cut_is_no_less_there(s, one, pad):
+    """300 characters show: the cut falls right between the two with 285."""
+    other = new(s, "Another")
+    planned(s, "[[Load the ledger]]" + "x" * pad + "[[Another]]")
+    (line,) = plan(s)
+    assert {task["id"] for task in line["tasks"]} == {one, other} and line["closes"] is None
+    refused(s.dispatch("day.tick", line=line["line"], key=line["key"], closes=one), "TASK_CHANGED")
+    assert ok(s.dispatch("day.tick", line=line["line"]))["task"] is None
+    assert state(s, one) == state(s, other) == "open"
+
+
 def test_a_line_that_says_more_than_shows_closes_nothing(s, one):
     planned(s, "[[Load the ledger]] " + "and so on " * 40)
     assert plan(s)[0]["closes"] is None

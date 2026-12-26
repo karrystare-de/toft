@@ -28,9 +28,9 @@ GONE = "CHANGE_NOT_FOUND"
 
 
 def linked(line: Mapping[str, Any]) -> list[str]:
-    """The tasks that a line of the plan links to, by their ids."""
-    ids = [part["to"]["id"] for part in line["says"] if (part["to"] or {}).get("type") == "task"]
-    return list(dict.fromkeys(ids))
+    """The tasks that all of a line of the plan links to, also behind what is shown of it, by their
+    ids."""
+    return [one["id"] for one in line["links"] if one["type"] == "task"]
 
 
 def closes(line: Mapping[str, Any], tasks: Sequence[Mapping[str, Any]] | None) -> str | None:
@@ -83,7 +83,8 @@ class Tick(DayHandler):
         tasks = self.tasks(asked, linked(line))
         # a line that is ticked already may still have its task to close: that was meant too
         task = closes({**line, "ticked": False}, tasks)
-        is_done = task is None and p.closes in [one["id"] for one in tasks]  # by now, as was meant
+        closed = [one["id"] for one in tasks if one["status"] in CLOSED]
+        is_done = task is None and p.closes in closed  # by now, as was meant
         if p.closes is not None and task != (p.closes or None) and not is_done:
             raise _task_changed()
         ticked = self.context.dispatch(
@@ -96,11 +97,11 @@ class Tick(DayHandler):
         }  # fmt: skip
         task_run = None
         if task is not None:
-            closed = self.close(task, line_run)
-            task_run = closed.run_id
-            (its,) = closed.report["tasks"]
+            done = self.close(task, line_run)
+            task_run = done.run_id
+            (its,) = done.report["tasks"]
             report |= {"next_due": its["next_due"], "subtasks_open": its["subtasks_open"]}
-            asked.warnings.extend(closed.warnings)
+            asked.warnings.extend(done.warnings)
         if line_run is None and task_run is None:
             return Outcome(report=report | {"already": True})
         with DayCatalog.for_tenant(self.tenant) as catalog, catalog.transaction():
