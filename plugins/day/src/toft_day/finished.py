@@ -48,7 +48,7 @@ def told(asked: Asked, week: Week) -> Report:
         asked.warn("whether the week is finished", exc)
         return {}
     before: Report | None = None
-    if was is not None or _held_anything(asked, week):
+    if was is not None or held_anything(asked, week):
         finish = f"Finish it: toft day week-finish {earlier.name}"
         before = {
             "week": earlier.name,
@@ -58,7 +58,7 @@ def told(asked: Asked, week: Week) -> Report:
     return {"finished": row and _finished(asked, row), "before": before}
 
 
-def _held_anything(asked: Asked, week: Week) -> bool:
+def held_anything(asked: Asked, week: Week) -> bool:
     """Whether the level had anything before that week. When that can't be asked, it had."""
     found = asked.read_beside(
         "what there was before the week", "artifacts.find",

@@ -9,14 +9,14 @@ import { useKept } from '../../visits'
 import type { Answer, Name, Parts } from './shapes'
 
 /** Milliseconds until each is asked again. What reads every pipeline or backup may be minutes old. */
-const EVERY: Record<Name, number> = { tasks: 30_000, log: 30_000, running: 10_000, failures: 30_000, inbox: 60_000, pipelines: 300_000, backup: 600_000 }
+const EVERY: Record<Name, number> = { tasks: 30_000, log: 30_000, running: 10_000, failures: 30_000, inbox: 60_000, review: 30_000, pipelines: 300_000, backup: 600_000 }
 const WHILE_RUNNING = 5000
 const NOT_KNOWN = 15_000 // of a part that failed, or that lacks something: what kept it may be over
 const SLOW = 1000 // ms: before that, what it said the last time needs no word
 const TOO_OLD = 2 // times that it was to be asked: what stands is then no longer what is
 /** What each is called inside a sentence. */
 export const WORDS: Record<Name, string> = {
-  tasks: 'tasks', log: 'daily log', running: 'running jobs', failures: 'failures', inbox: 'Inbox', pipelines: 'pipelines', backup: 'last backup',
+  tasks: 'tasks', log: 'daily log', running: 'running jobs', failures: 'failures', inbox: 'Inbox', review: 'weekly review', pipelines: 'pipelines', backup: 'last backup',
 }
 
 /** What an answer says besides its one part: when it was so, by whose day. */
@@ -132,6 +132,7 @@ export function useDay(level: string) {
     }, () => (running.value.length ? WHILE_RUNNING : EVERY.running)),
     failures: of('failures'),
     inbox: of('inbox'),
+    review: of('review'),
     pipelines: of('pipelines'),
     backup: of('backup'),
   }

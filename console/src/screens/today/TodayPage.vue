@@ -4,7 +4,7 @@
 // for by itself (`parts.ts`).
 //
 // Another part is a line in `parts.ts` and a card here: see plugins/day/README.md.
-import { computed, shallowRef, useTemplateRef } from 'vue'
+import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { type Failure, get, inLevel, post } from '../../api'
 import { useChanges, useOneAtATime } from '../../changes'
@@ -30,12 +30,14 @@ import LogCard from './LogCard.vue'
 import { type Part, useDay, WORDS } from './parts'
 import PipelinesCard from './PipelinesCard.vue'
 import { lineOf, standing, wordsOf } from './plan'
+import ReviewCard from './ReviewCard.vue'
 import RunAbout from './RunAbout.vue'
 import RunningCard from './RunningCard.vue'
 import type { About, Answer, Log, PlanLine, Ticked } from './shapes'
 import { sayEnd } from './started'
 import TasksCard from './TasksCard.vue'
 import { useTicks } from './ticks'
+import UpdateBox from './UpdateBox.vue'
 import { useLooked } from './visit'
 
 const props = defineProps<{ level: string }>()
@@ -148,6 +150,8 @@ const seen = (runs: string[]) => say<{ seen: number }>(['today', 'seen'], { runs
 const run = inRow('run')
 useKey(() => 'run', run.press, run)
 
+const review = computed(() => !stopped.value && (!!parts.review.is?.week || !!parts.review.failure)) // while one waits
+const telling = ref(false)
 const backup = computed(() => !parts.backup.is || !!parts.backup.failure || parts.backup.is.problems.length > 0)
 </script>
 
@@ -158,12 +162,14 @@ const backup = computed(() => !parts.backup.is || !!parts.backup.failure || part
         <h1>Today</h1>
         <div class="muted">{{ line }}</div>
       </div>
+      <KeyButton act="copyUpdate" @press="telling = true">Copy as update…</KeyButton>
       <RouterLink v-if="!parts.log.is || parts.log.is.id || stopped" class="button" :to="pageIn(level, 'daily')">Open the daily log</RouterLink>
       <KeyButton v-else alike :unavailable="starting" @press="openLog">Open the daily log</KeyButton>
     </div>
     <div v-if="stopped" class="personal-note">{{ stopped }}</div>
     <RerunRun v-if="rerun" :level="level" :run-id="rerun" :went="wentAgain" @done="rerunDone" />
     <RunAbout v-if="about" :level="level" :type="about.type" :name="about.name" :going="isGoing(about.name)" @started="started" @cancel="about = null" />
+    <UpdateBox v-if="telling" :path="inLevel(level, 'today', 'update')" @close="telling = false" />
     <div class="day-parts">
       <div class="day-main">
         <TasksCard :level="level" :part="parts.tasks" :today="today" :fixed="fixed" :ticking="ticking" :making="making" @done="finish($event, parts.log.failure ? null : parts.log.is)" @later="later" @run="({ type, name }, task) => { about = { type, name, task } }" />
@@ -176,6 +182,7 @@ const backup = computed(() => !parts.backup.is || !!parts.backup.failure || part
       </div>
       <div class="day-side">
         <InboxCard :level="level" :part="parts.inbox" />
+        <ReviewCard v-if="review" :level="level" :part="parts.review" />
         <BackupCard v-if="backup" :level="level" :part="parts.backup" />
       </div>
     </div>

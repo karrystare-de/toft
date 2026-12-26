@@ -34,10 +34,11 @@ from toft_day import clock
 from toft_day.asked import Asked, Report, local_time
 from toft_day.base import DayHandler
 from toft_day.catalog import DayCatalog, WeekRow
+from toft_day.closed import closed
 from toft_day.deciding import Open, still_open
 from toft_day.left_behind import FINISH, Rest, rests
 from toft_day.review_text import Held, about, notes_of, text_of, title_of
-from toft_day.week import closed, done, failed, how_to_decide, written
+from toft_day.week import done, failed, how_to_decide, written
 from toft_day.weeks import WEEK_HELP, Week, week_named
 
 WAIT_S = 10.0  # how long a call waits for another one that finishes a week of the level
@@ -178,7 +179,7 @@ def _held(asked: Asked, week: Week) -> Held:
             raise _not_decided(week, left)
         held = Held(
             done=_part(lambda: done(asked, week), {"tasks": [], "total": 0}),
-            dropped=_part(lambda: closed(asked, week, "dropped"), []),
+            dropped=_part(lambda: closed(asked, week.monday, week.sunday, "dropped"), []),
             planned=left.soon,
             later=len(left.planned) - len(left.soon),
             written=_part(lambda: written(asked, week), {"documents": [], "total": 0, "logs": []}),

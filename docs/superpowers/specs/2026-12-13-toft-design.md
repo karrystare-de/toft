@@ -8795,7 +8795,11 @@ criteria of the tickets that were still open.
 - **Start here** stands on Today of an empty tenant. "New tenant" opens that page, and "Three things to
   do first" on the tenant's own page goes *(owner, ticket 112)*.
 - **Copy as update** gives plain lines under Done, In progress, Waiting and Next, titles as they are
-  written; lines can be unticked first.
+  written; lines can be unticked first. *(calls, ticket 66)* It stands on Today and in the weekly review, and
+  `toft today --standup` prints Today's as a text alone. Today's Done is since the working day before this
+  one, so on a Monday since Friday, and its Next is what is late or due by the next working day; a week's
+  Done is that week's, and its Next is due by the end of next week. It is of the level's own tasks alone:
+  Personal's never go out with a tenant's. The text is what the box showed, whatever is done meanwhile.
 - **Doctor warns of old backups:** none in seven days (a config field), or a folder on the same physical
   disk as `TOFT_HOME` (see "Backup").
 - **The trash of a level is a tab of screen 33** *(ticket 130)*, and Usage's card leads there. It lists the
@@ -9946,6 +9950,10 @@ starts that time again *(owner, ticket 56)*.
   - **How often it asks:** running jobs every 10 seconds, and every 5 while one runs; tasks, log and
     failures every 30; the Inbox every minute; the pipelines every 5 and the backup every 10 minutes, so
     those two may be that old. Nothing is asked while nobody looks at the page.
+  - **The weekly review that waits** has a card with how many entries of it are left, until it is finished
+    *(calls, ticket 66)*. From Monday that is last week's, unless the level held nothing then; this week's
+    waits from Friday, or as soon as notes are typed for it. One waits at a time, the earlier one first, and
+    finishing this week's ends both: all that is open was decided then. An archived level has none.
   - **The console opens on Today.** An address that is typed, a reload and Back stay as they are. Global
     has how many of each every level has, its own tasks alone, and none of their text.
 - **Weekly review:** what got done, what is still open, what was written and what failed.

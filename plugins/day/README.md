@@ -41,6 +41,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   ```sh
   toft today                         # everything below; `toft day show` in full
   toft today tasks failures          # those parts alone, sooner
+  toft today --standup               # what to tell others, as plain lines to paste
   toft --json today                  # the result contract: each part by its name
   toft day seen RUN_ID               # you have seen this failure
   toft day tick 7 a3f2c1             # tick line 7 of today's plan, and mark its task done
@@ -59,6 +60,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   | `running` | what runs now | `runs` |
   | `failures` | what failed in the last three days, and, after a longer time away, since the visit before it until you have seen it | `runs`, and this plugin |
   | `inbox` | how many captures wait, and the last three | `inbox` |
+  | `review` | the weekly review that waits to be finished, and how many entries of it are left to plan or to drop | this plugin |
   | `pipelines` | those that read a table with a newer version than their last good run read | `pipeline` |
   | `backup` | how old the last whole backup is, once that is over seven days | `backup` |
 
@@ -90,6 +92,15 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   line that has it now. What is printed says which line and which task it was; the history of runs keeps
   no word of them. The page sends the line as it was and the task that it said, so a plan or a title that
   changed meanwhile ticks nothing (`LINE_CHANGED`, `TASK_CHANGED`).
+- **What to tell others** (`toft today --standup`, and "Copy as update" on Today and in the review): titles
+  as they are written, under Done, In progress, Waiting and Next. Today's Done is since the last working
+  day, so on a Monday since Friday, and its Next is what is late or due until the working day after this one.
+  A week's Done is that week's, and its Next is until the end of next week. It is of the level's own tasks
+  alone: Personal's never go out with a tenant's. A subtask goes with its task when both stand under the
+  same head. `toft today update`, and `toft day week last --parts update`, give the lines of each head.
+- **Which review waits** (`review`). From Monday it is last week's, until that is finished; one of a week
+  before which the level held nothing is none. This week's waits from Friday, or as soon as notes are
+  typed for it. Finishing this week's ends both, as all that is open was decided then.
 - **The weekly review**, in a terminal as on the console's screen 5:
 
   ```sh
@@ -143,7 +154,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   tick made. It goes with a backup, and after a restore the weeks that it knew are finished and can't be
   undone. Without it, failures show again that you have seen and no week is finished; the reviews are
   among the documents all the same.
-- **Another part of the day** is one line in `PARTS` (`show.py`): its name, and a function that reads what
+- **Another part of the day** is one line in `PARTS` (`show.py`; in `NAMED`, when only who names it gets it): its name, and a function that reads what
   another module has by child dispatch (`Asked.read`, which leaves no run) and gives a report, with lists
   of records for what a terminal prints as tables and a `hint` when there is none. It needs no care for
   failures or for a missing plugin: `day.show` has that. `Asked.wide` asks for all that a page needs of a

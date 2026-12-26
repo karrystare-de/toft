@@ -11,7 +11,7 @@ from toft.testing import inline_session, tenant_command
 
 from .conftest import MODULES, damage, new, ok, ran, refused, rows, runs, save_log, show
 
-PARTS = ["tasks", "log", "running", "failures", "inbox", "pipelines", "backup"]
+PARTS = ["tasks", "log", "running", "failures", "inbox", "review", "pipelines", "backup"]
 
 
 def test_the_day_has_each_of_its_parts(s):

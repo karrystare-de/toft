@@ -1755,6 +1755,10 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
         do("inbox.capture", text="What if the load ran by SCN", kind="idea")
         job = start_job(s)
         (Path(job.temp_folder) / LOG_FILE).write_bytes(b"reading orders\n")
+        do(  # so that its review waits, though it is no Friday
+            "artifacts.draft", save="day.week_finish", of="2026-W52", base=0,
+            texts={"notes": "Ask Bo"},
+        )  # fmt: skip
         whole = day()
         line = whole["log"]["log"]["plan"][0]
         asked = {
@@ -1764,6 +1768,7 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
         said = {
             "empty": empty,
             "whole": whole,
+            "update": browser.get(f"{at}/today/update").json(),
             "counts": browser.get(f"{at}/today/counts").json(),
             "ticked": post("today/tick", **asked),
             "changed": post("today/tick", **asked | {"key": "another"}),
@@ -1853,6 +1858,7 @@ def week_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
             "empty": empty,
             "whole": full,
             "last": week("last"),
+            "update": browser.get(f"{at}/review/2026-W51/update").json(),
             "counts": browser.get(f"{at}/review/counts").json(),
             "planned": post("tasks/due", due="next week", **seen(late)),
             "dropped": post("tasks/status", status="dropped", **seen(grown, *grown["steps"])),

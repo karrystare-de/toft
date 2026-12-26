@@ -20,10 +20,12 @@ from toft.dispatch import Handler, Outcome, Request
 from toft_day import clock
 from toft_day.asked import Asked, Report, local_time
 from toft_day.catalog import OWN
+from toft_day.closed import closed
 from toft_day.deciding import EVERY, Open, still_open
 from toft_day.finished import reviews, told
 from toft_day.left_behind import rests
 from toft_day.show import gathered, parts_wanted
+from toft_day.update import of_week
 from toft_day.weeks import WEEK_HELP, Week, week_named
 
 LINES = 50  # of each list in a terminal; each says how many there are
@@ -32,7 +34,7 @@ JUST_BEFORE = timedelta(milliseconds=1)  # `runs.failures` has what ended after 
 
 
 def done(asked: Asked, week: Week) -> Report:
-    tasks, dropped = closed(asked, week, "done"), closed(asked, week, "dropped")
+    tasks, dropped = (closed(asked, week.monday, week.sunday, how) for how in ("done", "dropped"))
     report: Report = {
         "tasks": _lines(asked, tasks, _task_done),
         "total": len(tasks),
@@ -42,18 +44,6 @@ def done(asked: Asked, week: Week) -> Report:
         report["hint"] = asked.none("No task got done. When one is: toft work set-status done TASK")
     return _more(report, "tasks", "toft work list --status done --closed "
                  f"{week.monday}..{week.sunday} --subtasks")  # fmt: skip
-
-
-def closed(asked: Asked, week: Week, status: str) -> list[Report]:
-    """The level's own tasks that were closed in the week, also one that was archived since. A step
-    is told with its task when that was closed in the same week."""
-    found = asked.read(
-        "work.list",
-        status=status, closed=f"{week.monday}..{week.sunday}", subtasks=True,
-        level=asked.own_level, put_away=True, limit=EVERY,
-    )["tasks"]  # fmt: skip
-    ids = {one["id"] for one in found}
-    return [one for one in found if one["parent_id"] not in ids]
 
 
 def _task_done(one: Mapping[str, Any]) -> Report:
@@ -225,6 +215,8 @@ PARTS: dict[str, Callable[[Asked, Week], Report]] = {
     "written": written,
     "failed": failed,
 }
+# what it has only when it is asked for by name
+NAMED: dict[str, Callable[[Asked, Week], Report]] = {"update": of_week}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -232,7 +224,10 @@ class WeekParams(Params):
     week: str = field(default="this", metadata={"help": f"Which: {WEEK_HELP}", "positional": True})
     parts: list[str] = field(
         default_factory=list,
-        metadata={"help": f"Only these parts (default: every one): {', '.join(PARTS)}."},
+        metadata={
+            "help": f"Only these parts (default: every one): {', '.join(PARTS)}. Or `update`: what "
+            "to tell others of it."
+        },
     )
     wide: bool = field(
         default=False, metadata={"help": "All there is of each line, as the console's page has it."}
@@ -267,11 +262,11 @@ class ShowWeek(Handler):
         }
         if p.wide:
             report |= {"day": str(asked.day), "at": stamp(asked.at)}
-        wanted = parts_wanted(p.parts, PARTS, "week")
+        wanted = parts_wanted(p.parts, PARTS, NAMED, "week")
         report |= told(asked, week)
         if report.get("finished") and not p.parts:
             wanted.remove("open")
-        reads = {name: partial(PARTS[name], week=week) for name in wanted}
+        reads = {name: partial((PARTS | NAMED)[name], week=week) for name in wanted}
         return gathered(asked, report, reads)
 
 

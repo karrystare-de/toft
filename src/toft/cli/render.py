@@ -100,7 +100,8 @@ def issue_lines(kind: str, issue: Issue) -> list[str]:
 
 
 def plain(report: Mapping[str, Any], shape: Mapping[str, Any] | None = None) -> str:
-    """A report as a table (one list of records) or `key: value` lines, never a raw dict;
+    """A report as a table (one list of records), as its text (one of several lines) or as `key:
+    value` lines, never a raw dict;
     text of several lines, and a value that holds a list of records (a contract's rules) or a
     `hint`, as `key:` and its lines indented below. `shape` decides which
     (the report itself by default): a result's `own_report()`, so the keys an executor added
@@ -110,6 +111,8 @@ def plain(report: Mapping[str, Any], shape: Mapping[str, Any] | None = None) -> 
     if is_table(shape):
         ((key, rows),) = shape.items()
         return text_table(for_people(rows)) if rows else f"(no {heading(key)})"
+    if len(shape) == 1 and isinstance(only := next(iter(shape.values())), str) and "\n" in only:
+        return "\n".join(map(visible, only.splitlines()))
     return "\n".join(_key_lines(report))
 
 

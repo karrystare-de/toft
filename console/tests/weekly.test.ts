@@ -779,3 +779,20 @@ it('Global has a count for each level, and no name', async () => {
   expect(levels[2]).toContain('not known: what is still open')
   expect(levels[0]).toContain('nothing done, open, written or failed')
 })
+
+it('gives what is to be told to others of the week that shows', async () => {
+  const copied = vi.fn(async () => undefined)
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } })
+  try {
+    const page = await show({ [`${AT}/review/2026-W51/update`]: REAL.weekly.update }, '/l/acme/review/2026-W51')
+    await page.press('Alt+B')
+    await settled()
+    expect(plain(page.the('.form-box', 'Copy as update').textContent)).toContain('What got done from Mon 14 Dec to Sun 20 Dec, and what is due by Sun 3 Jan')
+    await later(ENOUGH)
+    await page.press('Enter')
+    await settled()
+    expect(copied.mock.calls).toEqual([[REAL.weekly.update.update.text]])
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

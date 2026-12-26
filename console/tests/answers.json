@@ -19593,6 +19593,16 @@
         },
         "warnings": []
       },
+      "review": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "review": {
+          "week": null,
+          "hint": "No review waits. This week so far: toft day week"
+        },
+        "warnings": []
+      },
       "pipelines": {
         "day": "2026-12-22",
         "week": 52,
@@ -20141,6 +20151,18 @@
         },
         "warnings": []
       },
+      "review": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "review": {
+          "week": "2026-W52",
+          "over": false,
+          "left": 3,
+          "hint": "Plan or drop what is left: toft day week 2026-W52 --parts open"
+        },
+        "warnings": []
+      },
       "pipelines": {
         "day": "2026-12-22",
         "week": 52,
@@ -20170,6 +20192,40 @@
         },
         "warnings": []
       }
+    },
+    "update": {
+      "day": "2026-12-22",
+      "week": 52,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "update": {
+        "first": "2026-12-21",
+        "last": "2026-12-22",
+        "due_by": "2026-12-23",
+        "done": [],
+        "in_progress": [],
+        "waiting": [
+          {
+            "title": "Grants on the slot",
+            "id": "01K00000000000000000000325"
+          }
+        ],
+        "next": [
+          {
+            "title": "Load the <b>ledger</b>",
+            "id": "01K00000000000000000000323"
+          },
+          {
+            "title": "Send the figures",
+            "id": "01K00000000000000000000324"
+          },
+          {
+            "title": "See the scopes",
+            "id": "01K00000000000000000000326"
+          }
+        ],
+        "text": "Waiting\n- Grants on the slot\n\nNext\n- Load the <b>ledger</b>\n- Send the figures\n- See the scopes"
+      },
+      "warnings": []
     },
     "counts": {
       "due": 4,
@@ -21017,6 +21073,54 @@
         },
         "warnings": []
       }
+    },
+    "update": {
+      "week": "2026-W51",
+      "first": "2026-12-14",
+      "last": "2026-12-20",
+      "over": true,
+      "day": "2026-12-22",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "finished": null,
+      "before": {
+        "week": "2026-W50",
+        "finished": false,
+        "hint": "Finish it: toft day week-finish 2026-W50"
+      },
+      "update": {
+        "first": "2026-12-14",
+        "last": "2026-12-20",
+        "due_by": "2027-01-03",
+        "done": [
+          {
+            "title": "Agree the columns",
+            "id": "01K00000000000000000000340"
+          }
+        ],
+        "in_progress": [],
+        "waiting": [
+          {
+            "title": "The slot’s owner",
+            "id": "01K00000000000000000000347"
+          }
+        ],
+        "next": [
+          {
+            "title": "Ask for the grant",
+            "id": "01K00000000000000000000346"
+          },
+          {
+            "title": "Cut over",
+            "id": "01K00000000000000000000348"
+          },
+          {
+            "title": "Send the figures",
+            "id": "01K00000000000000000000345"
+          }
+        ],
+        "text": "Done\n- Agree the columns\n\nWaiting\n- The slot’s owner\n\nNext\n- Ask for the grant\n- Cut over\n- Send the figures"
+      },
+      "warnings": []
     },
     "counts": {
       "finished": false,

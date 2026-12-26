@@ -3,9 +3,9 @@
 // here, what was written and what failed; then its notes, and its finish. Looking at it makes nothing
 // and is no run. Each part is asked for by itself (`week.ts`). It has no list of what a tenant does not
 // own: Personal's are reviewed there.
-import { computed, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import type { Failure } from '../../api'
+import { type Failure, inLevel } from '../../api'
 import { useChanges } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
@@ -18,6 +18,7 @@ import { useTitle } from '../../title'
 import type { Capture, Sorted } from '../inbox/shapes'
 import { deleted, filed } from '../inbox/sorting'
 import { type DueSet, many, saidOfMany, type Seen, type StatusSet } from '../tasks/tasks'
+import UpdateBox from '../today/UpdateBox.vue'
 import DoneCard from './DoneCard.vue'
 import FailedCard from './FailedCard.vue'
 import FinishedCard from './FinishedCard.vue'
@@ -101,6 +102,7 @@ const waits = computed(() => {
   if (n) return `${n.toLocaleString('en')} ${n === 1 ? 'entry is' : 'entries are'} left to plan or drop`
   return lacks('open') ? 'Not all of what is still open could be read' : null
 })
+const telling = ref<string | null>(null) // of which week
 async function look(): Promise<boolean> {
   await ask('done', 'open', 'written', 'failed')
   return !!finished.value
@@ -116,11 +118,13 @@ followLost(() => !!finished.value, () => (cards.finished.value ?? notes.value)?.
         <div class="muted">{{ days }}<template v-if="level !== 'personal'"> · Personal’s are reviewed in Personal</template></div>
         <div v-if="unfinished" class="muted">Week {{ numberOf(unfinished) }} is not finished yet: <RouterLink :to="pageIn(level, 'review', unfinished)">look back at it</RouterLink>.</div>
       </div>
+      <KeyButton act="copyUpdate" :unavailable="of ? null : NOT_KNOWN" @press="telling = of!.week">Copy as update…</KeyButton>
       <KeyButton act="previous" :unavailable="before ? null : NOT_KNOWN" @press="toWeek(before!)"><ShapeIcon shape="back" />Previous</KeyButton>
       <KeyButton act="today" :look="isNow ? undefined : 'main'" :unavailable="isNow ? 'This is the current week' : null" @press="router.push(pageIn(level, 'review'))">This week</KeyButton>
       <KeyButton act="next" :unavailable="isNow ? 'This is the current week' : after ? null : NOT_KNOWN" @press="toWeek(after!)">Next<ShapeIcon shape="forward" /></KeyButton>
     </div>
     <div v-if="stopped" class="personal-note">{{ stopped }}</div>
+    <UpdateBox v-if="telling" :path="inLevel(level, 'review', telling, 'update')" @close="telling = null" />
     <div class="week-tiles" role="group" aria-label="The week in numbers">
       <KeyButton v-for="tile in tiles" :key="tile.name" alike look="bare" class="week-tile" @press="go(tile.name)">
         <span class="muted small">{{ tile.title }}</span><b>{{ tile.many?.toLocaleString('en') ?? '–' }}</b><span class="muted small">{{ tile.many === null && tile.name !== 'finished' ? noNumber(tile.name) : tile.under }}</span>

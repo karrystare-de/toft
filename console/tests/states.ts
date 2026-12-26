@@ -283,6 +283,10 @@ export const FURTHER: State[] = [
   { name: 'a job of today that has the focus', address: '/l/acme/today', answers: A_DAY, go: (page) => { page.all('[data-rows=running] a')[0]?.focus() } },
   { name: 'a job of today that is to be cancelled', address: '/l/acme/today', answers: A_DAY, go: (page) => click(page, 'Cancel…') },
   { name: 'a preset that a task of today is about', address: '/l/acme/today', answers: RUNS_ONE, go: (page) => click(page, 'Run…: preset scopes') },
+  { name: 'what is told to others of a day', address: '/l/acme/today', answers: { ...A_DAY, [`${AT}/today/update`]: REAL.today.update }, go: (page) => page.press('Alt+B') },
+  { name: 'an update with nothing to tell', address: '/l/acme/today', answers: { ...A_DAY, [`${AT}/today/update`]: { ...REAL.today.update, update: { ...REAL.today.update.update, waiting: [], next: [] } } }, go: (page) => page.press('Alt+B') },
+  { name: 'an update that can’t be read', address: '/l/acme/today', answers: { ...A_DAY, [`${AT}/today/update`]: refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.') }, go: (page) => page.press('Alt+B') },
+  { name: 'what is told to others of a week', address: '/l/acme/review/2026-W51', answers: { ...weekOf(WEEKS.last, '2026-W51'), [`${AT}/review/2026-W51/update`]: REAL.weekly.update }, go: (page) => page.press('Alt+B') },
   { name: 'a week in which nothing was', address: '/l/acme/review', answers: weekOf(WEEKS.empty), go: () => undefined },
   { name: 'a week that is finished', address: '/l/acme/review', answers: weekOf(WEEKS.finished), go: () => undefined },
   { name: 'a finished week whose review is in the trash, and what was typed since', address: '/l/acme/review', answers: {

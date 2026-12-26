@@ -36,7 +36,7 @@ def test_the_commands_run(cli):
     plan = json.loads(cli("today", "log", "--json")[1])["report"]["log"]["plan"]
     (key,) = [one["key"] for one in plan if one["line"] == 7]
     of_day, of_week = re.findall(r"(?s)```sh\n(.*?)```", README)
-    assert run_all(cli, of_day, run_id, a3f2c1=key) == 6
+    assert run_all(cli, of_day, run_id, a3f2c1=key) == 7
     assert cli("capture", "Not sorted")[0] == 0
     left = cli("day", "week-finish")[2]
     assert "WEEK_NOT_DECIDED" in left

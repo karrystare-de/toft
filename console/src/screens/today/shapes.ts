@@ -98,8 +98,16 @@ export interface Behind {
 export interface Pipelines { behind: Behind[]; total: number; not_known: number; hint?: string }
 export interface Backup { newest: string | null; old: boolean; problems: { code: string; message: string; hint: string | null }[] }
 
+/** The weekly review that waits to be finished: none, when `week` is null. `left`: how many entries of it are
+ * to plan or to drop. */
+export interface Review { week: string | null; over?: boolean; left?: number; hint?: string }
+interface Told { title: string; id: string }
+/** What to tell others, of a day or a week: no part of either, but asked for by itself. What got done is of the
+ * days from `first` to `last`; what comes next is due by `due_by`. */
+export interface Update { first: string; last: string; due_by: string; done: Told[]; in_progress: Told[]; waiting: Told[]; next: Told[]; text: string; hint?: string }
+
 export interface Parts {
-  tasks: Tasks; log: Log; running: Running; failures: Failures; inbox: Waiting; pipelines: Pipelines; backup: Backup
+  tasks: Tasks; log: Log; running: Running; failures: Failures; inbox: Waiting; review: Review; pipelines: Pipelines; backup: Backup
 }
 export type Name = keyof Parts
 /** One part of the day, as the server says it. `not_here`: this toft has nothing that knows of it.
