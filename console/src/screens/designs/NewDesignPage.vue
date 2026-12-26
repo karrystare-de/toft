@@ -17,6 +17,7 @@ import type { Told } from '../../undos'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useUnsent } from '../../unsent'
+import { openIn } from '../artifacts/address'
 import { unmake } from '../documents/changes'
 import { madeNow } from '../documents/fresh'
 import { type Document, type Found, type Line, titleOf } from '../documents/shapes'
@@ -160,7 +161,7 @@ async function findTaken(level: string, said: string): Promise<void> {
         <h2>Name it</h2>
         <label class="design-field"><span class="row">Title <KeyHint act="title" /></span><input ref="titleBox" v-model="title" type="text" class="line" aria-label="Title" maxlength="200" autocomplete="one-time-code" form="nowhere"></label>
         <ErrorBox v-if="refused" :issue="refused">
-          <RouterLink v-if="taken" class="button small" :to="pageIn(level, taken.kind === 'design' ? 'design' : 'documents', taken.id)">Open “{{ visible(titleOf(taken)) }}”</RouterLink>
+          <RouterLink v-if="taken" class="button small" :to="openIn(level, { ...taken, type: 'document' })">Open “{{ visible(titleOf(taken)) }}”</RouterLink>
         </ErrorBox>
         <label class="design-field">Start from (optional)
           <select v-model="from" aria-label="Start from">

@@ -7,9 +7,9 @@ import { type Failure, failureOf, get, inLevel, type Issue } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
-import { pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
+import { openNamed } from '../artifacts/address'
 import { many, number } from '../lakes/words'
 import SampleRows from './SampleRows.vue'
 import type { Answer, Run, Step } from './shapes'
@@ -88,15 +88,15 @@ const detailOf = (place: number) => props.told?.verdicts.find((one) => one.step 
     <dt>Takes</dt>
     <dd v-if="step.inputs.length" class="row tight"><KeyButton v-for="input in step.inputs" :key="input" alike small class="mono" @press="emit('pick', input)">{{ visible(input) }}</KeyButton></dd>
     <dd v-else>nothing: {{ step.makes && !step.reads ? 'its value is written in it' : 'its rows come from outside' }}</dd>
-    <template v-if="step.query"><dt>Query</dt><dd><RouterLink class="mono" :to="pageIn(level, 'queries', step.query)">{{ visible(step.query) }}</RouterLink></dd></template>
-    <template v-if="step.reads"><dt>Reads</dt><dd><RouterLink class="mono" :to="pageIn(level, 'lakes', step.reads)">{{ visible(step.reads) }}</RouterLink></dd></template>
+    <template v-if="step.query"><dt>Query</dt><dd><RouterLink class="mono" :to="openNamed(level, 'query', step.query)">{{ visible(step.query) }}</RouterLink></dd></template>
+    <template v-if="step.reads"><dt>Reads</dt><dd><RouterLink class="mono" :to="openNamed(level, 'lake_table', step.reads)">{{ visible(step.reads) }}</RouterLink></dd></template>
     <template v-if="step.makes"><dt>Makes</dt><dd><span class="mono">{{ visible(step.makes) }}</span>, a {{ step.makes.startsWith(':') ? 'variable' : 'table for the steps after it' }}</dd></template>
-    <template v-if="step.writes"><dt>Writes</dt><dd><RouterLink class="mono" :to="pageIn(level, 'lakes', step.writes)">{{ visible(step.writes) }}</RouterLink></dd></template>
+    <template v-if="step.writes"><dt>Writes</dt><dd><RouterLink class="mono" :to="openNamed(level, 'lake_table', step.writes)">{{ visible(step.writes) }}</RouterLink></dd></template>
     <template v-for="arg in args" :key="arg.name"><dt class="mono">{{ visible(arg.name) }}</dt><dd class="mono">{{ visible(arg.text) }}</dd></template>
     <template v-if="step.args === null"><dt>Args</dt><dd>This toft has no op {{ visible(step.op) }}, so it can’t tell them.</dd></template>
     <template v-if="rows"><dt>Rows</dt><dd>{{ rows }}</dd></template>
     <template v-if="went?.seconds != null"><dt>Took</dt><dd>{{ seconds(went.seconds) }}</dd></template>
-    <template v-if="made"><dt>Wrote</dt><dd><RouterLink class="mono" :to="pageIn(level, 'lakes', made.table)">{{ visible(versionOf(made)) }}</RouterLink></dd></template>
+    <template v-if="made"><dt>Wrote</dt><dd><RouterLink class="mono" :to="openNamed(level, 'lake_table', made.table)">{{ visible(versionOf(made)) }}</RouterLink></dd></template>
     <template v-else-if="step.writes && run?.dry_run && went && !went.error"><dt>Wrote</dt><dd>nothing: a dry run writes nothing</dd></template>
   </dl>
   <template v-if="step.sql_sha256">

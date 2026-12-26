@@ -23,7 +23,7 @@ const props = defineProps<{
 const emit = defineEmits<{ made: [] }>()
 const router = useRouter()
 const cannot = computed(() => notActive(props.level)
-  ?? (props.of.status && props.of.status !== 'active' ? `It is ${props.of.status}: only what is active is copied` : null))
+  ?? (props.of.status !== 'active' ? `It is ${props.of.status}: only what is active is copied` : null))
 
 const using = ref(false)
 let opened = 0 // the box that is open, by its number: a copy that comes later is another one's
@@ -49,7 +49,7 @@ async function take(to: string): Promise<Failure | null> {
     return null
   }
   const goes = isHere() && !many
-  const address = openIn(level, { ...copy, kind: of.kind })
+  const address = openIn(level, { ...copy, kind: of.kind, status: 'active' })
   const isShown = () => router.currentRoute.value.path === router.resolve(address).path
   const back = takenBack(copy, undefined, async (undo) => {
     await undo() // it archives the copy

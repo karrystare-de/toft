@@ -29,7 +29,7 @@ export interface Line {
   updated: string
 }
 /** A document that shows a file (`![[...]]`) or only names it (`[[...]]`). */
-export interface Use { id: string; title: string; status: string; shows: boolean }
+export interface Use { id: string; title: string; kind: string | null; status: string; shows: boolean }
 export interface Found { files: Line[]; uses: Record<string, Use[]>; more: boolean }
 
 /** Where a document names it: the link as it is written, and the text around it. */
@@ -88,7 +88,8 @@ export interface Looked { name: string; path: string; source: string; bytes: num
 /** What came of adding a file: `added` is false for one that was there. */
 export interface Added { id: string; title: string; name: string; size: string; added: boolean; moved: boolean; embed: string | null; status?: string }
 
-/** What a `![[link]]` of a text shows: of anything but a library file, only its name and `is`. */
+/** What a `![[link]]` of a text shows: of anything but a library file, only its name, `is` and a
+ * document's `kind`. */
 export interface Shown {
   id: string
   title: string

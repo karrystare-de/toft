@@ -22,6 +22,7 @@ import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
 import { takenBack } from '../../undos'
 import { useKept } from '../../visits'
+import { openNamed } from '../artifacts/address'
 import { useLook } from './doctor'
 import EmptyTrash from './EmptyTrash.vue'
 import NotBack from './NotBack.vue'
@@ -131,7 +132,7 @@ async function returned(operation: string, trash_id: string, as?: string): Promi
 }
 /** The page of what came back: a scope's, at the folder it is in, or the table's. */
 function open({ scope, path, table }: Back): unknown {
-  if (table) return router.push(pageIn(level, 'lakes', table))
+  if (table) return router.push(openNamed(level, 'lake_table', table))
   const [folder] = partsOf(path ?? '')
   return router.push({ path: pageIn(level, 'storage', 'scopes', scope), query: folder ? { dir: folder.slice(0, -1) } : {} })
 }

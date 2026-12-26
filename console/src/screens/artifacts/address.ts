@@ -37,13 +37,23 @@ const DESIGN: Page = { at: ['design'] } // a document of this kind
 /** The types that have no screen for one of them, and why. */
 export const NO_PAGE: Readonly<Record<string, string>> = { notebook: 'JupyterLab opens a file, and no address of the console names one' }
 
-/** `kind`: a document's; one that is not said to be a design opens as any document. */
-export interface Opened { id: string; type: string | null; name: string | null; status?: string; kind?: string | null }
+/** What is known of one that opens. The type says what else has to be: a link that is not told the kind
+ * of a document, or the status of what opens by its name, would open the wrong page and not say so. */
+export type Opened = Anything | ADocument | ById | ByName
+/** As the server says one of any type; `type` and `name` are null for one that is gone. */
+interface Anything { id: string; type: string | null; name: string | null; status: string; kind: string | null }
+interface ADocument { id: string; type: 'document'; kind: string | null }
+interface ById { id: string; type: 'task' | 'initiative' | 'library_file' }
+type NamedType = 'query' | 'pipeline' | 'preset' | 'lake_table' | 'scope' | 'project' | 'runtime' | 'profile'
+interface ByName { id: string; type: NamedType; name: string; status: string }
+
 const isPersonals = ({ id }: Opened): boolean => id.startsWith('personal:')
-function pageOf({ type, kind, name, status = 'active' }: Opened): Page | null {
-  if (type === 'document' && kind === 'design') return DESIGN
-  const page = type !== null && Object.hasOwn(PAGES, type) ? PAGES[type] : undefined
-  return page && (!page.notWhen || (name && !page.notWhen.includes(status))) ? page : null
+const nameOf = (of: Opened): string => ('name' in of ? of.name : null) ?? ''
+const statusOf = (of: Opened): string => ('status' in of ? of.status : 'active')
+function pageOf(of: Opened): Page | null {
+  if (of.type === 'document' && 'kind' in of && of.kind === 'design') return DESIGN
+  const page = of.type !== null && Object.hasOwn(PAGES, of.type) ? PAGES[of.type] : undefined
+  return page && (!page.notWhen || (nameOf(of) && !page.notWhen.includes(statusOf(of)))) ? page : null
 }
 /** Whether it opens on a screen made for its type. */
 export const hasPage = (of: Opened): boolean => pageOf(of) !== null
@@ -58,11 +68,15 @@ export function openIn(level: string | null, of: Opened): string {
   const page = pageOf(of)
   if (!page) return pageIn(level, 'artifacts', of.id)
   if (!page.notWhen) return pageIn(level, ...page.at, of.id)
-  const bare = (page.byIdWhen?.includes(of.status ?? '') ? of.id : of.name ?? '').replace(/^personal:/, '')
+  const bare = (page.byIdWhen?.includes(statusOf(of)) ? of.id : nameOf(of)).replace(/^personal:/, '')
   if (!isPersonals(of)) return pageIn(level, ...page.at, bare)
   // its name as the level says it: personal's have `personal:` before theirs, as their ids do
   return page.atItsLevel ? pageIn('personal', ...page.at, bare) : pageIn(level, ...page.at, `personal:${bare}`)
 }
+/** Where a text or a step leads that names a thing and has no id of it, as a step of a pipeline names its
+ * query: to what has the name now. `name` as the level says it, so personal's has `personal:` before it. */
+export const openNamed = (level: string, type: NamedType, name: string): string =>
+  openIn(level, { id: name.startsWith('personal:') ? 'personal:' : '', type, name, status: 'active' })
 /** Where the other end of a link opens: a run on screen 28, an artifact on its page. */
-export const endOf = (level: string, { id, end_type, ...link }: Pick<Link, 'id' | 'end_type' | 'name' | 'status'> & { kind?: string | null }): string =>
+export const endOf = (level: string, { id, end_type, ...link }: Pick<Link, 'id' | 'end_type' | 'name' | 'status' | 'kind'>): string =>
   (id.startsWith('run:') ? pageIn(level, 'runs', id.slice(4)) : openIn(level, { ...link, id, type: end_type }))

@@ -8322,7 +8322,8 @@ a field, an editor, a grid or a box is never the way to another screen, and a ju
   scope count when Ctrl+K opens them, as their pages don't know which artifact they show.
 - **Each type has one place where it opens,** and one table says it for Ctrl+K, a link in a document, what
   a run touched, a graph, a list and every other link. A test goes through the types that toft knows, so a
-  new one can't be left out.
+  new one can't be left out, and another through the console's sources, so no page makes
+  an address of its own for a thing of another screen.
 
 | It is a | It opens in |
 |---|---|

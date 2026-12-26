@@ -68,6 +68,59 @@ describe('each type of the server', () => {
   })
 })
 
+/** A link that is put together where it is shown is told no archive, no design and no other level: the
+ * table is. So every address of one thing comes from there, but for these. */
+describe('no address of one thing is put together by hand', () => {
+  /** Its own screen's folder knows what it lists, and that it is there under its name. */
+  const OWN: Record<string, string> = {
+    queries: 'queries', pipelines: 'pipelines', lakes: 'lakes', tasks: 'tasks', initiatives: 'initiatives', library: 'library',
+    vault: 'vault', projects: 'projects', runtimes: 'runtimes', storage: 'storage', designs: 'design', runs: 'presets',
+  }
+  const REASONS: Record<string, string> = {
+    'screens/artifacts/address.ts': 'the table itself',
+  }
+  const ONES = new Set([...Object.values(THERE).map((address) => address.split('/')[0]), 'design'].filter((one) => one !== 'artifacts'))
+  const sources = import.meta.glob<string>('../src/**/*.{ts,vue}', { query: '?raw', import: 'default', eager: true })
+  /** What each call of `pageIn` in `text` is given. */
+  function given(text: string): string[][] {
+    return [...text.matchAll(/\bpageIn\(/g)].map(({ index, 0: { length } }) => {
+      const all = ['']
+      let deep = 0
+      for (const one of text.slice(index + length)) {
+        if ('([{'.includes(one)) deep += 1
+        if (')]}'.includes(one) && (deep -= 1) < 0) break
+        if (one === ',' && !deep) all.push('')
+        else all[all.length - 1] += one
+      }
+      return all.map((each) => each.trim())
+    })
+  }
+  /** Whether it is the address of one thing, on a screen that its folder is not of. */
+  const isByHand = (folder: string | undefined, [, screen = '', ...more]: string[]): boolean => {
+    const at = /^'([\w-]+)'$/.exec(screen)?.[1]
+    if (!more.length || at === 'storage' && more[0] !== "'scopes'") return false
+    return at === undefined ? !screen.startsWith('...') : ONES.has(at) && OWN[folder ?? ''] !== at
+  }
+  const all = Object.entries(sources).map(([path, text]) => ({ path: path.replace('../src/', ''), text }))
+  it('in any file but those that say why', () => {
+    expect(all.length).toBeGreaterThan(200)
+    const found = all.flatMap(({ path, text }) => given(text).filter((args) => isByHand(/^screens\/([^/]+)/.exec(path)?.[1], args)).map((args) => `${path}: pageIn(${args.join(', ')})`))
+    expect(found.filter((one) => !REASONS[one.split(':')[0] ?? ''])).toEqual([])
+    expect(Object.keys(REASONS).filter((path) => path !== 'screens/artifacts/address.ts' && !found.some((one) => one.startsWith(`${path}:`)))).toEqual([]) // each is needed
+  })
+  it('and it is seen where it is done', () => {
+    const [args = []] = given("`pageIn(level, 'queries', nameOf(run, 1))`")
+    expect(args).toEqual(['level', "'queries'", 'nameOf(run, 1)'])
+    expect([isByHand('runs', args), isByHand('queries', args), isByHand(undefined, args)]).toEqual([true, false, true])
+    expect(isByHand('vault', ['level', 'TO[type]', 'name'])).toBe(true)
+    expect(isByHand('documents', ['level', "'documents'", 'line.id'])).toBe(true) // it may be a design
+    expect([isByHand('runs', ['level', "'runs'", 'id']), isByHand('runs', ['level', "'queries'"]), isByHand('runs', ['level', "'storage'", "'trash'"])]).toEqual([false, false, false])
+  })
+  it('nor written out', () => {
+    expect(all.filter(({ path, text }) => !['levels.ts', 'router.ts', 'screens.ts'].includes(path) && /[`'"]\/l\/(\$\{|\w)/.test(text)).map(({ path }) => path)).toEqual([])
+  })
+})
+
 describe('Ctrl+K', () => {
   async function palette(hit: object, answers: Answers = {}) {
     const page = await open('/l/acme/sessions', { [`${LEVEL}/search`]: { artifacts: [{ ...REAL.search.artifacts[0], snippet: '', ...hit }], more: false }, ...answers })
@@ -108,6 +161,45 @@ describe('Ctrl+K', () => {
     expect(`${location.href} ${JSON.stringify(window.history.state)} ${JSON.stringify({ ...localStorage, ...sessionStorage })}`).not.toMatch(/zz/)
     await page.press('Ctrl+K')
     expect((document.activeElement as HTMLInputElement).value).toBe('')
+  })
+})
+
+describe('a link on a page', () => {
+  const DESIGN = `/l/acme/design/${ID}`
+  const QUERY = REAL.queries.typed.query
+  const [document, use, artifact] = [REAL.documents.list.documents[0], REAL.library.page.pdf.uses[0], REAL.artifact.linked]
+  const aDesign = { id: ID, title: 'Orders extract', kind: 'design' }
+  const DOCS = SAMPLES.knowledge?.answers ?? {}
+  const FILE = REAL.library.page.pdf
+  const asCopy = (original: object): [string, Answers] => ['queries/orders', {
+    [`${LEVEL}/query/orders`]: QUERY, [`${LEVEL}/made-from/${QUERY.query.id}`]: { original: { ...REAL.use.of_query.original, ...original } },
+  }]
+  const superseded = (by: object | null): [string, Answers] => [`artifacts/${artifact.artifact.id}`, {
+    [`${LEVEL}/artifacts/${artifact.artifact.id}`]: { ...artifact, artifact: { ...artifact.artifact, status: 'superseded', superseded_by: ID }, superseded_by: by && { id: ID, ...by } },
+  }]
+  it.each<[string, [string, Answers], string, string]>([
+    ['Knowledge, to a design', ['knowledge', { ...DOCS, [`${LEVEL}/documents`]: { ...REAL.documents.list, documents: [{ ...document, ...aDesign }] } }], 'Orders extract', DESIGN],
+    ['Library, to a design that shows the file', ['library', { [`${LEVEL}/library`]: { files: [REAL.library.list.files[0]], uses: { [REAL.library.list.files[0]?.id ?? '']: [{ ...use, ...aDesign }] }, more: false } }], 'Orders extract', DESIGN],
+    ['a file, to a design that shows it', [`library/${FILE.id}`, { ...SAMPLES['library/:id']?.answers, [`${LEVEL}/library/${FILE.id}`]: { ...FILE, uses: [{ ...use, ...aDesign }] } }], 'Orders extract', DESIGN],
+    ['a copy, to the design that it was made of', asCopy({ id: ID, type: 'document', kind: 'design', name: 'Orders extract' }), 'Orders extract', DESIGN],
+    ['a copy, to a query that is archived there', asCopy({ id: ID, type: 'query', kind: null, name: 'personal:orders', status: 'archived' }), 'personal:orders', `/l/acme/artifacts/${ID}`],
+    ['one that is superseded, to the query that took its place', superseded({ type: 'query', kind: null, name: 'orders2', status: 'active' }), 'orders2', '/l/acme/queries/orders2'],
+    ['to one that is superseded itself', superseded({ type: 'query', kind: null, name: 'orders2', status: 'superseded' }), 'orders2', `/l/acme/artifacts/${ID}`],
+    ['to a design', superseded({ type: 'document', kind: 'design', name: 'Orders extract', status: 'active' }), 'Orders extract', DESIGN],
+    ['a table, to a design that explains it', ['lakes/sales.returns', { ...SAMPLES['lakes/:name']?.answers, [`${LEVEL}/lakes/table/sales.returns/links`]: { links: [{ id: ID, type: 'document', kind: 'design', name: 'Orders extract', status: 'active', link: 'explains', out: false }], level: 'acme' } }], 'Orders extract', DESIGN],
+  ])('of %s', async (_, [at, answers], name, address) => {
+    const page = await open(`/l/acme/${at}`, answers)
+    await later(300)
+    expect([...new Set(page.all('main a').filter((link) => link.textContent?.trim() === name).map((link) => link.getAttribute('href')))]).toEqual([address])
+  })
+  it('a new design that Knowledge makes opens as one', async () => {
+    const page = await open('/l/acme/knowledge', { ...DOCS, [`${LEVEL}/documents`]: REAL.documents.list, [`POST ${LEVEL}/documents/new`]: { ...REAL.documents.made, id: ID } })
+    await page.press('Alt+N')
+    await page.fill('Title', 'Orders extract')
+    await page.fill('Kind', 'design')
+    await page.press('Ctrl+Enter')
+    await later(300)
+    expect(at()).toBe(DESIGN)
   })
 })
 

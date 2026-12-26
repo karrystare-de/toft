@@ -7,8 +7,8 @@ import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { useOneAtATime } from '../../changes'
-import { pageIn } from '../../levels'
 import { attempt, tell } from '../../notices'
+import { openIn } from '../artifacts/address'
 import type { Keeper } from './keeper'
 
 const props = defineProps<{
@@ -45,7 +45,7 @@ const keepAsNew = () => alone(async () => {
   const title = `${props.title} (kept ${new Date().toLocaleString('sv').slice(0, 16)})`
   if (!await attempt(() => keeper.keepAsNew(title, kind, besides?.given))) return
   tell(`Kept the text as “${title}” (docs.new).`, besides ? { hint: besides.said } : undefined)
-  await router.push(pageIn(keeper.level, 'documents', keeper.id)) // it goes on there
+  await router.push(openIn(keeper.level, { id: keeper.id, type: 'document', kind })) // it goes on there
 })
 </script>
 

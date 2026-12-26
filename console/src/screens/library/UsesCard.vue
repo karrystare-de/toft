@@ -5,8 +5,8 @@ import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusPill from '../../components/StatusPill.vue'
-import { pageIn } from '../../levels'
 import { visible } from '../../text'
+import { openIn } from '../artifacts/address'
 import type { Link } from '../artifacts/shapes'
 import { bareOf, counted, type LibraryFile } from './shapes'
 
@@ -23,7 +23,7 @@ const kindOf = (id: string) => props.links.find((link) => link.id === id)?.kind 
     <div v-for="use in uses.slice(0, limit)" :key="use.id" class="use">
       <div class="row tight">
         <LevelDot :personal="level === 'personal' || use.id.startsWith('personal:')" />
-        <RouterLink class="strong" :to="pageIn(level, 'documents', use.id)">{{ visible(bareOf(use.title)) }}</RouterLink>
+        <RouterLink class="strong" :to="openIn(level, { ...use, type: 'document' })">{{ visible(bareOf(use.title)) }}</RouterLink>
         <span class="muted small">{{ visible(kindOf(use.id)) }} · {{ use.shows ? 'shows it' : 'names it' }}</span>
         <StatusPill v-if="use.status !== 'active'" :status="use.status" />
       </div>

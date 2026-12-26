@@ -225,7 +225,7 @@ const openRun = () => run.value && router.push(pageIn(runsIn.value, 'runs', run.
       <div v-if="personal" class="personal-note">
         <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> It is changed and run at the Personal level. To run it here, take a copy: its steps then read and write the tables that {{ levelName }} has by those names.</span>
         <RouterLink class="button" :to="pageIn('personal', 'pipelines', bare)">Open in Personal</RouterLink>
-        <UseHere :level="level" :of="{ ...page, type: 'pipeline' }" />
+        <UseHere :level="level" :of="{ ...page, type: 'pipeline', kind: null, status: 'active' }" />
       </div>
       <div class="row">
         <div class="stack grow query-head">

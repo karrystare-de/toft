@@ -47,7 +47,7 @@ const { failure: cannotRun } = usePoll<Made | null>({
     </div>
     <div class="row">
       <h1 class="mono grow">{{ visible(name) }}</h1>
-      <UseHere v-if="isPersonals && preset" :level="level" :of="{ ...preset, type: 'preset' }" />
+      <UseHere v-if="isPersonals && preset" :level="level" :of="{ ...preset, type: 'preset', kind: null, status: 'active' }" />
     </div>
     <ErrorBox v-if="failure" :issue="failure" />
     <template v-if="preset">

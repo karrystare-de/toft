@@ -591,6 +591,16 @@ describe('the copies', () => {
     await page.press('Alt+O')
     expect(window.location.pathname).toMatch(/^\/l\/acme\/runs\/RUN-/)
   })
+  it('that got another name lead to the original by the name it has here', async () => {
+    const page = await ready()
+    await page.click(page.the('.button.thing', 'orders_daily'))
+    await page.fill('Its name in Personal', 'orders_all')
+    await page.press('Alt+S')
+    await later(300)
+    await page.press('Ctrl+Enter')
+    await later(300)
+    expect([...page.the('.promoted tbody tr', 'orders_all').querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual(['/l/acme/queries/personal%3Aorders_all', '/l/acme/queries/orders_daily'])
+  })
   it('are made once, however often it is pressed', async () => {
     const world = server()
     const page = await ready(world)

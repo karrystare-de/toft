@@ -10,7 +10,7 @@ export const isUsed = (type: string | null): boolean => !!type && USED.includes(
 
 /** Something of personal's, as a tenant sees it: `id` and `name` have `personal:` before them.
  * `kind`: a document's. */
-export interface Theirs { id: string; type: string; name: string; status?: string; kind?: string | null }
+export interface Theirs { id: string; type: string; name: string; status: string; kind: string | null }
 /** What a copy would be. */
 export interface Look {
   type: string
@@ -40,6 +40,7 @@ export interface Copied extends Told { id: string; type: string; name: string; w
 export interface Original {
   id: string
   type: string | null
+  kind: string | null
   name: string | null
   status: string
   revision: string

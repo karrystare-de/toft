@@ -378,7 +378,7 @@ async function copyEdited(): Promise<void> {
       <div v-if="personal" class="personal-note">
         <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> It is changed and run at the Personal level. To run it here, take a copy: that one is {{ levelName }}’s own.</span>
         <RouterLink class="button" :to="pageIn('personal', 'queries', bare)">Open in Personal</RouterLink>
-        <UseHere :level="level" :of="{ ...query, type: 'query' }" />
+        <UseHere :level="level" :of="{ ...query, type: 'query', kind: null, status: 'active' }" />
       </div>
       <div class="row">
         <div class="stack grow query-head">

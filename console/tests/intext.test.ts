@@ -135,19 +135,20 @@ describe('what a text shows', () => {
     expect(shownIn(page)[0]?.querySelector('img')?.alt).toBe('a⟨202E⟩gnp.exe')
   })
   it('says what is not there: in the trash, missing, or nothing of that name', async () => {
-    const text = '![[old.csv]]\n![[grants request]]\n![[Nobody]]\n![[A decision]]'
-    const decision: Shown = { id: 'DOC', title: 'A decision', is: 'document', name: null, kind: null, type: null, size: null, status: 'active', restore_by: null, missing: false }
+    const text = '![[old.csv]]\n![[grants request]]\n![[Nobody]]\n![[A decision]]\n![[A design]]'
+    const decision: Shown = { id: 'DOC', title: 'A decision', is: 'document', name: null, kind: 'decision', type: null, size: null, status: 'active', restore_by: null, missing: false }
     const page = await show(served(text, {
-      [`POST ${LEVEL}/documents/${ID}/shown`]: { shown: { ...SHOWN, '![[A decision]]': decision } },
+      [`POST ${LEVEL}/documents/${ID}/shown`]: { shown: { ...SHOWN, '![[A decision]]': decision, '![[A design]]': { ...decision, id: 'DES', title: 'A design', kind: 'design' } } },
     }))
     expect(shownIn(page).map((one) => one.textContent)).toEqual([
       expect.stringMatching(/^CSV“old.csv” is in the trash until \w+ \d+ Jan( \d+)?\. Open it$/),
       'PDFThe file of “Grants request” is missing. Open it',
       'No file of the library is called “Nobody”.',
       '“A decision” is no file of the library, so nothing of it shows here. Open it',
+      '“A design” is no file of the library, so nothing of it shows here. Open it',
     ])
     expect(shownIn(page).map((one) => one.querySelector('a')?.getAttribute('href'))).toEqual([
-      `/l/acme/library/${SHOWN['![[old.csv]]']?.id}`, `/l/acme/library/${SHOWN['![[grants request]]']?.id}`, undefined, '/l/acme/documents/DOC',
+      `/l/acme/library/${SHOWN['![[old.csv]]']?.id}`, `/l/acme/library/${SHOWN['![[grants request]]']?.id}`, undefined, '/l/acme/documents/DOC', '/l/acme/design/DES',
     ])
   })
   it('is asked again now and then, and only while the text shows something', async () => {

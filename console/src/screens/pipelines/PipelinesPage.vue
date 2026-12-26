@@ -19,6 +19,7 @@ import { statusLabel } from '../../status'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
+import { openNamed } from '../artifacts/address'
 import { many, number } from '../lakes/words'
 import type { LastRun, Line, Listed } from './shapes'
 import { besidesNewer, inOrder, inputsOf, isIn, isRunning, NEVER, NEWER, noteOf, tookOf, versionOf, whereOf } from './words'
@@ -135,7 +136,7 @@ p.save()              # revision 1, listed here</pre>
                 <span v-else class="muted small">none</span>
               </td>
               <td>
-                <div v-for="table in line.writes" :key="table"><RouterLink class="mono" :to="pageIn(level, 'lakes', table)">{{ visible(table) }}</RouterLink></div>
+                <div v-for="table in line.writes" :key="table"><RouterLink class="mono" :to="openNamed(level, 'lake_table', table)">{{ visible(table) }}</RouterLink></div>
                 <span v-if="!line.writes.length" class="muted">–</span>
               </td>
             </tr>

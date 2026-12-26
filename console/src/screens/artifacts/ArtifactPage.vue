@@ -169,7 +169,7 @@ const facts = computed(() => {
           <dl>
             <template v-if="artifact.superseded_by">
               <dt>Superseded by</dt>
-              <dd><RouterLink :to="pageIn(level, 'artifacts', artifact.superseded_by)">{{ visible(page?.superseded_by?.name ?? artifact.superseded_by) }}</RouterLink></dd>
+              <dd><RouterLink :to="page?.superseded_by ? openIn(level, page.superseded_by) : pageIn(level, 'artifacts', artifact.superseded_by)">{{ visible(page?.superseded_by?.name ?? artifact.superseded_by) }}</RouterLink></dd>
             </template>
             <template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd :class="{ mono: fact === 'Id' }">{{ value }}</dd></template>
           </dl>
