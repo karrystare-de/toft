@@ -203,6 +203,17 @@ def test_several_that_nothing_tells_apart_are_listed_those_to_read_first(books):
     assert error.hint == f"Pass the id of the one you mean: {EMMA}, {ATLAS}, {DUNE} (read)"
 
 
+def test_where_nothing_tells_them_apart_their_ids_are_the_hint(calls):
+    class Films(Books):
+        apart = Titled.apart
+
+    films = Films(calls)
+    put(films, DUNE, "Dune", read=1)
+    put(films, EMMA, "Dune")
+    error = refused(lambda: films.named("Dune"), "BOOK_AMBIGUOUS")
+    assert error.hint == f"Pass the id of the one you mean: {DUNE}, {EMMA}"
+
+
 def test_a_hint_lists_ten_of_many(books):
     for _ in range(SHOWN + 2):
         put(books, new_id(), "Dune")

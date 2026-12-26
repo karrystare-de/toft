@@ -30,6 +30,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import from_tenant, personal_part, refuse_change
 from toft.core.search import check_limit
+from toft.core.titled import EVERY
 from toft.core.undo_store import changed_since
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
@@ -49,7 +50,6 @@ from toft_docs.writing import revise
 
 REVIEWED = (DOCUMENT, LIBRARY_FILE, "query", "pipeline")  # types that a page may ask about
 QUESTIONS_SHOWN = 20  # of one document
-EVERY = 2**31
 LIST = "See what waits: toft docs review"
 type Report = dict[str, Any]
 

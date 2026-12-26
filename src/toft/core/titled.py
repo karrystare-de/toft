@@ -3,12 +3,13 @@ call names it: by its title in any case, by its id, or with `personal:` before e
 tenant, for one of personal's (to read only).
 
 Each is an artifact, which has its title, its tags and its links, and a row in its module's catalog
-under the artifact's id, which has the rest. A module brings the two together in one class over
-`Titled`, and says there what is its own: its type, its row and the `Words` that messages have for
-one. A title is no key: several may have it, and which of them it names then is the module's to say.
+under the artifact's id, which has the rest. A module brings the two together in one class, and
+says there what is its own: its type, its row and the `Words` that messages have for one. That class
+is over `Titled`, where a title is no key as several may have it (tasks, meetings), or over
+`Reached` alone, where a title is one's own and the module looks for it (documents).
 
 An error never says a title in its message, and what a title is given to (another module's
-operation, a hint) is marked first, so run history keeps none (`Titled.unsaid`)."""
+operation, a hint) is marked first, so run history keeps none (`Reached.unsaid`)."""
 
 from __future__ import annotations
 
@@ -161,30 +162,18 @@ class HeldRow[Row](Held, ABC):
         nobody."""
 
 
-class Titled[T: Held, C: Catalog](ABC):
-    """Those of one type that a call of `context` reaches: its level's own and, from a tenant,
-    personal's."""
+class Reached[T: Held, C: Catalog](ABC):
+    """Those of one type that a call of `context` reaches, by their id: its level's own and, from a
+    tenant, personal's."""
 
     TYPE: ClassVar[str]  # the artifact type
     CATALOG: type[C]
-    NAMES: ClassVar[tuple[str, str]]  # what lists every title there is, and where in its report
     words: ClassVar[Words]
 
     def __init__(self, context: Context) -> None:
         self.context = context
         assert isinstance(context.tenant, TenantContext)  # each of the module's operations needs it
         self.tenant: TenantContext = context.tenant
-
-    # -- what is the module's own ------------------------------------------------------------
-
-    @abstractmethod
-    def by_id(self, id_: str, *, personal: bool = False) -> T | None:
-        """The one with the id `id_`, or None when no artifact has it (`got`, `said`)."""
-
-    def apart(self, ids: Collection[str], *, personal: bool) -> Mapping[str, tuple[bool, str]]:
-        """Of those with one title, by their id: whether one is still to come or to do, as a title
-        names the one that is alone in that; and what a hint says of it. Nothing, by default."""
-        return {}
 
     # -- the catalog -------------------------------------------------------------------------
 
@@ -219,24 +208,10 @@ class Titled[T: Held, C: Catalog](ABC):
         """PERSONAL_READ_ONLY when `given` names one of personal's from a tenant."""
         refuse_change(self.is_personal(given.strip()), operation)
 
-    def new_title(self, title: str, operation: str) -> str:
-        """`checked_title` of what `operation` was given, kept out of run history: from a tenant,
-        `personal:TITLE` is PERSONAL_READ_ONLY, as it is where one is named."""
-        self.refuse_personal(title, operation)
-        title = checked_title(title, self.words.called, self.words.example)
-        self.unsaid(title)
-        return title
-
-    def named(self, given: str) -> T:
-        """The one that `given` names."""
-        personal, key = self.is_personal(given), own_part(given)
-        if is_id(key) and (found := self.by_id(key, personal=personal)) is not None:
-            return found
-        self.unsaid(given, key)
-        found = self.by_id(self.titled(key, personal=personal), personal=personal)
-        if found is None:  # it went between the two reads
-            raise self.not_found(key, personal=personal)
-        return found
+    @abstractmethod
+    def by_id(self, id_: str, *, personal: bool = False) -> T | None:
+        """The one with the id `id_`, or None when no artifact has it: what is `said` of it, with
+        its row."""
 
     def got(self, id_: str, *, personal: bool = False) -> Any:
         """The answer of artifacts to what it has under an id."""
@@ -270,6 +245,39 @@ class Titled[T: Held, C: Catalog](ABC):
             )
         self.unsaid(str(about["name"]))
         return about
+
+
+class Titled[T: Held, C: Catalog](Reached[T, C]):
+    """Those whose title is no key, as several may have it: which one a title names, and what
+    artifacts keep of them."""
+
+    NAMES: ClassVar[tuple[str, str]]  # what lists every title there is, and where in its report
+
+    # -- which one -----------------------------------------------------------------------------
+
+    def new_title(self, title: str, operation: str) -> str:
+        """`checked_title` of what `operation` was given, kept out of run history: from a tenant,
+        `personal:TITLE` is PERSONAL_READ_ONLY, as it is where one is named."""
+        self.refuse_personal(title, operation)
+        title = checked_title(title, self.words.called, self.words.example)
+        self.unsaid(title)
+        return title
+
+    def named(self, given: str) -> T:
+        """The one that `given` names."""
+        personal, key = self.is_personal(given), own_part(given)
+        if is_id(key) and (found := self.by_id(key, personal=personal)) is not None:
+            return found
+        self.unsaid(given, key)
+        found = self.by_id(self.titled(key, personal=personal), personal=personal)
+        if found is None:  # it went between the two reads
+            raise self.not_found(key, personal=personal)
+        return found
+
+    def apart(self, ids: Collection[str], *, personal: bool) -> Mapping[str, tuple[bool, str]]:
+        """Of those with one title, by their id: whether one is still to come or to do, as a title
+        names the one that is alone in that; and what a hint says of it. Nothing, by default."""
+        return {}
 
     def titled(self, title: str, *, personal: bool) -> str:
         """The id of the one that `title` names: the one that has it alone, or alone among those

@@ -23,6 +23,7 @@ from toft.core.diff import text_diff
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import from_tenant, personal_part, refuse_change
 from toft.core.search import check_limit
+from toft.core.titled import EVERY
 from toft.core.titles import checked_title
 from toft.dispatch import Outcome, Request
 from toft.dispatch.writing import Writing
@@ -31,7 +32,7 @@ from toft_docs.base import DocsChange, DocsRead
 from toft_docs.catalog import DocsCatalog
 from toft_docs.design_lines import checklist_of
 from toft_docs.design_templates import DESIGN, EARLIER, SYSTEM
-from toft_docs.documents import EVERY, EXAMPLE, REPAIR, Document, Documents, restore_by
+from toft_docs.documents import EXAMPLE, REPAIR, Document, Documents, restore_by
 from toft_docs.kinds import STAGE, Kind, kind_named
 from toft_docs.level_templates import InUse, kinds_in, templates_in, version_in
 from toft_docs.listing import LINE, listed
@@ -579,7 +580,7 @@ def renamed(
             documents, found.id, title, but=[one for each in left for one in each.left]
         )
         report |= renamed_report(documents, changed, dry_run=True)
-        return Outcome(report=report, warnings=linked_already_warning(already, names.words.one))
+        return Outcome(report=report, warnings=linked_already_warning(already, names.words.noun))
     # what an earlier rename left: links to this one, and those to another by the new title
     its = finish(documents, of=found.id)
     others = finish(documents, saying=title)
@@ -591,7 +592,7 @@ def renamed(
         take_back(documents, change)
         raise
     done = change_texts(documents, change)
-    warnings = linked_already_warning(already, names.words.one)
+    warnings = linked_already_warning(already, names.words.noun)
     if done.why is not None:
         warnings += (not_all_changed(done),)
     # a link of `its` has the new title now too, and is one
