@@ -270,8 +270,9 @@ a kind, links or an initiative, or deleted.
 _Avoid_: draft (what is typed and not saved), queue
 
 **Draft**:
-What was typed and not saved yet, kept by toft so that no crash loses it: of a document, a task's
-text or a query. It is no version, and it goes when it is saved or thrown away.
+What was typed and not saved yet, kept by toft so that no crash loses it: of a document, a query, a
+description, a note, or the form of a task or an initiative. It is no version, and it goes when it is
+saved or thrown away.
 _Avoid_: autosave, temporary copy, unsaved changes
 
 **Schedule**:

@@ -480,6 +480,9 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     hurry() {
       if (isChanged() && !turns && state.phase === 'typing') void send('none').catch(() => {})
     },
+    goOn() {
+      if (state.failure && isNotRun(state.failure) && !state.stuck && !turns) void me.again().catch(() => {})
+    },
     closing(room) {
       const its = text()
       const isKept = state.apart ? its === aside : its === known.text && maybe === null
@@ -501,6 +504,8 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       if (text() !== known.text) maybe = text() // it may have come, or not
     },
     told: () => toldNo === typedNo,
+    waits: isChanged,
+    fails: () => state.phase === 'failing' || state.untaken,
   }
   keepers.add(me)
   atClose(me, true)

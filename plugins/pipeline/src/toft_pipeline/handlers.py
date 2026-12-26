@@ -308,14 +308,19 @@ class Prepare(PipelineHandler):
 
 
 class Dates(PipelineHandler):
-    """Say what each date word would be in a run that starts now (hidden)."""
+    """Say what each date word would be in a run that starts now (hidden).
+
+    `wrong` has each value that was given and can't be read, by the name of its variable."""
 
     name = DATES
     params_cls = DatesParams
     reads_only = True
     recorded = False  # a page that shows it asks again as long as it is open
     hidden = True
-    tables = {"dates": report.TABLES["dates"]}
+    tables = {
+        "dates": report.TABLES["dates"],
+        "wrong": {"name": str, "param": str, "message": str, "hint": str},
+    }
 
     def on_handle(self, request: Request[DatesParams]) -> Outcome:
         p, now = request.params, local_now()
@@ -325,8 +330,16 @@ class Dates(PipelineHandler):
             assert p.name is not None  # its params say so
             document = self.saved.load(p.name, p.rev).document
         today = run_day(p.today, now)
-        dates = [dated.to_dict() for dated in dates_of(document, p.vars, today)]
-        says = {"today": today.isoformat(), "now": now.date().isoformat(), "dates": dates}
+        dates, wrong = dates_of(document, p.vars, today)
+        says = {
+            "today": today.isoformat(),
+            "now": now.date().isoformat(),
+            "dates": [dated.to_dict() for dated in dates],
+            "wrong": [
+                {"name": name, "param": why.param, "message": why.message, "hint": why.hint}
+                for name, why in wrong.items()
+            ],
+        }
         return Outcome(report=says)
 
 

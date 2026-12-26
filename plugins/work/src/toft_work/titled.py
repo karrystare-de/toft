@@ -248,12 +248,19 @@ class Titled[Row: (TaskRow, InitiativeRow)]:
                 "artifacts.register", type=self.TYPE, name=title, tags=[tags] if tags else None
             )
         except HandlerError as exc:
-            raise self.refused_title(exc) from None
+            raise self._refused(exc) from None
         return str(made.report["id"])
 
     def refused_title(self, error: HandlerError) -> HandlerError:
         """What artifacts refused of a title, as a person who gave it reads it."""
         return of_title(error)
+
+    def _refused(self, error: HandlerError) -> HandlerError:
+        """The same, with the param of the call it is about, when it is the title."""
+        said = self.refused_title(error)
+        if said is not error:
+            said.param = self.words.called
+        return said
 
     def rename(
         self, id_: str, title: str, was: str, takes_back: list[str] | None = None
@@ -268,7 +275,7 @@ class Titled[Row: (TaskRow, InitiativeRow)]:
             )
         except HandlerError as exc:
             if exc.code != "ARTIFACT_RENAMED":
-                raise self.refused_title(exc) from None
+                raise self._refused(exc) from None
             words = self.words
             raise HandlerError(
                 ErrorCategory.CONFLICT,

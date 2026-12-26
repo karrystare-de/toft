@@ -7,7 +7,8 @@ over midnight, and sends back what it last showed with the start (`days`). When 
 are now (`begun`), and its reader presses again. Else the call is given that day itself, as its
 `today`, so that it has it however long it waits for its turn.
 
-The operation of the call says the days (`Handler.days_by`), by what the run itself goes by."""
+The operation of the call says the days (`Handler.days_by`), by what the run itself goes by, and
+what of the values that were given can't be read (`wrong`): that is said at its own field."""
 
 from __future__ import annotations
 
@@ -22,7 +23,6 @@ from toft.dispatch import Handler, OperationInfo
 
 DAYS = "days"  # of a start: what the page showed
 TODAY = "today"  # the param that is a call's day
-_OF_A_WORD = ("INVALID_VARIABLE", "WRONG_WORD")  # what a run refuses a value for
 NONE: Mapping[str, Any] = {"today": None, "now": None, "dates": []}
 
 
@@ -50,7 +50,7 @@ def days_of(
 def shown(asked: Asked, info: OperationInfo, params: Mapping[str, Any], **how: Any) -> Report:
     """`days_of`, for a form that is still being filled in: nothing for what a run would refuse."""
     try:
-        return days_of(asked, info, params, **how)
+        return _told(days_of(asked, info, params, **how))
     except HandlerError:
         return dict(NONE)
 
@@ -66,17 +66,27 @@ def settled(
     try:
         now = days_of(asked, info, params, **how)
     except HandlerError as exc:
-        if exc.code in _OF_A_WORD:
-            field = next(
-                f.name for f in dataclasses.fields(info.params_cls) if f.metadata.get("day_words")
-            )
-            return {}, {"problems": [{"field": field, "message": exc.message, "hint": exc.hint}]}
+        if exc.param in {f.name for f in dataclasses.fields(info.params_cls)}:
+            return {}, {"problems": [_problem(exc.param, exc.message, exc.hint)]}
         if seen is None or _said(seen) is None:
             return {}, None  # the run is refused for it, in its own words
         raise
+    if wrong := now.get("wrong"):
+        said = [_problem(w["param"], w["message"], w["hint"], w["name"]) for w in wrong]
+        return {}, {"problems": said}
     if seen is not None and _said(seen) != _said(now):
-        return {}, {"days": now}
+        return {}, {"days": _told(now)}
     return ({TODAY: now["today"]} if now["dates"] else {}), None
+
+
+def _problem(field: str | None, message: str, hint: str | None, key: str | None = None) -> Report:
+    """A problem at its field; `key`: of the one value there, for a form with a field for each."""
+    return {"field": field, "message": message, "hint": hint, **({"key": key} if key else {})}
+
+
+def _told(days: Report) -> Report:
+    """What the page is told of them: what is wrong it hears as it starts the call."""
+    return {name: days[name] for name in NONE}
 
 
 def _said(days: Any) -> Any:

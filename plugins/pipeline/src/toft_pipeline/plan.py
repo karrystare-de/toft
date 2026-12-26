@@ -36,6 +36,7 @@ from toft.contracts import Issue
 from toft.core.classification import Classification, strictest
 from toft.core.dsl import VariableKind, lookup_parameter, parse
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import about as about_param
 from toft.dispatch import Planner
 from toft.dispatch.fetch import LAKE_TABLE
 from toft_pipeline import report
@@ -364,10 +365,21 @@ def _values(
 
 def dates_of(
     document: PipelineDocument, given: Mapping[str, Any], today: date
-) -> tuple[Dated, ...]:
+) -> tuple[list[Dated], dict[str, HandlerError]]:
     """What each date word is in a run of `document` on the day `today`, `given` these values: what
-    the run has (`Asked.dates`), for who asks before it. What else is wrong, the run refuses."""
-    return _with_days(document, given, today)[2]
+    the run has (`Asked.dates`), for who asks before it. And the refusal of each value of `given`
+    that can't be read, by the name of its variable or its bind. What else is wrong, the run
+    refuses."""
+    wrong: dict[str, HandlerError] = {}
+    for name, value in given.items():
+        try:
+            _with_days(document, {name: value}, today)
+        except HandlerError as exc:
+            if exc.param is None:  # the document's own value is
+                raise
+            wrong[name] = exc
+    read = {name: value for name, value in given.items() if name not in wrong}
+    return [one for one in _with_days(document, read, today)[2] if one.name not in wrong], wrong
 
 
 def _with_days(
@@ -384,14 +396,15 @@ def _with_days(
     for name, values in held.items():
         dates[name] = own_days(name, values, today)[1]
     for name in given:
-        if name in kinds:
-            own = document.names.constants.get(name)
-            value = _said(name, given[name], own)
-            owns = own if isinstance(own, list | tuple) else (own,)
-            out[name], dates[name] = given_days(name, value, owns, today)
-        elif name in held:
-            value = _said(name, given[name], None, held[name])
-            out[name], dates[name] = given_days(name, value, held[name], today, "bind")
+        with about_param("vars"):
+            if name in kinds:
+                own = document.names.constants.get(name)
+                value = _said(name, given[name], own)
+                owns = own if isinstance(own, list | tuple) else (own,)
+                out[name], dates[name] = given_days(name, value, owns, today)
+            elif name in held:
+                value = _said(name, given[name], None, held[name])
+                out[name], dates[name] = given_days(name, value, held[name], today, "bind")
     found = [dated for name in (*kinds, *held) for dated in dates.get(name, ())]
     return constants, out, tuple(dict.fromkeys([*found, *file_days(document.steps, today)]))
 

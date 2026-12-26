@@ -287,9 +287,17 @@ def test_what_is_said_beforehand_judges_the_words_alone(lakes, clock):
     assert said(lakes)["dates"] == []
     assert said(lakes, vars={"gone": "@today"})["dates"] == []
     assert len(said(lakes, vars={"gone": "x", "day": "@today"})["dates"]) == 1
-    wrong = lakes.dispatch("pipeline.dates", name="p", vars={"day": "@yesterdy"})
-    assert refused(wrong).code == "INVALID_VARIABLE"
-    assert ok(lakes.dispatch("runs.list", limit=5))["runs"][0]["operation"] == "pipeline.save"
+    told = said(lakes, vars={"day": "@yesterdy", "top": "@today"})
+    assert told["dates"] == [] and [one["name"] for one in told["wrong"]] == ["day", "top"]
+    assert told["wrong"][0]["param"] == "vars" and "@yesterdy" not in str(told)
+    run = lakes.dispatch("pipeline.run", name="p", vars={"day": "@yesterdy"})
+    error = refused(run)
+    assert (error.code, error.param) == ("INVALID_VARIABLE", "vars")
+    assert error.message == told["wrong"][0]["message"]  # as the run says it
+    assert refused(lakes.dispatch("pipeline.dates", name="p", today="3 Mar")).param == "today"
+    ran = ok(lakes.dispatch("runs.list", limit=20))["runs"]
+    assert {one["operation"] for one in ran} >= {"pipeline.run", "pipeline.save"}
+    assert "pipeline.dates" not in {one["operation"] for one in ran}
 
 
 def test_what_says_the_days_of_a_call_is_a_hidden_read_of_its_module():

@@ -14,6 +14,7 @@ from typing import Any
 
 from toft.console.screens.base import Action, Asked, Place, Report, Route
 from toft.console.screens.days import DAYS, handler_of, has_days, settled, shown
+from toft.console.screens.drafts import DRAFT, saves
 from toft.console.screens.fields import (
     error_said,
     field_of,
@@ -210,7 +211,7 @@ def start(asked: Action) -> Report:
     """Start the call, or say what keeps it from starting: `problems`, each on its field, or
     `asks`, what it deletes or replaces, and which pipelines use that (`uses`). The page starts it
     again with those sentences in `confirmed`, so what the owner confirmed is what this call
-    does."""
+    does. `draft`: what is typed in the form, which is a draft until the call ended well."""
     info = offered(asked, asked.path["operation"])
     fields, params, once = filled_in(asked, info, asked.given.get("params", {}))
     if problems := problems_in(info.params_cls, params, from_cli=True):
@@ -224,8 +225,14 @@ def start(asked: Action) -> Report:
     asks = call.asks([*asked_first(info, typed), *before(asked, info.name, typed)])
     if asks := still_asked(info, asks, asked.given.get("confirmed")):
         return begun(asks=asks)
-    alone = info.needs_level_alone
-    made = asked.start(info.name, call.params, once, call.environment, alone=alone)
+    made = asked.start(
+        info.name,
+        call.params,
+        once,
+        call.environment,
+        alone=info.needs_level_alone,
+        saves=saves(asked, info.name),
+    )
     return begun(started=made.id)
 
 
@@ -443,7 +450,7 @@ ROUTES = (
     Route("GET", "commands", commands),
     Route("GET", "commands/{operation}", form),
     Route("GET", "commands/{operation}/names", names, takes=("field", "typed", "given")),
-    Route("POST", "commands/{operation}/start", start, takes=STARTS),
+    Route("POST", "commands/{operation}/start", start, takes=(*STARTS, DRAFT)),
     Route("POST", "commands/{operation}/start/days", days, takes=("params",)),
     Route("GET", "started/{started_id}", started, meanwhile=going),
     Route("POST", "started/{started_id}/left", left, beside=True),

@@ -1,13 +1,15 @@
 <script setup lang="ts">
 // Screen 8: a level's initiatives, and personal's read-only beside them, by status: when each moved
 // last and what comes next in it. The page holds them all, so its filters ask the server nothing.
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ChoiceRow from '../../components/ChoiceRow.vue'
+import DraftLine from '../../components/DraftLine.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
+import { useDraft } from '../../drafts'
 import { useFilters } from '../../filters'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
@@ -76,6 +78,8 @@ const line = computed(() => {
 
 const stopped = computed(() => notActive(props.level))
 const adding = ref(false)
+const addButton = useTemplateRef('addButton')
+const draft = useDraft(() => ({ level: props.level, save: 'work.initiative_create', name: 'a new initiative' }))
 const made = (report: Record<string, unknown>) => `Made ${quoted(String(report.name))} (work.initiative_create).`
 /** A new one opens on its page, for its first task: unless its reader went elsewhere meanwhile. */
 async function opened(ended?: Started): Promise<void> {
@@ -94,9 +98,10 @@ async function opened(ended?: Started): Promise<void> {
         <h1>Initiatives</h1>
         <div class="muted">{{ found ? line : `Asking for the initiatives of ${name}…` }}</div>
       </div>
-      <KeyButton act="add" look="main" :unavailable="stopped" @press="adding = true">New initiative…</KeyButton>
+      <KeyButton ref="addButton" act="add" look="main" :unavailable="stopped" @press="adding = true">New initiative…</KeyButton>
     </div>
     <div v-if="stopped" class="personal-note">{{ stopped }}</div>
+    <DraftLine v-if="!adding" :draft="draft" opens="New initiative" :fixed="stopped" @gone="addButton?.focus()" />
     <template v-if="found">
       <div v-if="found.initiatives.length || found.counts.archived" class="row">
         <ChoiceRow v-model="status" name="Status" act="status" :choices="choices" chips />
@@ -126,7 +131,7 @@ async function opened(ended?: Started): Promise<void> {
     </template>
     <CallBox
       v-if="adding" :level="level" operation="work.initiative_create" title="New initiative" :filled="{}" :shown="['start', 'end']" does="Make it" stays
-      :said="made" :then="opened" @done="adding = false"
+      :draft="draft" :said="made" :then="opened" @done="adding = false"
     >
       <p class="muted">A name and a goal are needed. Link the rest from its page.</p>
     </CallBox>

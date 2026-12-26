@@ -440,6 +440,7 @@ Builders port them to the new shape; they don't reinvent them.
 
 ```
 TOFT_HOME/
+  console.json                 # the console's port, and the key it proves itself with to an open page
   tenants.sqlite               # TenantCatalog: name, display_name, number, colour, status
                                #   (active|archived), created_at, archived_at, settings (promote
                                #   word list)
@@ -3372,7 +3373,7 @@ to select which package to install")*.
 | backup | none | none | create, list, restore, take_secret, prune, delete, doctor | none | none |
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
-| docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; the library's add, list, show, rename, set_source, delete, restore and put_back *(ticket 53)*; later context | DocsCatalog; `library` | document, library_file |
+| docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, name_version, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; the library's add, list, show, rename, set_source, delete, restore and put_back *(ticket 53)*; later context | DocsCatalog; `library` | document, library_file |
 | work | `work` (none) | none | list, show, counts, create, update, set_status, undo, doctor; initiatives, initiative_show, _create, _update, _set_status, _link, _unlink, _counts | WorkCatalog | task, initiative |
 | schedule | none | none | entries, `.ics` import | ScheduleCatalog | schedule_entry |
 
@@ -8082,6 +8083,7 @@ CLI stays for small lookups, record changes and triggers.
 - It listens on `127.0.0.1` only, on a port chosen at the first start and kept in `TOFT_HOME`. Each
   later start takes the same one, so links and bookmarks go on working; another only while it is
   busy, and the console says so *(owner, ticket 119)*. The token and the one-time URL stay as they are.
+  Who else could answer there, and what they would get, is under "The console's address" below.
 - **A token made at each start,** kept in a cookie for the session *(call)*. Every request needs
   it. The URL the console opens carries another token, which works once: it is swapped for the
   cookie, so what the browser's history keeps is worth nothing. A fresh URL shows in the terminal
@@ -8140,6 +8142,82 @@ CLI stays for small lookups, record changes and triggers.
   changed, and logs the copy by profile name, never the value. The secret never reaches the
   browser.
 
+### The console's address *(ticket 119)*
+
+The port is picked at random between 20000 and 29999, where no system hands out ports by itself, and
+kept with a random key in `TOFT_HOME/console.json`. So each home has an address of its own, and a
+second console of one home takes another one for as long as it runs: only the first address is kept.
+
+**Who else can answer there.** While the console runs, nobody: its socket is exclusive. While it is
+stopped, any program of this computer can: one of another account, a container or a WSL system whose
+ports are passed on, a development server by accident. The owner's own programs can too, but those
+can read `TOFT_HOME` as it is. A page of a site can't listen at all.
+
+**What such a program would get, and what stands before it.** With a port picked anew at each start it
+could wait on the one that was just let go, for the tabs that were still open there. So the first five
+rows are no worse than before, and better; the last three are what a lasting address adds.
+
+| What | What stands before it |
+|---|---|
+| The cookie of the console that stopped | It opens nothing: each start makes another token. |
+| The cookie of a console that runs on another port meanwhile, as this one was taken | A browser sends each cookie of `127.0.0.1` to every port. So an open tab first asks who is there, *without* cookies, and sends no request to a stranger. |
+| The texts that open tabs still hold | The same: the console is asked anew before each request that holds something typed. |
+| What the browser asks the address for by itself: a worker's file, a frame, a picture, a download, a part of the page. Its cookie goes along, and what a worker or a frame gets runs at the console's own address, now and once the console is back *(tried in Edge)* | None has its address before the console has proved itself. A worker and a frame need a second proof once they are there: before it a worker is given no text, and without it either goes as soon as the console is lost. A frame needs one each time it loads: one that loads anew while the console is away goes too. |
+| Belief: a tab that shows its answers, or says "kept" for it | No answer counts that doesn't prove whose it is. |
+| The owner's visit, by a bookmark or a reload while it answers there | Its own page shows, and the browser sends it the cookies, as it does for any page on `127.0.0.1`. *Not stopped.* The console says when another program has its address, and not to go there. |
+| What its page leaves in the browser for later: a kept page or a service worker, which would show in the console's place, let in by the console's own link *(tried in Edge)* | The answer to the link has the browser drop all it holds for the address (`Clear-Site-Data`). A link that a page or a service worker opens, which the browser says (`Sec-Fetch-Site`, `Sec-Fetch-Dest`), is refused and used up, and the terminal shows another. |
+| Its page itself, still open in a tab when the console is back | *Not stopped.* It is at the console's own address, so once the browser is let in it can ask what the console's page can. It takes a program that answered there and an owner who opened its page and left it open. |
+
+**How a tab recognises its console.** With its first answer a page gets a number and a key, which the
+console makes of the home's key, the home's path and the number (HMAC-SHA256), so it has to remember no
+page. With every request the page sends the number and a word used once; the answer has to hold the HMAC
+of the console's own address and that word, under the page's key. A console started again can say that,
+and one of another home can't, also at the same address and with a level of the same name: no text goes
+into another home. A program that passes the question on to a console on another port gets an answer
+for *that* address. The page asks first, without cookies, before every request that holds something
+typed, and before any other one when the last proof is over a tenth of a second old or a request failed;
+the console refuses that as it refuses anyone who was not let in, and proves itself in the refusal. So
+the proof opens nothing, and the token, the link, `Host` and `Origin` are asked for as before. A question
+takes about 5 ms in Edge, and what is asked at the same moment shares one.
+
+**What is left**, for a program that takes the port the moment the console lets go of it. Each open tab
+counts by itself:
+
+- *A request that was just let go*: the program must be there within the few milliseconds between the
+  proof and the request it was asked for. Then it gets that one, with what is in it.
+- *What asks for something without a word typed in it*, up to a tenth of a second after the last proof:
+  the cookie, which opens nothing any more.
+- *A tab that is closed.* It has no time to ask, so a proof of the last second does: what it holds that is
+  typed and not kept goes out, once for each text. A tab with nothing of that kind sends nothing.
+- *A PDF that is open.* The browser's viewer may ask for more of the file by itself: with the cookie, and
+  without anything typed.
+- *JupyterLab's page.* It runs at an address of its own (below), and saves a notebook there by itself. It
+  asks for no proof, so a program that takes *that* port gets the notebook as it is saved. That port is
+  another one at each start.
+- *What the owner opens*: the console's address in a tab, or a PDF in one.
+
+`console/tests/ways.test.ts` has every way in which the page asks for something, in its sources and as it
+is built, each with what stands before it. A new one fails there first.
+
+**A page that is older than its console.** With one address a tab outlives an update of toft, and what it
+asks for may be gone. `/api/start` says which toft it is, and which page that toft has; when that is
+another one than the page began with, its top says to reload, and whether something typed is on the page
+only. It is asked at once when something is refused or not loaded that a page of its own toft has.
+
+**When the address is taken**, the console takes one the system picks, keeps the first, and tries it
+again at the next start. The terminal and the page say so, and by whom: another console of this home,
+which proves itself in the same way; another program; or the system, which keeps ports back (Windows
+does, for Hyper-V).
+
+**A tab that was open goes on** once the fresh link was opened in that browser: then it holds the new
+cookie. Until then what it can't send stays in it, and it says that the console does not answer. A tab at
+an address that was not the kept one can't go on, and says that too.
+
+**JupyterLab's addresses are not kept** *(ticket 48)*: each level's is picked as a page first shows it. After a
+restart a reload finds the JupyterLab that ran on, with its kernels, at a new address, and a tab that was
+open makes its frame anew. One with something that is not saved stays, to be copied from: it can't
+reach its JupyterLab any more.
+
 ### Screens
 
 34 screens, built from shared parts: a record table, an artifact page frame, the Markdown
@@ -8182,7 +8260,8 @@ criteria come from this text and its mockup.
 - **What is typed in a run form and not run** is there for who comes back to the form, by level and
   form, in the page's memory only *(call, ticket 101)*. A run that ended well drops it. What is typed
   hidden is never kept. On a query's page the values stay after a run too, and all but the values comes
-  back with the query after a reload *(ticket 120)*.
+  back with the query after a reload *(ticket 120)*. The forms of a task and of an initiative are drafts
+  on the server *(ticket 119)*.
 - **What is typed into a field of a page is kept** when the field is left, or the page *(call, ticket
   57)*: a due date, what a task waits for. A value that is refused stays in its field, with why.
 - **Quick capture** is Ctrl+Shift+Space anywhere in the console *(owner)*.
@@ -8348,8 +8427,9 @@ A review of all screens gave 67 points, and the owner took them all. They are ti
 criteria of the tickets that were still open.
 
 - **Nothing typed is lost.** What documents do holds everywhere: a task's text and edited SQL are
-  drafts on the server two seconds after the last letter, until they are saved or thrown away. The
-  lines of a SQL text that hold a credential are not kept, and the page says which.
+  drafts on the server two seconds after a letter, until they are saved or thrown away (see "What is
+  typed for a task or an initiative" and "SQL that is being typed"). The lines that hold a credential
+  are not kept, and the page says which.
 - **Undo reaches back** over the last ten changes of this console, for the hour that toft can undo them.
   *(call, ticket 118)* One rule holds for it all: **a press is about the newest change, and it takes back
   that very thing as it was left, or nothing, and says so.** Never an older change without a word, and
@@ -8484,9 +8564,9 @@ criteria of the tickets that were still open.
 
 ### SQL that is being typed *(ticket 120)*
 
-- **One keeper for each draft** in a page (`console/src/screens/queries/keeper.ts`) outlives the query's
-  page. It sends two seconds after the last letter, every 15 seconds while the typing goes on, and at
-  once when the page is left. A page that closes sends its text too, up to about 60 KB for all of them.
+- **One keeper for each draft** in a page (`console/src/typed.ts`) outlives the query's page. It sends two
+  seconds after the last letter, every 15 seconds while the typing goes on, and at once when the page
+  is left. A page that closes sends its text too, up to about 60 KB for all of them.
   "Kept" is said once the server has the text, and never before; the browser asks before it closes a
   page only while something is not kept.
 - **Two pages** *(call)*. SQL has no version `Kept aside`, as a document has: a revision is what runs. So
@@ -8502,6 +8582,57 @@ criteria of the tickets that were still open.
   (another tab, a reload): the console takes the save back by its run and touches no draft.
 - **A profile that is not offered any more** is said, and no other is picked in its place: it may be of
   another database. Today and yesterday are the reader's own calendar's.
+
+### What is typed for a task or an initiative *(calls, ticket 119)*
+
+- **What it holds for:** a task's description, a new task's whole form, a new initiative's, an
+  initiative's goal, name and days; and, as they are the same form, an artifact's description and a
+  table's note. A title that is renamed in its line, a tag and a subtask are one line each, and stay as
+  they were: kept when they are saved.
+- **Whose it is.** A draft is of the operation that would save it and of the thing that changes
+  (`work.update` of a task), or of what the operation would make (`work.create`): one each in a level,
+  whatever page or tab it is typed in. `artifacts.draft` keeps it, beside the thing it is of, so no module
+  needs a table for one more text. A document and a query keep their own, which a save there takes along
+  in one change.
+- **A lake table goes by Delta's own id** (`delta_id`), not by its name, which another lake may have
+  tomorrow, nor by its artifact, which stays behind with the old alias. The id is the same with
+  another alias, in the trash and back, and after an overwrite; a table that is made anew has another.
+  The draft says what the table was called, so the page of that name finds it and has it copied.
+- **A text whose thing is gone** (undone elsewhere, or a restore of an older backup) can't be a draft,
+  so the page that has it says so on every screen, with a button to copy it and one to let it go.
+- **When it goes there:** two seconds after the *first* letter that the server doesn't have, not after
+  the last. Such a text is short and is sent whole, so whoever types without a pause has at most two
+  seconds on the page alone. SQL waits for a pause, 15 seconds at most, as it may be long.
+- **When it goes:** saved, thrown away, or typed back to what is saved; each of the first two has Undo,
+  by the list of ticket 118. `Esc`, closing the form and leaving the page keep it. **The console drops
+  what a save had, not the page:** a tab that was closed right after `Ctrl`+`Enter` left the draft of a
+  task that was made, and the task was then made twice. So the save says which draft it is of; the
+  console keeps that text with the run that is about to save it, and drops it once that ended well. A
+  text that was typed since stays. A console that ends before it could drop it finds in history how the
+  run ended. It goes with its
+  thing, and stays while that is archived: the page shows it, to go on with once the thing is active
+  again. The undo that would take away a thing that was just made is refused while something is typed
+  for it.
+- **Two tabs** are as with SQL: the one that comes second shows both, and its reader picks. A tab in
+  which nothing waits takes over the newer text and says so. Undo has the one of before, and as no later
+  press comes to that, the notice stays until it is hidden.
+- **Somebody changed the text meanwhile** (another tab saved, a terminal): the form shows what it says
+  now above what is typed, and saves over it on a press of its own. The save says which text it was made
+  from (`was`), and the server refuses it when that is no longer there, so it holds between two looks of
+  the page too.
+- **A refusal is about a field** when the operation says so: `HandlerError.param`, and `about(param)`
+  around what reads one. A part of a call may name a param of its own, so the Dispatcher lets out only
+  those that the call has. The console's form shows it there, and never guesses it from the words. The form
+  stays as it was typed, with the focus in that field.
+- **Ctrl+Z after a discard** *(with ticket 118)*. Something new that is typed in that place holds the
+  undo of the discard back, as it would replace it. A press then names that, and the next one goes on to
+  the change before it. Once the new text is saved or thrown away, the discard has its turn again.
+- **Undo of a save while something else is typed there** (a task was made, and the next one is being
+  typed): there is one draft for a new task, so the text of the first would be kept nowhere. The press
+  says so and changes nothing; the next one undoes the save all the same.
+- **One keeper, two homes.** `keepTyped` serves queries and these. The keeper of documents stays by
+  itself: it cuts versions, keeps a second text aside and takes toft's own changes into a text that is
+  being typed, and the common part would be the sending alone.
 
 ### The Queries screen's cursor *(ticket 100)*
 
@@ -8827,6 +8958,7 @@ package's contents.
   place by `docs.draft`, which is not recorded *(call)*; cutting a version (`docs.save`) is. A
   version is kept when the owner pauses for a while (`DocsConfig.version_after_s`, 60 seconds) or
   closes the document, and the owner can save a named version. Any two versions can be diffed.
+  `docs.name_version` names any of them, whatever was typed since *(ticket 119)*.
 - **Two writers** *(ticket 51)*. Each text that is written says which `edit` of the document it was
   made from, and a page also which of its own texts it is (`writer`, `number`). A text that comes
   after a later one of its writer's is dropped, with a warning, and one made from an older edit than the document's
@@ -8952,6 +9084,13 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   "add missing sections" brings an older document up to its template; a checklist line can be
   turned into a real task, linked both ways (never automatically); print (and so save as PDF)
   and copy a link to any document.
+
+**Ctrl+S keeps a version at once** *(ticket 119)*, in a document, a daily log and a design. The focus and
+the cursor stay, and the notice says which version it is and offers "Name it" (Alt+D): that names the
+version it tells of, not what was typed since, and gives the focus back to the text. With nothing new it
+says so. The button asks for a name first, as before. *(Call:)* it works in the middle of a word that an
+input method makes, as Vietnamese typing does for whole words: the browser would open its own "Save as"
+there otherwise. The keys that the method takes itself stay its own.
 
 ### Daily log
 

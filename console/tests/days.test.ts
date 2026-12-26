@@ -126,6 +126,36 @@ describe('the days above Run', () => {
     expect(said(page)).toBe('')
     expect(starts(page).map(({ days }) => days)).toEqual([undefined])
   })
+  it('leave what is typed in a draft as it is typed, and the draft there when nothing started', async () => {
+    let [day, wait] = [25, Promise.resolve()]
+    const NAME = 'work.create'
+    const AT = `${LEVEL}/commands/${NAME}`
+    const page = await open('/l/acme/tasks', {
+      [AT]: { ...REAL.new_task.form, dated: true }, [`${LEVEL}/started/S1`]: { ...REAL.new_task.refused },
+      [`POST ${AT}/start/days`]: async (asked: Asked) => { await wait; return once(() => on(day))(asked) },
+      [`POST ${AT}/start`]: ({ body }: Asked) => (JSON.stringify((body as { days: object }).days) === JSON.stringify(on(day)) ? BEGUN : { problems: [], asks: [], started: null, days: on(day) }),
+    })
+    await page.press('Alt+N')
+    await page.fill('title', '@yesterday')
+    await later(2000)
+    expect(said(page)).toBe('@yesterday is 24 Dec.')
+    expect(page.drafts.texts(NAME)).toEqual({ title: '@yesterday' })
+    day = 26
+    await page.press('Ctrl+Enter')
+    expect(page.the('[role=alert]', 'Nothing was started')).toBeTruthy()
+    await later(2000)
+    expect(page.drafts.texts(NAME)).toEqual({ title: '@yesterday' })
+    // what is typed while a press asks for the days is none of what it saves
+    let answer = () => {}
+    wait = new Promise((done) => { answer = done })
+    await page.fill('title', '@yesterday, one')
+    await page.press('Ctrl+Enter')
+    await page.fill('title', '@yesterday, two')
+    answer()
+    await later(10)
+    const { draft, params } = page.of('/start', 'POST').at(-1)?.body as { draft: { texts: object }; params: object }
+    expect([params, draft.texts]).toEqual([{ title: '@yesterday, one' }, { title: '@yesterday, one' }])
+  })
   it('are asked for by no form of another operation, and not again while no word is in it', async () => {
     const page = await show(NONE)
     expect(asked(page)).toHaveLength(1)

@@ -13,6 +13,10 @@ import type { Server } from './shapes'
 interface Lab {
   /** The JupyterLab it is of: each start makes another one. */
   of: string
+  /** The console it goes through, by when that began. */
+  readonly through: string
+  /** Whether that one is gone: the page in the frame reaches JupyterLab no more. */
+  isCut: boolean
   /** Which frame it is in: another number is another frame. */
   readonly frame: number
   /** The notebook in front, by its path in the level's folder. */
@@ -45,14 +49,16 @@ const KEYS = new Map<unknown, KeyboardEventInit>([
 
 let made = 0
 /** Have a frame for `level` when a JupyterLab runs there, and none when none does. One with something
- * that is not saved stays as it is, also without one: its page goes on with the next. */
-export function follow(level: string, server: Server | null): void {
+ * that is not saved stays as it is, also without one: its page goes on with the next. It does not
+ * when the console was started again (`through`), and stays to be copied from. */
+export function follow(level: string, server: Server | null, through: string): void {
   const lab = labs.get(level)
   const of = server && `${server.pid} ${server.since}`
-  if (lab && lab.of === of) return
+  if (lab) lab.isCut = lab.through !== through
+  if (lab && lab.of === of && !lab.isCut) return
   if (lab?.unsaved.length) {
     if (of) lab.of = of
-  } else if (of) labs.set(level, { of, frame: (made += 1), notebook: null, unsaved: [] })
+  } else if (of) labs.set(level, { of, through, isCut: false, frame: (made += 1), notebook: null, unsaved: [] })
   else labs.delete(level)
 }
 

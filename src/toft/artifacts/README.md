@@ -388,6 +388,39 @@ An archived tenant is not written, so its last changes wait until it is active a
 `-wal` file may hold old pages until the last session of the level closes. Copies elsewhere (a
 backup, the text in your shell's history) are not toft's to clean: change the password.
 
+## What is typed and not saved
+
+`artifacts.draft` and `artifacts.typed` (hidden: for a page) keep what was typed for the params of an
+operation: a task's description, the goal of an initiative, a table's note, or the whole form of a
+task that is not made yet. A draft is of that operation (`save`) and of the thing it changes (`of`: an
+artifact's id, a lake table's own `delta_id`, or nothing for one that it would make). One each: whoever
+types later goes on from it.
+
+A table goes by its own id, as another lake may have its name tomorrow. `was` has that name, so
+`artifacts.typed` with a name finds the last draft of a table which was called so, and says in `of`
+which one that is.
+
+- **`texts`** has what was typed, by param, and **`was`** what each said when it was begun. A text that
+  is what it was is none, and a draft of none is gone; so is one that is sent without `texts`.
+- **Two that type at once** never replace each other's text (`DRAFT_STALE`): a page sends the `edit` it
+  knows as `base`, its `writer` and a `number`, as for a document's draft.
+- **It is no run,** and no search, log or report but its own has a word of it. A line that looks like a
+  password is not kept, nor is any line of a private key (`SECRET_IN_TEXT`, a warning), and the answer
+  says which; what the text was before (`was`) goes by the same rule. Half a password that was kept as
+  you typed it goes from SQLite's log as soon as the whole is left out. While another program is in the
+  middle of reading the catalog it can't: then it goes with the next question of the page, in ten
+  seconds at most, or when the last one that has the catalog open closes it.
+- **It goes** when it is saved or thrown away, or with its artifact. Whoever saves it drops it, with the
+  `number` after the text's. `run_id` says with a text which run is about to save it: when nobody was
+  left to drop it, that run's page in history says whether it is saved. An archived artifact keeps it. While a
+  thing has a draft, the undo that would take the thing away is refused.
+- **A save says what it goes over.** `describe` takes `was`, the description it was read as: when
+  that is another one by now it is `DESCRIPTION_CHANGED`, and nothing changes. `work.update`,
+  `work.initiative_update` and `dataset.annotate` do the same.
+
+A backup has the drafts as it has the rest; a restore gives back the backup's. An older toft can't open
+a catalog that this one has changed (`CATALOG_TOO_NEW`).
+
 ## Views, pins and recent artifacts
 
 `artifacts.views` keeps, per level, saved views (a `find` filter, the columns and the sort a
@@ -457,6 +490,8 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `SELF_LINK`, `SUPERSEDES_CYCLE` | A link to itself; a supersedes chain that would loop. |
 | `LINK_NOT_FOUND`, `LINK_ID_AMBIGUOUS` | `unlink` of no link, or of a first part several share. |
 | `CHANGE_NOT_FOUND`, `CHANGED_SINCE` | `undo` of a run whose change is not kept (it changed nothing, was undone, older than an hour or than the last 100), or of one a later change went over. |
+| `DESCRIPTION_CHANGED` | `describe` with `was`, and it says something else by now. |
+| `DRAFT_STALE` | `draft` of a text that was not made from the one there is. |
 | `VIEW_NOT_FOUND` | `views delete` or `unpin` of what is not there. |
 | `PERSONAL_READ_ONLY`, `TENANT_ARCHIVED` | A change to personal from a tenant, or in an archived tenant. |
 | `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. A name, tag or description with a character that shows nothing (a zero-width space). |

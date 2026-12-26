@@ -60,7 +60,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `planned_in_main` | `True`, for an operation in main whose params say which calls it makes (a pipeline's run): main plans the call first, and its handler then makes the calls its plan named and no other. See "A call main plans for itself". Default `False`. |
 | `may_be_job` | With `planned_in_main`: `True` when a call of it may need a runtime, which its plan says (`planner.as_job()`). Such a call is a job; any other runs in main. Default `False`. |
 | `ends_with` | With `planned_in_main`: an operation of its own module that main runs as each call whose plan said `planner.at_end(...)` begins, and once as it ends, whatever ended it. Default `None`. |
-| `days_by` | For an operation whose params may hold date words (`@yesterday`): a hidden read of its own module, with params of the same names, whose report says what each is (`dates`, each with its `word` and `day`), the day they count from (`today`) and this computer's (`now`, from `local_now()`). The console shows them above Run and gives the call that day as its `today`. Default `None`. |
+| `days_by` | For an operation whose params may hold date words (`@yesterday`): a hidden read of its own module, with params of the same names, whose report says what each is (`dates`, each with its `word` and `day`), the day they count from (`today`) and this computer's (`now`, from `local_now()`), and which given value can't be read (`wrong`: its `name`, `param`, `message` and `hint`). The console shows them above Run and gives the call that day as its `today`. Default `None`. |
 | `child_in_runtime` | `True`: a main operation a runtime runs too, as a job's planned child (`planner.child`), never a stand-in there: dataset's lake reads and writes (ADR 0004). Default `False`. |
 | `hidden` | `True`: left out of the CLI, completion and the facades. Default `False`. |
 | `full_help` | `True`: `--help` gives the operation's whole docstring, which is then written for the person who runs it (`tenant.archive` says what becomes of what still runs). Default `False`: the first line alone. |
@@ -1362,8 +1362,10 @@ is the global flag; any other param named like a global flag (`json`, `tenant`,
 
 ## Text that is kept as it is typed
 
-A document's draft and a query's go by one rule, `toft.dispatch.writing`. A third kind of text, as a
-task's *(ticket 119)*, needs no copy of it:
+A document's draft, a query's, and what is typed for an artifact (`artifacts.draft`) go by one rule,
+`toft.dispatch.writing`. **A text of an artifact needs nothing more:** `artifacts.draft` keeps what is
+typed for the params of any operation, by its name and by what it changes, and `useDraft`
+(`console/src/drafts.ts`) sends it. A text that is no param of an operation needs a row of its own:
 
 - Its params inherit `Writing` (`base`, `writer`, `number`), and its row has an `edit`, a `writer` and a
   `number`. In one transaction it reads the row, drops the text when `is_late`, refuses it with
@@ -1371,13 +1373,13 @@ task's *(ticket 119)*, needs no copy of it:
   text, one `edit` higher, with who sent it.
 - What is saved or thrown away empties the row and does not delete it, so `edit` only goes up and a
   late text is known. A save from a terminal names no writer, and the row keeps its last one.
-- In the page, `keepTyped` in `console/src/screens/queries/keeper.ts` sends the text, waits, tries again
-  and shows both of two. It is private to the queries. Only three things in it are theirs: the address
-  (`queries/ID/…`), `read`, which makes the text of the server's answer, and `without`, which leaves out
-  the lines of SQL that hold a credential. The next one to need it moves it to `console/src/`, beside
-  `sending.ts`, with these three as arguments. `KeptLine.vue` and `KeptBox.vue` go with it; the box shows
-  the other text in the SQL editor, which becomes a slot. The keeper of documents
-  (`screens/documents/keeper.ts`) stays by itself: it also keeps versions and a second text aside.
+- A save that the console ends drops the draft itself, as its page may be closed by then: `saves()` of
+  the keeper gives what goes with it, and keeps a number below it for what the closing page sends.
+- In the page, `keepTyped` (`console/src/typed.ts`) sends the text, waits, tries again and has both of
+  two. Its place says what is the text's own: the address, `read`, which makes the text of the server's
+  answer, `without`, which leaves out what holds a credential, and the longest it waits. `KeptLine.vue`
+  and `KeptBox.vue` show how it goes. The keeper of documents (`screens/documents/keeper.ts`) stays by
+  itself: it also keeps versions and a second text aside.
 
 ## Tests
 

@@ -56,6 +56,8 @@ export function varsOf(pipeline: Pipeline, typed: Record<string, unknown>): { va
   const vars = wordsIn(pipeline, typed).flatMap(({ one, said }) => (said && 'word' in said ? [`${one.name}=${said.word}`] : []))
   return { ...(vars.length ? { vars } : {}), ...(typed[ROWS] ? { rows: typed[ROWS] } : {}) }
 }
+/** A problem that the server has with one of the values, at the field of its variable. */
+export const placed = (problem: Problem): Problem => (problem.field === 'vars' && problem.key ? { ...problem, field: fieldOf(problem.key) } : problem)
 /** What is wrong with it that the page alone can tell, as it knows what the document holds; `whole`: also what is missing. */
 export const wrongIn = (pipeline: Pipeline, typed: Record<string, unknown>, whole = true): Problem[] => wordsIn(pipeline, typed).flatMap(({ one, required, said }): Problem[] => {
   const field = fieldOf(one.name)

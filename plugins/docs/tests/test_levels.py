@@ -15,6 +15,7 @@ from .conftest import MODULES, TEXT, catalog_file, new, ok, refused, show, title
 WRITES = [
     ("docs.save", {"text": "x"}),
     ("docs.save", {}),
+    ("docs.name_version", {"of_version": 1, "name": "x"}),
     ("docs.rename", {"to": "Y"}),
     ("docs.set_kind", {"kind": "idea"}),
     ("docs.set_fields", {"fields": {"status": "accepted"}}),

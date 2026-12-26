@@ -10,10 +10,12 @@ import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import ValueTable from '../../components/ValueTable.vue'
+import type { Saving } from '../../drafts'
 import { focusFrom } from '../../focus'
 import { atOnce, saw, turn, useClaim } from '../../following'
 import { notActive } from '../../levels'
 import { usePoll } from '../../poll'
+import { isNotRun } from '../../sending'
 import { saidOf, visible } from '../../text'
 import { useKept } from '../../visits'
 import { heard, watched, watchOver } from '../storage/backups'
@@ -38,6 +40,8 @@ const props = defineProps<{
   waits?: boolean
   /** What a first try to start it said. */
   found?: Problem[]
+  /** What is wrong with it that the call of a dialog said, once it ran. */
+  wrong?: Problem[]
   /** Where a dialog keeps what is typed in it, for who opens it again; without it, nowhere. */
   keeps?: Left
   /** What is filled in when it opens; `fixed`: it stays so, and does not show. */
@@ -60,9 +64,11 @@ const props = defineProps<{
    * what of it is wrong before anything is sent. */
   sends?: (typed: Record<string, unknown>) => Record<string, unknown>
   wrongIn?: (typed: Record<string, unknown>) => Problem[]
+  /** Where such a page says a problem that the server has at a param of the operation. */
+  placed?: (problem: Problem) => Problem
 }>()
-/** `went`: history has the run of a call, or the call ended. */
-const emit = defineEmits<{ started: [id: string]; cancel: []; went: [] }>()
+/** `went`: history has the run of a call, or the call ended. `save`: the draft that the call saves. */
+const emit = defineEmits<{ started: [id: string, save: Saving | null]; cancel: []; went: [] }>()
 /** What else may be done with what is typed: `typed` gives it, with nothing that is hidden or not
  * kept, and `show` says on its field what is wrong with it. */
 type Filled = { typed: () => Record<string, unknown>; show: (found: Problem[]) => Promise<void> }
@@ -132,6 +138,7 @@ async function show(found: Problem[], later = false): Promise<void> {
 }
 if (props.found?.length) void show(props.found)
 else if (made.value?.wrong?.length && !asLeft.value) void show(made.value.wrong, true)
+watch(() => props.wrong, (found) => { if (found?.length) void show(found) })
 onMounted(() => { // a dialog that opens with the form takes the focus after this
   const find = (among: string) => box.value?.querySelector<HTMLElement>(`${among} :is(input, textarea, select)`)
   focusFrom(find('.param.wrong') ?? find('.param'))
@@ -191,17 +198,19 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
   starting.value = true
   refused.value = null
   const of = JSON.stringify(what)
+  const save = props.keeps?.saves?.() ?? null // what is typed now, and nothing that is typed while the server is asked
   try {
     const said = await settle(what)
     const key = JSON.stringify([what, said?.dates.length ? said : null])
     if (key !== asking.of) asking = { of: key, once: crypto.randomUUID() }
-    const begun = await postForm<Begun>(operation.value, inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed, saved_at: made.value?.saved_at ?? undefined, days: said })
+    const begun = await postForm<Begun>(operation.value, inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed, saved_at: made.value?.saved_at ?? undefined, days: said, draft: save?.draft })
+    if (save && !begun.started) void save.over(false)
     if (begun.days) {
       change(what, begun.days)
       return pauseAfter() // the second click of two has not read them
     }
     if (begun.asks.length && props.undone && !confirmed) return await begin(what, begun.asks)
-    await show(begun.problems)
+    await show(props.placed ? begun.problems.map(props.placed) : begun.problems)
     const still = JSON.stringify({ ...params(), ...(what[DRY_RUN] ? { [DRY_RUN]: true } : {}) }) === of // it may have been changed meanwhile
     if (begun.asks.length && still) {
       asks.value = { sentences: begun.asks, params: what, about: about(props.form.fields, { ...given(fields.value, values.value), ...props.sent }), more: !!confirmed }
@@ -209,7 +218,7 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
     if (begun.started) {
       asking = { of: '', once: '' }
       forgetSecrets()
-      if (props.inBox) return emit('started', begun.started)
+      if (props.inBox) return emit('started', begun.started, save)
       started.value = null
       call.value = begun.started
       awaited.add(inLevel(props.level, 'started', begun.started))
@@ -220,6 +229,7 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
     }
   } catch (error) {
     refused.value = failureOf(error)
+    void save?.over(isNotRun(refused.value) ? null : false) // it may have been started: then only the answer is lost
   } finally {
     starting.value = false
   }
@@ -278,7 +288,7 @@ const { failure: lost } = usePoll<Started | null>({
       <h2 v-if="!inBox">Params</h2>
       <p v-if="asLeft" class="small">
         Filled in as you left it{{ fields.some((field) => field.secret) ? ', but for what is typed hidden' : '' }}.
-        <KeyButton alike small @press="startOver">{{ made ? 'As it was saved' : Object.keys(filled ?? {}).length ? 'Start over' : 'Empty the form' }}</KeyButton>
+        <KeyButton v-if="!keeps?.isDraft" alike small @press="startOver">{{ made ? 'As it was saved' : Object.keys(filled ?? {}).length ? 'Start over' : 'Empty the form' }}</KeyButton>
       </p>
       <p v-if="made?.added.length" class="muted small">
         New since then, with its default unless you give another: <code>{{ visible(made.added.join(', ')) }}</code>.
@@ -305,7 +315,7 @@ const { failure: lost } = usePoll<Started | null>({
       <slot name="command" :typed="open" :show="show"><code v-if="!inBox" class="muted">{{ visible(form.usage) }}</code></slot>
       <DaysSaid v-if="form.dated" :days="days" :old="old" :moved="moved" :does="does ?? 'Run'" />
       <div class="row" :class="{ ends: inBox }">
-        <KeyButton v-if="inBox" act="cancel" @press="emit('cancel')">Cancel</KeyButton>
+        <KeyButton v-if="inBox" act="cancel" @press="emit('cancel')">{{ keeps?.isDraft ? 'Close' : 'Cancel' }}</KeyButton>
         <KeyButton act="doIt" look="main" :unavailable="cannot" @press="run()">{{ does ?? 'Run' }}</KeyButton>
         <KeyButton v-if="form.dry_run && !inBox && !wasDry" act="dryRun" :unavailable="cannot" @press="run(true)">Dry run</KeyButton>
         <slot name="acts" :typed="open" :show="show" />

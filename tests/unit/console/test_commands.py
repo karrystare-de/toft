@@ -757,6 +757,10 @@ def test_a_refusal_goes_to_the_field_that_mends_it_by_its_code_alone(start):
         Issue("FORMAT_REQUIRED", "x.bin says no format"), describe(fetch.params_cls)
     )
     assert format_["field"] == "format" and format_["hint"].startswith("Pick one: ")
+    for param, field in (("format", "format"), ("no_field_of_it", None)):  # the error says which
+        issue = Issue("INVALID_PARAMS", "no such file", "Look again.", param=param)
+        said = error_said(issue, describe(fetch.params_cls))
+        assert (said["field"], said["hint"]) == (field, "Look again.")
 
 
 def test_a_long_report_is_cut_and_one_too_large_is_left_out(start):

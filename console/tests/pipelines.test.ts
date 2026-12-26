@@ -767,6 +767,34 @@ describe('running it', () => {
       await page.press('Escape')
     }
   })
+  it('says a date word that can’t be read at the field of its variable, and keeps a word as the word', async () => {
+    const [low, since] = REGIONS.variables
+    const [START_IT, DAYS] = [`POST ${AT}/commands/pipeline.run/start`, `POST ${AT}/commands/pipeline.run/start/days`]
+    const none = { today: '2026-12-25', now: '2026-12-25', dates: [] }
+    const days = { ...none, dates: [{ name: 'since', word: '@yesterday', day: '2026-12-24' }] }
+    const wrong = { field: 'vars', key: 'since', message: 'the variable `since` is a date', hint: 'The date words are @yesterday' }
+    const page = await show({ ...REGIONS, variables: [low, since] as Pipeline['variables'] }, running({
+      [START_IT]: ({ body }) => (JSON.stringify(body).includes('@yesterdy') ? { problems: [wrong], asks: [], started: null } : { problems: [], asks: [], started: 'S1' }),
+      [DAYS]: ({ body }) => (JSON.stringify(body).includes('@yesterday') ? days : none),
+    }))
+    await page.press('Alt+R')
+    await page.fill('low', '3')
+    await page.fill('since', '@yesterdy')
+    await page.press('Ctrl+Enter')
+    const field = page.the('dialog .param.wrong', '')
+    expect(textOf(field)).toContain('the variable `since` is a date')
+    expect(page.all('dialog .param.wrong, dialog .error')).toHaveLength(1)
+    expect(document.activeElement).toBe(field.querySelector('input, textarea'))
+    await page.fill('since', '@yesterday')
+    await later(300)
+    expect(page.the('dialog .days-said', '').textContent?.trim()).toBe('@yesterday is 24 Dec.')
+    await page.press('Escape')
+    await page.press('Alt+R') // it is there as it was typed, and not as the day it was
+    expect(page.all<HTMLInputElement>('dialog .param :is(input, textarea)').map((one) => one.value)).toEqual(['3', '@yesterday'])
+    await later(500)
+    await page.press('Ctrl+Enter')
+    expect(starts(page).at(-1)?.vars).toEqual(['low=3', 'since=@yesterday'])
+  })
   it('keeps what was typed for the next time, in the page alone, and never in an address', async () => {
     const page = await show(REGIONS, running())
     const seen = addressesSeen()

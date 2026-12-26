@@ -63,6 +63,14 @@ function apart(): Answers {
     [`POST ${DOC}/draft`]: () => { now = { ...now, text: 'theirs', edit: 9 }; return Response.json(DOCS.stale, { status: 409 }) },
   })
 }
+/** A document that takes what is typed, and keeps a version of it. */
+function takes(): Answers {
+  let now: object = DOCS.document
+  return oneDocument({
+    [DOC]: () => now, [`POST ${DOC}/draft`]: { ...DOCS.drafted, edit: 98 }, [`POST ${DOC}/name_version`]: DOCS.named,
+    [`POST ${DOC}/save`]: ({ body }: Asked) => { now = { ...DOCS.document, ...body as object, edit: 99, draft: false }; return { ...DOCS.saved, name: null, edit: 99 } },
+  })
+}
 const DESIGN = DESIGNS.design.id
 const aDesign = (more: object = {}): Answers => ({ ...SAMPLES['design/:id']?.answers, [`${AT}/designs/${DESIGN}`]: { ...DESIGNS.design, ticked: 1, ...more } })
 const STARTS = REAL.starts.design.id
@@ -144,6 +152,7 @@ export const FURTHER: State[] = [
   { name: 'a stage that a design is not ready for', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ stage: 'captured' }), go: (page) => click(page, 'building') },
   { name: 'a design without a baseline', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ baseline: null, baseline_name: null, since: null }), go: () => undefined },
   { name: 'a project that starts from a design', address: `/l/acme/design/${STARTS}`, answers: starting, go: (page) => page.press('Alt+Y') },
+  { name: 'a version that Ctrl+S kept', address: DOC_AT, answers: takes, go: async (page) => { await write(page, ' mine'); await page.press('Ctrl+S', page.all('.editor')[0]) } },
   { name: 'two texts of a document', address: DOC_AT, answers: apart, go: async (page) => { await write(page, ' mine'); await later(2500) } },
   { name: 'a text that a document does not take', address: DOC_AT, answers: oneDocument({ [`POST ${DOC}/draft`]: () => refused(409, 'DOCUMENT_TRASHED', 'that document is in the trash', 'Restore it first.') }), go: async (page) => { await write(page, ' mine'); await later(2500) } },
   { name: 'many documents that link to one', address: DOC_AT, answers: oneDocument({ [`${AT}/artifacts/${DOCS.document.id}`]: { ...ARTIFACT, links: Array.from({ length: 120 }, (_, at) => ({ ...ARTIFACT.links[0], id: `D${at}`, direction: '<-' })) } }), go: (page) => page.press('Alt+B') },
@@ -156,8 +165,19 @@ export const FURTHER: State[] = [
   { name: 'an initiative that is archived', address: '/l/acme/initiatives/I', answers: { [`${AT}/initiatives/I`]: initiativeOf('archived') }, go: () => undefined },
   { name: 'no initiative of the status that is asked for', address: '/l/acme/initiatives?status=active', answers: { [`${AT}/initiatives`]: { ...NONE, total: 1 } }, go: () => undefined },
   { name: 'another initiative for a design', address: `/l/acme/design/${DESIGN}`, answers: { ...aDesign(), [`${AT}/initiatives/names`]: { initiatives: REAL.initiatives.found.initiatives }, [`${AT}/initiatives/of/${DESIGN}`]: { ...REAL.initiatives.of_a_task, id: DESIGN } }, go: (page) => page.press('Alt+N') },
+  { name: 'a task that is gone, and what was typed for it', address: '/l/acme/tasks/T', answers: {
+    [`${AT}/tasks/T`]: () => refused(404, 'TASK_NOT_FOUND', 'no task has that title or id', 'See: toft work list'),
+    [`${AT}/drafts/work.update%3AT/typed`]: { typed: { save: 'work.update', of: 'T', texts: { description: 'Ask Ana' }, was: { description: '' }, edit: 1, typed_at: null } },
+  }, go: () => undefined },
   { name: 'no column that fits', address: '/l/acme/lakes/sales.returns', answers: LAKES, go: (page) => page.type('Filter columns', 'zz') },
   { name: 'a note that another one was saved over', address: '/l/acme/lakes/sales.returns', answers: noted, go: async (page) => { await page.press('Alt+E'); await page.fill('Note', 'mine'); await page.press('Ctrl+Enter'); await later(100) } },
+  { name: 'a table that is gone, and the note that was typed for it', address: '/l/acme/lakes/sales.returns', answers: LAKES, go: async (page) => {
+    await page.press('Alt+E')
+    await page.fill('Note', 'mine')
+    page.answers[TABLE] = refused(404, 'TABLE_NOT_FOUND', 'the lake has no such table', 'See them: toft dataset list')
+    await later(12_000)
+  } },
+  { name: 'a new task that is typed', address: '/l/acme/tasks', answers: { ...SAMPLES.tasks?.answers, [`${AT}/commands/work.create`]: REAL.new_task.form }, go: async (page) => { await page.press('Alt+N'); await page.fill('title', 'Call'); await later(2000) } },
   { name: 'a file to add by its path', address: '/l/acme/library', answers: { ...SAMPLES.library?.answers, [`POST ${AT}/library/plan`]: REAL.library.plan, [`POST ${AT}/library/look`]: REAL.library.looked }, go: async (page) => {
     await click(page, 'Add files')
     await page.press('Alt+P')

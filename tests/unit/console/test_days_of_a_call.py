@@ -150,11 +150,30 @@ def test_a_day_that_is_given_is_the_run_s(page):
 def test_a_word_that_is_misspelt_is_a_problem_of_the_form_and_no_run(page):
     assert says(page, name="daily", vars=["day=@yes"])["dates"] == []  # it is being typed
     (problem,) = press(page, name="daily", vars=["day=@yesterdy"])["problems"]
-    assert problem["field"] == "vars" and "`day` is a date" in problem["message"]
+    assert (problem["field"], problem["key"]) == ("vars", "day")  # for a form with one for each
+    assert "`day` is a date" in problem["message"]
     assert problem["hint"].startswith("The date words are @yesterday")
     (problem,) = press(page, name="daily", vars=["day=@last"])["problems"]
     assert "stands for a name" in problem["message"]
     assert runs_of() == 0
+
+
+def test_each_value_that_can_not_be_read_is_a_problem_of_its_own_and_hides_no_other_day(page):
+    typed = {"name": "noted", "vars": ["day=@yesterdy", "note=[1]"]}
+    assert says(page, **typed)["dates"] == []
+    problems = press(page, **typed)["problems"]
+    assert [one["key"] for one in problems] == ["day"]  # the run itself says what else is wrong
+    typed = {"name": "daily", "vars": ["day=@yesterdy"], "today": day(6)}
+    assert says(page, **typed)["dates"] == []  # not the document's own, which this call has not
+
+
+@pytest.mark.parametrize("today", ["2026-02-30", "tomorrow", MARKER])
+def test_a_day_of_the_run_that_is_none_is_a_problem_of_its_own_field(page, today):
+    begun = press(page, name="daily", today=today)
+    (problem,) = begun["problems"]
+    assert problem["field"] == "today" and "2026-12-24" in problem["hint"]
+    assert MARKER not in str(begun) and runs_of() == 0
+    assert says(page, name="daily", today=today)["dates"] == []
 
 
 def test_a_call_without_a_word_is_as_it_was(page):
@@ -192,6 +211,20 @@ def test_a_word_is_said_and_no_value_beside_it(page):
     note = f"note={MARKER}"
     reply = page.post(f"{RUN}/days", {"params": {"name": "noted", "vars": ["day=@today", note]}})
     assert MARKER not in reply.text and reply.json()["dates"][0]["day"] == day(3)
+
+
+def test_a_draft_has_a_word_as_it_was_typed_and_a_task_s_day_says_at_its_field_that_it_takes_none(
+    page,
+):
+    """The words are for a pipeline. What was typed stays there to be put right."""
+    texts = {"title": "@yesterday", "due": "@today"}
+    draft = {"base": 0, "writer": "page", "number": 1, "texts": texts, "was": {}}
+    assert page.post(f"{ACME}drafts/work.create/draft", draft).json()["kept"] is True
+    sent = {"params": texts, "once": "a task", "draft": {**draft, "number": 2}}
+    begun = page.post(f"{ACME}commands/work.create/start", sent).json()
+    (error,) = ended(page, begun["started"])["errors"]
+    assert (error["code"], error["field"]) == ("WRONG_WORD", "due")
+    assert page.get(f"{ACME}drafts/work.create/typed").json()["typed"]["texts"] == texts
 
 
 # -- made again ------------------------------------------------------------------------------------
