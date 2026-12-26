@@ -44,6 +44,9 @@ DURATIONS = "tests/durations.json"
 # What part 1's runner does besides (lint, the import checks, the CLI's smoke test), as a share of
 # all the tests' time: about 15 s on it, against 4,300 s that its workers and the others' share.
 CHECKS = 0.01
+# The same of the SFTP and Exchange integration tests, which Linux's last part runs besides: about
+# 18 s of its four workers' time, against 3,200 s.
+INTEGRATION = 0.02
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -345,17 +348,27 @@ def with_new(stored: Mapping[str, float], sizes: Mapping[str, int]) -> dict[str,
 SPREAD = 0
 
 
-def deal(seconds: Mapping[str, float], count: int, checks: float = 0.0) -> dict[str, int]:
+def beside(system: str) -> tuple[float, float]:
+    """What part 1 and the last part do besides their tests on `system` (`sys.platform`), as shares
+    of all the tests' time (.github/workflows/ci.yml): `deal`'s `checks` and `last`."""
+    return CHECKS, INTEGRATION if system == "linux" else 0.0
+
+
+def deal(
+    seconds: Mapping[str, float], count: int, checks: float = 0.0, last: float = 0.0
+) -> dict[str, int]:
     """The part, 1 to `count`, of each file, so the parts take about as long: the longest file
     first, each to the part with the least time so far. A file longer than a part's share (the
     total over `count`) is SPREAD instead, since no part holding it whole could take less, and
     every part starts with its share of those files. Part 1 starts with `checks` too, a share of
-    the total: it runs what is no test, so it gets less, and never the longest file."""
+    the total: it runs what is no test, so it gets less, and never the longest file. So does the
+    last part with `last`."""
     share = sum(seconds.values()) / count
     spread = {f for f, s in seconds.items() if count > 1 and s > share}
     parts = dict.fromkeys(spread, SPREAD)
     totals = [sum(seconds[f] for f in spread) / count] * count
     totals[0] += checks * sum(seconds.values())
+    totals[-1] += last * sum(seconds.values())
     for f in sorted(seconds.keys() - spread, key=lambda f: (-seconds[f], f)):
         lightest = totals.index(min(totals))
         parts[f] = lightest + 1
@@ -420,7 +433,7 @@ def pytest_configure(config: pytest.Config) -> None:
         root = config.rootpath
         sizes = file_sizes(root, config.getini("testpaths") or ["."])
         times = with_new(read_durations(root), sizes)
-        config.stash[_SPLIT] = (index, count, deal(times, count, CHECKS))
+        config.stash[_SPLIT] = (index, count, deal(times, count, *beside(sys.platform)))
     # Under xdist only the controller records: it receives every worker's reports.
     if hasattr(config, "workerinput"):
         return
