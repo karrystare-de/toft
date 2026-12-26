@@ -92,7 +92,9 @@ def _says_another(catalog: DocsCatalog, one: WrittenRow) -> bool:
     before, after = catalog.text(one.id, one.first - 1), catalog.text(one.id, one.last)
     if before is None or after is None:
         return True
-    return before != after and _but_links(before) != _but_links(after)
+    if before == after or before.count("\n") != after.count("\n"):  # no title holds a line's end
+        return before != after
+    return _but_links(before) != _but_links(after)
 
 
 def _but_links(text: str) -> str:
