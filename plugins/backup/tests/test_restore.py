@@ -533,13 +533,13 @@ def test_a_note_of_a_restore_whose_backup_is_gone_says_what_still_helps(
         mp.setattr(MemorySecrets, "set", refuse)
         aside = restore(filled, name).report["replaced_level"]
     shutil.rmtree(place() / name)
-    (warning,) = filled.dispatch("backup.doctor").warnings
-    assert warning.code == "RESTORE_UNFINISHED"
+    warning, old = filled.dispatch("backup.doctor").warnings
+    assert (warning.code, old.code) == ("RESTORE_UNFINISHED", "BACKUP_OLD")
     assert f"toft backup restore {name}" not in warning.hint
     for command in ("toft vault doctor", "toft backup list"):
         assert command in warning.hint
     ok(restore(filled, aside))  # as it says: any restore that ends well
-    assert filled.dispatch("backup.doctor").warnings == ()
+    assert [w.code for w in filled.dispatch("backup.doctor").warnings] == ["BACKUP_OLD"]
 
 
 def test_a_scope_trashed_since_the_backup_is_taken_out_as_the_hints_say(filled, name):

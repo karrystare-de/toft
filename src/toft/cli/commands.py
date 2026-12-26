@@ -78,11 +78,21 @@ TOP_COMMANDS = (
 _BY_NAME = {c.name: c for c in TOP_COMMANDS}
 # a word after `toft` that stands for one operation, with its params, its help and its Tab
 SHORT = {"use": "tenant.use_here"}
+# an operation typed with nothing after it, and the look that this stands for: `toft storage trash`
+# shows the trash, as `toft storage trash SCOPE` puts something in it
+ALONE = {"storage.trash": "storage.trash_list"}
 
 
 def top_command(name: str | None) -> TopCommand | None:
     """The command of toft's own named `name`; None for a command group or no command."""
     return _BY_NAME.get(name) if name else None
+
+
+def meant(info: OperationInfo, given: bool, ops: Sequence[OperationInfo]) -> OperationInfo:
+    """The operation that a command runs: `info`, or the one it stands for when nothing was
+    `given` to it (`ALONE`)."""
+    operation = None if given else ALONE.get(info.name)
+    return next((o for o in ops if o.name == operation), info)
 
 
 def short_for(name: str | None, ops: Sequence[OperationInfo]) -> OperationInfo | None:

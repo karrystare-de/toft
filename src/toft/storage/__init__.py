@@ -52,6 +52,7 @@ HANDLERS = (
 _ENTRIES = NameSource(
     "storage.entries", key="entries", field="path", given=("scope",), maybe=("dir",), typed="typed"
 )
+_TRASHED = NameSource("storage.trash_list", key="trash", field="trash_id")
 NAMES = {
     "scope": NameSource("storage.list", key="scopes"),
     "project": NameSource("storage.list", key="scopes", where={"kind": "project"}),
@@ -59,6 +60,9 @@ NAMES = {
     "file": replace(_ENTRIES, params={"deep": True}),
     "scope_path": _ENTRIES,
     "dir_entry": replace(_ENTRIES, field="name"),
+    # an entry of the trash, and one that `restore` here brings back: a lake's table is dataset's
+    "trashed": _TRASHED,
+    "restorable": replace(_TRASHED, where={"restored_by": "storage"}),
     context.PERSONAL_CHOICE: NameSource(
         "storage.context_choices", key="personal", given=("scope",)
     ),

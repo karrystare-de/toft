@@ -10,7 +10,7 @@ const AT = '/api/levels/acme/storage'
 const { scopes: LISTED, scope: SCOPE, files: FILES } = REAL.storage
 const [first] = LISTED.scopes
 const line = (name: string, more = {}) => ({ ...first, id: `I${name}`, name, kind: 'folder', owner: null, purpose: null, bytes: 10, size_problem: null, ...more })
-const storageOf = (scopes: object[], more = {}): object => ({ scopes, personal: [], trash: { entries: 0, bytes: 0, oldest: null }, left: 0, warnings: [], ...more })
+const storageOf = (scopes: object[], more = {}): object => ({ scopes, personal: [], trash: { entries: 0, bytes: 0, oldest: null, trash_days: 7 }, left: 0, warnings: [], ...more })
 const list = (scopes: object[], more = {}) => ({ [`${AT}/scopes`]: storageOf(scopes, more) })
 /** The one button of `card` that is called `name`. */
 const buttonIn = (card: HTMLElement, name: string): HTMLElement => {
@@ -159,7 +159,7 @@ describe('storage usage', () => {
   it('adds up each kind, the trash and the level', async () => {
     const page = await open('/l/acme/storage/usage', list(
       [line('a', { bytes: 1024 }), line('b', { bytes: 2048 }), line('erp', { kind: 'lake', bytes: 5120 })],
-      { trash: { entries: 2, bytes: 1024, oldest: '2026-12-01T00:00:00Z' } },
+      { trash: { entries: 2, bytes: 1024, oldest: '2026-12-01T00:00:00Z', trash_days: 7 } },
     ))
     expect(page.the('.total', '').textContent).toBe('9.0 KiB')
     const bars = Object.fromEntries(page.all('.bars tbody tr').map((row) => [row.querySelector('th')?.textContent?.trim(), row.lastElementChild?.textContent]))
@@ -167,22 +167,16 @@ describe('storage usage', () => {
     expect(page.the('section.card', 'Biggest scopes Biggest').textContent).toMatch(/erp5.0 KiB.*b2.0 KiB.*a1.0 KiB/)
     expect(page.the('section.card', 'Trash Trash').textContent).toContain('the oldest from 21 days ago')
   })
-  it('offers to empty the trash of what there is, and nothing in an archived level', async () => {
-    const trash = { entries: 2, bytes: 1024, oldest: '2026-12-01T00:00:00Z' }
-    const forms = { '/api/levels/acme/commands/storage.gc': { ...formOf('storage.create'), name: 'storage.gc', fields: [{ ...formOf('storage.create').fields[0], name: 'older_than' }] } }
-    const page = await open('/l/acme/storage/usage', { ...list([line('a')], { trash }), ...forms })
+  it('leads to the trash, where it is emptied, and says the command that does it', async () => {
+    const trash = { entries: 2, bytes: 1024, oldest: '2026-12-01T00:00:00Z', trash_days: 30 }
+    const page = await open('/l/acme/storage/usage', list([line('a')], { trash }))
+    expect(page.text).toContain('This empties it of what is older than 30 days:')
     expect(page.text).toContain('toft --tenant acme storage gc')
-    await page.click(page.button('Empty trash'))
-    expect(page.all<HTMLInputElement>('.form-box input[type=text]').map(({ value }) => value)).toEqual(['0d']) // all of it, not what is a week old
-    close()
-    const none = await open('/l/acme/storage/usage', { ...list([line('a')]), ...forms })
-    expect(none.button('Empty trash').textContent).toContain('It is empty')
-    await none.click(none.button('Empty trash')) // which opens the form above
-    expect(none.all('.form-box')).toHaveLength(0)
+    expect(page.link('Open the trash').getAttribute('href')).toBe('/l/acme/storage/trash')
     close()
     const archived = await open('/l/acme/storage/usage', { ...list([line('a')], { trash }), '/api/start': ARCHIVED })
     expect(archived.text).not.toContain('storage gc')
-    expect(archived.button('Empty trash').getAttribute('aria-disabled')).toBe('true')
+    expect(archived.link('Open the trash')).toBeTruthy() // to look into
     expect(archived.the('.personal-note', '').textContent).toContain('toft tenant unarchive acme')
   })
   it('writes sizes as toft does', () => {

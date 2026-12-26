@@ -34,11 +34,13 @@ NO_THING = {
     "pipeline_variable": "of the pipeline that is named beside it",
     "platform": "toft's own",
     "plugin": "toft's own",
+    "restorable": "an entry of the trash of its level alone, by an id of its own",
     "run": "a run is in the history of its level alone",
     "scope_path": "a file, in the scope that is named beside it",
     "session": "a session is of its level alone",
     "task": "a project's, in the scope that is named beside it",
     "tenant": "a level itself",
+    "trashed": "an entry of the trash of its level alone, by an id of its own",
 }
 REVISED = frozenset({"query", "pipeline", "document"})
 # numbers beside a thing with revisions that are none of it: how much is shown or read, a line, and

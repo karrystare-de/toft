@@ -245,11 +245,62 @@ def test_a_size_holds_no_catalog(d, work, monkeypatch):
     assert seen == [[]]
 
 
+# -- all that a place holds ------------------------------------------------------------------------
+
+
+def contents(d, path="", scope="work") -> dict:
+    return ok(d.read("storage.contents", scope=scope, path=path))
+
+
+def test_a_place_holds_all_that_is_below_it_as_it_is_now(d, work):
+    (work / "raw/2026/x.csv").write_bytes(b"12345")
+    os.utime(work / "raw/2026/x.csv", ns=(WHEN, WHEN * 10**9 + 7 * 10**6))
+    said = contents(d, "raw")
+    assert (said["kind"], said["more"]) == ("folder", False)
+    assert said["scope_id"] == ok(d.dispatch("storage.show", scope="work"))["id"]
+    assert said["held"] == {
+        "2026": ("folder", 0, 0),
+        "2026/x.csv": ("file", 5, WHEN * 10**9 + 7 * 10**6),  # a change in the same second, too
+    }
+    assert contents(d, "raw/2026/x.csv")["held"] == {"": said["held"]["2026/x.csv"]}
+    whole = contents(d)["held"]
+    assert {"notes.txt", "raw", "raw/2026/x.csv", "Archive", ".env"} <= set(whole)
+
+
+def test_a_link_in_it_is_itself_and_never_entered(d, work, tmp_path, link, link_kind):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_bytes(b"marker")
+    link(work / "raw/out", outside, link_kind)
+    held = contents(d, "raw")["held"]
+    assert held["out"][0] == "link" and "secret" not in str(held)
+    alone = contents(d, "raw/out")
+    assert alone["kind"] == "link" and alone["held"] == {"": held["out"]}
+
+
+def test_more_than_one_look_takes_in_is_said_and_not_a_part_of_it(d, work, monkeypatch):
+    (work / "raw/2026/x.csv").write_bytes(b"1")
+    monkeypatch.setattr(browsing, "LOOKED_THROUGH", 2)
+    assert contents(d, "raw")["more"] is False
+    (work / "raw/2026/y.csv").write_bytes(b"1")
+    said = contents(d, "raw")
+    assert (said["more"], said["held"], said["looked_through"]) == (True, None, 2)
+
+
+def test_what_can_not_be_looked_through_says_so(d, work, locked):
+    error = err(d.read("storage.contents", scope="work", path="rav"), "FILE_NOT_FOUND")
+    assert "`raw`" in error.hint
+    err(d.read("storage.contents", scope="work", path="../x"), "PATH_OUTSIDE_SCOPE")
+    err(d.read("storage.contents", scope="nope"), "SCOPE_NOT_FOUND")
+    locked(work / "raw/2026")
+    err(d.read("storage.contents", scope="work"), "FOLDER_UNREADABLE")
+
+
 def test_browsing_reads_personal_from_a_tenant_and_makes_nothing_there(home):
     personal = TenantContext.at(home, "personal", read_only=True)
     with Dispatcher(personal, {}, NullRunStore()) as d:
         d.register(STORAGE)
         err(d.read("storage.browse", scope="work"), "SCOPE_NOT_FOUND")
         assert ok(d.read("storage.list")) == {"scopes": []}
-        assert ok(d.read("storage.trash_list")) == {"trash": []}
+        assert ok(d.read("storage.trash_list")) == {"trash": [], "trash_days": 7}
     assert not (home / "personal/catalogs/storage.sqlite").exists()

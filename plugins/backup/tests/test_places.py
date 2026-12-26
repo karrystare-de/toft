@@ -118,7 +118,8 @@ def test_what_is_not_whole_is_restored_only_when_that_is_asked_for(filled, lacki
     assert result.status is Status.PARTIAL and not result.errors
     assert "raw/link" in left_out(result)
     assert (level() / "files/raw/one.txt").read_bytes() == b"one"
-    assert filled.dispatch("backup.doctor").warnings == ()  # it is through all the same
+    (warning,) = filled.dispatch("backup.doctor").warnings  # it is through all the same
+    assert warning.code == "BACKUP_OLD" and f"{lacking} left out raw/link" in warning.message
 
 
 @pytest.mark.parametrize("read_through", [True, False])
