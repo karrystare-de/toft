@@ -781,6 +781,19 @@ def test_a_reports_text_that_looks_like_a_secret_is_hidden(start):
     assert MARKER not in json.dumps(ended(up.browser, started))
 
 
+def test_a_row_that_breaks_a_rule_has_its_secret_hidden_before_it_is_cut(start):
+    """A piece of a token is not known by its shape, so a cell that is cut in one would show it."""
+    token = "ghp_" + "a1B2" * 9
+    row = {"id": 1, "note": "x" * 279 + " " + token}
+    rule = {"rule": "1:unique", "type": "unique", "passed": False, "violations": 1, "sample": [row]}
+    up = start({"artifacts.types": {"verdicts": [rule]}, "artifacts.recent": {"verdicts": 3}})
+    said = ended(up.browser, begin(up.browser, "artifacts.types").json()["started"])
+    ((number, note),) = said["broken"][0]["sample"]["rows"]
+    assert number == "1" and note == "x" * 279 + " <redacted>"
+    other = ended(up.browser, begin(up.browser, "artifacts.recent", "k2").json()["started"])
+    assert other["broken"] == [] and other["report"] == {"verdicts": 3}
+
+
 # -- over toft's own sessions ----------------------------------------------------------------------
 
 

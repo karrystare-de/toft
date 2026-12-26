@@ -7,6 +7,7 @@ import { useOneAtATime } from '../../changes'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { visible } from '../../text'
 import type { Told } from '../../undos'
@@ -38,7 +39,7 @@ const rename = () => alone(async () => {
     <p class="muted">Its revisions, tags and links go with it. What asks for it by the old name finds none.<template v-if="live"> The rows on the page go, and their cursor closes.</template></p>
     <p v-if="uses?.said.length" role="alert"><b>{{ visible(uses.said.join(' ')) }}</b> A pipeline that runs it fails until it has the new name.</p>
     <p v-else-if="uses" class="muted">No pipeline runs it.</p>
-    <p v-else-if="noUses" role="alert"><b>Whether a pipeline uses it is not known:</b> {{ visible(noUses.message) }}.</p>
+    <p v-else-if="noUses" role="alert"><b>Whether a pipeline uses it is not known:</b> <SaidWords :text="noUses.message" />.</p>
     <p v-else class="muted">{{ wait }}…</p>
     <label class="stack">The new name<input v-model="to" class="line mono" type="text" maxlength="100" autocomplete="one-time-code" form="nowhere" spellcheck="false" :aria-invalid="!!failure"></label>
     <ErrorBox v-if="failure" :issue="failure" />

@@ -2,6 +2,7 @@
 // One field of a profile's form: its name, what it takes, and what is wrong with it. The field
 // itself is in the slot, which is given its id and what describes it.
 import { useId } from 'vue'
+import SaidWords from '../../components/SaidWords.vue'
 import { visible } from '../../text'
 import type { Wrong } from './typed'
 
@@ -19,7 +20,7 @@ const id = useId()
     </div>
     <div class="param-value">
       <slot :id="id" :described="wrong ? `${id}-wrong ${id}-help` : `${id}-help`" :invalid="!!wrong" />
-      <div v-if="wrong" :id="`${id}-wrong`" class="problem" role="alert">{{ visible(wrong.message) }}. <span class="vault-fix"><b>How to fix:</b> {{ visible(wrong.hint) }}</span></div>
+      <div v-if="wrong" :id="`${id}-wrong`" class="problem" role="alert"><SaidWords :text="wrong.message" />. <span class="vault-fix"><b>How to fix:</b> <SaidWords :text="wrong.hint" /></span></div>
       <div :id="`${id}-help`" class="muted small">{{ visible((help ?? '').replaceAll('`', '')) }}</div>
     </div>
   </div>

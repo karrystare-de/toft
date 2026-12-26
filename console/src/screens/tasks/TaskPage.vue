@@ -9,6 +9,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import TextForm from '../../components/TextForm.vue'
 import TypedForGone from '../../components/TypedForGone.vue'
 import { near } from '../../days'
@@ -118,7 +119,7 @@ const facts = computed(() => {
       <span>{{ title || visible(id) }}</span>
     </div>
     <EmptyState v-if="gone" title="This task is not here any more">
-      <span>{{ gone.code === 'NOT_A_TASK' ? 'What has this id is no task.' : 'Its making was undone, or it is of another level.' }} {{ visible(gone.hint ?? '') }}</span>
+      <span>{{ gone.code === 'NOT_A_TASK' ? 'What has this id is no task.' : 'Its making was undone, or it is of another level.' }} <SaidWords :text="gone.hint ?? ''" /></span>
       <span class="row">
         <TypedForGone :place="describing(id)" />
         <RouterLink class="button" :to="pageIn(level, 'tasks')">See the tasks of {{ name }}</RouterLink>

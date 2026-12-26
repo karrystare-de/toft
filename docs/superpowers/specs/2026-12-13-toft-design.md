@@ -1763,7 +1763,23 @@ after it.
   `RunsConfig.max_log_bytes` (1 MiB *(owner)*; the end is kept, and the log says what was cut).
   Logs older than `RunsConfig.keep_log_days` (30 *(owner)*) are pruned; the run record stays.
   A running job's log is read as it is written. `runs.log` gives a log whole or a part at a
-  time, so a long one is followed and read back quickly *(ticket 46)*.
+  time, so a long one is followed and read back quickly *(ticket 46)*. A part is scrubbed with
+  8 KB on both sides, so that one that ends inside a secret shows no half of it *(ticket 127)*.
+  - **Finding in a log *(ticket 127, call)*.** `runs.log_find` gives the next line that has each
+    word, by the one rule for finding words, or the one before. It looks through
+    the whole log, by bytes, and finds what a reader is shown: a line has the words only when it
+    has them once it is scrubbed, with 8 KB before and after it, so that a secret is not found by
+    its letters nor by a piece of it. The bytes are looked through before that, as scrubbing them
+    all takes some twenty times as long; so an answer takes some milliseconds longer where a word
+    stands in a secret that the first scrub missed, for the text round it. That is what is left:
+    what is found and how far an answer got tell nothing, as an answer ends after 8 MB and not
+    after a time. It takes some 20 ms, up to a second where many lines must be scrubbed, and says
+    how far it got, so that who asks can stop; 200 MB take about a second when a word is rare. A
+    line longer than 32 KB is looked through in stretches, so that a hit in a line of 10 MB is
+    shown where it is. A last line that is still being written is looked through once it is whole.
+    The words are in no address, no run, no error and no answer. On a page the find bar is the one
+    that rows have; it goes round the ends and says so, pauses a log that is followed, and has
+    Ctrl+F only while the log has the focus.
   - **The piece of a secret *(call)*** that a text shows beside its `...` is hidden too. pytest
     shortens a failure's line to the terminal's width, and showed up to 42 of a secret's 43
     characters. Hiding them costs a look at each `...`, only in a call that was given a secret. At
@@ -1806,6 +1822,11 @@ after it.
   cursor, a run of another level or environment, a param the operation lost. A call that
   deletes, stops or replaces something asks first (`asks_first`), whoever makes it again, and a
   yes is for one call *(ticket 68)*.
+  The console's **Change and run again** *(ticket 127)* always opens that form, filled in, and starts
+  nothing by itself *(call)*: it stands beside Re-run and at each of an operation's last runs, with no
+  key of its own. It can't be pressed where Re-run can't.
+  A run that opened a cursor has no such form *(call)*, as no form shows its rows: its page names the
+  one that does, which is the Scratch page for a text with no name. Production is asked about there.
 - **Presets *(owner)*.** `runs.preset_save(name, operation, params)` keeps a named set of
   params for any operation, sanitized the same way (a preset never holds a secret or a bound
   value). `runs.preset_run(name, **overrides)` runs it; the console's form runs it only as it showed it
@@ -1824,7 +1845,8 @@ after it.
   `runs.preset_save`, `runs.preset_run`, `runs.presets` and `runs.preset_show`; and for modules,
   hidden, `runs.touching` (the last runs that changed one of each group of artifacts) and
   `runs.named` (what some runs were) *(ticket 64)*, and `runs.ended` (those that ended well since a
-  moment, for what an undo would go back past) *(ticket 118)*. `runs.show` says of a run that goes on how long it
+  moment, for what an undo would go back past) *(ticket 118)* and `runs.log_find` (the next line of
+  a log that has some words) *(ticket 127)*. `runs.show` says of a run that goes on how long it
   usually takes: the middle of the last ten of its operation about the same thing, from the third on,
   and nothing when more than a third of them took under half or over twice that *(call, ticket 118)*.
   `runs.list --where KEY=VALUE` filters on a key run history keeps, compared as text; `true` or
@@ -8304,7 +8326,7 @@ place where every button registers its key. The keys it replaces are gone the sa
 | Walk a list | Down from the filter, then Up and Down |
 | Open a row; in a tab; beside | Enter; Ctrl+Enter; Alt+Enter |
 | Tick a row | Space (on the board it picks a card up) |
-| Find inside this page | Ctrl+F |
+| Find inside this page | Ctrl+F: the browser's own, but in rows and in a log, which find in all that they have |
 | Do it: run, save a form | Ctrl+Enter |
 | Run or run again, from a page | Alt+R |
 | Keep a version | Ctrl+S, and the cursor stays in the text |
@@ -8979,6 +9001,14 @@ kept with it, never a value.
   shows after a reload too. No value is in an address, in the
   browser's storage or in a log. The rows of the table come from a cursor, as a query's do, and only
   when the owner asks for them: a fetch is a run, and opening the page is none.
+- **The way to the rows that break a rule *(ticket 127)*.** The error of a contract, a check or a rule
+  tells a terminal and a notebook that the report's `verdicts` hold the rows. A page that has them says
+  "The rows that break it are below" in its place, with a link: a table's contract, a pipeline's run, an
+  operation's own page. A page that has none says how to get them, and the run's page is one, also
+  after a reload: a check is made again there, a pipeline has its dry run, and a refused write is made
+  again by the code that has its rows. An answer gives them apart from its report (`broken`), as the
+  texts of a grid, so an id of more than 15 digits stays right, and each has its secrets hidden before
+  it is cut.
 - **The history** says who made each version, by its run: the pipeline by its name, the operation that
   the write was a part of, the notebook, or the CLI (`runs.makers`, one read for all). Its number of
   rows is what the operation wrote: a merge's counts the rows it changed as well as those it added.

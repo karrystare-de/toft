@@ -6,19 +6,24 @@ this very process runs in main (the console's own) is read live too, from its me
 
 Either is read whole or a part at a time (`--after`, `--before`, `--limit`), by where a part
 starts and ends in bytes, so a reader follows a log as it grows and goes back through a long
-one, however long: a part reads no more than it shows, and a little before it, which shows
-what a secret begun there would leave at its start. A part holds whole lines, unless one line
-is longer than the part."""
+one, however long: a part reads no more than it shows, and `MAX_SPAN` before and after it. So a
+secret that the first scrub missed, and that one part begins and the next one ends, is known in
+both: its mark stands in the one, and the other has nothing of it. What was not written yet nobody
+can tell: a part that ends in a line that is still being written shows it as it is, and the next
+one leaves out the rest of a secret begun there. A part holds whole lines, unless one line is
+longer than the part."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from toft.core.errors import HandlerError
 from toft.core.redact import MAX_SPAN, Scrubber
 from toft.core.sizes import human_size
+from toft.dispatch import HandlerContext
 from toft.dispatch.jobs import JobReport, open_log
 from toft.dispatch.runlog import Capture, running
 from toft.runs.catalog import (
@@ -38,6 +43,7 @@ type Reader = Callable[[int, int], bytes]  # the log's bytes from one position t
 
 # what is said of a job whose worker is gone while its run has no end yet
 ENDED = "it has ended, and a session has yet to collect it"
+NOTHING_YET = "it is still running, and has written nothing yet"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -58,6 +64,17 @@ class LogParams(RunParams):
     @property
     def parted(self) -> bool:
         return (self.after, self.before, self.limit) != (None, None, None)
+
+
+@dataclass(frozen=True)
+class Held:
+    """What there is of a log, to read by bytes. `growing`: more may be written, so a last line
+    that has no end yet waits for it. `first`: where what is still held of it begins."""
+
+    read: Reader
+    size: int
+    first: int = 0
+    growing: bool = False
 
 
 @dataclass(frozen=True)
@@ -92,13 +109,10 @@ def refuse_no_part(p: LogParams) -> None:
         )
 
 
-def part_of(
-    read: Reader, size: int, p: LogParams, most: int, *, growing: bool, first: int = 0
-) -> Part:
-    """The part of a log of `size` bytes that `p` asks for, at most `most` bytes of it: after a
-    position, before one, or its end. `growing`: more may be written, so a last line that has
-    no end yet waits for it. `first`: where what is still held of it begins."""
-    most = p.limit or most
+def part_of(held: Held, p: LogParams, most: int) -> Part:
+    """The part of a log that `p` asks for, at most `most` bytes of it: after a position, before
+    one, or its end."""
+    size, first, most = held.size, held.first, p.limit or most
     if p.after is not None:
         start = min(max(p.after, first), size)
         stop = min(start + most, size)
@@ -106,16 +120,18 @@ def part_of(
         stop = size if p.before is None else min(max(p.before, first), size)
         start = max(first, stop - most)
     context = max(first, start - MAX_SPAN)
-    raw = read(context, stop)
-    lead, piece = raw[: start - context], raw[start - context :]
+    raw = held.read(context, min(stop + MAX_SPAN, size))
+    lead, piece = raw[: start - context], raw[start - context : stop - context]
     if p.after is None and start > first and not lead.endswith(b"\n"):
         skipped = _to_line_start(piece)
         lead, piece, start = lead + piece[:skipped], piece[skipped:], start + skipped
-    if p.before is None and (growing or stop < size):
+    if p.before is None and (held.growing or stop < size):
         piece = piece[: _to_line_end(piece, full=stop < size or len(piece) >= most)]
-    before = lead.decode("utf-8", errors="replace")
-    text = Scrubber().scrub_after(before + piece.decode("utf-8", errors="replace"), len(before))
-    return Part(text, start, start + len(piece), size)
+    end = start + len(piece)
+    texts = [text.decode("utf-8", errors="replace") for text in (lead, piece, raw[end - context :])]
+    begins = len(texts[0])
+    (text,) = Scrubber().scrub_parts("".join(texts), (begins, begins + len(texts[1])))
+    return Part(text, start, end, size)
 
 
 def _to_line_start(piece: bytes) -> int:
@@ -147,6 +163,62 @@ def _to_line_end(piece: bytes, *, full: bool) -> int:
     return len(piece)
 
 
+def _kept(cat: RunCatalog, row: RunRow, config: RunsConfig) -> LogRow | None:
+    """The log that was kept of a run when it ended, until it is pruned."""
+    cutoff = log_cutoff(datetime.now(UTC), config.keep_log_days)
+    return cat.one(
+        "SELECT * FROM logs WHERE run_id = ? AND kept_at >= ?", (row.id, cutoff), row=LogRow
+    )
+
+
+def _of_kept(kept: LogRow) -> Held:
+    text = kept.text.encode("utf-8", errors="replace")
+    return Held(lambda start, stop: text[start:stop], len(text))
+
+
+def _of_capture(capture: Capture) -> Held:
+    """What a call that this process runs has written so far."""
+    first, data = capture.live()
+
+    def read(start: int, stop: int) -> bytes:
+        return data[start - first : stop - first]
+
+    return Held(read, first + len(data), first, growing=True)
+
+
+@contextmanager
+def _of_job(job: JobReport) -> Iterator[Held | None]:
+    """What a job has written so far; None when it is about to start, or just ended."""
+    try:
+        log = open_log(job.temp_folder)
+    except (OSError, HandlerError):
+        yield None
+        return
+
+    def read(start: int, stop: int) -> bytes:
+        log.seek(start)
+        return log.read(stop - start)
+
+    with log:
+        yield Held(read, log.seek(0, 2), growing=True)
+
+
+@contextmanager
+def held_log(context: HandlerContext, cat: RunCatalog, row: RunRow) -> Iterator[Held | None]:
+    """What there is of a run's log now, as `runs.log` reads it; None when there is none."""
+    config: RunsConfig = context.config  # type: ignore[assignment]
+    if (kept := _kept(cat, row, config)) is not None:
+        yield _of_kept(kept)
+    elif row.status != RUNNING:
+        yield None
+    elif (job := running_job(context, row)) is not None:
+        with _of_job(job) as held:
+            yield held
+    else:
+        here = running(row.id)
+        yield None if here is None else _of_capture(here)
+
+
 class Log(Read):
     """Print what a run wrote to stderr: its log, redacted, the end kept."""
 
@@ -161,11 +233,7 @@ class Log(Read):
         report: Report = {"run_id": row.id, "operation": row.operation}
         if p.parted:  # who follows it by parts asks again while it is live
             report["live"] = False
-        cutoff = log_cutoff(datetime.now(UTC), config.keep_log_days)
-        kept = cat.one(
-            "SELECT * FROM logs WHERE run_id = ? AND kept_at >= ?", (row.id, cutoff), row=LogRow
-        )
-        if kept is not None:
+        if (kept := _kept(cat, row, config)) is not None:
             report |= {"written": kept.written, "cut": kept.cut}
             if kept.cut:
                 report["note"] = (
@@ -175,9 +243,8 @@ class Log(Read):
                 )
             if not p.parted:
                 return {**report, "log": kept.text}
-            text = kept.text.encode("utf-8", errors="replace")
-            part = part_of(lambda a, b: text[a:b], len(text), p, len(text), growing=False)
-            return {**report, **part.report()}
+            held = _of_kept(kept)
+            return {**report, **part_of(held, p, held.size).report()}
         job = running_job(self.context, row) if row.status == RUNNING else None
         if job is not None:
             live = self._live(job, p, config.max_log_bytes or MIB)
@@ -196,15 +263,11 @@ class Log(Read):
     def _here(capture: Capture, p: LogParams, most: int) -> Report:
         """The same of a call that this process runs. `first`: where what it still holds of a long
         log begins."""
-        first, data = capture.live()
-        size = first + len(data)
-        if not size:
-            return {"log": None, "note": "it is still running, and has written nothing yet"}
-        part = part_of(
-            lambda a, b: data[a - first : b - first],
-            size, p, p.limit or most, growing=True, first=first,
-        )  # fmt: skip
-        report = {**part.report(), **({"first": first} if first else {})}
+        held = _of_capture(capture)
+        if not held.size:
+            return {"log": None, "note": NOTHING_YET}
+        first = {"first": held.first} if held.first else {}
+        report = {**part_of(held, p, most).report(), **first}
         if p.parted:
             return report
         return {**report, "note": "it is still running: this is what it wrote so far"}
@@ -213,17 +276,10 @@ class Log(Read):
     def _live(job: JobReport, p: LogParams, most: int) -> Report:
         """What the job has written so far; no more of its end than is kept of a log when no
         part of it is asked for."""
-        try:
-            with open_log(job.temp_folder) as log:
-                size = log.seek(0, 2)
-
-                def read(start: int, stop: int) -> bytes:
-                    log.seek(start)
-                    return log.read(stop - start)
-
-                part = part_of(read, size, p, p.limit or most, growing=True)
-        except (OSError, HandlerError):  # it is about to start, or just ended
-            return {"log": None, "note": "it is still running, and has written nothing yet"}
+        with _of_job(job) as held:
+            if held is None:
+                return {"log": None, "note": NOTHING_YET}
+            part = part_of(held, p, most)
         if p.parted:
             return part.report()
         return {**part.report(), "note": "it is still running: this is what it wrote so far"}

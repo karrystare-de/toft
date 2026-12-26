@@ -4,9 +4,9 @@
 // Undo brings that one back.
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef } from 'vue'
 import { failureOf } from '../../api'
+import { areBelow } from '../../brokenrows'
 import { useOneAtATime, useRefused } from '../../changes'
 import ConfirmBox from '../../components/ConfirmBox.vue'
-import DataGrid from '../../components/DataGrid.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -19,12 +19,13 @@ import CallBox from '../search/CallBox.vue'
 import type { Started } from '../search/form'
 import type { Left } from '../search/left'
 import { failureIn } from '../search/started'
+import BrokenRows from './BrokenRows.vue'
 import { clearContract, keepTyped, typedOf } from './contract'
 import JobCard from './JobCard.vue'
 import type { OneJob } from './jobs'
 import type { Table, Verdict } from './shapes'
 import { type Judged, type Went, wentOf } from './trust'
-import { many, number } from './words'
+import { many } from './words'
 
 const props = defineProps<{
   level: string; table: Table; judged: Judged; job: OneJob
@@ -119,7 +120,7 @@ const cannotCheck = computed(() => {
 })
 const checkButton = useTemplateRef('checkButton')
 followLost(running, () => checkButton.value)
-const columnsOf = (sample: Verdict['sample']) => sample.columns.map((name) => ({ name, type: '', kind: 'text' }))
+const brokenRows = useTemplateRef('brokenRows')
 const said = computed(() => {
   if (verdicts.value) return `Checked ${startedAt(kept.value?.at)} at version ${now.value?.version}.`
   if (older.value) return `The last check, ${startedAt(kept.value?.at)}, was of another version or of other rules.`
@@ -132,7 +133,10 @@ const said = computed(() => {
 <template>
   <div class="stack">
     <template v-if="has">
-      <p class="muted small">{{ said }}</p>
+      <p class="muted small">
+        {{ said }}
+        <KeyButton v-if="samples.length" alike look="link" @press="brokenRows?.go()">{{ areBelow(samples) }}</KeyButton>
+      </p>
       <div class="row" data-del>
         <KeyButton ref="setButton" act="setContract" :unavailable="why" @press="set">Set other rules…</KeyButton>
         <KeyButton act="remove" look="danger" :unavailable="why" @press="press">Clear it</KeyButton>
@@ -164,11 +168,9 @@ const said = computed(() => {
           </tbody>
         </table>
       </div>
-      <section v-for="one in samples" :key="one.place" class="card" :aria-label="`Rows that break rule ${one.place}`">
-        <h2>Rows that break rule {{ one.place }} <span class="count">{{ one.violations !== null && one.violations > one.sample.rows.length ? `the first ${one.sample.rows.length} of ${number(one.violations)}` : number(one.sample.rows.length) }}</span></h2>
-        <DataGrid :label="`Rows that break rule ${one.place}`" :columns="columnsOf(one.sample)" :rows="one.sample.rows" />
+      <BrokenRows ref="brokenRows" :rules="samples" cards>
         <p class="muted small">Shown here only: run history keeps the counts, never the rows.</p>
-      </section>
+      </BrokenRows>
       <p class="muted small">An <b>error</b> rule refuses the whole write; a <b>warn</b> rule lets it through with a warning.</p>
     </template>
     <template v-else>

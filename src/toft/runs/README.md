@@ -206,8 +206,18 @@ newer = s.runs.log(run_id=job, after=part["end"], limit=65536)  # what was writt
 A part holds whole lines, unless one line is longer than `limit`, and reads no more of the file
 than it shows, however long the log: this is how the console follows a job. When `live` turns
 false the kept log takes the file's place, and its positions are its own: read it from its end
-again. A secret longer than 8 KB that begins before a part is not seen from inside it (its
-worker scrubbed it whole).
+again. A part is scrubbed with 8 KB before and after it, so it shows no half of a secret that its
+worker missed. A secret longer than that is not seen from inside it (its worker scrubbed it
+whole), and what is not written yet nobody can tell: a part that ends in a line still being
+written shows it as it is, and the next one leaves out the rest of a secret begun there.
+
+**Finding in it.** `runs.log_find`, for modules and the console, gives the next line that has each
+word of `text`, in any order, any case and with or without accents: `at` and `end` in bytes, its
+number (`line`) and how many `lines` there are. `after=` a hit's `end` goes on from it, `before=`
+its `at` goes back. It finds what a reader is shown, so nothing that was redacted, nor a secret
+that the first scrub missed: that takes the answer some milliseconds longer, and nothing else
+tells of it. One answer looks through 8 MB at most: with `found` null and `done` false, ask again
+from `reached`. In a terminal, `toft runs log RUN_ID` can be searched as any text can.
 
 - **Redacted, then capped.** Before anything is cut, a log has each secret of the call
   replaced (`toft.core.redact`): the values of its secret fields and bind values, and of
@@ -284,19 +294,22 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `--all` | Child runs too. |
 | `--where KEY=VALUE` | Runs whose history kept VALUE under KEY. Compared as text (`--where rows=3`); `true` and `false`, in any case, match a yes/no value (`--where dry_run=true`). `toft runs show ID` lists a run's keys under `result.report`. |
 | `--artifact ID` | Runs that touched this artifact: its whole id, or `@last`. |
-| `--find TEXT` | Runs with TEXT in the operation or in a param's value (any case, no wildcards), or whose id, or an artifact's they touched, starts with it. |
+| `--find TEXT` | Runs that have each word of TEXT, in any order and any case, accents or not (no wildcards): in the operation, in a param's value, in the code or the first sentence of its error, or as the start of the run's id or of an artifact's it touched. `--find "ora-01555 orders"` finds the runs over `orders` that ended with that error. |
 | `--module MODULE` | Runs of this module's operations. |
 | `--in-environment NAME` | Runs made in this environment, or `-` for those in none. (`--environment` before `runs` picks the session's own.) |
 | `--runtime NAME` | Runs that ran in this runtime, or `main`. |
 | `--session TOKEN` | Runs of that session (`toft sessions list` has its token). |
 | `--opened-by KIND` | Runs whose session was opened by a `notebook`, a `script`, the `cli` or the `console`. |
 | `--before RUN_ID` | Runs older than this one: the last id of a page gives the next page. |
-| `--wide` | More columns: what it was about (its first text param), module, where it ran, environment, what opened its session, the UTC start, the parent's operation. |
+| `--wide` | More columns: what it was about (its first text param), module, where it ran, environment, what opened its session, the UTC start, the code and the first sentence of its error (at most 200 characters), the parent's operation. |
 | `--limit N` | At most N runs (default 50). |
 
 A bad `--since` (an empty one too), `--where`, `--before` or `--limit` is `INVALID_PARAMS`, with
 an example in the hint. Over 100,000 runs a page takes under 0.1 s and the counts about as long;
-`--find` with text that no run has reads them all, in about half a second.
+`--find` with text that no run has reads them all, in half a second to a second and a half.
+
+What is found and shown of an error is what history kept: redacted as the run ended, so a secret can't
+be found by looking for its letters.
 
 ## Runs at personal
 

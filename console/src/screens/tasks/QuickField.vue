@@ -3,8 +3,8 @@
 // back what it was. What was refused stays in the field, with why.
 import { onBeforeUnmount, ref, shallowRef, useId } from 'vue'
 import type { Failure } from '../../api'
+import SaidWords from '../../components/SaidWords.vue'
 import { tellFailure } from '../../notices'
-import { visible } from '../../text'
 
 const props = defineProps<{
   label: string; value: string; placeholder: string; fixed: string | null; short?: boolean; maxlength?: number
@@ -49,6 +49,6 @@ onBeforeUnmount(() => {
       autocomplete="one-time-code" form="nowhere" :maxlength="maxlength ?? 200" :aria-invalid="!!why" :aria-describedby="why ? id : undefined"
       @input="type" @keydown.enter.prevent="send" @keydown.esc.stop.prevent="putBack" @blur="send"
     >
-    <div v-if="why" :id="id" class="problem" role="alert">{{ visible([why.message, why.hint].filter(Boolean).join('. ')) }}</div>
+    <div v-if="why" :id="id" class="problem" role="alert"><SaidWords :text="[why.message, why.hint].filter(Boolean).join('. ')" /></div>
   </div>
 </template>

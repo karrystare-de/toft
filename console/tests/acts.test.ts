@@ -143,7 +143,7 @@ const HEARS: Record<string, string> = {
   'public/lab.js': 'JupyterLab’s page hands over what HANDED names: tests/lab.test.ts', 'screens/notebooks/frames.ts': 'and this presses it here',
   'screens/inbox/CaptureForm.vue': 'its text, which it is a part for (`usePartKeys`)',
   'editor/editor.ts': 'a text: tests/inside.test.ts reads its keymaps', 'editor/box.ts': 'a text', 'editor/links.ts': 'a text',
-  'components/DataGrid.vue': 'a part (`usePartKeys`): tests/inside.test.ts presses every key in it', 'components/PopList.vue': 'a part', 'graph/GraphPicture.vue': 'a part', 'screens/pipelines/StepDiagram.vue': 'a part', 'screens/tasks/TaskBoard.vue': 'a part',
+  'components/DataGrid.vue': 'a part (`usePartKeys`): tests/inside.test.ts presses every key in it', 'components/PopList.vue': 'a part', 'graph/GraphPicture.vue': 'a part', 'screens/pipelines/StepDiagram.vue': 'a part', 'screens/tasks/TaskBoard.vue': 'a part', 'screens/runs/RunLog.vue': 'a part',
 }
 it('a key is heard by `keys.ts`, by a part of a page that says its keys, and by a field its Enter, Esc and arrows', () => {
   const found = hearing()

@@ -9,13 +9,14 @@ from typing import Any
 
 import pytest
 
+from toft.core.redact import Scrubber
 from toft.core.tenant import TenantContext
 from toft.dispatch import RunLog
 from toft.dispatch.jobs import LOG_FILE
 from toft.runs.catalog import RunHistory, RunsConfig
 from toft.session import Session
 
-from .conftest import MARKER, err, ok, show
+from .conftest import CONNECTIONS, LEAK, MARKER, err, ok, show
 
 
 def write(job, text: str | bytes, *, more: bool = False) -> None:
@@ -61,6 +62,41 @@ def test_a_live_log_is_scrubbed_again_and_a_part_shows_no_rest_of_a_secret(s, ru
     cut = len("PGPASSWORD=hunter")
     rest = part(s, running_job.run_id, after=cut)["log"]
     assert rest == "\nnext\n"
+
+
+@pytest.mark.parametrize("secret", [f"PGPASSWORD={MARKER}", f"ghp_{'aB3x' * 9}", *CONNECTIONS])
+def test_a_part_that_ends_in_a_secret_shows_no_beginning_of_it(s, running_job, secret):
+    """In a long line that its worker did not scrub: the part before a place in it, the one from
+    there on, and one that a limit ends there."""
+    lead = "." * 60 + " "
+    log = f"{lead}{secret} {'.' * 60}\n"
+    write(running_job, log)
+    shown = Scrubber().scrub(log)
+    assert LEAK not in shown and secret not in shown
+    for at in range(len(lead) - 3, len(lead) + len(secret) + 3):
+        before = part(s, running_job.run_id, before=at)
+        assert before["log"] + part(s, running_job.run_id, after=at)["log"] == shown, at
+        assert part(s, running_job.run_id, after=0, limit=at)["log"] == before["log"]
+
+
+def test_a_part_that_ends_in_a_long_secret_shows_nothing_of_it_either(s, running_job):
+    """What tells that it is one, its `@`, stands 2 KB behind its beginning."""
+    write(running_job, f". postgres://bob:{'Zq8k' * 500}@db/x and on\n")
+    for at in (20, 1000, 2000):
+        assert part(s, running_job.run_id, before=at)["log"] == ". <connection string>"
+        assert part(s, running_job.run_id, after=at)["log"] == " and on\n"
+
+
+def test_a_secret_whose_end_is_not_written_yet_shows_no_more_of_itself_in_the_next_part(
+    s, running_job
+):
+    """What nobody can tell for a secret yet shows as it is; the next part leaves its rest out."""
+    write(running_job, "." * 60 + " postgres://bob:Zq8k")
+    first = part(s, running_job.run_id, after=0, limit=80)
+    assert first["log"].endswith("postgres://bob:Zq8k")
+    write(running_job, "LmW2xYt5@db/x and on\n", more=True)
+    assert part(s, running_job.run_id, after=first["end"])["log"] == " and on\n"
+    assert "Zq8k" not in part(s, running_job.run_id, after=0, limit=80)["log"]
 
 
 def test_a_long_line_and_a_split_character_come_in_parts_that_go_on(s, running_job):
@@ -143,6 +179,16 @@ def test_a_kept_log_with_no_line_end_at_its_end_is_read_to_its_end(home, s):
     history = RunHistory(TenantContext.at(home, "acme"), RunsConfig())
     history.cancelled(said.run_id, "KeyboardInterrupt", log=RunLog("one\ntwo", 7, 0))
     assert part(s, said.run_id, limit=100)["log"] == "one\ntwo"
+
+
+def test_a_kept_log_that_an_older_toft_did_not_scrub_shows_no_half_of_a_secret(home, s):
+    said = s.dispatch("probe.ok")
+    log = "." * 60 + " postgres://bob:Zq8kLmW2xYt5@db/x\nend\n"
+    history = RunHistory(TenantContext.at(home, "acme"), RunsConfig())
+    history.cancelled(said.run_id, "KeyboardInterrupt", log=RunLog(log, len(log), 0))
+    for at in range(76, 94):
+        assert part(s, said.run_id, before=at)["log"] == "." * 60 + " <connection string>"
+        assert part(s, said.run_id, after=at)["log"] == "\nend\n"
 
 
 def test_a_childs_log_names_the_run_that_holds_it(s):

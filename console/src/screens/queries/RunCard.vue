@@ -4,6 +4,7 @@
 import { computed, shallowRef, useTemplateRef } from 'vue'
 import { get, inLevel, type Issue } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { notActive } from '../../levels'
 import { usePoll } from '../../poll'
@@ -104,6 +105,6 @@ async function run(): Promise<void> {
       <template v-if="edited">The text runs as it is, saved or not, and Runs and jobs keeps it with the run: put values in binds, which are not kept.</template>
       <template v-else>Only what reads runs: the database refuses the rest.</template>
     </p>
-    <p v-if="given.failure" class="problem small">This is not kept with the query: {{ visible(given.failure.message) }}. {{ visible(given.failure.hint ?? '') }}</p>
+    <p v-if="given.failure" class="problem small">This is not kept with the query: <SaidWords :text="given.failure.message" />. <SaidWords :text="given.failure.hint ?? ''" /></p>
   </section>
 </template>

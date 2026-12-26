@@ -9,6 +9,7 @@ import { useChanges } from '../../changes'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import StagePill from '../../components/StagePill.vue'
 import { notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
@@ -85,7 +86,7 @@ const told = (call: Call) => toldOf(call)
   <section class="page">
     <div class="crumbs"><RouterLink :to="pageIn(level, 'projects')">Projects</RouterLink><span>›</span><span class="mono">{{ visible(name) }}</span></div>
     <EmptyState v-if="gone" title="This project is not here">
-      <span>{{ visible(gone.message) }}. It may have been renamed, moved to the trash, or be of another level. {{ visible(gone.hint ?? '') }}</span>
+      <span><SaidWords :text="gone.message" />. It may have been renamed, moved to the trash, or be of another level. <SaidWords :text="gone.hint ?? ''" /></span>
       <RouterLink class="button" :to="pageIn(level, 'projects')">See the projects</RouterLink>
     </EmptyState>
     <ErrorBox v-else-if="failure" :issue="failure" />

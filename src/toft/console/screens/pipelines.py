@@ -27,7 +27,7 @@ from toft.console.screens.base import (
 )
 from toft.console.screens.commands import started as how_it_goes
 from toft.console.screens.uses import uses
-from toft.console.screens.verdicts import COLUMNS, rows_shown, verdict_shown
+from toft.console.screens.verdicts import COLUMNS, rows_shown, verdicts_shown
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PREFIX
 
@@ -233,7 +233,7 @@ def answer(asked: Asked) -> Report:
     holds the last answers alone: STARTED_NOT_FOUND for another.
     The rows are the owner's, for the page that asks; an error had its secrets hidden before."""
     said = how_it_goes(asked)
-    said = {key: value for key, value in said.items() if key not in ("report", "cut")}
+    said = {key: value for key, value in said.items() if key not in ("report", "cut", "broken")}
     # none of one that ended since: what it says is of one moment
     result = asked.started(asked.path["started_id"]).result if said["ended"] else None
     report = {} if result is None else result.own_report()
@@ -251,7 +251,7 @@ def answer(asked: Asked) -> Report:
             step: rows_shown(rows, columns.get(step, ()), sampled=True)
             for step, rows in (report.get("samples") or {}).items()
         },
-        "verdicts": _verdicts(report.get("verdicts") or ()),
+        "verdicts": verdicts_shown(report.get("verdicts") or ()),
     }
 
 
@@ -259,17 +259,6 @@ def _columns(columns: Mapping[str, str] | None) -> list[Report]:
     return [
         {"name": name, "type": type_} for name, type_ in list((columns or {}).items())[:COLUMNS]
     ]
-
-
-def _verdicts(said: Sequence[Mapping[str, Any]]) -> list[Report]:
-    """How each rule went, with its place among those of its step, as the findings count them."""
-    places: dict[str, int] = {}
-    found = []
-    for row in said:
-        step = row["step"]
-        places[step] = places.get(step, 0) + 1
-        found.append({"step": step, **verdict_shown(places[step], row)})
-    return found
 
 
 PIPELINE = "pipelines/pipeline/{name}"

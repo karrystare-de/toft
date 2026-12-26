@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One step: what it takes and does, and what the run that is shown made of it, with the rows that
 // only a run of this page can show.
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { type Failure, failureOf, get, inLevel, type Issue } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -10,10 +10,11 @@ import SqlEditor from '../../components/SqlEditor.vue'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { openNamed } from '../artifacts/address'
+import BrokenRows from '../lakes/BrokenRows.vue'
 import { many, number } from '../lakes/words'
 import SampleRows from './SampleRows.vue'
 import type { Answer, Run, Step } from './shapes'
-import { seconds, type Shown, type State, versionOf } from './words'
+import { brokenIn, seconds, type Shown, type State, versionOf } from './words'
 
 const props = defineProps<{
   level: string
@@ -70,7 +71,10 @@ usePoll<Sql | null>({
 const sql = computed(() => (came.value?.of === sqlOf.value ? came.value : null))
 const text = computed({ get: () => sql.value?.said?.sql ?? '', set: () => undefined }) // it is only read here
 
-const broken = computed(() => (props.told?.verdicts ?? []).filter(({ step, passed, sample }) => step === props.step.id && !passed && sample.rows.length))
+// the step is this card's own, so a heading does not name it
+const broken = computed(() => brokenIn(props.told).filter(({ step }) => step === props.step.id).map(({ place, violations, sample }) => ({ place, violations, sample })))
+const brokenRows = useTemplateRef('brokenRows')
+defineExpose({ toBroken: () => brokenRows.value?.go() })
 const sample = computed(() => props.told?.samples[props.step.id])
 const detailOf = (place: number) => props.told?.verdicts.find((one) => one.step === props.step.id && one.place === place)
 </script>
@@ -129,10 +133,7 @@ const detailOf = (place: number) => props.told?.verdicts.find((one) => one.step 
     </div>
     <p class="muted small">{{ step.writes ? `The rules are ${visible(step.writes)}’s contract, kept with the table.` : 'The rules are this step’s own.' }} Rule 1 is the first of them.</p>
   </template>
-  <section v-for="one in broken" :key="one.place" class="stack" :aria-label="`Rows that break rule ${one.place}`">
-    <h3>Rows that break rule {{ one.place }} <span class="count">{{ one.violations !== null && one.violations > one.sample.rows.length ? `the first ${number(one.sample.rows.length)} of ${number(one.violations)}` : number(one.sample.rows.length) }}</span></h3>
-    <SampleRows :label="`Rows that break rule ${one.place}`" :rows="one.sample" :columns="went?.columns" />
-  </section>
+  <BrokenRows ref="brokenRows" :rules="broken" :columns="went?.columns" />
   <section v-if="sample?.rows.length" class="stack" aria-label="Rows after it">
     <h3>The first {{ many(sample.rows.length, 'row') }} after it</h3>
     <SampleRows label="Rows after it" :rows="sample" :columns="went?.columns" />

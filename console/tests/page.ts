@@ -466,7 +466,7 @@ export const row = (run_id: string, more = {}) => ({
   run_id, operation: 'db.query', level: 'tenant', status: 'success', started: '2026-12-22 14:00:00',
   duration: '12ms', children: 0, parent: null, about: 'erp', module: 'db', runs_in: 'spark',
   environment: 'prod', opened_by: 'notebook', notebook: 'orders.ipynb',
-  started_at: '2026-12-22T14:00:00.000+00:00', parent_operation: null, ...more,
+  started_at: '2026-12-22T14:00:00.000+00:00', parent_operation: null, error_code: null, error: null, ...more,
 })
 export const counts = (total: number, ...others: [string, string, number][]) => ({
   counts: [
