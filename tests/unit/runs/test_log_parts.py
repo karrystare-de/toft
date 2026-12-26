@@ -79,6 +79,14 @@ def test_a_part_that_ends_in_a_secret_shows_no_beginning_of_it(s, running_job, s
         assert part(s, running_job.run_id, after=0, limit=at)["log"] == before["log"]
 
 
+def test_a_part_that_ends_in_a_long_secret_shows_nothing_of_it_either(s, running_job):
+    """What tells that it is one, its `@`, stands 2 KB behind its beginning."""
+    write(running_job, f". postgres://bob:{'Zq8k' * 500}@db/x and on\n")
+    for at in (20, 1000, 2000):
+        assert part(s, running_job.run_id, before=at)["log"] == ". <connection string>"
+        assert part(s, running_job.run_id, after=at)["log"] == " and on\n"
+
+
 def test_a_secret_whose_end_is_not_written_yet_shows_no_more_of_itself_in_the_next_part(
     s, running_job
 ):

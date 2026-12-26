@@ -17,6 +17,8 @@ ERROR_MAX = 200  # the most characters of an error that a run's row says
 _SENTENCE = re.compile(r"[^\r\n]*?[.!?](?=\s+[^\sa-z]|\s*$)|[^\r\n]*")
 _AS_IT_IS = re.compile(r"[!#-\[\]-~]+")  # what JSON, as history keeps it, writes as it is
 
+CUT = "…"  # what stands for the rest of a longer one: history does not hold it
+
 _NO_WILDCARD = re.compile(r"[%_|]")
 
 
@@ -37,7 +39,7 @@ def first_error(result: Any) -> Said | None:
     message = first.get("message")
     found = _SENTENCE.match(message.strip()) if isinstance(message, str) else None
     text = found.group().rstrip() if found else ""
-    return Said(code, (text if len(text) <= ERROR_MAX else text[: ERROR_MAX - 1] + "…") or None)
+    return Said(code, (text if len(text) <= ERROR_MAX else text[: ERROR_MAX - 1] + CUT) or None)
 
 
 # Whether a run may have a word at all, by SQLite itself: reading the JSON of each run of a long
@@ -58,8 +60,10 @@ _FINDS = (
 
 def condition(words: tuple[str, ...]) -> tuple[str, tuple[str | int, ...]]:
     """The SQL condition on a run's columns that it has each of `words` (`wanted_words`), and the
-    values it binds: `finds`, for each run that may have the longest of them."""
-    word = max(words, key=len)[:100]  # SQLite takes no pattern of any length
+    values it binds: `finds`, for each run that may have the longest piece of them that history
+    holds: what a row shows of a long error ends in `CUT`."""
+    pieces = (piece for word in words for piece in word.split(CUT))
+    word = max(pieces, key=len)[:100]  # SQLite takes no pattern of any length
     kept = word if _AS_IT_IS.fullmatch(word) else "\\"  # it is there only where one is escaped
     text, artifact = (f"%{_NO_WILDCARD.sub(r'|\g<0>', w)}%" for w in (kept, f'"{word}'))
     may = (text, text, len(word), word.upper(), artifact, text)

@@ -308,12 +308,42 @@ def test_find_reads_the_code_and_the_first_sentence_of_an_error(home, reader):
     assert ids(reader, find="DBA") == ids(reader, find="again") == []
 
 
+def test_find_reads_the_first_error_alone_as_the_row_does(home, reader):
+    two = (Issue("FIRST_CODE", "the first."), Issue("LAST_CODE", "the last."))
+    one = record(home, status=Status.PARTIAL, errors=two)
+    assert ids(reader, find="first_code") == [one]
+    assert ids(reader, find="last_code") == ids(reader, find="last") == []
+    (row,) = ok(reader.read("runs.list", wide=True))["runs"]
+    assert (row["error_code"], row["error"]) == ("FIRST_CODE", "the first.")
+
+
+def test_every_word_that_a_cut_error_shows_is_found(home, reader):
+    """Its last one ends in the `…` that stands for the rest, which history does not hold."""
+    failed(home, Issue("OTHER", "a short one"))
+    for letters in range(3):
+        one = failed(home, Issue("BAD", "x" * letters + " word and" * 40))
+        shown = ok(reader.read("runs.list", wide=True))["runs"][0]["error"]
+        last = shown.split()[-1]
+        assert shown.endswith("…")
+        for text in (last, f"{last} bad", "…", shown):
+            assert one in ids(reader, find=text), text
+        assert ids(reader, find=f"{last[:-1]}x…") == []
+
+
 def test_find_takes_words_apart_and_each_may_be_in_another_place(home, reader):
     both = record(home, params={"scope": "raw/orders.csv", "note": "the Größe of March"})
     record(home, params={"scope": "raw/orders.csv", "note": "April"})
     for text in ("march orders", "größe ORDERS", "grosze", "Grö raw", "etl csv march"):
         assert ids(reader, find=text) == ([] if text == "grosze" else [both]), text
     assert ids(reader, find="note march") == []  # a param's name is none of its text
+
+
+def test_find_reads_the_values_in_a_list_and_a_mapping_of_a_param(home, reader):
+    params = {"tables": ["sales.orders", "sales.returns"], "where": {"region": ["north", 7]}}
+    one = record(home, params=params)
+    for text in ("sales.returns", "north", "returns north orders"):
+        assert ids(reader, find=text) == [one], text
+    assert ids(reader, find="region") == []
 
 
 @pytest.mark.parametrize(

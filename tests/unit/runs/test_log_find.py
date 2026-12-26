@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import random
 import re
+import string
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -12,15 +13,16 @@ from typing import Any
 
 import pytest
 
+from toft.api import command_groups
 from toft.core.redact import Scrubber
 from toft.core.search import has_words, wanted_words
 from toft.core.tenant import TenantContext
 from toft.dispatch import RunLog
-from toft.dispatch.jobs import LOG_FILE
-from toft.runs import log_finding
+from toft.dispatch.jobs import LOG_FILE, open_log
+from toft.runs import log_finding, logs
 from toft.runs.catalog import RunHistory, RunsConfig
 from toft.runs.logs import Held, LogParams, part_of
-from toft.session import Session
+from toft.session import Session, operations
 
 from .conftest import CONNECTIONS, LEAK, MARKER, catalog_bytes, err, ok
 
@@ -217,6 +219,19 @@ def test_one_very_long_line_is_looked_through_in_stretches_and_none_is_cut(s, ru
         assert any(hit["at"] - 7 <= at < hit["end"] for hit in found), at
 
 
+@pytest.mark.usefixtures("in_parts")
+def test_a_stretch_takes_no_word_of_the_next_line_and_leaves_the_next_one_its_own(s, running_job):
+    """What is read beyond a stretch is the rest of its line, for a word that goes on there."""
+    full = log_finding.LONG
+    text = "." * (full - 20) + "alpha" + "." * 25 + "\nbeta\n"  # it ends soon after its first one
+    place = 3 * full + 5  # right behind where the long line's first stretch ends
+    write(running_job, text + "." * (place - len(text)) + "needle" + "." * full + "\n")
+    assert lines_with(s, running_job.run_id, "alpha beta") == []
+    for back in (False, True):
+        (hit,) = each(s, running_job.run_id, "needle", back=back)
+        assert (hit["at"], hit["line"]) == (3 * full, 3)
+
+
 @pytest.mark.parametrize("letter", ["ộ", "."])
 def test_next_and_previous_find_the_same_in_a_long_line(monkeypatch, letter):
     """Whether a word that stands a while behind a stretch belongs to it is told in one way,
@@ -328,6 +343,19 @@ def test_a_secret_that_begins_just_before_a_part_does_not_show_by_its_pieces(s, 
 
 
 @pytest.mark.usefixtures("in_parts")
+def test_a_long_secret_does_not_show_by_its_pieces_wherever_a_part_ends(s, running_job):
+    """What tells that it is one, its `@`, stands far behind the stretch that it begins in."""
+    unit = log_finding.LONG
+    size = min(3 * log_finding.REST // 2, 2000)  # a scrubber knows none that is much longer
+    secret = "".join(random.Random(1).choices(string.ascii_letters, k=size))
+    for shift in (-unit, -200, -20, -4, 0, 3):
+        lead = "." * (unit * 2 + shift - 1) + " "
+        write(running_job, f"{lead}postgres://bob:{secret}@db/x {'.' * unit * 2}\n")
+        for piece in (secret[:4], secret[10:16], secret[-4:]):
+            assert lines_with(s, running_job.run_id, piece) == [], (shift, piece)
+
+
+@pytest.mark.usefixtures("in_parts")
 def test_no_answer_tells_one_secret_from_another(s, running_job):
     """Neither what is found, nor how far the look got: for the letters of the one and the other,
     in two logs that differ in nothing else."""
@@ -397,10 +425,33 @@ def test_a_search_is_no_run_and_its_words_are_kept_nowhere(home, s, running_job)
     write(running_job, LOG)
     before = ok(s.read("runs.list", all=True))["runs"]
     assert look(s, running_job.run_id, f"{MARKER} row")["found"] is None
-    look(s, running_job.run_id, "row")
+    # neither as the console asks, nor as a call of a module or a notebook, which are recorded
+    for text in (f"{MARKER} row", "row"):
+        ok(s.dispatch("runs.log_find", run_id=running_job.run_id, text=text))
     after = ok(s.read("runs.list", all=True))["runs"]
     assert [r["run_id"] for r in after] == [r["run_id"] for r in before]
     assert MARKER.encode() not in catalog_bytes(home)
+
+
+def test_the_search_is_for_modules_and_the_console_and_no_command():
+    (found,) = (one for one in operations() if one.name == "runs.log_find")
+    assert found.hidden
+    assert "log_find" not in command_groups(operations())["runs"]
+
+
+def test_a_jobs_log_is_closed_after_each_look(s, running_job, monkeypatch):
+    """An open file cannot be deleted on Windows, and the job's folder is once it ended."""
+    opened = []
+
+    def noted(folder: str) -> Any:
+        opened.append(open_log(folder))
+        return opened[-1]
+
+    monkeypatch.setattr(logs, "open_log", noted)
+    write(running_job, LOG)
+    look(s, running_job.run_id, "row")
+    ok(s.read("runs.log", run_id=running_job.run_id, limit=10))
+    assert len(opened) == 2 and all(log.closed for log in opened)
 
 
 # -- a kept log ---------------------------------------------------------------------------------
