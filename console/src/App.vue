@@ -10,6 +10,7 @@ import { goingOn, useFollowing } from './following'
 import { meant } from './letters'
 import { firstLevel, labelOf, levelNamed, loadStart, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
+import { show } from './notices'
 import { useOtherTabs } from './othertabs'
 import { usePoll } from './poll'
 import { ELSEWHERE } from './rows'
@@ -21,6 +22,7 @@ import GoTo from './shell/GoTo.vue'
 import KeysHelp from './shell/KeysHelp.vue'
 import LeftOut from './shell/LeftOut.vue'
 import NotAnswered from './shell/NotAnswered.vue'
+import OlderPage from './shell/OlderPage.vue'
 import PageKeys from './shell/PageKeys.vue'
 import SearchPalette from './shell/SearchPalette.vue'
 import SideNav from './shell/SideNav.vue'
@@ -55,7 +57,10 @@ const known = computed(
 // tenants come and go while the console runs
 const levels = usePoll({
   ask: loadStart,
-  got: (answer) => { start.value = answer },
+  got: (answer) => {
+    if (!start.value && answer.address?.said) show({ text: answer.address.said, stays: true })
+    start.value = answer
+  },
   every: () => 30_000,
 })
 useOtherTabs(levels.now)
@@ -140,6 +145,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
     <TabStrip />
     <div class="panes">
     <main id="main" ref="main" tabindex="-1">
+      <OlderPage />
       <NotAnswered />
       <LeftOut />
       <template v-if="start">

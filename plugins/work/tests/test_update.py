@@ -31,6 +31,17 @@ def test_each_thing_a_task_says_can_be_changed_and_taken_away(s):
     assert (show(s, id_)["due"], show(s, id_)["description"]) == (None, "")
 
 
+def test_a_description_that_somebody_changed_meanwhile_is_not_written_over(s):
+    id_ = new(s, "x", description="one")
+    ok(update(s, id_, description="two", was="one"))
+    why = refused(update(s, id_, description="three", was="one", title="y"), "DESCRIPTION_CHANGED")
+    assert "two" not in str(why) and "three" not in str(why)
+    assert (show(s, id_)["description"], show(s, id_)["title"]) == ("two", "x")
+    ok(update(s, id_, description="", was="two"))
+    ok(update(s, id_, description="four", was=""))
+    ok(update(s, id_, due="fri", was="one"))  # it is of the description alone
+
+
 def test_nothing_new_is_refused_and_the_same_again_changes_nothing(s):
     id_ = new(s, "x", due="today")
     assert "--due" in refused(update(s, id_), "INVALID_PARAMS").hint

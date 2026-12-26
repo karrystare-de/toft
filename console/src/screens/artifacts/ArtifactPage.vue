@@ -9,6 +9,7 @@ import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TypedForGone from '../../components/TypedForGone.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import GraphCard from '../../graph/GraphCard.vue'
@@ -26,6 +27,7 @@ import MadeFrom from '../use/MadeFrom.vue'
 import { isUsed } from '../use/shapes'
 import UseHere from '../use/UseHere.vue'
 import { hasPage, openIn } from './address'
+import { describing } from './describing'
 import DescriptionCard from './DescriptionCard.vue'
 import LinksCard from './LinksCard.vue'
 import type { ArtifactPage } from './shapes'
@@ -129,6 +131,7 @@ const facts = computed(() => {
     <EmptyState v-if="gone" title="This artifact is not here any more">
       <span>It was deleted by what made it, or it is of another level. {{ visible(gone.hint ?? '') }}</span>
       <span class="row">
+        <TypedForGone :place="describing(level, id, page?.artifact.name)" />
         <RouterLink class="button" :to="pageIn(level, 'artifacts')">See the artifacts of {{ name }}</RouterLink>
         <RouterLink v-if="page" class="button" :to="lookingFor(pageIn(level, 'search'), page.artifact.name.replace(/^personal:/, ''))">Search for its name</RouterLink>
       </span>
@@ -157,7 +160,7 @@ const facts = computed(() => {
       <SupersedeForm v-if="superseding" :level="level" :artifact="artifact" @pick="supersede" @cancel="superseding = false" />
       <div class="cards">
         <div class="stack double-card">
-          <DescriptionCard :level="level" :artifact="artifact" :fixed="fixed" :change="change" />
+          <DescriptionCard :level="level" :artifact="artifact" :fixed="fixed" :change="change" :then="now" />
           <LinksCard v-model:adding="adding" :level="level" :artifact="artifact" :links="page?.links ?? []" :types="words.links" :fixed="fixed" :change="change" />
           <GraphCard :id="artifact.id" :level="level" :name="artifact.name" :links="page?.links ?? null" />
           <TouchedBy :id="artifact.id" :level="level" :name="artifact.name" />

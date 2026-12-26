@@ -706,7 +706,7 @@ it('a save drops the draft, and Undo has the revision before it and the edit bac
   await later(2000)
   await page.press('Ctrl+S')
   expect(notice.value).toMatchObject({ text: 'Saved orders as rev 3', hint: 'Rev 2 is kept, and what used it still has it.' })
-  expect(page.of('/save', 'POST')[0]?.body).toMatchObject({ after: 2, base: 1, number: 2, writer: (page.of('/draft', 'POST')[0]?.body as { writer: string }).writer })
+  expect(page.of('/save', 'POST')[0]?.body).toMatchObject({ after: 2, base: 1, number: 3, writer: (page.of('/draft', 'POST')[0]?.body as { writer: string }).writer })
   expect(page.text).not.toContain('edited, not saved')
   await page.press('Alt+Z')
   expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)

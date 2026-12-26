@@ -1,6 +1,9 @@
 // A line that is typed in a page and not sent yet, or was refused: who leaves the page, by whatever way,
 // finds it there again. It is in the memory of the page that is open, as what was typed in a run form is
 // (`screens/search/left.ts`), and never in the browser's storage.
+//
+// It is no draft on the server (`drafts.ts`): that is one text of one thing until it is saved, and here
+// the field is free at once for the next line, while the one before is still being added.
 import { onBeforeUnmount, ref, type Ref } from 'vue'
 import { useRoute } from 'vue-router'
 

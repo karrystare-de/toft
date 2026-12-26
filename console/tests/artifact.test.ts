@@ -19,7 +19,7 @@ const ANSWERS: Answers = {
 type Page = Awaited<ReturnType<typeof open>>
 const show = (more: Answers = {}, id = ID) => open(`/l/acme/artifacts/${encodeURIComponent(id)}`, { ...ANSWERS, ...more })
 const card = (page: Page, name: string) => page.the(`section[aria-label="${name}"]`, '')
-const did = (page: Page) => page.asked.filter((a) => a.method === 'POST' && !a.path.endsWith('/visit')).map((a) => [a.path.replace(`${LEVEL}/`, ''), a.body])
+const did = (page: Page) => page.asked.filter((a) => a.method === 'POST' && !a.path.includes('/drafts/') && !a.path.endsWith('/visit')).map((a) => [a.path.replace(`${LEVEL}/`, ''), a.body])
 const notice = (page: Page) => page.all('.notice').map((e) => e.textContent).join()
 
 describe('an artifact’s page', () => {
@@ -141,7 +141,9 @@ describe('a change', () => {
     expect((document.activeElement as HTMLTextAreaElement).value).toBe(linked.artifact.description)
     await page.fill('Description', 'New.')
     await page.press('Ctrl+Enter')
-    expect(did(page)).toEqual([[`artifacts/${ID}/describe`, { text: 'New.' }]])
+    const was = linked.artifact.description
+    const draft = expect.objectContaining({ of: ID, texts: { text: 'New.' }, was: { text: was } }) as unknown
+    expect(did(page)).toEqual([[`artifacts/${ID}/describe`, { text: 'New.', was, draft }]])
     expect(page.all('textarea')).toEqual([])
   })
   it('a description that was not taken is not lost', async () => {
@@ -149,7 +151,7 @@ describe('a change', () => {
     await page.press('Alt+E')
     await page.fill('Description', 'New.')
     await page.press('Ctrl+Enter')
-    expect(notice(page)).toContain('Leave it out.')
+    expect(page.the('main .error', '').textContent).toContain('Leave it out.')
     expect((page.the('textarea', '') as HTMLTextAreaElement).value).toBe('New.')
   })
   it.each([['Alt+G', 'Tag'], ['Alt+E', 'Edit'], ['Alt+L', 'Add link'], ['Alt+S', 'Supersede']])(
@@ -357,6 +359,7 @@ describe('personal’s, in a tenant', () => {
     expect(page.all('main .tag button')).toEqual([])
     expect((page.the('main select', '') as HTMLSelectElement).disabled).toBe(true)
     expect(did(page)).toEqual([])
+    expect(page.asked.filter(({ path }) => path.includes('/drafts/'))).toEqual([]) // nor is there a draft of it here
     expect(page.link('Open in Personal').getAttribute('href')).toBe(`/l/personal/artifacts/${ID}`)
   })
 })

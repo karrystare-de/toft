@@ -1,11 +1,10 @@
 // Screen 19, Lakes: a level's lakes with their tables, and the page of one table.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { notice } from '../src/notices'
 import { start } from '../src/levels'
 import { forgetTyped } from '../src/screens/lakes/contract'
 import { forgetFacts } from '../src/screens/lakes/facts'
 import { endOf, forgetJobs } from '../src/screens/lakes/jobs'
-import { forgetNotes } from '../src/screens/lakes/notes'
 import type { Answer, Fact, Lake, Last, Summary, Table, Write } from '../src/screens/lakes/shapes'
 import type { Form } from '../src/screens/search/form'
 import { REAL } from './answers'
@@ -15,7 +14,6 @@ afterEach(() => {
   close()
   forgetFacts()
   forgetJobs()
-  forgetNotes()
   forgetTyped()
 })
 const said = REAL.lakes
@@ -404,7 +402,7 @@ describe('a table', () => {
     expect(page.link('Its artifact page')).toBeTruthy()
     const copied: string[] = []
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied.push(text) } } })
-    await page.press('Alt+Y')
+    await page.click(page.button('Copy it'))
     expect(copied).toEqual(['Long and good'])
   })
   it('stays when the console is busy or gone for a moment', async () => {
@@ -452,7 +450,7 @@ describe('the note', () => {
     expect(notice.value?.text).toBe('Kept the note of sales.loose (dataset.annotate).')
     await page.press('Alt+Z')
     expect(kept.note).toBe('Old.')
-    expect(page.of('/note', 'POST').map(({ body }) => body)).toEqual([{ note: '  What nobody asked for.\nYet. ', was: 'Old.' }])
+    expect(page.of('/note', 'POST').map(({ body }) => ({ ...body as object, draft: undefined }))).toEqual([{ note: '  What nobody asked for.\nYet. ', was: 'Old.' }])
     expect(textOf(page.all('.described')[0])).toBe('Old.')
   })
   it('is cleared by an empty one', async () => {
@@ -493,21 +491,57 @@ describe('the note', () => {
     await page.press('Alt+Z')
     expect(kept.note).toBe('Theirs.')
   })
-  it('that is typed is there when its reader comes back, and Escape discards it with an Undo', async () => {
+  it('that is typed is there when its reader comes back', async () => {
     const page = await show(LOOSE, { ...LIST, ...noted('Old.').more })
     await page.press('Alt+E')
     await page.fill('Note', 'Half a')
     await page.click(page.the('.crumbs a', 'Lakes'))
     window.history.back()
     await later(100)
+    expect(page.the('.draft-line', '').textContent).toContain('What you typed for the note of sales.loose is not saved: “Half a” Kept')
+    expect(page.drafts.row(`dataset.annotate:${LOOSE.delta_id}`)).toMatchObject({ texts: { note: 'Half a' }, was: { note: 'Old.', table: LOOSE.table } })
+    await page.press('Alt+E')
     expect(page.the('textarea', 'Note')).toHaveProperty('value', 'Half a')
-    const leaving = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(leaving)
-    expect(leaving.defaultPrevented).toBe(true)
-    await page.press('Escape', page.the('textarea', 'Note'))
-    expect(page.all('textarea')).toHaveLength(0)
-    await page.press('Alt+Z')
-    expect(page.the('textarea', 'Note')).toHaveProperty('value', 'Half a')
+  })
+  it('that is typed goes with the table: another lake with its name is not offered it, and its new name has it', async () => {
+    const page = await show(LOOSE, noted(null).more)
+    await page.press('Alt+E')
+    await page.fill('Note', 'Of this one')
+    await later(2000)
+    close()
+    const drawn = (at: ShownPage) => at.all('.draft-line').map(textOf).join()
+    const other = await open(addressOf(LOOSE.table), pageOf({ ...LOOSE, note: null, delta_id: 'another', artifact_id: LOOSE.artifact_id }), {}, page.drafts)
+    await later(100)
+    expect(drawn(other)).toContain('“Of this one”') // to be copied
+    expect(drawn(other)).toContain('It is of another table, which had this name then.')
+    await other.press('Alt+E')
+    expect((other.the('textarea', '') as HTMLTextAreaElement).value).toBe('')
+    close()
+    const renamed = { ...LOOSE, table: 'shop.loose', note: null, artifact_id: null }
+    const again = await open(addressOf('shop.loose'), pageOf(renamed), {}, page.drafts)
+    await later(100)
+    expect(drawn(again)).toContain('“Write one” has it.')
+  })
+  it('that was typed for a table which is gone is copied, also on a page that never saw the table', async () => {
+    const copied: string[] = []
+    const copies = () => vi.stubGlobal('navigator', { clipboard: { writeText: (text: string) => { copied.push(text); return Promise.resolve() } } })
+    const page = await show(LOOSE, noted(null).more)
+    copies()
+    await page.press('Alt+E')
+    await page.fill('Note', 'Half a note')
+    await later(2000)
+    const gone = refused(404, 'TABLE_NOT_FOUND', 'there is no such table', 'See: toft dataset tables')
+    page.answers[pathOf(LOOSE.table)] = gone
+    await later(10_000)
+    await page.click(page.button('Copy it'))
+    close()
+    const anew = await open(addressOf(LOOSE.table), { [pathOf(LOOSE.table)]: gone }, {}, page.drafts)
+    await later(100)
+    copies()
+    expect(anew.text).toContain('No table has this name now.')
+    await anew.click(anew.button('Copy it'))
+    expect(copied).toEqual(['Half a note', 'Half a note'])
+    expect(notice.value?.text).toBe('Copied what you typed for the note of sales.loose.')
   })
   it('that was not kept says why after its reader left', async () => {
     let answer: (said: unknown) => void = () => undefined
@@ -518,7 +552,7 @@ describe('the note', () => {
     await page.click(page.the('.crumbs a', 'Lakes'))
     answer(refused(409, 'TABLE_BUSY', 'a write goes on', 'Wait for it.'))
     await settled()
-    expect(notice.value).toMatchObject({ failed: true, text: 'The note of sales.loose was not kept: a write goes on' })
+    expect(notice.value).toMatchObject({ failed: true, text: 'The note of sales.loose was not saved: a write goes on' })
   })
   it('is started once by two presses', async () => {
     let answer: (said: unknown) => void = () => undefined
@@ -1114,6 +1148,7 @@ describe('personal’s, from a tenant', () => {
     expect(textOf(page.button('Write one'))).toContain('Personal’s is read-only in acme')
     await page.press('Alt+E')
     expect(page.all('textarea')).toHaveLength(0)
+    expect(page.asked.filter(({ path }) => path.includes('/drafts/'))).toEqual([]) // nor is there a draft of it here
     close()
     const contract = await show(BUDGET, {}, '?tab=contract')
     await contract.press('Alt+S')

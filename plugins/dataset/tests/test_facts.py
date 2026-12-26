@@ -58,6 +58,7 @@ def test_it_says_what_the_newest_version_holds_and_who_made_it(t):
     assert found["at"] == newest["at"]
     assert (found["note"], found["contract"]["count"]) == ("One row an order. Daily.", 2)
     assert found["problem"] is None and found["bytes"] > 0 and not found["outside"]
+    assert "delta_id" not in found  # a list has no use for it
 
 
 def test_no_value_of_a_file_is_in_it(t):

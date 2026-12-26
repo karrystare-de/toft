@@ -25,7 +25,7 @@ import { useLast } from './facts'
 import HistoryTab from './HistoryTab.vue'
 import { endOf, useJob } from './jobs'
 import NoteBox from './NoteBox.vue'
-import { draftOf } from './notes'
+import OtherNote from './OtherNote.vue'
 import RowsTab from './RowsTab.vue'
 import type { Table } from './shapes'
 import TableSide from './TableSide.vue'
@@ -50,7 +50,7 @@ const { failure, now } = usePoll<Table | { same: true }>({
   own: 'failure',
 })
 /** What says nothing of the table: it is asked again, and what is known of it still shows. */
-const PASSES = ['CONSOLE_STOPPED', 'CONSOLE_STOPPING', 'UNREADABLE_ANSWER', 'LEVEL_BUSY', 'PAGE_FAILED']
+const PASSES = ['CONSOLE_STOPPED', 'NOT_THE_CONSOLE', 'NO_TOKEN', 'CONSOLE_STOPPING', 'UNREADABLE_ANSWER', 'LEVEL_BUSY', 'PAGE_FAILED']
 const gone = computed(() => !!failure.value && !PASSES.includes(failure.value.code))
 const table = computed(() => (gone.value ? null : page.value))
 useTitle(() => props.name)
@@ -71,9 +71,11 @@ const check = useJob(() => props.level, () => props.name, 'check', () => table.v
 const { running: checking, cannot: cannotCheck } = check
 watch(() => check.now.value?.ended, (is) => { if (is) void askLast() })
 const changedNow = () => Promise.all([now(), askLast()])
-function noted(note?: string | null): void {
-  if (note !== undefined && page.value) page.value = { ...page.value, note }
-  void now()
+/** The answer says it already, and a long log takes long to read. */
+function noted(saved?: Record<string, unknown>): Promise<void> | undefined {
+  if (saved && page.value) page.value = { ...page.value, note: saved.note as string | null }
+  const asked = now()
+  return saved ? undefined : asked
 }
 
 const TABS = ['columns', 'contract', 'history', 'rows'] as const
@@ -120,10 +122,6 @@ async function copyName(): Promise<void> {
   const [text, what] = theirs.value ? [readInTenant(bare(props.name)), 'the call'] : [props.name, 'the name']
   if (await attempt(() => copyText(text, what))) tell(`Copied ${visible(text)}.`)
 }
-const typed = computed(() => (gone.value ? draftOf(props.level, props.name) : undefined))
-async function copyNote(): Promise<void> {
-  if (await attempt(() => copyText(typed.value?.text ?? '', 'the note'))) tell('Copied the note you typed.')
-}
 const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), computed(() => bare(props.name).split('.').slice(1).join('.'))]
 </script>
 
@@ -137,8 +135,8 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
       <div v-if="gone" class="row">
         <RouterLink class="button" :to="pageIn(level, 'lakes')">See the lakes of {{ levelName }}</RouterLink>
         <RouterLink v-if="artifactId" class="button" :to="pageIn(level, 'artifacts', artifactId)">Its artifact page</RouterLink>
-        <KeyButton v-if="typed" act="copyText" @press="copyNote">Copy the note you typed</KeyButton>
       </div>
+      <OtherNote v-if="gone" :level="level" :name="name" />
     </div>
     <p class="hidden" role="status">{{ heard }}</p>
     <template v-if="table && judged">
@@ -154,7 +152,8 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
             <span class="pill is-quiet">lake table</span>
             <span class="pill" :class="`class-${table.classification}`">{{ table.classification }}</span>
           </div>
-          <NoteBox :level="level" :table="name" :note="table.note" :fixed="fixed" @now="noted" />
+          <NoteBox :level="level" :table="table" :fixed="fixed" :then="noted" />
+          <OtherNote :id="table.delta_id" :level="level" :name="name" />
         </div>
         <KeyButton act="copyCall" @press="copyName">{{ theirs ? 'Copy the call that reads it' : 'Copy name' }}</KeyButton>
       </div>

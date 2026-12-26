@@ -1302,6 +1302,7 @@ class Dispatcher:
             raise
         if notes:
             result = dataclasses.replace(result, warnings=(*result.warnings, *notes))
+        result = _of_the_call(result, cls)
         return _noted(result, *self._end(cls, request, ending, result))
 
     def _begin(
@@ -2295,6 +2296,16 @@ def _result(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
         value=o.value,
         executor_keys=tuple(added),
     )
+
+
+def _of_the_call(result: ExecutionResult, cls: type[Handler]) -> ExecutionResult:
+    """The result, with no error that names a param the call does not have (`Issue.param`): what a
+    part of the call says of a param of its own, a call it made say, is about no field of a form."""
+    own = {None, *(f.name for f in dataclasses.fields(cls.params_cls))}
+    if all(error.param in own for error in result.errors):
+        return result
+    errors = (e if e.param in own else dataclasses.replace(e, param=None) for e in result.errors)
+    return dataclasses.replace(result, errors=tuple(errors))
 
 
 def _not_a_metric(metrics: Mapping[Any, Any]) -> str | None:

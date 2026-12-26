@@ -57,6 +57,8 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
         (f"artifacts/{A}/tag", {"tags": ["x"]}, "artifacts.tag", {"id": A, "tags": ["x"]}),
         (f"artifacts/{A}/untag", {"tags": ["x"]}, "artifacts.untag", {"id": A, "tags": ["x"]}),
         (f"artifacts/{A}/describe", {"text": ""}, "artifacts.describe", {"id": A, "text": ""}),
+        (f"artifacts/{A}/describe", {"text": "b", "was": "a"}, "artifacts.describe",
+         {"id": A, "text": "b", "was": "a"}),
         (f"artifacts/{A}/stage", {"stage": "building"}, "artifacts.set_stage",
          {"id": A, "stage": "building"}),
         (f"artifacts/{A}/status", {"status": "superseded", "superseded_by": "B"},

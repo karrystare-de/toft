@@ -37,6 +37,15 @@ def update(s, ref, **given):
     return s.dispatch("work.initiative_update", initiative=ref, **given)
 
 
+def test_a_goal_that_somebody_changed_meanwhile_is_not_written_over(s):
+    id_ = ok(s.dispatch("work.initiative_create", name="x", goal="one"))["id"]
+    ok(update(s, id_, goal="two", was="one"))
+    refused(update(s, id_, goal="three", name="y", was="one"), "GOAL_CHANGED")
+    shown = ok(s.dispatch("work.initiative_show", initiative=id_))
+    assert (shown["goal"], shown["name"]) == ("two", "x")
+    ok(update(s, id_, name="z", was="one"))  # it is of the goal alone
+
+
 def test_a_new_one_has_a_name_a_goal_a_status_and_its_days(s):
     id_ = start(s, "  Migrate billing ", end="31 mar")
     one = initiative(s, "MIGRATE BILLING")
@@ -66,7 +75,8 @@ def test_a_new_one_has_a_name_a_goal_a_status_and_its_days(s):
 )
 def test_what_an_initiative_can_t_be_is_refused(s, given):
     call = {"name": "Migrate billing", "goal": GOAL, **given}
-    refused(s.dispatch("work.initiative_create", **call), "INVALID_PARAMS")
+    error = refused(s.dispatch("work.initiative_create", **call), "INVALID_PARAMS")
+    assert error.param == next(reversed(given))
     assert names(s) == []
 
 
@@ -88,9 +98,11 @@ def test_two_active_ones_never_share_a_name(s):
     error = refused(
         s.dispatch("work.initiative_create", name="BILLING", goal=GOAL), "INITIATIVE_EXISTS"
     )
-    assert "Billing" not in error.message
+    assert ("Billing" in error.message, error.param) == (False, "name")
     other = start(s, "Payroll")
-    refused(update(s, other, name="billing"), "INITIATIVE_EXISTS")
+    assert refused(update(s, other, name="billing"), "INITIATIVE_EXISTS").param == "name"
+    secret = update(s, other, name="password=hunter2-hunter2")
+    assert refused(secret, "SECRET_IN_TEXT").param == "name"
     assert names(s) == ["Payroll", "Billing"]
     artifact(s, "set_status", id=first, status="archived")
     second = start(s, "Billing")  # the name is free again
@@ -111,7 +123,7 @@ def test_a_change_changes_what_is_given_and_nothing_else(s):
     same = ok(update(s, id_, goal="Another", name="Billing, again"))
     assert same["changed"] is False and "undo" not in same
     refused(update(s, id_), "INVALID_PARAMS")
-    refused(update(s, id_, end="30 Nov 2026"), "INVALID_PARAMS")
+    assert refused(update(s, id_, end="30 Nov 2026"), "INVALID_PARAMS").param == "end"
     assert initiative(s, id_)["end"] is None
 
 

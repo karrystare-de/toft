@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 
 from toft.console.screens.base import Action, Asked, Report, Route
+from toft.console.screens.drafts import DRAFT, saved
 from toft.core.errors import HandlerError
 from toft.core.personal import PERSONAL
 
@@ -66,7 +67,7 @@ def set_priority(asked: Action) -> Report:
 
 
 def update(asked: Action) -> Report:
-    return asked.do("work.update", task=asked.path["id"], **asked.given)
+    return saved(asked, "work.update", task=asked.path["id"], **asked.given)
 
 
 ROUTES = (
@@ -81,5 +82,8 @@ ROUTES = (
     Route("POST", "tasks/due", set_due, takes=("due", *MANY)),
     Route("POST", "tasks/priority", set_priority, takes=("priority", *MANY)),
     Route("POST", "tasks/{id}/update", update,
-          takes=("title", "due", "priority", "repeat", "waiting_for", "description", "parent")),
+          takes=(
+              "title", "due", "priority", "repeat", "waiting_for", "description", "was", "parent",
+              DRAFT,
+          )),
 )  # fmt: skip

@@ -8,6 +8,7 @@ from collections.abc import Callable
 from toft.artifacts.catalog import ArtifactCatalog
 from toft.artifacts.changes import HANDLERS as _CHANGES
 from toft.artifacts.doctor import Doctor
+from toft.artifacts.drafts import HANDLERS as _DRAFTS
 from toft.artifacts.graph import HANDLERS as _GRAPH
 from toft.artifacts.linked import HANDLERS as _LINKED
 from toft.artifacts.mentions import HANDLERS as _MENTIONS
@@ -25,7 +26,7 @@ from toft.dispatch.fetch import LAKE_TABLE
 
 HANDLERS = (
     *_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_STAGES, *_LINKED, *_MENTIONS, *_UNDO,
-    *_VIEWS, Doctor,
+    *_VIEWS, *_DRAFTS, Doctor,
 )  # fmt: skip
 
 # the field types @last fills: `artifact` (any artifact, by id), `scope` (a scope, project or

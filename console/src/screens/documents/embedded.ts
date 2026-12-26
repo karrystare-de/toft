@@ -6,6 +6,7 @@ import { useRouter } from 'vue-router'
 import { inLevel, post } from '../../api'
 import type { Drawn, Known } from '../../editor/embeds'
 import { usePoll } from '../../poll'
+import { onceSure } from '../../recognise'
 import { visible } from '../../text'
 import { openIn } from '../artifacts/address'
 import { COLOURS, groupOf, signOf } from '../library/kinds'
@@ -63,7 +64,8 @@ function showing(level: string, shown: Shown, open: Open): HTMLElement {
   if (out) return line(sign(shown), part('span', `${out} `, page))
   const card = () => link(to, open, 'cm-shows-card', sign(shown), part('b', visible(bareOf(title))), part('span', `${type} · ${size}`))
   if (kind !== 'image') return card()
-  const picture = Object.assign(document.createElement('img'), { alt: visible(bareOf(title)), src: inLevel(level, 'library', id, 'file') })
+  const picture = Object.assign(document.createElement('img'), { alt: visible(bareOf(title)) })
+  void onceSure().then(() => { picture.src = inLevel(level, 'library', id, 'file') })
   const around = link(to, open, 'cm-shows-picture', picture)
   picture.addEventListener('error', () => {
     const other = card()
