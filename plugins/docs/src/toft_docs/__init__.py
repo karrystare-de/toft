@@ -31,6 +31,7 @@ from toft_docs.reviewing import HANDLERS as REVIEWING
 from toft_docs.search import Search
 from toft_docs.start_project import DESIGN_PERSONAL
 from toft_docs.start_project import HANDLERS as STARTING
+from toft_docs.tally import TALLIED, TallyDocuments
 from toft_docs.trash import HANDLERS as TRASH
 from toft_docs.undoing import Undo, Undoable, UndoRefused
 from toft_docs.unfinished import Unfinished
@@ -66,6 +67,7 @@ MODULE = ModuleSpec(
         UndoRefused,
         Unfinished,
         WhereIs,
+        TallyDocuments,
         Doctor,
     ),
     owns_scope=True,
@@ -79,6 +81,7 @@ MODULE = ModuleSpec(
     },
     whereabouts={kind: WhereIs.name for kind in (DOCUMENT, LIBRARY_FILE, TEMPLATE_TYPE)},
     catalog=DocsCatalog,
+    tally=TALLIED,
     names={
         # the titles: the tenant's, then personal:TITLE
         DOCUMENT: NameSource("artifacts.names", key="artifacts", where={"type": DOCUMENT}),

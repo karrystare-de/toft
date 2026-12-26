@@ -66,6 +66,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.show` | main | S0 | Show a document: its text (the draft, when it has one), its kind, fields and tags. |
 | `docs.start_project` | main | S1 | Start a project from a design: the project, its link to the design, and its first tasks. |
 | `docs.still_right` | main | S1 | Say that something is still right: the Review queue asks about it again in 90 days. |
+| `docs.tally` | main | S0 | Count the level's documents, and those created and changed on each day (modules only). |
 | `docs.template_reset` | main | S1 | Go back to the built-in template: new documents of the kind start from that one again. |
 | `docs.template_save` | main | S1 | Save a template of the level's own, which new documents of its kind start from. |
 | `docs.template_show` | main | S0 | Show what a new document of a kind starts from: its text, its sections and its fields. |

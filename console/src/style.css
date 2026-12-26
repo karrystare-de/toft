@@ -458,10 +458,11 @@ table.tasks { min-width: 700px; table-layout: fixed; }
 .group > .row { gap: 8px; }
 .none { padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: 8px; background: var(--white); color: #4a4c52; }
 .tenants { min-width: 720px; table-layout: fixed; }
-.tenants th:nth-child(1) { width: 24%; }
-.tenants th:nth-child(2) { width: 72px; }
-.tenants th:nth-child(3), .tenants th:nth-child(4) { width: 14%; }
-.tenants th:nth-child(6) { position: relative; width: 200px; } /* it holds its hidden name, which else widens the page beside */
+.tenants :is(th, td):not(:first-child) { padding-inline: 6px; }
+.tenants th:nth-child(2) { width: 66px; }
+.tenants th:nth-child(3) { width: 98px; }
+.tenants th:is(:nth-child(4), :nth-child(5), :nth-child(6)) { width: 12.5%; }
+.tenants th:nth-child(7) { position: relative; width: 162px; } /* it holds its hidden name, which else widens the page beside */
 .tenants .named { align-items: flex-start; }
 .colour-button { min-width: 84px; justify-content: flex-start; }
 .colour-pop { width: 372px; }
@@ -1343,6 +1344,71 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
   .captures > li { scroll-margin-top: calc(var(--header, 53px) + 44vh + 24px); }
   .captures > li a { scroll-margin-top: inherit; }
 }
+
+/* the levels side by side */
+.every-level { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; font-size: 13px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.every-level a { color: inherit; text-decoration: none; }
+.every-level a:hover { color: var(--accent); text-decoration: underline; }
+.every-hatch { position: absolute; }
+.every-ground { fill: #e4e4df; }
+.every-line { fill: #6f7178; }
+.every-solid { fill: #45474d; }
+.every-failed { fill: var(--bad); }
+.every-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--ink-2); }
+.every-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.every-legend svg { width: 10px; height: 10px; flex: none; }
+.every-shares { flex: 1 1 400px; max-width: 760px; }
+.every-shares table { border: 0; background: none; }
+.every-shares :is(th, td) { padding: 5px 0; border: 0; vertical-align: top; }
+.every-shares tbody th { width: 130px; padding-right: 12px; }
+.every-shares td > .small { display: block; }
+.every-share { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.every-share svg { flex: 1; width: 0; height: 14px; border-radius: 0 4px 4px 0; }
+.every-share b { min-width: 74px; text-align: right; white-space: nowrap; }
+.every-facts :is(th, td) { min-width: 92px; }
+.every-facts tbody th { width: 130px; background: var(--soft); font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.every-card { padding-bottom: 6px; }
+.every-trends { min-width: 660px; table-layout: fixed; border: 0; border-radius: 0; }
+.every-trends :is(th, td) { padding: 2px; border: 0; font-size: 11.5px; font-weight: 400; text-align: center; }
+.every-trends thead th { padding: 6px 0; border-bottom: 1px solid var(--line); background: none; line-height: 1.3; }
+.every-trends thead th:first-child { width: 104px; }
+.every-trends thead th:last-child { width: 66px; padding-right: 4px; text-align: right; }
+.every-trends thead b { font-weight: 600; color: var(--ink); }
+.every-trends tbody th { padding: 2px 4px 2px 0; text-align: left; color: var(--ink-2); }
+.every-trends tbody td { font-family: var(--mono); font-size: 11px; }
+.every-trends tbody td:last-child { padding-right: 4px; text-align: right; }
+.every-trends tbody tr:last-child > * { padding-bottom: 10px; }
+.every-trends .every-bars > * { padding: 6px 2px 0; border-bottom: 1px solid #9c9c95; vertical-align: bottom; }
+.every-trends .every-bars > th { padding: 0 4px 4px 0; }
+.every-bars svg { display: block; width: 26px; max-width: 70%; height: 50px; margin: 0 auto; }
+.every-bars .small { display: block; font-size: 11px; }
+.every-trends tbody .every-none { padding: 12px 2px; font: inherit; font-size: 12.5px; text-align: left; }
+.every-trends .is-off { background: var(--soft); }
+.every-trends tbody td.is-bad { color: var(--bad); font-weight: 700; }
+.every-overlaps { gap: 4px 12px; }
+.every-overlaps .button { white-space: normal; text-align: left; }
+.card.every-week { display: block; padding: 0; overflow-x: auto; }
+.every-wide { min-width: 640px; }
+.every-days { display: grid; grid-template-columns: 46px repeat(5, minmax(0, 1fr)) repeat(2, minmax(0, .5fr)); }
+.every-heads, .every-whole { border-bottom: 1px solid var(--line); }
+.every-head { min-width: 0; padding: 7px 6px; border-left: 1px solid var(--line-soft); }
+.every-head .button { font-weight: 400; }
+.every-head.is-today { color: var(--accent-dark); }
+.every-whole > .small { padding: 4px 5px 0 0; font-size: 11px; text-align: right; }
+.every-whole > .every-busy { grid-row: 1; align-self: start; height: 21px; margin-inline: 3px; padding: 2px 6px; white-space: nowrap; text-overflow: ellipsis; }
+.every-clock { position: relative; }
+.every-clock span { position: absolute; right: 6px; font-size: 11px; }
+.every-day { position: relative; min-width: 0; border-left: 1px solid var(--line-soft); background: repeating-linear-gradient(var(--white) 0 47px, var(--line-soft) 47px 48px); }
+.every-day.is-off { background: repeating-linear-gradient(var(--soft) 0 47px, var(--line-soft) 47px 48px); }
+.every-busy { box-sizing: border-box; min-width: 0; padding: 1px 5px; overflow: hidden; border: 1px solid #c9c9c2; border-left: 3px solid var(--tone, #c9c9c2); border-radius: 5px; background: #ededea; color: var(--ink); font-size: 11.5px; line-height: 14px; cursor: pointer; }
+.every-busy.is-mine { border-block-color: #c9b4ec; border-right-color: #c9b4ec; background: #f2ecfc; }
+.every-busy.is-free { background: var(--white); }
+.every-busy:hover { z-index: 3; border-block-color: #5e6066; border-right-color: #5e6066; }
+.every-busy.is-low { white-space: nowrap; text-overflow: ellipsis; }
+.every-day > .every-busy { position: absolute; }
+.every-now { position: absolute; left: -5px; z-index: 4; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--bad); }
+.every-list { width: 100%; }
+.every-wait { min-height: 360px; }
 
 /* the schedule */
 .timetable-legend { gap: 4px 14px; color: var(--muted); }

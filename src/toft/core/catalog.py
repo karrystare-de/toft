@@ -117,12 +117,18 @@ def _name(exc: BaseException, code: int) -> str:
 
 
 class _Held(threading.local):
-    """The catalogs this thread has a transaction open on, the outermost first, and those it
-    keeps open between its uses (`Catalog.kept`)."""
+    """The catalogs this thread has a transaction open on, the outermost first, those it keeps
+    open between its uses (`Catalog.kept`), and how long it waits for a lock when that is not
+    BUSY_TIMEOUT_MS (`brief_waits`)."""
 
     def __init__(self) -> None:
         self.catalogs: list[Catalog] = []
         self.kept: list[Catalog] = []
+        self.wait_ms: int | None = None
+
+    @property
+    def busy_timeout_ms(self) -> int:
+        return BUSY_TIMEOUT_MS if self.wait_ms is None else self.wait_ms
 
 
 _held = _Held()
@@ -137,6 +143,19 @@ def held_catalog() -> str | None:
     or None. Another thread's does not count: a connection belongs to its thread."""
     # one whose connection is closed is what an interrupt between two steps left here
     return next((c.path.name for c in _held.catalogs if c._con is not None), None)
+
+
+@contextmanager
+def brief_waits(ms: int) -> Iterator[None]:
+    """For a look that is no reason to wait long: a catalog that this thread opens in the block is
+    CATALOG_BUSY after `ms`, and once one was, the next that is locked is so at once. What locks one
+    for readers (a backup program, a database viewer) has all of a level's at a time."""
+    before = _held.wait_ms
+    _held.wait_ms = ms
+    try:
+        yield
+    finally:
+        _held.wait_ms = before
 
 
 def close_kept() -> None:
@@ -259,6 +278,8 @@ class Catalog:
             name = _name(exc, code)
             if code & 0xFF == sqlite3.SQLITE_BUSY:
                 error = self._busy()
+                if _held.wait_ms is not None:
+                    _held.wait_ms = 0
             elif code == sqlite3.SQLITE_READONLY and self.read_only:  # a refused write only
                 error = self._refused_write()
             elif code & 0xFF in _DAMAGED:
@@ -270,7 +291,7 @@ class Catalog:
         raise error  # outside the handler, so SQLite's error is chained to nothing
 
     def _busy(self, after: str | None = None, hint: str | None = None) -> HandlerError:
-        waited = after or f"{BUSY_TIMEOUT_MS} ms"
+        waited = after or f"{_held.busy_timeout_ms} ms"
         return HandlerError(
             ErrorCategory.RESOURCE,
             "CATALOG_BUSY",
@@ -436,7 +457,7 @@ class Catalog:
     def _set_up(self, con: sqlite3.Connection, synchronous: str | None) -> None:
         """What a connection keeps for itself; `synchronous` is None for one that only reads."""
         con.row_factory = sqlite3.Row
-        con.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+        con.execute(f"PRAGMA busy_timeout = {_held.busy_timeout_ms}")
         con.execute("PRAGMA foreign_keys = ON")
         if synchronous is not None:
             con.execute(f"PRAGMA synchronous = {synchronous}")

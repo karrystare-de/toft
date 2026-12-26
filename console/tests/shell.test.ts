@@ -134,8 +134,8 @@ describe('global', () => {
   })
 })
 
-it('global does not wait for a level that is busy', async () => {
-  const page = await open('/global', {
+it('a screen of the levels does not wait in Global for one that is busy', async () => {
+  const page = await open('/global/runs', {
     '/api/levels/acme/runs/counts': () => new Promise(() => undefined),
     '/api/levels/borealis/runs/counts': counts(4),
   })

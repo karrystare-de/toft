@@ -21,6 +21,7 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
 | `lookups.remove` | main | S1 | Remove a lookup; its report is what it held. |
 | `lookups.search` | main | S0 | Search the lookups' names, descriptions, tags and values for words, the best first. |
 | `lookups.set` | main | S1 | Keep a JSON value under a name, made, or changed where it differs. |
+| `lookups.tally` | main | S0 | Count the level's lookups (modules only). |
 
 ## Features
 

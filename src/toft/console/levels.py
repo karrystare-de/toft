@@ -10,7 +10,8 @@ found when it opened.
 A level that is only looked at (Global counts every level's runs) gets no session: a reader
 answers (`Levels.look`), which leaves nothing in the level and is closed again. One answers a
 read that may take long, too (`Levels.apart`: a lake table's log, by a thousand others), on a
-thread of its own, so the level's other requests are not held back. Such reads take turns
+thread of its own, so the level's other requests are not held back. So are the numbers of every
+level (`Levels.across`), which tenant commands of their own ask for. Such reads take turns
 (`Turns`): a page that is gone by then takes none, and no level has all of them.
 
 A file that a page sends (`toft.console.transfers`) may take long too: the call that stores it has
@@ -46,6 +47,7 @@ STOPPING = "CONSOLE_STOPPING"
 CANCELLED = "CALL_CANCELLED"
 APART = 6  # readers at once, of all levels: each is a thread, and reads as fast as it can
 APART_OF_ONE = 4  # of one level: the others have a turn left
+EVERY = ""  # stands for every level, where a read names its own: no level is called so
 
 
 def stopping() -> HandlerError:
@@ -54,6 +56,15 @@ def stopping() -> HandlerError:
         STOPPING,
         "the console is stopping, so this was not done",
         "Start it again with toft console (or run.bat, run.sh), then do it again.",
+    )
+
+
+def held_by(operation: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "LEVEL_BUSY",
+        f"{operation} has this level to itself while it runs, so this was not done",
+        "Try again when it has ended. The other levels go on.",
     )
 
 
@@ -327,11 +338,12 @@ class Levels:
         self._open_session, self._open_reader = open_session, open_reader
         self._open_passing = open_passing
         self._busy_s, self._alone_s = busy_s, alone_s
+        self._open_commands = open_commands
         self._commands = Worker("tenants", open_commands)
         self._workers: dict[str, Worker[LevelSession]] = {}
         self._status: dict[str, str] = {}  # of each one's tenant, as its session found it
         self._left: list[Worker[LevelSession]] = []  # those another took the place of
-        self._readers: dict[Worker[LevelSession], str] = {}  # those not closed yet, and their level
+        self._readers: dict[Worker[Any], str] = {}  # those not closed yet, and their level
         self._reading = threading.Lock()  # over them: `give_way` is another thread's
         self._turns = Turns(APART, APART_OF_ONE)
         self._closed = False
@@ -345,6 +357,21 @@ class Levels:
     async def command[T](self, work: Callable[[Calls], T]) -> T:
         """What `work` makes of the tenant commands."""
         return await self._answer(self._commands, work)
+
+    async def across[T](
+        self, work: Callable[[Calls], T], gone: asyncio.Future[None], level: str = EVERY
+    ) -> T:
+        """What `work` reads of every level, or of one, with tenant commands of its own: it may take
+        seconds, and each request asks the others which levels there are. It takes its turn as
+        `apart` does. A level that a call has to itself is not read by itself; among all of them,
+        what replaces its folder says so (LEVEL_BEING_RESTORED)."""
+        async with self._turns.turn(level, gone, self._busy_s):
+            with self._reading:
+                worker = self._workers.get(level)
+                if worker is not None and worker.alone:
+                    raise held_by(worker.alone)
+                reader = self._begun(level or "global", self._open_commands, level)
+            return await self._read(reader, work)
 
     async def ask[T](self, level: str, work: Callable[[LevelSession], T]) -> T:
         """What `work` makes of `level`'s session; LEVEL_NOT_FOUND for a level there is not."""
@@ -407,19 +434,19 @@ class Levels:
             worker = self._workers.get(level)
             if worker is not None and worker.alone:
                 return None
-            reader = Worker(
-                f"{level}-reader",
-                lambda: opens(level),
-                lambda: self._closed_one(reader),
-            )
-            self._readers[reader] = level
-            return reader
+            return self._begun(level, lambda: opens(level), level)
 
-    def _closed_one(self, reader: Worker[LevelSession]) -> None:
+    def _begun[S: Calls](self, name: str, opens: Callable[[], S], level: str) -> Worker[S]:
+        """A worker for one read of `level`, known until it is closed. With `_reading` held."""
+        reader = Worker(f"{name}-reader", opens, lambda: self._closed_one(reader))
+        self._readers[reader] = level
+        return reader
+
+    def _closed_one(self, reader: Worker[Any]) -> None:
         with self._reading:
             self._readers.pop(reader, None)
 
-    async def _read[T](self, reader: Worker[LevelSession], work: Callable[[LevelSession], T]) -> T:
+    async def _read[S: Calls, T](self, reader: Worker[S], work: Callable[[S], T]) -> T:
         try:
             return await self._answer(reader, work)
         finally:
@@ -430,7 +457,7 @@ class Levels:
         worker has it to itself from now on, so no more come. One that takes too long is closed
         though it reads."""
         with self._reading:
-            readers = [reader for reader, of in self._readers.items() if of == level]
+            readers = [reader for reader, of in self._readers.items() if of in (level, EVERY)]
         by = time.monotonic() + self._busy_s
         for reader in readers:
             reader.closed(by)
@@ -459,12 +486,7 @@ class Levels:
         await asyncio.wait({answer}, timeout=self._alone_s if worker.alone else self._busy_s)
         if not answer.done() and future.cancel():  # it never started
             if (alone := worker.alone) is not None:
-                raise HandlerError(
-                    ErrorCategory.RESOURCE,
-                    "LEVEL_BUSY",
-                    f"{alone} has this level to itself while it runs, so this was not done",
-                    "Try again when it has ended. The other levels go on.",
-                )
+                raise held_by(alone)
             raise HandlerError(
                 ErrorCategory.RESOURCE,
                 "LEVEL_BUSY",

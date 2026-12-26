@@ -46,9 +46,12 @@ export const longDay = (day: string): string =>
 /** The months of days in order: `December`, `November – December`. */
 export const monthsOf = (days: string[]): string => [...new Set(days.map(longMonth))].join(' – ')
 
-/** `Monday 21 Dec, week 52`: a week is of the year its Thursday is in. */
-export function wholeDay(day: string): string {
+/** The number of the week `day` is in: a week is of the year its Thursday is in. */
+export function weekOf(day: string): number {
   const thursday = plus(monday(day), 3)
-  const week = Math.floor(daysTo(`${thursday.slice(0, 4)}-01-01`, thursday) / 7) + 1
-  return `${LONG[weekday(day)]} ${monthDay(day, day)}, week ${week}`
+  return Math.floor(daysTo(`${thursday.slice(0, 4)}-01-01`, thursday) / 7) + 1
+}
+/** `Monday 21 Dec, week 52`. */
+export function wholeDay(day: string): string {
+  return `${LONG[weekday(day)]} ${monthDay(day, day)}, week ${weekOf(day)}`
 }

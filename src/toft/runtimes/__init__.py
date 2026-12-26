@@ -10,6 +10,7 @@ from toft.runtimes.catalog import RuntimeCatalog
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.executor import RuntimeExecutor
 from toft.runtimes.names import ARTIFACT_TYPE, MODULE_NAME
+from toft.runtimes.tally import TALLIED, TallyRuntimes
 
 # runtime names come from the artifacts (a runtime is an artifact of type `runtime`), so a Tab
 # press never walks the runtimes' folders; features, plugins and kits from the checkout's
@@ -40,9 +41,11 @@ MODULE = ModuleSpec(
         *doctor.HANDLERS,
         *explain.HANDLERS,
         *prepare.HANDLERS,
+        TallyRuntimes,
     ),
     artifact_types=(ARTIFACT_TYPE,),
     catalog=RuntimeCatalog,
+    tally=TALLIED,
     names=NAMES,
     executor=RuntimeExecutor,
 )

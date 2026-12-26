@@ -29,6 +29,7 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 | `query.save` | main | S1 | Keep SQL under a name: a new query, or a new revision of one when the text changed. |
 | `query.search` | main | S0 | Search the queries' names, descriptions, tags and latest SQL for words, the best first. |
 | `query.show` | main | S0 | Show a query: its SQL, its binds, its engine, and its revisions, the newest first. |
+| `query.tally` | main | S0 | Count the level's saved queries (modules only). |
 | `query.text` | main | S0 | The SQL of a query's revision, for an operation or a job's plan that asks for it. |
 | `query.typed` | main | S0 | Show the draft of a query, of new or of scratch: its text, and the revision it is from. |
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from toft.artifacts.away import Away
 from toft.artifacts.catalog import ArtifactCatalog
 from toft.artifacts.changes import HANDLERS as _CHANGES
 from toft.artifacts.doctor import Doctor
@@ -27,7 +28,7 @@ from toft.dispatch.fetch import LAKE_TABLE
 
 HANDLERS = (
     *_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_STAGES, *_LINKED, *_MENTIONS, *_UNDO,
-    *_VIEWS, *_DRAFTS, *_WHEREABOUTS, Doctor,
+    *_VIEWS, *_DRAFTS, *_WHEREABOUTS, Away, Doctor,
 )  # fmt: skip
 
 # the field types @last fills: `artifact` (any artifact, by id), `scope` (a scope, project or

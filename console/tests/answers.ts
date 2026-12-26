@@ -24,9 +24,10 @@ import type { Answer as PipelineAnswer, Diff as PipelineDiff, Listed as Pipeline
 import type { Uses } from '../src/screens/pipelines/uses'
 import type { Folder as Files, GitLine, Listed as Projects, Place, Project } from '../src/screens/projects/shapes'
 import type { Listed as Runtimes, Runtime, Sizes } from '../src/screens/runtimes/shapes'
-import type { Brought, Changed as EntryChanged, Free, Found as Schedule, Plan as SchedulePlan, Reading, Whole as WholeEntry } from '../src/screens/schedule/shapes'
+import type { Brought, Changed as EntryChanged, Free, Entry, Found as Schedule, Plan as SchedulePlan, Reading, Whole as WholeEntry } from '../src/screens/schedule/shapes'
 import type { Backups, Emptying, Folder, Help, Look, OneScope, Scopes, TrashFound, Used } from '../src/screens/storage/shapes'
 import type { Added as AddedTask, Counts as TaskCounts, DueSet, Found as Tasks, LineRead, PrioritySet, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
+import type { MyFree, Numbers, Week } from '../src/screens/global/shapes'
 import type { Saved as TemplateSaved, Template, Templates as OwnTemplates, Version } from '../src/screens/templates/shapes'
 import type { Changed as TenantChanged, Coloured, Coming, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Answer as DayAnswer, Counts as DayCounts, Name as DayPart, Parts as DayParts, Ticked } from '../src/screens/today/shapes'
@@ -93,6 +94,7 @@ interface Real {
   tenant_coloured: Coloured & Warned
   archived_tasks: { found: Told<Tasks> & Warned; page: Told<Whole> & Warned }
   tenant_command: { command: string } & Warned
+  global: Record<'every' | 'acme', Numbers & Warned> & { week: Week & Warned; mine: Told<{ entries: Entry[] }> & Warned; free: MyFree & Warned }
   library: {
     added: Added & Warned
     there: Added & Warned
