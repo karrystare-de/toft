@@ -56,7 +56,9 @@ def test_global_counts_the_levels_own_and_those_that_failed_and_names_none(start
     listed = {"pipelines": [{"name": name, "last_status": last} for name, last in ran.items()]}
     told = result("pipeline.list", listed, status=Status.SUCCESS,
                   warnings=(Issue("CATALOG_OUTDATED", "secret-name", "Look."),))  # fmt: skip
-    reply = start({"pipeline.list": told}).browser.get(ACME + "pipelines/count")
+    up = start({"pipeline.list": told})
+    reply = up.browser.get(ACME + "pipelines/count")
+    assert [params for _, _, params in up.calls] == [{"inputs": False}]  # it looks at no table
     assert reply.json() == {"pipelines": 3, "failed": 1, "warnings": []}
 
 
@@ -545,6 +547,23 @@ def test_the_sql_of_a_step_is_found_by_its_sha256(page):
     assert page.get(asked).json() == {"sql": query, "more": 0, "warnings": []}
     gone = page.get(f"{at}/sql?rev=1&step=s1&sha256={step['sql_sha256']}").error
     assert gone["code"] == "STEP_SQL_NOT_FOUND" and gone["hint"]
+
+
+def test_the_list_says_what_is_newer_and_the_question_before_a_drop_who_reads_it(page):
+    run(page, "daily")
+    assert listed(page)["daily"]["inputs"]["state"] == "none_newer"
+    with session("acme") as s:
+        ok(s.dispatch("dataset.write", rows(), table="sales.orders"))
+    (newer,) = listed(page)["daily"]["inputs"]["newer"]
+    assert newer["table"] == "sales.orders" and newer["at"]
+    before = len(runs())
+    used = page.get(f"{ACME}pipelines/uses?table=sales.orders").json()
+    assert [(one["name"], one["reads"]) for one in used["pipelines"]] == [
+        ("daily", ["s1"]), ("strict", ["s1"]),
+    ]  # fmt: skip
+    asks = begin(page, "dataset.drop", new_id(), None, table="sales.orders").json()["asks"]
+    said = "2 pipelines use it: `daily` reads it in step s1; `strict` reads it in step s1."
+    assert said in asks and len(runs()) == before
 
 
 def test_personals_pipeline_is_read_from_a_tenant_and_not_run_there(page):

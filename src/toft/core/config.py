@@ -30,7 +30,7 @@ def union_members(annotation: Any) -> tuple[Any, ...]:
 
 def matches_type(value: Any, annotation: Any) -> bool:
     """True if value matches annotation. A bool is not an int."""
-    if annotation is Any:
+    if annotation is Any or type(value) is annotation:  # most are of the plain type itself
         return True
     if annotation is None or annotation is type(None):
         return value is None

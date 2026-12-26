@@ -145,6 +145,22 @@ def test_without_such_a_step_it_is_no_job(jobs, tickets):
     assert shown["runs_in"] == "runtime"
 
 
+def test_what_a_step_read_is_a_name_and_no_secret_it_happens_to_hold(jobs, monkeypatch):
+    """Masked, it would be the version of no table: each input would look newer for good."""
+    (now,) = ok(jobs.read("dataset.newest", tables=["sales.orders"]))["tables"]
+    batches = Numbers.batches
+
+    def telling(self: Any, params: Any, context: Any) -> Any:
+        for secret in ("sales.orders", now["version_id"]):
+            context.mark_secret(secret)
+        return batches(self, params, context)
+
+    monkeypatch.setattr(Numbers, "batches", telling)
+    report = ok(run(jobs, FAR, NUMBERS, LAKE, write("sales.a")))
+    read = {"table": "sales.orders", "version": 0, "version_id": now["version_id"]}
+    assert report["steps"][2]["read"] == past(jobs)[0]["steps"][2]["read"] == read
+
+
 def test_a_step_that_fails_leaves_what_was_written_before_it(jobs):
     far = {"op": "far", "args": {"n": 25, "fault": "expected"}, "inputs": [], "id": "bad"}
     res = run(jobs, FAR, write("sales.a"), far, write("sales.b"))

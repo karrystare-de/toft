@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Screen 22: a level's pipelines with how the last run of each went, what needs a look first, and
-// personal's read-only beside them.
+// Screen 22: a level's pipelines with how the last run of each went and what is newer than it read,
+// what needs a look first, and personal's read-only beside them.
 import { computed, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel } from '../../api'
@@ -21,7 +21,7 @@ import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { many, number } from '../lakes/words'
 import type { LastRun, Line, Listed } from './shapes'
-import { groupOf, inOrder, isRunning, NEVER, noteOf, tookOf, versionOf, whereOf } from './words'
+import { besidesNewer, inOrder, inputsOf, isIn, isRunning, NEVER, NEWER, noteOf, tookOf, versionOf, whereOf } from './words'
 
 const props = defineProps<{ level: string }>()
 const router = useRouter()
@@ -46,16 +46,19 @@ const { filters, filtered, pick, clear, typing } = useFilters(['show'], ['text']
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useFilterKey(() => textBox.value)
-const SHOWS = [['', 'All'], ['failed', 'Failed'], ['running', 'Running'], ['success', 'Succeeded'], ['stopped', 'Stopped'], [NEVER, 'Never run']] as const
-const count = (group: string) => (group ? lines.value.filter((line) => groupOf(line) === group).length : lines.value.length)
+const SHOWS = [['', 'All'], ['failed', 'Failed'], ['running', 'Running'], ['success', 'Succeeded'], ['stopped', 'Stopped'], [NEVER, 'Never run'], [NEWER, 'Inputs newer']] as const
+const count = (group: string) => (group ? lines.value.filter((line) => isIn(group, line)).length : lines.value.length)
 /** What a stop is counted as shows once there is one: most levels have none. */
 const shows = computed(() => SHOWS.filter(([group]) => group !== 'stopped' || count(group) || filters.value.show === group))
 const word = computed(() => filters.value.text.toLowerCase())
 const has = (names: readonly string[]) => names.some((one) => one.toLowerCase().includes(word.value))
 const rows = computed(() => lines.value.filter((line) =>
-  (!filters.value.show || groupOf(line) === filters.value.show) && (!word.value || has([line.name, line.description ?? '', ...line.reads, ...line.writes]))))
+  (!filters.value.show || isIn(filters.value.show, line)) && (!word.value || has([line.name, line.description ?? '', ...line.reads, ...line.writes]))))
 /** The tables and queries it reads that a word was found in, when nothing else that shows has it. */
 const readsIt = (line: Line) => (word.value && !has([line.name, line.description ?? '', ...line.writes]) ? line.reads.filter((one) => has([one])) : [])
+
+/** What a list of those with newer inputs leaves out. */
+const besides = computed(() => (filters.value.show === NEWER ? besidesNewer(own.value) : ''))
 
 /** The first of the level's own that failed: what is wrong stands above the list. */
 const bad = computed(() => (filtered.value ? undefined : own.value.find(({ last }) => last?.status === 'failed')))
@@ -94,14 +97,15 @@ p.save()              # revision 1, listed here</pre>
           <input ref="textBox" v-model="text" type="search" aria-label="Filter pipelines" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Filter by name, table or query">
           <KeyHint act="filter" />
         </label>
-        <div class="row tight run-chips" role="group" aria-label="Last run">
+        <div class="row tight run-chips" role="group" aria-label="Which pipelines">
           <KeyButton v-for="[group, label] in shows" :key="group" alike look="chip" :current="filters.show === group" @press="pick({ show: group })">{{ label }}<span class="count">{{ number(count(group)) }}</span></KeyButton>
         </div>
         <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear</KeyButton>
       </div>
+      <p v-if="besides" class="muted small">{{ besides }}</p>
       <div v-if="rows.length" class="scroll">
         <table class="pipelines" aria-label="Pipelines">
-          <thead><tr><th scope="col">Pipeline</th><th scope="col">Last run</th><th scope="col">Runs before it</th><th scope="col">Writes</th></tr></thead>
+          <thead><tr><th scope="col">Pipeline</th><th scope="col">Last run</th><th scope="col">Inputs</th><th scope="col">Runs before it</th><th scope="col">Writes</th></tr></thead>
           <tbody>
             <tr v-for="line in rows" :key="line.id">
               <td>
@@ -120,6 +124,9 @@ p.save()              # revision 1, listed here</pre>
                 </template>
                 <span v-else class="pill is-quiet">never run</span>
                 <div v-if="noteOf(line).text" class="small" :class="`went-${noteOf(line).look}`">{{ visible(noteOf(line).text) }}</div>
+              </td>
+              <td class="small" :title="line.inputs.last_good_at ? `Compared with what the run of ${wholeMoment(line.inputs.last_good_at)} read` : undefined">
+                <div v-for="{ text: said, look } in inputsOf(line.inputs)" :key="said" :class="`went-${look}`">{{ visible(said) }}</div>
               </td>
               <td>
                 <span v-if="line.before.length" class="ran-bars" role="img" :aria-label="barsSaid(line)">

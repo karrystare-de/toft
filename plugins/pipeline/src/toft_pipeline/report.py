@@ -42,6 +42,7 @@ TABLES: Mapping[str, Mapping[str, type]] = {
         "first_rows": int,
         "seconds": float,
         "error": dict,
+        "read": dict,
     },
     "variables": {"name": str, "kind": str},
     "writes": {"step": str, "table": str, "version": int, "rows": int},
@@ -62,6 +63,8 @@ NAMES = (
     "report.steps.*.findings.*.type",
     "report.steps.*.findings.*.level",
     "report.steps.*.error.code",
+    "report.steps.*.read.table",
+    "report.steps.*.read.version_id",
     "report.variables.*.name",
     "report.variables.*.kind",
     "report.variable_values.*.name",
@@ -111,7 +114,8 @@ class StepLine:
     a dry run, would write); `columns` those of its rows, or of the rows a write was given.
     `first_rows` is a dry run's cap when it cut a source the step's rows come from, so they are
     not all a real run would have. `error` is the step's own, without the run's words round
-    it."""
+    it. `read` is what it read of a lake (`read_from`), as what is newer than that is not in its
+    rows."""
 
     id: str
     op: str
@@ -121,6 +125,7 @@ class StepLine:
     first_rows: int | None = None
     findings: tuple[Finding, ...] = ()
     error: Issue | None = None
+    read: Mapping[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         error = self.error
@@ -133,7 +138,17 @@ class StepLine:
             "seconds": self.seconds,
             "findings": [dataclasses.asdict(finding) for finding in self.findings],
             "error": None if error is None else {"code": error.code, "message": error.message},
+            "read": None if self.read is None else dict(self.read),
         }
+
+
+def read_from(report: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The version of a lake table that a source's report says it read: the `table`, its `version`,
+    and the `version_id` that no other version has, not even the one that comes to have its number
+    when the table is made anew. None of what is no lake table's."""
+    if not isinstance(report.get("table"), str) or type(report.get("version")) is not int:
+        return None
+    return {name: report.get(name) for name in ("table", "version", "version_id")}
 
 
 @dataclass(frozen=True)

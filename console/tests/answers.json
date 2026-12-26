@@ -6570,6 +6570,7 @@
         "dry_run": false,
         "table": "sales.orders",
         "version": 1,
+        "version_id": "0000000000000005",
         "rows": 4,
         "files": [
           {
@@ -11425,7 +11426,20 @@
               "status": "success",
               "started_at": "2026-12-22T14:00:00.000+00:00"
             }
-          ]
+          ],
+          "inputs": {
+            "state": "newer",
+            "last_good_at": "2026-12-22T14:00:00.000+00:00",
+            "last_good_rev": 2,
+            "newer": [
+              {
+                "table": "sales.orders",
+                "at": "2026-12-22T14:00:00.000+00:00"
+              }
+            ],
+            "not_known": [],
+            "after": []
+          }
         },
         {
           "id": "01K00000000000000000000197",
@@ -11442,7 +11456,15 @@
             "sales.new"
           ],
           "last": null,
-          "before": []
+          "before": [],
+          "inputs": {
+            "state": "never_ran",
+            "last_good_at": null,
+            "last_good_rev": null,
+            "newer": [],
+            "not_known": [],
+            "after": []
+          }
         },
         {
           "id": "01K00000000000000000000195",
@@ -11488,7 +11510,15 @@
               "hint": "Written before it, and kept: sales.copy version 0. The report's `verdicts` hold each rule's result and some of the rows that break it. Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on."
             }
           },
-          "before": []
+          "before": [],
+          "inputs": {
+            "state": "no_good_run",
+            "last_good_at": null,
+            "last_good_rev": null,
+            "newer": [],
+            "not_known": [],
+            "after": []
+          }
         },
         {
           "id": "01K00000000000000000000198",
@@ -11509,7 +11539,15 @@
           ],
           "writes": [],
           "last": null,
-          "before": []
+          "before": [],
+          "inputs": {
+            "state": "never_ran",
+            "last_good_at": null,
+            "last_good_rev": null,
+            "newer": [],
+            "not_known": [],
+            "after": []
+          }
         },
         {
           "id": "personal:01K00000000000000000000190",
@@ -11545,7 +11583,15 @@
             ],
             "error": null
           },
-          "before": []
+          "before": [],
+          "inputs": {
+            "state": "in_personal",
+            "last_good_at": null,
+            "last_good_rev": null,
+            "newer": [],
+            "not_known": [],
+            "after": []
+          }
         }
       ],
       "more": 0,
@@ -11554,6 +11600,52 @@
     "count": {
       "pipelines": 4,
       "failed": 1,
+      "warnings": []
+    },
+    "uses": {
+      "pipelines": [
+        {
+          "id": "01K00000000000000000000192",
+          "name": "by_region",
+          "reads": [
+            "orders"
+          ],
+          "writes": [],
+          "through": []
+        },
+        {
+          "id": "01K00000000000000000000197",
+          "name": "new_one",
+          "reads": [
+            "orders"
+          ],
+          "writes": [],
+          "through": []
+        },
+        {
+          "id": "01K00000000000000000000195",
+          "name": "nightly",
+          "reads": [
+            "orders"
+          ],
+          "writes": [],
+          "through": []
+        },
+        {
+          "id": "01K00000000000000000000198",
+          "name": "spoilt",
+          "reads": [
+            "orders"
+          ],
+          "writes": [],
+          "through": []
+        }
+      ],
+      "may": [],
+      "contracts": [],
+      "said": [
+        "4 pipelines use it: `by_region` reads it in step orders; `new_one` reads it in step orders; `nightly` reads it in step orders; `spoilt` reads it in step orders."
+      ],
       "warnings": []
     },
     "one": {
@@ -12053,7 +12145,12 @@
                 "first_rows": null,
                 "seconds": 1.5,
                 "findings": [],
-                "error": null
+                "error": null,
+                "read": {
+                  "table": "sales.orders",
+                  "version": 0,
+                  "version_id": "0000000000000008"
+                }
               },
               {
                 "id": "big",
@@ -12062,7 +12159,8 @@
                 "first_rows": null,
                 "seconds": 1.5,
                 "findings": [],
-                "error": null
+                "error": null,
+                "read": null
               },
               {
                 "id": "sane",
@@ -12078,7 +12176,8 @@
                     "violations": 1
                   }
                 ],
-                "error": null
+                "error": null,
+                "read": null
               },
               {
                 "id": "regions",
@@ -12087,7 +12186,8 @@
                 "first_rows": null,
                 "seconds": 1.5,
                 "findings": [],
-                "error": null
+                "error": null,
+                "read": null
               },
               {
                 "id": "store",
@@ -12096,7 +12196,8 @@
                 "first_rows": null,
                 "seconds": 1.5,
                 "findings": [],
-                "error": null
+                "error": null,
+                "read": null
               }
             ],
             "writes": [
@@ -12127,7 +12228,12 @@
                 "first_rows": null,
                 "seconds": 1.5,
                 "findings": [],
-                "error": null
+                "error": null,
+                "read": {
+                  "table": "sales.orders",
+                  "version": 0,
+                  "version_id": "0000000000000008"
+                }
               },
               {
                 "id": "big",
@@ -12136,7 +12242,8 @@
                 "first_rows": null,
                 "seconds": 1.5,
                 "findings": [],
-                "error": null
+                "error": null,
+                "read": null
               },
               {
                 "id": "store",
@@ -12145,7 +12252,8 @@
                 "first_rows": null,
                 "seconds": 1.5,
                 "findings": [],
-                "error": null
+                "error": null,
+                "read": null
               }
             ],
             "writes": [
@@ -12196,7 +12304,12 @@
                 "first_rows": null,
                 "seconds": 1.5,
                 "findings": [],
-                "error": null
+                "error": null,
+                "read": {
+                  "table": "sales.orders",
+                  "version": 0,
+                  "version_id": "0000000000000008"
+                }
               },
               {
                 "id": "copy",
@@ -12205,7 +12318,8 @@
                 "first_rows": null,
                 "seconds": 1.5,
                 "findings": [],
-                "error": null
+                "error": null,
+                "read": null
               },
               {
                 "id": "sane",
@@ -12229,7 +12343,8 @@
                 ],
                 "error": {
                   "code": "CHECK_FAILED"
-                }
+                },
+                "read": null
               }
             ],
             "writes": [
@@ -12280,7 +12395,12 @@
                 "first_rows": null,
                 "seconds": 1.5,
                 "findings": [],
-                "error": null
+                "error": null,
+                "read": {
+                  "table": "diary.days",
+                  "version": 0,
+                  "version_id": "0000000000000009"
+                }
               },
               {
                 "id": "kept",
@@ -12289,7 +12409,8 @@
                 "first_rows": null,
                 "seconds": 1.5,
                 "findings": [],
-                "error": null
+                "error": null,
+                "read": null
               }
             ],
             "writes": [
@@ -12395,7 +12516,12 @@
             "first_rows": 2,
             "seconds": 1.5,
             "findings": [],
-            "error": null
+            "error": null,
+            "read": {
+              "table": "sales.orders",
+              "version": 1,
+              "version_id": "000000000000000a"
+            }
           },
           {
             "id": "big",
@@ -12418,7 +12544,8 @@
             "first_rows": 2,
             "seconds": 1.5,
             "findings": [],
-            "error": null
+            "error": null,
+            "read": null
           },
           {
             "id": "sane",
@@ -12448,7 +12575,8 @@
                 "violations": 1
               }
             ],
-            "error": null
+            "error": null,
+            "read": null
           },
           {
             "id": "regions",
@@ -12467,7 +12595,8 @@
             "first_rows": 2,
             "seconds": 1.5,
             "findings": [],
-            "error": null
+            "error": null,
+            "read": null
           },
           {
             "id": "store",
@@ -12486,7 +12615,8 @@
             "first_rows": 2,
             "seconds": 1.5,
             "findings": [],
-            "error": null
+            "error": null,
+            "read": null
           }
         ],
         "writes": [
@@ -12669,7 +12799,12 @@
             "first_rows": null,
             "seconds": 1.5,
             "findings": [],
-            "error": null
+            "error": null,
+            "read": {
+              "table": "sales.orders",
+              "version": 1,
+              "version_id": "000000000000000a"
+            }
           },
           {
             "id": "copy",
@@ -12692,7 +12827,8 @@
             "first_rows": null,
             "seconds": 1.5,
             "findings": [],
-            "error": null
+            "error": null,
+            "read": null
           },
           {
             "id": "sane",
@@ -12731,7 +12867,8 @@
             "error": {
               "code": "CHECK_FAILED",
               "message": "1 rule failed: rule 1 (not_null): 1 violation"
-            }
+            },
+            "read": null
           },
           {
             "id": "done",
@@ -12754,7 +12891,8 @@
             "first_rows": null,
             "seconds": 1.5,
             "findings": [],
-            "error": null
+            "error": null,
+            "read": null
           }
         ],
         "writes": [
@@ -12948,7 +13086,12 @@
           "first_rows": null,
           "seconds": 1.5,
           "findings": [],
-          "error": null
+          "error": null,
+          "read": {
+            "table": "sales.orders",
+            "version": 1,
+            "version_id": "000000000000000a"
+          }
         },
         {
           "id": "big",
@@ -12971,7 +13114,8 @@
           "first_rows": null,
           "seconds": 1.5,
           "findings": [],
-          "error": null
+          "error": null,
+          "read": null
         },
         {
           "id": "sane",
@@ -13001,7 +13145,8 @@
               "violations": 1
             }
           ],
-          "error": null
+          "error": null,
+          "read": null
         },
         {
           "id": "regions",
@@ -13020,7 +13165,8 @@
           "first_rows": null,
           "seconds": 1.5,
           "findings": [],
-          "error": null
+          "error": null,
+          "read": null
         },
         {
           "id": "store",
@@ -13039,7 +13185,8 @@
           "first_rows": null,
           "seconds": 1.5,
           "findings": [],
-          "error": null
+          "error": null,
+          "read": null
         }
       ],
       "writes": [

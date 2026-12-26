@@ -13,12 +13,13 @@ names nothing."""
 
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from toft.core.params import Params, describe
+from toft.core.params import FieldInfo, Params, describe
 from toft.core.personal import own_part
 from toft.dispatch.fetch import LAKE_TABLE
 
@@ -53,7 +54,7 @@ def lookup_in(hole: str) -> str | None:
 
 def named_by(cls: type[Params], given: Mapping[str, Any]) -> list[GivenName]:
     """What `given`, params of `cls`, name, each once and in the order of the fields."""
-    fields, revisions = describe(cls), _revisions(cls, given)
+    fields, revisions = _fields(cls), _revisions(cls, given)
     found: dict[GivenName, None] = {}
     for one in fields:
         value = given.get(one.name)
@@ -70,7 +71,7 @@ def named_by(cls: type[Params], given: Mapping[str, Any]) -> list[GivenName]:
 def kept_to(cls: type[Params], given: Mapping[str, Any]) -> list[GivenName]:
     """The revisions that `given`, params of `cls`, keep to, and what each is of: one with no name
     is of what the call does not say, as a preset has none that is not recorded."""
-    types = {one.name: one.complete for one in describe(cls)}
+    types = {one.name: one.complete for one in _fields(cls)}
     nameless = [
         GivenName(types[of] or "", "", rev)
         for of, revisions in _revisions(cls, given).items()
@@ -85,7 +86,7 @@ def own_names(cls: type[Params], given: Mapping[str, Any]) -> dict[str, Any]:
     name, and with no revision, as that is a number of the level it was written at (`kept_to`
     tells which there were)."""
     out = dict(given)
-    for one in describe(cls):
+    for one in _fields(cls):
         if one.name not in out:
             continue
         if one.revision_of is not None:
@@ -97,10 +98,16 @@ def own_names(cls: type[Params], given: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+@functools.lru_cache(maxsize=1024)
+def _fields(cls: type[Params]) -> tuple[FieldInfo, ...]:
+    """What a class's fields say, once: a list of pipelines asks it of each of their steps."""
+    return tuple(describe(cls))
+
+
 def _revisions(cls: type[Params], given: Mapping[str, Any]) -> dict[str, list[str]]:
     """The numbers of revisions that are given, by the field with what they are of."""
     found: dict[str, list[str]] = {}
-    for one in describe(cls):
+    for one in _fields(cls):
         if one.revision_of is not None and type(rev := given.get(one.name)) is int:
             found.setdefault(one.revision_of, []).append(str(rev))
     return found
