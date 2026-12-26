@@ -280,7 +280,10 @@ class _Look:
             )
         held = self.context.read("storage.contents", check=False, scope=scope, path=args.path)
         if not held.ok:
-            raise _Instead(held.errors[0].to_error(), self._files_near(scope, file))
+            error, near = held.errors[0].to_error(), self._files_near(scope, file)
+            if near:  # the closest by its whole path, as it is given here
+                error.hint = f"Did you mean `{near[0]}`? See its folder: toft storage show {scope}"
+            raise _Instead(error, near)
         if held.report["kind"] != "file":
             raise bad_args("it is a folder", "Name a file in it: 2026/rates.csv.")
         return held.report["held"][""][1]

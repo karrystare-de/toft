@@ -240,7 +240,8 @@ def test_an_archived_tenant_gets_none(jobs, orders):
     with Dispatcher(None, {}, NullRunStore()) as tenants:
         tenants.register(TENANTS)
         tenants.dispatch("tenant.archive", name="t").raise_for_error()
-    refused(new(jobs, **QUERY), "TENANT_ARCHIVED")
+    with inline_session() as s:
+        refused(new(s, **QUERY), "TENANT_ARCHIVED")
     assert not folder().exists()
 
 
@@ -397,6 +398,11 @@ def test_a_form_that_is_being_filled_in_is_told_what_is_known_so_far(jobs, order
 def test_it_offers_names_that_would_do(jobs, rates, given, use):
     (problem,) = look(jobs, **given)["problems"]
     assert problem["use"] == use
+
+
+def test_the_file_meant_is_named_by_its_whole_path(jobs, rates):
+    error = refused(new(jobs, scope="raw", file="2026/rate.csv"), "FILE_NOT_FOUND")
+    assert "Did you mean `2026/rates.csv`?" in error.hint
 
 
 def test_a_look_leaves_no_run_and_a_new_one_keeps_no_cell(jobs, orders):
