@@ -351,7 +351,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 - **Nothing to show is an `EmptyState`** that says what to do next. An error is an `ErrorBox`, with
   its hint; that of a poll, and an error of the page itself, the shell shows. Where a page shows the
   words of an error itself, it does so with `SaidWords`, which draws what is in backticks as code
-  and leaves the text as it was for a copy. The shell also shows the
+  and leaves the text as it was for a copy; `tests/said.test.ts` has a line, with the reason, for each
+  template that shows a `.message` or a `.hint` without it. The shell also shows the
   **warnings** of an answer: a level that can't be read leaves its rows out, and the list would
   look complete. Only a dialog, which covers them, shows its own (`own: 'all'`).
 - **A change that can't be undone is asked about first** (`ConfirmBox`: Esc keeps, Enter does). A second
