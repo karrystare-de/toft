@@ -6,7 +6,7 @@ cells.
 **Blocked by:** 48 Notebooks in the console, 88 Pipeline: shape and analytics, 112 Mockups: what
 the screen review adds
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Pipeline (`toft-pipeline`)", "Notebooks", "What the screen review settled"
 
