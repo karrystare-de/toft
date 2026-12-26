@@ -107,7 +107,7 @@ describe('Ctrl+K', () => {
   it('goes to a screen by its name', async () => {
     const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/search`]: { artifacts: [], more: false } })
     await page.press('Ctrl+K')
-    await look(page, 'open vault')
+    await look(page, 'open vault', 1000)
     expect(page.text).toContain('Nothing matches “open vault”')
     await look(page, 'vaul')
     await page.press('Enter')
@@ -263,7 +263,7 @@ it('shows what is not written in the open for what it is', async () => {
   expect(picks(page)).toHaveLength(1)
   expect(page.shown).not.toContain('\u202E')
   page.answers[`${LEVEL}/search`] = { artifacts: [], more: false }
-  await look(page, `${bad}z`)
+  await look(page, `${bad}z`, 1000)
   expect(page.shown).toContain('Nothing matches')
   expect(page.shown).not.toContain('\u202E')
 })
@@ -271,7 +271,7 @@ it('shows what is not written in the open for what it is', async () => {
 it('says that nothing matches, and what to try', async () => {
   const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/search`]: { artifacts: [], more: false } })
   await page.press('Ctrl+K')
-  await look(page, 'zzz')
+  await look(page, 'zzz', 1000)
   expect(page.the('.palette', '').textContent).toContain('Nothing matches “zzz”. Try part of a name')
 })
 
@@ -339,4 +339,33 @@ it('in Global, opens a level’s page there also when it was asked for beside', 
   await page.press('Alt+Enter')
   expect(at()).toBe('/l/acme/artifacts')
   expect(page.all('.beside-page')).toEqual([])
+})
+
+// Written on the box as it was before it looked into SQL, tasks and columns, began things and listed what
+// the page can do: who types a name and presses Enter gets what they always got.
+describe('Enter opens what it did', () => {
+  const CALLED = ['orders', 'order notes', 'customer ledger', 'personal:diary', 'new prices', 'today']
+  const called = ({ query }: Asked) => ({ artifacts: CALLED.filter((name) => name.includes(String(query.text))).map((name) => hit(name, { id: name.startsWith('personal:') ? `personal:${name}` : name })), more: false })
+  const operation = (name: string, help: string) => ({ name, help, tier: 'S1', in: 'main' })
+  const operations = [
+    ...REAL.operations, operation('artifacts.link', 'Link an artifact to another one.'), operation('backup.create', 'Back up the level: its catalogs, its files and its secrets.'),
+    operation('docs.add', 'Make a document of a text file from outside toft.'), operation('docs.archive', 'Hide a document from lists.'),
+    operation('docs.daily', 'Open today’s daily log.'), operation('docs.new', 'Write a new document.'), operation('work.create', 'Add a task: what is to be done.'),
+  ]
+  it.each([
+    ['orders', '/storage/scopes/orders'], ['order', '/storage/scopes/orders'], ['customer led', '/storage/scopes/customer ledger'],
+    ['diary', '/storage/scopes/personal:diary'], ['notes', '/storage/scopes/order notes'], ['new p', '/storage/scopes/new prices'], ['today', '/storage/scopes/today'],
+    ['queries', '/scratch'], ['query', '/scratch'], ['run', '/runs'], ['tasks', '/tasks'], ['task', '/tasks'], ['daily', '/daily'], ['new', '/designs/new'], ['new design', '/designs/new'],
+    ['backup', '/storage/backups'], ['back', '/storage/backups'], ['vault', '/vault'], ['profile', '/vault'], ['g', '/graph'], ['7', '/schedule'], ['trash', '/storage/trash'],
+    ['doctor', '/storage/doctor'], ['save', '/queries'], ['design', '/designs'], ['tenant', '/tenants'],
+    ['storage.create', '/commands/storage.create'], ['age.cre', '/commands/storage.create'], ['docs.new', '/commands/docs.new'], ['work.create', '/commands/work.create'],
+    ['> trash', '/commands/storage.trash'], ['link', '/commands/artifacts.link'], ['archive', '/commands/docs.archive'], ['add', '/commands/docs.add'], ['add a', '/commands/docs.add'],
+    ['create', '/commands/storage.create'], ['files', '/commands/storage.create'], ['boreal', '/l/borealis/runs'], ['zzz', '/tasks'],
+  ])('for “%s”', async (typed, there) => {
+    const page = await open('/l/acme/tasks', { ...ANSWERS, [`${LEVEL}/commands`]: { operations }, [`${LEVEL}/search`]: called })
+    await page.press('Ctrl+K')
+    await look(page, typed, 1000)
+    await page.press('Enter')
+    expect(decodeURIComponent(at())).toBe(there.startsWith('/l/') ? there : `/l/acme${there}`)
+  })
 })
