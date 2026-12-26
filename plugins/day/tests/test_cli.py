@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import pytest
@@ -62,6 +63,18 @@ def test_a_part_of_which_some_is_left_out_ends_it_so_too(cli):
 def test_only_the_parts_that_were_asked_for(cli):
     out = run(cli, "today", "tasks", "failures")
     assert "tasks:" in out and "failures:" in out and "inbox" not in out
+
+
+def test_a_line_is_ticked_by_what_the_day_lists_and_its_words_are_said(cli):
+    run(cli, "work", "create", "Load the ledger")
+    run(cli, "docs", "daily")
+    text = "## Plan\n\n- [ ] [[Load the ledger]] before ten\n"
+    run(cli, "docs", "save", "Daily log 2026-12-21", "--text", text)
+    out = run(cli, "today", "log")
+    (asks,) = re.findall(r"toft (day tick \d+ [0-9a-f]{6})\b", out)
+    out = run(cli, *asks.split())
+    assert "Load the ledger before ten" in out and "title: Load the ledger" in out
+    assert "undo: " in out
 
 
 def test_what_was_seen_is_said_by_id_and_taken_back(cli):

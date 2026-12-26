@@ -25,7 +25,7 @@ from toft_day import clock
 from toft_day.asked import Asked, Report
 from toft_day.base import DayHandler
 from toft_day.catalog import DayCatalog, TickRow
-from toft_day.plan import CLOSED, About, Plan, closes
+from toft_day.plan import CLOSED, KEY, About, Plan, closes, words
 
 GONE = "CHANGE_NOT_FOUND"
 
@@ -42,7 +42,9 @@ class TickParams(Params):
     key: str | None = field(
         default=None,
         metadata={
-            "help": "What the line was as it was listed: refused when no line is that any more."
+            "help": "What the line was as it was listed, as toft today gives it: the line that is "
+            "that now is ticked, wherever it stands, and none when no line is.",
+            "positional": True,
         },
     )
     closes: str | None = field(
@@ -56,6 +58,9 @@ class TickParams(Params):
 
 class Tick(DayHandler):
     """Tick a line of today's plan, and mark the task that it links to done.
+
+    Give the line and its key as toft today lists them: a number alone is the line that has it by
+    now. What it prints says which line and which task that was.
 
     One undo takes both back: toft day undo RUN_ID. A line that links to no task, or to more than
     one, is ticked alone."""
@@ -82,8 +87,9 @@ class Tick(DayHandler):
             line_run = None if ticked.report["already"] else ticked.run_id
             report: Report = {
                 "id": ticked.report["id"], "day": ticked.report["day"],
-                "line": ticked.report["line"], "task": task, "next_due": None, "subtasks_open": 0,
-                "already": False,
+                "line": ticked.report["line"], "text": words(line), "task": task,
+                "title": next((one["title"] for one in about.tasks if one["id"] == task), None),
+                "next_due": None, "subtasks_open": 0, "already": False,
             }  # fmt: skip
             task_run = None
             if task is not None:
@@ -146,9 +152,16 @@ class Tick(DayHandler):
     def line(self, asked: Asked, p: TickParams) -> tuple[Report, Mapping[str, Any]]:
         """The log, and its line as it is now: the one with the number, or the one that is what
         it was."""
+        if p.key is not None and len(p.key) < KEY:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                f"`key` has fewer than {KEY} characters, so it may be any line's",
+                "Give it as it is listed beside the line: toft today log",
+            )
         read = asked.read("docs.daily_lines", day=p.day)
         plan = read["plan"]
-        same = [one for one in plan if p.key is None or one["key"] == p.key]
+        same = [one for one in plan if p.key is None or one["key"].startswith(p.key)]
         found = next((one for one in same if one["line"] == p.line), None)
         if found is None and p.key is not None and len(same) == 1:
             (found,) = same

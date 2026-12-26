@@ -68,6 +68,35 @@ def test_a_terminal_gives_the_number_alone(s, one):
     assert ok(s.dispatch("day.tick", line=line))["task"] == one
 
 
+def test_the_key_that_a_terminal_lists_keeps_a_number_from_another_line(s, one):
+    """Lines were written above it since it was listed: its number is another line's now."""
+    listed = show(s, "log")["log"]["plan"]
+    line = listed[1]
+    assert (
+        len(line["key"]) == 6
+        and f"toft day tick {listed[0]['line']} {listed[0]['key']}"
+        in (show(s, "log")["log"]["hint"])
+    )
+    other = new(s, "Renew the passwords")
+    planned(s, "New", "First [[Renew the passwords]]", "Call Anna", "First [[Load the ledger]]")
+    assert plan(s)[1]["line"] == line["line"]
+    done = ok(s.dispatch("day.tick", line=line["line"], key=line["key"]))
+    assert done["task"] == one and ticked(s) == [False, False, False, True]
+    assert (done["text"], done["title"]) == ("First Load the ledger", "Load the ledger")
+    # a number alone is the line that has it now, and the answer says which that was
+    done = ok(s.dispatch("day.tick", line=line["line"]))
+    assert (done["text"], done["title"]) == ("First Renew the passwords", "Renew the passwords")
+    assert state(s, other) == "done"
+    planned(s, "Something else")
+    refused(s.dispatch("day.tick", line=line["line"], key=line["key"]), "LINE_CHANGED")
+
+
+@pytest.mark.parametrize("key", ["", "ab"])
+def test_a_key_that_may_be_any_line_s_is_none(s, one, key):
+    refused(s.dispatch("day.tick", line=plan(s)[1]["line"], key=key), "INVALID_PARAMS")
+    assert ticked(s) == [False, False]
+
+
 def test_a_line_that_was_changed_since_ticks_nothing_and_closes_nothing(s, one):
     line = plan(s)[1]
     other = new(s, "Another")
@@ -336,6 +365,7 @@ def test_history_has_one_run_of_the_owner_s_and_none_of_their_words(s, one):
     said = rows("runs", "SELECT * FROM runs WHERE operation LIKE 'day.%'")
     assert len(said) == 1
     assert "ledger" not in str(said) and "First" not in str(said)
+    assert "ledger" not in str(rows("runs", "SELECT * FROM runs"))
 
 
 def test_a_line_that_is_not_listed_is_no_line_of_the_plan(s, one):

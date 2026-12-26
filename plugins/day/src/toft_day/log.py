@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from toft_day.asked import Asked, Report
-from toft_day.plan import About, closes, read_plan, says
+from toft_day.plan import KEY, About, closes, read_plan, says, words
 
 LEFT_OUT = ("day",)  # the answer says it
 
@@ -36,10 +36,6 @@ def log(asked: Asked) -> Report:
     return report if hint is None else report | {"hint": hint}
 
 
-def words(line: Mapping[str, Any]) -> str:
-    return "".join(part["text"] for part in line["says"])
-
-
 def _whole(line: Mapping[str, Any], about: About | None) -> Report:
     """A line as a page has it, with what it is about and which task a tick of it marks done.
     `tasks` is None when that is not known."""
@@ -62,7 +58,13 @@ def _line(line: Mapping[str, Any], about: About | None) -> Report:
     else:
         state = ", ".join(one["status"] for one in about.tasks)
     text = "  " * line["deep"] + words(line)
-    return {"line": line["line"], "ticked": line["ticked"], "text": text, "task": state or None}
+    return {
+        "line": line["line"],
+        "key": line["key"][:KEY] or None,
+        "ticked": line["ticked"],
+        "text": text,
+        "task": state or None,
+    }
 
 
 def _many(lines: int) -> str:
@@ -87,4 +89,7 @@ def _hint(read: Mapping[str, Any]) -> str | None:
         )
     if not read["plan"] and not read["log"]:
         return "The log is empty. Write in it: toft log 'Restarted the slot'"
-    return None
+    left = next((one for one in read["plan"] if one["ticked"] is False), None)
+    if left is None or read["read_only"]:
+        return None
+    return f"Tick a line by its number and key: toft day tick {left['line']} {left['key'][:KEY]}"

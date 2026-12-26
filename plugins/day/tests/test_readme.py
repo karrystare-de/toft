@@ -30,11 +30,14 @@ def test_the_commands_run(cli):
     log = json.loads(cli("docs", "daily", "--json")[1])["report"]["id"]
     text = "# Today\n\n## Plan\n\n- [ ] Read\n- [x] Call Anna\n- [ ] Write\n"
     assert cli("docs", "save", log, "--text", text)[0] == 0
+    plan = json.loads(cli("today", "log", "--json")[1])["report"]["log"]["plan"]
+    (key,) = [one["key"] for one in plan if one["line"] == 7]
     (block,) = re.findall(r"(?s)```sh\n(.*?)```", README)
     commands = [shlex.split(line, comments=True) for line in block.splitlines() if line.strip()]
     assert len(commands) == 6
     for _, *argv in commands:
-        code, out, err = cli(*(word.replace("RUN_ID", run_id) for word in argv))
+        given = {"RUN_ID": run_id, "a3f2c1": key}
+        code, out, err = cli(*(given.get(word, word) for word in argv))
         assert code == 0, (argv, err)
         run_id = (re.findall(r"undo: (\w+)", out) or [run_id])[0]
 

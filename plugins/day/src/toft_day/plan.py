@@ -26,6 +26,7 @@ from typing import Any
 from toft_day.asked import Asked, Report
 
 CLOSED = ("done", "dropped")
+KEY = 6  # characters of a line's key that a terminal lists, for a tick of that line and no other
 SHOWN = 3  # of the open tasks that a line may mean, how many it shows; `alike` counts them
 
 type Line = Mapping[str, Any]
@@ -127,6 +128,10 @@ def closes(line: Line, about: About | None) -> str | None:
     if line["more"] or line["ticked"] or task["status"] in CLOSED or task["read_only"]:
         return None
     return str(task["id"])
+
+
+def words(line: Line) -> str:
+    return "".join(part["text"] for part in line["says"])
 
 
 def says(line: Line, about: About | None) -> list[Report]:
