@@ -16,7 +16,7 @@ from toft.console.levels import problem_shown
 from toft.console.screens.base import MOST, Action, Asked, Report, Route, limit_of
 from toft.console.screens.commands import ONCE_MAX, begun
 from toft.console.screens.fields import invalid
-from toft.console.screens.production import PRODUCTION, weighed
+from toft.console.screens.production import PRODUCTION, unchanged, weighed
 from toft.core.personal import PREFIX
 
 REVISIONS = 200  # revisions a query's page lists
@@ -204,7 +204,8 @@ def rows(asked: Action) -> Report:
     call = weighed(asked, info, params, "reads")
     if (asks := call.asks([])) and given.get("confirmed") != asks:
         return begun(asks=asks)
-    return begun(started=asked.open(operation, call.params, once, call.environment))
+    still = unchanged(call.profiles)
+    return begun(started=asked.open(operation, call.params, once, call.environment, still=still))
 
 
 def once_and_size(asked: Asked) -> tuple[str, int]:

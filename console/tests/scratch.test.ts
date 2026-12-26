@@ -3,7 +3,7 @@
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { changed, notice } from '../src/notices'
-import { forgetGiven } from '../src/screens/queries/given'
+import { forgetGiven, givenOf, holdValues } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
 import type { LastText, Remembered, Typed } from '../src/screens/queries/shapes'
 import { inPage } from '../src/undos'
@@ -44,7 +44,8 @@ class Server {
       [`${at}/queries/scratch/typed`]: () => ({ typed: this.typed }),
       [`POST ${at}/queries/scratch/draft`]: takes, [`POST ${at}/queries/scratch/left`]: takes,
       [`POST ${at}/queries/scratch/remember`]: ({ body }) => ({ of: 'scratch', run: body }),
-      [`${at}/scratch`]: ({ query }: Asked) => ({ profiles: this.profiles, left_s: this.left(query.yes) }),
+      [`${at}/scratch`]: () => ({ profiles: this.profiles, left_s: null }),
+      [`POST ${at}/scratch`]: ({ body }: Asked) => ({ profiles: this.profiles, left_s: this.left((body as { yes: string }).yes) }),
       [`${at}/scratch/ran`]: { texts: [] },
       [`POST ${at}/scratch/binds`]: ({ body }: Asked) => ({ binds: [...new Set(((body as { sql: string }).sql.match(/:\w+/g) ?? []).map((name) => name.slice(1)))] }),
       [`POST ${at}/scratch/rows`]: ({ body }: Asked) => this.runs(body as Record<string, string | boolean | null>),
@@ -57,14 +58,15 @@ class Server {
     const now = this.yeses.get(yes ?? '')
     return now && now > Date.now() ? (now - Date.now()) / 1000 : null
   }
-  runs({ profile, yes, said: says }: Record<string, string | boolean | null>): unknown {
-    if (!this.profiles.find(({ name }) => name === profile)?.production) return { ...said.begun, started: 'C' }
+  runs({ profile: on, yes, said: says }: Record<string, string | boolean | null>): unknown {
+    const profile = this.profiles.find(({ name }) => name === on) ?? null
+    if (!profile?.production) return { ...said.begun, started: 'C', profile }
     if (typeof yes === 'string' && says && this.yeses.get(yes) === null) this.yeses.set(yes, Date.now() + HALF_AN_HOUR)
     const left_s = this.left(yes as string)
-    if (left_s) return { ...said.open, started: 'C', yes: { id: yes, left_s, holds_s: 1800 } }
+    if (left_s) return { ...said.open, started: 'C', yes: { id: yes, left_s, holds_s: 1800 }, profile }
     const id = `Y${this.asked += 1}`
     this.yeses.set(id, null)
-    return { ...said.asks, asks: [`This reads production: \`${profile}\` is a profile of prod.`], yes: { id, left_s: null, holds_s: 1800 } }
+    return { ...said.asks, asks: [`This reads production: \`${on}\` is a profile of prod.`], yes: { id, left_s: null, holds_s: 1800 }, profile }
   }
 }
 const show = async (server = new Server(), address = HERE) => {
@@ -78,6 +80,18 @@ const ends = (page: ShownPage) => page.of('/scratch/ask_again', 'POST').map(({ b
 const questions = (page: ShownPage) => page.all('[role=alertdialog]').map((one) => one.textContent?.replace(/\s+/g, ' ') ?? '')
 const band = (page: ShownPage) => page.all('.scratch-band')[0]?.textContent?.replace(/\s+/g, ' ').trim()
 const env = (page: ShownPage) => page.all('.card .on-what')[0]?.textContent
+const ran = (page: ShownPage) => page.all('.scratch-ran')[0]?.textContent?.replace(/\s+/g, ' ').trim()
+/** Have the answer to `to` wait until it is let go: how many wait, and what lets them. */
+function held({ answers }: ShownPage, to: string): { waits: () => number; go: () => void } {
+  const before = answers[to] as (asked: Asked) => unknown
+  const waiting: (() => void)[] = []
+  answers[to] = async (asked: Asked) => {
+    const answer = before(asked) // as the console has it when it is asked
+    await new Promise<void>((go) => { waiting.push(go) })
+    return answer
+  }
+  return { waits: () => waiting.length, go: () => { for (const go of waiting.splice(0)) go() } }
+}
 const isOff = (button: HTMLElement) => button.getAttribute('aria-disabled') === 'true'
 
 async function editorOf(page: ShownPage, which = '.sql'): Promise<EditorView> {
@@ -145,7 +159,7 @@ describe('a run', () => {
     await run(page)
     expect(runs(page)).toEqual([{ profile: 'erp', sql: 'select id\nfrom orders', size: 200, binds: [], once: expect.any(String), said: false }])
     expect(page.all('[role=grid]')).toHaveLength(1)
-    expect(page.all('.scratch-ran')[0]?.textContent?.replace(/\s+/g, ' ')).toBe('Statement 2 on erp dev select id from orders')
+    expect(ran(page)).toBe('Statement 2 on erp dev select id from orders')
     await pick(page, 3)
     await page.click(page.button('Run statement 1'))
     await later(200)
@@ -163,6 +177,31 @@ describe('a run', () => {
     expect(runs(page)).toHaveLength(1)
     expect(page.the('.error', 'ONE_STATEMENT').textContent).toContain('holds 2 statements')
     expect(isOff(page.button('Save as query…'))).toBe(true)
+  })
+  it('of a very long text, too, the button names the statement that would run, or none for a moment; and the rows have the name of the one that ran', async () => {
+    const page = await show()
+    await write(page, `select 1;\nselect 2;\nselect ':x${'x'.repeat(100_001)}'`)
+    expect(page.button('Run statement 3')).toBeTruthy()
+    await pick(page, 3)
+    expect(page.the('.scratch-acts button', 'Run').textContent).toBe('RunCtrlEnter')
+    await run(page)
+    expect(runs(page).at(-1)?.sql).toBe('select 1')
+    expect(ran(page)).toBe('Statement 1 on erp dev select 1')
+    await later(300)
+    expect(page.button('Run statement 1')).toBeTruthy()
+    await pick(page, 12)
+    await page.press('Ctrl+S')
+    await later(600)
+    expect(page.all('dialog')[0]?.textContent).toContain('Statement 2 becomes rev 1')
+    close()
+    forgetKeepers()
+    const again = await show(new Server({ sql: `select 1;\nselect 2;\nselect 3 -- ${'x'.repeat(100_001)}` }))
+    await pick(again, 0, 20)
+    await run(again)
+    expect(again.the('.error', 'ONE_STATEMENT').textContent).toContain('holds 2 statements')
+    await again.press('Ctrl+S')
+    await later(600)
+    expect(again.all('dialog')).toEqual([])
   })
   it('with nothing to run the button says why, and the key does nothing', async () => {
     const page = await show()
@@ -213,6 +252,19 @@ describe('a run', () => {
     await page.press('Ctrl+Enter')
     await write(page, 'select 2')
     answer({ binds: [] })
+    await settled()
+    expect(page.the('.error', 'TEXT_CHANGED')).toBeTruthy()
+    expect(runs(page)).toEqual([])
+  })
+  it('nor on another profile than the one it was pressed for', async () => {
+    const page = await show(new Server({ sql: 'select 1' }))
+    await later(400)
+    const binds = held(page, `POST ${AT}/scratch/binds`)
+    await write(page, 'select 2')
+    await page.press('Ctrl+Enter')
+    expect(binds.waits()).toBe(1)
+    await page.fill('Run on', 'erp-prod')
+    binds.go()
     await settled()
     expect(page.the('.error', 'TEXT_CHANGED')).toBeTruthy()
     expect(runs(page)).toEqual([])
@@ -276,6 +328,34 @@ describe('what it runs on', () => {
     await later(16_000)
     expect([env(page), !!band(page)]).toEqual(['prod', true])
   })
+  it('what the console says as it runs is what the page says, and not what it knew before', async () => {
+    const server = new Server({ sql: 'select 1' })
+    const page = await show(server)
+    const turns = (environment: string, production = false) => { server.profiles = PAGE.profiles.map((one) => ({ ...one, environment, production })) }
+    turns('test')
+    await run(page)
+    expect([env(page), ran(page), page.text.includes('erp, test, the statement')]).toEqual(['test', 'The statement on erp test select 1', true])
+    turns('prod', true)
+    await run(page)
+    expect(questions(page)).toEqual([expect.stringContaining('`erp` is a profile of prod')])
+    expect([env(page), band(page)]).toEqual(['prod', expect.stringContaining('The next run asks first')])
+    await yes(page)
+    expect([env(page), band(page), ran(page)]).toEqual(['prod', expect.stringContaining('open until'), 'The statement on erp prod select 1'])
+    turns('dev')
+    await run(page)
+    expect([env(page), band(page), ran(page)]).toEqual(['dev', undefined, 'The statement on erp dev select 1'])
+  })
+  it('a run whose profile was changed as it began shows no row, and the page asks at once what it is now', async () => {
+    const server = new Server({ sql: 'select 1' })
+    server.answers[`${AT}/cursors/C`] = () => {
+      server.profiles = PAGE.profiles.map((one) => ({ ...one, environment: 'prod', production: true }))
+      return { ...QUERIES.rows.opened, state: 'ended', how: 'failed', rows: 0, batches: 0, batch: null, error: { code: 'PROFILE_CHANGED', message: '`erp` was changed', hint: 'Look at it.' } }
+    }
+    const page = await show(server)
+    await run(page)
+    expect(page.the('.error', 'PROFILE_CHANGED')).toBeTruthy()
+    expect([env(page), page.all('[role=grid]')]).toEqual(['prod', []])
+  })
   it('goes on with what it was on, and lets none take the place of a profile that is gone', async () => {
     const page = await show(new Server({ sql: 'select 1', run: { profile: 'old', size: 50, kinds: {} } }))
     expect((page.the('select', 'Run on') as HTMLSelectElement).value).toBe('')
@@ -289,6 +369,9 @@ describe('what it runs on', () => {
   it('the lakes are a choice beside the profiles: no bind is asked for, and no name can be given', async () => {
     const page = await show(new Server({ run: { profile: null, size: 200, kinds: {} } }))
     expect((page.the('select', 'Run on') as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('The lakes of acme')
+    await page.fill('Rows at a time', '50')
+    expect(page.of('/queries/scratch/remember', 'POST').at(-1)?.body).toEqual({ profile: null, size: 50, kinds: {} })
+    await page.fill('Rows at a time', '200')
     expect(env(page)).toBe('lake tables')
     await write(page, "select ':x'")
     await run(page)
@@ -328,6 +411,10 @@ describe('production', () => {
     expect([questions(page), ends(page), page.all('[role=grid]')]).toEqual([[], ['Y1'], []])
     await run(page)
     expect(questions(page)).toHaveLength(1)
+    await page.fill('Run on', 'erp')
+    await later(600)
+    await page.press('Escape')
+    expect(ends(page)).toEqual(['Y1', 'Y2']) // the one that was asked, whatever shows by then
   })
   it('after a yes it asks no more, and a red band says until when', async () => {
     const page = await show(onProd())
@@ -427,6 +514,59 @@ describe('production', () => {
     await run(page)
     expect(questions(page)).toHaveLength(1)
   })
+  it('an answer that comes after that says nothing of the yes: the band stays shut', async () => {
+    const page = await show(onProd())
+    await run(page)
+    await yes(page)
+    const rows = held(page, `POST ${AT}/scratch/rows`)
+    await run(page)
+    expect(rows.waits()).toBe(1)
+    await page.press('Alt+W')
+    rows.go()
+    await settled()
+    expect(page.all('[role=grid]')).toHaveLength(1) // what began goes on
+    expect([band(page), notice.value?.text]).toEqual([expect.stringContaining('The next run asks first'), 'The next run on erp-prod asks again'])
+    await run(page)
+    rows.go()
+    await settled()
+    expect(questions(page)).toHaveLength(1)
+  })
+  it('a newer yes is ended by no timer and no answer of an older one', async () => {
+    const server = onProd()
+    const page = await show(server)
+    await run(page)
+    await yes(page)
+    const looks = held(page, `POST ${AT}/scratch`)
+    await later(HALF_AN_HOUR / 2)
+    expect(looks.waits()).toBe(1)
+    server.yeses.clear() // the console started anew
+    await run(page)
+    await yes(page)
+    expect(runs(page).at(-1)).toMatchObject({ yes: 'Y2', said: true })
+    looks.go()
+    await later(HALF_AN_HOUR / 2 + 60_000)
+    expect([band(page), notice.value]).toEqual([expect.stringContaining('open until'), null])
+    await run(page)
+    expect([questions(page), runs(page).at(-1)?.yes]).toEqual([[], 'Y2'])
+  })
+  it('the id of a yes stands in no address', async () => {
+    const page = await show(onProd())
+    await run(page)
+    await yes(page)
+    await later(16_000)
+    expect(page.of('/scratch', 'POST').at(-1)?.body).toEqual({ profile: 'erp-prod', yes: 'Y1' })
+    expect(JSON.stringify(page.asked.map(({ path, query }) => [path, query]))).not.toContain('Y1')
+  })
+  it('a tab that shows again asks at once whether its yes holds', async () => {
+    const server = onProd()
+    const page = await show(server)
+    await run(page)
+    await yes(page)
+    server.yeses.clear()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settled()
+    expect(band(page)).toContain('The next run asks first')
+  })
   it('a yes that the console ended shows as ended, and says so', async () => {
     const server = onProd()
     const page = await show(server)
@@ -499,6 +639,26 @@ describe('production', () => {
     await run(page)
     window.dispatchEvent(new Event('pagehide'))
     expect(ends(page)).toEqual(['Y1'])
+  })
+  it('and no line says that a profile asks again of which nobody said yes', async () => {
+    const page = await show(onProd())
+    await run(page)
+    await page.click(page.the('.tabs a', 'Saved queries'))
+    expect([ends(page), notice.value]).toEqual([['Y1'], null])
+  })
+  it('a run that was on its way as the page was left says nothing later', async () => {
+    const page = await show(onProd())
+    await run(page)
+    await yes(page)
+    const rows = held(page, `POST ${AT}/scratch/rows`)
+    await run(page)
+    await page.click(page.the('.tabs a', 'Saved queries'))
+    rows.go()
+    await settled()
+    expect(ends(page)).toEqual(['Y1'])
+    notice.value = null
+    await later(HALF_AN_HOUR + 60_000)
+    expect(notice.value).toBeNull()
   })
 })
 
@@ -592,6 +752,15 @@ describe('values', () => {
     await write(page, 'select :day;\ndelete from orders')
     await later(400)
     expect(page.all('.run-field')).toHaveLength(0)
+  })
+  it('while two pages of it show, as when one takes the other’s place, the first that goes takes none', () => {
+    const { values } = givenOf('acme', 'scratch', null)
+    const [one, other] = [holdValues('acme', 'scratch'), holdValues('acme', 'scratch')]
+    values.day = { kind: 'text', value: 'tomorrow' }
+    one()
+    expect(Object.keys(values)).toEqual(['day'])
+    other()
+    expect(Object.keys(values)).toEqual([])
   })
   it('they are gone once the page is left', async () => {
     const page = await show()

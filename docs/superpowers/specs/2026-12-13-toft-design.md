@@ -8578,6 +8578,17 @@ once the owner has turned to something else.
 - **A production profile** *(owner, ticket 93)*: a profile of an environment is used in a session
   of that environment, which is the cursor's own, so the rest of the console stays where it is.
   One of `prod` asks first, each time; the Scratch page has a rule of its own, below.
+- **A profile that is changed as a run begins** *(call)*. The console reads the vault to ask, or to
+  let the run begin, and the call reads it again when its session is open: 0.15 to 0.24 s later. In
+  that moment the profile may get another file, or become production's. So the cursor looks at it in its
+  own session (`production.unchanged`): right before the call, and once more before the first row is
+  shown. When anything of the profile is another by then, the run ends as `PROFILE_CHANGED`, and no row
+  of it is shown. This is for a saved query and for the Scratch page alike.
+  What is left is the moment between the first look and the call's own read of the vault, 0.02 to
+  0.03 s. A query that falls into it does run, on the profile as it is now, and its rows are thrown
+  away. It is let be: to close it, the mark of the profile would go with the call, as a param of the
+  fetches of two plugins that each caller sees, and be compared where the planner reads the vault; and
+  what could happen there reads only.
 - **What history has of a run from this page** is what it has of any fetch: the SQL as typed
   *(owner, 2026-12-22)*, never a bound value or a row. The page says so where edited SQL is run.
 
@@ -8605,6 +8616,9 @@ kept with it, never a value.
   - anything of the profile's row in the vault is another: it was edited, archived, or is of another
     environment. A test of it changes nothing of it *(call)*;
   - the console stops, as it is in memory only.
+
+  An answer that was on its way while its page ended the yes does not open it again on the page. The id
+  of a yes is sent in a request's body and stands in no address, as an address is kept in more places.
 - **It is one page's and one profile's** *(call)*. Two tabs are asked each for itself. A page that turns
   to another profile and back is not asked again: it was not left.
 - **It is looked at as a run begins.** One that began goes on after the 30 minutes, and so do its next
@@ -8623,7 +8637,12 @@ kept with it, never a value.
 - **The environment is always seen** beside the name, in words and not by colour alone, also on a narrow
   screen. A page that nobody used before begins with the first profile that is not production's, else with
   the lakes. A profile that turns production while the page is open is seen as that within 15 seconds; its
-  next run asks at once, as the server looks at the vault for each.
+  next run asks at once, as the server looks at the vault for each. The answer to a run says what the
+  profile is now, and the page goes by that: the pill, the band, the question and the line over the rows.
+- **The page names what runs.** The button and the line over the rows say which statement it is. In a
+  text of more than 100,000 letters the box does not read the statements at each step of the cursor. The
+  button says "Run" alone then, until the cursor has stood still for 0.3 s; what runs is read as it is
+  pressed, and the rows have its name.
 - **The last texts that ran** come from run history (`runs.latest`): the newest six of the level, each
   once, whoever ran them, but for those that ran last as a saved query. History leaves passwords out, so
   a text that held one is another text now: it stands there, and can't be put back in the box *(call)*.

@@ -63,6 +63,17 @@ def test_no_two_questions_have_one_id(now):
     assert not any(now.left(id_) for id_ in ids)
 
 
+def test_one_that_has_ended_comes_back_by_no_clock(now):
+    """A computer whose time was an hour ahead, until it was put right."""
+    id_ = now.said()
+    now.time += 3600
+    assert now.left(id_) == 0
+    now.time -= 3600
+    assert now.left(id_) == 0
+    now.yeses.say(id_, "acme", ERP)
+    assert now.left(id_) == 0
+
+
 def test_it_ends_30_minutes_after_the_yes_and_not_after_its_last_use(now):
     id_ = now.said()
     for _ in range(29):

@@ -399,6 +399,8 @@ time to close them: they show as open until they expire, or until **Finish now**
     minutes have passed or you leave the page. A red band over the box says until when, and **Ask again
     from now on** (`Alt`+`W`) ends it. The time counts from the yes, not from the last run. Another tab,
     another profile, a profile that was changed since and a console that was started again ask anew.
+    A profile that is changed at the very moment a run begins ends that run with no row
+    (`PROFILE_CHANGED`): look at the profile, then run it again.
     **Save all rows…** asks each time, as every other page does. The environment of the profile always
     stands beside its name.
   - **What you type is kept,** as a query's is (below): it is there the next day. A value for a bind is
@@ -991,6 +993,8 @@ A `GET` can only `read`, recorded as no run: an operation whose handler says `re
 that it changes nothing ([dispatch](../dispatch/README.md) says when it may). Any other is
 `NOT_A_READ`. A `POST` can `do` (a recorded run), or `start` one that the page does not wait for.
 The Scratch page alone has a yes that holds for a while, in `yeses.py`: no other route asks that.
+One that opens a cursor on a profile gives it `still=unchanged([ROW])`, so no row shows of a profile
+that was changed as the run began (`PROFILE_CHANGED`).
 One that uses a profile asks `screens/production.py` first (`weighed`): its params with what each
 `@last` stands for, in which environment, and what to ask. An operation whose profiles are in what it
 is given, as a pipeline's are in its document, has a line in `NAMED_IN` there. One that takes away
@@ -1155,10 +1159,10 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
 | `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |
 | `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text, in a session and a thread of its own |
-| `GET …/scratch` | `vault.list`: the profiles the Scratch page can run on, and for how long the page's `yes` holds |
+| `GET …/scratch`, `POST …/scratch` | `vault.list`: the profiles the Scratch page can run on. A page that has a `yes` posts it, and hears for how long it holds. No run |
 | `GET …/scratch/ran` | `runs.latest`, `runs.show`: the last texts that ran and have no name |
 | `POST …/scratch/binds` | `db.screen`, which refuses what does more than read, then `query.binds`. No run |
-| `POST …/scratch/rows` | `db.fetch_many`, or `dataset.fetch_many` with no `profile`: the first rows, or the question about production with the id that the yes to it names |
+| `POST …/scratch/rows` | `db.fetch_many`, or `dataset.fetch_many` with no `profile`: the first rows, or the question about production with the id that the yes to it names; and the profile as it is now |
 | `POST …/scratch/ask_again` | none: the console ends the `yes` that it holds |
 | `GET …/cursors/ID`, `POST …/cursors/ID/next`, `…/end`, `…/cells` | none: how those rows go, the next batch, its end, and the whole texts of cells that were cut. They are no runs |
 

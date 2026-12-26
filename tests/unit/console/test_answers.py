@@ -883,7 +883,7 @@ def scratch_of(folder: Path) -> dict[str, Any]:
         closed(open_)
         said = {
             "page": get("scratch"),
-            "held": get(f"scratch?yes={yes}&profile=erp-prod"),
+            "held": browser.post(f"{at}/scratch", {"yes": yes, "profile": "erp-prod"}).json(),
             "binds": browser.post(
                 f"{at}/scratch/binds", {"profile": "erp", "sql": "select :day as day"}
             ).json(),

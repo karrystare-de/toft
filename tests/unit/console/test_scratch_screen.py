@@ -4,7 +4,9 @@ production profile that is asked about once for a while, and the texts that ran 
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -12,10 +14,12 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from toft.console.screens.scratch import ON_A_PROFILE
+from toft.console.server import Limits
 from toft.console.yeses import HOLDS_S, Yeses
 from toft.testing import add_profile, inline_session
 
-from .conftest import Browser, over_own_sessions
+from .conftest import START_S, Browser, over_own_sessions
 from .test_queries_screen import save, when
 
 SCRATCH = "/api/levels/acme/scratch"
@@ -89,6 +93,11 @@ def said_yes(page: Browser, **more: Any) -> str:
     return asked["yes"]["id"]
 
 
+def look(page: Browser, yes: str, on: str = "erp-prod") -> Any:
+    """What the page asks between its runs, with the yes that it has."""
+    return page.post(SCRATCH, {"profile": on, "yes": yes}).json()
+
+
 def runs(operation: str = "db.fetch_many") -> list[str | None]:
     """The environment of each run of the operation, the newest first."""
     with session("acme") as s:
@@ -130,6 +139,21 @@ def test_a_value_that_is_none_of_its_kind_is_told_on_its_field_before_any_questi
     said = run(page, "SELECT :n", binds=[{"name": "n", "kind": "number", "value": "x"}])
     assert [one["field"] for one in said["problems"]] == ["n"]
     assert (said["asks"], said["started"], said["yes"]) == ([], None, None)
+
+
+def test_the_answer_says_what_the_profile_is_as_it_runs(page):
+    """What the page showed may be some seconds old: the answer is what it goes by."""
+    dev = {"name": "erp", "engine": "sqlite", "environment": "dev", "production": False}
+    assert run(page, on="ERP")["profile"].items() >= dev.items()
+    prod = {**dev, "name": "erp-prod", "environment": "prod", "production": True}
+    asked = run(page)
+    assert asked["asks"] and asked["profile"].items() >= prod.items()
+    wrong = [{"name": "n", "kind": "number", "value": "x"}]
+    assert run(page, "SELECT :n", binds=wrong)["profile"].items() >= prod.items()
+    began = run(page, yes=asked["yes"]["id"], said=True)
+    assert began["started"] and began["profile"].items() >= prod.items()
+    assert began["profile"] == page.get(SCRATCH).json()["profiles"][1]
+    assert run(page, "SELECT 1", None)["profile"] is None
 
 
 def test_the_lakes_of_the_level_are_read_with_no_profile_and_no_question(page):
@@ -268,6 +292,22 @@ def test_a_page_that_says_it_was_told_yes_is_not_believed(page, claim):
     assert runs() == []
 
 
+def test_to_look_says_no_yes(page):
+    """The page asks every 15 seconds how it goes, also while its question waits."""
+    asked = run(page)["yes"]["id"]
+    assert look(page, asked)["left_s"] is None
+    said = run(page, yes=asked)
+    assert (said["asks"], said["started"]) == ([ASKS], None)
+    assert runs() == []
+
+
+def test_the_id_of_a_yes_is_taken_from_no_address(page):
+    yes = said_yes(page)
+    refused = page.get(f"{SCRATCH}?profile=erp-prod&yes={yes}")
+    assert (refused.status, refused.error["code"]) == (400, "INVALID_REQUEST")
+    assert look(page, yes)["left_s"] == HOLDS_S
+
+
 def test_the_yes_is_the_profile_s_that_was_asked_about(page, shop):
     with session("acme") as s:
         add_profile(s, "crm-prod", "sqlite", settings={"path": str(shop)}, environment="prod")
@@ -338,6 +378,26 @@ def test_asked_again_from_now_on_and_a_page_that_is_left_end_it(page):
     assert page.post(f"{SCRATCH}/ask_again", {"yes": "gone"}).status == 200
 
 
+def test_it_is_ended_at_once_whatever_the_level_does(start):
+    """A call may have the level to itself for minutes: the yes does not hold as long as that."""
+    began, go = threading.Event(), threading.Event()
+
+    def answer(session: Any, **params: Any) -> dict[str, Any]:
+        began.set()
+        assert go.wait(START_S)
+        return {"profiles": []}
+
+    up = start({"vault.list": answer}, limits=Limits(busy_s=0.2))
+    with ThreadPoolExecutor(1) as pool:
+        busy = pool.submit(up.browser.get, SCRATCH)
+        try:
+            assert began.wait(START_S)
+            assert up.browser.post(f"{SCRATCH}/ask_again", {"yes": "Y"}).status == 200
+        finally:
+            go.set()
+        assert busy.result(START_S).status == 200
+
+
 def test_a_yes_that_comes_after_its_page_was_left_opens_nothing(page):
     asked = run(page)["yes"]["id"]
     page.post(f"{SCRATCH}/ask_again", {"yes": asked})
@@ -362,18 +422,18 @@ def test_a_console_that_starts_again_holds_no_yes(page):
 
 def test_the_page_hears_how_long_its_yes_holds_and_when_it_does_not(page, computer):
     yes = said_yes(page)
-    at = f"{SCRATCH}?yes={yes}&profile=erp-prod"
     computer.later(600)
-    assert page.get(at).json()["left_s"] == 1200
+    assert look(page, yes)["left_s"] == 1200
+    assert look(page, yes)["profiles"] == page.get(SCRATCH).json()["profiles"]
     assert page.get(SCRATCH).json()["left_s"] is None
-    assert page.get(f"{SCRATCH}?yes=made-up&profile=erp-prod").json()["left_s"] is None
+    assert look(page, "made-up")["left_s"] is None
     computer.later(1200)
-    assert page.get(at).json()["left_s"] is None
+    assert look(page, yes)["left_s"] is None
 
 
 def test_a_look_at_the_page_ends_no_yes_of_another_one(page):
     yes = said_yes(page)
-    page.get(f"{SCRATCH}?yes=made-up&profile=erp-prod")
+    look(page, "made-up")
     assert run(page, yes=yes)["started"]
 
 
@@ -399,6 +459,79 @@ def test_everywhere_else_each_call_asks_as_before(page):
     save(page, sql=COUNT)
     body = {"profile": "erp-prod", "size": 50, "once": "q", "binds": []}
     assert page.post("/api/levels/acme/query/orders/rows", body).json()["asks"]
+
+
+# -- a profile that becomes another one as its run begins ------------------------------------------
+
+
+@pytest.fixture
+def other(shop) -> Path:
+    """Another database than the profiles' own."""
+    path = shop.with_name("other.db")
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE orders (id INTEGER, region TEXT)")
+    return path
+
+
+@pytest.fixture(params=["as the session opens", "as the call is made"])
+def meanwhile(request, page) -> Callable[..., None]:
+    """`meanwhile(NAME, **CHANGES)`: the profile is edited once the console let a run of it begin,
+    and before the run reads the profile."""
+    waiting: list[tuple[str, dict[str, Any]]] = []
+
+    def edit() -> None:
+        while waiting:
+            name, changes = waiting.pop()
+            with session("acme") as s:
+                s.dispatch("vault.edit", name=name, **changes).raise_for_error()
+
+    def open_in(level: str, environment: str | None = None) -> Any:
+        own = session(level, environment)
+        if request.param == "as the session opens":
+            edit()
+            return own
+        dispatch = own.dispatch
+
+        def late(*args: Any, **params: Any) -> Any:
+            edit()
+            return dispatch(*args, **params)
+
+        own.dispatch = late
+        return own
+
+    page.console.cursors._open_session = open_in
+    return lambda name, **changes: waiting.append((name, changes))
+
+
+def test_a_run_shows_no_row_of_a_profile_that_was_changed_as_it_began(page, other, meanwhile):
+    yes = said_yes(page)
+    meanwhile("erp-prod", settings={"path": str(other)})
+    now = when(page, run(page, yes=yes)["started"], "ended")
+    assert (now["how"], now["error"]["code"]) == ("failed", "PROFILE_CHANGED")
+    assert "`erp-prod`" in now["error"]["message"] and "Run it again" in now["error"]["hint"]
+    assert (now["rows"], now["batch"]) == (0, None)
+    assert run(page, yes=yes)["asks"] == [ASKS]
+
+
+def test_nor_of_one_that_became_production_s_as_it_began(page, shop, meanwhile):
+    with session("acme") as s:
+        add_profile(s, "any", "sqlite", settings={"path": str(shop)})
+    page.console.environment = "prod"  # so a session of the console's own may use it all the same
+    meanwhile("any", tag="prod")
+    now = when(page, run(page, on="any")["started"], "ended")
+    assert (now["how"], now["error"]["code"], now["batch"]) == ("failed", "PROFILE_CHANGED", None)
+
+
+def test_a_saved_query_s_run_does_the_same(page, other, meanwhile):
+    save(page, "orders", COUNT)
+    at = "/api/levels/acme/query/orders/rows"
+    body = {"profile": "erp-prod", "rev": 1, "size": 50, "binds": []}
+    asks = page.post(at, {**body, "once": "a"}).json()["asks"]
+    assert asks == [ASKS]
+    meanwhile("erp-prod", settings={"path": str(other)})
+    begun = page.post(at, {**body, "once": "b", "confirmed": asks}).json()
+    now = when(page, begun["started"], "ended")
+    assert (now["how"], now["error"]["code"], now["batch"]) == ("failed", "PROFILE_CHANGED", None)
 
 
 # -- its text, and the texts that ran last ---------------------------------------------------------
@@ -439,11 +572,26 @@ def test_the_texts_that_ran_last_are_told_once_each_the_newest_first(page):
     assert [one["sql"] for one in ran(page)] == [f"SELECT {n}" for n in range(15, 9, -1)]
 
 
-def test_a_text_that_history_took_a_password_out_of_is_not_whole(page):
-    sql = "SELECT 1 AS a -- postgresql://scott:tiger7f3a@db7/shop"
-    when(page, run(page, sql, "erp")["started"], "ended")
+@pytest.mark.parametrize(
+    ("comment", "left"),
+    [
+        ("postgresql://scott:tiger7f3a@db7/shop", "<connection string>"),
+        ("password=tiger7f3a", "<redacted>"),
+    ],
+)
+def test_a_text_that_history_took_a_password_out_of_is_not_whole(page, comment, left):
+    when(page, run(page, f"SELECT 1 AS a -- {comment}", "erp")["started"], "ended")
     (one,) = ran(page)
-    assert one["whole"] is False and "tiger7f3a" not in str(one)
+    assert left in one["sql"] and "tiger7f3a" not in str(one)
+    assert one["whole"] is False
+
+
+def test_a_text_with_the_console_s_own_link_is_told_not_at_all(page):
+    """Its page would put it back in the box, where what was taken out of it is missing."""
+    with session("acme", "dev") as s:  # in a notebook: the console takes no such text itself
+        sql = f"SELECT 1 AS a -- {page.console.guard._link_token}"
+        s.dispatch(ON_A_PROFILE, profile="erp", sql=sql).raise_for_error()
+    assert page.get(f"{SCRATCH}/ran").error["code"] == "HOLDS_LINK"
 
 
 def test_a_text_that_ran_last_as_a_saved_query_s_is_not_among_them(page):
@@ -459,6 +607,7 @@ def test_a_text_that_ran_last_as_a_saved_query_s_is_not_among_them(page):
 def test_the_page_is_read_with_no_run(page):
     for path in ("", "/ran"):
         assert page.get(SCRATCH + path).status == 200
+    assert look(page, "made-up")["profiles"]
     with session("acme") as s:
         listed = s.read("runs.list", all=True, wide=True).report["runs"]
     assert {run["operation"] for run in listed if run["parent"] is None} == {"vault.add"}

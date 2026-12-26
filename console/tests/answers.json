@@ -17088,6 +17088,14 @@
         "left_s": null,
         "holds_s": 1800.0
       },
+      "profile": {
+        "name": "erp-prod",
+        "environment": "prod",
+        "classification": "confidential",
+        "has_secret": false,
+        "production": true,
+        "engine": "sqlite"
+      },
       "warnings": []
     },
     "open": {
@@ -17099,6 +17107,14 @@
         "left_s": 1800.0,
         "holds_s": 1800.0
       },
+      "profile": {
+        "name": "erp-prod",
+        "environment": "prod",
+        "classification": "confidential",
+        "has_secret": false,
+        "production": true,
+        "engine": "sqlite"
+      },
       "warnings": []
     },
     "begun": {
@@ -17106,6 +17122,14 @@
       "asks": [],
       "started": "2026-12-22 14:00:00",
       "yes": null,
+      "profile": {
+        "name": "erp",
+        "environment": "dev",
+        "classification": "internal",
+        "has_secret": false,
+        "production": false,
+        "engine": "sqlite"
+      },
       "warnings": []
     },
     "change": {

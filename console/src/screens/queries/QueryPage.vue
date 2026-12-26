@@ -241,7 +241,7 @@ function renamed(name: string, answer: Told): void {
 
 const results = useTemplateRef<InstanceType<typeof ResultCard>>('results')
 /** What would run is a part of the text, all of the edited one, or a revision. */
-const { hears, part, sql: toRun, sqlNow, refusal, take } = useToRun(
+const { hears, part, sql: toRun, sqlNow, refusal, sure, take } = useToRun(
   () => (personal.value ? null : sqlBox.value), () => text.value, () => (editing.value ? edited.value : undefined))
 function toRows(): void {
   if (!results.value?.toRows()) tell('No rows to go to yet')
@@ -345,6 +345,7 @@ const everything = ({ text, name, engine }: Pressed, { profile, binds: given }: 
   sql: text, on: profile, values: given.map((one) => [bindIn(engine, one.name), saidOf(one)]),
 })
 const act = computed(() => {
+  if (!sure.value) return 'Run'
   if (part.value) return part.value.picked ? 'Run the picked text' : `Run statement ${part.value.no}`
   return editing.value ? 'Run the edit' : isLatest.value ? 'Run' : `Run rev ${query.value?.rev}`
 })

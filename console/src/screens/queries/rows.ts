@@ -72,18 +72,19 @@ export function useRows(level: () => string, left: () => void) {
   const live = computed(() => !!shown.value && shown.value.state !== 'ended')
   const at = (...more: string[]) => inLevel(there, 'cursors', shown.value?.cursor ?? '', ...more)
 
-  /** Start a run: what keeps it from starting, or nothing. The rows of the one before go. */
-  async function start(path: string[], body: object, ran: Ran): Promise<Pick<BegunRows, 'problems' | 'asks' | 'yes'>> {
+  /** Start a run: what keeps it from starting, or nothing. The rows of the one before go. `ran` is
+   * what to say over its rows, by the answer when that knows better what was run. */
+  async function start(path: string[], body: object, ran: Ran | ((begun: BegunRows) => Ran)): Promise<Omit<BegunRows, 'started'>> {
     const mine = ++turn
     const begun = await post<BegunRows>(inLevel(there, ...path), body)
     if (!begun.started) return begun
     if (gone || mine !== turn) {
       sayLast(inLevel(there, 'cursors', begun.started, 'end'), { why: 'left' })
-      return { problems: [], asks: [], yes: begun.yes }
+      return { ...begun, problems: [], asks: [] }
     }
     leave()
     shown.value = {
-      ran, cursor: begun.started, state: 'opening', how: null, idle: 0, error: null, runId: null, columns: [], rows: [], places: [],
+      ran: typeof ran === 'function' ? ran(begun) : ran, cursor: begun.started, state: 'opening', how: null, idle: 0, error: null, runId: null, columns: [], rows: [], places: [],
       before: 0, batches: 0, at: null, unreached: null, gone: false,
     }
     look(0)

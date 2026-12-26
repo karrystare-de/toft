@@ -1,4 +1,5 @@
-"""A profile of an environment, wherever a page uses one (a run form, a preset, a saved query): the
+(
+    """A profile of an environment, wherever a page uses one (a run form, a preset, a saved query): the
 call runs in a session of that environment, so the console's own stay where they are, and one of
 production asks first, each time. The Scratch page alone asks once for a while
 (`toft.console.screens.scratch`), and by a rule of its own.
@@ -11,15 +12,20 @@ case: no id, no first part of one, none of personal's.
 A pipeline's profiles are in its document (`NAMED_IN`), which is read as it is now, for each
 question and once more as the call starts. Nothing is held for the call: a document that is saved in
 between with a profile of another environment is refused by the vault, as the call is in the one
-that was asked about."""
+that was asked about. The rows of a query are shown only while its profile is the one that was asked
+about (`unchanged`)."""
+    ""
+)
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from toft.console.cursors import CursorSession, Still
 from toft.console.screens.base import Asked
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params, describe, parse
 from toft.dispatch import OperationInfo
 
@@ -55,6 +61,7 @@ class Weighed:
     environment: str | None
     production: list[str]
     names: list[str]
+    profiles: list[Mapping[str, Any]]  # the rows of those it uses, as the vault has them now
 
     def asks(self, own: Sequence[str]) -> list[str]:
         """`own`, what the operation asks itself, and whether it is production; and when there is
@@ -78,14 +85,16 @@ def weighed(
     used = [] if info.name in TELLS else [p for f in taken for p in _each(meant.get(f))]
     if (named_in := NAMED_IN.get(info.name)) is not None:
         used += named_in(asked, parse(info.params_cls, meant, from_cli=True))
-    of = _environments(asked) if used else {}
-    environments = {name: of.get(str(name).casefold()) for name in used}  # found in any case
+    # found in any case; one that is gone the call itself refuses
+    of = _by_name(asked.read("vault.list")["profiles"]) if used else {}
+    rows = {name: of[str(name).casefold()] for name in used if str(name).casefold() in of}
+    environments = {name: row["environment"] for name, row in rows.items()}
     production = [
         said_of(name, does) for name, where in environments.items() if where == PRODUCTION
     ]
     # the vault refuses a call with profiles of two
     environment = next(filter(None, environments.values()), None)
-    return Weighed(meant, environment, production, list(dict.fromkeys(names)))
+    return Weighed(meant, environment, production, list(dict.fromkeys(names)), list(rows.values()))
 
 
 def said_of(name: str, does: str) -> str:
@@ -97,7 +106,28 @@ def _each(value: Any) -> list[Any]:
     return list(value) if isinstance(value, list | tuple) else [] if value is None else [value]
 
 
-def _environments(asked: Asked) -> dict[str, str | None]:
-    """The environment of each profile, by its name; one that is gone the call itself refuses."""
-    listed = asked.read("vault.list")["profiles"]
-    return {row["name"].casefold(): row["environment"] for row in listed}
+def _by_name(rows: Iterable[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
+    return {row["name"].casefold(): row for row in rows}
+
+
+def unchanged(profiles: Sequence[Mapping[str, Any]]) -> Still:
+    """What a cursor asks of its own session before its call, and once more before its first row is
+    shown: whether each of the `profiles` is what the question was about. The vault marks a profile
+    with the time of its last change, so one that was changed and changed back is another, too."""
+
+    def still(session: CursorSession) -> None:
+        result = session.read("vault.list")
+        result.raise_for_error()
+        now = _by_name(result.report["profiles"])
+        for row in profiles:
+            if now.get(row["name"].casefold()) != row:
+                raise HandlerError(
+                    ErrorCategory.CONFLICT,
+                    "PROFILE_CHANGED",
+                    f"`{row['name']}` was changed or archived as this run began, so nothing of it "
+                    "is shown",
+                    "Look at the profile. Run it again if it is right: it is asked about as it is "
+                    "now.",
+                )
+
+    return still

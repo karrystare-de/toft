@@ -157,6 +157,8 @@ export interface BegunRows {
   /** On the Scratch page, of a profile of production: the yes that the run began with, or the question
    * (`asks`) that waits for one. */
   yes?: Yes | null
+  /** On the Scratch page, the profile as the console has it as it answers; none over the lakes. */
+  profile?: OnWhat['profiles'][number] | null
 }
 
 /** A yes to a profile of production, which the console's server holds for one Scratch page. */

@@ -33,7 +33,7 @@ import QueriesHead from './QueriesHead.vue'
 import ResultCard from './ResultCard.vue'
 import { useRows } from './rows'
 import SaveScratch from './SaveScratch.vue'
-import { bindIn, type LastText, type Library, type OnWhat as On, type Typed } from './shapes'
+import { bindIn, type LastText, type Library, type OnWhat as On, type Profile, type Typed } from './shapes'
 import { type Sent, useToRun } from './torun'
 import { timeOf, useYeses } from './yeses'
 
@@ -92,10 +92,10 @@ const on = computed(() => given.value?.profile || first.value)
 const onLakes = computed(() => on.value === LAKES)
 const profile = computed(() => page.value?.profiles.find(({ name }) => name === on.value))
 const engine = computed(() => (onLakes.value ? 'duckdb' : profile.value?.engine ?? ''))
-const { failure: unasked } = usePoll({
+const { failure: unasked, now: look } = usePoll({
   async ask(signal) {
-    const [asked, yes] = [on.value, yeses.idOf(on.value)]
-    return { asked, yes, answer: await get<On>(inLevel(level, 'scratch'), yes ? { profile: asked, yes } : {}, signal) }
+    const [asked, yes, at] = [on.value, yeses.idOf(on.value), inLevel(level, 'scratch')]
+    return { asked, yes, answer: await (yes ? post<On>(at, { profile: asked, yes }, { signal }) : get<On>(at, {}, signal)) }
   },
   got({ asked, yes, answer }) {
     page.value = answer
@@ -159,7 +159,7 @@ const yeses = useYeses(level, (name, itsTime) => tellClosed(
     return { ...words, hint: [words.hint, said(at)].filter(Boolean).join(' ') }
   } })
 })
-const openUntil = computed(() => (profile.value?.production ? yeses.until(on.value) : null))
+const openUntil = computed(() => yeses.until(on.value))
 async function askAgain(): Promise<void> {
   const name = on.value
   if (await attempt(() => yeses.end(name))) tellClosed(`The next run on ${visible(name)} asks again`)
@@ -169,9 +169,9 @@ async function askAgain(): Promise<void> {
 
 const sqlBox = useTemplateRef<InstanceType<typeof SqlEditor>>('sqlBox')
 const results = useTemplateRef<InstanceType<typeof ResultCard>>('results')
-const { hears, part, sql: toRun, sqlNow, refusal, take } = useToRun(() => sqlBox.value, () => text.value, () => text.value)
-const called = computed(() => (!part.value ? 'The statement' : part.value.picked ? 'The picked text' : `Statement ${part.value.no}`))
-const small = (words: string) => `${words[0]?.toLowerCase()}${words.slice(1)}`
+const { hears, part, sql: toRun, sqlNow, refusal, calledNow, sure, take } = useToRun(() => sqlBox.value, () => text.value, () => text.value)
+const called = computed(() => (!part.value || !sure.value ? 'the statement' : part.value.picked ? 'the picked text' : `statement ${part.value.no}`))
+const large = (words: string) => `${words[0]?.toUpperCase()}${words.slice(1)}`
 const isBlank = computed(() => !text.value.trim())
 
 /** The binds of the statement on the profile, as the console reads them once it knows that the
@@ -203,11 +203,13 @@ watch([toRun, () => profile.value?.name], () => {
 
 /** What a run is of, as it was pressed. The question about production is answered later: what was
  * asked about is what runs, what stands over its rows and what "Save all rows" writes. */
-interface Pressed extends Sent { sql: string; on: string; engine: string; environment: string | null; production: boolean; title: string; size: number; binds: Bind[] }
+interface Pressed extends Sent { sql: string; on: string; engine: string; called: string; size: number; binds: Bind[] }
 const failed = shallowRef<Issue | null>(null)
 const problems = shallowRef<{ field: string; message: string; hint: string }[]>([])
 const asks = shallowRef<{ on: string; said: string; holds: number; again: () => void } | null>(null)
-const running = shallowRef<Pressed | null>(null) // whose rows show
+/** Whose rows show, on the profile as the console had it when they began: this page may not have
+ * heard yet that it was changed. */
+const running = shallowRef<Pressed & { profile: Profile | null } | null>(null)
 const starting = ref(false)
 const fields = useTemplateRef('fields')
 const whyNot = computed(() => {
@@ -215,7 +217,7 @@ const whyNot = computed(() => {
   if (!onLakes.value && !profile.value) return 'Pick what it runs on first'
   return isBlank.value ? 'There is no statement to run' : null
 })
-const does = computed(() => (!part.value ? 'Run' : part.value.picked ? 'Run the picked text' : `Run statement ${part.value.no}`))
+const does = computed(() => (part.value && sure.value ? `Run ${called.value}` : 'Run'))
 
 /** Take what runs now, when all of it is known; else say why not, where its reader is. */
 async function press(): Promise<Pressed | null> {
@@ -240,8 +242,8 @@ async function press(): Promise<Pressed | null> {
   const values = binds.value.length ? fields.value?.given() : []
   if (!values || sql === undefined || !given.value) return null
   keep()
-  const { environment = null, production = false } = profile.value ?? {}
-  return { ...take(), sql, on: was, engine: engine.value, environment, production, title: called.value, size: given.value.size, binds: values }
+  const sent = take()
+  return { ...sent, sql, on: was, engine: engine.value, called: sent.called ?? 'the statement', size: given.value.size, binds: values }
 }
 /** One at a time: of two that were started at once nobody knows whose rows show. */
 async function alone(work: () => Promise<void>): Promise<void> {
@@ -259,27 +261,31 @@ const run = () => alone(async () => {
 })
 /** `said`: its reader says yes to the question about it with this. */
 async function begin(now: Pressed, said = false): Promise<void> {
-  const { sql, size, placed, title } = now
+  const { sql, size, placed } = now
   const lakes = now.on === LAKES
-  const from = lakes ? `the lakes of ${levelName}` : `${now.on}, ${now.environment ?? 'no environment'}`
   failed.value = asks.value = null
   try {
     const begun = await start(['scratch', 'rows'], {
       sql, size, once: crypto.randomUUID(), profile: lakes ? null : now.on,
       ...(lakes ? {} : { binds: now.binds, yes: yeses.idOf(now.on), said }),
-    }, {
-      from: `${from}, ${small(title)}`, what: 'query', size, placed,
-      all: lakes ? { operation: 'dataset.download', sent: { sql }, file: 'rows', sql, on: from } : {
-        operation: 'db.download', sent: { profile: now.on, sql, ...(now.binds.length ? { binds: asJson(now.binds) } : {}) }, file: 'rows',
-        sql, on: from, values: now.binds.map((one) => [bindIn(now.engine, one.name), saidOf(one)]),
-      },
+    }, ({ profile: its }) => {
+      const from = lakes ? `the lakes of ${levelName}` : `${now.on}, ${its?.environment ?? 'no environment'}`
+      return {
+        from: `${from}, ${now.called}`, what: 'query', size, placed,
+        all: lakes ? { operation: 'dataset.download', sent: { sql }, file: 'rows', sql, on: from } : {
+          operation: 'db.download', sent: { profile: now.on, sql, ...(now.binds.length ? { binds: asJson(now.binds) } : {}) }, file: 'rows',
+          sql, on: from, values: now.binds.map((one) => [bindIn(now.engine, one.name), saidOf(one)]),
+        },
+      }
     })
     if (!here) return
+    const { profile: its = null } = begun
+    if (its && page.value) page.value = { ...page.value, profiles: page.value.profiles.map((one) => (one.name === its.name ? its : one)) }
     problems.value = begun.problems
     if (!lakes && !begun.problems.length) yeses.takes(now.on, begun.yes) // a wrong value is told before any yes
-    if (begun.yes?.left_s && closed && notice.value === closed) hide() // it is true no more
+    if (yeses.until(now.on) && closed && notice.value === closed) hide() // it is true no more
     if (begun.asks.length) asks.value = { on: now.on, said: begun.asks.join(' '), holds: begun.yes?.holds_s ?? 0, again: () => void alone(() => begin(now, true)) }
-    else if (!begun.problems.length) running.value = now
+    else if (!begun.problems.length) running.value = { ...now, profile: its }
   } catch (error) {
     failed.value = placed(failureOf(error))
     // the console may have taken the yes before that: the band would say that the next run asks
@@ -301,7 +307,10 @@ watch(asks, (open) => {
 })
 /** Why it failed, as the text here has it. */
 const why = shallowRef<Issue | null>(null)
-watch(() => shown.value?.error, (error) => { why.value = error ? (shown.value?.ran.placed?.(error) ?? error) : null })
+watch(() => shown.value?.error, (error) => {
+  why.value = error ? (shown.value?.ran.placed?.(error) ?? error) : null
+  if (error) void look() // the profile may be another one now
+})
 const rows = computed(() => shown.value && { ...shown.value, error: why.value })
 function toRows(): void {
   if (!results.value?.toRows()) tell('No rows to go to yet')
@@ -317,9 +326,12 @@ const whyNoName = computed(() => {
   if (onLakes.value) return 'A saved query runs on a profile, and not on lake tables'
   if (!profile.value) return 'Pick what it runs on first'
   if (isBlank.value) return 'There is no statement to save'
-  return (part.value?.many ?? 1) > 1 ? 'More than one statement is picked' : null
+  return sure.value && (part.value?.many ?? 1) > 1 ? 'More than one statement is picked' : null
 })
-const nameIt = () => { saving.value = { sql: sqlNow() ?? '', engine: engine.value, called: called.value } }
+function nameIt(): void {
+  failed.value = refusal() // of a very long text it is known only now
+  if (!failed.value) saving.value = { sql: sqlNow() ?? '', engine: engine.value, called: large(calledNow() ?? 'the statement') }
+}
 function named(): void {
   saving.value = null
   void count()
@@ -392,7 +404,7 @@ onBeforeUnmount(() => {
       <SqlEditor ref="sqlBox" v-model="text" label="SQL of the Scratch page" :engine="engine" runs @chooses="hears" @to-rows="toRows" />
       <p v-if="fixed" class="small"><b>What you type is kept nowhere:</b> {{ fixed }}. It is on this page until you leave it, and can run.</p>
       <div v-if="binds.length" class="stack scratch-values">
-        <b class="small">Values of {{ small(called) }}</b>
+        <b class="small">Values of {{ called }}</b>
         <div class="run-fields"><BindFields ref="fields" :level="level" :query="SCRATCH" :engine="engine" :binds="binds" :problems="problems" @kind="keep" /></div>
         <p class="muted small">The values reach only the database: no run, error or log keeps them. They stay in this page until you leave it.</p>
       </div>
@@ -400,7 +412,7 @@ onBeforeUnmount(() => {
     <p v-else-if="!unasked" class="muted">Asking what there is to run on…</p>
     <ErrorBox v-if="failed" :issue="failed" />
     <template v-if="rows && running">
-      <p class="scratch-ran" :title="visible(running.sql.slice(0, 2000))"><b class="small">{{ running.title }} on {{ running.on === LAKES ? 'the lakes' : visible(running.on) }}</b> <OnWhat v-if="running.on !== LAKES" :lakes="false" :environment="running.environment" :production="running.production" /> <span class="mono">{{ visible(running.sql.slice(0, 500).replace(/\s+/g, ' ').trim()) }}</span></p>
+      <p class="scratch-ran" :title="visible(running.sql.slice(0, 2000))"><b class="small">{{ large(running.called) }} on {{ running.on === LAKES ? 'the lakes' : visible(running.on) }}</b> <OnWhat v-if="running.profile" :lakes="false" :environment="running.profile.environment" :production="running.profile.production" /> <span class="mono">{{ visible(running.sql.slice(0, 500).replace(/\s+/g, ' ').trim()) }}</span></p>
       <ResultCard ref="results" :level="level" name="the Scratch page" :now="rows" :whole="whole" @next="next" @end="end()" />
       <div v-if="changesIt" class="row"><KeyButton act="openForm" @press="router.push(pageIn(level, 'commands', changesIt))">Open the form of {{ changesIt }}</KeyButton></div>
     </template>

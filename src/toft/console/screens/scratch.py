@@ -26,7 +26,7 @@ from toft import modules
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.commands import begun
 from toft.console.screens.fields import invalid
-from toft.console.screens.production import PRODUCTION, said_of
+from toft.console.screens.production import PRODUCTION, said_of, unchanged
 from toft.console.screens.queries import BODY, offered, once_and_size, text_of, values_of
 from toft.console.yeses import HOLDS_S
 from toft.core.errors import ErrorCategory, HandlerError
@@ -59,10 +59,11 @@ def scratch(asked: Asked) -> Report:
         named = str(asked.given.get("profile", "")).casefold()
         row = next((row for row in rows if row["name"].casefold() == named), None)
         left = asked.yeses.left_s(yes, asked.level, row or {})
-    return {
-        "profiles": [{**offered(row), "engine": row["platform"]} for row in rows],
-        "left_s": left or None,
-    }
+    return {"profiles": [_offered(row) for row in rows], "left_s": left or None}
+
+
+def _offered(row: Mapping[str, Any]) -> Report:
+    return {**offered(row), "engine": row["platform"]}
 
 
 def _rows(asked: Asked) -> list[Report]:
@@ -99,34 +100,35 @@ def binds(asked: Asked) -> Report:
 def rows(asked: Action) -> Report:
     """Open a cursor on a statement: on a profile, with a value for each bind, or over the lakes
     (no `profile`). Or say what is wrong with a value (`problems`), or what to ask first (`asks`),
-    with the id that the yes to it is to name."""
+    with the id that the yes to it is to name. Each answer has the `profile` as the vault has it
+    now, which may be another than what the page shows: what it says of the run is said by that."""
     once, size = once_and_size(asked)
     sql = text_of(asked, "sql")
     if asked.given.get("profile") is None:
         if asked.given.get("binds"):
             raise invalid("a query of the lakes has no binds", "Reload the page.")
-        return _started(asked.open(ON_THE_LAKES, {"sql": sql, "size": size}, once, None))
+        cursor = asked.open(ON_THE_LAKES, {"sql": sql, "size": size}, once, None)
+        return {**begun(started=cursor), "yes": None, "profile": None}
     row = _row(asked, text_of(asked, "profile"))
     _refuse_changes(asked, sql, row)
     values, problems = values_of(asked.given.get("binds"))
+    profile = _offered(row)
     if problems:
-        return {**begun(problems=problems), "yes": None}
+        return {**begun(problems=problems), "yes": None, "profile": profile}
     yes = None
     if row["environment"] == PRODUCTION:
         yes = _in_force(asked, row)
         if yes is None:
             asks = {"id": asked.yeses.ask(asked.level, row), "left_s": None, "holds_s": HOLDS_S}
-            return {**begun(asks=[said_of(row["name"], "reads")]), "yes": asks}
+            question = begun(asks=[said_of(row["name"], "reads")])
+            return {**question, "yes": asks, "profile": profile}
     params = {"profile": row["name"], "sql": sql, "binds": values, "size": size}
-    return _started(asked.open(ON_A_PROFILE, params, once, row["environment"]), yes)
+    cursor = asked.open(ON_A_PROFILE, params, once, row["environment"], still=unchanged([row]))
+    return {**begun(started=cursor), "yes": yes, "profile": profile}
 
 
 def _refuse_changes(asked: Asked, sql: str, row: Mapping[str, Any]) -> None:
     asked.read("db.screen", from_cli=False, sql=sql, platform=row["platform"])
-
-
-def _started(cursor: str, yes: Report | None = None) -> Report:
-    return {**begun(started=cursor), "yes": yes}
 
 
 def _in_force(asked: Asked, row: Mapping[str, Any]) -> Report | None:
@@ -183,7 +185,8 @@ def _text(asked: Asked, run: Mapping[str, Any]) -> Report:
 
 
 ROUTES: Sequence[Route] = (
-    Route("GET", "scratch", scratch, takes=("yes", "profile")),
+    Route("GET", "scratch", scratch),
+    Route("POST", "scratch", scratch, takes=("yes", "profile")),  # an id is for no address
     Route("GET", "scratch/ran", ran, exact=True),
     Route("POST", "scratch/binds", binds, takes=("profile", "sql"), body=BODY),
     Route("POST", "scratch/rows", rows,

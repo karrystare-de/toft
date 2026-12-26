@@ -16,7 +16,8 @@ reader wants to be asked again. A page that turns to another profile is asked ab
 the yes to the first stays what it was: for that profile, to its own end.
 
 **A page may go without a word**, as a browser that crashes does. Its yes is of no use to anybody
-then: the id was in that page's memory alone. A console that starts again holds none.
+then: the id was in that page's memory alone, and in no address. A console that starts again holds
+none.
 
 A yes is asked for as a call begins (`left_s`). What began before it ended goes on."""
 

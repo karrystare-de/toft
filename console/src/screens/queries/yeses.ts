@@ -22,17 +22,22 @@ export const timeOf = (ms: number): string => {
  * or the console started anew. `left` is told, as the page is left, which profiles were open. */
 export function useYeses(level: string, ended: (profile: string, itsTime: boolean) => void, left: (open: string[]) => void) {
   const all = shallowReactive(new Map<string, Held>())
+  const over = new Set<string>() // by its id: an answer that was on its way opens none of them again
   const at = inLevel(level, 'scratch', 'ask_again')
 
   function drop(profile: string): Held | undefined {
     const had = all.get(profile)
     clearTimeout(had?.timer)
     all.delete(profile)
+    if (had) over.add(had.id)
     return had
   }
   /** What the server said of a yes with a run: it holds, it waits, or there is none. */
   function takes(profile: string, yes: Yes | null | undefined): void {
-    drop(profile)
+    if (yes && over.has(yes.id)) return
+    const had = all.get(profile)
+    if (had?.id === yes?.id) clearTimeout(had?.timer)
+    else drop(profile)
     if (!yes) return
     const ms = yes.left_s === null ? null : yes.left_s * 1000
     all.set(profile, {
