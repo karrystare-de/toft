@@ -95,7 +95,7 @@ class KeptChange:
 @dataclass(frozen=True, kw_only=True)
 class TickRow:
     """That a run ticked an open question of a document, at its `edit`; or, when it `undoes` such
-    a run, unticked it. `question` is its key (`Unticked.key`), which has no word of it."""
+    a run, unticked it. `question` is which one (`checklist.with_tick`), with no word of it."""
 
     run_id: str
     document_id: str

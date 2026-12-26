@@ -131,7 +131,7 @@ async function useHere(): Promise<void> {
         <template v-if="!working.isTheirs">
           <KeyButton v-if="working.isTyped" act="discard" :unavailable="working.fixed ?? working.making" @press="drop">Drop the changes</KeyButton>
           <KeyButton v-if="page.own" act="reset" :unavailable="working.fixed ?? (working.isTyped ? 'Save or drop what you typed first' : working.making)" @press="reset">Back to the built-in one</KeyButton>
-          <KeyButton ref="saveButton" act="keepVersion" look="main" :unavailable="cannotSave" @press="save()">Save<span class="hidden"> the template</span></KeyButton>
+          <KeyButton ref="saveButton" act="keepVersion" look="main" :unavailable="cannotSave" @press="save()">Save the template</KeyButton>
         </template>
       </div>
       <p v-if="notActive(level) && !working.isTheirs" class="muted">{{ notActive(level) }}: its templates can be looked at, and not changed.</p>

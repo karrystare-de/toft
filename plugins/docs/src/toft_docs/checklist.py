@@ -476,20 +476,44 @@ def lines_under(text: str, section: str, but: str = "") -> Under:
     return Under(found, sum(line.ticked and within[at] for at, line in read.boxed.items()))
 
 
-def with_tick(text: str, key: str, *, on: bool) -> str | None:
-    """`text` with the line of this `key` (`Unticked.key`) ticked, or not ticked any more
-    (`on=False`); the same line said twice is one. None when it has no such line to change."""
-    read = _Text(text)
-    at = [
-        line.point.text + 1  # in the box, after its [
-        for line in read.boxed.values()
-        if line.ticked != on and line.whole.hex() == key
-    ]
-    if not at:
+def with_tick(text: str, key: str) -> tuple[str, str] | None:
+    """`text` with the line of this `key` (`Unticked.key`) ticked: every one of it that is not, as
+    the same line said twice is one. And which those were, for `without_tick`: the key, their
+    places among all that say the same, and how many those are. None when there is none to tick."""
+    same = _with_key(text, key)
+    places = [n for n, line in enumerate(same) if not line.ticked]
+    if not places:
         return None
+    which = f"{key} {','.join(map(str, places))} {len(same)}"
+    return _boxed(text, [same[n] for n in places], "x"), which
+
+
+def tick_too(text: str, which: str) -> str | None:
+    """Another `text` with the question ticked that `with_tick` ticked, wherever it says it."""
+    done = with_tick(text, which.partition(" ")[0])
+    return None if done is None else done[0]
+
+
+def without_tick(text: str, which: str) -> str | None:
+    """`text` with those lines not ticked any more that `with_tick` ticked, and no other that says
+    the same. None when that can't be said: there are more or fewer of them by now, or one of
+    those is not ticked."""
+    key, places, many = which.split(" ")
+    same = _with_key(text, key)
+    if len(same) != int(many):
+        return None
+    ticked = [same[int(n)] for n in places.split(",")]
+    return _boxed(text, ticked, " ") if all(line.ticked for line in ticked) else None
+
+
+def _with_key(text: str, key: str) -> list[_Line]:
+    return [line for line in _Text(text).boxed.values() if line.whole.hex() == key]
+
+
+def _boxed(text: str, lines: Iterable[_Line], mark: str) -> str:
     letters = list(text)
-    for place in at:
-        letters[place] = "x" if on else " "
+    for line in lines:
+        letters[line.point.text + 1] = mark  # in the box, after its [
     return "".join(letters)
 
 

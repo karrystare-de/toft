@@ -301,6 +301,59 @@ def test_a_tick_can_be_undone_also_when_something_was_written_since(s):
     refused(s.dispatch("docs.undo", run_id=b), "CHANGED_SINCE")
 
 
+WHO = "- [ ] Who owns it?\n"
+TICKED = WHO.replace("[ ]", "[x]")
+TOP = "## Open questions\n\n"
+
+
+def test_an_undo_unticks_the_line_that_was_ticked_and_none_that_says_the_same(s):
+    was = TOP + TICKED + "- [ ] When?\n" + WHO
+    id_ = new(s, "Orders", was)
+    run = ok(tick(s, id_, line=5))["undo"]
+    assert show(s, id_)["text"] == TOP + TICKED + "- [ ] When?\n" + TICKED
+    ok(s.dispatch("docs.undo", run_id=run))
+    assert show(s, id_)["text"] == was
+
+
+def test_a_question_that_stands_twice_is_ticked_and_unticked_as_one(s):
+    was = TOP + WHO + TICKED + WHO
+    id_ = new(s, "Orders", was)
+    run = ok(tick(s, id_, line=3))["undo"]
+    assert show(s, id_)["text"] == TOP + TICKED * 3
+    ok(s.dispatch("docs.undo", run_id=run))
+    assert show(s, id_)["text"] == was
+
+
+def test_an_undo_goes_by_the_place_when_the_owners_own_was_changed_since(s):
+    id_ = new(s, "Orders", TOP + TICKED + WHO)
+    run = ok(tick(s, id_, line=4))["undo"]
+    ok(s.dispatch("docs.save", doc=id_, text=TOP + WHO + TICKED))
+    ok(s.dispatch("docs.undo", run_id=run))
+    assert show(s, id_)["text"] == TOP + WHO + WHO
+
+
+@pytest.mark.parametrize(
+    "now",
+    [TICKED + WHO, TICKED * 3, TICKED + "- [x] Who owns this?\n"],
+    ids=["unticked", "one more", "reworded"],
+)
+def test_an_undo_that_cant_say_which_line_it_was_is_refused(s, now):
+    id_ = new(s, "Orders", TOP + TICKED + WHO)
+    run = ok(tick(s, id_, line=4))["undo"]
+    ok(s.dispatch("docs.save", doc=id_, text=TOP + now))
+    refused(s.dispatch("docs.undo", run_id=run), "CHANGED_SINCE")
+    assert show(s, id_)["text"] == TOP + now
+
+
+def test_an_undo_leaves_the_owners_tick_in_a_text_that_was_typed_before_it_too(s):
+    id_ = new(s, "Orders", TOP + TICKED + WHO)
+    done = ok(tick(s, id_, line=4))
+    mine = {"writer": "page", "number": 1, "base": show(s, id_)["edit"]}
+    ok(s.dispatch("docs.undo", run_id=done["undo"]))
+    ok(s.dispatch("docs.draft", id=id_, text="Above\n\n" + TOP + TICKED + TICKED, **mine))
+    assert show(s, id_)["text"] == "Above\n\n" + TOP + TICKED + WHO
+
+
 def test_a_tick_stays_in_a_text_that_was_typed_before_it(s):
     """A page has the document open, with something typed that is not sent yet."""
     id_ = new(s, "Orders", ASKED)

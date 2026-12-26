@@ -20,7 +20,8 @@ from toft_docs.checklist import (
     put_missing,
     take_entry_out,
     take_out,
-    with_tick,
+    tick_too,
+    without_tick,
 )
 from toft_docs.templates_catalog import TickRow
 
@@ -63,7 +64,8 @@ def _ticked(tick: TickRow | None, text: str) -> str:
     """Another text with that question ticked too, or unticked; as it is when it has none such."""
     if tick is None:
         return text
-    return with_tick(text, tick.question, on=tick.undoes is None) or text
+    change = tick_too if tick.undoes is None else without_tick
+    return change(text, tick.question) or text
 
 
 def _undone(carried: Collection[CarriedRow | TickRow]) -> set[str | None]:

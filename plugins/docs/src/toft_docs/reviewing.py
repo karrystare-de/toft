@@ -34,7 +34,7 @@ from toft_docs import clock
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.carrying import KEPT_FOR
 from toft_docs.catalog import Current, DocsCatalog, DocumentRow
-from toft_docs.checklist import Unticked, with_tick
+from toft_docs.checklist import Unticked, with_tick, without_tick
 from toft_docs.daily import KIND as DAILY_LOG
 from toft_docs.documents import Documents
 from toft_docs.kinds import kind_of
@@ -367,19 +367,23 @@ class TickQuestion(DocsChange):
         found.whole  # noqa: B018 - one made halfway has no text
         documents.unsaid(found.title)
         ticked: list[Unticked] = []
+        which = ""
 
         def change(now: Current) -> str | None:
+            nonlocal which
             ticked[:] = [
                 one
                 for one, _ in asked_in(now.text).open
                 if (one.line == p.line if p.key is None else one.key == p.key)
             ][:1]
-            return with_tick(now.text, ticked[0].key, on=True) if ticked else None
+            done = with_tick(now.text, ticked[0].key) if ticked else None
+            if done is None:
+                return None
+            text, which = done
+            return text
 
         with documents.to_write() as catalog:
-            edit = keep_tick(
-                catalog, found.id, change, lambda: ticked[0].key, run_id=request.run_id
-            )
+            edit = keep_tick(catalog, found.id, change, lambda: which, run_id=request.run_id)
             if edit is None:
                 raise HandlerError(
                     ErrorCategory.CONFLICT,
@@ -412,8 +416,9 @@ def keep_tick(
     run_id: str,
     undoes: str | None = None,
 ) -> int | None:
-    """Make `change` of the document's text, and keep that this `question` (its key, once `change`
-    found it) was ticked, or unticked. The edit that did it; None when `change` gave no text."""
+    """Make `change` of the document's text, and keep that this `question` (as `with_tick` names
+    it, once `change` found it) was ticked, or unticked. The edit that did it; None when `change`
+    gave no text."""
     edit = 0
 
     def also(row: DocumentRow, _: bool) -> None:
@@ -431,10 +436,11 @@ def keep_tick(
 
 
 def take_back_tick(documents: Documents, tick: TickRow, run_id: str) -> Report:
-    """Untick a question that a run ticked, while it still says what it did."""
+    """Untick a question that a run ticked, while it still says what it did, and which one it was
+    can be told from others that say the same."""
 
     def change(now: Current) -> str | None:
-        return with_tick(now.text, tick.question, on=False)
+        return without_tick(now.text, tick.question)
 
     with documents.to_write() as catalog:
         edit = keep_tick(
