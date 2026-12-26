@@ -17,6 +17,31 @@ npm run dev                     # builds again at every change: start toft conso
 
 CI builds the page again and fails when it is not what is committed.
 
+## The tests in CI
+
+CI runs the console's front end in three parts, each on a runner of its own. The first one also has
+lint, types and the build. `shards.ts` deals the test files to them, the longest first, each to the
+part with the least so far: a new file goes by its size, and the few that take much longer than their
+size tells stand there with their seconds. To run one part as CI does:
+
+```sh
+npm run test -- --shard=2/3
+```
+
+A part has five minutes, and should stay well under 200 seconds on a slow runner. When one gets slow:
+
+- Look at its log, which has the time of each file (`✓ tests/pressed.test.ts (165 tests) 40000ms`).
+  When one part takes much longer than the others, bring the seconds in `shards.ts` up to date.
+- Runners differ: one takes half as long again as another over the same tests.
+- The time goes into drawing pages, not into waiting: a test's clock is made up (`later(500)` takes no
+  half second). A test file that opens every page takes as long as hundreds of other tests, so put a
+  new thing to look for on every page into one that opens them already.
+- Nothing may hold on to a page that its test closed: at 10 MB each, a file of a hundred pages spent a
+  third of its time on collecting them. `tests/forgotten.test.ts` fails then, and a heap snapshot
+  (`node:v8`, `writeHeapSnapshot`) says who holds it.
+- No file can be split over two parts, so a file that takes a third of all the tests' time is as long
+  as its part.
+
 ## Where things are
 
 | Path | What it has |

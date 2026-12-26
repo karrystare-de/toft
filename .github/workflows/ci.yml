@@ -251,10 +251,19 @@ jobs:
   # file names and none of their install scripts. The page it builds is committed
   # (src/toft/console/web), as the owner may have no Node: it is built again here, and what is
   # committed must be that, byte for byte.
-  console:
-    name: console front end
+  #
+  # In three parts: in one it took 189 to 289 s, and more than 300 s on a slow runner. Each part runs
+  # the test files that console/shards.ts deals to it, and the first the checks that are no tests.
+  # When a part gets slow, make its tests quicker first: that file says which take long.
+  console-parts:
+    name: console front end, part ${{ matrix.part }} of ${{ matrix.parts }}
     timeout-minutes: 5
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+        parts: [3]
     defaults:
       run:
         shell: bash
@@ -274,15 +283,20 @@ jobs:
         working-directory: console
         # strict: a package that takes only a newer Node fails here, not on somebody's machine
         run: npm ci --ignore-scripts --engine-strict
-      - name: Lint, types and tests
-        if: steps.scope.outputs.skip != 'true'
+      - name: Lint and types
+        if: steps.scope.outputs.skip != 'true' && matrix.part == 1
         working-directory: console
         run: |
           npm run lint
           npm run types
-          npm run test
-      - name: The committed page is this build
+      - name: Tests (part ${{ matrix.part }} of ${{ matrix.parts }})
         if: steps.scope.outputs.skip != 'true'
+        working-directory: console
+        env:
+          PART: ${{ matrix.part }}/${{ matrix.parts }}
+        run: npm run test -- --shard="$PART"
+      - name: The committed page is this build
+        if: steps.scope.outputs.skip != 'true' && matrix.part == 1
         working-directory: console
         run: |
           npm run build
@@ -293,6 +307,20 @@ jobs:
             echo "$changes"
             exit 1
           fi
+
+  # The check `console front end`, as the Windows one above: it passes only when each part passed.
+  console:
+    name: console front end
+    needs: console-parts
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part of the console passed
+        env:
+          RESULT: ${{ needs.console-parts.result }}
+        run: |
+          echo "The console's parts: $RESULT"
+          [ "$RESULT" = success ]
 
   # The end-to-end tests: a real runtime (uv builds its venv from the package store, which its
   # one download fills: the only step that uses the network), a real worker, JupyterLab and
