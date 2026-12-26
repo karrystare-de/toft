@@ -355,7 +355,8 @@ def every_level(folder: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
     """What is said of the levels side by side, in a home of their own: one with something of most
     things, one whose documents can't be read, and an archived one. They were made today, so each
     has one line of each trend. And the week of 24 December 2026 in all of them: `week` has when the
-    tenants are busy, `mine` what personal has, `free` when personal has time."""
+    tenants are busy, `mine` what personal has, `free` when personal has time. For the schedule it is
+    16:00 on the 22nd, whenever this runs: no hour of an entry is over, and what is free is to come."""
 
     def steady(value: Any, key: str = "", by: str = "") -> Any:  # what differs by day and computer
         if key in ("start", "end", "now") and "T" in value:  # each computer has a zone of its own
@@ -371,6 +372,8 @@ def every_level(folder: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
 
     with monkeypatch.context() as patched:
         patched.setenv("TOFT_HOME", str(folder / "toft"))
+        now = datetime(2026, 12, 22, 16).astimezone(UTC)  # by the clock of each computer
+        patched.setattr("toft_schedule.clock.now", lambda: now)
         make_tenants("acme", "borealis", "corvid")
         with Session("acme", opened_by="script") as s:
 
