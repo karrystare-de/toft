@@ -3,13 +3,15 @@ description, tags) and the query catalog (engine, latest revision), and those th
 word searched for.
 
 A word is looked for as part of a name, a description or a tag, and as whole words of the
-latest revision's SQL, through the catalog's search index, in any case and with or without its
-marks. The best first: a query that has the marks as they were typed, then one whose name holds
-more of the words, then more of them in its tags or description, then the SQL as the search index
-ranks it, then by name."""
+latest revision's SQL (or as the start of one, while it is typed), through the catalog's search
+index, in any case and with or without its marks. The best first: a query that has the marks as
+they were typed, then one whose name holds more of the words, then more of them in its tags or
+description, then the SQL as the search index ranks it, then by name. A search of the SQL alone
+goes by that rank. A hit says the line of its SQL that holds the most of the words (`line_of`)."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property
@@ -17,7 +19,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.personal import read_levels
-from toft.core.search import Typed, folded, snippet_of
+from toft.core.search import Typed, folded, highlighted, snippet_of
 from toft.dispatch.named import NamedArtifact
 from toft_query.catalog import NO_CHANGE, Change, QueryCatalog, QueryRow
 from toft_query.saved import UPGRADE, SavedQueries, unfinished
@@ -32,6 +34,7 @@ LINE = {
     "updated": str,
     "id": str,
 }
+_LINE_END = re.compile(r"\r\n|\r|\n")
 RANKED_WORDS = 32  # the search index ranks and marks this many: more in one FTS5 query is refused
 
 
@@ -83,12 +86,20 @@ class Level:
 
 @dataclass(frozen=True)
 class Hit:
-    """A query that holds every word, whether it has the marks that were typed, and its SQL around
-    the words it holds (None: none of them)."""
+    """A query that holds every word, whether it has the marks that were typed, its SQL around the
+    words it holds (None: none of them), and the number and the text of the line that holds the
+    most of them (`line_of`)."""
 
     query: Listed
     as_typed: bool
     snippet: str | None
+    line: int | None = None
+    in_line: str | None = None
+
+    def told(self, wide: bool) -> dict[str, Any]:
+        """It as search gives it, with the words of its line when that is a `wide` one."""
+        said = {**self.query.told(wide), "line": self.line, "snippet": self.snippet}
+        return {**said, "in_line": self.in_line} if wide else said
 
 
 def levels(saved: SavedQueries, warnings: list[Issue]) -> Iterator[Level]:
@@ -108,18 +119,21 @@ def levels(saved: SavedQueries, warnings: list[Issue]) -> Iterator[Level]:
         yield Level(queries, level.catalog)
 
 
-def found(level: Level, words: Sequence[str], limit: int) -> list[Hit]:
-    """The level's queries that hold every one of `words`, the best first, up to `limit`."""
+def found(
+    level: Level, words: Sequence[str], limit: int, *, starts: bool = False, sql_alone: bool = False
+) -> list[Hit]:
+    """The level's queries that hold every one of `words`, the best first, up to `limit`. With
+    `starts`, a word of the SQL may only start so; with `sql_alone`, the SQL holds them all."""
     catalog, left = level.catalog, level.queries
     keys = {folded(word): word for word in words}
     for key, word in keys.items():
         if not left:
             return []
-        in_sql = catalog.with_word(word) if catalog is not None else set()
-        left = [q for q in left if q.artifact.id in in_sql or key in q.name_key or _said(q, key)]
+        in_sql = catalog.with_word(word, starts=starts) if catalog is not None else set()
+        left = [q for q in left if q.artifact.id in in_sql or not sql_alone and _is_called(q, key)]
     marked = list(keys.values())[:RANKED_WORDS]
-    ranks = catalog.ranked(marked) if catalog is not None else {}
-    typed = Typed(words)
+    ranks = catalog.ranked(marked, starts=starts) if catalog is not None else {}
+    typed = Typed(words, starts=starts)
 
     def sql_of(q: Listed) -> str | None:
         return catalog.indexed(q.artifact.id) if catalog and q.artifact.id in ranks else None
@@ -131,16 +145,45 @@ def found(level: Level, words: Sequence[str], limit: int) -> list[Hit]:
     has_marks = {q.artifact.id: as_typed(q) for q in left}
 
     def order(q: Listed) -> tuple[bool, int, int, float, str]:
-        in_name = sum(key in q.name_key for key in keys)
-        said = sum(_said(q, key) for key in keys)
+        named = () if sql_alone else keys
+        in_name = sum(key in q.name_key for key in named)
+        said = sum(_said(q, key) for key in named)
         rank = ranks.get(q.artifact.id, 0.0)  # bm25 is below 0
         return not has_marks[q.artifact.id], -in_name, -said, rank, q.name_key
 
-    best = sorted(left, key=order)[:limit]
-    return [
-        Hit(q, has_marks[q.artifact.id], snippet_of(sql, marked) if (sql := sql_of(q)) else None)
-        for q in best
+    def hit(q: Listed) -> Hit:
+        if not (sql := sql_of(q)):
+            return Hit(q, has_marks[q.artifact.id], None)
+        snippet = snippet_of(sql, marked, starts=starts)
+        line = line_of(sql, marked, starts=starts)
+        return Hit(q, has_marks[q.artifact.id], snippet, *(line or ()))
+
+    return [hit(q) for q in sorted(left, key=order)[:limit]]
+
+
+def line_of(sql: str, words: Sequence[str], *, starts: bool = False) -> tuple[int, str] | None:
+    """The first line of `sql` that holds the most of `words`: its number from 1, as an editor
+    counts them, and its text around them, each marked (`snippet_of`). None when none does: a word
+    such as `customer_id` may stand on two lines."""
+    held = [
+        (number, line)
+        for number, line in enumerate(_LINE_END.split(sql), 1)
+        if highlighted(line, words, starts=starts) is not None
     ]
+    if not held:
+        return None
+
+    def has(line: str) -> int:
+        return sum(highlighted(line, [word], starts=starts) is not None for word in words)
+
+    number, line = max(held, key=lambda one: has(one[1])) if len(words) > 1 else held[0]
+    said = snippet_of(line, words, starts=starts)
+    assert said is not None  # it holds one
+    return number, said.strip()
+
+
+def _is_called(query: Listed, key: str) -> bool:
+    return key in query.name_key or _said(query, key)
 
 
 def _said(query: Listed, key: str) -> bool:

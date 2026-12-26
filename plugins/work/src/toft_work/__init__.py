@@ -16,6 +16,7 @@ from toft_work.lines import ReadLine
 from toft_work.listing import HANDLERS as READS
 from toft_work.many import CreateFor, UndoFor
 from toft_work.params import TASK, TASK_NAMES
+from toft_work.searching import HANDLERS as SEARCHES
 from toft_work.several import HANDLERS as SEVERAL
 from toft_work.undo import Undo, Undoable
 
@@ -24,6 +25,7 @@ MODULE = ModuleSpec(
     ModuleConfig,
     (
         *READS,
+        *SEARCHES,
         ReadLine,
         *CHANGES,
         CreateFor,

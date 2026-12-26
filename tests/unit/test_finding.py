@@ -43,6 +43,7 @@ FINDS: dict[str, dict[str, Any]] = {
     "work.initiatives.name": {},
     "work.list.title": {},
     "work.names.typed": {},
+    "work.search.text": {},
 }
 # where more than one thing is called so
 MANY = {"artifacts.counts": 5, "artifacts.find": 5, "artifacts.search": 5, "docs.list": 2}

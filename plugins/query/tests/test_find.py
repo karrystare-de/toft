@@ -251,6 +251,46 @@ def test_words_are_found_without_their_marks_in_any_order(s, typed):
     }
 
 
+def test_the_start_of_a_word_is_enough_while_somebody_types(s):
+    save(s, name="ledger", sql="SELECT customer_id\nFROM invoices")
+    for text in ("cust", "customer_i", "inv CUSTOMER"):
+        assert names(s.dispatch("query.search", text=text)) == []
+        assert names(s.dispatch("query.search", text=text, part=True)) == ["ledger"], text
+    assert names(s.dispatch("query.search", text="ustomer", part=True)) == []  # not inside one
+
+
+def test_a_hit_says_the_line_of_the_sql_that_holds_the_most_words(s):
+    sql = "SELECT region,\r\n  sum(amount)\r\nFROM orders\r\nWHERE region = 'EU'  AND amount > 1\n"
+    save(s, sql=sql)
+
+    def said(text: str, **more) -> tuple:
+        (row,) = ok(s.dispatch("query.search", text=text, wide=True, **more))["queries"]
+        return row["line"], row["in_line"]
+
+    assert said("region") == (1, "SELECT **region**,")
+    assert said("amount region") == (4, "WHERE **region** = 'EU' AND **amount** > 1")
+    assert said("reg am", part=True) == (4, "WHERE **region** = 'EU' AND **amount** > 1")
+    assert said("orders") == (3, "FROM **orders**")
+    save(s, sql="SELECT 1")
+    assert said("orders") == (None, None)  # it is only called so
+    save(s, sql="SELECT customer\n_id FROM t")
+    assert said("customer_id") == (None, None)  # one word on two lines: the snippet has both
+
+
+def test_a_search_of_the_sql_alone_goes_by_the_sql_alone(s, personal):
+    save(s, name="amounts", sql="SELECT 1", description="amount of a region")
+    save(s, name="amount-too", sql="SELECT 1, 2, 3, 4, amount, 5, 6, 7 FROM t")
+    save(s, name="often", sql="SELECT amount, amount, amount")
+    save(s, name="split-region", sql="SELECT amount, 1, 2, 3, 4, 5, 6, 7, 8, 9")
+    save(personal, name="mine", sql="SELECT amount FROM region")
+    assert names(s.dispatch("query.search", text="amount"))[0] == "amounts"
+    found = names(s.dispatch("query.search", text="amount", sql=True))
+    assert found[0] == "often" and set(found) == {
+        "often", "amount-too", "split-region", "personal:mine",
+    }  # fmt: skip
+    assert names(s.dispatch("query.search", text="amount region", sql=True)) == ["personal:mine"]
+
+
 def test_what_has_the_marks_as_they_were_typed_comes_first(s, personal):
     save(s, name="doi-doi", sql="SELECT 1", description="doi doi")
     save(s, name="hill", sql="SELECT 'đồi, doi'")

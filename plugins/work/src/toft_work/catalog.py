@@ -329,6 +329,17 @@ class WorkCatalog(Catalog):
         )
         return [_listed(row) for row in rows]
 
+    def described(self, *, closed: bool, but: Collection[str]) -> list[tuple[str, str]]:
+        """Every task that is left to do, or that is `closed`, and none of `but`: its id and its
+        description, in the order of a list."""
+        rows = self.query(
+            f"""SELECT t.id, ifnull(t.description, '') AS said FROM tasks t
+            WHERE (t.closed_at IS NOT NULL) = ? AND t.id NOT IN (SELECT value FROM json_each(?))
+            {_ORDER}""",
+            (closed, json.dumps(list(but))),
+        )
+        return [(row["id"], row["said"]) for row in rows]
+
     def count(self, wanted: Wanted) -> dict[str, int]:
         """How many of the tasks `wanted` keeps have each status."""
         where, values = wanted.where()

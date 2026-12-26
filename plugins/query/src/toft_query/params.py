@@ -306,6 +306,17 @@ class SearchParams(Params):
             "unrecorded": True,
         }
     )
+    part: bool = field(
+        default=False,
+        metadata={"help": "The start of a word of the SQL is enough, as while you type."},
+    )
+    sql: bool = field(
+        default=False,
+        metadata={
+            "help": "Look in the SQL alone, the best match there first: a query that is only "
+            "called so, or described so, is left out."
+        },
+    )
     limit: int = field(default=20, metadata={"help": "At most this many (default 20)."})
     wide: bool = _wide()
 
