@@ -3,6 +3,8 @@ touched must not be there, and one that was must not be missing."""
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from datetime import date, datetime, time, timedelta
 
 import pytest
@@ -105,6 +107,20 @@ def test_each_level_tells_its_own(s, personal, on):
 def test_a_level_without_documents_has_written_nothing_and_no_catalog_is_made(s, on):
     assert written(s) == {"documents": [], "total": 0, "logs": []}
     assert not catalog_file("t", "docs").exists() and not catalog_file("t", "runs").exists()
+
+
+def test_one_that_artifacts_lost_is_told_and_comes_back_with_the_repair(s, on):
+    lost = new(s, "What I found")
+    new(s, "Kept")
+    with closing(sqlite3.connect(catalog_file(module="artifacts"))) as con, con:
+        con.execute("DELETE FROM artifacts WHERE id = ?", (lost,))
+    result = s.dispatch("docs.written", **WEEK)
+    assert result.ok and [one["title"] for one in result.report["documents"]] == ["Kept"]
+    (said,) = result.warnings
+    assert said.code == "DOCUMENT_UNREGISTERED" and "1 document(s) are left out" in said.message
+    assert "toft docs doctor --repair" in said.hint
+    ok(s.dispatch("docs.doctor", repair=True))
+    assert s.dispatch("docs.written", **WEEK).warnings == () and len(titles(s)) == 2
 
 
 def test_there_are_more_than_it_lists(s, on):

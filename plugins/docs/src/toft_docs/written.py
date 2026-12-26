@@ -5,7 +5,8 @@ at a week (the day plugin's `day.week`).
 Its text as it was before them and as it was after them are compared: one that only had its
 `[[links]]` follow a new title was not written by anybody, and one that was changed and changed
 back says what it said. The daily logs are told by their days alone, whenever a line of one was
-changed. What is in the trash is left out."""
+changed. What is in the trash is left out; one that artifacts lost has no title to tell it by, and a
+warning says how many those are."""
 
 from __future__ import annotations
 
@@ -14,8 +15,10 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.days import parse_day
+from toft.core.errors import ErrorCategory
 from toft.core.mentions import mentions_in
 from toft.core.params import Params
 from toft.core.personal import from_tenant
@@ -69,12 +72,19 @@ class Written(DocsRead):
                 "documents": lines[: p.limit],
                 "total": len(lines),
                 "logs": [{"day": day, "id": id_} for day, id_ in logs.items()],
-            }
+            },
+            warnings=self.lost(len(found) - len(lines)),
         )
 
+    def lost(self, many: int) -> tuple[Issue, ...]:
+        if not many:
+            return ()
+        said = f"{many} document(s) are left out: toft's artifacts lost them, and their titles"
+        hint = f"Bring them back: {self.documents.repair}"
+        return (Issue("DOCUMENT_UNREGISTERED", said, hint, ErrorCategory.CONFLICT),)
+
     def about(self, ids: list[str]) -> dict[str, dict[str, Any]]:
-        """What artifacts has of these documents. One that it lost is left out: the lists of
-        documents say so."""
+        """What artifacts has of these documents, but for those that it lost."""
         if not ids:
             return {}
         level = "tenant" if from_tenant(self.documents.tenant) else "personal"

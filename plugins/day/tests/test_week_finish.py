@@ -172,6 +172,16 @@ def test_a_task_that_got_done_and_that_artifacts_lost_refuses_it_until_it_is_bac
     assert finish(s)["done"] == 1
 
 
+def test_a_document_that_artifacts_lost_refuses_it_until_it_is_back(s):
+    id_ = ok(s.dispatch("docs.new", title="What I found"))["id"]
+    rows("artifacts", "DELETE FROM artifacts WHERE id = ?", id_)
+    error = refused(s.dispatch("day.week_finish"), "DOCUMENT_UNREGISTERED")
+    assert "is not finished" in error.message and "toft docs doctor --repair" in error.hint
+    assert weeks() == []
+    ok(s.dispatch("docs.doctor", repair=True))
+    assert finish(s)["written"] == 1
+
+
 def test_it_says_how_many_are_left(s):
     for title in "abc":
         new(s, title)
