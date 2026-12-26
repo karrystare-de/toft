@@ -405,8 +405,9 @@ time to close them: they show as open until they expire, or until **Finish now**
     not: it is on the page until you leave it.
   - **Save as query…** (`Ctrl`+`S`) asks for a name, and takes the statement at the cursor along. It
     stays in the box too. One on the lakes can't be saved yet: a saved query runs on a profile.
-  - **The last texts that ran** stand below, the newest six. `Enter` on one puts it at the end of the
-    box and leaves the profile as it is; a button offers the one it ran on. **Undo** takes it out again.
+  - **The last texts that ran** stand below, the newest six. `Alt`+`Q` goes to the first, the arrows walk
+    them, and `Enter` puts one at the end of the box and leaves the profile as it is; a button offers
+    the one it ran on. **Undo** takes it out again.
     History keeps a text without the passwords in it, so one that held any stands there but can't be
     put back: it is another text now.
   - **When you leave** by the menu, a tab or another level, the cursor closes, and the page says so and

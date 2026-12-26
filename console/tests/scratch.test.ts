@@ -351,6 +351,16 @@ describe('production', () => {
     await yes(page)
     expect(runs(page).map(({ sql }) => sql)).toEqual(['select 1', 'select 1'])
   })
+  it('no notice says that the next run asks once it does not', async () => {
+    const page = await show(onProd())
+    await run(page)
+    await yes(page)
+    await page.press('Alt+W')
+    expect(notice.value?.text).toBe('The next run on erp-prod asks again')
+    await run(page)
+    await yes(page)
+    expect([band(page)?.includes('open until'), notice.value]).toEqual([true, null])
+  })
   it('a value that is none of its kind ends no yes', async () => {
     const server = onProd()
     const rows = server.answers[`POST ${AT}/scratch/rows`] as (asked: Asked) => unknown
@@ -650,7 +660,6 @@ describe('the last texts that ran', () => {
     expect(lines).toHaveLength(4)
     expect(lines[0]).toMatch(/delete from sales.orders.*lake tables.*failed/)
     expect(lines[2]).toMatch(/select count\(\*\) as n from orders.*erp-prod prod.*succeeded/)
-    expect(page.all('.ran-texts td:nth-child(3) a')[2]?.getAttribute('href')).toBe(`/l/acme/runs/${onProd.run_id}`)
   })
   it('one goes to the end of the box, as a statement of its own; the profile stays, and the one it ran on is offered', async () => {
     const page = await show(server('select 9 -- nine'))
@@ -669,6 +678,18 @@ describe('the last texts that ran', () => {
     await page.click(page.the('.ran-texts button', 'select count(*)'))
     await page.press('Alt+Z')
     expect(await textIn(page)).toBe('select 9')
+  })
+  it('are walked by keyboard: Alt+Q goes to the first one, and Enter puts the one with the focus in the box', async () => {
+    const page = await show(server('select 9'))
+    await page.press('Alt+Q')
+    expect(document.activeElement).toBe(page.all('.ran-texts tbody tr')[0])
+    await page.press('ArrowDown')
+    await page.press('ArrowDown')
+    expect(document.activeElement).toBe(page.all('.ran-texts tbody tr')[2])
+    await page.press('Enter')
+    await settled()
+    expect(await textIn(page)).toBe(`select 9;\n\n${onProd.sql}`)
+    expect(runs(page)).toEqual([]) // it is put there, and runs when it is asked to
   })
   it('one that is in the box already is not put there twice: the cursor goes to it', async () => {
     const page = await show(server(`select 9;\n${onProd.sql};\nselect 8`))

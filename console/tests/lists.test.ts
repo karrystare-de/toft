@@ -39,6 +39,7 @@ const LISTS: Record<string, List> = {
   Library: { at: 'library', answers: of('library'), rows: 'table.library-files tbody tr', filter: 'Find a file', rest: '100 of 120 shown' },
   Lakes: { at: 'lakes', answers: of('lakes'), rows: '.lake tbody tr', filter: 'Find a table or a column' },
   Queries: { at: 'queries', answers: of('queries'), rows: 'table.queries tbody tr', filter: 'Search queries', rest: '3 of 120 shown' },
+  'The last texts that ran': { at: 'scratch', answers: of('scratch'), rows: 'table.ran-texts tbody tr', on: 'row' },
   Pipelines: { at: 'pipelines', answers: of('pipelines'), rows: 'table.pipelines tbody tr', filter: 'Filter pipelines' },
   'Tools, by module': { at: 'tools', answers: { [`${AT}/tools`]: REAL.tools.list }, rows: '.tool-groups section', filter: 'Find an operation' },
   'Presets to run': { at: 'tools', answers: of('tools'), rows: '.preset-cards article', filter: 'Find an operation', named: 'presets' },

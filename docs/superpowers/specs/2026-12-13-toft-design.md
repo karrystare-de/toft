@@ -8626,6 +8626,8 @@ kept with it, never a value.
 - **The last texts that ran** come from run history (`runs.latest`): the newest six of the level, each
   once, whoever ran them, but for those that ran last as a saved query. History leaves passwords out, so
   a text that held one is another text now: it stands there, and can't be put back in the box *(call)*.
+  They are walked as every list is, but Enter puts the text in the box where it opens a link elsewhere: a
+  row here has no link *(call)*.
 - **The lakes** ask no question: they are the level's own files, and nothing on this page changes them.
 - **Its own keys:** Alt+P goes to what it runs on, Alt+W asks about production again from now on, and
   Alt+G opens the form of the operation that changes a lake. The approved board had Alt+T for the second,

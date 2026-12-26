@@ -16,7 +16,7 @@ import SqlEditor from '../../components/SqlEditor.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
-import { attempt, changed, heard, notice, show, tell } from '../../notices'
+import { attempt, changed, heard, hide, notice, show, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
@@ -138,7 +138,12 @@ useKey(() => 'runOn', () => onBox.value?.focus(), { does: () => 'To what it runs
 
 let cursorWas = false // whether a cursor was open as the page was left
 const { shown, start, next, end, whole } = useRows(() => level, () => { cursorWas = true })
-const yeses = useYeses(level, (name, itsTime) => tell(
+let closed: typeof notice.value = null // what said last that the next run asks
+function tellClosed(words: string): void {
+  tell(words)
+  closed = notice.value
+}
+const yeses = useYeses(level, (name, itsTime) => tellClosed(
   itsTime ? `30 minutes have passed: the next run on ${visible(name)} asks again` : `${visible(name)} was changed, or the console started anew: the next run on it asks again`,
 ), (open) => {
   const was = notice.value?.undo || notice.value?.failed ? notice.value : null
@@ -157,7 +162,7 @@ const yeses = useYeses(level, (name, itsTime) => tell(
 const openUntil = computed(() => (profile.value?.production ? yeses.until(on.value) : null))
 async function askAgain(): Promise<void> {
   const name = on.value
-  if (await attempt(() => yeses.end(name))) tell(`The next run on ${visible(name)} asks again`)
+  if (await attempt(() => yeses.end(name))) tellClosed(`The next run on ${visible(name)} asks again`)
 }
 
 // -- what would run ---------------------------------------------------------------------------
@@ -272,6 +277,7 @@ async function begin(now: Pressed, said = false): Promise<void> {
     if (!here) return
     problems.value = begun.problems
     if (!lakes && !begun.problems.length) yeses.takes(now.on, begun.yes) // a wrong value is told before any yes
+    if (begun.yes?.left_s && closed && notice.value === closed) hide() // it is true no more
     if (begun.asks.length) asks.value = { on: now.on, said: begun.asks.join(' '), holds: begun.yes?.holds_s ?? 0, again: () => void alone(() => begin(now, true)) }
     else if (!begun.problems.length) running.value = now
   } catch (error) {
