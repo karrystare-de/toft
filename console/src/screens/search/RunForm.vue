@@ -110,7 +110,7 @@ const params = () => ({ ...(props.sends?.(typedNow()) ?? typedNow()), ...props.s
  * hidden or not kept. */
 const open = () => given(fields.value.filter((field) => !field.secret && !droppedOf(field)), values.value)
 
-const { days, moved, settle, change } = useDays(props.level, props.at, () => (props.form.dated ? params() : null), () => made.value?.saved_at)
+const { days, old, moved, settle, change } = useDays(props.level, props.at, () => (props.form.dated ? params() : null), () => made.value?.saved_at)
 
 const problems = ref<Problem[]>([])
 const problemOf = (field: Field) => problems.value.find((problem) => problem.field === field.name)
@@ -301,7 +301,7 @@ const { failure: lost } = usePoll<Started | null>({
       <ErrorBox v-if="refused" :issue="refused" />
       <p v-if="!inBox && fields.length" class="muted small">A field left empty has its default, as in the command line; two quote marks, <code>''</code>, are an empty text, and Shift+Enter gives a text another line.</p>
       <slot name="command" :typed="open" :show="show"><code v-if="!inBox" class="muted">{{ visible(form.usage) }}</code></slot>
-      <DaysSaid v-if="form.dated" :days="days" :moved="moved" :does="does ?? 'Run'" />
+      <DaysSaid v-if="form.dated" :days="days" :old="old" :moved="moved" :does="does ?? 'Run'" />
       <div class="row" :class="{ ends: inBox }">
         <KeyButton v-if="inBox" act="cancel" @press="emit('cancel')">Cancel</KeyButton>
         <KeyButton act="doIt" look="main" :unavailable="cannot" @press="run()">{{ does ?? 'Run' }}</KeyButton>

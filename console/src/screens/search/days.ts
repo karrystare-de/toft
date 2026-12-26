@@ -58,5 +58,7 @@ export function useDays(level: string, at: string[], call: () => Record<string, 
     says.value = { of: keyOf(what), days }
     moved.value = true
   }
-  return { days: computed(() => says.value?.days ?? null), moved, settle, change }
+  /** Whether they are of what was typed before: the answer for what is typed now is on its way. */
+  const old = computed(() => says.value?.of !== now.value)
+  return { days: computed(() => says.value?.days ?? null), old, moved, settle, change }
 }

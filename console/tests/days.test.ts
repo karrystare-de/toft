@@ -37,6 +37,17 @@ describe('the days above Run', () => {
     await page.click(run(page))
     expect(starts(page).map(({ days, params }) => ({ days, params }))).toEqual([{ days: on(25), params: { scope: '@yesterday' } }])
   })
+  it('do not show while they are of what was typed before', async () => {
+    const page = await show(({ body }) => (JSON.stringify(body).includes('@yesterday') ? on(25) : { ...on(25), dates: [{ name: 'day', word: '@month', day: '2026-12-01' }] }))
+    await page.fill('scope', '@yesterday')
+    await typed()
+    const shows = () => page.all('.days-said p:not(.is-old)').map((line) => line.textContent?.trim())
+    expect(shows()).toEqual(['@yesterday is 24 Dec.'])
+    await page.fill('scope', '@month')
+    expect(shows()).toEqual([])
+    await typed()
+    expect(shows()).toEqual(['@month is 1 Dec.'])
+  })
   it('are the new ones a while after midnight, though nobody touched the page', async () => {
     let day = 25
     const page = await show(once(() => on(day)))
@@ -57,7 +68,7 @@ describe('the days above Run', () => {
     day = 26
     await page.click(run(page))
     expect(said(page)).toBe('@yesterday is 25 Dec.')
-    expect(page.the('[role=alert]', 'Nothing was started').textContent).toContain('These days are others than those that stood here. Press Run again')
+    expect(page.the('[role=alert]', 'Nothing was started').textContent).toContain('The days above have just changed: read them, then press Run again.')
     expect(page.of('/started/S1')).toEqual([])
     await page.click(run(page)) // the second click of two: nobody has read them yet
     expect(starts(page)).toHaveLength(1)

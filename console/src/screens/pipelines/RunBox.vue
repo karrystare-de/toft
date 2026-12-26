@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The form of a run, or of a dry one, over the page: the variables of the revision that runs. Which
 // pipeline and which revision that is stands as it opens, whatever is saved, renamed or archived
-// meanwhile. What is typed stays in the page's memory for the next time, and run history keeps none of it.
+// meanwhile. What is typed stays in the page's memory for the next time, and run history keeps none of it but a date word.
 import { computed, ref, shallowRef } from 'vue'
 import { Failure, get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -107,7 +107,7 @@ const asCommand = (typed: Record<string, unknown>) =>
       :wrong-in="(typed) => (pipeline ? wrongIn(pipeline, typed) : [])" :does="dry ? 'Start the dry run' : 'Run'" in-box @started="emit('started', $event, rev)" @cancel="emit('cancel')"
     >
       <template #command="{ typed, show }">
-        <p class="muted small">{{ form.fields.length ? 'A field left empty has the document’s own value. ' : '' }}Values are used and never recorded: neither run history nor a log has one.</p>
+        <p class="muted small">{{ form.fields.length ? 'A field left empty has the document’s own value. ' : '' }}Values are used and never recorded: neither run history nor a log has one, but for a date word and its day.</p>
         <FormCommand :level="level" operation="pipeline.run" :usage="usage" :typed="() => asCommand(typed())" :show="show" :wrong="() => (pipeline ? wrongIn(pipeline, typed(), false) : [])" />
       </template>
     </RunForm>
