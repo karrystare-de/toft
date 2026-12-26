@@ -292,9 +292,10 @@ list of artifacts in one read, each with what its other end is (`trashed` for on
 `missing` for one that is gone, `run` for a run, which `runs.named` names), and with the `revision`
 that a copy was made of, on the link that Use here wrote. `artifacts.relink` makes
 some links and takes others away, takes things out of the inbox or puts them back, and gives a thing
-other tags when it has those that its caller saw, all of it or none. Those links are the owner's (`written_by`), and `artifacts.undo` has nothing to do with them:
-the report holds what they replaced, and the module's own undo gives it back (`restore`, `unsort`,
-and `takes_back`, with which a thing that nobody changed since was last changed when it was before).
+other tags when it has those that its caller saw, all of it or none. Those links are the owner's
+(`written_by`), and `artifacts.undo` has nothing to do with them: the report holds what they replaced,
+and the module's own undo gives it back (`restore`, `unsort`, and `takes_back`, with which a thing that
+nobody changed since was last changed when it was before).
 
 ## The graph
 
