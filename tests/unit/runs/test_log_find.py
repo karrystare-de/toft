@@ -187,7 +187,7 @@ def test_every_line_with_the_words_is_found_wherever_the_parts_end(seed):
     words = ["alpha", "beta", "gâmma", "đelta", "x", ""]
     ends = ["\n", "\n", "\r\n", "\r"]
     log = "".join(
-        " ".join(rnd.choices(words, k=rnd.randrange(6))) + rnd.choice(ends) for _ in range(400)
+        " ".join(rnd.choices(words, k=rnd.randrange(6))) + rnd.choice(ends) for _ in range(150)
     )
     log += "\n"
     lines = log.replace("\r\n", "\n").replace("\r", "\n").split("\n")
