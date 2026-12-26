@@ -27,9 +27,12 @@ def test_the_commands_run(cli):
     assert cli("docs", "archive", "no such document")[0] == 3
     report = json.loads(cli("today", "--json")[1])["report"]
     run_id = report["failures"]["runs"][0]["run_id"]
+    log = json.loads(cli("docs", "daily", "--json")[1])["report"]["id"]
+    text = "# Today\n\n## Plan\n\n- [ ] Read\n- [x] Call Anna\n- [ ] Write\n"
+    assert cli("docs", "save", log, "--text", text)[0] == 0
     (block,) = re.findall(r"(?s)```sh\n(.*?)```", README)
     commands = [shlex.split(line, comments=True) for line in block.splitlines() if line.strip()]
-    assert len(commands) == 5
+    assert len(commands) == 6
     for _, *argv in commands:
         code, out, err = cli(*(word.replace("RUN_ID", run_id) for word in argv))
         assert code == 0, (argv, err)

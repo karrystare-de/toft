@@ -13,36 +13,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Any, cast
+from typing import Any
 
 from toft.core.ages import parse_moment, stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.core.tenant import TenantContext
-from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch import Outcome, Request
 from toft_day import clock
-from toft_day.catalog import ChangeRow, DayCatalog, Window
-
-
-class DayHandler(Handler):
-    module = "day"
-    safety_tier = "S1"
-
-    @property
-    def tenant(self) -> TenantContext:
-        return cast(TenantContext, self.context.tenant)  # every operation here needs one
-
-    def window(self, now: datetime) -> Window:
-        with DayCatalog.for_tenant(self.tenant) as catalog:
-            return catalog.window(now)
-
-    def ended(self, seen: Window, ids: Sequence[str]) -> list[tuple[str, str]]:
-        """Which of these runs are failures that show, each with when it ended."""
-        found = self.context.read(
-            "runs.failures", since=seen.since, ids=list(ids), limit=max(len(ids), 1)
-        ).report["failures"]
-        return [(one["run_id"], one["ended_at"] or one["started_at"]) for one in found]
+from toft_day.base import DayHandler
+from toft_day.catalog import DayCatalog, Window
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -76,7 +55,7 @@ class Seen(DayHandler):
                 ErrorCategory.NOT_FOUND,
                 "FAILURE_NOT_FOUND",
                 "none of those runs is among the failures that show",
-                "See them, with their ids: toft today --parts failures",
+                "See them, with their ids: toft today failures",
             )
         with DayCatalog.for_tenant(self.tenant) as catalog:
             with catalog.transaction():
@@ -94,6 +73,13 @@ class Seen(DayHandler):
         if request.caller is None:
             report["undo"] = request.run_id
         return Outcome(report=report)
+
+    def ended(self, seen: Window, ids: Sequence[str]) -> list[tuple[str, str]]:
+        """Which of these runs are failures that show, each with when it ended."""
+        found = self.context.read(
+            "runs.failures", since=seen.since, ids=list(ids), limit=max(len(ids), 1)
+        ).report["failures"]
+        return [(one["run_id"], one["ended_at"] or one["started_at"]) for one in found]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -123,71 +109,4 @@ class Visit(DayHandler):
         return Outcome(report={"kept": True})
 
 
-@dataclass(frozen=True, kw_only=True)
-class UndoParams(Params):
-    run_id: str = field(
-        metadata={
-            "help": "The run that said it (`undo` in what toft day seen printed), or @last-run.",
-            "positional": True,
-            "complete": "run",
-        }
-    )
-
-
-class Undo(DayHandler):
-    """Undo a `toft day seen`, for an hour: those failures show again."""
-
-    name = "day.undo"
-    params_cls = UndoParams
-    history_keys = ("undone", "run_id")
-
-    def on_handle(self, request: Request[UndoParams]) -> Outcome:
-        run_id = request.params.run_id.strip().upper()
-        catalog = DayCatalog.existing(self.tenant)
-        if catalog is None:
-            raise _no_change()
-        with catalog, catalog.transaction():
-            change = catalog.change(run_id, clock.now())
-            if change is None:
-                raise _no_change()
-            catalog.unsee(change)
-        return Outcome(report={"undone": Seen.name, "run_id": run_id})
-
-
-def _no_change() -> HandlerError:
-    return HandlerError(
-        ErrorCategory.NOT_FOUND,
-        "CHANGE_NOT_FOUND",
-        "no change to take back by that run here",
-        "A toft day seen can be undone once, for an hour. Every run: toft runs list",
-    )
-
-
-class Undoable(DayHandler):
-    """The changes that `day.undo` can still take back, the newest first (screens only)."""
-
-    name = "day.undoable"
-    params_cls = Params
-    safety_tier = "S0"
-    hidden = True
-    reads_only = True
-    recorded = False
-
-    def on_handle(self, request: Request[Params]) -> Outcome:
-        catalog = DayCatalog.existing(self.tenant)
-        if catalog is None:
-            return Outcome(report={"changes": []})
-        with catalog:
-            return Outcome(report={"changes": [_told(one) for one in catalog.changes(clock.now())]})
-
-
-def _told(change: ChangeRow) -> dict[str, Any]:
-    return {
-        "run_id": change.run_id,
-        "operation": Seen.name,
-        "artifact": None,
-        "made_at": change.made_at,
-    }
-
-
-HANDLERS = (Seen, Visit, Undo, Undoable)
+HANDLERS = (Seen, Visit)

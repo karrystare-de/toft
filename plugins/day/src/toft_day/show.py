@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from toft.contracts import Issue, Status
+from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Handler, Outcome, Request
@@ -77,6 +78,8 @@ class Show(Handler):
             )
         asked = Asked(context=self.context, at=clock.now(), wide=p.wide)
         report: Report = {"day": str(asked.day), "week": asked.day.isocalendar().week}
+        if p.wide:
+            report["at"] = stamp(asked.at)
         errors: list[Issue] = []
         not_known, not_here = [], []
         for name in wanted:

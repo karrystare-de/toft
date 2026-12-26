@@ -8,22 +8,18 @@ from typing import Any
 
 from toft_day.asked import Asked, Report
 from toft_day.tasks import states
+from toft_day.ticking import closes, linked
 
 LEFT_OUT = ("day",)  # the answer says it
 
 
 def log(asked: Asked) -> Report:
     read = asked.read("docs.daily_lines", day=str(asked.day))
-    named = {
-        part["to"]["id"]
-        for one in read["plan"]
-        for part in one["says"]
-        if (part["to"] or {}).get("type") == "task"
-    }
+    named = {id_ for one in read["plan"] for id_ in linked(one)}
     now = states(asked, sorted(named))
     hint = _hint(read)
     if asked.wide:
-        plan = [one | {"tasks": _tasks(one, now)} for one in read["plan"]]
+        plan = [_whole(one, _tasks(one, now)) for one in read["plan"]]
         report = {key: value for key, value in read.items() if key not in LEFT_OUT}
         report |= {"plan": plan, "entries": report.pop("log")}
     else:
@@ -48,10 +44,15 @@ def words(line: Mapping[str, Any]) -> str:
 
 def _tasks(line: Mapping[str, Any], now: Mapping[str, Report] | None) -> list[Report] | None:
     """The tasks a line of the plan links to, as they are now; None when that is not known."""
-    ids = [part["to"]["id"] for part in line["says"] if (part["to"] or {}).get("type") == "task"]
+    ids = linked(line)
     if now is None and ids:
         return None
-    return [now[id_] for id_ in dict.fromkeys(ids) if now and id_ in now]
+    return [now[id_] for id_ in ids if now and id_ in now]
+
+
+def _whole(line: Mapping[str, Any], tasks: Sequence[Report] | None) -> Report:
+    """A line as a page has it, with which task a tick of it marks done."""
+    return {**line, "tasks": tasks, "closes": closes(line, tasks)}
 
 
 def _line(line: Mapping[str, Any], tasks: Sequence[Report] | None) -> Report:

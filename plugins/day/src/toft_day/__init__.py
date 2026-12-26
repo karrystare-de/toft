@@ -1,5 +1,5 @@
 """toft-day: what the day holds, gathered from the modules that own it. It keeps nothing of its own
-but when the owner last looked, and which failures they have seen."""
+but when the owner last looked, which failures they have seen, and for an hour what a tick did."""
 
 from __future__ import annotations
 
@@ -8,7 +8,10 @@ from toft.dispatch import ModuleSpec
 from toft_day.catalog import DayCatalog
 from toft_day.seeing import HANDLERS as SEEING
 from toft_day.show import HANDLERS as SHOWING
+from toft_day.ticking import HANDLERS as TICKING
+from toft_day.undoing import HANDLERS as UNDOING
 
-MODULE = ModuleSpec("day", ModuleConfig, (*SHOWING, *SEEING), catalog=DayCatalog)
+HANDLERS = (*SHOWING, *SEEING, *TICKING, *UNDOING)
+MODULE = ModuleSpec("day", ModuleConfig, HANDLERS, catalog=DayCatalog)
 
 __all__ = ["MODULE"]

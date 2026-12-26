@@ -45,6 +45,7 @@ NEEDS_NO_QUESTION = {
     "docs.add": "it makes a new document; with mode=move the file's text is kept, and only then "
     "the file deleted",
     "day.seen": "day.undo takes it back for an hour, and the runs stay in run history",
+    "day.tick": "day.undo gives the line its box and the task its status back for an hour",
     "day.undo": PUT_BACK,
     "docs.archive": PUT_BACK,
     "docs.daily": MAKES,

@@ -1,0 +1,137 @@
+"""Screen 1, Today, as its page asks for it (ticket 60): each part by itself, so that a slow one
+holds up none, and one that fails says so in its place. Looking is no run, and what its ticks and
+its "Seen" change is one run each, with one undo."""
+
+from __future__ import annotations
+
+import pytest
+
+from toft.contracts import Issue
+from toft.core.errors import ErrorCategory
+from toft.session import Session
+
+from .conftest import failed, result
+
+ACME = "/api/levels/acme/"
+MINE = "/api/levels/personal/"
+RUN = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
+
+
+@pytest.mark.parametrize(
+    "part", ["tasks", "log", "running", "failures", "inbox", "pipelines", "backup"]
+)
+def test_each_part_is_read_by_itself_with_recording_off(start, part):
+    up = start({"day.show": {"day": "2026-12-21", part: {}}})
+    assert up.browser.get(ACME + f"today/{part}").json()["day"] == "2026-12-21"
+    asked = [call for call in up.calls if call[1] == "day.show"]
+    assert asked == [("read", "day.show", {"parts": [part], "wide": True})]
+
+
+def test_a_part_that_can_t_be_read_is_no_empty_one(start):
+    up = start({"day.show": failed("day.show", "CATALOG_BUSY", ErrorCategory.CONFLICT)})
+    said = up.browser.get(ACME + "today/tasks")
+    assert (said.status, said.json()["error"]["code"]) == (409, "CATALOG_BUSY")
+
+
+@pytest.mark.parametrize(
+    ("target", "body", "operation"),
+    [
+        ("today/tick", {"line": 7, "day": "2026-12-21", "key": "a1", "closes": RUN}, "day.tick"),
+        ("today/tick", {"line": 7, "day": "2026-12-21", "key": "a1", "closes": ""}, "day.tick"),
+        ("today/seen", {"runs": [RUN]}, "day.seen"),
+        ("today/visit", {"at": "2026-12-21T09:00:00.000+00:00"}, "day.visit"),
+        ("today/line", {"text": "Restarted the slot"}, "docs.daily_line"),
+        ("today/line", {"text": "none"}, "docs.daily_line"),
+    ],
+)
+def test_what_is_done_there_is_one_call_as_it_was_sent(start, target, body, operation):
+    up = start()
+    assert up.browser.post(ACME + target, body).status == 200
+    assert up.session("acme").calls == [("dispatch", operation, body)]
+
+
+def test_a_tick_that_names_no_line_as_it_was_or_no_task_is_refused(start):
+    """The page says what it showed: without that, the tick could be of another line or task."""
+    up = start()
+    whole = {"line": 7, "day": "2026-12-21", "key": "a1", "closes": ""}
+    for left_out in whole:
+        body = {key: value for key, value in whole.items() if key != left_out}
+        assert up.browser.post(ACME + "today/tick", body).status == 400, left_out
+    assert up.calls == []
+
+
+def _one_part(said, **asked):
+    (part,) = asked["parts"]
+    return {"day": "2026-12-21", part: said[part]} if part in said else {"not_here": [part]}
+
+
+def test_global_is_told_how_many_and_no_word_of_a_level(start):
+    parts = {
+        "tasks": {"due": [{"title": "Load the ledger"}], "total": 3, "late": 1},
+        "running": {"runs": [{"about": "ledger"}], "total": 2},
+        "failures": {"runs": [{"about": "ledger", "ran_well": None}], "total": 1},
+        "inbox": {"total": 4, "captures": [{"title": "secret"}]},
+    }
+    up = start({"day.show": lambda session, **asked: _one_part(parts, **asked)})
+    said = up.browser.get(ACME + "today/counts")
+    assert said.json() == {"due": 3, "late": 1, "running": 2, "failures": 1, "waiting": 4,
+                           "warnings": []}  # fmt: skip
+    assert "ledger" not in said.text
+
+
+def test_global_says_of_a_count_that_it_is_not_known(start):
+    """One part can't be read, and of another this toft has no plugin: neither is nought."""
+
+    def said(session, **asked):
+        if asked["parts"] == ["tasks"]:
+            return failed("day.show", "CATALOG_BUSY", ErrorCategory.CONFLICT, "it is busy")
+        return _one_part({"running": {"total": 0}, "failures": {"total": 0}}, **asked)
+
+    up = start({"day.show": said})
+    answer = up.browser.get(ACME + "today/counts").json()
+    assert (answer["due"], answer["late"], answer["waiting"], answer["running"]) == (
+        None, None, None, 0,
+    )  # fmt: skip
+    assert [one["message"] for one in answer["warnings"]] == ["it is busy"]
+
+
+def history(level: str = "acme") -> int:
+    with Session(level, record=False) as session:
+        return session.dispatch("runs.counts").report["counts"][0]["runs"]
+
+
+def test_a_day_with_real_modules_leaves_no_run_until_something_is_done(real):
+    before = history()
+    for part in ("tasks", "log", "running", "failures", "inbox", "pipelines", "backup"):
+        assert real.get(ACME + f"today/{part}").status == 200
+    real.post(ACME + "today/visit", {"at": "2026-12-21T09:00:00.000+00:00"})
+    assert real.get(MINE + "today/counts").status == 200
+    assert history() == before
+
+
+def test_one_undo_takes_back_the_line_and_the_task(real):
+    made = real.post(ACME + "tasks/create", {"title": "Load the ledger", "due": "today"}).json()
+    log = real.post(ACME + "daily/start", {}).json()["id"]
+    with Session("acme") as session:
+        text = "## Plan\n\n- [ ] [[Load the ledger]]\n"
+        session.dispatch("docs.save", doc=log, text=text).raise_for_error()
+    seen = real.get(ACME + "today/log").json()
+    (line,) = seen["log"]["plan"]
+    assert line["closes"] == made["id"]
+    body = {"line": line["line"], "day": seen["day"], "key": line["key"], "closes": line["closes"]}
+    done = real.post(ACME + "today/tick", body).json()
+    (run,) = done["runs_made"]  # one act, one run
+    assert run["undoable"] is True
+    assert real.get(ACME + "today/tasks").json()["tasks"]["total"] == 0
+    changes = real.get(ACME + "changes").json()["changes"]
+    assert (changes[0]["operation"], changes[0]["about"]) == ("day.tick", "Load the ledger")
+    assert real.post(f"{ACME}changes/{run['run_id']}/undo", {}).status == 200
+    assert real.get(ACME + "today/tasks").json()["tasks"]["total"] == 1
+    assert real.get(ACME + "today/log").json()["log"]["plan"][0]["ticked"] is False
+
+
+def test_what_the_day_warns_of_goes_with_the_part(start):
+    issue = Issue("CATALOG_BUSY", "how it ran last is not known", "Wait.")
+    said = result("day.show", {"day": "2026-12-21", "tasks": {}}, warnings=(issue,))
+    up = start({"day.show": said})
+    assert up.browser.get(ACME + "today/tasks").json()["warnings"][0]["code"] == "CATALOG_BUSY"

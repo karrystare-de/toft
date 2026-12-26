@@ -16,7 +16,8 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 |---|---|---|---|
 | `day.seen` | main | S1 | Say that you have seen these failures, so those from before the last three days go. |
 | `day.show` | main | S0 | Show the day: the tasks due or carried over, today's log, what runs and what failed. |
-| `day.undo` | main | S1 | Undo a `toft day seen`, for an hour: those failures show again. |
+| `day.tick` | main | S1 | Tick a line of today's plan, and mark the task that it links to done. |
+| `day.undo` | main | S1 | Undo a `toft day seen` or a `toft day tick`, for an hour. |
 | `day.undoable` | main | S0 | The changes that `day.undo` can still take back, the newest first (screens only). |
 | `day.visit` | main | S0 | Keep when the owner looked at the day (screens only). |
 
@@ -40,7 +41,8 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   toft today tasks failures          # those parts alone, sooner
   toft --json today                  # the result contract: each part by its name
   toft day seen RUN_ID               # you have seen this failure
-  toft day undo RUN_ID               # you have not, within the hour
+  toft day tick 7                    # tick line 7 of today's plan, and mark its task done
+  toft day undo RUN_ID               # take back a seen or a tick, within the hour
   ```
 
   ```python
@@ -70,8 +72,13 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   page, which means the failures that stood there as you pressed it, and no other. Only opening or using the
   console's Today counts as a look; a page left open does not, nor does `toft today`. A run that you cancelled is no
   failure.
-- **What the plugin keeps** (`catalogs/day.sqlite`, one for each level): when you last looked, and which failures
-  you have seen. It goes with a backup. Without it, failures show again that you have seen, and nothing
+- **A tick in the plan** (`toft day tick`, or the box on the page) marks the task that the line links to
+  done, both or neither, and one undo takes both back. It closes a task only when the line links to
+  that one alone, it is still to do, and it is the level's own: a line that links to two is ticked by
+  itself. The page sends the line as it was and the task that it said, so a plan or a title that
+  changed meanwhile ticks nothing (`LINE_CHANGED`, `TASK_CHANGED`).
+- **What the plugin keeps** (`catalogs/day.sqlite`, one for each level): when you last looked, which failures
+  you have seen, and for an hour which runs a tick made. It goes with a backup. Without it, failures show again that you have seen, and nothing
   else is lost.
 - **Another part of the day** is one line in `PARTS` (`show.py`): its name, and a function that reads
   what another module has by child dispatch (`Asked.read`, which leaves no run) and gives a report, with
