@@ -196,6 +196,23 @@ describe('one of them', () => {
     await page.press('Alt+S')
     expect(sent(page)).toEqual([{ captures: ['A'], as_: 'problem', initiative: 'I2' }])
   })
+  it.each([['a field of the card', 'Title', 'Alt+S'], ['the row', null, 'Delete']])('that was the last one, from %s, has the focus where the next begins', async (_from, field, key) => {
+    const page = await show(server(SOME.slice(0, 1)))
+    if (field) await page.fill(field, 'Mend it')
+    await page.press(key)
+    await settled()
+    expect(page.text).toContain('Inbox zero in acme')
+    expect(document.activeElement).toBe(page.button('Capture something'))
+  })
+  it('that was the last one a filter shows has the focus in the filter', async () => {
+    const page = await show()
+    await page.type('Find a capture', 'anna')
+    await page.fill('Tags', 'dwh')
+    await page.press('Alt+S')
+    await settled()
+    expect(page.text).toContain('No capture matches these filters.')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Find a capture')
+  })
   it('that an Undo brings back is as it is suggested again, and no more what it was filed as', async () => {
     const page = await show()
     await page.click(page.the('.sort-card .choice', 'idea'))
