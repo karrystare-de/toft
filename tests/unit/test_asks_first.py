@@ -20,6 +20,7 @@ UNDONE = "artifacts.undo takes it back"
 MAKES = "it makes something new, and refuses to replace what is there unless a field says so"
 PUT_BACK = "the same operation, or its opposite, puts it back"
 DESIGN_UNDONE = "docs.undo takes it back for an hour, and it changes no text"
+INBOX_UNDONE = "inbox.undo takes it back for an hour, and the trash keeps what was deleted"
 KEPT_IN_GIT = "it changes the project's own files, which git keeps"
 OWN_TASK = "it runs what the project's owner wrote, in the project's folder"
 FINDS = "it reads, and says what it found"  # S0, and not in main or not sure enough: no reads_only
@@ -46,6 +47,7 @@ NEEDS_NO_QUESTION = {
     "docs.archive": PUT_BACK,
     "docs.daily": MAKES,
     "docs.daily_carry": "docs.undo takes the lines out again, and the last log keeps them",
+    "docs.daily_line": "docs.undo takes the line out again for an hour",
     "docs.design_add_line": DESIGN_UNDONE,
     "docs.design_baseline": DESIGN_UNDONE,
     "docs.design_remove_line": DESIGN_UNDONE,
@@ -72,6 +74,10 @@ NEEDS_NO_QUESTION = {
     "files.pack": MAKES,
     "files.unpack": MAKES,
     "files.write": MAKES,
+    "inbox.capture": MAKES,
+    "inbox.delete": INBOX_UNDONE,
+    "inbox.sort": INBOX_UNDONE,
+    "inbox.undo": PUT_BACK,
     "httpapi.download": MAKES,
     "lookups.copy": "it replaces only a copy of personal's",
     "mail.download": MAKES,

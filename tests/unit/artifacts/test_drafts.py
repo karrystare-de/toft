@@ -61,6 +61,19 @@ def test_each_place_has_its_own(s, a):
     assert typed(s, a, "artifacts.tag")["texts"] == {"tags": ["x", "y"]}
 
 
+def test_every_draft_of_an_operation_is_listed_in_the_order_it_was_typed(s, a):
+    assert ok(s.dispatch("artifacts.drafts", save=SAVE))["drafts"] == []
+    for of in ("sent:b", a, "", "sent:a"):
+        draft(s, of, texts={"text": f"of {of}"}, writer="p", number=1)
+    draft(s, a, "artifacts.tag", texts={"tags": ["x"]})
+    draft(s, "", writer="p", number=2)  # dropped
+    rows = ok(s.dispatch("artifacts.drafts", save=SAVE))["drafts"]
+    assert [(row["of"], row["texts"]["text"]) for row in rows] == [
+        ("sent:b", "of sent:b"), (a, f"of {a}"), ("sent:a", "of sent:a"),
+    ]  # fmt: skip
+    assert all(row["typed_at"] for row in rows)
+
+
 def test_a_thing_that_is_no_artifact_is_called_by_its_name(s):
     draft(s, "raw.orders", texts={"text": "One row an order"})
     assert typed(s, "raw.orders")["texts"] == {"text": "One row an order"}
@@ -274,8 +287,10 @@ def test_personal_s_are_personal_s(s):
 def test_no_run_has_it(s, a):
     draft(s, a, texts={"text": "now"})
     typed(s, a)
+    ok(s.dispatch("artifacts.drafts", save=SAVE))
     runs = ok(s.dispatch("runs.list"))["runs"]
-    assert not {run["operation"] for run in runs} & {"artifacts.draft", "artifacts.typed"}
+    own = {"artifacts.draft", "artifacts.drafts", "artifacts.typed"}
+    assert not {run["operation"] for run in runs} & own
 
 
 def test_no_page_s_text_follows_a_restored_draft(s, a, home, tmp_path):

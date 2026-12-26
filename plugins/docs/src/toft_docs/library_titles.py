@@ -187,6 +187,7 @@ class LibraryTitles:
         tags: list[str] | None = None,
         description: str | None = None,
         take_over: bool = False,
+        unsorted: bool = False,
     ) -> tuple[str, str, bool]:
         """Make a library file's artifact: its id, its title, and whether that is numbered, as
         another file got the one it was to have since that was looked at."""
@@ -199,7 +200,7 @@ class LibraryTitles:
             give(self.documents, title)
             made = self.library.context.dispatch(
                 "artifacts.register", check=False, type=LIBRARY_FILE, name=title, kind=kind,
-                tags=tags, description=description, instead_of=instead_of,
+                tags=tags, description=description, instead_of=instead_of, unsorted=unsorted,
             )  # fmt: skip
             if made.ok:
                 return str(made.report["id"]), title, numbered

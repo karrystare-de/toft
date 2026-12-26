@@ -37,11 +37,14 @@ EXAMPLE = "customer ledger"
 COLUMNS = 3  # of a table that was found, as many of its columns as show
 CLOSEST, CLOSE_CHARS = 2, 3  # names that are close to a text of so many letters and digits, or more
 CLOSE_WORD = 0.7  # how close a word is to one that was typed, from 0 to 1
-FILTERS = ("type", "kind", "tags", "level", "stage", "since", "before", "date", "text", "part")
+FILTERS = (
+    *("type", "kind", "tags", "level", "stage", "since", "before", "date", "unsorted"),
+    *("text", "part"),
+)
 # a filter that no document can have: there is a kind only another artifact has
 NO_DOCUMENT = "KIND_UNKNOWN"
 # the filters that ask what `artifacts` alone knows of a query, a task or a table
-OF_ARTIFACTS = ("kind", "tags", "level", "stage", "since", "before", "date")
+OF_ARTIFACTS = ("kind", "tags", "level", "stage", "since", "before", "date", "unsorted")
 type Rows = list[Report]
 
 

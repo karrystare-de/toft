@@ -119,14 +119,14 @@ describe('it says', () => {
     await page.press('F1', document.body)
     const groups = said(page)
     expect(page.the(SHEET, '').textContent).toContain(`${name}. What stands here works now.`)
-    expect(groups).toEqual({ [name]: ['Close, and keep what I typed: Esc', 'Discard it: Alt+L'], 'In the SQL': ['Tab goes into the SQL. F1 there shows its keys.'], 'On every page': ['These keys: F1'] }) // a ? is typed in there
+    expect(groups).toEqual({ [name]: ['Close, and keep what I typed: Esc', 'Discard it: Alt+L'], 'In the SQL': ['Tab goes into the SQL. F1 there shows its keys.'], 'On every page': ['Capture: Ctrl+Shift+Space', 'These keys: F1'] }) // a ? is typed in there
   })
   it('and under a question its yes and its no', async () => {
     const page = await shown('vault/:profile')
     await page.press('Delete')
     await later(500)
     await page.press('F1')
-    expect(said(page)).toEqual({ 'Archive partner?': ['Archive it: Alt+Y', 'Keep it: Esc'], 'On every page': ['These keys: F1 or ?'] })
+    expect(said(page)).toEqual({ 'Archive partner?': ['Archive it: Alt+Y', 'Keep it: Esc'], 'On every page': ['Capture: Ctrl+Shift+Space', 'These keys: F1 or ?'] })
     await page.press('F1')
     await page.press('Delete') // the key that asked is no yes
     expect(page.the('[role=alertdialog]', 'Archive partner?')).toBeTruthy()

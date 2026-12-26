@@ -125,3 +125,42 @@ def test_tags_and_a_description_are_the_artifacts(s):
     assert shown["tags"] == ["oracle/scn", "Extract"]
     assert shown["description"] == "How to read only what changed"
     assert shown["text"] == TEXT
+
+
+def in_the_inbox(s) -> list[str]:
+    found = s.dispatch("artifacts.find", unsorted=True, status="all")
+    return sorted(one["name"] for one in ok(found)["artifacts"])
+
+
+def test_one_may_be_made_waiting_in_the_inbox(s, maker):
+    new(s, "Sorted")
+    ok(maker("docs.new", title="Call Anna", unsorted=True))
+    assert in_the_inbox(s) == ["Call Anna"]
+
+
+def test_a_title_that_is_there_may_get_a_number_instead_of_a_refusal(s, maker):
+    asked = {"title": "Call Anna", "text": "", "numbered": True, "unsorted": True}
+    made = [ok(maker("docs.new", **asked))["title"] for _ in range(3)]
+    assert made == ["Call Anna", "Call Anna (2)", "Call Anna (3)"]
+    again = ok(maker("docs.new", **{**asked, "title": "call anna (2)"}))
+    assert again["title"] == "call anna (4)"
+    new(s, "Plan (2026)")
+    assert ok(maker("docs.new", **{**asked, "title": "Plan (2026)"}))["title"] == (
+        "Plan (2026) (2)"
+    )
+    long = "x" * 200
+    new(s, long)
+    assert ok(maker("docs.new", **{**asked, "title": long}))["title"] == "x" * 196 + " (2)"
+    refused(s.dispatch("docs.new", title="Call Anna"), "DOCUMENT_EXISTS")
+
+
+def test_one_that_was_made_halfway_is_finished_where_it_was_to_wait(s, maker, monkeypatch):
+    """The first call was killed after the title was registered: before it was given a text."""
+    s.dispatch("docs.new", title="other")
+    with monkeypatch.context() as patch:
+        patch.setattr("toft_docs.making.add_text", lambda *_: (_ for _ in ()).throw(SystemExit))
+        with pytest.raises(SystemExit):
+            s.dispatch("docs.new", title="Call Anna")
+    done = ok(maker("docs.new", title="Call Anna", text="now", unsorted=True, numbered=True))
+    assert done["title"] == "Call Anna" and show(s, done["id"])["text"] == "now"
+    assert in_the_inbox(s) == ["Call Anna"]

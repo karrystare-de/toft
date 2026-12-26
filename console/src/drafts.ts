@@ -49,6 +49,9 @@ export function draftOf(place: Where): Keeper {
   return found
 }
 
+/** Nothing is typed at `place` any more, nor ever again. */
+export const forgetDraft = (place: Where): void => { all.delete(keyOf(place)) }
+
 const NOTHING: Typing = { texts: {}, was: {} }
 /** What was typed is saved, or was never another text: it is no draft any more. It is told to the
  * server until that has it, as any text is. */
@@ -72,6 +75,11 @@ export function savedUndo(keeper: Keeper, typed: Typing, saved: Told, then: () =
 
 /** A save of what is typed, and the draft that it is of, for the console. */
 export type Saving = Omit<Save<Typing>, 'draft'> & { draft: Writing & Typing & { of: string } }
+/** The save of what is typed in `keeper`, which is a draft `of` that; null when nothing is typed. */
+export function savesOf(keeper: Keeper, of = ''): Saving | null {
+  const save = keeper.saves()
+  return save && { ...save, draft: { of, ...save.draft, ...save.text } }
+}
 export type Draft = ReturnType<typeof useDraft>
 /** The draft of the place that a component shows, for as long as it shows it; null when nothing is
  * typed there, such as one of personal's in a tenant. */
@@ -127,8 +135,8 @@ export function useDraft(place: () => Place | null) {
   /** What is typed is about to be saved by a request, which takes `draft` with it: the console drops
    * that once it is saved, whether this page is there still or not. */
   function saves(): Saving | null {
-    const [now, save] = [place(), keeper.value?.saves()]
-    return now && save ? { ...save, draft: { of: now.of ?? '', ...save.draft, ...save.text } } : null
+    const now = place()
+    return now && keeper.value ? savesOf(keeper.value, now.of) : null
   }
   return proxyRefs({
     keeper, text, discard, called, saves,

@@ -14,6 +14,7 @@ import KnowledgePage from './screens/documents/KnowledgePage.vue'
 import LastDocument from './screens/documents/LastDocument.vue'
 import GraphAcross from './screens/graph/GraphAcross.vue'
 import GraphPage from './screens/graph/GraphPage.vue'
+import { CapturePage, InboxAcross, InboxPage } from './screens/inbox/load'
 import { InitiativePage, InitiativesAcross, InitiativesPage } from './screens/initiatives/load'
 import LakesAcross from './screens/lakes/LakesAcross.vue'
 import LakesPage from './screens/lakes/LakesPage.vue'
@@ -371,8 +372,14 @@ export const GROUPS: Group[] = [
     open: false,
     screens: [
       later(1, 'Today', 'today', 'T', 'What the day holds: schedule, tasks, and what needs a look.'),
-      later(2, 'Inbox', 'inbox', 'I', 'What was captured, to be sorted.'),
-      later(3, 'Quick capture', 'capture', undefined, 'Keep a thought, a task or a link from anywhere.'),
+      {
+        number: 2, label: 'Inbox', path: 'inbox', go: 'I', about: 'What was captured, to be sorted.',
+        pages: [{ path: 'inbox', view: InboxPage, title: 'Inbox' }], across: InboxAcross,
+      },
+      {
+        number: 3, label: 'Quick capture', path: 'capture', about: 'Keep a thought, a task or a link from anywhere.',
+        pages: [{ path: 'capture', view: CapturePage, title: 'Quick capture' }], across: CapturePage,
+      },
       SEARCH,
       later(5, 'Weekly review', 'review', 'W', 'Go through the week that was, and plan the next.'),
     ],

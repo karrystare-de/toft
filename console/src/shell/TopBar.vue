@@ -6,6 +6,7 @@ import ShapeIcon from '../components/ShapeIcon.vue'
 import { screenIn } from '../goto'
 import { type Level, levelNamed, start } from '../levels'
 import { FIRST, screenAt } from '../screens'
+import { capturing } from '../screens/inbox/capturing'
 import { placeOf } from '../looking'
 import { beside, openTab } from '../tabs'
 import { visible } from '../text'
@@ -15,7 +16,7 @@ import LevelButton from './LevelButton.vue'
 import RunningNow from './RunningNow.vue'
 
 const props = defineProps<{ level: string | null; known: boolean }>()
-const emit = defineEmits<{ search: []; beside: []; other: [] }>()
+const emit = defineEmits<{ search: []; capture: []; beside: []; other: [] }>()
 const router = useRouter()
 const route = useRoute()
 
@@ -67,7 +68,7 @@ function go(level: string | null): void {
     <KeyButton act="search" look="search" @press="emit('search')">
       <ShapeIcon shape="search" /><span class="grow">Search<span class="and-more"> and commands</span></span>
     </KeyButton>
-    <KeyButton act="capture" unavailable="Not built yet: quick capture">
+    <KeyButton act="capture" anywhere :key-when="() => !capturing" :unavailable="known ? null : 'There is no such level'" @press="emit('capture')">
       <ShapeIcon shape="plus" />Capture
     </KeyButton>
     <RunningNow v-if="level && known" :key="level" :level="level" />

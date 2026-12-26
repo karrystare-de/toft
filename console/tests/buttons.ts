@@ -15,6 +15,8 @@ export interface Written {
 const BY_NAME: Record<string, readonly Act[]> = {
   'screens/artifacts/ArtifactsPage.vue: act': ['type', 'kind', 'stage', 'level', 'status'],
   'screens/documents/DocumentPage.vue: one.act': ['checklist', 'backlinks', 'versions', 'links', 'graphPanel'],
+  'screens/inbox/CaptureForm.vue: act': ['asNote', 'asTask', 'asIdea', 'asLink', 'asFile', 'asLog'],
+  'screens/inbox/SortPart.vue: act': ['initiative', 'addLink'],
   'screens/projects/MoreMenu.vue: entry.act': Object.keys(MENU) as (keyof typeof MENU)[],
   'screens/runs/RunsPage.vue: act': ['status', 'runsIn', 'module', 'environment', 'startedFrom'],
   'screens/search/SearchPage.vue: facet.act': ['type', 'kind', 'level', 'stage'],
@@ -86,7 +88,7 @@ export function saysOf(button: Element): string {
 export const KEY_OF_WORDS: [keys: string, words: RegExp][] = [
   ['Delete', /^(Archive\b|Delete\b|Move to( the)? trash|Remove\b(?! a package)|Trash\b|Clear it$)/],
   ['F2', /^Rename\b/],
-  ['Alt+X', /^(Clear( filters)?$|All modules$|Show all\b|Show them all$|Show every task$|Back to the order they came in$)/],
+  ['Alt+X', /^(Clear( filters)?$|All modules$|Show all\b|Show them all$|Show every (task|capture)$|Back to the order they came in$)/],
   ['Alt+M', /^(More\b(?=.)|Older (versions|runs)|Next .*rows|Show( \{.*)? more\b|older revision|rows|more$)/],
   ['Alt+R', /^(Run\b(?! a uv command)|Re-run\b|Doctor$)/],
   ['Ctrl+S', /^Save( version| as rev.*| as query…)?$/],

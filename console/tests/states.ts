@@ -11,10 +11,10 @@ import { forgetGiven } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
 import { beside } from '../src/tabs'
 import { inPage } from '../src/undos'
-import { SAMPLES } from './addresses'
+import { FILES_IT, SAMPLES } from './addresses'
 import { artifactOf, formOf, initiativeOf, REAL } from './answers'
 import { Calls } from './calling'
-import { type Answers, type Asked, close, later, level, refused, settled, type ShownPage, START, undoneBy } from './page'
+import { type Answers, type Asked, carrying, close, hand, later, level, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 export interface State {
   /** What is there. */
@@ -51,6 +51,10 @@ export function leave(): void {
 const click = (page: ShownPage, name: string) => page.click(page.button(name))
 
 // -- one of each
+const CAPTURE: Answers = {
+  [`POST ${AT}/inbox/line`]: { title: 'Call Anna fri', read: [], left: [{ what: 'day', words: 'fri', value: '2026-12-25' }], read_on: '2026-12-22' },
+  [`POST ${AT}/inbox/capture`]: () => ({ ...REAL.inbox.made.note, ...undoneBy() }), [`POST ${AT}/inbox/file`]: () => ({ ...REAL.inbox.made.file, ...undoneBy() }),
+}
 const { documents: DOCS, designs: DESIGNS, queries: QUERIES, promote: PROMOTE } = REAL
 const DOC = `${AT}/documents/${DOCS.document.id}`
 const oneDocument = (more: Answers = {}): Answers => ({ ...SAMPLES['documents/:id']?.answers, ...more })
@@ -261,6 +265,23 @@ export const FURTHER: State[] = [
   { name: 'a copy of Personal’s to take', address: '/l/acme/presets/personal%3Afetch-rates', answers: { [`${AT}/presets/personal%3Afetch-rates`]: { ...REAL.preset, id: REAL.use.look.from, name: 'personal:fetch-rates' }, [`POST ${AT}/use/look`]: REAL.use.look }, go: (page) => page.press('Alt+N') },
   { name: 'a search that found some of a kind', address: '/l/acme/search?type=document', typed: { text: 'sales' }, answers: { [`${AT}/commands`]: { operations: REAL.operations }, [`${AT}/search`]: { ...REAL.search, artifacts: REAL.search.artifacts.map((hit, at) => ({ ...hit, kind: at ? 'runbook' : 'design' })) } }, go: () => undefined },
   { name: 'Ctrl+K', address: '/l/acme/runs', answers: { [`${AT}/commands`]: { operations: REAL.operations }, [`${AT}/views`]: REAL.views }, go: async (page) => { await page.press('Ctrl+K'); await page.fill('Search and commands', 'sto'); await later(300) } },
+  { name: 'quick capture', address: '/l/acme/runs', answers: CAPTURE, go: async (page) => { await page.press('Ctrl+Shift+Space'); await page.fill('What to capture', 'Call Anna fri'); await later(200) } },
+  { name: 'a capture that was refused, beside another text', address: '/l/acme/runs', answers: { ...CAPTURE, [`POST ${AT}/inbox/capture`]: async () => { await later(600); return refused(409, 'SECRET_IN_TEXT', 'the title holds a password', 'Leave it out.') } }, go: async (page) => {
+    await page.press('Ctrl+Shift+Space')
+    await page.press('Alt+K')
+    await page.fill('What to capture', 'One')
+    await page.press('Ctrl+Enter')
+    await page.fill('What to capture', 'Two')
+    await later(1200)
+    page.button('Put it in the box') // it throws when that is not there
+  } },
+  { name: 'a file in quick capture', address: '/l/acme/runs', answers: CAPTURE, go: async (page) => {
+    await page.press('Ctrl+Shift+Space')
+    hand('paste', page.the('textarea', 'What to capture'), carrying([new File(['png'], 'image.png', { type: 'image/png' })]))
+    await settled()
+  } },
+  { name: 'captures that are ticked', address: '/l/acme/inbox', answers: FILES_IT, go: (page) => page.click(page.the('label.check', 'Select all')) },
+  { name: 'a capture that has a kind to pick', address: '/l/acme/inbox', answers: FILES_IT, go: () => undefined },
   { name: 'the sheet of keys', address: '/l/acme/runs', answers: {}, go: (page) => page.press('F1') },
   { name: 'a page beside another', address: '/l/acme/runs', answers: {}, go: async () => { beside.value = { level: 'acme', place: pageIn('acme', 'sessions') }; await settled() } },
 ]
@@ -271,7 +292,7 @@ export const PARTS: [name: string, state: string, box: string][] = [
   ['On a row', 'runs', '[data-row] a'], ['On a row', 'a task of what comes next', ''], ['In the rows', 'the rows of a query', '[role=grid]'], ['In the rows', 'a word that is looked for in the rows', ''],
   ['In the log', 'runs/:runId', '[role=log]'], ['In the log', 'words that are looked for in a log', ''],
   ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
-  ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'],
+  ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'], ['In the text', 'a file in quick capture', '.capture-text'],
   ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''], ['In the list', 'the archived tenants under More', ''], ['In the list', 'the colours of a tenant', ''],
 ]
 /** The focus goes into `box`: what has it then. */

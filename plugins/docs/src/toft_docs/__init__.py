@@ -12,6 +12,7 @@ from toft_docs.design_list import DesignList
 from toft_docs.designs import HANDLERS as DESIGNS
 from toft_docs.doctor import Doctor
 from toft_docs.editing import Edit
+from toft_docs.entries import HANDLERS as ENTRIES
 from toft_docs.handlers import HANDLERS
 from toft_docs.kinds import KINDS, STAGE
 from toft_docs.library_adding import HANDLERS as LIBRARY_ADDING
@@ -27,7 +28,7 @@ from toft_docs.search import Search
 from toft_docs.start_project import DESIGN_PERSONAL
 from toft_docs.start_project import HANDLERS as STARTING
 from toft_docs.trash import HANDLERS as TRASH
-from toft_docs.undoing import Undo, Undoable
+from toft_docs.undoing import Undo, Undoable, UndoRefused
 from toft_docs.unfinished import Unfinished
 from toft_docs.unsaved import LIBRARY as SCOPE
 from toft_docs.whereabouts import WhereIs
@@ -45,6 +46,7 @@ MODULE = ModuleSpec(
         *TRASH,
         *DAILY,
         *CARRYING,
+        *ENTRIES,
         *LIBRARY_ADDING,
         *LIBRARY,
         *LIBRARY_PLAN,
@@ -54,6 +56,7 @@ MODULE = ModuleSpec(
         *LIBRARY_USES,
         Undo,
         Undoable,
+        UndoRefused,
         Unfinished,
         WhereIs,
         Doctor,

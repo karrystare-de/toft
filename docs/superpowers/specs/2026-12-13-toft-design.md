@@ -1228,7 +1228,8 @@ to one tenant, an environment, and the jobs it started.
   whose field is marked `ask` (Enter leaves it out; a secret one is typed hidden).
 - **Files** can be given as one `dir/name` argument (see "Files: scope, folder and name").
 - **Shortcuts for daily work:** `toft capture "text"` (to the current level's inbox),
-  `toft console` (starts the console and opens it in the browser), `toft today`.
+  `toft log "text"` (a line in today's daily log), `toft console` (starts the console and opens
+  it in the browser), `toft today`.
 - **Run scripts.** `run.sh [TENANT]` / `run.bat [TENANT]` set `TOFT_HOME` to the current
   folder, then start the console *(owner)* with TENANT selected when given. They set no
   `TOFT_TENANT`, so the console's tenant switcher keeps working. They keep using
@@ -1712,7 +1713,8 @@ after it.
   URL, a task is a task, and a file is a library file.
   Sorting it (giving it a kind, links or an initiative) clears the flag; deleting it trashes
   it. Sorting files the item at once, with Undo, and asks nothing *(owner)*. The Inbox screen
-  is the current level's unsorted artifacts.
+  is the current level's unsorted artifacts; `unsorted` is a filter of `find` and `search`. How
+  it is built stands under "Capture, the inbox and the day" *(ticket 59)*.
 - **Operations:**
   - **owner-only** (`request.caller` must equal the artifact's module): `register`, `rename`
     (with `expected`, only when it still has that name: `ARTIFACT_RENAMED`), `remove`,
@@ -8556,9 +8558,12 @@ the page hears no key at all after it *(tried in Edge on 2026-12-25)*.
 
 The acts that several screens have and the table does not name *(call, ticket 113)*. They keep to the
 table, then to the approved boards, then to the key that most screens had, then to a first letter. An
-act that can't get a good key has none: Tab goes to its button, and Enter presses it. In Quick capture
-Alt+T makes a note a task *(owner)* and does not try again: that box is over the page, and no key of
-the page works under it.
+act that can't get a good key has none: Tab goes to its button, and Enter presses it.
+
+In Quick capture Alt and a letter say what it is: **N** note, **T** task *(owner)*, **E** idea, **L**
+link, **F** file, **G** today's log. **B** says whether it is about the page, and **K** keeps the box
+open. Alt+T does not try again there: that box is over the page, and no key of the page works under it.
+An idea is on E and not on I, as Edge keeps Alt+I for itself in a text *(call, ticket 59)*.
 
 | Act | Key |
 |---|---|
@@ -8569,6 +8574,7 @@ the page works under it.
 | More actions (the menu of a page) | Alt+U |
 | Copy the link; copy as a command or a call; copy a text | Alt+C; Alt+G; Alt+Y |
 | Add a link; a tag; put it in an initiative; pin it | Alt+L; Alt+G; Alt+N; Alt+P |
+| Make a task about what the page shows | Alt+F |
 | Set what was picked beside the button: a kind, a stage, the fields of several tasks | Alt+K |
 | Restore, unarchive, make an older one the latest | Alt+W |
 | Compare, see what changed | Alt+W |
@@ -9776,6 +9782,90 @@ starts that time again *(owner, ticket 56)*.
   to the end of today's Log section with the time in front, and there is nothing to sort.
 - **Inbox:** what was captured and not yet sorted. Sorting gives an item a kind, links or an
   initiative, or deletes it, one at a time or in bulk.
+- **Settled when capture was built** *(calls, ticket 59)*:
+  - **Where it lives.** Three ways were weighed, and A and C measured. **(A, chosen)** a plugin,
+    `inbox`, asks `docs` and `work` for what a capture is. (B) one operation in `artifacts` would be
+    in every install, but turns the layers round: a managing module would call plugins. (C) no
+    operation of its own: each caller picks `docs.new` or `work.add`. That saves a call, but what a
+    text is, the warning and the Undo would stand in the CLI, the console and a script each. The price
+    of A is that call: a note takes 112 ms against 67, a task 76 against 58 (medians, one computer),
+    and 160 that wait are listed in 78 ms. Nobody waits for that.
+  - **It is what it is from the first write.** The module that owns the thing makes it, with
+    `unsorted` in the same row of the same change. So a kill leaves all of the capture or none of it,
+    or a half that `docs.doctor` or `work.doctor` finds as it always did; nothing is ever there
+    without its mark. The plugin's own catalog holds its Undo and the words of `once`.
+  - **No text is refused for its shape.** The first line is the title. What is too long for one is cut
+    at a word with `…`, and marks that no title may begin with are left out; the text then keeps the
+    whole of it. A document with a title that is taken gets a number, `(2)`; tasks may repeat. What is
+    refused is a password, in a title or an address, as everywhere, and an archived level; the text
+    stays in the box then.
+  - **Where it goes.** To the level that one is in, said in the box's title and in the notice. The box
+    keeps the level it was opened in when the page changes under it. In a terminal with neither
+    `--tenant` nor one tenant to go by it is refused (`TENANT_REQUIRED`), never guessed.
+  - **A link is kept as it was typed,** the address as its title, without `https://`. toft reads no
+    page: the first mockup's "page title and text are kept" is not built.
+  - **What it is about** is a link `related_to`. The capture comes first: when the thing is gone, or
+    can't be linked, it is kept with a warning (`NOT_LINKED`).
+- **The box** *(calls, ticket 59)*:
+  - **What is typed outlives the box.** It is a draft of its level, by the rules of ticket 119: Esc, a
+    click beside it, a refused save, a reload, another page and a console that ended keep it, and the
+    box begins with it the next time and says so. "Make a task" has a draft of its own for each thing,
+    so no thought is mixed into it. Files are in the page's memory alone, so the browser asks before a
+    tab that has some is closed. After an Undo the text is in the box again. It is not kept as a line
+    that is typed and not sent yet, in the page's memory: that is gone with a reload or a closed tab.
+    The box opens before the server says what was left in it, so every letter is in it; when another
+    text was left there, both show. After it closes, typing goes on where the cursor was.
+  - **While it is saved** the box shows it, not to be changed, and closes once it is there; Esc closes it
+    before, and it goes on. With "Keep it open" it leaves the box at once, so that the next thought can
+    be typed. Until toft has said that it is captured, what was sent is a draft of its own; they go one
+    after the other. One that got no answer is sent again by the same word (`once`) and is there once.
+    One that is refused comes back into the box, or stands below it while something else is typed.
+    After Ctrl+Enter a second one does nothing to the page under the box until the keys were let go and
+    half a second has passed.
+  - **The kind follows the text until one is picked:** an address alone is a link, a picture or a file
+    that is pasted is a file, all else a note. The box says what it took it for, and one key takes
+    that back. A picture that was pasted is named after its time (`2026-12-26 14.32.png`). One file at
+    a time, up to the Library's own limit; one that the Library has already is not kept twice, and the
+    notice says so.
+  - **Over a run, a table, a query, a document, a design or a file** it is about that: "About: this run",
+    ticked; Alt+B takes it off. What was begun over another page stays about that one, by its name.
+    "Make a task" on these pages opens the same box, and says what to look at when the run failed; a
+    design and a file have it under **More**, without the key.
+  - An archived tenant has no box; a notice says why. At Global it is Personal's, and says so. "Keep
+    it open for the next one" (Alt+K) holds while the page is open.
+- **Sorting** *(calls, ticket 59)*:
+  - **A suggestion** is made by rules, on this computer, from the kind and the first line; the
+    plugin's README lists them. The row says what and why. An initiative that the line names whole is
+    suggested with it. A row with none says "No suggestion", and nothing is filed by one that was not
+    pressed for. "Sort all by their suggestions" takes the first 100.
+  - **A note that is filed as a task** is a new task, with an id of its own. Its title is read as a
+    task's line is, and a day in it as it was meant on the day of the capture; its text, tags and the
+    links the owner made go along, and the note goes to the trash.
+  - **The card fills in the title, the day and the tags** of the one that is sorted, with what the
+    capture says; what its reader changes there is filed as it is said, and the rest is read as ever.
+    The day is a task's, so it shows once the kind is task. A task and a file have only their tags
+    there: their own pages change the rest. Of several at once none of the three can be said.
+  - **Picking is all there is:** an initiative or a link that is picked in its field is filed with it.
+    A name that is typed while none is picked is said, and nothing is filed before that.
+  - **One change, one Undo,** also for a hundred. What can't be filed as was asked is left in the
+    Inbox and told, and the others go through; a call of one alone is refused. `dry_run` says the same
+    of each. Undo is there for an hour and gives links, tags
+    and the mark back. It is all or nothing: every step is asked for before the first is taken back,
+    and one that can't be refuses it whole (`CHANGED_SINCE`). When another program gets in between all
+    the same, `UNDONE_IN_PART` says how many are back, and the same Undo takes back the rest.
+  - **Deleting asks nothing:** Undo is there for an hour, and the trash for 30 days. A task has no
+    trash, so it is dropped.
+  - **The same mark everywhere.** A thing's own page, Tasks and Artifacts say "unsorted", and its page
+    files it as it is, with one press. An initiative that it gets there files it too. A link, a kind
+    or a tag does not: a capture has some from its first moment, so they say nothing about whether its
+    owner is done with it.
+  - **Reading records nothing,** and the menu has no count: an Inbox is no debt. Personal's captures
+    don't stand in a tenant's Inbox, and Global shows how many each level has and none of their text.
+- **A line for the log** *(calls, ticket 59)*, `docs.daily_line`: the day and the time are of one
+  moment of this computer's clock, so a line at midnight has the day its time is of. Today's log is
+  made when there is none. A log whose Log section was renamed or taken out gets a new one at its end.
+  Whoever types in the log meanwhile goes on, as with carried lines, and Undo takes out that line
+  alone, or says that it was changed since. Two lines of one minute stand in the order they came.
 - **Today:** today's schedule, tasks due or carried over, today's daily log, running jobs and
   recent failures.
 - **Weekly review:** what got done, what is still open, what was written and what failed.

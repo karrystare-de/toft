@@ -57,6 +57,7 @@ OTHERS = {
     "db.list.pattern", "db.sqlite.pattern", "files.fetch_all.name", "files.fetch_many.name",
     "files.fetch_one.name", "mail.fetch_all.query", "mail.fetch_many.query",
     "mail.fetch_one.query", "mail.list.query", "transfer.list.name",
+    "inbox.read.text",  # what is typed to be captured
 }  # fmt: skip
 WORDS = {"text", "title", "find", "typed", "words", "query", "pattern"}
 

@@ -18,7 +18,10 @@ of the other text stands for one, so of two "Follow up" the one that is not ther
 **Lines are taken out where they were put in**, and only those that are still as they were: never
 one that says the same and was typed or ticked by hand.
 
-The time all this takes grows with the length of the texts alone."""
+The time all this takes grows with the length of the texts alone.
+
+An entry of the day's log (`- 14:32 Called Anna`) is no checklist line, but goes into a text and out
+of it by the same means: `put_entry`, `take_entry_out`."""
 
 from __future__ import annotations
 
@@ -35,7 +38,7 @@ from typing import NamedTuple
 from toft.core.diff import text_diff
 from toft.core.markdown import Heading, Outline, Point, outline_of
 
-PLAN = "plan"
+PLAN, LOG = "plan", "log"
 TRIES = 100  # lines of the other text that say the same, of which each is looked at
 _MARK = "- [ ] "
 _INSIDE = 2  # the column of what is in a point that starts with `- `
@@ -139,7 +142,7 @@ class _Text:
         self.eol = (self.ends and self.ends[0]) or "\n"
         self.ended = not found or bool(self.ends[-1])
         outline = outline_of(text)
-        self.headings = outline.headings
+        self.headings, self.points = outline.headings, outline.points
         self.boxed: dict[int, _Line] = {}  # by the line each starts in
         self.listed = [False] * len(found)
         self._read(outline)
@@ -203,14 +206,17 @@ class _Text:
                 after = (h.line for h in self.headings[n + 1 :] if h.level <= heading.level)
                 yield heading, next(after, len(self.lines))
 
+    def last_of(self, heading: Heading, end: int) -> int:
+        """The last line that says something under `heading`, before line `end`; or its own."""
+        while end > heading.end and self.blank(end - 1):
+            end -= 1
+        return end - 1
+
     def plan(self) -> list[int]:
         """The lines that something may be put after, the best first: the last one of the plan, and
         its heading; the text's title, when it has no plan; the top (-1), and the end."""
         for plan, end in self.sections(PLAN):
-            last = end - 1
-            while last >= plan.end and self.blank(last):
-                last -= 1
-            return [last, plan.end - 1, -1, len(self.lines) - 1]
+            return [self.last_of(plan, end), plan.end - 1, -1, len(self.lines) - 1]
         for title in self.headings[:1]:  # the text's own, when nothing is before it
             if title.level == 1 and all(map(self.blank, range(title.line))):
                 return [title.end - 1, -1, len(self.lines) - 1]
@@ -582,3 +588,73 @@ def _cut(
     if (closed and not now.ends[end]) or now.text[here - len(lead) : here] != lead:
         return None
     return now.text[: here - len(lead)] + now.text[to:]
+
+
+# -- an entry of the day's log -------------------------------------------------------------------
+
+
+def is_entry(added: str) -> bool:
+    """Whether what was put into a text is an entry of the log (`put_entry`), and no checklist
+    lines (`put_in`)."""
+    return not added.lstrip("\r\n").startswith(_MARK)
+
+
+def put_entry(text: str, entry: str) -> Put:
+    """`text` with an entry, a point of a list (`- 14:32 Called Anna`), at the end of its log. A
+    text whose log was renamed or taken out gets a new one at its end."""
+    read, lines = _Text(text), entry.split("\n")
+    puts = [read.put(lines, read.last_of(log, end)) for log, end in read.sections(LOG)][:1]
+    last = len(read.lines) - 1
+    while last >= 0 and read.blank(last):
+        last -= 1
+    apart = [""] if last >= 0 and read.listed[last] else []
+    puts.append(read.put([*apart, "## Log", "", *lines], last))
+    for put in puts:
+        if _entry_in(_Text(put.text), put.at, len(lines)) is not None:
+            return put
+    return read.put(["## Log", "", *lines], -1)  # code that nothing closes would swallow it
+
+
+def _entry_in(read: _Text, at: int, many: int) -> int | None:
+    """The line where the entry of `many` lines starts that was put into a text at `at`; None when
+    it is no point of its own there."""
+    first = bisect_left(read.starts, at)
+    for point in read.points:
+        if point.under is None and point.line >= first:
+            return point.line if point.end == point.line + many else None
+    return None
+
+
+def take_entry_out(
+    text: str, was: str, at: int, length: int, since: Callable[[str], str] | None = None
+) -> Taken:
+    """`text` without the entry that was put into it when it was `was`, as `take_out` has it. The
+    log that was begun for it goes too, unless something else is in it by now."""
+    starts = [m.start() for m in _LINE.finditer(was) if m[0]]
+    first, last = bisect_left(starts, at), bisect_left(starts, at + length)
+    lead = was[at : starts[first]] if first < last else ""
+    before, now = _Text(since(was) if since else was), _Text(text)
+    kept = Taken(text, 0, 1)
+    its = [p for p in before.points if p.under is None and first <= p.line < last]
+    if not its:
+        return kept
+    start, end = its[0].line, its[0].end
+    same = _same_lines(before.lines, now.lines)
+    here = same.get(start)
+    if here is None or any(same.get(n) != here + n - start for n in range(start, end)):
+        return kept
+    if not any(p.under is None and p.line == here and p.end == here + end - start
+               for p in now.points):  # fmt: skip
+        return kept  # more was written under it
+    if start - first <= 1 or _alone(now, here + end - start):
+        out = _cut(before, now, same, first, last, lead)
+        if out is not None:
+            return Taken(out, 1, 0)
+    return Taken(now.without(range(here, here + end - start)), 1, 0)
+
+
+def _alone(read: _Text, after: int) -> bool:
+    """Whether nothing follows in a section after line `after`: its end, or the next heading."""
+    while after < len(read.lines) and read.blank(after):
+        after += 1
+    return after == len(read.lines) or any(one.line == after for one in read.headings)

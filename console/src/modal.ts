@@ -17,5 +17,9 @@ export function openOver(box: HTMLDialogElement | null): void {
 export function closeBox(box: HTMLDialogElement | null): void {
   const at = box ? open.indexOf(box) : -1
   if (at >= 0) open.splice(at, 1)
+  // the caret must not go with the box: Edge gives the field below the focus back then, but no caret,
+  // and nothing that is typed comes into it
+  const selection = getSelection()
+  if (selection && box?.contains(selection.anchorNode)) selection.removeAllRanges()
   box?.close()
 }

@@ -179,12 +179,12 @@ describe('every button', () => {
   })
   it('says why it can’t be pressed when it can’t, and does nothing', async () => {
     const page = await open('/l/acme/runs')
-    const capture = page.button('Capture')
-    expect(capture.getAttribute('aria-disabled')).toBe('true')
-    expect(capture.textContent).toContain('Not built yet')
+    const forward = page.button('Forward')
+    expect(forward.getAttribute('aria-disabled')).toBe('true')
+    expect(forward.textContent).toContain('Nothing to go forward to')
     const before = page.text
-    await page.press('Ctrl+Shift+Space')
-    await page.click(capture)
+    await page.press('Alt+ArrowRight')
+    await page.click(forward)
     expect(page.text).toBe(before)
   })
 })

@@ -93,6 +93,7 @@ SAME = {
     "changed_at": "2026-12-22T14:00:00.000+00:00",
     "draft_at": "2026-12-22T14:00:00.000+00:00",
     "added_at": "2026-12-22T14:00:00.000+00:00",
+    "captured": "2026-12-22T14:00:00.000+00:00",
     "typed_at": "2026-12-22T14:00:00.000+00:00",
     "mark": "1.2.3",
     "deleted_at": "2026-12-22T14:00:00+00:00",
@@ -1145,6 +1146,42 @@ def many_of(browser: Browser) -> dict[str, Any]:
     }
 
 
+def inbox_of(browser: Browser) -> dict[str, Any]:
+    """What is said of captures: one of each kind as it is made, what waits, with what is suggested
+    for each and one that nothing is, and what filing, deleting and a refusal say."""
+    at = "/api/levels/acme/inbox"
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"{at}/{path}", body).json()
+
+    empty = browser.get(at).json()
+    made = {
+        "note": post("capture", text="Sales load <b>failed</b> with ORA-01555\nTwice.\n"),
+        "task": post("capture", text="Ask the DBA 2031-01-24 !high #oracle", kind="task"),
+        "idea": post("capture", text="What if the load ran by SCN", kind="idea"),
+        "link": post("capture", text="https://docs.example.com/slots"),
+        "log": post("capture", text="Restarted the slot", kind="log"),
+    }
+    day = made["log"]["day"]
+    made["log"] = json.loads(json.dumps(made["log"]).replace(day, "2026-12-22"))
+    head = json.dumps({"name": "2026-12-22 14.00.png", "text": "The plan"}).encode()
+    png = b"\x89PNG\r\n\x1a\n" + b"captured"
+    made["file"] = browser.ask("POST", f"{at}/file", head + b"\n" + png, content_type=SENT).json()
+    post("capture", text="The DBA team sits on floor 3")
+    found = browser.get(at).json()
+    ids = [one["id"] for one in found["captures"]]
+    return {
+        "empty": empty,
+        "made": made,
+        "found": found,
+        "dry": post("sort", captures=ids, suggested=True, dry_run=True),
+        "sorted": post("sort", captures=ids, suggested=True),
+        "deleted": post("delete", captures=ids[:1]),
+        "refused": post("capture", text="password=hunter2-hunter2"),
+        "counts": browser.get(f"{at}/counts").json(),
+    }
+
+
 def initiatives_of(browser: Browser) -> dict[str, Any]:
     """What is said of initiatives: one with a task, a document, a project, a query and a run, one
     that is paused, one that is archived and one of personal's, and each change of one."""
@@ -1813,6 +1850,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 # the last two, so the other ids stay as they were
                 "changes": numbered(get("levels/acme/changes")["changes"]),
                 "calls": numbered(get("calls")["calls"]),
+                "inbox": inbox_of(browser),
             }
         )
 

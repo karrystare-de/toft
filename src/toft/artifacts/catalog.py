@@ -996,6 +996,14 @@ class ArtifactCatalog(IndexedCatalog):
         )
         return None if found is None else self._draft(found)
 
+    def drafts(self, save: str) -> list[DraftRow]:
+        """Every draft there is for `save`, the first typed first."""
+        rows = self.query(
+            "SELECT * FROM drafts WHERE save = ? AND texts IS NOT NULL ORDER BY typed_at, rowid",
+            (save,),
+        )
+        return [self._draft(row) for row in rows]
+
     def _draft(self, found: Row) -> DraftRow:
         texts, was = (None if found[k] is None else json.loads(found[k]) for k in ("texts", "was"))
         return DraftRow(**{**found, "texts": texts, "was": was})

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, provide, ref, useTemplateRef, watch, watchEffect, watchPostEffect } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { aboutIn } from './about'
 import EmptyState from './components/EmptyState.vue'
 import NoticeBar from './components/NoticeBar.vue'
 import TypedCommand from './components/TypedCommand.vue'
@@ -9,13 +10,15 @@ import { followFocus, followLost } from './focus'
 import { goingOn, useFollowing } from './following'
 import { type PageAct, pressNow, pressSoon, type Wanted } from './keys'
 import { meant } from './letters'
-import { firstLevel, labelOf, levelNamed, loadStart, pageIn, start } from './levels'
+import { firstLevel, labelOf, levelNamed, loadStart, notActive, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
-import { show } from './notices'
+import { show, tell } from './notices'
 import { useOtherTabs } from './othertabs'
 import { usePoll } from './poll'
 import { ELSEWHERE } from './rows'
 import { FIRST } from './screens'
+import CaptureBox from './screens/inbox/CaptureBox.vue'
+import { boxOf, capturing, readTyped } from './screens/inbox/capturing'
 import { labs } from './screens/notebooks/frames'
 import { LabFrames } from './screens/notebooks/load'
 import { LEFT } from './screens/search/left'
@@ -147,6 +150,19 @@ async function doHere(one: PageAct): Promise<void> {
   await nextTick()
   one.press()
 }
+
+// Ctrl+Shift+Space, whatever is open: it goes to the level of the page with the focus, and Global
+// holds nothing of its own
+function capture(): void {
+  const of = inSide() ? beside.value?.level ?? null : level.value
+  const to = of ?? 'personal'
+  const why = notActive(to)
+  if (why) return tell(`${why}.`, { hint: 'Open another level, and capture it there.' })
+  capturing.value = { level: to, fromGlobal: of === null, about: aboutIn(inSide() ? side.value?.pane() : main.value) }
+}
+watch(() => (known.value && start.value ? level.value ?? 'personal' : null), (of) => {
+  if (of && !notActive(of)) void readTyped({ level: of })
+}, { immediate: true })
 provide(ELSEWHERE, (place, where) => void openPicked(place, where))
 </script>
 
@@ -155,7 +171,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
   <SideNav :level="level" />
   <div class="beside">
     <TopBar
-      v-if="start" :level="level" :known="known" @search="search" @beside="toggleBeside"
+      v-if="start" :level="level" :known="known" @search="search" @capture="capture" @beside="toggleBeside"
       @other="toOther(!inSide())"
     />
     <TabStrip />
@@ -186,6 +202,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
   <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @keys="showKeys" @act="doHere" @open="openPicked" />
   <GoTo v-if="start" :level="level" @open="(place) => { fromSide = inSide(); void openPicked(place, 'here') }" />
   <KeysHelp ref="help" :level="level" :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
+  <CaptureBox v-if="capturing" :key="boxOf(capturing)" :to="capturing" />
   <NoticeBar :level="known ? level : null" />
   <!-- of which every field is, so that the browser keeps nothing typed in one: tests/fields.test.ts -->
   <form id="nowhere" hidden novalidate autocomplete="off" @submit.prevent />

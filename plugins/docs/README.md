@@ -19,6 +19,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.daily` | main | S1 | Open today's daily log, made from its template the first time you ask for it. |
 | `docs.daily_carry` | main | S1 | Carry unticked checklist lines of your last daily log over into today's plan. |
 | `docs.daily_days` | main | S0 | List the last days, each with its daily log, and say what there is of one of them. |
+| `docs.daily_line` | main | S1 | Add a line to the end of today's log, with the time in front; the log is made if need be. |
 | `docs.daily_show` | main | S0 | Show the daily log of a day, or the one before or after it; docs daily makes today's. |
 | `docs.delete` | main | S1 | Move a document to the trash; docs restore brings it back within 30 days. |
 | `docs.design_add_line` | main | S1 | Add a line to the review checklist of one design; no other design gets it. |
@@ -64,6 +65,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
 | `docs.undo` | main | S1 | Undo one of your last changes to a design or a daily log, or the start of a project. |
+| `docs.undo_refused` | main | S0 | Which documents and library files can't be put back as they were, and why (modules only). |
 | `docs.undoable` | main | S0 | The changes that `docs.undo` can still take back, the newest first (screens only). |
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
@@ -227,6 +229,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   ```sh
   toft docs daily                    # today's: made from the template the first time, then opened
   toft docs edit "Daily log 2026-12-14"
+  toft log "Restarted the slot"      # `- 14:32 Restarted the slot` at the end of its Log section
   toft docs daily-carry --dry-run    # the unticked lines of your last log, with their numbers
   toft docs daily-carry 3 7          # those two into today's plan; without numbers, all of them
   toft docs daily-carry --leave      # none, and none is offered again today
@@ -236,8 +239,12 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   toft docs daily-days --count 30    # which days have one
   ```
 
-  - Only `docs.daily` makes a log, and only today's; to look at a day makes nothing
-    (`DAILY_LOG_NOT_FOUND` names the nearest days that have one). A day is this computer's.
+  - Only `docs.daily` and `docs.daily_line` make a log, and only today's; to look at a day makes
+    nothing (`DAILY_LOG_NOT_FOUND` names the nearest days that have one). A day is this computer's.
+  - **A line with its time** (`docs.daily_line`; `toft log` and the console's Quick capture call it)
+    goes to the end of `## Log`, as a version of its own. A log without that section gets one at its
+    end. Of several lines the others go under the first. The day and the time are of one moment, so
+    at midnight they agree. An undo takes out that line alone, while it is as it was put there.
   - **Carrying over.** When today's log is made, the lines of the last one that start with an empty
     box (`- [ ] Ask Ana`) are offered, and nothing is carried over until you say so. The last one is
     the nearest earlier day's that is not in the trash, with its draft. The lines go to the end of

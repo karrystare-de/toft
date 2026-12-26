@@ -7,7 +7,7 @@ interface Body { texts?: Texts; was?: Texts; base?: number; writer?: string; num
 interface Row { texts: Texts | null; was: Texts | null; edit: number; writer?: string; number: number }
 const TAKES = ['texts', 'was', 'base', 'writer', 'number']
 /** The operation of a page's own route that saves a text. */
-const SAVES: Record<string, string> = { update: 'work.update', describe: 'artifacts.describe', note: 'dataset.annotate' }
+const SAVES: Record<string, string> = { update: 'work.update', describe: 'artifacts.describe', note: 'dataset.annotate', capture: 'inbox.capture', file: 'inbox.capture' }
 const AT = '2026-12-22T15:00:00.000+00:00'
 
 export class DraftServer {
@@ -41,9 +41,10 @@ export class DraftServer {
   /** What becomes of the draft that a save is of (`draft`), as `path` answered `said`. */
   after({ path, body }: { path: string; body?: unknown }, said: unknown): void {
     const { draft } = (body ?? {}) as { draft?: Body & { of?: string } }
-    const { started, ended, status = '' } = (said ?? {}) as { started?: string; ended?: boolean; status?: string }
+    // `added`: false of a file that the Library had already, which saves no word of what was typed with it
+    const { started, ended, status = '', added } = (said ?? {}) as { started?: string; ended?: boolean; status?: string; added?: boolean }
     const [, called, id] = /\/(?:commands\/([^/]+)\/start|started\/([^/]+))$/.exec(path) ?? []
-    if (draft && !called && !(said instanceof Response)) this.saved(SAVES[path.split('/').at(-1) ?? ''] ?? '', draft)
+    if (draft && !called && !(said instanceof Response) && added !== false) this.saved(SAVES[path.split('/').at(-1) ?? ''] ?? '', draft)
     if (draft && called && started) {
       const at = draft.of ? `${called}:${draft.of}` : called
       const [row, isMine] = [this.row(at), draft.writer === this.row(at).writer]
@@ -56,6 +57,8 @@ export class DraftServer {
   }
   /** What it answers at `/drafts/…`; undefined for any other address. */
   answer(path: string, body: Body, keepalive = false): Response | undefined {
+    // screens/inbox.py: what was sent from a page that is gone, and is not captured
+    if (path.endsWith('/inbox/left')) return this.#say({ left: [...this.rows].filter(([at, { texts }]) => texts && at.startsWith('inbox.capture:sent:')).map(([at]) => this.typed(at)) })
     const [, at = '', what = ''] = /\/drafts\/([^/]+)\/(\w+)$/.exec(decodeURIComponent(path)) ?? []
     if (!at) return undefined
     if (what !== 'typed') this.asked.push({ at, path: what, body, keepalive })

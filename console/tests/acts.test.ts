@@ -34,7 +34,7 @@ const FREE = ['ArrowDown', 'ArrowUp', 'Space', 'Ctrl+F', 'Ctrl+\\']
 /** Each row of the second table: its first words, and its acts. */
 const OTHERS: [row: string, ...acts: (keyof typeof SHARED)[]][] = [
   ['The yes of a question', 'confirm', 'cancel'], ['The yes that Enter must not give', 'yes'], ['New;', 'add', 'useHere'], ['Edit the text', 'edit', 'intoText', 'intoLab'],
-  ['More actions', 'menu'], ['Copy the link;', 'copyLink', 'copyCall', 'copyText'], ['Add a link;', 'addLink', 'tag', 'initiative', 'pin'], ['Set what was picked', 'setPicked'],
+  ['More actions', 'menu'], ['Copy the link;', 'copyLink', 'copyCall', 'copyText'], ['Add a link;', 'addLink', 'tag', 'initiative', 'pin'], ['Make a task', 'makeTask'], ['Set what was picked', 'setPicked'],
   ['Restore,', 'restore'], ['Compare,', 'compare'], ['Dry run,', 'dryRun'], ['Cancel what runs,', 'stop', 'stopReading'], ['Open its run;', 'openRun', 'openInCode'],
   ['Test code;', 'test', 'check'], ['Go on with mine;', 'mine', 'other', 'discard'], ['Save as a preset', 'savePreset'], ['Previous;', 'previous', 'next', 'newest'],
   ['Show everything', 'everything'], ['Columns;', 'columns', 'view', 'pickNone'], ['Filters:', 'kind', 'type', 'status', 'stage', 'level', 'when'],
@@ -60,7 +60,9 @@ describe('the keys', () => {
   })
   it('of the table and of the shell do nothing else anywhere', () => {
     const theirs = new Set<string>([...Object.values(TABLE), ...Object.values(SHELL)])
-    expect(Object.entries({ ...SHARED, ...ALONE, ...MENU }).filter(([, keys]) => theirs.has(keys))).toEqual([['confirm', 'Enter']])
+    expect(Object.entries({ ...SHARED, ...ALONE, ...MENU }).filter(([, keys]) => theirs.has(keys))).toEqual([
+      ['confirm', 'Enter'], ['asTask', 'Alt+T'], // the owner's: in quick capture alone, where nothing is tried again
+    ])
     const [table, shell] = [Object.values(TABLE), Object.values(SHELL)]
     expect(shell.filter((keys, at) => shell.indexOf(keys) < at || (table as string[]).includes(keys))).toEqual([])
     // a row and a form are not on one view
@@ -139,6 +141,7 @@ describe('every button', () => {
 const HEARS: Record<string, string> = {
   'keys.ts': 'the keyboard of all pages', 'rows.ts': 'the rows of every list (`usePartKeys`)',
   'public/lab.js': 'JupyterLab’s page hands over what HANDED names: tests/lab.test.ts', 'screens/notebooks/frames.ts': 'and this presses it here',
+  'screens/inbox/CaptureForm.vue': 'its text, which it is a part for (`usePartKeys`)',
   'editor/editor.ts': 'a text: tests/inside.test.ts reads its keymaps', 'editor/box.ts': 'a text', 'editor/links.ts': 'a text',
   'editor/near.ts': 'a text', 'editor/cells.ts': 'a text', 'editor/menu.ts': 'a text',
   'editor/held.ts': 'a text: it only leaves out what repeats',

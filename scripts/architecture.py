@@ -146,6 +146,7 @@ OUTSIDE_FIELDS: dict[str, dict[str, frozenset[str]]] = {
         "LibraryLookParams": frozenset({"path"}),
         "LibraryPutBackParams": frozenset({"path"}),
     },
+    "inbox": {"CaptureParams": frozenset({"file"})},
     "toolkit": {"Given": frozenset({"outside"}), "VerifyParams": frozenset({"zip"})},
 }
 PATH_TYPES = ("ScopedPath", "OutsidePath")

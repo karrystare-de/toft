@@ -59,8 +59,10 @@ def ids(said: dict[str, Any]) -> list[str]:
 def test_both_searches_are_asked_with_the_same_filters_and_recording_off(start):
     up = start(both([], []))
     query = "text=q&part=true&kind=note&tags=a,b&level=tenant&stage=captured&since=7d&before=1d"
+    query += "&unsorted=true"
     given = {"text": "q", "part": "true", "kind": "note", "tags": "a,b", "level": "tenant",
-             "stage": "captured", "since": "7d", "before": "1d", "date": "created"}  # fmt: skip
+             "stage": "captured", "since": "7d", "before": "1d", "date": "created",
+             "unsorted": "true"}  # fmt: skip
     found(up, f"{query}&date=created&type=document&limit=8")
     assert up.session("acme").calls == [
         ("read", "artifacts.search", {**given, "type": "document", "wide": True, "limit": 9}),
@@ -277,7 +279,7 @@ def test_a_filter_by_another_type_asks_nothing_of_it(start, source, type_, opera
 @pytest.mark.parametrize(
     "given",
     [{"kind": "note"}, {"stage": "captured"}, {"tags": "a,b"}, {"level": "personal"},
-     {"since": "7d", "date": "created"}, {"before": "1d"}],
+     {"since": "7d", "date": "created"}, {"before": "1d"}, {"unsorted": "true"}],
 )  # fmt: skip
 def test_the_page_s_filters_hold_for_them_too(start, given):
     """`artifacts` knows what has a kind, a stage, a tag or a day: a query has no kind."""
