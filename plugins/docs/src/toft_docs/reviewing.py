@@ -30,6 +30,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import from_tenant, personal_part, refuse_change
 from toft.core.search import check_limit
+from toft.core.undo_store import changed_since
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange, DocsRead
@@ -321,12 +322,7 @@ def take_back_word(documents: Documents, done: KeptChange) -> Report:
     """Take back that it is still right, while nobody said so again."""
     with documents.to_write() as catalog, catalog.transaction():
         if catalog.said_still_right().get(done.artifact_id) != done.became:
-            raise HandlerError(
-                ErrorCategory.CONFLICT,
-                "CHANGED_SINCE",
-                "it can't be undone any more: it was said to be still right again since",
-                "Undo that one first.",
-            )
+            raise changed_since("it was said to be still right again since", "Undo that one first.")
         catalog.say_still_right(done.artifact_id, done.was)
         catalog.drop_kept_change(done.run_id)
     return {"undone": done.operation, "id": done.artifact_id}
@@ -467,10 +463,8 @@ def take_back_tick(documents: Documents, tick: TickRow, run_id: str) -> Report:
         )  # fmt: skip
         now = catalog.current(tick.document_id)
     if edit is None or now is None:
-        raise HandlerError(
-            ErrorCategory.CONFLICT,
-            "CHANGED_SINCE",
-            "it can't be undone any more: that question was changed since",
+        raise changed_since(
+            "that question was changed since",
             f"Untick it in the text: toft docs edit {tick.document_id}",
         )
     return {

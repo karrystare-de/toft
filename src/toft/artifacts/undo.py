@@ -33,6 +33,7 @@ from toft.artifacts.reads import Read
 from toft.artifacts.whereabouts import refuse_away
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.undo_store import changed_since
 from toft.dispatch import Request
 
 
@@ -155,16 +156,6 @@ def tags_back(now: Sequence[str], before: list[str], after: list[str]) -> list[s
     have = fields.name_keys(left)
     removed = [t for t in before if fields.name_key(t) not in set_ | have]
     return left + removed
-
-
-def changed_since(why: str) -> HandlerError:
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "CHANGED_SINCE",
-        f"it can't be undone any more: {why}",
-        "Undo takes back one change and no later one, so nothing was changed. Change it as you "
-        "want it now.",
-    )
 
 
 HANDLERS = (Undo, Undoable)

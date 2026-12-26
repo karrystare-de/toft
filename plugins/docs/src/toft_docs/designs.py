@@ -23,6 +23,7 @@ from toft.core.ages import stamp
 from toft.core.descriptions import one_line
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import kebab
+from toft.core.undo_store import changed_since
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange, DocsRead
@@ -404,12 +405,8 @@ def take_back_change(catalog: DocsCatalog, changed: DesignChange) -> None:
             raise trashed_error(id_)
         if row is None or catalog.held_of(id_, changed.line) != changed.became:
             what = "the baseline was" if changed.line is None else "that line was"
-            raise HandlerError(
-                ErrorCategory.CONFLICT,
-                "CHANGED_SINCE",
-                f"it can't be undone any more: {what} changed since",
-                f"Change it as you want it now; how it is: toft docs design-show {id_}",
-            )
+            how = f"Change it as you want it now; how it is: toft docs design-show {id_}"
+            raise changed_since(f"{what} changed since", how)
         catalog.put_back(id_, changed.line, changed.was)
         catalog.drop_design_change(changed.run_id)
 

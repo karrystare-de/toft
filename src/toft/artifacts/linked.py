@@ -20,12 +20,12 @@ from toft.artifacts.catalog import OWNER, ArtifactCatalog, LinkRow, LinkType, no
 from toft.artifacts.changes import self_link
 from toft.artifacts.levels import RUN, UNREAD, Levels, as_seen, is_run
 from toft.artifacts.reads import Read, link_ref
-from toft.artifacts.undo import changed_since
 from toft.core.descriptions import checked_tags
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.params import Params
 from toft.core.personal import personal_part
+from toft.core.undo_store import changed_since
 from toft.dispatch import Request
 
 LINKED = tuple(kind for kind in get_args(LinkType) if kind != "supersedes")

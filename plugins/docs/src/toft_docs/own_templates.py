@@ -29,6 +29,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.markdown import outline_of, section_in
 from toft.core.personal import PREFIX, from_tenant, own_part, refuse_change
 from toft.core.search import check_limit
+from toft.core.undo_store import changed_since
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange, DocsRead
@@ -569,11 +570,9 @@ def as_left(row: TemplateRow | None) -> tuple[Any, ...] | None:
     return None if row is None else (row.artifact_id, row.text, row.fields)
 
 
-def changed_since(template: str) -> HandlerError:
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "CHANGED_SINCE",
-        "it can't be undone any more: the template was changed since",
+def changed_template(template: str) -> HandlerError:
+    return changed_since(
+        "the template was changed since",
         f"Change it as you want it now; how it is: toft docs template-show {word(template)}. "
         f"Its versions: toft docs template-versions {word(template)}",
     )
@@ -590,12 +589,12 @@ def take_back_template(documents: Documents, done: KeptChange) -> Report:
     used = templates_in(documents)[template]
     # by what each says: the Undo of a later save is a version of its own
     if as_left(used.row) != as_left(left):
-        raise changed_since(template)
+        raise changed_template(template)
     report: Report = {"undone": done.operation, "template": template, "id": done.artifact_id}
     dispatch = documents.context.dispatch
     if done.was is None:
         if not put_away(documents, used):
-            raise changed_since(template)
+            raise changed_template(template)
         report["version"] = None
     elif done.became is None:
         dispatch("artifacts.set_status", id=done.artifact_id, status="active")
