@@ -22,7 +22,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import OutsidePath
 from toft.dispatch import Outcome, Request
 from toft_schedule import clock
-from toft_schedule.addresses import addresses
+from toft_schedule.addresses import join_in
 from toft_schedule.already import (
     Known,
     day_of_series,
@@ -246,7 +246,7 @@ def line_of(one: Found, id_: str | None, here: ZoneInfo, today: date) -> Line:
         "repeats": words_of(one.repeat),
         "changed_days": len(one.days),
         "notes": [*when.pop("notes"), *one.notes],
-        "join": next(iter(addresses(one.description)), None),
+        "join": join_in(one.description),
         "key": key_of(one.uid),
         "id": id_,
         **when,

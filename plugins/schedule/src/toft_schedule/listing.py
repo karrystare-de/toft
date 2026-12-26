@@ -17,7 +17,7 @@ from toft.core.personal import from_tenant
 from toft.core.search import folded, folded_words, holds_words
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft_schedule import clock
-from toft_schedule.addresses import addresses
+from toft_schedule.addresses import join_in
 from toft_schedule.base import ScheduleRead
 from toft_schedule.changes import found_on
 from toft_schedule.entries import Entries, Entry
@@ -148,7 +148,6 @@ class Show(ScheduleRead):
         coming = next_ones(row, entry.days, today, here, COMING)
         ahead = {"on": coming[0].ref, "day": str(coming[0].span.first)} if coming else None
         linked = self.context.dispatch("artifacts.related", id=entry.ref)
-        found = addresses(text)
         report = {
             "id": entry.ref,
             "title": (is_one and first.change and first.change.title) or entry.title,
@@ -164,7 +163,7 @@ class Show(ScheduleRead):
             "coming": [when_said(one.span, today) for one in coming],
             "next": ahead if row.repeat else None,
             "days": changed_days(row, entry.days, here, today),
-            "join": found[0] if found else None,
+            "join": join_in(text),
             "document": self.notes_of(entry, first),
             "links": linked.report["links"],
             "tags": list(entry.about["tags"]),

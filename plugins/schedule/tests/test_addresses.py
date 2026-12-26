@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from time import perf_counter
+
 import pytest
 
 from toft.core.errors import HandlerError
-from toft_schedule.addresses import addresses, refuse_secrets, secret_address
+from toft_schedule.addresses import addresses, join_in, refuse_secrets, secret_address
 
 
 @pytest.mark.parametrize(
@@ -29,6 +31,23 @@ from toft_schedule.addresses import addresses, refuse_secrets, secret_address
 )  # fmt: skip
 def test_the_addresses_of_a_text(text, found):
     assert addresses(text) == found
+
+
+@pytest.mark.parametrize("end", [")", "].", ")(", "https://"])
+def test_a_long_end_of_an_address_takes_no_longer_than_its_letters(end):
+    """100,000 brackets took 13 seconds, at each list that had the entry: now some milliseconds."""
+    began = perf_counter()
+    text = "https://a.example/x" + end * (200_000 // len(end))
+    assert join_in(text) == next(iter(addresses(text)), None)
+    refuse_secrets(text, "description")
+    assert perf_counter() - began < 5  # a hundred times what it takes, on any computer
+
+
+def test_the_first_address_is_found_without_reading_the_others():
+    assert join_in("Room 4") is None
+    assert join_in("https://u:p@a.example https://b.example/x, https://c.example") == (
+        "https://b.example/x"
+    )
 
 
 @pytest.mark.parametrize(

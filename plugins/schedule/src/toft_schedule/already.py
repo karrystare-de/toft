@@ -14,7 +14,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from toft_schedule.addresses import addresses
+from toft_schedule.addresses import join_in
 from toft_schedule.catalog import DayRow, EntryRow, timed
 from toft_schedule.events import ChangedDay, Found, LeftOut, Read, no_day_left
 from toft_schedule.occurring import Occurrence, falls_on, occurrence
@@ -105,7 +105,7 @@ def _other_words(one: Found, title: str, description: str) -> list[str]:
     if one.title != title:
         says.append(f"the file calls it “{one.title}”")
     if one.description != description:
-        there, here_at = (addresses(text)[:1] for text in (one.description, description))
+        there, here_at = (join_in(text) for text in (one.description, description))
         is_moved = there and there != here_at
         says.append(f"the file has another {'address to join it at' if is_moved else 'text'}")
     return says

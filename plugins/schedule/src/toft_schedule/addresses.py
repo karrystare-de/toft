@@ -28,22 +28,32 @@ def _found(text: str) -> Iterator[re.Match[str]]:
 
 def _ended(address: str) -> str:
     """Without what belongs to the sentence around it: a full stop, a bracket opened before it."""
-    while address:
-        last = address[-1]
-        if last in _AFTER or (
-            last in ")]" and address.count(last) > address.count("(["[last == "]"])
-        ):
-            address = address[:-1]
-        else:
+    more = {closes: address.count(closes) - address.count(opens) for opens, closes in ("()", "[]")}
+    ends = len(address)
+    while ends:
+        last = address[ends - 1]
+        if more.get(last, 0) > 0:
+            more[last] -= 1
+        elif last not in _AFTER:
             break
-    return address
+        ends -= 1
+    return address[:ends]
 
 
 def addresses(text: str) -> list[str]:
     """The web addresses of `text` that can be opened, in its order, each once and as it will be
     opened: its host in the letters a browser asks for, so none looks like another."""
+    return list(dict.fromkeys(_openable(text)))
+
+
+def join_in(text: str) -> str | None:
+    """The first of them, by which a meeting is joined: a list asks it of each entry it shows."""
+    return next(_openable(text), None)
+
+
+def _openable(text: str) -> Iterator[str]:
     kept = (_whole(_ended(found[0])) for found in _found(text))
-    return list(dict.fromkeys(address for address in kept if address is not None))
+    return (address for address in kept if address is not None)
 
 
 def _whole(address: str) -> str | None:

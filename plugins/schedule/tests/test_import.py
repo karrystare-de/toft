@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from time import perf_counter
 from typing import Any
 
 import pytest
@@ -408,6 +409,16 @@ def test_one_day_of_a_series_that_the_file_has_not_got(s, bring):
         "2026-12-26 09:00-10:00 Grants review",
     ]
     assert bring(event(of_day), event(other))["already"] == 2
+
+
+def test_a_very_long_text_is_cut_before_it_is_looked_through(s, bring):
+    """An invitation of 100 KB took 27 seconds, and each list after it 13."""
+    began = perf_counter()
+    lines = f"\nDESCRIPTION:https://a.example/{')' * 3_000_000}"
+    line = one(bring, f"{DAY}{lines}\nLOCATION:{'x ' * 1_000_000}")
+    assert line["join"] == "https://a.example/" and "its text was cut" in line["notes"]
+    assert len(show(s, line["id"])["description"]) == 100_000
+    assert perf_counter() - began < 20
 
 
 # -- what is here already ------------------------------------------------------------------------

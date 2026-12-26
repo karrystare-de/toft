@@ -37,6 +37,7 @@ NO_TITLE = "No title"
 AND_THOSE_AFTER = "was changed from one of its days on, and not that day alone"
 A_DAY = timedelta(days=1)
 TEXT_MAX = 100_000  # characters of a description
+PLACE_MAX = 2000  # of a place, which comes first: its text is still there after a long one
 UID_MAX = 200  # of an event's own name; a longer one is known by its digest
 _DATE = re.compile(r"\d{8}", re.ASCII)
 _FOREVER = re.compile(r"[3-9]\d{7}(T\d{6}Z?)?", re.ASCII)  # how some write a rule without an end
@@ -669,6 +670,7 @@ def _changed_day(found: Found, event: _Event, day: date) -> tuple[ChangedDay, li
 def _title(block: Block) -> tuple[str, list[str]]:
     line = block.one("SUMMARY")
     title = " ".join("".join(c if c.isprintable() else " " for c in _text(line)).split())
+    title = title[: 10 * TITLE_MAX]  # more than is kept of any
     while title.startswith((PREFIX, "@")):  # it would name something else in toft
         title = title.removeprefix(PREFIX).removeprefix("@").lstrip()
     if not title:
@@ -683,18 +685,22 @@ def _title(block: Block) -> tuple[str, list[str]]:
 
 
 def _text(line: Line | None) -> str:
-    return "" if line is None else unicodedata.normalize("NFC", line.text).replace("\x00", "")
+    """What a line says, no longer than a description may be: it is cut before anything looks
+    through it, as a file may have megabytes in one line."""
+    if line is None:
+        return ""
+    return unicodedata.normalize("NFC", line.text[:TEXT_MAX]).replace("\x00", "")
 
 
 def _description(block: Block) -> tuple[str, list[str]]:
     """Its text: the address it is joined at first, where it is, and what it says."""
     said = _text(block.one("DESCRIPTION")).replace("\r", "\n").strip()
     where = " ".join(_text(block.one("LOCATION")).split())
-    parts = [f"Where: {where}"] if where else []
+    parts = [f"Where: {where[:PLACE_MAX]}"] if where else []
     parts += [said] if said else []
     known = addresses("\n".join(parts))
     joins = [address for name in _JOIN for line in block.all(name) for address in
-             addresses(line.value)]  # fmt: skip
+             addresses(line.value[:TEXT_MAX])]  # fmt: skip
     if joins and joins[0] not in known[:1]:
         parts.insert(0, joins[0])
     page = addresses(_text(block.one("URL")))
@@ -703,7 +709,8 @@ def _description(block: Block) -> tuple[str, list[str]]:
     text, notes = "\n\n".join(parts), []
     if block.unread:
         notes.append("a part of its text can't be read, and isn't kept")
-    if len(text) > TEXT_MAX:
+    line = block.one("DESCRIPTION")
+    if len(text) > TEXT_MAX or len(where) > PLACE_MAX or line and len(line.text) > TEXT_MAX:
         text, notes = text[:TEXT_MAX], [*notes, "its text was cut"]
     try:
         refuse_secrets(text, "description")
