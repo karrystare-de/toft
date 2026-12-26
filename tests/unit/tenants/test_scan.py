@@ -14,6 +14,8 @@ import pytest
 
 from toft.tenants.scan import STAND_IN, FindingKind, Scanner, Text
 
+from ..conftest import is_done_in
+
 # the same in every process of a run, which name a test by its values
 CHANCE = random.Random(95)
 
@@ -572,9 +574,7 @@ JS = "function f(e,t){return e.x(1,{a:t.a,b:!0})};"
 def test_five_million_characters_in_one_line_take_seconds(unit: str) -> None:
     """A page that was built has all its code in one line."""
     text = (unit * (5_000_000 // len(unit) + 1))[:5_000_000]
-    start = time.process_time()
-    scan(text, "Acme Retail", own=("acme",), code=True)
-    assert time.process_time() - start < 5
+    assert is_done_in(lambda: scan(text, "Acme Retail", own=("acme",), code=True), 5)
 
 
 @pytest.mark.parametrize(
