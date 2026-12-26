@@ -3,9 +3,11 @@ word of a tenant comes out with it, and that asking leaves every level as it was
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import sqlite3
+import time
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -261,6 +263,30 @@ def test_a_lake_whose_folder_is_gone_is_told_with_the_reason_and_not_as_an_empty
     }  # fmt: skip
     assert found.warnings and WORD not in repr(found)
     assert by_name(found.report)["globex"]["lake_tables"] == 0
+
+
+def test_a_level_whose_catalogs_are_all_locked_holds_up_no_other(levels):
+    """A database viewer or a backup program locks them for readers too."""
+    catalogs = [*(toft_home() / "tenants" / "acme" / "catalogs").glob("*.sqlite")]
+    with contextlib.ExitStack() as stack:
+        for path in catalogs:
+            con = stack.enter_context(closing(sqlite3.connect(path, isolation_level=None)))
+            con.execute("PRAGMA locking_mode = EXCLUSIVE")
+            con.execute("BEGIN EXCLUSIVE")
+        began = time.monotonic()
+        found = levels.read("tenant.overview").raise_for_error()
+        assert time.monotonic() - began < 5  # which is how long one of them alone is waited for
+        week = levels.read("tenant.week").raise_for_error()
+    assert {(row["level"], row["code"]) for row in found.report["unread"]} == {
+        ("acme", "CATALOG_BUSY")
+    }
+    told = by_name(found.report)
+    assert set(numbers(told["acme"]).values()) == {None} and told["globex"]["documents"] == 0
+    assert [(row["level"], row["code"]) for row in week.report["unread"]] == [
+        ("acme", "CATALOG_BUSY")
+    ]
+    again = levels.read("tenant.overview").raise_for_error()
+    assert again.report["unread"] == [] and by_name(again.report)["acme"]["documents"] == 3
 
 
 def test_a_level_that_is_restored_or_gone_keeps_no_other_from_being_told(levels, monkeypatch):

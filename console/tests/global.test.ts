@@ -312,6 +312,24 @@ describe('Global', () => {
     expect(cells(again, '.every-storage')[2]).toEqual(['acme', '3.0 GiB lakes 2.0 GiB, growth in December not known'])
   })
 
+  it('asks soon again for what was only busy, the sizes too', async () => {
+    const of = world()
+    const busy = [{ level: 'acme', module: 'storage', code: 'CATALOG_BUSY' }]
+    const told = of.one
+    of.one = (name) => (name === 'acme' ? { ...told(name), unread: busy, levels: told(name).levels.map((one) => ({ ...one, bytes: null, lake_bytes: null, size: null })) } : { ...told(name), unread: [] })
+    of.quick.unread = busy
+    const page = await show('/global', of)
+    const asked = (path: string) => page.asked.filter((one) => one.path === path).length
+    expect(cells(page, '.every-facts')[4]?.[2]).toBe('not known')
+    of.one = told
+    of.quick = { ...of.quick, unread: [] }
+    await later(15_000)
+    expect(cells(page, '.every-facts')[4]?.[2]).toBe('3.0 GiB')
+    expect([asked('/api/global'), asked('/api/global/levels/acme'), asked('/api/global/levels/personal')]).toEqual([2, 2, 1])
+    await later(30_000)
+    expect([asked('/api/global'), asked('/api/global/levels/acme')]).toEqual([2, 2]) // and now as rarely as ever
+  })
+
   it('asks for numbers alone, and has nothing that changes a level', async () => {
     const page = await show()
     const asked = page.asked.map(({ method, path }) => `${method} ${path}`)

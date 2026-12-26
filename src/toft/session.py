@@ -74,6 +74,7 @@ import toft
 from toft import modules
 from toft.api import CursorSteps, Facade, command_groups, facade_result, raise_or_warn
 from toft.contracts import ExecutionResult, Issue
+from toft.core.catalog import brief_waits
 from toft.core.config import ModuleConfig
 from toft.core.days import date_word, wrong_word
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_names
@@ -125,6 +126,7 @@ RESUME = "sessions.resume"  # what a session runs as it opens: finish the one it
 TENANT_MODULE = "tenant"  # the module of the tenant commands,
 CREATE_TENANT = "tenant.create"  # and the one that makes the tenant it names
 RUNS_MODULE = "runs"  # the module that keeps run history
+COUNT_WAIT_MS = 500  # how long the global view waits for a level whose catalogs are locked
 LAST = "@last"  # a token that names the tenant's most recent session
 
 # what `toft.session()` was: removed, there is one way in
@@ -1269,7 +1271,8 @@ class _ToCount:
     def tally(self, level: str, params: Mapping[str, Any]) -> list[Told]:
         """TENANT_LOCKED while `TOFT_TENANT` holds this process to another tenant;
         LEVEL_BEING_RESTORED, at once and with nothing settled; LEVEL_MISSING for one whose folder
-        is not there: it is not empty."""
+        is not there: it is not empty. What another program has locked is waited for briefly, as all
+        other levels are told after it."""
         locked = locked_tenant()
         if locked and level not in (locked, PERSONAL):
             raise locked_out(locked, f"Unset {TENANT_VARIABLE} to see the other tenants.")
@@ -1283,7 +1286,8 @@ class _ToCount:
                 f"the folder of {level} is not in TOFT_HOME",
                 f"Put it back where it was: toft tenant show {level} says where.",
             )
-        with _registered(Dispatcher(there, {}, NullRunStore()), self._specs) as asked:
+        dispatcher = Dispatcher(there, {}, NullRunStore())
+        with brief_waits(COUNT_WAIT_MS), _registered(dispatcher, self._specs) as asked:
             return asked.tallies(params)
 
 

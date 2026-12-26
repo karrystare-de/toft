@@ -246,7 +246,9 @@ text of an error. The report has:
   `unread_folders` says how many folders could not be read: `bytes` is what the others take then.
 - **`unread`:** the levels that could not be read whole, by module, each with a code. A warning
   (`LEVEL_NOT_COUNTED`) says what to do. Their numbers are null (`-`), never 0, and all others are shown.
-  So is what a lake holds whose folder is not there, or that can't be looked into whole.
+  So is what a lake holds whose folder is not there, or that can't be looked into whole. What another
+  program has locked is waited for half a second in each level, and is `CATALOG_BUSY` then: Global asks for
+  it again after 15 seconds.
 
 **What is worked out, and not kept:** toft keeps no history of your tasks. What was open and overdue in a
 week gone by comes from when each task was made and closed and the day it is due *now*: one that was put

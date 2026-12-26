@@ -10,7 +10,10 @@ import type { Held, Numbers, Stretch, Unread } from './shapes'
 export const ofGlobal = (...path: string[]): string => ['/api/global', ...path.map(encodeURIComponent)].join('/')
 const EVERY = 60_000 // ms: they change by the day, and asking reads every level
 const SIZES_EVERY = 10 * 60_000 // it reads every folder
-const SOON = 15_000 // when one could not be told, such as a level that is being restored
+const SOON = 15_000 // when one could not be told
+/** What passes by itself: another program has a catalog, or the level is being restored. */
+const PASSING = new Set(['CATALOG_BUSY', 'LEVEL_BEING_RESTORED'])
+const isPassing = ({ unread }: Numbers): boolean => unread.some(({ code }) => PASSING.has(code))
 
 /** The numbers of the levels, with the sizes of those that `sizedOf` names (null: of none) as they
  * come. `one`: the page is of that one alone, so what can't be read of the others is not said on it;
@@ -18,13 +21,13 @@ const SOON = 15_000 // when one could not be told, such as a level that is being
 export function useNumbers(sizedOf: (numbers: Numbers | null) => string[] | null, { one }: { one?: true } = {}) {
   const quick = shallowRef<Numbers | null>(null)
   const sized = () => sizedOf(quick.value)
-  const sizes = shallowRef<Record<string, { told: Numbers; asked: number }>>({})
+  const sizes = shallowRef<Record<string, { told: Numbers; asked: number }>>({}) // `asked` 0: to be asked again soon
   useKept('numbers', quick)
   useKept('sizes', sizes)
   const { failure } = usePoll<Numbers>({
     ask: (signal) => get(ofGlobal(), {}, signal),
     got: (answer) => { quick.value = answer },
-    every: () => EVERY,
+    every: () => (quick.value && isPassing(quick.value) ? SOON : EVERY),
     own: one && 'all',
   })
   usePoll({
@@ -34,7 +37,7 @@ export function useNumbers(sizedOf: (numbers: Numbers | null) => string[] | null
         if (Date.now() - (sizes.value[name]?.asked ?? 0) < SIZES_EVERY - EVERY) continue // it is there from before
         try {
           const told = await get<Numbers>(ofGlobal('levels', name), {}, signal)
-          sizes.value = { ...sizes.value, [name]: { told, asked: Date.now() } }
+          sizes.value = { ...sizes.value, [name]: { told, asked: isPassing(told) ? 0 : Date.now() } }
         } catch (error) {
           if (signal.aborted) return
           failed ??= error // the others are asked all the same
@@ -45,7 +48,7 @@ export function useNumbers(sizedOf: (numbers: Numbers | null) => string[] | null
     got: () => undefined,
     every: () => {
       const names = sized()
-      return names && (names.every((name) => sizes.value[name]) ? SIZES_EVERY : SOON)
+      return names && (names.every((name) => sizes.value[name]?.asked) ? SIZES_EVERY : SOON)
     },
     key: () => sized()?.join('/') ?? '', // no level's name has one
   })

@@ -1649,3 +1649,33 @@ def test_a_read_only_catalog_opens_under_a_folder_with_odd_names():
         cat.execute("INSERT INTO a (v) VALUES ('kept')")
     with Probe(ReadOnlyPath(odd / "probe.sqlite")) as cat:
         assert cat.query("SELECT v FROM a") == [{"v": "kept"}]
+
+
+@contextmanager
+def held_whole(*paths: Path) -> Iterator[None]:
+    """Each of these is locked for readers too, as a database viewer or a backup program does it."""
+    with contextlib.ExitStack() as stack:
+        for path in paths:
+            con = stack.enter_context(closing(sqlite3.connect(path, isolation_level=None)))
+            con.execute("PRAGMA locking_mode = EXCLUSIVE")
+            con.execute("BEGIN EXCLUSIVE")
+        yield
+
+
+def test_a_look_that_waits_briefly_waits_once_for_all_the_catalogs_that_are_held(tmp_path):
+    paths = [tmp_path / f"{n}.sqlite" for n in range(3)]
+    for path in paths:
+        with Probe(path):
+            pass
+    began = time.monotonic()
+    with held_whole(*paths), catalog_module.brief_waits(100):
+        for path in paths:
+            with pytest.raises(HandlerError) as caught:
+                Probe(path, read_only=True).open()
+            assert caught.value.code == "CATALOG_BUSY"
+        assert "after 0 ms" in caught.value.message
+    assert time.monotonic() - began < catalog_module.BUSY_TIMEOUT_MS / 1000
+    with catalog_module.brief_waits(100), Probe(paths[0], read_only=True) as cat:
+        assert cat.one("PRAGMA busy_timeout") == {"timeout": 100}
+    with Probe(paths[0]) as cat:  # and all others wait as ever
+        assert cat.one("PRAGMA busy_timeout") == {"timeout": catalog_module.BUSY_TIMEOUT_MS}
