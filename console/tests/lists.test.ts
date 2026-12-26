@@ -33,6 +33,16 @@ const tasks = { ...TASKS, tasks: ['N1', 'N2', 'N3', 'W1', 'W2'].map((id) => ({ .
 const parent = taskOf('with_subtasks')
 const before = { ...REAL.promote.before, copies: ['P1', 'P2'].map((id) => ({ ...REAL.promote.before.copies[0], id: `personal:${id}` })) }
 const LISTS: Record<string, List> = {
+  'Tasks due today': { at: 'today', answers: of('today'), rows: '[data-rows=due] .day-row', named: 'due', rest: 'Show 4 moreEnter' },
+  'The plan of today': { at: 'today', answers: of('today'), rows: '[data-rows=plan] .day-row', named: 'plan', under: true },
+  'What failed lately': { at: 'today', answers: of('today'), rows: '[data-rows=failures] .day-row', named: 'failures', under: true, rest: 'Show 2 moreEnter' },
+  'Pipelines to run again': { at: 'today', answers: of('today'), rows: '[data-rows=behind] .day-row', named: 'behind', under: true },
+  'What is still open': { at: 'review', answers: of('review'), rows: '[data-rows=open] > .week-row', named: 'open', under: true, rest: 'Show 4 moreEnter' },
+  'What is not sorted yet': { at: 'review', answers: of('review'), rows: '[data-rows=captures] .week-row', named: 'captures', under: true, rest: 'Show 3 moreEnter' },
+  'What got done': { at: 'review', answers: of('review'), rows: '[data-rows=done] .week-row', named: 'done', under: true, rest: 'Show 7 moreEnter' },
+  'What has a day': { at: 'review', answers: of('review'), rows: '[data-rows=planned] .week-row', named: 'planned', under: true, rest: 'Show 3 moreEnter' },
+  'What was written': { at: 'review', answers: of('review'), rows: '[data-rows=written] .week-row', named: 'written', under: true, rest: 'Show 5 moreEnter' },
+  'What failed in the week': { at: 'review', answers: of('review'), rows: '[data-rows=failed] .week-row', named: 'failed', under: true, rest: 'Show 3 moreEnter' },
   Runs: { at: 'runs', answers: { [`${AT}/runs`]: { runs: [...'CBA'].map((id) => row(id)), more: true }, [`${AT}/runs/counts`]: counts(40) }, rows: 'table.runs tbody tr', filter: 'Filter runs', rest: '3 of 40 shown' },
   Artifacts: { at: 'artifacts', answers: of('artifacts'), rows: 'table.artifacts tbody tr', filter: 'Filter artifacts', rest: '4 of 4 shown' },
   Inbox: { at: 'inbox', answers: { [`${AT}/inbox`]: { ...REAL.inbox.found, waiting: 731 } }, rows: '.captures > li', filter: 'Find a capture', rest: 'These are the last 6 captures of 731. The others show once some of these are sorted.' },
@@ -167,7 +177,7 @@ it('the link that had the focus has it again, not the first one of its row', asy
   expect(now().getAttribute('href')).toBe(had)
 })
 
-const manyTasks = (many: number, status: string) => ({ [`${AT}/tasks`]: { ...TASKS, tasks: Array.from({ length: many }, (_, at) => ({ ...task, id: `T${1000 + at}`, due: '2026-12-01', status })) } })
+const manyTasks = (many: number, status: string) => ({ [`${AT}/tasks`]: { ...TASKS, tasks: Array.from({ length: many }, (_, at) => ({ ...task, id: `T${1000 + at}`, due: status === 'waiting' ? '2026-12-30' : '2026-12-01', status })) } })
 const [lake] = REAL.lakes.list.lakes
 const wide = { ...REAL.lakes.list, lakes: [{ ...lake, tables: Array.from({ length: 60 }, (_, at) => ({ table: `sales.t${100 + at}`, artifact_id: `T${at}` })) }] }
 /** The lists that begin with some of what they hold, where that is no matter of the server: what shows
@@ -178,6 +188,9 @@ const LONGER: [list: string, at: string, answers: Answers, more: string, rows: s
   ['a lake', 'lakes', { ...of('lakes'), [`${AT}/lakes`]: wide }, 'More tables', '.lake tbody tr'],
   ['the tasks', 'tasks?show=list', manyTasks(205, 'open'), 'Show more', 'table.tasks tbody tr'],
   ['Next', 'tasks', manyTasks(12, 'open'), 'Show 4 more', '[data-rows=next] [data-row]'],
+  ['what is due today', 'today', of('today'), 'Show 4 more', '[data-rows=due] [data-row]'],
+  ['what failed', 'today', of('today'), 'Show 2 more', '[data-rows=failures] [data-row]'],
+  ['what got done', 'review', of('review'), 'Show 7 more', '[data-rows=done] [data-row]'],
   ['what waits', 'tasks', manyTasks(12, 'waiting'), 'Show 4 more', '[data-rows=waiting] [data-row]'],
 ]
 it.each(LONGER)('back in %s has the row again that showed once more were asked for', async (_, at, answers, more, rows) => {
@@ -206,7 +219,7 @@ const NO_LIST = ['storage/usage']
  * data holds is linked there, whatever the page looks like and whether or not it marks its rows. */
 const ELSE: Record<string, string> = {
   knowledge: 'documents/', designs: 'design/', storage: 'storage/scopes/', tools: 'commands/',
-  documents: '', design: '', daily: '', // no lists: the one that was open last, and a day
+  today: 'runs/', review: 'runs/', 'review/:week': 'runs/', documents: '', design: '', daily: '', // no lists: the one that was open last, and a day
 }
 const pages = SCREENS.flatMap((screen) => screen.pages ?? [])
 const beginOf = (path: string) => ELSE[path] ?? (pages.some((one) => one.path.startsWith(`${path}/:`)) ? `${path}/` : '')

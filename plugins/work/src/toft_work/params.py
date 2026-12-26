@@ -185,14 +185,18 @@ class ListParams(Params):
     )
     closed: str | None = field(
         default=None,
-        metadata={"help": "Of the done and dropped ones, only those of this long: 7d, 12h."},
+        metadata={
+            "help": "Of the done and dropped ones, only those of this long (7d, 12h), or closed on "
+            "a day, or on days from..to (2026-12-14..2026-12-20; either end may be left out)."
+        },
     )
     level: Literal["tenant", "personal"] | None = field(
         default=None,
         metadata={"help": "Only this level's (default: from a tenant, personal's too)."},
     )
     ids: list[str] | None = field(
-        default=None, metadata={"help": "Only these, by their ids.", "internal": True}
+        default=None,
+        metadata={"help": "Only these, by their whole ids, subtasks too.", "internal": True},
     )
     limit: int = field(default=LISTED, metadata={"help": f"At most this many (default {LISTED})."})
 

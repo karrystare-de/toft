@@ -1,6 +1,6 @@
 """What toft itself changes in a document's text while somebody may be typing in it: the names of a
 rename (`toft_docs.renaming`), and the lines carried over into a daily log (`toft_docs.carrying`),
-or an entry of it (`toft_docs.entries`), or out of it again.
+an entry of it (`toft_docs.entries`) or a tick in it (`toft_docs.day_lines`), or out of it again.
 
 Neither is a stranger's text, so nobody is asked about it: a text that was made before one gets the
 same change as it is written (`toft_docs.writing`)."""
@@ -12,7 +12,18 @@ from dataclasses import dataclass
 
 from toft.core.mentions import reworded
 from toft_docs.catalog import CarriedRow, DocsCatalog
-from toft_docs.checklist import Taken, is_entry, put_entry, put_missing, take_entry_out, take_out
+from toft_docs.checklist import (
+    Taken,
+    are_lines,
+    is_entry,
+    is_tick,
+    put_entry,
+    put_missing,
+    take_entry_out,
+    take_out,
+    tick_too,
+    untick,
+)
 
 
 @dataclass(frozen=True)
@@ -57,22 +68,24 @@ def put_since(cat: DocsCatalog, id_: str, edit: int) -> list[str]:
         added
         for row in carried
         if row.undoes is None and row.run_id not in undone
-        if not is_entry(added := added_by(cat, row))
+        if are_lines(added := added_by(cat, row))
     ]
 
 
 def _again(cat: DocsCatalog, row: CarriedRow, text: str) -> str:
-    """Another text with the lines of `row` put in too, or taken out."""
+    """Another text with the lines of `row` put in too, or its line ticked; or that taken back."""
     if row.undoes is not None:
         return taken_out(cat, row, text).text
+    if is_tick(added_by(cat, row)):
+        return tick_too(text, with_lines(cat, row), row.at)
     if is_entry(added := added_by(cat, row)):  # a text from before it can't have it
         return put_entry(text, entry_of(added)).text
     return put_missing(text, added)
 
 
 def taken_out(cat: DocsCatalog, row: CarriedRow, text: str) -> Taken:
-    """A text of the document without the lines that `row` says were put into it. What a rename
-    changed in them since is toft's own, and doesn't keep them there."""
+    """A text of the document without the lines, or the tick, that `row` says were put into it. What
+    a rename changed in them since is toft's own, and doesn't keep them there."""
     since = row.edit
     if row.undoes is not None and (put := cat.carried_run(row.undoes)) is not None:
         since = put.edit
@@ -87,8 +100,11 @@ def taken_out(cat: DocsCatalog, row: CarriedRow, text: str) -> Taken:
             was = reworded(was, targets)
         return was
 
-    out = take_entry_out if is_entry(added_by(cat, row)) else take_out
-    return out(text, with_lines(cat, row), row.at, row.length, renamed if titles else None)
+    was, added, since_then = with_lines(cat, row), added_by(cat, row), renamed if titles else None
+    if is_tick(added):
+        return untick(text, was, row.at, since_then)
+    out = take_entry_out if is_entry(added) else take_out
+    return out(text, was, row.at, row.length, since_then)
 
 
 def added_by(cat: DocsCatalog, row: CarriedRow) -> str:

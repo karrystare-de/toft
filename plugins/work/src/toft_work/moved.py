@@ -38,11 +38,13 @@ MOVES = 7  # how many of the last moves an initiative's page gives
 
 # Whose runs are no work on a thing they change, for `runs.touching`: those of a module that keeps
 # toft's own things in order (`notebook` registers what is in its folder, a connection or a runtime
-# is what the work is done with, and what `inbox` files is said by the runs it calls), those of an
+# is what the work is done with, what `inbox` files is said by the runs it calls, and `day` keeps
+# only what was seen), those of an
 # operation by its name, and those whose report says that nothing changed (all that is named here is
 # so in it). `tests/test_what_counts.py` has every operation there is.
 _NEVER = (
-    "artifacts", "backup", "inbox", "notebook", "runs", "runtimes", "sessions", "tenant", "vault",
+    "artifacts", "backup", "day", "inbox", "notebook", "runs", "runtimes", "sessions", "tenant",
+    "vault",
 )  # fmt: skip
 _UPKEEP = (
     "rename", "undo", "undo_*", "doctor", "restore", "restore_*", "archive", "unarchive", "delete",
@@ -59,6 +61,7 @@ UPKEEP: dict[str, dict[str, Any]] = {
     "docs.save": {"new": 0},  # the text it was given is the one it has
     "docs.daily": {"made": 0},  # today's log was there
     "docs.daily_carry": {"carried": 0},
+    "docs.daily_tick": {"already": 1},
     "docs.library_add": {"added": 0},  # the library has the same file
     "docs.library_put": {"added": 0},
     "work.*": {"only_name": 1},

@@ -20,7 +20,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.daily_carry` | main | S1 | Carry unticked checklist lines of your last daily log over into today's plan. |
 | `docs.daily_days` | main | S0 | List the last days, each with its daily log, and say what there is of one of them. |
 | `docs.daily_line` | main | S1 | Add a line to the end of today's log, with the time in front; the log is made if need be. |
+| `docs.daily_lines` | main | S0 | Show a day's log line by line: its plan, with what is ticked, and its last entries. |
 | `docs.daily_show` | main | S0 | Show the daily log of a day, or the one before or after it; docs daily makes today's. |
+| `docs.daily_tick` | main | S1 | Tick a line of today's daily log, by its number. |
 | `docs.delete` | main | S1 | Move a document to the trash; docs restore brings it back within 30 days. |
 | `docs.design_add_line` | main | S1 | Add a line to the review checklist of one design; no other design gets it. |
 | `docs.design_baseline` | main | S1 | Mark a version of a design as its baseline, the one agreed on; marking another moves it. |
@@ -70,6 +72,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
 | `docs.whereabouts` | main | S0 | Where a document or a library file is: there, in the trash, or gone. |
+| `docs.written` | main | S0 | Tell which of the level's own documents were made or changed on some days. |
 
 ## Features
 
@@ -232,8 +235,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   toft log "Restarted the slot"      # `- 14:32 Restarted the slot` at the end of its Log section
   toft docs daily-carry --dry-run    # the unticked lines of your last log, with their numbers
   toft docs daily-carry 3 7          # those two into today's plan; without numbers, all of them
+  toft docs daily-tick 4             # ticks line 4 of today's log: `toft today` has the numbers
   toft docs daily-carry --leave      # none, and none is offered again today
-  toft docs undo RUN_ID              # takes them out again, within the hour
+  toft docs undo RUN_ID              # takes back what that run did to the log, within the hour
   toft docs daily-show yesterday     # or fri (the last one), 11 Dec, 2026-12-11
   toft docs daily-show --step previous   # the last one before today, over days with none
   toft docs daily-days --count 30    # which days have one
@@ -245,6 +249,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     goes to the end of `## Log`, as a version of its own. A log without that section gets one at its
     end. Of several lines the others go under the first. The day and the time are of one moment, so
     at midnight they agree. An undo takes out that line alone, while it is as it was put there.
+  - **A tick** (`docs.daily_tick`) is a version of its own too, and an undo takes it off, while the
+    line is as it was ticked. A page or a script that shows the lines (`docs.daily_lines`) says which
+    line it meant by its `key`: a log that changed meanwhile has that line ticked wherever it stands
+    by now, and `LINE_CHANGED` refuses when no line, or more than one, is that.
   - **Carrying over.** When today's log is made, the lines of the last one that start with an empty
     box (`- [ ] Ask Ana`) are offered, and nothing is carried over until you say so. The last one is
     the nearest earlier day's that is not in the trash, with its draft. The lines go to the end of

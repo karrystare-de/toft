@@ -1,0 +1,117 @@
+"""`toft today`, the day in a terminal."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+import pytest
+
+from .conftest import Clock, damage
+
+
+def run(cli: Any, *argv: str) -> str:
+    code, out, err = cli(*argv)
+    assert code == 0, (argv, err)
+    return out
+
+
+def test_today_prints_the_same_as_the_page(cli, clock: Clock):
+    run(cli, "work", "add", "Call Anna today")
+    run(cli, "work", "create", "Load the orders", "--due", "18 Dec")
+    run(cli, "work", "create", "Get the grant", "--due", "today")
+    run(cli, "work", "set-status", "waiting", "Get the grant", "--waiting-for", "the DBA team")
+    run(cli, "docs", "daily")
+    text = "## Plan\n\n- [ ] [[Call Anna]] first\n\n## Log\n\n- 08:40 Restarted the slot\n"
+    run(cli, "docs", "save", "Daily log 2026-12-21", "--text", text)
+    run(cli, "capture", "Ask Bo about the lock")
+    assert cli("docs", "archive", "no such document")[0] == 3
+    out = run(cli, "today")
+    for said in (
+        "day: 2026-12-21", "Load the orders", "2026-12-18", "Chase: the DBA team",
+        "Call Anna first", "08:40  Restarted the slot", "docs.archive", "Ask Bo about the lock",
+        "Nothing runs now", "no backup",
+    ):  # fmt: skip
+        assert said in out, said
+    assert "{" not in out  # never a raw dict
+    result = json.loads(run(cli, "today", "--json"))
+    assert (result["operation"], result["status"]) == ("day.show", "success")
+    assert [one["title"] for one in result["report"]["tasks"]["due"]] == [
+        "Load the orders", "Call Anna", "Get the grant",
+    ]  # fmt: skip
+    assert result["report"]["failures"]["runs"][0]["operation"] == "docs.archive"
+
+
+def test_a_part_that_is_not_known_ends_it_with_an_error_and_is_never_empty(cli, breaks):
+    breaks("toft_work.listing.List")
+    code, out, err = cli("today")
+    assert code == 5 and "not_known: tasks" in out.replace("not known", "not_known")
+    assert "tasks not known: it can't be read" in err and "hint: Mend it" in err
+    assert "Nothing is due" not in out
+
+
+def test_a_part_of_which_some_is_left_out_ends_it_so_too(cli):
+    run(cli, "--tenant", "personal", "work", "create", "Pay the rent", "--due", "today")
+    damage("work", "personal")
+    for argv in (("today", "tasks"), ("today", "tasks", "--json"), ("today",)):
+        code, out, err = cli(*argv)
+        assert code == 5 and "Nothing is due" not in out, argv
+        assert "personal's tasks are left out" in out + err, argv
+
+
+def test_only_the_parts_that_were_asked_for(cli):
+    out = run(cli, "today", "tasks", "failures")
+    assert "tasks:" in out and "failures:" in out and "inbox" not in out
+
+
+def test_a_line_is_ticked_by_what_the_day_lists_and_its_words_are_said(cli):
+    run(cli, "work", "create", "Load the ledger")
+    run(cli, "docs", "daily")
+    text = "## Plan\n\n- [ ] [[Load the ledger]] before ten\n"
+    run(cli, "docs", "save", "Daily log 2026-12-21", "--text", text)
+    out = run(cli, "today", "log")
+    (asks,) = re.findall(r"toft (day tick \d+ [0-9a-f]{6})\b", out)
+    out = run(cli, *asks.split())
+    assert "Load the ledger before ten" in out and "title: Load the ledger" in out
+    assert "undo: " in out
+
+
+def test_what_was_seen_is_said_by_id_and_taken_back(cli):
+    assert cli("docs", "archive", "no such document")[0] == 3
+    report = json.loads(run(cli, "today", "--json"))["report"]
+    run_id = report["failures"]["runs"][0]["run_id"]
+    out = run(cli, "day", "seen", run_id)
+    assert "seen: 1" in out and "undo: " in out
+    assert "undone: day.seen" in run(cli, "day", "undo", "@last-run")
+
+
+def test_the_help_says_what_it_shows(cli, capsys):
+    with pytest.raises(SystemExit):
+        cli("today", "--help")
+    out = " ".join(capsys.readouterr().out.split())
+    assert "the tasks due or carried over" in out and "tasks, log, running" in out
+
+
+def test_the_week_in_a_terminal(cli, clock: Clock):
+    run(cli, "work", "create", "Load the orders", "--due", "18 Dec")
+    run(cli, "work", "create", "Get the grant", "--due", "fri")
+    run(cli, "work", "add", "Call Anna today")
+    run(cli, "work", "set-status", "done", "Call Anna")
+    run(cli, "capture", "Ask Bo about the lock")
+    run(cli, "docs", "new", "Runbook")
+    out = run(cli, "day", "week")
+    for said in (
+        "week: 2026-W52", "Call Anna", "to_decide: 2", "Load the orders", "2026-12-18",
+        "Get the grant", "Ask Bo about the lock", "Runbook", "Nothing failed", "toft work set-due",
+    ):  # fmt: skip
+        assert said in out.replace("to decide", "to_decide"), said
+    assert "{" not in out  # never a raw dict
+    result = json.loads(run(cli, "day", "week", "last", "--parts", "done", "--json"))
+    assert (result["operation"], result["report"]["week"]) == ("day.week", "2026-W51")
+    assert result["report"]["done"]["total"] == 0
+
+
+def test_a_week_that_is_none_says_how_to_name_one(cli):
+    code, _, err = cli("day", "week", "someday")
+    assert code == 2 and "hint: Give this (default), last, 2026-W51" in err

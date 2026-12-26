@@ -24,7 +24,7 @@ from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange
 from toft_docs.catalog import CarriedRow, Current, DocsCatalog, DocumentRow, VersionRow
-from toft_docs.checklist import Put, Unticked, is_entry, not_in, picked, put_in
+from toft_docs.checklist import Put, Unticked, are_lines, not_in, picked, put_in
 from toft_docs.daily import no_log_today
 from toft_docs.meanwhile import added_by, put_since, taken_out
 from toft_docs.offers import LINE, Offer, line_of, offer_for, seen_offer
@@ -204,8 +204,8 @@ def carry(
 def take_back(
     catalog: DocsCatalog, row: CarriedRow, run_id: str
 ) -> tuple[int, int, VersionRow, int]:
-    """Take the lines, or the entry, out of the document again; how many went, how many stay, and
-    its version and edit then."""
+    """Take the lines, the entry or the tick out of the document again; how many went, how many
+    stay, and its version and edit then."""
     removed, stay, edit = 0, 0, 0
 
     def change(now: Current) -> str:
@@ -230,7 +230,7 @@ def take_back(
                 version=row.version, at=row.at, length=row.length, made_at=stamp(clock.now()),
             )
         )  # fmt: skip
-        if not is_entry(added_by(catalog, row)):
+        if are_lines(added_by(catalog, row)):
             catalog.set_answered(row.document_id, False)
 
     version = revise(catalog, row.document_id, change, also)

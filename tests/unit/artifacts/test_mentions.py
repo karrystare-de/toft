@@ -254,6 +254,28 @@ def test_of_several_that_share_a_name_the_first_made_is_named_after_any_document
     assert named(s, a, "Orders") == orders and named(s, a, "entry:Orders") == second
 
 
+def test_who_asks_is_told_which_others_have_the_name_too(s, p, a):
+    """What is named stays the first made: the others are of its type and level, have that name now,
+    and none is put away."""
+    first, second, gone, was = (reg(s, "Orders", "entry") for _ in range(4))
+    doc(s, "Stock"), reg(p, "Orders", "entry")
+    ok(s.dispatch("artifacts.set_status", id=gone, status="archived"))
+    ok(as_(s, "maker", "artifacts.rename", id=was, name="Orders of old"))
+
+    def alike(name: str) -> list[str]:
+        texts = ok(s.dispatch("artifacts.mentioned", texts={a: [name]}, alike=True))["texts"]
+        return texts[0]["means"][name]["alike"]
+
+    assert named(s, a, "Orders") == first and alike("orders#Why") == [second]
+    assert "alike" not in means(s, a, "Orders")
+    assert alike("Stock") == [] and alike("personal:Orders") == []
+    reg(s, "Sales", "entry")
+    assert named(s, a, "Orders of old") == was and alike("Orders of old") == []
+    ok(as_(s, "maker", "artifacts.rename", id=was, name="Sales"))
+    # by the name that it had: those of the one it has now are no others of that
+    assert named(s, a, "Orders of old") == was and alike("Orders of old") == []
+
+
 def test_an_accent_and_a_case_written_two_ways_are_one_name(s, a):
     cafe = doc(s, "Café Straße")
     assert named(s, a, "cafe\u0301 STRASSE") == cafe

@@ -358,13 +358,13 @@ describe('Enter opens what it did', () => {
   ]
   it.each([
     ['orders', '/storage/scopes/orders'], ['order', '/storage/scopes/orders'], ['customer led', '/storage/scopes/customer ledger'],
-    ['diary', '/storage/scopes/personal:diary'], ['notes', '/storage/scopes/order notes'], ['new p', '/storage/scopes/new prices'], ['today', '/storage/scopes/today'],
+    ['diary', '/storage/scopes/personal:diary'], ['notes', '/storage/scopes/order notes'], ['new p', '/storage/scopes/new prices'], ['today', '/today'],
     ['queries', '/scratch'], ['query', '/scratch'], ['run', '/runs'], ['tasks', '/tasks'], ['task', '/tasks'], ['daily', '/daily'], ['new', '/designs/new'], ['new design', '/designs/new'],
     ['backup', '/storage/backups'], ['back', '/storage/backups'], ['vault', '/vault'], ['profile', '/vault'], ['g', '/graph'], ['7', '/schedule'], ['trash', '/storage/trash'],
     ['doctor', '/storage/doctor'], ['save', '/queries'], ['design', '/designs'], ['tenant', '/tenants'],
     ['storage.create', '/commands/storage.create'], ['age.cre', '/commands/storage.create'], ['docs.new', '/commands/docs.new'], ['work.create', '/commands/work.create'],
     ['> trash', '/commands/storage.trash'], ['link', '/commands/artifacts.link'], ['archive', '/commands/docs.archive'], ['add', '/commands/docs.add'],
-    ['create', '/commands/storage.create'], ['files', '/commands/storage.create'], ['boreal', '/l/borealis/runs'], ['zzz', '/tasks'],
+    ['create', '/commands/storage.create'], ['files', '/commands/storage.create'], ['boreal', '/l/borealis/today'], ['zzz', '/tasks'],
   ])('for “%s”', async (typed, there) => {
     const page = await open('/l/acme/tasks', { ...ANSWERS, [`${LEVEL}/commands`]: { operations }, [`${LEVEL}/search`]: called })
     await page.press('Ctrl+K')

@@ -26,6 +26,8 @@ import type { Listed as Runtimes, Runtime, Sizes } from '../src/screens/runtimes
 import type { Backups, Emptying, Folder, Help, Look, OneScope, Scopes, TrashFound, Used } from '../src/screens/storage/shapes'
 import type { Added as AddedTask, Counts as TaskCounts, DueSet, Found as Tasks, LineRead, PrioritySet, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Coloured, Coming, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
+import type { Answer as WeekAnswer, Counts as WeekCounts, FinishDone, Finished, Name as WeekPart, Parts as WeekParts } from '../src/screens/weekly/shapes'
+import type { Answer as DayAnswer, Counts as DayCounts, Name as DayPart, Parts as DayParts, Ticked } from '../src/screens/today/shapes'
 import type { Tool } from '../src/screens/tools/tools'
 import type { Copied as UsedHere, Look as UseLook, Original } from '../src/screens/use/shapes'
 import type { Changed as ProfileChanged, Copied, Forms, OnClipboard, OneProfile, Profile } from '../src/screens/vault/shapes'
@@ -325,6 +327,31 @@ interface Real {
     refused: { error: Issue }
     counts: { waiting: number } & Warned
   }
+  weekly: {
+    empty: { [part in WeekPart]: Told<WeekAnswer<part>> & Warned }
+    whole: { [part in WeekPart]: Told<WeekAnswer<part>> & Warned }
+    last: { [part in WeekPart]: Told<WeekAnswer<part>> & Warned }
+    counts: WeekCounts & Warned
+    planned: Told<DueSet> & Warned
+    dropped: Told<StatusSet> & Warned
+    filed: Told<Sorted> & Warned
+    coming: { error: Issue }
+    refused: { error: Issue }
+    finish: Told<FinishDone> & Warned
+    finished: { [part in WeekPart]: Told<WeekAnswer<part>> & Warned }
+    trashed: Told<Finished>
+    gone: Told<Finished>
+  }
+  today: {
+    empty: { [part in DayPart]: Told<DayAnswer<part>> & Warned }
+    whole: { [part in DayPart]: Told<DayAnswer<part>> & Warned }
+    counts: DayCounts & Warned
+    ticked: Told<Ticked> & Warned
+    changed: { error: Issue }
+    line: Told<{ id: string; at: string; added: boolean }> & Warned
+    seen: Told<{ seen: number; left: number }> & Warned
+    after: Told<DayAnswer<'failures'>> & Warned
+  }
   notebooks: {
     none: NotebooksState & Warned
     running: NotebooksState & Warned
@@ -393,6 +420,15 @@ export const initiativeOf = (name: keyof typeof answers.initiatives.page): Initi
 export const projectOf = (name: 'one' | 'bare' | 'torn'): Project => REAL.projects[name] as Project
 export const RUNTIMES = REAL.runtimes.list as Runtimes
 export const runtimeOf = (name: keyof typeof answers.runtimes.one): Runtime => REAL.runtimes.one[name] as Runtime
+/** A day as each of its parts is told: of a level that holds nothing, and of one with some of everything. */
+export type DayTold = { [part in DayPart]: DayAnswer<part> & { [one in part]: DayParts[one] } }
+export const DAYS = { empty: REAL.today.empty as DayTold, whole: REAL.today.whole as DayTold }
+/** A week as each of its parts is told: of a level that holds nothing, of one with some of everything, and the
+ * week before that. */
+export type WeekTold = { [part in WeekPart]: WeekAnswer<part> & { [one in part]: WeekParts[one] } }
+export const WEEKS = { empty: REAL.weekly.empty as WeekTold, whole: REAL.weekly.whole as WeekTold, last: REAL.weekly.last as WeekTold, finished: REAL.weekly.finished as WeekTold }
+/** What a week that is finished says of that, by where its document is. */
+export const FINISHED = { there: WEEKS.finished.done.finished as Finished, trash: REAL.weekly.trashed as Finished, gone: REAL.weekly.gone as Finished }
 export const LOOK = REAL.storage.doctor.look as Look
 export const artifactOf = (name: keyof typeof answers.artifact): ArtifactPage => REAL.artifact[name] as ArtifactPage
 const { vault: V } = REAL

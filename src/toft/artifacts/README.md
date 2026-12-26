@@ -283,7 +283,8 @@ and drops only those of the module that calls it: one the owner wrote to the sam
 there, and linking over a module's own makes it the owner's. The longest start of a target that is a
 name is the name, whether its artifact is active or put away. Of several artifacts with it, it is
 an active one before one put away, a document before any other type, then the one made first: also
-of active ones that share it, as tasks may. A tenant's text names personal's with `personal:`, and
+of active ones that share it, as tasks may; with `alike=True` it says which those are, for a page that
+has to tell which one is meant, as Today does. A tenant's text names personal's with `personal:`, and
 personal's text never a tenant's.
 
 **Many links at once.** Two more hidden operations are for a module that gathers things by their

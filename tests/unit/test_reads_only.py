@@ -67,9 +67,13 @@ CASES: dict[str, dict[str, Any] | str] = {
     "dataset.show": {"table": "sales.orders"},
     "dataset.tables": {},
     "dataset.whereabouts": {"id": "{artifact}"},
+    "day.show": {"wide": True},
+    "day.undoable": {},
+    "day.week": {"wide": True},
     "db.connector_schema": {"platform": "oracle"},
     "db.screen": {"sql": "SELECT 1", "platform": "oracle"},
     "docs.daily_days": {},
+    "docs.daily_lines": {},
     "docs.daily_show": {},
     "docs.design_list": {"stages": ["captured", "archived"], "sort": "checklist"},
     "docs.design_show": {"doc": "{design}"},
@@ -97,6 +101,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.unfinished": {"id": "{design}"},
     "docs.versions": {"doc": "{document}"},
     "docs.whereabouts": {"id": "{document}"},
+    "docs.written": {"first": "2026-12-01", "last": "2026-12-31"},
     "httpapi.connector_schema": {"platform": "http"},
     "inbox.list": {},
     "inbox.read": {"text": "Call Anna fri #oracle", "keep": ["fri"]},
@@ -127,6 +132,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runs.latest": {"operations": ["query.save"], "key": "id"},
     "runs.list": {"all": True, "wide": True},
     "runs.ended": {"since": "1h"},
+    "runs.failures": {"since": "3d"},
     "runs.log": {"run_id": "{job}"},
     "runs.log_find": {"run_id": "{job}", "text": "a"},
     "runs.names_profile": {"profile": "app"},
@@ -198,10 +204,12 @@ CASES: dict[str, dict[str, Any] | str] = {
     "work.add_refused": {"line": "Load raw again fri", "description": "x"},
     "work.undo_refused": {"run_ids": ["{task_made_by}"], "but": ["{artifact}"]},
     "work.undoable": {},
+    "work.unfinished": {},
 }
 # where a module keeps what its changes replaced, for the hour that each can be undone in
 KEPT_FOR_UNDO = {
-    "artifacts": "changes", "docs": "design_changes", "inbox": "changes", "work": "changes",
+    "artifacts": "changes", "day": "changes", "docs": "design_changes", "inbox": "changes",
+    "work": "changes",
 }  # fmt: skip
 MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 
@@ -306,6 +314,8 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         }
         s.dispatch("work.initiative_link", **inside).raise_for_error()
         s.dispatch("inbox.capture", text="Call Anna").raise_for_error()
+        failed = s.dispatch("docs.archive", doc="no such document")
+        s.dispatch("day.seen", runs=[failed.run_id]).raise_for_error()
         s.dispatch("storage.create", scope="old", kind="folder").raise_for_error()
         trashed = s.dispatch("storage.trash", scope="old").raise_for_error().report["trash_id"]
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()

@@ -7,9 +7,8 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import DayPick from './DayPick.vue'
-import { type Task, titleOf } from './tasks'
 
-const props = defineProps<{ task: Task; give: (task: Task, day: string, refused: (failure: Failure) => void) => Promise<boolean> }>()
+const props = defineProps<{ title: string; give: (day: string, refused: (failure: Failure) => void) => Promise<boolean> }>()
 const emit = defineEmits<{ close: [] }>()
 const typed = ref('')
 const why = shallowRef<Failure | null>(null)
@@ -18,14 +17,15 @@ async function send(day: string): Promise<void> {
   if (giving.value || !day) return
   giving.value = 'It is being given'
   why.value = null
-  const done = await props.give(props.task, day, (failure) => { why.value = failure })
+  const done = await props.give(day, (failure) => { why.value = failure })
   giving.value = null
   if (done) emit('close')
 }
 </script>
 
 <template>
-  <FormBox :title="`Give “${titleOf(task)}” a day`" @cancel="emit('close')">
+  <FormBox :title="title" @cancel="emit('close')">
+    <slot />
     <DayPick label="The day it is due" :unavailable="giving" @pick="send" @type="typed = $event" @enter="send" />
     <ErrorBox v-if="why" :issue="why" />
     <div class="row end">

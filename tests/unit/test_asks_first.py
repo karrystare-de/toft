@@ -44,10 +44,16 @@ NEEDS_NO_QUESTION = {
     "db.download": MAKES,
     "docs.add": "it makes a new document; with mode=move the file's text is kept, and only then "
     "the file deleted",
+    "day.seen": "day.undo takes it back for an hour, and the runs stay in run history",
+    "day.tick": "day.undo gives the line its box and the task its status back for an hour",
+    "day.undo": PUT_BACK,
+    "day.week_finish": "it is refused while anything is left to decide, and day.undo takes it back "
+    "for an hour",
     "docs.archive": PUT_BACK,
     "docs.daily": MAKES,
     "docs.daily_carry": "docs.undo takes the lines out again, and the last log keeps them",
     "docs.daily_line": "docs.undo takes the line out again for an hour",
+    "docs.daily_tick": "docs.undo takes the tick off again for an hour",
     "docs.design_add_line": DESIGN_UNDONE,
     "docs.design_baseline": DESIGN_UNDONE,
     "docs.design_remove_line": DESIGN_UNDONE,

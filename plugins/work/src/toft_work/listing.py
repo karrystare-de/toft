@@ -14,9 +14,10 @@ from itertools import islice
 from typing import Any
 
 from toft.contracts import Issue
-from toft.core.ages import parse_age, stamp
-from toft.core.days import monday, parse_day
+from toft.core.ages import AGE, parse_age, stamp
+from toft.core.days import DAY_HINT, monday, parse_day
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
 from toft.core.personal import PREFIX, from_tenant, own_part
 from toft.core.search import check_limit, folded, folded_words, holds_words
 from toft.dispatch import Outcome, Request
@@ -32,6 +33,7 @@ from toft_work.titled import EVERY, REPAIR, Titled
 type Line = dict[str, Any]
 LEFT = tuple(status for status in STATUSES if status not in CLOSED)  # still to do
 RANGE = ".."
+CLOSED_HINT = "Write an age (7d, 12h), a day (2026-12-14), or two: 2026-12-14..2026-12-20."
 COMING = 3  # of the days a rule falls on, how many a task's page says
 NAMES = 1_000  # the titles shell completion takes
 
@@ -78,18 +80,46 @@ def due_days(text: str, today: date) -> dict[str, Any]:
             return {"after": today, "before": monday(today) + timedelta(days=6)}
         case "none":
             return {"dated": False}
-    if RANGE not in word:
-        day = parse_day(text, "due", today)
-        return {"after": day, "before": day}
-    first, _, last = word.partition(RANGE)
-    ends = [parse_day(end, "due", today) if end.strip() else None for end in (first, last)]
+    after, before = _days(text, "due", today)
+    return {"after": after, "before": before}
+
+
+def closed_days(text: str, today: date) -> dict[str, Any]:
+    """The `Wanted` fields for `--closed`: an age back from now, a day or two days."""
+    if AGE.fullmatch(text):
+        return {"closed_since": stamp(clock.now() - parse_age(text, "closed"))}
+    try:
+        after, before = _days(text, "closed", today)
+    except HandlerError as exc:
+        if exc.hint == DAY_HINT:
+            exc.hint = CLOSED_HINT
+        raise
+    if after is not None and after > today:  # `fri` is the next one, and so is a day of next year
+        raise invalid(
+            "`closed` holds days that are still to come",
+            CLOSED_HINT,
+        )
+    return {
+        "closed_since": after and stamp(clock.begins(after)),
+        "closed_before": before and stamp(clock.begins(before + timedelta(days=1))),
+    }
+
+
+def _days(text: str, field: str, today: date) -> tuple[date | None, date | None]:
+    """The first and the last day that `text` holds: one day, or two with `..` between them, of
+    which either may be left out."""
+    if RANGE not in text:
+        day = parse_day(text, field, today)
+        return day, day
+    first, _, last = text.partition(RANGE)
+    ends = [parse_day(end, field, today) if end.strip() else None for end in (first, last)]
     after, before = ends
     if after is None and before is None or (after and before and after > before):
         raise invalid(
-            "`due` holds no days",
+            f"`{field}` holds no days",
             "Give the first day and then the last: 2026-12-01..2026-12-24. Either may be left out.",
         )
-    return {"after": after, "before": before}
+    return after, before
 
 
 def refuse_no_level(its: Titled[Any], level: str | None) -> bool:
@@ -122,33 +152,34 @@ class List(WorkRead):
         statuses = LEFT if p.status is None else STATUSES if p.status == "all" else (p.status,)
         parent = tasks.named(p.parent) if p.parent else None
         within = self.initiatives.named(p.initiative) if p.initiative else None
-        its: dict[bool, list[str]] = {False: [], True: []}  # personal's too, in a tenant's
+        only: set[str] | None = None if p.ids is None else {id_.strip() for id_ in p.ids}
         warnings: list[Issue] = []
         if within is not None:
             gathered, left_out = gather(self.context, [within.ref])
             warnings += left_out
-            for one in gathered[within.ref].tasks:
-                its[tasks.is_personal(one.id)].append(own_part(one.id))
+            belong = {one.id for one in gathered[within.ref].tasks}
+            only = belong if only is None else belong & only
+        its: dict[bool, list[str]] = {False: [], True: []}  # personal's too, in a tenant's
+        for id_ in only or ():
+            its[tasks.is_personal(id_)].append(own_part(id_).upper())
         wanted = Wanted(
             statuses=statuses,
             priority=p.priority,
-            closed_since=stamp(clock.now() - parse_age(p.closed, "closed")) if p.closed else None,
-            subtasks=p.subtasks or not (p.due is p.title is p.initiative is None),
+            subtasks=p.subtasks or not (p.due is p.title is p.initiative is p.ids is None),
             parent=parent.id if parent is not None else None,
-            among=p.ids,
             **(due_days(p.due, today) if p.due is not None else {}),
+            **(closed_days(p.closed, today) if p.closed is not None else {}),
         )
-        report: dict[str, Any] = {"tasks": [], "total": 0}
+        report: dict[str, Any] = {"tasks": [], "total": 0, "lost": 0}  # `lost`: by artifacts
         for personal in (False, True) if in_tenant else (False,):
             if p.level not in (None, tasks.level(personal)):
                 continue
             if parent is not None and parent.personal != personal:
                 continue
-            if within is not None:
+            if only is not None:
                 if not its[personal]:
                     continue
-                only = its[personal] if p.ids is None else set(its[personal]).intersection(p.ids)
-                wanted = replace(wanted, among=only)
+                wanted = replace(wanted, among=its[personal])
             try:
                 level_tasks(tasks, p, wanted, personal, report, warnings)
             except HandlerError as exc:
@@ -193,8 +224,8 @@ def level_tasks(
             has = [own_part(one["id"]) for one in named]
             its = has if wanted.among is None else set(has).intersection(wanted.among)
             wanted = replace(wanted, among=its)
-        found = catalog.listed(wanted, p.limit)
-        report["total"] += sum(catalog.count(wanted).values())
+        found, total = catalog.listed(wanted, p.limit)
+        report["total"] += total
     ids = {one.row.id for one in found} | {one.row.parent_id for one in found}
     about = tasks.about([id_ for id_ in ids if id_ is not None], personal=personal)
     belong = initiatives_of(tasks.context, [one["id"] for one in about.values()])
@@ -209,6 +240,7 @@ def level_tasks(
             line(one, about, today, belong) | {"level": level, "read_only": read_only}
         )
     if lost:
+        report["lost"] += lost
         warnings.append(
             Issue(
                 "TASK_UNREGISTERED",
@@ -381,7 +413,7 @@ class Names(WorkRead):
                     wanted = Wanted(
                         statuses=LEFT, subtasks=True, but=tasks.put_away(personal=personal)
                     )
-                    left = catalog.listed(wanted, EVERY)
+                    left, _ = catalog.listed(wanted, EVERY)
                 about = tasks.about([one.row.id for one in left], personal=personal)
             except HandlerError:
                 if not personal:
@@ -396,4 +428,23 @@ class Names(WorkRead):
         return Outcome(report={"tasks": [{"name": t, "type": TASK} for t in found[:NAMES]]})
 
 
-HANDLERS = (List, Show, Counts, Names)
+class Unfinished(WorkRead):
+    """Tell how many of the level's own tasks have only their title, so that no list has them.
+
+    What made one stopped halfway, as a kill does, or its row was lost: toft work doctor says which,
+    and what its repair does."""
+
+    name = "work.unfinished"
+    params_cls = Params
+    hidden = True
+
+    def on_handle(self, request: Request[Params]) -> Outcome:
+        tasks = self.tasks
+        titled = {str(one["id"]) for one in tasks.find(False)}  # before the rows: one comes after
+        if titled and (catalog := tasks.catalog()) is not None:
+            with catalog:
+                titled.difference_update(catalog.ids())
+        return Outcome(report={"tasks": len(titled)})
+
+
+HANDLERS = (List, Show, Counts, Names, Unfinished)

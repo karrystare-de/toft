@@ -84,6 +84,7 @@ export const ALONE = {
   // tasks
   due: 'Alt+U', finish: 'Alt+K',
   intoNext: 'Alt+F', tomorrow: 'Alt+O', giveDay: 'Alt+G', // to what is late or due today, and there
+  drop: 'Alt+L', // in the weekly review: a task that nobody will do
   // files
   saveCopy: 'Alt+S', source: 'Alt+O', intoPreview: 'Alt+P', wide: 'Alt+W', giveFile: 'Alt+F',
   pickFiles: 'Alt+F', path: 'Alt+P',
@@ -126,7 +127,7 @@ export const HANDED = ['search', 'capture', ...LEVELS, 'keys', 'intoLab'] as con
  * build a project (its dist/ keeps no file that a new one takes the name of). */
 export const HARMS = [
   'remove', 'stop', 'restore', 'mine', 'other', 'discard', 'setPicked', 'carry', 'reset', 'stopLab',
-  'approve', 'removePackage', 'tomorrow',
+  'approve', 'removePackage', 'tomorrow', 'drop',
 ] as const satisfies readonly (keyof typeof ACTS)[]
 
 export const ACTS = { ...TABLE, ...SHELL, ...SHARED, ...ALONE, ...MENU }
