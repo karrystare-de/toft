@@ -124,6 +124,38 @@ address for good, stop the console and delete `console.json`.
   page have it for an hour (see **Undo** below), as `toft artifacts undo RUN_ID` does. Until then what the change
   replaced, such as a description, is in the level's catalog; after it, in no file of toft's (see
   "Undo" in [artifacts](../artifacts/README.md)).
+- **Quick capture** (screen 3): `Ctrl`+`Shift`+`Space`, on any page and also over a form or from a text,
+  or **Capture** in the header. Type the thought and press `Ctrl`+`Enter`: nothing else is asked. It
+  goes to the level you are in, which the box names; from Global to Personal.
+  - *What it is* follows what you type: an address alone is a link, a pasted picture or a file is a
+    file, anything else a note. `Alt` and a letter say otherwise: `N` note, `T` task, `E` idea, `L`
+    link, `F` file, `G` a line in today's log, with its time. When the box chose, it says so, and one
+    press takes that back.
+  - *A day, `!high` and `#tags`* at the end of the first line are read, and show as chips; a press on
+    one puts its words back into the title. In a note a day stays in the title: `Alt`+`T` makes it a
+    task.
+  - *What you typed stays* when you close the box, when saving is refused, after a reload and when the
+    console stopped: the box begins with it the next time and says so. A file is on that page alone
+    until it is captured, and the browser asks before you lose it.
+  - *Over a run, a table, a query, a document or a design* it is about that, and is linked to it:
+    "About: this run" (`Alt`+`B` takes it off). **Make a task…** (`Alt`+`F`) on those pages opens the
+    box for a task about it; on a run that failed the task says what to look at. A design has it under
+    **More**.
+  - *Keep it open for the next one* (`Alt`+`K`) is for several thoughts in a row.
+- **Inbox** (screen 2) lists what you captured in this level and have not sorted, the last one first.
+  Beside the list is what the capture could be, with the reason: a suggestion is made by rules on this
+  computer ([how](../../../plugins/inbox/README.md)), and nothing is filed by one until you press.
+  - `Alt`+`Q` or `↓` goes to the rows. On one, `Alt`+`S` files it as the card beside says and goes to
+    the next, `Alt`+`F` skips it, `Del` deletes it, `Alt`+`K` picks another kind, `Alt`+`N` an
+    initiative and `Alt`+`L` a link. `Enter` opens its page, for its title and tags.
+  - `Space` ticks rows, and the card is then for all of them: `Alt`+`W` says what would change. **Sort
+    all by their suggestions** (`Alt`+`G`) files up to 100 that have one.
+  - Nothing asks first: each change, of one or of a hundred, has one **Undo**. A deleted note or file is
+    in the trash for 30 days, a task is dropped. What can't be filed as you asked stays, and the notice
+    says why.
+  - What waits says **unsorted** in Tasks, in Artifacts and on its own page, where **File it as it is**
+    takes it out of the Inbox. **Unsorted** is a filter of Artifacts and of the search. Personal's
+    captures are sorted at Personal. Global shows how many wait in each level.
 - **Tasks** (screen 6) starts with what is late or due today, beside what waits on others. Under it
   is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
   change its status; by keyboard `Space` picks it up, the arrows move it, `Space` sets it down and
@@ -1125,6 +1157,10 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/search`, `…/search/matches` | `artifacts.search` and `docs.search`: the matches of both, each once; how many, up to 100 |
 | `GET …/artifacts`, `…/artifacts/counts` | `artifacts.find`, `artifacts.counts` |
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
+| `GET …/inbox`, `…/inbox/counts` | `inbox.list`, 500 at most, and `docs.kinds`; how many wait, for Global. No run |
+| `POST …/inbox/line` | `inbox.read`: what a text says while it is typed. No run |
+| `POST …/inbox/capture`, `…/inbox/file` | `inbox.capture`, with the `draft` it saves; `inbox.capture_file`, with the file as the body |
+| `POST …/inbox/sort`, `…/inbox/delete` | `inbox.sort`, `inbox.delete`: of one or several, and their dry run |
 | `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
 | `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
@@ -1148,9 +1184,9 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed. `draft`: which draft it saves (`of`, `base`, `writer`, `number`, `texts`, `was`), which is dropped once the call ended well; the routes that save one text (a task's `update`, an artifact's `describe`, a table's `note`) take it too |
 | `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), whether it waits for a program (`can_cancel`), what a job says it did so far (`report`), and its answer |
 | `POST …/started/ID/left` | nobody will ask for that answer: the browser's page goes while the call runs |
-| `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal |
+| `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal; `artifacts.find`: which of the level's own are `unsorted` |
 | `GET …/tasks/counts` | `work.counts`, for Global |
-| `GET …/tasks/ID` | `work.show`. Personal's is `personal:ID` |
+| `GET …/tasks/ID` | `work.show`, and `artifacts.get` for whether it is `unsorted`. Personal's is `personal:ID` |
 | `POST …/tasks/line` | `work.read_line`: what is read off the end of a line while it is typed. No run |
 | `POST …/tasks/create`, `…/tasks/add`, `…/tasks/ID/update` | `work.create`; `work.add`, from one line; `work.update` |
 | `POST …/tasks/status`, `…/tasks/due`, `…/tasks/priority` | `work.set_status`, `work.set_due`, `work.set_priority`, each of many tasks as the page has `seen` them, and its dry run |

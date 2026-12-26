@@ -222,6 +222,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   ```sh
   toft docs daily                    # today's: made from the template the first time, then opened
   toft docs edit "Daily log 2026-12-14"
+  toft log "Restarted the slot"      # `- 14:32 Restarted the slot` at the end of its Log section
   toft docs daily-carry --dry-run    # the unticked lines of your last log, with their numbers
   toft docs daily-carry 3 7          # those two into today's plan; without numbers, all of them
   toft docs daily-carry --leave      # none, and none is offered again today
@@ -231,8 +232,12 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   toft docs daily-days --count 30    # which days have one
   ```
 
-  - Only `docs.daily` makes a log, and only today's; to look at a day makes nothing
-    (`DAILY_LOG_NOT_FOUND` names the nearest days that have one). A day is this computer's.
+  - Only `docs.daily` and `docs.daily_line` make a log, and only today's; to look at a day makes
+    nothing (`DAILY_LOG_NOT_FOUND` names the nearest days that have one). A day is this computer's.
+  - **A line with its time** (`docs.daily_line`; `toft log` and the console's Quick capture call it)
+    goes to the end of `## Log`, as a version of its own. A log without that section gets one at its
+    end. Of several lines the others go under the first. The day and the time are of one moment, so
+    at midnight they agree. An undo takes out that line alone, while it is as it was put there.
   - **Carrying over.** When today's log is made, the lines of the last one that start with an empty
     box (`- [ ] Ask Ana`) are offered, and nothing is carried over until you say so. The last one is
     the nearest earlier day's that is not in the trash, with its draft. The lines go to the end of

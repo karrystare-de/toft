@@ -50,7 +50,7 @@ Every command takes `--json`, and the shell completes artifact names (Tab after
 | `classification` | How sensitive its data is; only its module sets it. |
 | `status` | `active`, `archived` or `superseded` (then `superseded_by` names the newer one). An archived one keeps why (`archived_because`): `chosen` (a person or a module archived it) or `gone` (its scope or document went to the trash). |
 | `stage` | Where the work is: `captured`, `researching`, `designed`, `building`, `validated`, `reusable`, `in_use` or `archived`, in any order (`set_stage`). Optional; it moves with the status (see Stages). |
-| `unsorted` | It waits in the inbox, until `sort` takes it out. |
+| `unsorted` | It waits in the Inbox, until it is sorted there (`inbox.sort`) or `sort` takes it out. |
 | `created_at`, `updated_at` | In UTC. `find` lists the newest change first. |
 
 Only its module **registers, updates, renames, removes or classifies** an artifact (a child
@@ -274,7 +274,8 @@ list of artifacts in one read, each with what its other end is (`trashed` for on
 that a copy was made of, on the link that Use here wrote. `artifacts.relink` makes
 some links and takes others away, and takes things out of the inbox or puts them back, all of it or
 none. Those links are the owner's (`written_by`), and `artifacts.undo` has nothing to do with them:
-the report holds what they replaced, and the module's own undo gives it back (`restore`, `unsort`).
+the report holds what they replaced, and the module's own undo gives it back (`restore`, `unsort`,
+and `takes_back`, with which a thing that nobody changed since was last changed when it was before).
 
 ## The graph
 

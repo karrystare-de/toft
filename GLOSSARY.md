@@ -257,8 +257,13 @@ _Avoid_: project (the development scope), epic, programme
 A piece of work to do, with a status and an optional due date, linked to what it is about.
 _Avoid_: todo, issue, ticket, job (a job is a run in a runtime)
 
+**Capture**:
+What was kept in one step without saying where it belongs: a note, a task, an idea, a link or a file,
+unsorted until it is given its place in the Inbox.
+_Avoid_: draft (what is typed and not saved), quick note, clip
+
 **Inbox**:
-Where quick captures land, at the level the owner is working in, until they are sorted: given
+Where captures land, at the level the owner is working in, until they are sorted: given
 a kind, links or an initiative, or deleted.
 _Avoid_: draft (what is typed and not saved), queue
 
