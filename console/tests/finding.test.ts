@@ -76,3 +76,17 @@ it('columns of a wide table, and names of the graph', async () => {
   await lit.type('Light up by name', 'hang doi')
   lit.the('main [role=status]', 'is in 1 name here')
 })
+const SOURCES = import.meta.glob<string>('../src/**/*.{ts,vue}', { query: '?raw', import: 'default', eager: true })
+// what the server finds: `tests/unit/test_finding.py` has its operations, and `test_trash_screen.py` the trash
+const ASKED = ['Filter artifacts', 'Filter designs', 'Filter documents', 'Find what you wrote', 'Search queries', 'Filter runs', 'Filter this folder', 'Filter by name or kind',
+  'Search everything', 'Search every level', 'Search and commands']
+const HERE = ['Filter columns', 'Light up by name', 'Find an operation or a kit'] // by the tests above
+it('every field that looks for words is one of these', () => {
+  const fields = Object.values(SOURCES).flatMap((text) => [...text.matchAll(/<input[^>]*type="search"[^>]*>/g)].map(([tag]) => /aria-label="([^"]+)"/.exec(tag)?.[1] ?? tag))
+  expect(new Set(fields)).toEqual(new Set([...LISTS.map(([,,, field]) => field).filter(Boolean), ...HERE, ...ASKED]))
+})
+it('no page compares what was typed in its own way', () => { // `đ` would hide: `folded` and `holds` do it
+  const own = /\.to(?:Locale)?LowerCase\(\)\s*\)?\s*\.(?:includes|indexOf|startsWith|search|match)\(|\.(?:includes|indexOf|startsWith)\((?:[^()]|\([^()]*\))*\.to(?:Locale)?LowerCase\(\)/
+  expect(['a.toLowerCase().includes(b)', 'names.includes(typed.trim().toLowerCase())'].map((text) => own.test(text))).toEqual([true, true])
+  expect(Object.entries(SOURCES).filter(([, text]) => own.test(text)).map(([file]) => file)).toEqual([])
+})

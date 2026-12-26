@@ -152,14 +152,14 @@ class List(WorkRead):
             for status, n in counted(every).items():
                 counts[status] += n
             found += every
-        part = key_of((p.name or "").strip())
-        its.unsaid(part)
+        its.unsaid(p.name or "")
+        words = folded_words(p.name or "")
         found = [
             one
             for one in found
             if p.status in (None, one.row.status)
             and (p.archived or not one.archived)
-            and part in key_of(one.about["name"])
+            and holds_words(one.about["name"], words)
         ]
         lines, more = self.lines(found)
         report = {"initiatives": lines[: p.limit], "total": len(lines), "counts": counts}
