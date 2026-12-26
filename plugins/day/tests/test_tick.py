@@ -144,6 +144,19 @@ def test_a_second_task_behind_the_cut_is_no_less_there(s, one, pad):
     assert state(s, one) == state(s, other) == "open"
 
 
+def test_a_second_task_that_can_t_be_read_is_no_less_there(s, one, personal):
+    """Personal's catalog is damaged: only one of the two is known, and a tick would close it."""
+    new(personal, "Dentist")
+    planned(s, "[[Load the ledger]] and [[personal:Dentist]]")
+    damage("work", "personal")
+    (line,) = s.dispatch("day.show", parts=["log"], wide=True).report["log"]["plan"]
+    assert (line["links"], [task["id"] for task in line["tasks"]]) == (2, [one])
+    assert line["closes"] is None
+    refused(s.dispatch("day.tick", line=line["line"], key=line["key"], closes=one), "TASK_CHANGED")
+    (line,) = ok(s.dispatch("docs.daily_lines"))["plan"]
+    assert not line["ticked"] and state(s, one) == "open"
+
+
 def test_a_line_that_says_more_than_shows_closes_nothing(s, one):
     planned(s, "[[Load the ledger]] " + "and so on " * 40)
     assert plan(s)[0]["closes"] is None
