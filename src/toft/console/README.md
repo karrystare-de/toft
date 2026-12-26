@@ -68,6 +68,12 @@ address for good, stop the console and delete `console.json`.
   Before you type it has the level's pinned views and artifacts and those opened last. The arrows
   move, `Enter` opens, `Ctrl`+`Enter` opens in a tab, `Alt`+`Enter` beside the page, `Esc` closes.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
+- **Words are found with or without their marks**, here, in every filter of a list and in the rows of a
+  result: `doi soat don hang` finds "Đối soát đơn hàng", in any case and any order. What lights up is
+  the text's own word. In a search, what has the marks as you typed them comes first (`đối` finds "Đối
+  tác" before "Đồi chè"); here, what is called so is before the documents that say it, each in that order.
+  A filter keeps the order of its list. A sign between the words, such as the dash of a title you pasted,
+  asks for nothing.
 - **Search and commands** (screen 4) is the same on a page of its own, with filters. It shows the
   best 200 matches, and its filters count those. What you type to look for something is in
   no address, here and on every other screen, as it may be words of a text that is yours alone. It
@@ -560,7 +566,7 @@ address for good, stop the console and delete `console.json`.
 
   *Find* with `Ctrl`+`F` in the rows; elsewhere on the page that is the browser's own. It says how many
   cells hold what you type, "in the 400 rows that came". `Enter` goes to the next, `Shift`+`Enter` to
-  the one before, `Ctrl`+`C` copies the cell, and `Esc` leaves. Capitals and accents make no
+  the one before, `Ctrl`+`C` copies the cell, and `Esc` leaves. Capitals and marks make no
   difference, and of several words a cell must hold each. `@name` goes to the column whose name begins
   so. A long text is looked through only as far as the page shows it, and the line says so.
 

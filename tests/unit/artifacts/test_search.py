@@ -108,11 +108,45 @@ def test_every_word_must_match_in_any_case_and_form(s):
     assert names(s, "cafe nothing") == []  # every word must match
 
 
+@pytest.mark.parametrize("typed", ["doi soat don hang", "DON hang soat Doi", "đối soát đơn hàng"])
+def test_words_are_found_without_their_marks_in_any_order(s, typed):
+    a = reg(s, "Đối soát đơn hàng")
+    b = reg(s, "two", description="Bảng đối soát\nđơn hàng tuần này")
+    c = reg(s, "three", tags=["đối-soát", "đơn hàng"])
+    reg(s, "Đối soát kho")
+    for part in (False, True):
+        said = {row["id"]: row["snippet"] for row in hits(s, typed, part=part)}
+        assert said == {
+            a: "**Đối** **soát** **đơn** **hàng**",
+            b: "Bảng **đối** **soát** **đơn** **hàng** tuần này",
+            c: "**đối**-**soát**, **đơn** **hàng**",
+        }
+
+
+@pytest.mark.parametrize("part", [False, True])
+def test_what_has_the_marks_as_they_were_typed_comes_first(s, part):
+    for name in ("doi doi doi", "đồi", "đổi doi"):
+        reg(s, name)
+    new = reg(s, "khác", description="một bản " + "dài " * 40 + "đối chiếu")
+    old = reg(s, "Đối tác")
+    said = names(s, "đối", part=part)
+    assert said[:2] == ["Đối tác", "khác"] and sorted(said[2:]) == ["doi doi doi", "đồi", "đổi doi"]
+    assert [row["id"] for row in hits(s, "đối", part=part, limit=2)] == [old, new]
+    assert names(s, "doi", part=part)[0] == "doi doi doi"  # no mark typed: the best first
+
+
+def test_the_start_of_a_word_has_the_marks_too_and_what_is_inside_one_comes_last(s):
+    for name in ("Phủ đồi", "doi doi", "Đối tác"):
+        reg(s, name)
+    assert names(s, "đố", part=True) == ["Đối tác", "doi doi", "Phủ đồi"]
+    reg(s, "xđối")  # as it was typed, inside a word: after each word that starts so
+    assert names(s, "đố", part=True) == ["Đối tác", "doi doi", "Phủ đồi", "xđối"]
+
+
 def test_a_run_of_cjk_is_one_word_and_an_emoji_is_no_word_as_the_readme_says(s):
     """The limits of SQLite's unicode61 tokenizer: it splits words at spaces and punctuation
     only, so a run of CJK letters with no space is one word; an emoji is no letter, so it
-    is never part of a word: a word that is only emoji matches nothing, and as every word
-    must match, a search holding one finds nothing."""
+    is never part of a word: beside a word it asks for nothing, and alone it finds nothing."""
     tower = reg(s, "東京タワー guide")
     reg(s, "launch 🚀 plan")
 
@@ -122,14 +156,13 @@ def test_a_run_of_cjk_is_one_word_and_an_emoji_is_no_word_as_the_readme_says(s):
     assert names("東京タワー") == ["東京タワー guide"]
     assert names("東京") == [] and names("タワー") == []  # part of the run: no match
     assert names("🚀") == []
-    assert names("launch 🚀") == []  # every word must match, and the emoji never does
-    assert names("launch plan") == ["launch 🚀 plan"]
+    assert names("launch 🚀") == names("launch – plan") == ["launch 🚀 plan"]
     assert ok(s.dispatch("artifacts.get", id=tower))["name"] == "東京タワー guide"
 
 
 def test_a_name_matches_casefolded_both_ways_as_find_compares_names(s):
-    """`STRASSE` and `Straße` are one name to `find`, so each finds the other in a name; in
-    a description or a tag, case folds letter by letter, and ß and ss stay apart."""
+    """`STRASSE` and `Straße` are one name to `find`, so each finds the other in a name, and so it
+    is in a description or a tag."""
     reg(s, "Straße one", description="the Straße figures", tags=["Straße"])
     reg(s, "STRASSE two", description="the STRASSE figures", tags=["STRASSE"])
     for word in ("Straße", "STRASSE", "strasse", "STRAẞE"):
@@ -140,9 +173,8 @@ def test_a_name_matches_casefolded_both_ways_as_find_compares_names(s):
     reg(s, "ledger", description="Straße figures", tags=["Straße"])
     reg(s, "sheet", description="STRASSE figures", tags=["STRASSE"])
     assert names(s, "ledger Straße") == ["ledger"]
-    assert names(s, "ledger STRASSE") == []  # a description keeps ß, its own letter
-    assert names(s, "sheet Straße") == []  # and ss its own two
-    assert names(s, "sheet STRASSE") == ["sheet"]
+    for word in ("ledger", "sheet"):
+        assert names(s, f"{word} STRASSE") == names(s, f"{word} Straße") == [word]
 
 
 @pytest.mark.parametrize("text", ["", "   ", "\n\t", "\x00", "\u200b \u200b"])
@@ -307,6 +339,18 @@ def personal_plum(home) -> str:
             args={"type": "note", "name": "plum notes", "description": "personal plum"},
         )
         return str(ok(made)["id"])
+
+
+@pytest.fixture
+def personal_partner(home) -> None:
+    with Session("personal") as p:
+        reg(p, "Đối tác")
+
+
+def test_what_personal_has_as_typed_comes_before_the_tenants_other(personal_partner, s):
+    reg(s, "Doi tac")
+    assert names(s, "đối tác") == ["personal:Đối tác", "Doi tac"]
+    assert names(s, "đối tác", limit=1) == ["personal:Đối tác"]
 
 
 def test_from_a_tenant_search_includes_personal_read_only(personal_plum, s):

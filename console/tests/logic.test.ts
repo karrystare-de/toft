@@ -3,9 +3,10 @@ import { merged } from '../src/list'
 import {
   appended, earlier, endsAt, type Held, LOG_MAX, startOf, startsAt, textOf,
 } from '../src/screens/runs/log'
-import { marked, wordsOf } from '../src/marks'
+import { folded, holds, marked, wordsOf } from '../src/marks'
 import { visible } from '../src/text'
 import { startedAt } from '../src/time'
+import words from './words.json'
 
 describe('visible: text of another program, shown as it is', () => {
   it('shows terminal codes and control characters, which do nothing', () => {
@@ -101,8 +102,37 @@ describe('what matched, marked', () => {
   ])('%s for %s', (text, typed, shown) => {
     expect(said(text, typed)).toBe(shown)
   })
-  it('of a text that is longer in small letters is not marked, rather than in the wrong place', () => {
-    expect('İzmir orders'.toLowerCase()).toHaveLength('İzmir orders'.length + 1)
-    expect(marked('İzmir orders', ['orders'])).toEqual([{ text: 'İzmir orders', hit: false }])
+  it.each([
+    ['Đối soát đơn hàng', 'don doi', '[Đối] soát [đơn] hàng'], ['Đo\u0302\u0301i soa\u0301t', 'soat doi', '[Đo\u0302\u0301i] [soa\u0301t]'],
+    ['İzmir orders', 'orders', 'İzmir [orders]'], ['Straße số', 'asse so', 'Str[aße] [số]'], ['Straße', 's', '[S]tra[ß]e'],
+    ['🚀 đ\u0323i 🚀', 'di', '🚀 [đ\u0323i] 🚀'], ['\u1112\u1161\u11ab글', '한', '[\u1112\u1161\u11ab]글'], ['ạ', 'a', '[ạ]'],
+  ])('is the text itself, marks and all: %s for %s', (text, typed, shown) => {
+    expect(said(text, typed)).toBe(shown)
+  })
+})
+describe('one rule for finding words, which the server holds to the same table', () => {
+  it.each(words.folded as [string, string][])('%j is %j', (text, plain) => {
+    expect(folded(text)).toBe(plain)
+    expect(folded(plain)).toBe(plain)
+  })
+  it.each(words.found as [string, string, boolean][])('%j for %j: %s', (text, typed, found) => {
+    expect(holds(text, wordsOf(typed))).toBe(found)
+    expect(found && !!wordsOf(typed).length).toBe(found && marked(text, wordsOf(typed)).some(({ hit }) => hit))
+  })
+  it.each(words.signs as [string, string, boolean][])('%j for %j, signs alone: %s', (text, typed, found) => {
+    expect(holds(text, wordsOf(typed))).toBe(found)
+  })
+  it('every hit in random texts is one the rule finds, and what is marked joins to the text', () => {
+    const parts = ['Đ', 'ố', 'o\u0302\u0301', 'i', ' ', 'ß', 'İ', '🚀', '\u0301', 'a', 'đ\u0323', '한', '\u1112\u1161', '_', 'Ω', 'й', 'и\u0306']
+    let seed = 7
+    const one = () => { seed = (seed * 48271) % 2147483647; return parts[seed % parts.length] ?? '' }
+    for (let time = 0; time < 500; time += 1) {
+      const [text, typed] = [Array.from({ length: 12 }, one).join(''), one() + one()]
+      const pieces = marked(text, wordsOf(typed))
+      expect(pieces.map((piece) => piece.text).join('')).toBe(text)
+      const all = wordsOf(typed)
+      if (all.length) expect(pieces.some(({ hit }) => hit)).toBe(all.some((word) => folded(text).includes(word)))
+      if (all.length === 1) for (const { text: lit, hit } of pieces) if (hit) expect(folded(lit)).toContain(all[0])
+    }
   })
 })

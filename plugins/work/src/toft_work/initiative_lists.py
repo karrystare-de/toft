@@ -16,7 +16,7 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PREFIX, from_tenant, own_part
-from toft.core.search import check_limit
+from toft.core.search import check_limit, folded, folded_words, holds_words
 from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkRead
@@ -152,14 +152,14 @@ class List(WorkRead):
             for status, n in counted(every).items():
                 counts[status] += n
             found += every
-        part = key_of((p.name or "").strip())
-        its.unsaid(part)
+        its.unsaid(p.name or "")
+        words = folded_words(p.name or "")
         found = [
             one
             for one in found
             if p.status in (None, one.row.status)
             and (p.archived or not one.archived)
-            and part in key_of(one.about["name"])
+            and holds_words(one.about["name"], words)
         ]
         lines, more = self.lines(found)
         report = {"initiatives": lines[: p.limit], "total": len(lines), "counts": counts}
@@ -371,7 +371,7 @@ class Names(WorkRead):
     hidden = True
 
     def on_handle(self, request: Request[NamesParams]) -> Outcome:
-        its, typed = self.initiatives, key_of(request.params.typed)
+        its, words = self.initiatives, folded_words(request.params.typed)
         names: list[Line] = []
         for personal in (False, True) if from_tenant(its.tenant) else (False,):
             try:
@@ -391,8 +391,10 @@ class Names(WorkRead):
                 for one in sorted(
                     found, key=lambda one: (one.row.closed, key_of(one.about["name"]))
                 )
-                if not one.archived and key_of(one.about["name"]).startswith(typed)
+                if not one.archived and holds_words(one.about["name"], words)
             ]
+        start = folded(request.params.typed)
+        names.sort(key=lambda one: not folded(one["name"]).startswith(start))
         return Outcome(report={"initiatives": names[:NAMES]})
 
 

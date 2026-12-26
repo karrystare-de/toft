@@ -300,7 +300,8 @@ class SearchParams(Params):
     text: str = field(
         metadata={
             "help": "The words to look for in the names, descriptions, tags and SQL; each must "
-            "match, in any case. A word that starts with - goes after --: search -- -x.",
+            "match, in any case and with or without its marks. A word that starts with - "
+            "goes after --: search -- -x.",
             "positional": True,
             "unrecorded": True,
         }

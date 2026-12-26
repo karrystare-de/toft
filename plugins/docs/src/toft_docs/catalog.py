@@ -16,9 +16,11 @@ What is searched, and what is linked, is each document's *last version*, never i
 sends a draft every two seconds, and that stays a change of one row. Both are written with the
 version, in its transaction (`left` says what that leaves to be done outside it):
 
-- the search index (`documents_search`, FTS5) holds the words of it, under its document's rowid,
-  and reads the text itself from `last_texts`, so no text is kept twice. A version is kept also
-  when the index is broken: `docs.doctor` makes it again;
+- the search index holds the words of it, under its document's rowid, and reads the text itself
+  from `last_texts`, so no text is kept twice. It is two FTS5 tables: `documents_words` has the
+  words without their marks, which finds them, and `documents_marks` has them as they are written,
+  which only says what comes first. A version is kept also when the index is broken: `docs.doctor`
+  makes it again;
 - `mentions` has a row for each thing a `[[link]]` or `![[link]]` of it can mean (`names_in`; its
   `target` is the link's, or the whole `![[link]]`): which documents
   say a name is asked there, and what a text links to is known without reading it again.
@@ -60,19 +62,31 @@ from typing import Any, Self
 from toft.core.errors import HandlerError
 from toft.core.mentions import SHOWS, mentions_in, readings, shown_as
 from toft.core.names import same_name_key
-from toft.core.search import INDEX_STALE, IndexedCatalog, SearchIndex
+from toft.core.search import INDEX_STALE, IndexedCatalog, SearchIndex, Typed, index_text
 from toft_docs.library_catalog import MIGRATION as LIBRARY_FILES
 from toft_docs.library_catalog import LibraryTable
 from toft_docs.starts_catalog import MIGRATION as STARTS
 from toft_docs.starts_catalog import StartsTable
 
-SEARCH = "documents_search"
+SEARCH = "documents_words"
+MARKS = "documents_marks"
+_WORDS = {SEARCH: ("words", index_text("?1")), MARKS: ("text", "?1")}  # what each holds of a text
+WITHOUT_MARKS = 7  # the migration that made it find a word without its marks
 INDEX = SearchIndex(
     name=SEARCH,
+    before="documents_search",
+    since=WITHOUT_MARKS,
+    marks=MARKS,
     what="the documents",
-    statements=(  # made empty: FTS5's own 'rebuild' stops at the first text it can't read
-        f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(text, content = 'last_texts',
+    # Made empty: FTS5's own 'rebuild' stops at the first text it can't read. The column is no
+    # longer called `text`: a toft that opened the catalog before migration 7 can't put words
+    # with their marks there, and keeps its version without the index.
+    statements=(
+        f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(words, content = 'last_words',
             content_rowid = 'num', tokenize = 'unicode61 remove_diacritics 2')""",
+        f"""CREATE VIRTUAL TABLE {MARKS} USING fts5(text, content = 'last_texts',
+            content_rowid = 'num', detail = none, columnsize = 0,
+            tokenize = 'unicode61 remove_diacritics 0')""",
     ),
     repair="toft docs doctor --repair",
     personal_repair="toft --tenant personal docs doctor --repair",
@@ -83,6 +97,7 @@ INDEX = SearchIndex(
 UNREADABLE = frozenset({INDEX_STALE, "CATALOG_CORRUPT", "CATALOG_STATEMENT_FAILED"})
 # how a statement fails when the search index alone is broken: SQLite has no one code for it
 _INDEX_FAILS = UNREADABLE | {"CATALOG_CONSTRAINT"}
+type Rank = tuple[bool, float]  # whether it lacks the marks that were typed, and FTS5's own
 MOST_NAMES = 5000  # rows of `mentions` a document has: what is linked after them is not
 
 # A row put there by another program, with a list where the fields go, would break what reads it.
@@ -131,7 +146,8 @@ MIGRATIONS = (
     CREATE VIEW last_texts AS SELECT d.rowid AS num, v.text AS text FROM documents d
         JOIN versions v ON v.document_id = d.id AND v.version = (
             SELECT max(version) FROM versions WHERE document_id = d.id)""",
-            *INDEX.statements,
+            """CREATE VIRTUAL TABLE documents_search USING fts5(text, content = 'last_texts',
+            content_rowid = 'num', tokenize = 'unicode61 remove_diacritics 2')""",
             """
     CREATE TABLE mentions (
         document_id TEXT NOT NULL REFERENCES documents (id) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -217,10 +233,24 @@ MIGRATIONS = (
     LIBRARY_FILES,
     # 6: the projects that are being started from designs (`toft_docs.starts_catalog`)
     STARTS,
+    # 7: a search index that finds a word without its marks (`index_text`), and one that has them;
+    # both are made from the texts by `IndexedCatalog.migrated`
+    f"CREATE VIEW last_words AS SELECT num, {index_text('text')} AS words FROM last_texts",
 )
 WORDS_IN = 2  # the migrations that read the documents made before (`DocsCatalog.migrated`)
 LIBRARY_IN = MIGRATIONS.index(LIBRARY_FILES) + 1
-_ADD_WORDS = f"INSERT INTO {SEARCH} (rowid, text) SELECT rowid, ? FROM documents WHERE id = ?"
+_ADD_WORDS_BEFORE = (  # migration 2's
+    "INSERT INTO documents_search (rowid, text) SELECT rowid, ? FROM documents WHERE id = ?"
+)
+
+
+def _add_words(name: str) -> str:
+    """No `INSERT ... SELECT`: before each of those, SQLite has every FTS5 table write what it holds
+    in memory, and to index many texts takes three times as long."""
+    column, words = _WORDS[name]
+    return f"INSERT INTO {name} (rowid, {column}) VALUES (?2, {words})"
+
+
 _ROW = """d.id, d.fields, d.edit, d.writer, d.number, d.trashed_at,
     (SELECT max(version) FROM versions v WHERE v.document_id = d.id) AS latest,
     r.saved_at AS draft_at"""
@@ -474,6 +504,7 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
     def migrated(self, version: int) -> None:
         """For the documents made before: their words, and the names they mention; and what they
         show, which was kept as if they named it, also by a rename that is not done yet."""
+        super().migrated(version)
         made_before = "SELECT 1 AS one FROM documents LIMIT 1"
         if version not in (WORDS_IN, LIBRARY_IN) or self.one(made_before) is None:
             return
@@ -482,7 +513,7 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
             self._set_targets(one, one.targets | shown)
         for id_, text in self.last_texts():
             if version == WORDS_IN:
-                self._add_words(id_, text)
+                self.execute(_ADD_WORDS_BEFORE, (text, id_))
             if version == WORDS_IN or SHOWS in text:
                 self._put_names(id_, names_in(text))
 
@@ -556,16 +587,31 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
         """The documents whose last version can't be read: a page of the file is damaged."""
         return sorted(set(self.ids()).difference(id_ for id_, _ in self.last_texts()))
 
-    def matching(self, query: str) -> list[tuple[str, float]]:
+    def matching(self, query: str, typed: Typed) -> list[tuple[str, Rank]]:
         """The documents whose last version an FTS5 `query` matches, but for those in the trash,
-        each with its rank (lower is better), the best first."""
+        each with its rank (lower is better), the best first: before all, those that have the
+        marks that were `typed`. What only orders costs no answer: with nothing to be had from
+        its index, which is broken, or knows a letter less, the best alone come first."""
+        if typed:
+            try:
+                return self._ranked(query, typed)
+            except HandlerError as exc:
+                if exc.code not in _INDEX_FAILS:
+                    raise
+        return self._ranked(query)
+
+    def _ranked(self, query: str, typed: Typed | None = None) -> list[tuple[str, Rank]]:
+        others, asked = "0", ()
+        if typed is not None:
+            others = f"d.rowid NOT IN (SELECT rowid FROM {MARKS} WHERE {MARKS} MATCH ?)"
+            asked = (typed.query,)
         rows = self.query(
-            f"SELECT d.id, bm25({SEARCH}) AS rank FROM {SEARCH} "
+            f"SELECT d.id, {others} AS others, bm25({SEARCH}) AS rank FROM {SEARCH} "
             f"JOIN documents d ON d.rowid = {SEARCH}.rowid "
-            f"WHERE {SEARCH} MATCH ? AND d.trashed_at IS NULL ORDER BY rank, d.id DESC",
-            (query,),
+            f"WHERE {SEARCH} MATCH ? AND d.trashed_at IS NULL ORDER BY others, rank, d.id DESC",
+            (*asked, query),
         )
-        return [(r["id"], r["rank"]) for r in rows]
+        return [(r["id"], (bool(r["others"]), r["rank"])) for r in rows]
 
     def targets(self, ids: Collection[str]) -> dict[str, list[str]]:
         """What the links of these documents say, for each of them there is."""
@@ -754,38 +800,53 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
 
     def _index(self, id_: str, last: str | None, text: str | None) -> None:
         """Have the search index hold `text` for the document, in place of `last` (None: none)."""
-        if last is not None:
-            drop = f"INSERT INTO {SEARCH} ({SEARCH}, rowid, text) SELECT 'delete', rowid, ? "
-            self._to_index(f"{drop} FROM documents WHERE id = ?", (last, id_))
-        if text is not None:
-            self._to_index(_ADD_WORDS, (text, id_))
+        row = self.one("SELECT rowid AS num FROM documents WHERE id = ?", (id_,))
+        assert row is not None  # its versions refer to it
+        for name, (column, words) in _WORDS.items() if last is not None else ():
+            drop = f"INSERT INTO {name} ({name}, rowid, {column}) VALUES ('delete', ?2, {words})"
+            self._to_index(drop, (last, row["num"]))
+        for name in _WORDS if text is not None else ():
+            self._to_index(_add_words(name), (text, row["num"]))
 
-    def _to_index(self, sql: str, args: tuple[str, ...] = ()) -> None:
+    def _to_index(self, sql: str, args: tuple[str | int, ...] = ()) -> None:
         """Write to the search index. One that is broken is left so: what it is made from is kept
-        without it."""
+        without it.
+
+        FTS5 holds words in memory until the commit, and one that fails then takes the document
+        with it. So a second savepoint has it write them at once, and the first takes back what
+        failed."""
         if self.left.index_broken:
             return
+        self.execute("SAVEPOINT to_index")
         try:
             self.execute(sql, args)
+            self.execute("SAVEPOINT written")
         except HandlerError as exc:
             if exc.code not in _INDEX_FAILS:
-                raise
+                raise  # a full disk, say, has ended the whole transaction
             self.left.index_broken = True
+            self.execute("ROLLBACK TO to_index")
+        self.execute("RELEASE to_index")
 
-    def rebuild_index(self, fill: Callable[[], None] | None = None) -> None:
-        super().rebuild_index(fill or self._fill_index)
-
-    def _fill_index(self) -> None:
-        for id_, text in self.last_texts():
-            self._add_words(id_, text)
-
-    def _add_words(self, id_: str, text: str) -> None:
-        self.execute(_ADD_WORDS, (text, id_))
+    def fill_index(self) -> None:
+        """With the last version of each document, but for one that can't be read (`last_texts`)."""
+        if not self.path.exists():
+            return  # a new catalog, which is not in its place yet
+        with self.beside() as cat:
+            numbers = "SELECT rowid AS num, id FROM documents"
+            rows = unless_damaged(lambda: cat.query(numbers)) or []
+            with self.telling(len(rows)) as done:
+                for row in rows:
+                    if (last := cat.last(row["id"])) is not None:
+                        for name in _WORDS:
+                            self.execute(_add_words(name), (last[1], row["num"]))
+                    done(1)
 
     def forget_words(self) -> None:
         """Have the search index drop the words of what is gone. It marks them only, as a text is
         replaced, and holds them until its parts are merged."""
-        self._to_index(f"INSERT INTO {SEARCH} ({SEARCH}) VALUES ('optimize')")
+        for name in _WORDS:
+            self._to_index(f"INSERT INTO {name} ({name}) VALUES ('optimize')")
 
     def index_in_step(self) -> bool:
         """Whether the search index holds the words of each document's last version, which FTS5
@@ -798,7 +859,8 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
             indexed = {r["id"] for r in self.query(held)}
             return indexed.difference(unread) == set(self.ids()).difference(unread)
         try:
-            self.execute(f"INSERT INTO {SEARCH} ({SEARCH}, rank) VALUES ('integrity-check', 1)")
+            for name in _WORDS:
+                self.execute(f"INSERT INTO {name} ({name}, rank) VALUES ('integrity-check', 1)")
         except HandlerError as exc:
             if exc.code not in _INDEX_FAILS:
                 raise

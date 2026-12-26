@@ -6,27 +6,31 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+from collections.abc import Sequence
+from contextlib import closing
+from typing import Any
 
 import pytest
 
 from toft.contracts import ExecutionResult, Status
 from toft.core.tenant import TenantContext, toft_home
-from toft.testing import inline_session, tenant_command
+from toft.testing import damage_page, inline_session, tenant_command
+from toft_query.catalog import WITHOUT_MARKS, QueryCatalog
 
-from .conftest import MODULES, files, folder, names, ok, refused, save
+from .conftest import MODULES, files, folder, index_before, names, ok, refused, save
 
 REPAIR = "toft query doctor --repair"
 STALE = "SEARCH_INDEX_STALE"
 # a search index gone or damaged, each way FTS5 tells differently
 BREAKS = {
-    "table": "DROP TABLE query_search",
-    "blocks": "DELETE FROM query_search_data",
-    "a-block": "UPDATE query_search_data SET block = x'00ff00ff' WHERE id > 10",
-    "segments": "DROP TABLE query_search_idx",
-    "sizes": "DROP TABLE query_search_docsize",
-    "texts": "DROP TABLE query_search_content",
-    "settings": "DROP TABLE query_search_config",
-    "other-version": "UPDATE query_search_config SET v = 99",
+    "table": "DROP TABLE query_words",
+    "blocks": "DELETE FROM query_words_data",
+    "a-block": "UPDATE query_words_data SET block = x'00ff00ff' WHERE id > 10",
+    "segments": "DROP TABLE query_words_idx",
+    "sizes": "DROP TABLE query_words_docsize",
+    "texts": "DROP TABLE query_words_content",
+    "settings": "DROP TABLE query_words_config",
+    "other-version": "UPDATE query_words_config SET v = 99",
 }
 
 
@@ -116,6 +120,84 @@ def test_a_broken_search_index_stops_no_save_and_repair_makes_it_again(two, how)
     assert names(two.dispatch("query.search", text="eight")) == ["fresh"]
 
 
+def from_before(level: str = "t") -> sqlite3.Connection:
+    """The level's catalog, open, as it was before its index found a word without its marks."""
+    con = sqlite3.connect(TenantContext.at(toft_home(), level).catalog_path("query"))
+    with con:
+        index_before(con)
+        con.execute(f"PRAGMA user_version = {WITHOUT_MARKS - 1}")
+    return con
+
+
+def test_a_catalog_from_before_finds_a_word_without_its_marks(two, monkeypatch):
+    save(two, "written", "SELECT 1 -- Đơn hàng")
+    with closing(from_before()) as con:
+        matching = "SELECT count(*) FROM query_search WHERE query_search MATCH ?"
+
+        def stopped(progress: object, n: int) -> None:
+            raise KeyboardInterrupt
+
+        with monkeypatch.context() as patched:
+            patched.setattr("toft.core.sizes.Progress.add", stopped)
+            with pytest.raises(KeyboardInterrupt):
+                two.dispatch("query.search", text="don")
+        assert con.execute("PRAGMA user_version").fetchone() == (WITHOUT_MARKS - 1,)
+        assert con.execute(matching, ("đơn",)).fetchone() == (1,)
+        assert con.execute(matching, ("don",)).fetchone() == (0,)
+        assert names(two.dispatch("query.search", text="don")) == ["written"]
+        assert found(two.dispatch("query.doctor")) == []
+        new = matching.replace("query_search", "query_words")
+        assert con.execute(new, ("đơn",)).fetchone() == (0,)  # the SQL beside is not indexed
+        # a toft that opened it before the step puts no text into the new index
+        with pytest.raises(sqlite3.OperationalError, match="no such table"):
+            con.execute("INSERT INTO query_search (rowid, sql) VALUES (9, 'SELECT đ')")
+
+
+@pytest.mark.parametrize("how", BREAKS)
+def test_a_broken_index_from_before_leaves_none_rather_than_half_of_one(two, how):
+    """Its texts are in no row, so the step has them from the index alone."""
+    from_before().close()
+    damage(BREAKS[how].replace("query_words", "query_search"))
+    whole = two.dispatch("query.search", text="amount")
+    if whole.ok:  # what is broken is no part of the texts
+        assert names(whole) == ["orders"] and found(two.dispatch("query.doctor")) == []
+        return
+    e = refused(whole, STALE)
+    assert "is missing; the saved queries are whole" in e.message and REPAIR in e.hint
+    assert names(two.dispatch("query.list")) == ["customers", "orders"]
+    assert repair(two) == [(STALE, "fixed")]
+    assert names(two.dispatch("query.search", text="amount")) == ["orders"]
+
+
+@pytest.mark.parametrize("part", ["data", "idx", "content", "docsize", "config"])
+def test_a_damaged_page_in_the_index_from_before_stops_no_step(two, part):
+    from_before().close()
+    damage_page(TenantContext.at(toft_home(), "t").catalog_path("query"), f"query_search_{part}")
+    assert names(two.dispatch("query.list")) == ["customers", "orders"]
+    if part == "content":  # where its texts are
+        assert REPAIR in refused(two.dispatch("query.search", text="amount"), STALE).hint
+        assert repair(two) == [(STALE, "fixed")]
+    assert names(two.dispatch("query.search", text="amount")) == ["orders"]
+    save(two, "third", "SELECT 3 AS third")
+    assert found(two.dispatch("query.doctor")) == []
+
+
+def test_a_disk_that_fails_for_a_moment_stops_the_step_and_costs_no_text(two, monkeypatch):
+    """Only a text that is damaged is given up: what may be read the next time is."""
+    from_before().close()
+    query = QueryCatalog.query
+
+    def failing(cat: QueryCatalog, sql: str, args: Sequence[object] = ()) -> list[dict[str, Any]]:
+        if "query_search_content" in sql:
+            raise cat._unavailable(sqlite3.SQLITE_IOERR, "SQLITE_IOERR")
+        return query(cat, sql, args)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(QueryCatalog, "query", failing)
+        refused(two.dispatch("query.search", text="amount"), "CATALOG_UNAVAILABLE")
+    assert names(two.dispatch("query.search", text="amount")) == ["orders"]
+
+
 @pytest.mark.parametrize("how", ["table", "blocks", "segments", "texts", "settings"])
 def test_a_search_of_a_broken_index_says_the_queries_are_whole_and_how_to_mend_it(two, how):
     damage(BREAKS[how])
@@ -125,10 +207,12 @@ def test_a_search_of_a_broken_index_says_the_queries_are_whole_and_how_to_mend_i
 
 
 def test_an_index_that_holds_other_text_is_a_finding(two):
-    damage("DELETE FROM query_search WHERE rowid = 1")
+    damage("DELETE FROM query_words WHERE rowid = 1")
     assert found(two.dispatch("query.doctor")) == [STALE]
     assert repair(two) == [(STALE, "fixed")]
-    damage("UPDATE query_search SET sql = 'SELECT other'")
+    damage("UPDATE query_words SET words = 'SELECT other'")
+    assert found(two.dispatch("query.doctor")) == [STALE]
+    damage("UPDATE query_words SET text = 'SELECT other', words = 'SELECT other'")
     (w,) = two.dispatch("query.doctor").warnings
     assert "other text" in w.message and w.hint == REPAIR
 
@@ -280,7 +364,7 @@ def test_repair_is_refused_where_nothing_may_change(s):
 def test_personal_is_looked_at_from_a_tenant_without_a_write(s, personal):
     save(personal)
     assert found(s.personal.dispatch("query.doctor")) == []
-    damage("DROP TABLE query_search", "personal")
+    damage("DROP TABLE query_words", "personal")
     (w,) = s.personal.dispatch("query.doctor").warnings
     assert w.code == STALE and w.hint == "toft --tenant personal query doctor --repair"
     assert found(s.dispatch("query.doctor")) == []  # a tenant's doctor looks at its own

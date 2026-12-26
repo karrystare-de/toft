@@ -21,6 +21,7 @@ from toft.core.ages import parse_age
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath, unservable
+from toft.core.search import folded, folded_words, holds_words
 from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
 from toft.dispatch import Outcome, Request
@@ -44,11 +45,17 @@ class SearchParams(Params):
     )
     name: str | None = field(
         default=None,
-        metadata={"help": "A file name glob (*.csv) or a part of the name, any case."},
+        metadata={
+            "help": "A file name glob (*.csv), or words of the name in any order, in any case "
+            "and with or without their marks."
+        },
     )
     text: str | None = field(
         default=None,
-        metadata={"help": "Text inside files, any case; shows the matched lines."},
+        metadata={
+            "help": "Text inside files, in any case and with or without its marks; shows the "
+            "matched lines."
+        },
     )
     limit: int = field(default=200, metadata={"help": "At most this many matches."})
     newer_than: str | None = field(
@@ -105,8 +112,9 @@ def window(p: SearchParams) -> Window:
 
 
 def name_matches(name: str, pattern: str) -> bool:
-    name, pattern = name.lower(), pattern.lower()
-    return fnmatch.fnmatch(name, pattern) if any(c in pattern for c in "*?[") else pattern in name
+    if any(c in pattern for c in "*?["):
+        return fnmatch.fnmatch(folded(name), folded(pattern))
+    return holds_words(name, folded_words(pattern))
 
 
 def walk(folder: ScopedPath) -> Iterator[ScopedPath]:
@@ -125,14 +133,14 @@ def walk(folder: ScopedPath) -> Iterator[ScopedPath]:
 
 
 def grep(path: ScopedPath, needle: str) -> list[tuple[int, str]] | None:
-    """The lines holding `needle` (number, text), at most LINES_PER_FILE; None for a binary
-    file."""
+    """The lines holding `needle` (`folded`), number and text, at most LINES_PER_FILE; None for a
+    binary file. It is one text, its spaces too, since a line of code is looked for as it is."""
     data = path.read_bytes()
     if b"\0" in data[:BINARY_PROBE]:
         return None
     hits = []
     for number, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
-        if needle in line.lower():
+        if needle in folded(line):
             hits.append((number, line.strip()[:LINE_CHARS]))
             if len(hits) == LINES_PER_FILE:
                 break
@@ -155,7 +163,7 @@ def search(
     cat: StorageCatalog | None, tenant: TenantContext, p: SearchParams, who: Requester
 ) -> dict[str, Any]:
     limits = window(p)
-    needle = p.text.lower() if p.text else None
+    needle = folded(p.text) if p.text else None
     matches: list[dict[str, Any]] = []
     skipped = {"skipped_large": 0, "skipped_binary": 0, "skipped_links": 0}
     truncated = False
