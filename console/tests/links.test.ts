@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { backlinksOf } from '../src/screens/documents/backlinks'
 import { keepers } from '../src/screens/documents/keeper'
 import type { Document } from '../src/screens/documents/shapes'
+import { openIn } from '../src/screens/artifacts/address'
 import type { Link } from '../src/screens/artifacts/shapes'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage } from './page'
@@ -151,6 +152,13 @@ describe('a panel beside the text', () => {
 })
 
 describe('a [[link]] in the text', () => {
+  it.each(REAL.words.types.map(({ type }) => type).filter((type) => type !== 'echo'))('opens a %s on the screen of its type', async (type) => {
+    const page = await show()
+    const theirs = { id: '01K00000000000000000000777', type, name: 'a/b #1', status: 'active', kind: null }
+    page.answers[`POST ${LEVEL}/documents/${ID}/follow`] = names({ ...theirs, heading: null })
+    await follow(page, 'Orders')
+    expect(at()).toBe(openIn('acme', theirs)) // tests/opens.test.ts says where that is
+  })
   it('is followed with Ctrl+Enter, to the section it names', async () => {
     const page = await show()
     await follow(page, 'Orders')
@@ -219,9 +227,9 @@ describe('a [[link]] in the text', () => {
     expect([at(), line(page)]).toEqual([`/l/acme/documents/${ID}`, '## Later'])
   })
   it('opens another artifact on its own page', async () => {
-    const page = await show({ [`POST ${LEVEL}/documents/${ID}/follow`]: names({ id: 'S', type: 'scope' }) })
+    const page = await show({ [`POST ${LEVEL}/documents/${ID}/follow`]: names({ id: 'S', type: 'scope', name: 'raw' }) })
     await follow(page, 'Orders')
-    expect(at()).toBe('/l/acme/artifacts/S')
+    expect(at()).toBe('/l/acme/storage/scopes/raw')
   })
   it('that names nothing says so, and one that can’t be asked for says why', async () => {
     const page = await show({ [`POST ${LEVEL}/documents/${ID}/follow`]: DOCS.named_nothing })

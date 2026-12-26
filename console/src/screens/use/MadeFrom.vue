@@ -9,7 +9,8 @@ import { pageIn, withQuery } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import CompareBox from '../documents/CompareBox.vue'
-import { type Original, revisionOf, showing } from './shapes'
+import { openIn } from '../artifacts/address'
+import { type Original, revisionOf } from './shapes'
 
 const props = defineProps<{ level: string; id: string }>()
 const mayBeOne = computed(() => props.level !== 'personal' && !props.id.startsWith('personal:'))
@@ -33,7 +34,7 @@ const comparing = ref(false)
 
 <template>
   <div v-if="original" class="small">
-    <template v-if="original.name">Copied from <RouterLink :to="showing(level, { ...original })">{{ visible(original.name) }}</RouterLink>, {{ visible(revisionOf(original.type, original.revision)) }}.</template>
+    <template v-if="original.name">Copied from <RouterLink :to="openIn(level, original)">{{ visible(original.name) }}</RouterLink>, {{ visible(revisionOf(original.type, original.revision)) }}.</template>
     <template v-else-if="original.why">Copied from something of Personal’s that can’t be read now.</template>
     <template v-else>Copied from something of Personal’s that is gone now.</template>
     {{ ' ' }}<template v-if="original.name && original.status !== 'active'">That one is {{ visible(original.status) }} now.</template>

@@ -17,6 +17,7 @@ import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { undoRun } from '../../undoing'
 import { useKept } from '../../visits'
+import { openIn } from '../artifacts/address'
 import { copyCommand, nameFor, saidSaved, shortId, useRerun } from './again'
 import { cancelRun } from './cancel'
 import CancelBox from './CancelBox.vue'
@@ -206,7 +207,7 @@ async function copy(): Promise<void> {
           <div v-if="run.artifacts.length" class="row tight">
             <span v-for="artifact in run.artifacts" :key="artifact.id" class="chip" data-artifact>
               <span class="muted">{{ visible(artifact.type ?? 'artifact') }}</span>
-              <RouterLink v-if="artifact.name !== null" :to="pageIn(level, 'artifacts', artifact.id)">{{ visible(artifact.name) }}</RouterLink>
+              <RouterLink v-if="artifact.name !== null" :to="openIn(level, artifact)">{{ visible(artifact.name) }}</RouterLink>
               <template v-else>{{ visible(artifact.id) }}</template>
               <span v-if="artifact.read_only" class="muted">personal, read-only</span>
               <span v-else-if="artifact.name === null" class="muted">gone</span>

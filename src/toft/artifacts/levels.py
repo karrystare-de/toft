@@ -72,6 +72,18 @@ class Found:
     def label(self) -> str:
         return f"{self.ref} ({self.row.type} {self.name})"
 
+    def shown(self) -> dict[str, Any]:
+        """What a screen calls it, and picks its page by: a design has its own, and a page that
+        opens by a name opens none that is archived."""
+        row = self.row
+        return {
+            "id": self.ref,
+            "type": row.type,
+            "name": self.name,
+            "status": row.status,
+            "kind": row.kind,
+        }
+
     def report(self) -> dict[str, Any]:
         out = self.row.report()
         if self.personal:

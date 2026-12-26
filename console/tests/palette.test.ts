@@ -34,7 +34,7 @@ describe('Ctrl+K', () => {
     const field = document.activeElement
     expect(document.getElementById(field?.getAttribute('aria-activedescendant') ?? '')?.textContent).toContain('sales')
     await page.press('Enter')
-    expect(at()).toBe(`/l/acme/artifacts/${REAL.views.recent[0]?.id}`)
+    expect(at()).toBe(`/l/acme/storage/scopes/${REAL.views.recent[0]?.name}`)
     expect(page.all('dialog')).toEqual([])
     expect(document.activeElement?.id).toBe('main')
   })
@@ -158,7 +158,7 @@ describe('an answer that comes late', () => {
     expect(at()).toBe('/l/acme/runs')
     waiting.other?.()
     await settled()
-    expect(at()).toBe('/l/acme/artifacts/ID-other-found')
+    expect(at()).toBe('/l/acme/storage/scopes/other-found')
   })
 })
 
@@ -193,7 +193,7 @@ describe('the marked row', () => {
     await page.press('Enter')
     expect(at()).toBe('/l/acme/runs')
     await now('search')
-    expect(at()).toBe('/l/acme/artifacts/ID-storage-notes')
+    expect(at()).toBe('/l/acme/storage/scopes/storage-notes')
   })
   it('stays the one that was picked when the artifacts come above it, and is what Enter opens', async () => {
     const { answers, now } = held({ [`${LEVEL}/search`]: one })
@@ -315,7 +315,7 @@ it('from a tenant, opens personal’s under its name there', async () => {
   await look(page, 'notes')
   expect(picks(page)[0]).toContain('personal:notes')
   await page.press('Enter')
-  expect(at()).toBe('/l/acme/artifacts/personal%3AP')
+  expect(at()).toBe('/l/acme/storage/scopes/personal%3Anotes')
 })
 
 it('in Global says how many match in each level, never which, and asks for no name', async () => {

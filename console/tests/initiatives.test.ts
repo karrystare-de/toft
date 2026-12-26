@@ -215,7 +215,7 @@ describe('the page of one', () => {
     expect(moved.textContent).toContain('Billing on ORA7 and 2 more belong to it now')
     expect(moved.querySelector('a')?.getAttribute('href')).toBe(`/l/acme/runs/${billing.moves[0]?.run_id}`)
     expect(page.all('.linked-kind').map((e) => [e.getAttribute('aria-label'), e.querySelector('a')?.getAttribute('href')])).toEqual([
-      ['Designs', `/l/acme/documents/${billing.things[0]?.id}`], ['Pipelines and queries', `/l/acme/artifacts/${billing.things[1]?.id}`],
+      ['Designs', `/l/acme/design/${billing.things[0]?.id}`], ['Pipelines and queries', `/l/acme/queries/${billing.things[1]?.name}`],
     ])
     expect(page.all('.linked-runs tbody tr')).toHaveLength(1)
     expect(page.text).toContain('Since 1 Dec, no end set')

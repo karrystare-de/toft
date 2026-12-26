@@ -9,7 +9,8 @@ import { labelOf, notActive } from '../../levels'
 import { changed, tellFailure } from '../../notices'
 import { visible } from '../../text'
 import { takenBack } from '../../undos'
-import { type Copied, showing, type Theirs } from './shapes'
+import { openIn } from '../artifacts/address'
+import { type Copied, type Theirs } from './shapes'
 import UseBox from './UseBox.vue'
 
 const props = defineProps<{
@@ -48,12 +49,12 @@ async function take(to: string): Promise<Failure | null> {
     return null
   }
   const goes = isHere() && !many
-  const address = showing(level, { ...copy, kind: of.kind })
+  const address = openIn(level, { ...copy, kind: of.kind })
   const isShown = () => router.currentRoute.value.path === router.resolve(address).path
   const back = takenBack(copy, undefined, async (undo) => {
     await undo() // it archives the copy
     emit('made')
-    if (isShown()) await router.push(showing(level, of)) // the copy's page has nothing to show now
+    if (isShown()) await router.push(openIn(level, of)) // the copy's page has nothing to show now
   })
   changed(
     `Copied ${visible(of.name)} into ${visible(labelOf(level))} as ${visible(copy.name)} (tenant.use_here).`, back,

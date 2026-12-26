@@ -1,27 +1,61 @@
-// Where an artifact opens: on the page made for its type, or on its own.
+// Where an artifact opens: on the screen made for its type, or on its plain page, which every artifact
+// has. Ctrl+K, a link in a document, what a run touched and every other link go by this one table, and a
+// test goes through the types that the server knows: a new one gets its line here, or in `NO_PAGE`.
 import { pageIn } from '../../levels'
 import type { Link } from './shapes'
 
-const PAGES: Record<string, string> = { document: 'documents', task: 'tasks', initiative: 'initiatives', lake_table: 'lakes', library_file: 'library', pipeline: 'pipelines', project: 'projects', runtime: 'runtimes' }
-/** Those that open by their name, not by their id, and in which status nothing opens by it any more:
- * a table that was dropped is archived. */
-const BY_NAME: Record<string, readonly string[]> = { lake_table: ['archived'], pipeline: ['archived', 'superseded'], project: ['archived', 'superseded'], runtime: ['archived', 'superseded'] }
-/** Those that only the level they are of shows: personal's open there, from a tenant's page too. */
-const AT_THEIR_LEVEL: readonly string[] = ['project', 'runtime']
-export interface Opened { id: string; type: string | null; name: string | null; status?: string }
-const goneWhen = (type: string | null): readonly string[] | undefined => (type && Object.hasOwn(BY_NAME, type) ? BY_NAME[type] : undefined)
-/** Whether an artifact has a page made for its type. */
-export const hasPage = ({ type, name, status }: Opened): boolean =>
-  !!type && Object.hasOwn(PAGES, type) && (!goneWhen(type) || (!!name && !goneWhen(type)?.includes(status ?? '')))
-export function openIn(level: string | null, of: Opened): string {
-  if (!hasPage(of)) return pageIn(level, 'artifacts', of.id)
-  const page = PAGES[of.type ?? ''] ?? ''
-  if (AT_THEIR_LEVEL.includes(of.type ?? '') && of.id.startsWith('personal:')) return pageIn('personal', page, bare(of))
-  return pageIn(level, page, goneWhen(of.type) ? nameOf(of) : of.id)
+interface Page {
+  /** Its address after the level, before its id or its name. */
+  at: readonly string[]
+  /** For one that opens by its name: the statuses in which nothing opens by it any more, as the name is
+   * free for another one by then. */
+  notWhen?: readonly string[]
+  /** Only the level that it is of shows it: personal's opens there, from a tenant's page too. */
+  atItsLevel?: true
 }
-/** Its name as the level says it: personal's have `personal:` before theirs, as their ids do. */
-const nameOf = (of: Opened): string => (of.id.startsWith('personal:') ? `personal:${bare(of)}` : bare(of))
-const bare = ({ name }: Opened): string => (name ?? '').replace(/^personal:/, '')
+const ENDED = ['archived', 'superseded']
+const PAGES: Record<string, Page> = {
+  document: { at: ['documents'] },
+  library_file: { at: ['library'] },
+  task: { at: ['tasks'] },
+  initiative: { at: ['initiatives'] },
+  query: { at: ['queries'], notWhen: ENDED },
+  pipeline: { at: ['pipelines'], notWhen: ENDED },
+  preset: { at: ['presets'], notWhen: ENDED },
+  lake_table: { at: ['lakes'], notWhen: ['archived'] }, // it was dropped
+  scope: { at: ['storage', 'scopes'], notWhen: ['archived'] }, // it is in the trash, or gone
+  lake: { at: ['storage', 'scopes'], notWhen: ['archived'] }, // a scope: its files, and its tables from there
+  project: { at: ['projects'], notWhen: ENDED, atItsLevel: true },
+  runtime: { at: ['runtimes'], notWhen: ENDED, atItsLevel: true },
+  profile: { at: ['vault'], notWhen: ENDED, atItsLevel: true },
+}
+const DESIGN: Page = { at: ['design'] } // a document of this kind
+/** The types that have no screen for one of them, and why. */
+export const NO_PAGE: Readonly<Record<string, string>> = { notebook: 'JupyterLab opens a file, and no address of the console names one' }
+
+/** `kind`: a document's; one that is not said to be a design opens as any document. */
+export interface Opened { id: string; type: string | null; name: string | null; status?: string; kind?: string | null }
+const isPersonals = ({ id }: Opened): boolean => id.startsWith('personal:')
+function pageOf({ type, kind, name, status = 'active' }: Opened): Page | null {
+  if (type === 'document' && kind === 'design') return DESIGN
+  const page = type !== null && Object.hasOwn(PAGES, type) ? PAGES[type] : undefined
+  return page && (!page.notWhen || (name && !page.notWhen.includes(status))) ? page : null
+}
+/** Whether it opens on a screen made for its type. */
+export const hasPage = (of: Opened): boolean => pageOf(of) !== null
+/** Whether it opens at Personal, though it was found from a tenant. */
+export const opensInPersonal = (level: string | null, of: Opened): boolean =>
+  level !== 'personal' && isPersonals(of) && !!pageOf(of)?.atItsLevel
+
+export function openIn(level: string | null, of: Opened): string {
+  const page = pageOf(of)
+  if (!page) return pageIn(level, 'artifacts', of.id)
+  if (!page.notWhen) return pageIn(level, ...page.at, of.id)
+  const bare = (of.name ?? '').replace(/^personal:/, '')
+  if (!isPersonals(of)) return pageIn(level, ...page.at, bare)
+  // its name as the level says it: personal's have `personal:` before theirs, as their ids do
+  return page.atItsLevel ? pageIn('personal', ...page.at, bare) : pageIn(level, ...page.at, `personal:${bare}`)
+}
 /** Where the other end of a link opens: a run on screen 28, an artifact on its page. */
-export const endOf = (level: string, { id, end_type, name, status }: Link): string =>
-  (id.startsWith('run:') ? pageIn(level, 'runs', id.slice(4)) : openIn(level, { id, type: end_type, name, status }))
+export const endOf = (level: string, { id, end_type, ...link }: Pick<Link, 'id' | 'end_type' | 'name' | 'status'> & { kind?: string | null }): string =>
+  (id.startsWith('run:') ? pageIn(level, 'runs', id.slice(4)) : openIn(level, { ...link, id, type: end_type }))

@@ -61,6 +61,16 @@ def test_pins_and_recent_artifacts_are_kept(s):
     assert [r["id"] for r in views(s)["recent"]] == [a, b]  # once each, the newest first
 
 
+def test_pins_and_recent_artifacts_say_what_a_screen_opens_them_by(s):
+    """A page that opens by its name opens none that is archived, and a design has its own."""
+    old, plan = reg(s, "old"), reg(s, "plan", kind="design")
+    for aid in (old, plan):
+        views(s, action="pin", id=aid)
+    ok(s.dispatch("artifacts.set_status", id=old, status="archived"))
+    said = [(p["id"], p["status"], p["kind"]) for p in ok(s.read("artifacts.saved"))["pins"]]
+    assert said == [(plan, "active", "design"), (old, "archived", None)]
+
+
 def test_recent_artifacts_keep_the_newest_twenty(s):
     made = [reg(s, f"r{n}") for n in range(23)]
     for aid in made:

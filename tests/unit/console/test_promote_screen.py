@@ -271,6 +271,10 @@ def test_the_copies_are_made_once_nothing_is_open_and_listed_from_then_on(browse
         ("query", "personal:orders", call["run_id"]),
         ("document", "personal:Rules", call["run_id"]),
     ]
+    # its page is picked by these: a query that is archived opens by its name no more
+    assert [(c["status"], c["kind"]) for c in listed["copies"]] == [
+        ("active", None), ("active", "design"),
+    ]  # fmt: skip
     assert [c["id"] for c in listed["copies"]] == [one["copy"] for one in call["made"]][::-1]
     assert listed["more"] is False
     # the page's links to them open

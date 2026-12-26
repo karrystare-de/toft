@@ -165,11 +165,13 @@ describe('what the owner wrote', () => {
   it('shows below it what was promoted before, also what is gone since', async () => {
     const { world, answers } = server()
     world.past = [
-      { id: 'personal:N1', type: 'query', name: 'personal:orders', made_at: '2026-12-20T09:00:00Z', run_id: 'RUN-1' },
-      { id: 'personal:N2', type: null, name: null, made_at: '2026-12-19T09:00:00Z', run_id: 'RUN-1' },
+      { id: 'personal:N1', type: 'query', name: 'personal:orders', status: 'active', kind: null, made_at: '2026-12-20T09:00:00Z', run_id: 'RUN-1' },
+      { id: 'personal:N0', type: 'query', name: 'personal:refunds', status: 'archived', kind: null, made_at: '2026-12-20T09:00:00Z', run_id: 'RUN-1' },
+      { id: 'personal:N2', type: null, name: null, status: 'missing', kind: null, made_at: '2026-12-19T09:00:00Z', run_id: 'RUN-1' },
     ]
     const page = await open('/l/acme/promote', answers)
-    expect(page.link('personal:orders').getAttribute('href')).toBe('/l/acme/artifacts/personal%3AN1')
+    expect(page.link('personal:orders').getAttribute('href')).toBe('/l/acme/queries/personal%3Aorders')
+    expect(page.link('personal:refunds').getAttribute('href')).toBe('/l/acme/artifacts/personal%3AN0') // another may have its name
     expect(page.the('.past tr', 'personal:N2').textContent).toContain('gone since')
     expect(page.the('.past tr', 'personal:orders').querySelector('a[href="/l/acme/runs/RUN-1"]')).not.toBeNull()
     await page.type('Find what you wrote', 'x')
@@ -565,8 +567,8 @@ describe('the copies', () => {
     expect(page.the('h1', '').textContent).toBe('Promoted 2 things to Personal')
     expect(page.text).toContain('2 copies made in Personal. They have new ids, don’t link back here and don’t name acme.')
     const linksIn = (name: string) => [...page.the('.promoted tbody tr', name).querySelectorAll('a')].map((link) => link.getAttribute('href'))
-    expect(linksIn('orders_daily')).toEqual(['/l/acme/artifacts/personal%3ANEW-Q1', '/l/acme/artifacts/Q1'])
-    expect(linksIn('Order rules')).toEqual(['/l/acme/documents/personal%3ANEW-D1', '/l/acme/documents/D1'])
+    expect(linksIn('orders_daily')).toEqual(['/l/acme/queries/personal%3Aorders_daily', '/l/acme/queries/orders_daily'])
+    expect(linksIn('Order rules')).toEqual(['/l/acme/design/personal%3ANEW-D1', '/l/acme/design/D1'])
     expect(page.the('.promoted tbody tr', 'Order rules').textContent).toContain('NEW-D1')
     await page.press('Alt+N')
     expect(page.the('h1', '').textContent).toBe('Promote')
@@ -705,7 +707,7 @@ it('shows what the server itself says of a promote', async () => {
     ...server().answers, [AT]: real.list, [`${AT}/before`]: real.before,
     [`POST ${AT}/scan`]: { started: 'REAL' }, [`POST ${AT}/copy`]: { started: 'REAL' }, [`${AT}/calls/REAL`]: () => call.found as Call,
   })
-  expect(page.link('personal:Refunds').getAttribute('href')).toMatch(/^\/l\/acme\/documents\/personal%3A/)
+  expect(page.link('personal:Refunds').getAttribute('href')).toMatch(/^\/l\/acme\/design\/personal%3A/)
   await look(page, 'Refunds at Contoso')
   expect(findings(page).map((row) => [...row.children].slice(0, 3).map((cell) => cell.textContent?.replace(/\s+/g, ' ').trim()))).toEqual([
     ['email address', 'Show line 3Enter', 'ops@ora7.internal'], ['IP address', 'Show line 3Enter', '10.20.30.9'],

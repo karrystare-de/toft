@@ -264,10 +264,7 @@ def said(means: tuple[Found, Reading] | None) -> Report | None:
         return None
     found, reading = means
     return {
-        "id": found.ref,
-        "type": found.row.type,
-        "name": found.name,
-        "status": found.row.status,
+        **found.shown(),
         "heading": reading.heading,
         "start": reading.start,
         "end": reading.end,

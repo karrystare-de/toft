@@ -25,12 +25,12 @@ describe('the search page', () => {
     expect(card?.querySelector('.snippet')?.textContent).toBe('What the <b>sales</b> reports are made of.')
     expect(page.all('.result b')).toEqual([]) // a description's HTML is text
     expect(page.all('.result mark').map((e) => e.textContent)).toEqual(['sales', 'sales'])
-    expect(page.link('sales').getAttribute('href')).toBe(`/l/acme/artifacts/${FIRST?.id}`)
+    expect(page.link('sales').getAttribute('href')).toBe('/l/acme/storage/scopes/sales')
     expect(said(page)).toContain('1 of 1 results at acme')
   })
-  it('leads to the page made for what it found: a document’s, a task’s, else the artifact’s', async () => {
+  it('leads to the page made for what it found: a document’s, a task’s, a scope’s', async () => {
     const page = await search('x', { [`${LEVEL}/search`]: { artifacts: ['document', 'task', 'scope'].map((type) => hit(type, { type })), more: false } })
-    expect(page.all('.result-name').map((e) => e.getAttribute('href'))).toEqual(['/l/acme/documents/ID-document', '/l/acme/tasks/ID-task', '/l/acme/artifacts/ID-scope'])
+    expect(page.all('.result-name').map((e) => e.getAttribute('href'))).toEqual(['/l/acme/documents/ID-document', '/l/acme/tasks/ID-task', '/l/acme/storage/scopes/scope'])
   })
   it('narrows by a filter, and says how many each other value has', async () => {
     const all = [hit('a'), hit('b', { type: 'lake', stage: null }), hit('c', { type: 'lake', level: 'personal', read_only: true })]

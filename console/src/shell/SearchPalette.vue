@@ -5,7 +5,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { countMatches, useAcross } from '../across'
 import { ACTS } from '../acts'
-import { type Failure, failureOf, get, inLevel, once } from '../api'
+import { type Failure, failureOf, get, inLevel, once, post } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import KeyButton from '../components/KeyButton.vue'
 import KeyHint from '../components/KeyHint.vue'
@@ -21,7 +21,7 @@ import { closeBox, openOver } from '../modal'
 import { usePicker } from '../picker'
 import { usePoll } from '../poll'
 import { visible } from '../text'
-import { openIn } from '../screens/artifacts/address'
+import { hasPage, openIn, opensInPersonal } from '../screens/artifacts/address'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
 import { placeOfView } from '../screens/artifacts/views'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from '../screens/search/operations'
@@ -32,8 +32,9 @@ const emit = defineEmits<{ close: []; keys: []; open: [place: Place, where: Wher
 
 const PAUSE = 80 // ms without typing, before the artifacts are asked for
 const MOST = 8 // artifacts, and operations beside them
-/** One with no `to` is the sheet of keys. */
-interface Pick extends Omit<Way, 'to'> { under?: Piece[]; to?: Place }
+/** One with no `to` is the sheet of keys. `used`: an artifact whose page does not say itself that it was
+ * opened, by its id. */
+interface Pick extends Omit<Way, 'to'> { under?: Piece[]; to?: Place; used?: string }
 interface Group { name: string; picks: Pick[]; old?: boolean }
 
 useOwnKeys(true)
@@ -114,9 +115,10 @@ const counts = useAcross(
 /** What a person may type who looks for the sheet of keys. */
 const KEYS_LIKE = 'keys of this page, keyboard, shortcuts, help, f1'
 const plain = (text: string): Piece[] => [{ text, hit: false }]
-const artifactPick = (group: string, one: { id: string; name: string; type: string }): Pick => ({
-  key: `${group} ${one.id}`, label: marked(one.name, words.value), hint: one.type,
-  to: openIn(props.level, one),
+const artifactPick = (group: string, one: { id: string; name: string; type: string; status: string; kind: string | null }): Pick => ({
+  key: `${group} ${one.id}`, label: marked(one.name, words.value),
+  hint: [one.kind ?? one.type, one.status === 'active' ? '' : one.status, opensInPersonal(props.level, one) ? 'opens in Personal' : ''].filter(Boolean).join(' · '),
+  to: openIn(props.level, one), used: hasPage(one) && one.type !== 'document' ? one.id : undefined,
 })
 const operationPick = ({ name, help, in: runsIn }: Operation): Pick => ({
   key: `operation ${name}`, label: marked(name, words.value), under: marked(help, words.value),
@@ -149,7 +151,7 @@ const groups = computed<Group[]>(() => {
         const under = piecesOf(hit.snippet)
         const said = under.map(({ text }) => text).join('')
         return {
-          ...pick, hint: [hit.kind ?? hit.type, hit.status === 'active' ? '' : hit.status].filter(Boolean).join(' · '),
+          ...pick,
           under: said === hit.name || `personal:${said}` === hit.name ? undefined : under,
         }
       }),
@@ -195,6 +197,7 @@ function open(where: Where, pick = active.value): void {
   if (pick) {
     if (!pick.to) return emit('keys')
     picked = true
+    if (pick.used) post(inLevel(props.level ?? '', 'artifacts', pick.used, 'visit')).catch(() => undefined) // it is among the recent ones then
     emit('open', pick.to, where)
   } else if (waiting.value) {
     clearTimeout(pause)

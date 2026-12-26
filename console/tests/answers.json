@@ -367,6 +367,8 @@
           "id": "01K00000000000000000000003",
           "type": "scope",
           "name": "raw",
+          "status": "active",
+          "kind": null,
           "read_only": false
         }
       ],
@@ -629,8 +631,10 @@
       "artifacts": [
         {
           "id": "01K00000000000000000000006",
+          "status": "missing",
           "type": null,
           "name": null,
+          "kind": null,
           "read_only": null
         }
       ],
@@ -709,6 +713,8 @@
           "id": "01K00000000000000000000003",
           "type": "scope",
           "name": "raw",
+          "status": "active",
+          "kind": null,
           "read_only": false
         }
       ],
@@ -1159,6 +1165,8 @@
         "id": "01K00000000000000000000020",
         "type": "scope",
         "name": "sales",
+        "status": "active",
+        "kind": null,
         "read_only": false
       },
       "links": [
@@ -1615,6 +1623,8 @@
         "id": "01K00000000000000000000003",
         "type": "scope",
         "name": "raw",
+        "status": "active",
+        "kind": null,
         "at": "2026-12-22T14:00:00.000+00:00"
       }
     ],
@@ -1623,6 +1633,8 @@
         "id": "01K00000000000000000000020",
         "type": "scope",
         "name": "sales",
+        "status": "active",
+        "kind": null,
         "at": "2026-12-22T14:00:00.000+00:00"
       }
     ],
@@ -3001,6 +3013,7 @@
         "type": "document",
         "name": "Keep <b>orders</b>",
         "status": "active",
+        "kind": "decision",
         "heading": "Keep",
         "start": 0,
         "end": 18
@@ -8971,6 +8984,8 @@
           "id": "personal:01K00000000000000000000159",
           "type": "document",
           "name": "personal:Refunds",
+          "status": "active",
+          "kind": "design",
           "made_at": "2026-12-22T14:00:00.000+00:00",
           "run_id": "01K00000000000000000000158"
         }

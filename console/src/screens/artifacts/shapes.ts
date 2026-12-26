@@ -40,7 +40,7 @@ export interface Hit {
 }
 export interface Hits { artifacts: Hit[]; more: boolean }
 
-export interface Kept { id: string; type: string; name: string; at: string }
+export interface Kept { id: string; type: string; name: string; status: string; kind: string | null; at: string }
 export interface View {
   name: string
   filter: Record<string, unknown>
