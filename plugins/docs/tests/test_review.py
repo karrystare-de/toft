@@ -434,7 +434,7 @@ def test_no_name_that_was_given_or_is_near_it_is_in_history(s):
     assert "docs.still_right" in kept and "sentinel" not in kept.casefold()
 
 
-def test_a_tick_changes_when_the_document_was_changed_and_what_it_links_to(s):
+def test_a_tick_is_a_change_of_its_document_and_keeps_what_that_links_to(s):
     other = new(s, "Orders")
     id_ = new(s, "A", TOP + "- [ ] Is [[Orders]] right?\n")
     aged(id_, 3)

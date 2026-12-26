@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import closing
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -277,7 +277,7 @@ def test_a_document_that_was_made_halfway_says_the_day_it_was_made(s):
             column = "id" if table == "documents" else "document_id"
             con.execute(f"DELETE FROM {table} WHERE {column} = ?", (id_,))
     with closing(sqlite3.connect(catalog_file(module="artifacts"))) as con, con:
-        at = "2026-11-02T12:00:00.000+00:00"
+        at = datetime(2026, 11, 2, 12).astimezone(UTC).isoformat(timespec="milliseconds")
         con.execute("UPDATE artifacts SET created_at = ? WHERE id = ?", (at, id_))
     ok(s.dispatch("docs.doctor", repair=True))
     assert show(s, id_)["text"] == "# Half\n\nMon 2 Nov 2026, for no initiative.\n"

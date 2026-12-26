@@ -163,8 +163,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     document is there and not linked, as if you had taken it out of the initiative: `docs doctor` can't
     tell those apart. Link it with `toft work initiative-link`.
   - **Sections** are the `##` headings. Each needs a name (`SECTION_UNNAMED`). toft reads some of them: a
-    daily log's Plan, Log and Open questions, and a design's Context and Open questions. A template
-    without one is kept, and the call says what no longer happens (`SECTION_USED`).
+    daily log's Plan, Log and Open questions, and a design's Context and Open questions. It finds them
+    by their name, in any case and with or without a colon. A template without one is kept, and the call
+    says what no longer happens (`SECTION_USED`).
   - **A mention** such as `[[On call]]` is text in a template, and a link in each document made of it. When
     "On call" gets another title, the documents are changed with it and the template is not.
   - **Fields.** A kind can have fields of your own, each with a list of words to choose from. A new
