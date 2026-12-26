@@ -165,13 +165,44 @@ describe('one of them', () => {
     expect(card(page)).toContain('Files it as a task in Tasks.')
     for (const key of ['Alt+N', 'Alt+L']) { // the capture itself is not among them
       await page.press(key)
-      await page.press('Enter') // the one that is marked
-      await page.press('Enter')
+      await page.press('Enter') // the one that is marked: what the field shows is picked
+      expect(document.activeElement?.textContent).toContain(key.replace('+', '')) // back on the button that opened it
     }
     expect(card(page)).toContain('Files it as a task in Tasks, in Oracle move, linked to Oracle move.')
     await page.press('Alt+S')
     expect(sent(page)).toEqual([{ captures: ['B'], as_: 'task', initiative: 'I2', about: 'I2' }])
     expect(page.of('/artifacts').map(({ query }) => query.type ?? '')).toEqual(['initiative', ''])
+  })
+  it('is not filed while a name is typed that is not picked: it says so, and files it once that is picked or left', async () => {
+    const found = [{ id: 'I2', name: 'Oracle move', type: 'initiative', read_only: false }]
+    const page = await show({ ...server(), '/api/levels/acme/artifacts': { artifacts: found }, '/api/levels/acme/search': ({ query }: Asked) => ({ artifacts: query.text === 'Ora' ? found : [] }) })
+    for (const [key, what, said] of [['Alt+N', 'Part of its name', 'initiative'], ['Alt+L', 'What it is about', 'link']] as const) {
+      await page.press(key)
+      await page.fill(what, 'Orx')
+      await later(200)
+      await page.press('Alt+S')
+      expect(sent(page)).toEqual([])
+      expect(card(page)).toContain(`“Orx” is typed as the ${said}, and none is picked. Pick one, or Esc leaves it.`)
+      await page.fill(what, '')
+      expect(card(page)).not.toContain('is typed as')
+      await page.fill(what, 'Orx')
+      await page.press('Escape')
+      expect(card(page)).not.toContain('is typed as')
+    }
+    await page.press('Alt+N')
+    await page.fill('Part of its name', 'Ora')
+    await later(200)
+    await page.press('Enter')
+    await page.press('Alt+S')
+    expect(sent(page)).toEqual([{ captures: ['A'], as_: 'problem', initiative: 'I2' }])
+  })
+  it('that an Undo brings back is as it is suggested again, and no more what it was filed as', async () => {
+    const page = await show()
+    await page.click(page.the('.sort-card .choice', 'idea'))
+    await page.press('Alt+S')
+    expect(names(page)).not.toContain('Load failed')
+    await page.click(page.button('Undo'))
+    expect([at(page), picked(page)]).toEqual(['Load failed', 'problem'])
   })
   it('that is a task that is over says so, and Delete only takes it out of the Inbox', async () => {
     const page = await show({ ...server([capture('D', { type: 'task', kind: 'task', status: 'done' })]), [`POST ${INBOX}/delete`]: () => ({ changed: 1, left: 0, dry_run: false, captures: [{ id: 'D', name: 'Pay the bill', was: 'task', now: 'done', initiative: null, changes: true, why: null }], ...undoneBy() }) })
