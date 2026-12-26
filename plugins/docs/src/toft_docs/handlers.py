@@ -46,6 +46,7 @@ from toft_docs.params import (
     ListParams,
     NameVersionParams,
     NewParams,
+    PlaceParams,
     RenameParams,
     SaveParams,
     ShowParams,
@@ -257,6 +258,7 @@ class Show(DocsRead):
                 version = row.latest
             count = catalog.count(found.id)
             own = catalog.own_fields(found.id, found.kind.name)
+            place = catalog.place(found.id) if p.from_version is None else None
         trashed = row.trashed_at
         report = {
             "id": found.ref,
@@ -280,6 +282,7 @@ class Show(DocsRead):
             "draft_at": row.draft_at,
             "edit": row.edit,
             "renamed": renamed,
+            "place": place,
             "text": text,
         }  # fmt: skip
         return Outcome(report=report)
@@ -446,6 +449,28 @@ class Draft(DocsChange):
         }
         report |= done.report()
         return Outcome(report=report, warnings=() if done.kept else (not_kept(done.row),))
+
+
+class Place(DocsChange):
+    """Keep where the cursor of a document is, so that its page opens there the next time.
+
+    As docs draft, it takes the id alone, adds nothing to run history and changes one row: two
+    numbers, and nothing of the text."""
+
+    name = "docs.place"
+    params_cls = PlaceParams
+    hidden = True
+    recorded = False
+
+    def change(self, request: Request[PlaceParams]) -> Outcome:
+        p, documents = request.params, self.documents
+        personal = personal_part(p.id)
+        refuse_change(personal is not None and from_tenant(documents.tenant), self.name)
+        id_ = p.id if personal is None else personal
+        with documents.to_write() as catalog:
+            if not catalog.set_place(id_, p.line, p.letter):
+                raise documents.not_found("", personal=False)
+        return Outcome(report={"id": id_, "line": p.line, "letter": p.letter})
 
 
 class Save(DocsChange):
@@ -748,6 +773,7 @@ HANDLERS = (
     KindsList,
     Settings,
     Draft,
+    Place,
     Save,
     NameVersion,
     Rename,

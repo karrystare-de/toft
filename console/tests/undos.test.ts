@@ -667,7 +667,7 @@ describe('a notice', () => {
       if (this.matches('.notice')) return at(...(this.parentElement?.classList.contains('up') ? [60, 90] : [690, 720]) as [number, number])
       return this.matches('.cm-activeLine') ? line : at(0, 760) // the editor is as tall as its page
     })
-    tree.getSelection = () => ({ rangeCount: 1, getRangeAt: () => ({ getClientRects: () => (caret ? [caret] : []) }) })
+    tree.getSelection = () => ({ collapse: () => undefined, rangeCount: 1, getRangeAt: () => ({ getClientRects: () => (caret ? [caret] : []) }) })
     const up = async () => {
       document.dispatchEvent(new Event('input'))
       await settled()

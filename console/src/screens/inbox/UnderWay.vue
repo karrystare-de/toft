@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// What was sent from this level's box and is not captured yet (`underway.ts`): what becomes of each, and
+// What left this level's box and is not captured yet (`underway.ts`): what becomes of each, and
 // for one that needs its reader, what they can do with it.
 import KeyButton from '../../components/KeyButton.vue'
 import SaidWords from '../../components/SaidWords.vue'
@@ -17,7 +17,7 @@ function begins({ body, file }: Sent): string {
   return words.length > LONGEST || !file && words !== body.text ? `${words.slice(0, LONGEST)}…` : words
 }
 const SAYS: Record<Sent['state'], string> = {
-  waits: 'On its way:', sent: 'On its way:', again: 'Not captured yet:', refused: 'Not captured:', left: 'Sent from a page that was closed, and not captured:', over: '',
+  waits: 'On its way:', sent: 'On its way:', again: 'Not captured yet:', refused: 'Not captured:', left: 'From a page that was closed, and not captured:', aside: 'Was left here, and is not captured:', over: '',
 }
 const isFull = (one: Sent) => (isTaken(one.from) ? 'Something else is typed there: capture that first, or empty the box' : null)
 function back(one: Sent): void {

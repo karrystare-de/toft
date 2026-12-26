@@ -9363,6 +9363,76 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   turned into a real task, linked both ways (never automatically); print (and so save as PDF)
   and copy a link to any document.
 
+**What it shows, and what a key writes** *(calls, ticket 58)*:
+
+- **A look, never a change.** Signs are hidden by decorations over the text; nothing is put in, taken out
+  or laid out again unless a key asks for it, and each such key is one step to undo. The signs show on the lines
+  the cursor or a selection touches, while the text has the focus. What Ctrl+F finds in a hidden sign
+  shows, as its line is the selected one. A picture of another address is not loaded.
+- **What is picked goes by the editor's own change.** A browser takes several picked lines out of the page itself, and the
+  editor reads that back. Lines laid out as rows it takes apart its own way: line ends came in that nobody
+  typed, and letters went that nobody picked. So before it changes more than one line, by a key, a menu, a word it offers
+  or a drop, the editor does it instead (`picked.ts`). An input method's word can't be kept from the page: there what is
+  picked goes as the word begins, and no line changes its look before the word is done. 2,000 random
+  selections over every kind of line are exact with that; without it one in five was not.
+- **Enter** goes on with a list, a checklist or a quote, and on an empty line ends it, one level at a time.
+  Later numbers stay as they are: to number them anew would change lines nobody touched. Shift+Enter is a
+  line end alone. **Ctrl+.** ticks a line (Ctrl+Enter opens a link already). Ctrl+B and Ctrl+I give each picked line its own signs.
+  Pressed twice they leave the text and what is picked as they were. That also holds where Markdown takes the signs for
+  letters, as in `**two.**Three`: they come off again, at once or later.
+- **The `/` menu** opens only for a `/` that is typed at a line's start or after a space, and never in code, nor in a
+  code word that has no end yet. With the `/` alone, Enter is a line end: a line that ends in `/` must be possible to
+  type. With letters behind it Enter takes the first that fits, but only at the start of a line: behind blanks, the
+  signs of a quote or a list, a box, or the `|` of a cell. **Behind other words nothing is marked by itself**, as `Run chkdsk /f`,
+  `120 km /h` and `Score 1 /2` are sentences: Enter is a line end there, until ↓ or ↑ marks one. The menu says
+  so at its foot ("↓ to choose"). A click takes one at once; a pointer that only rests on one marks nothing. A held Enter,
+  or a second one within half a second of a choice, writes nothing.
+- **Tab** goes from cell to cell in a table, and leaves the text everywhere else, as in every field. In a table
+  Esc, then Tab leaves it. Behind the last cell comes the next one its row has not, then a new row.
+- **Rows and columns** are put in as the table is written: with a `|` at its edges or without, behind a quote's
+  signs and under a list's. What was put in and is taken out again leaves the text as it was. Only a table without them that
+  is down to one column gets the `|` at its edges: it would be a heading.
+- **A range from Excel** becomes a table only when what was copied is one table of words and nothing else. `|` in a cell is
+  written `\|`, a line end in it `<br>`. One that holds code, a heading or a quote, or that only lays a page out, comes as its text:
+  a Markdown table can't keep the blanks and lines of code. One cell alone is its text, without the
+  quotes and the line end that Excel puts around it.
+- **What is pasted or dropped into a cell stays in it**, wherever it is from: `\|` and `<br>` there too, and the last line end
+  is left out. What was copied, cut or dragged out of a table in this page is Markdown already, and comes in letter for letter.
+- **Code** is coloured by `@codemirror/legacy-modes`, one small part for each language, loaded when a text shows
+  one; SQL by the reader that queries have. A block of SQL over 20,000 letters stays without colours.
+- **Spelling** is the browser's own, off in code, addresses and links. toft can't see whether the
+  browser sends the text away for it (Microsoft Editor does), so the README says how to keep it here.
+
+A table is shown as **the text itself, laid out by CSS**, and not as a drawn table in its place. Both were
+built and measured in Edge:
+
+| | The text, laid out | A drawn table |
+| --- | --- | --- |
+| What is below moves as the cursor enters | 0 px | 17 px |
+| Up and down | go through every row | jump over the table |
+| A click | puts the cursor at that letter | puts it at the table's start |
+| A letter in 40 columns, the bare trial | 3.3 ms | 2.9 ms |
+| Tab, and an input method | the browser's own | to be written anew |
+
+A drawn table also is a block in the text, for which CodeMirror 6.44.5 forgets a line break when several lines
+are composed. The cost of the other: columns are 3 to 44 letters wide, by the longest cell, and a cell
+that is longer wraps. As it is built, with all of the look, a letter in a table of 40 columns and 30 rows takes
+16 ms, one in a text of 1 MB with 300 tables 5 to 10, and one in a single line of 60 kB 20. A paragraph, or a
+table, of over 100,000 letters is shown as it is written.
+
+**Where a document opens** *(calls, ticket 58)*: at the line and letter where its cursor last was, with the cursor in
+the text. A heading that a link names comes before that, then the place this visit left (Back). Today's
+log opens at the end of its Log section, a document nobody opened yet under its first heading. The place is
+**two numbers in the `docs` catalog**, one row a document, written 2 seconds after the cursor rests and as the
+page is left, in no run (`docs.place`). The page's memory was the other way: simpler, but it ends with
+the tab, and the owner opens a document again the next day. The list of what was opened last (`artifacts`) drops old
+rows, so it can't keep it either. The text takes the focus only when the reader went to the page and is still at
+its start: not from a link or box that has it, not in the page beside while the first one has it, not in a text
+that can't be changed. Its page says from its start that the cursor is on its way, so a letter typed meanwhile
+is none of the page's ("One set of keys"). It writes nothing in the text either: that waits until nobody has typed for
+half a second, or the rest of a word would be in there. A text the reader asked for, with Alt+E or by making it, comes at once.
+The price: G is a letter once a document is open, and Tab comes before it.
+
 **Ctrl+S keeps a version at once** *(ticket 119)*, in a document, a daily log and a design. The focus and
 the cursor stay, and the notice says which version it is and offers "Name it" (Alt+D): that names the
 version it tells of, not what was typed since, and gives the focus back to the text. With nothing new it
@@ -9687,7 +9757,7 @@ starts that time again *(owner, ticket 56)*.
   - **It is what it is from the first write.** The module that owns the thing makes it, with
     `unsorted` in the same row of the same change. So a kill leaves all of the capture or none of it,
     or a half that `docs.doctor` or `work.doctor` finds as it always did; nothing is ever there
-    without its mark. The plugin's own catalog holds its Undo alone, in ids.
+    without its mark. The plugin's own catalog holds its Undo and the words of `once`.
   - **No text is refused for its shape.** The first line is the title. What is too long for one is cut
     at a word with `…`, and marks that no title may begin with are left out; the text then keeps the
     whole of it. A document with a title that is taken gets a number, `(2)`; tasks may repeat. What is

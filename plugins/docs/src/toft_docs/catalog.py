@@ -49,6 +49,9 @@ files of the module's own scope. `starts` has the projects that are being starte
 those that can be taken back (`toft_docs.starts_catalog`). The level's own templates, and what the
 owner says of an artifact beside its text, are in `toft_docs.templates_catalog`.
 
+`places` has where the cursor of a document was last on its page: a line and a letter of it, and
+nothing of what stands there.
+
 Each text is the last column of its table: SQLite keeps a long one apart from its row, and reads
 none of it for a statement that names only the columns before it."""
 
@@ -923,6 +926,23 @@ class DocsCatalog(LibraryTable, StartsTable, TemplatesTable, IndexedCatalog):
             "UPDATE documents SET edit = ?, writer = ?, number = ? WHERE id = ?",
             (edit, writer, number, id_),
         )
+
+    def place(self, id_: str) -> dict[str, int] | None:
+        """Where its cursor was last; None when its page never said."""
+        found = self.query("SELECT line, letter FROM places WHERE document_id = ?", (id_,))
+        return dict(found[0]) if found else None
+
+    def set_place(self, id_: str, line: int, letter: int) -> bool:
+        """False when there is no such document."""
+        with self.transaction():
+            if self.document(id_) is None:
+                return False
+            self.execute(
+                "INSERT INTO places (document_id, line, letter) VALUES (?, ?, ?) ON CONFLICT "
+                "(document_id) DO UPDATE SET line = excluded.line, letter = excluded.letter",
+                (id_, line, letter),
+            )
+        return True
 
     def set_fields(self, id_: str, fields: Mapping[str, str]) -> None:
         self.execute("UPDATE documents SET fields = ? WHERE id = ?", (json.dumps(fields), id_))

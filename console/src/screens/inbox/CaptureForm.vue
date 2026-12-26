@@ -29,7 +29,7 @@ import { useReading } from '../tasks/reading'
 import ReadChips from '../tasks/ReadChips.vue'
 import { type LineRead, many, type Read } from '../tasks/tasks'
 import { boxOf, type Capturing, isAddress, type Kind, linesOf, placeOf, staysOpen, taken, takenAs } from './capturing'
-import { type Sent, sentIn, heardLeft, isUnderWay, refusals, send } from './underway'
+import { heardLeft, isUnderWay, refusals, send, type Sent, sentIn, setAside, type What } from './underway'
 import UnderWay from './UnderWay.vue'
 import { FOOT, HINTS, stayWords } from './words'
 
@@ -220,18 +220,19 @@ function press(): void {
   if (why.value) here()
   else keepIt()
 }
+/** What is here, as it is sent. */
+const now = (): What => ({
+  from: { ...props.to, text: undefined }, typing: draft.text ?? asTyped(), file: file.value ?? null, open,
+  body: {
+    text: text.value.trim(), kind: file.value ? undefined : kind.value, keep: keep.value.length ? [...keep.value] : undefined,
+    about: showsAbout.value && isAbout.value ? about.value?.id : undefined, read_on: kind.value === 'task' ? said.value?.read_on : undefined,
+  },
+})
 /** Send what is here, which leaves the box to the next one. The very same that is on its way is that. */
 function keepIt(confirm = false): void {
-  const { value: one = null } = file
-  const [text_, as] = [text.value.trim(), kind.value]
-  const same = one ? undefined : sentIn(level).find((other) => isUnderWay(other) && !other.file && other.body.text === text_ && other.body.kind === as)
-  const sent = same ?? send({
-    from: props.to, typing: draft.text ?? asTyped(), file: one, open,
-    body: {
-      text: text_, kind: one ? undefined : as, keep: keep.value.length ? [...keep.value] : undefined,
-      about: showsAbout.value && isAbout.value ? about.value?.id : undefined, read_on: as === 'task' ? said.value?.read_on : undefined,
-    },
-  }, confirm)
+  const what = now()
+  const same = what.file ? undefined : sentIn(level).find((other) => isUnderWay(other) && !other.file && other.body.text === what.body.text && other.body.kind === what.body.kind)
+  const sent = same ?? send(what, confirm)
   sentAt = Date.now()
   why.value = null
   cameAs.value = null
@@ -243,6 +244,16 @@ function keepIt(confirm = false): void {
   isFresh.value = false
   here()
 }
+/** Begin with `given`, as if it was typed here. */
+function beginWith(given: string): void {
+  isFresh.value = false
+  if (!file.value && text.value.trim() === given.trim()) return
+  if (draft.text || file.value) setAside(now())
+  taken.delete(its)
+  anew()
+  put({ text: given, kind: 'note', keep: [] })
+}
+if (props.to.text) beginWith(props.to.text)
 watch(() => last.value?.state, (now) => {
   if (now === 'over' && !draft.text && !file.value) emit('close')
   else if (now === 'over' || now === 'again' || now === 'refused') void nextTick(here)

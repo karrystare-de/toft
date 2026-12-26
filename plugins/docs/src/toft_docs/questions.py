@@ -31,7 +31,7 @@ _read: dict[bytes, Under] = {}
 
 
 def asked_before(text: str) -> Under:
-    """The same, read once for each text, as a list of a level's documents asks for all of them every
+    """The same, read once for each text: a list of a level's documents asks for all of them every
     few seconds. Known by a digest, so that no text is kept."""
     known_by = hashlib.blake2b(text.encode("utf-8", "surrogatepass"), digest_size=16).digest()
     found = _read.get(known_by)

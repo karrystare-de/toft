@@ -6,6 +6,7 @@ import EditorBox from '../src/screens/documents/EditorBox.vue'
 import { type Keeper, keepers } from '../src/screens/documents/keeper'
 import type { Document } from '../src/screens/documents/shapes'
 import { artifactOf, REAL } from './answers'
+import { typeIn } from './hands'
 import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 const { documents: DOCS } = REAL
@@ -244,6 +245,49 @@ it('keeps a version at once with Ctrl+S, and the cursor stays where it was', asy
   expect(page.all('.document-acts input')).toEqual([])
   expect(page.the('.notice', '').textContent).toContain('Kept version 6 (docs.save).')
   expect(cursor(page)).toBe(4)
+})
+
+/** Something of all that shows formatted, with what may look like it and is not. */
+const WRITTEN = `# Orders to the lake
+
+We keep **seven** years of *orders*, ~~five~~ as \`orders_raw\`: 2 * 3 * 4, a_b_c, and/or, 1/2, /etc/hosts // no.
+See [[Why five years]], [the page](https://example.com/a_b) and ![[chart.png]]. \\*Not italics\\*
+- one
+* two
+\t+ three
+9. nine
+- [ ] open
+- [X] done  
+> [!NOTE]
+> A quote
+
+| Table | Rows |
+|:--|--:|
+| orders | 1,200 |
+|a|\\| b|
+
+\`\`\`sql
+SELECT '- [ ]'  -- **no**
+\`\`\`
+---
+<b>Người</b> 👩‍👩‍👧 é\u00a0— “so” …`
+/** The document, with nothing written in it yet. */
+const EMPTY: Answers = { [`${AT}/${ID}`]: ({ query }: Asked) => ({ ...now, text: query.unless_edit === String(now.edit) ? null : now.text === TEXT ? '' : now.text }) }
+it('sends the text as it was typed letter by letter, to the last sign and space', async () => {
+  const page = await show(EMPTY)
+  const view = editor(page)
+  view.focus()
+  await typeIn(view, WRITTEN, 'Shift+Enter')
+  await page.press('Ctrl+S', page.all('.editor')[0])
+  expect(posted(page, 'save').at(-1)?.text).toBe(WRITTEN)
+})
+it('sends what Enter went on with as it stands there, and what was written to end it', async () => {
+  const page = await show(EMPTY)
+  const view = editor(page)
+  view.focus()
+  await typeIn(view, '# Plan\n\n1. one\ntwo\n\n\n- [x] done\nopen\n\n\n> said\n\n\nEnd') // on an empty line Enter ends it, and the next one is a line
+  await page.press('Ctrl+S', page.all('.editor')[0])
+  expect(posted(page, 'save').at(-1)?.text).toBe('# Plan\n\n1. one\n2. two\n\n- [x] done\n- [ ] open\n\n> said\n\nEnd')
 })
 
 it('names what Ctrl+S kept, whatever was typed since, and goes back to where the cursor was', async () => {
@@ -795,6 +839,21 @@ it('changes its title, kind, fields and place, each with its Undo', async () => 
   expect(now.status).toBe('trashed')
   await page.press('Alt+Z')
   expect(now.status).toBe('active')
+})
+
+it('shows what the kind of a document has as fields of a form over the text, and none of it in the text', async () => {
+  const page = await show({ [`POST ${AT}/${ID}/fields`]: ({ body }: Asked) => leaves({ fields: { ...now.fields, ...(body as { fields: object }).fields } })() })
+  const status = page.the('label', 'Status').querySelector('select')
+  expect([status?.value, [...status?.options ?? []].map(({ value }) => value)]).toEqual(['accepted', DOCS.words.kinds.find(({ name }) => name === 'decision')?.fields[0]?.choices])
+  const box = page.all('.editor')[0] as HTMLElement
+  expect(status && box.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+  await page.fill('Status', 'superseded')
+  expect(posted(page, 'fields')).toEqual([]) // picked, and not set yet
+  await page.press('Alt+K')
+  expect([posted(page, 'fields'), page.the('label', 'Status').querySelector('select')?.value]).toEqual([[{ fields: { status: 'superseded' } }], 'superseded'])
+  await later(6000)
+  expect([editor(page).state.doc.toString(), now.text]).toEqual([TEXT.replace('\r', ''), TEXT])
+  expect([posted(page, 'draft'), box.shadowRoot?.textContent?.includes('superseded')]).toEqual([[], false])
 })
 
 it('compares two versions, only the lines that changed, and brings the older one back', async () => {

@@ -257,6 +257,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     name, and its artifacts no former names: those came with ticket 52. Nor has it daily logs,
     which came with ticket 55, nor what is kept of a design beside its text (ticket 62), nor a
     library, which came with ticket 53, nor projects started from a design (ticket 63), nor
+    the place of the cursor in a document (ticket 58), nor
     drafts of queries (ticket 120) or of what is typed for an artifact (ticket 119). Nor do its
     links say which revision they mean (ticket 98), and one that the owner made is there afterwards
     all the same. And its search indexes have the words as they were written (ticket 117). It has

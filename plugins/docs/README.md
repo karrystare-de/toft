@@ -52,6 +52,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |
 | `docs.name_version` | main | S1 | Give one of a document's versions a name, or another one than it has. |
 | `docs.new` | main | S1 | Write a new document: a note from its template, or any other kind, or your own text. |
+| `docs.place` | main | S1 | Keep where the cursor of a document is, so that its page opens there the next time. |
 | `docs.rename` | main | S1 | Give a document another title, and write it in the other documents that name this one. |
 | `docs.restore` | main | S1 | Bring a document back from the trash, its text and every version, within 30 days. |
 | `docs.review` | main | S0 | List what waits to be put in order: open questions, and what nobody looked at for a while. |
@@ -187,6 +188,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   changes nothing makes none, and a name given then goes to the last version. `docs.name_version`
   names any version, or gives it another name: `toft docs name-version "Kafka naming" 2 "as sent"`.
   What was typed since stays a draft. `show` gives the draft when there is one. `restore`, `delete` and `archive` leave it as it is.
+- **Where the cursor was.** `docs.place` (hidden, for a page) keeps a `line` and a `letter` for a document,
+  in no run, and `show` gives them back as `place`, so that its page opens there. It changes nothing
+  else: not the text, its `edit`, nor when it was changed. Its rows go with the document, and are in a backup. A tenant
+  can't keep one for personal's document. A line that the text no longer has is the caller's to settle.
 - **Two writers never replace each other's text in silence.** `show`, `draft` and `save` give the
   document's `edit`, a number that goes up with each change of its text. A caller sends it back as
   `base`: when someone else wrote since, its text is refused (`DRAFT_STALE`) and nothing changes.
