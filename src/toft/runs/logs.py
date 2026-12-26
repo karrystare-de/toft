@@ -6,9 +6,12 @@ this very process runs in main (the console's own) is read live too, from its me
 
 Either is read whole or a part at a time (`--after`, `--before`, `--limit`), by where a part
 starts and ends in bytes, so a reader follows a log as it grows and goes back through a long
-one, however long: a part reads no more than it shows, and a little before it, which shows
-what a secret begun there would leave at its start. A part holds whole lines, unless one line
-is longer than the part."""
+one, however long: a part reads no more than it shows, and `MAX_SPAN` before and after it. So a
+secret that the first scrub missed, and that one part begins and the next one ends, is known in
+both: its mark stands in the one, and the other has nothing of it. What was not written yet nobody
+can tell: a part that ends in a line that is still being written shows it as it is, and the next
+one leaves out the rest of a secret begun there. A part holds whole lines, unless one line is
+longer than the part."""
 
 from __future__ import annotations
 
@@ -117,16 +120,18 @@ def part_of(held: Held, p: LogParams, most: int) -> Part:
         stop = size if p.before is None else min(max(p.before, first), size)
         start = max(first, stop - most)
     context = max(first, start - MAX_SPAN)
-    raw = held.read(context, stop)
-    lead, piece = raw[: start - context], raw[start - context :]
+    raw = held.read(context, min(stop + MAX_SPAN, size))
+    lead, piece = raw[: start - context], raw[start - context : stop - context]
     if p.after is None and start > first and not lead.endswith(b"\n"):
         skipped = _to_line_start(piece)
         lead, piece, start = lead + piece[:skipped], piece[skipped:], start + skipped
     if p.before is None and (held.growing or stop < size):
         piece = piece[: _to_line_end(piece, full=stop < size or len(piece) >= most)]
-    before = lead.decode("utf-8", errors="replace")
-    text = Scrubber().scrub_after(before + piece.decode("utf-8", errors="replace"), len(before))
-    return Part(text, start, start + len(piece), size)
+    end = start + len(piece)
+    texts = [text.decode("utf-8", errors="replace") for text in (lead, piece, raw[end - context :])]
+    begins = len(texts[0])
+    (text,) = Scrubber().scrub_parts("".join(texts), (begins, begins + len(texts[1])))
+    return Part(text, start, end, size)
 
 
 def _to_line_start(piece: bytes) -> int:
