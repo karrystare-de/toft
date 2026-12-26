@@ -102,13 +102,14 @@ def query(asked: Asked) -> Report:
 
 
 def _profiles(asked: Asked, engine: str) -> list[Report]:
-    kept = ("name", "environment", "classification", "has_secret")
     rows = asked.read("vault.list")["profiles"]
-    return [
-        {**{key: row[key] for key in kept}, "production": row["environment"] == PRODUCTION}
-        for row in rows
-        if row["platform"] == engine
-    ]
+    return [offered(row) for row in rows if row["platform"] == engine]
+
+
+def offered(row: Mapping[str, Any]) -> Report:
+    """A profile as a page offers it."""
+    kept = ("name", "environment", "classification", "has_secret")
+    return {**{key: row[key] for key in kept}, "production": row["environment"] == PRODUCTION}
 
 
 def ready(asked: Asked) -> Report:
@@ -128,14 +129,14 @@ def diff(asked: Asked) -> Report:
 
 def compare(asked: Action) -> Report:
     """What an edited text, which no revision holds yet, changes in revision `rev`: no run."""
-    sql, rev = _text(asked, "sql"), asked.given.get("rev")
+    sql, rev = text_of(asked, "sql"), asked.given.get("rev")
     return asked.read("query.compare", name=asked.path["name"], sql=sql, rev=rev)
 
 
 def binds(asked: Action) -> Report:
     """The binds an edited text names, for the form to ask for; its refusal when they can't be
     read. Nothing is run or kept."""
-    return asked.read("query.binds", sql=_text(asked, "sql"), engine=_text(asked, "engine"))
+    return asked.read("query.binds", sql=text_of(asked, "sql"), engine=text_of(asked, "engine"))
 
 
 def save(asked: Action) -> Report:
@@ -186,17 +187,15 @@ def rows(asked: Action) -> Report:
     value for each bind; or say what is wrong with a value (`problems`), or, for a production
     profile, what to ask first (`asks`)."""
     given = asked.given
-    once, size = given.get("once"), given.get("size")
-    if not (isinstance(once, str) and 0 < len(once) <= ONCE_MAX) or size not in SIZES:
-        raise invalid("a run of a query needs `once` and `size`", "Reload the page.")
-    name, profile = asked.path["name"], _text(asked, "profile")
-    values, problems = _values(given.get("binds"))
+    once, size = once_and_size(asked)
+    name, profile = asked.path["name"], text_of(asked, "profile")
+    values, problems = values_of(given.get("binds"))
     if problems:
         return begun(problems=problems)
     params: Report = {"profile": profile, "binds": values, "size": size}
     if "sql" in given:
         operation = "db.fetch_many"
-        params["sql"] = _text(asked, "sql")
+        params["sql"] = text_of(asked, "sql")
     else:
         operation = "query.fetch_many"
         params |= {"name": name, "rev": given.get("rev")}
@@ -207,7 +206,15 @@ def rows(asked: Action) -> Report:
     return begun(started=asked.open(operation, call.params, once, call.environment))
 
 
-def _values(given: Any) -> tuple[dict[str, Any], list[Report]]:
+def once_and_size(asked: Asked) -> tuple[str, int]:
+    """What each run says of itself, and how many rows come at a time."""
+    once, size = asked.given.get("once"), asked.given.get("size")
+    if not (isinstance(once, str) and 0 < len(once) <= ONCE_MAX) or size not in SIZES:
+        raise invalid("a run of a query needs `once` and `size`", "Reload the page.")
+    return once, size
+
+
+def values_of(given: Any) -> tuple[dict[str, Any], list[Report]]:
     """The value of each bind, as its kind reads what was typed, and what is wrong with any: the
     field and what to do, never the value."""
     if not isinstance(given, list) or not all(isinstance(one, Mapping) for one in given):
@@ -258,7 +265,7 @@ def _yes_no(text: str) -> bool:
 _KINDS = {"text": str, "number": _number, "yes_no": _yes_no, "null": lambda text: None}
 
 
-def _text(asked: Asked, name: str) -> str:
+def text_of(asked: Asked, name: str) -> str:
     found = asked.given.get(name)
     if not isinstance(found, str) or not found:
         raise invalid(f"`{name}` is no text", "Reload the page.")

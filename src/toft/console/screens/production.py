@@ -1,6 +1,7 @@
 """A profile of an environment, wherever a page uses one (a run form, a preset, a saved query): the
 call runs in a session of that environment, so the console's own stay where they are, and one of
-production asks first, each time.
+production asks first, each time. The Scratch page alone asks once for a while
+(`toft.console.screens.scratch`), and by a rule of its own.
 
 A word that stands for a name (`@last`) stands for another one a moment later. So it is resolved
 once, by the session's own rule (`Asked.meant`), before anything is asked: the question says which
@@ -80,13 +81,16 @@ def weighed(
     of = _environments(asked) if used else {}
     environments = {name: of.get(str(name).casefold()) for name in used}  # found in any case
     production = [
-        f"This {does} production: `{name}` is a profile of {PRODUCTION}."
-        for name, where in environments.items()
-        if where == PRODUCTION
+        said_of(name, does) for name, where in environments.items() if where == PRODUCTION
     ]
     # the vault refuses a call with profiles of two
     environment = next(filter(None, environments.values()), None)
     return Weighed(meant, environment, production, list(dict.fromkeys(names)))
+
+
+def said_of(name: str, does: str) -> str:
+    """What is asked about a profile of production."""
+    return f"This {does} production: `{name}` is a profile of {PRODUCTION}."
 
 
 def _each(value: Any) -> list[Any]:

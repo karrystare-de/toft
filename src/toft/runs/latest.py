@@ -143,6 +143,7 @@ def _run(row: LatestRow, status: str, tell: Sequence[str]) -> Report:
         "finished_at": row.finished_at,
         "opened_by": row.opened_by,
         "parent_operation": row.parent_operation,
+        "handed_by": row.handed_by,  # the run that handed this one its work: it is no child of it
         "codes": [error.get("code") for error in result.get("errors") or ()],
         "report": {key: report.get(key) for key in tell},
     }

@@ -23,6 +23,7 @@ from toft.console.levels import LevelSession, OpenSession, Worker
 from toft.console.sizes import Sizes
 from toft.console.starts import Started, Starts
 from toft.console.transfers import Coming
+from toft.console.yeses import Yeses
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo
@@ -51,6 +52,7 @@ class Place:
     leaving: Leaving
     held: Callable[[], AbstractContextManager[None]]  # nothing of the console's opens it meanwhile
     backs: Backs  # what takes back the changes it made
+    yeses: Yeses  # those to production that hold for a while
     of_tenants: bool = False  # what is asked is about the tenants themselves, in no level
     untidied: Issue | None = None  # why `docs.gc` failed here as the console started
 
@@ -169,6 +171,11 @@ class Asked:
     def leaving(self) -> Leaving:
         """What pages left as they closed, and the console could not keep at once."""
         return self._place.leaving
+
+    @property
+    def yeses(self) -> Yeses:
+        """The yeses to production that hold for a while: the Scratch page's."""
+        return self._place.yeses
 
     @property
     def untidied(self) -> Issue | None:

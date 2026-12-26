@@ -1,0 +1,178 @@
+"""The Scratch page, the first tab of screen 21 (ticket 123): SQL that has no name, one statement at
+a time, on a profile of the level or over its lakes, and the texts that ran last.
+
+**It only reads.** A statement for a profile is read by `db.screen` before anything else is asked
+or done: one that shows that it does more is READ_ONLY_SQL then. What is let through runs as
+`db.fetch_many`, so the same screen as for every fetch stands before the database again, in main and
+in the runtime, and then the connection, which refuses a write (`toft_db.queries`). The lakes' SQL
+is DuckDB's: `dataset.fetch_many` lets one SELECT through, in its sandbox.
+
+**Production asks once for a while.** A profile of production runs only while a yes to it holds, and
+that is the console's to say (`toft.console.yeses`): a run names the question it was asked, and
+says `said` once, with the yes itself. Any other call of the console still asks each time, "Save
+all rows" of this page too. The yes is asked for as the run begins: one that began goes on after it
+ended, and so do its next batches, as they are of the same statement and of a cursor that is open
+already.
+
+Each run is recorded as any fetch is: its text with passwords left out, and never a value or a
+row. The text in the box is the draft `scratch` of the query plugin, by the routes of a query's."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from toft import modules
+from toft.console.screens.base import Action, Asked, Report, Route
+from toft.console.screens.commands import begun
+from toft.console.screens.fields import invalid
+from toft.console.screens.production import PRODUCTION, said_of
+from toft.console.screens.queries import BODY, offered, once_and_size, text_of, values_of
+from toft.console.yeses import HOLDS_S
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.redact import CONNECTION_STRING, REDACTED
+
+ON_A_PROFILE, ON_THE_LAKES = "db.fetch_many", "dataset.fetch_many"
+TEXTS = 6  # of those that ran last
+ID_MAX = 100  # letters of the id of a yes
+
+
+def _databases() -> frozenset[str]:
+    """The platforms that SQL runs on: those of the db plugin."""
+    return frozenset(
+        platform
+        for spec in modules.MODULES
+        if spec.name == "db"
+        for platform in spec.connector_configs
+    )
+
+
+# -- what it runs on -------------------------------------------------------------------------------
+
+
+def scratch(asked: Asked) -> Report:
+    """The profiles a statement can run on, and for how many seconds more the page's own `yes` holds
+    for the `profile` it is on; none when it holds no more, or it names none."""
+    rows = _rows(asked)
+    left = 0.0
+    if yes := _yes(asked):
+        named = str(asked.given.get("profile", "")).casefold()
+        row = next((row for row in rows if row["name"].casefold() == named), None)
+        left = asked.yeses.left_s(yes, asked.level, row or {})
+    return {
+        "profiles": [{**offered(row), "engine": row["platform"]} for row in rows],
+        "left_s": left or None,
+    }
+
+
+def _rows(asked: Asked) -> list[Report]:
+    databases = _databases()
+    return [row for row in asked.read("vault.list")["profiles"] if row["platform"] in databases]
+
+
+def _row(asked: Asked, name: str) -> Report:
+    """The profile as the vault has it now, in any case of its name: by no shortcut word, which may
+    stand for another one a moment later."""
+    for row in _rows(asked):
+        if row["name"].casefold() == name.casefold():
+            return row
+    raise HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "PROFILE_NOT_FOUND",
+        "the level has no profile of a database by that name now",
+        "It was archived or renamed, or is of another platform. Pick another one.",
+    )
+
+
+# -- a run -----------------------------------------------------------------------------------------
+
+
+def rows(asked: Action) -> Report:
+    """Open a cursor on a statement: on a profile, with a value for each bind, or over the lakes
+    (no `profile`). Or say what is wrong with a value (`problems`), or what to ask first (`asks`),
+    with the id that the yes to it is to name."""
+    once, size = once_and_size(asked)
+    sql = text_of(asked, "sql")
+    if asked.given.get("profile") is None:
+        if asked.given.get("binds"):
+            raise invalid("a query of the lakes has no binds", "Reload the page.")
+        return _started(asked.open(ON_THE_LAKES, {"sql": sql, "size": size}, once, None))
+    row = _row(asked, text_of(asked, "profile"))
+    asked.read("db.screen", from_cli=False, sql=sql, platform=row["platform"])
+    values, problems = values_of(asked.given.get("binds"))
+    if problems:
+        return {**begun(problems=problems), "yes": None}
+    yes = None
+    if row["environment"] == PRODUCTION:
+        yes = _in_force(asked, row)
+        if yes is None:
+            asks = {"id": asked.yeses.ask(asked.level, row), "left_s": None, "holds_s": HOLDS_S}
+            return {**begun(asks=[said_of(row["name"], "reads")]), "yes": asks}
+    params = {"profile": row["name"], "sql": sql, "binds": values, "size": size}
+    return _started(asked.open(ON_A_PROFILE, params, once, row["environment"]), yes)
+
+
+def _started(cursor: str, yes: Report | None = None) -> Report:
+    return {**begun(started=cursor), "yes": yes}
+
+
+def _in_force(asked: Asked, row: Mapping[str, Any]) -> Report | None:
+    """The yes that the page names, when it holds for the profile now; the page may say it with this
+    very run (`said`)."""
+    if (yes := _yes(asked)) is None:
+        return None
+    if asked.given.get("said") is True:
+        asked.yeses.say(yes, asked.level, row)
+    left = asked.yeses.left_s(yes, asked.level, row)
+    return {"id": yes, "left_s": left, "holds_s": HOLDS_S} if left > 0 else None
+
+
+def _yes(asked: Asked) -> str | None:
+    found = asked.given.get("yes")
+    if found is not None and not (isinstance(found, str) and len(found) <= ID_MAX):
+        raise invalid("`yes` is no id of a question", "Reload the page.")
+    return found or None
+
+
+def ask_again(asked: Action) -> Report:
+    """End the page's yes, or its question: it was left, or its reader wants to be asked again."""
+    if (yes := _yes(asked)) is not None:
+        asked.yeses.end(yes, asked.level)
+    return {}
+
+
+# -- the texts that ran last -----------------------------------------------------------------------
+
+
+def ran(asked: Asked) -> Report:
+    """The texts that ran in the level last, each once, where and how its newest run went. One that
+    ran last as a saved query's has a name, and is not among them; nor is one that another operation
+    ran. History leaves passwords out of a text: that one is not `whole`, and can't be run again as
+    it was."""
+    found = asked.read(
+        "runs.latest", operations=[ON_A_PROFILE, ON_THE_LAKES], key="sql", param="sql"
+    )
+    own = [run for run in found["by_param"] if not (run["parent_operation"] or run["handed_by"])]
+    newest = sorted(own, key=lambda run: run["run_id"], reverse=True)[:TEXTS]
+    return {"texts": [_text(asked, run) for run in newest]}
+
+
+def _text(asked: Asked, run: Mapping[str, Any]) -> Report:
+    shown = asked.read("runs.show", run_id=run["run_id"])
+    sql = run["value"]
+    return {
+        "sql": sql,
+        "whole": not any(mark in sql for mark in (REDACTED, CONNECTION_STRING)),
+        "profile": shown["params"].get("profile"),  # none of one over the lakes
+        "environment": shown["environment"],
+        **{key: shown[key] for key in ("run_id", "status", "started_at")},
+    }
+
+
+ROUTES: Sequence[Route] = (
+    Route("GET", "scratch", scratch, takes=("yes", "profile")),
+    Route("GET", "scratch/ran", ran, exact=True),
+    Route("POST", "scratch/rows", rows,
+          takes=("profile", "sql", "binds", "size", "once", "yes", "said"), body=BODY),
+    Route("POST", "scratch/ask_again", ask_again, takes=("yes",), beside=True),
+)  # fmt: skip

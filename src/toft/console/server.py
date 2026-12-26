@@ -56,6 +56,7 @@ from toft.console.sizes import Sizes
 from toft.console.starts import Starts
 from toft.console.tidy import Tidy
 from toft.console.transfers import PART, SAID_MAX, SENT, Coming, Going, page_left, part_of
+from toft.console.yeses import Yeses
 from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
@@ -201,6 +202,7 @@ class Console:
         self.backs = Backs()
         self.starts = Starts(open_session, open_in, self.backs)
         self.cursors = Cursors(open_in)
+        self.yeses = Yeses()
         self.sizes = Sizes(open_reader)
         self.doctors = Doctors(open_passing, open_commands)
         self.began = stamp(datetime.now(UTC))
@@ -335,6 +337,7 @@ class Console:
             self.leaving,
             lambda: self._held(level or PERSONAL),
             self.backs,
+            self.yeses,
             of_tenants=level is None,
             untidied=self.tidy.failed.get(level or PERSONAL) if self.tidy is not None else None,
         )
