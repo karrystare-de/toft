@@ -8369,8 +8369,9 @@ a field, an editor, a grid or a box is never the way to another screen, and a ju
   cursor is on its way:** to a document or a design that was just made, to the text that Alt+E asked for
   before it was there. **Its field is gone,** and its reader did nothing to leave it: the task was archived
   elsewhere. **It follows another letter within a second,** and that one did nothing: "gold" is dropped as
-  a whole, not from its second letter on. What is typed within a second after Enter closed a field counts
-  too, as the next tag does. All of it is over once the cursor is in a text, or with something done on
+  a whole, not from its second letter on. What is typed within a second after a text was sent or saved
+  (Enter, Ctrl+Enter, Ctrl+S) and its field or form closed counts too, as the next tag does; later than
+  that G is heard again. All of it is over once the cursor is in a text, or with something done on
   purpose: Esc, Tab, an arrow, a click, a key with Ctrl or Alt. So G Q and then G L is as quick as one likes,
   and who presses a letter of no use waits a second, or presses Esc, before G.
 - The wait after G has no end of its own: who reads the list may take their time. It ends with Esc, a
