@@ -488,6 +488,13 @@ class FieldsParams(DocParams):
             "unrecorded": True,
         }
     )
+    earlier: bool = field(
+        default=False,
+        metadata={
+            "help": "Also take a field, or a choice, that the template has no more, as an earlier "
+            "version of it gave it: to put back what the document had."
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -166,7 +166,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   - **Fields.** A kind can have fields of your own, each with a list of words to choose from. A new
     document starts with the first, or with the one `--starts` says; a document from before has it "not
     set" until you give it (`toft docs set-fields`). A field taken out stays on the documents that have
-    it. The built-in ones (a decision's `status`, an idea's `stage`) stay as they are, as toft reads them
+    it, where it can be cleared (`--fields outcome=`) and not chosen anew. The built-in ones (a decision's `status`, an idea's `stage`) stay as they are, as toft reads them
     itself, and a design has none of its own.
   - **A better built-in template of a later toft** changes nothing for you while you use one of your own:
     `--builtin` shows what it is now.

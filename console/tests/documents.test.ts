@@ -793,6 +793,26 @@ describe('a field of the level’s own template', () => {
     await page.press('Alt+K')
     expect(posted(page, 'fields')).toEqual([{ fields: { status: 'rejected' } }])
   })
+  it('that the template has no more shows with its value, and can be cleared', async () => {
+    const page = await show({
+      [`${AT}/words`]: DOCS.words,
+      [`${AT}/${ID}`]: () => ({ ...now, own_fields: { outcome: 'kept' } }),
+      [`POST ${AT}/${ID}/fields`]: () => ({ ...DOCS.fielded, own_fields: {}, ...undoneBy() }),
+    })
+    const outcome = page.the('select', 'Outcome, no more in the template') as HTMLSelectElement
+    expect(says(outcome)).toEqual(['kept', ['kept', 'not set']])
+    expect(page.all('button').some((one) => one.textContent?.includes('Set '))).toBe(false)
+    outcome.value = ''
+    outcome.dispatchEvent(new Event('change'))
+    await settled()
+    expect(page.the('button', 'Set outcome to not set')).toBeTruthy()
+    await page.press('Alt+K')
+    expect(posted(page, 'fields')).toEqual([{ fields: { outcome: '' } }])
+  })
+  it('of a kind that is still asked for is not taken for one that is gone', async () => {
+    const page = await show({ [`${AT}/words`]: () => new Promise(() => undefined), [`${AT}/${ID}`]: () => ({ ...now, own_fields: { outcome: 'kept' } }) })
+    expect(page.text).not.toContain('no more in the template')
+  })
   it('keeps a word that the template lists no more', async () => {
     const { page, outcome } = await with_({ outcome: 'reversed' }, ['open', 'kept'])
     expect(says(outcome())).toEqual(['reversed', ['reversed', 'open', 'kept']])

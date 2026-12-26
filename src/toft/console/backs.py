@@ -154,7 +154,7 @@ def _document(read: Read, at: str) -> Thing:
     held = {**now["fields"], **now["own_fields"]}
     facts |= {f"field {name}": value for name, value in held.items()}
     facts["text"] = _digest(now["text"] or "")
-    return Thing(now["id"], facts)
+    return Thing(now["id"], facts, {"own": tuple(now["own_fields"])})
 
 
 def _file(read: Read, at: str) -> Thing:
@@ -359,10 +359,12 @@ def _fields_of(thing: Thing) -> dict[str, str]:
 
 
 def _kind_back(did: Did) -> list[Call]:
-    """The kind it had, then what its fields were that went with that."""
+    """The kind it had, then what its fields were that went with that. Those of the level's own
+    template are kept by the kind, and are there again with it."""
     was = did.before()
     calls: list[Call] = [("docs.set_kind", {"doc": was.at, "kind": was.facts["kind"]})]
-    if lost := {name: v for name, v in _fields_of(was).items() if f"field {name}" in did.changed}:
+    held = {name: v for name, v in _fields_of(was).items() if name not in was.more["own"]}
+    if lost := {name: v for name, v in held.items() if f"field {name}" in did.changed}:
         calls.append(("docs.set_fields", {"doc": was.at, "fields": lost}))
     return calls
 
@@ -371,7 +373,7 @@ def _fields_back(did: Did) -> list[Call]:
     names = [name.removeprefix("field ") for name in did.changed if name.startswith("field ")]
     was = _fields_of(did.before())
     fields = {name: was.get(name) or "" for name in names}
-    return [("docs.set_fields", {"doc": did.after().at, "fields": fields})]
+    return [("docs.set_fields", {"doc": did.after().at, "fields": fields, "earlier": True})]
 
 
 def _version_back(did: Did) -> list[Call] | None:

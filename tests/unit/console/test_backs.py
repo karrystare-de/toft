@@ -564,6 +564,40 @@ def test_two_changes_of_one_thing_are_taken_back_one_after_the_other(page, hand,
 # -- what is not of one kind ----------------------------------------------------------------------
 
 
+@pytest.fixture
+def own_field(hand) -> str:
+    """A decision whose field `outcome` its template has no more; its id."""
+    save = {"template": "decision"}
+    do(hand, "docs.template_save", **save, fields={"outcome": "kept|dropped"})
+    id_ = note(hand, kind="decision")
+    do(hand, "docs.set_fields", doc=WHO, fields={"status": "accepted"})
+    do(hand, "docs.template_save", **save, drop=["outcome"])
+    return id_
+
+
+def fields(s: Hand) -> tuple[Any, ...]:
+    (one,) = s.read("docs.list").report["documents"]
+    now = s.read("docs.show", doc=one["id"]).report
+    return now["kind"], dict(now["fields"]), dict(now["own_fields"])
+
+
+def test_a_kind_is_taken_back_with_a_field_that_its_template_lost(page, hand, own_field):
+    was = fields(hand)
+    assert was == ("decision", {"status": "accepted"}, {"outcome": "kept"})
+    run = change(page, "docs.set_kind", doc=own_field, kind="note")
+    assert fields(hand) == ("note", {}, {})
+    assert undo(page, run) is None
+    assert fields(hand) == was
+
+
+def test_a_field_that_was_cleared_comes_back_though_its_template_lost_it(page, hand, own_field):
+    was = fields(hand)
+    run = change(page, "docs.set_fields", doc=own_field, fields={"outcome": ""})
+    assert fields(hand) == ("decision", {"status": "accepted"}, {})
+    assert undo(page, run) is None
+    assert fields(hand) == was
+
+
 def test_every_kind_names_operations_and_params_there_are():
     infos = {info.name: info for info in operations()}
     for operation, back in BACKS.items():

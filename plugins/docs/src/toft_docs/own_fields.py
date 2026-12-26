@@ -4,7 +4,8 @@ or with the one that `starts` says.
 
 **A document keeps what it has.** What it starts with is written down as it is made, so a later
 change of the template changes no document. One that was there before has the field not set, and
-one whose field, or choice, was taken out since still says what it said.
+one whose field, or choice, was taken out since still says what it said: that can be cleared, and
+only its Undo puts it back.
 
 A field's name, its choices and what is said of it are the owner's words: no message has one, and a
 hint that does marks them first."""
@@ -86,6 +87,22 @@ def changed_fields(
             "Take one out first (--drop NAME), or use tags for what few documents have.",
         )
     return tuple(now.values())
+
+
+def value_given(
+    kind: Kind, name: str, given: str, had: Collection[str], earlier: Iterable[KindField] = ()
+) -> str:
+    """What was `given` for the field `name` of a document of `kind`, as it is kept. The document
+    `had` a value of these: one that the template has no more can be cleared. `earlier`: the fields
+    that earlier versions of the template gave, whose words are taken too."""
+    field = kind.field(name)
+    if field is None and name in had and not given.strip():
+        return ""
+    if field is None or (field.own and given.strip() and field.taken(given) is None):
+        words = (one.taken(given) for one in earlier if one.name == name)
+        if (taken := next(filter(None, words), None)) is not None:
+            return taken
+    return kind.value(name, given)
 
 
 def _refuse_name(kind: Kind, name: str, n: int) -> None:

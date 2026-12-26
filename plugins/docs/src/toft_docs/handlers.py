@@ -36,7 +36,7 @@ from toft_docs.kinds import STAGE, Kind, kind_named
 from toft_docs.level_templates import InUse, kinds_in, templates_in, version_in
 from toft_docs.listing import LINE, listed
 from toft_docs.making import NewDocument, look, make
-from toft_docs.own_fields import own_words
+from toft_docs.own_fields import fields_of, own_words, value_given
 from toft_docs.own_templates import begins_at
 from toft_docs.params import (
     AddParams,
@@ -722,7 +722,7 @@ class SetFields(DocsChange):
     """Set the fields a document's kind has: a decision's status, an idea's or design's stage.
 
     One that the level's own template added is set in the same way; with no value (outcome=), the
-    document has it not set."""
+    document has it not set. So goes one that the template has no more."""
 
     name = "docs.set_fields"
     params_cls = FieldsParams
@@ -737,8 +737,14 @@ class SetFields(DocsChange):
         found.whole  # noqa: B018 - one made halfway keeps no field
         documents.unsaid(*own_words(kind))
         was = found.fields
-        given = {name: kind.value(name, value) for name, value in p.fields.items()}
-        own = {name: value for name, value in given.items() if name in kind.own}
+        with documents.to_write() as catalog:
+            has = catalog.own_fields(found.id, kind.name)
+            most = catalog.last_template(kind.name) if p.earlier else 0
+            versions = catalog.template_versions(kind.name, most)
+        documents.unsaid(*has, *has.values())
+        earlier = [one for version in versions for one in fields_of(version.fields)]
+        given = {n: value_given(kind, n, value, has, earlier) for n, value in p.fields.items()}
+        own = {name: v for name, v in given.items() if name in kind.own or not kind.field(name)}
         kept = {name: value for name, value in given.items() if name not in {STAGE, *own}}
         with documents.to_write() as catalog, catalog.transaction():
             had = catalog.own_fields(found.id, kind.name)

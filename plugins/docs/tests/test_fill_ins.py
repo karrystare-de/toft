@@ -169,6 +169,38 @@ def test_a_new_document_has_the_field_as_it_starts_and_those_there_have_it_not_s
     refused(s.dispatch("docs.set_fields", doc=old, fields={"outcome": "kept"}), "INVALID_PARAMS")
 
 
+def test_a_field_that_the_template_has_no_more_can_be_cleared_and_not_chosen_anew(s):
+    save(s, None, "note", fields={"outcome": "kept|dropped"})
+    id_, other = new(s, "One"), new(s, "Other")
+    ok(s.dispatch("docs.set_fields", doc=other, fields={"outcome": ""}))
+    save(s, None, "note", drop=["outcome"])
+
+    def given(doc: str, value: str, **more: bool):
+        return s.dispatch("docs.set_fields", doc=doc, fields={"outcome": value}, **more)
+
+    refused(given(id_, "dropped"), "INVALID_PARAMS")
+    refused(given(other, ""), "INVALID_PARAMS")  # which has none to clear
+    done = ok(given(id_, ""))
+    assert (done["own_fields"], done["changed"]) == ({}, True)
+    assert show(s, id_)["own_fields"] == {}
+    # its Undo: as a version of the template that had the field takes it
+    refused(given(id_, "thrown away", earlier=True), "INVALID_PARAMS")
+    assert ok(given(id_, "KEPT", earlier=True))["own_fields"] == {"outcome": "kept"}
+
+
+def test_undo_gives_back_a_choice_that_the_template_has_no_more(s):
+    save(s, None, "note", fields={"outcome": "kept|dropped"})
+    id_ = new(s, "One")
+    save(s, None, "note", fields={"outcome": "thrown away|dropped"})
+    ok(s.dispatch("docs.set_fields", doc=id_, fields={"outcome": "dropped"}))
+    back = {"doc": id_, "fields": {"outcome": "kept"}}
+    e = refused(s.dispatch("docs.set_fields", **back), "INVALID_PARAMS")
+    assert "thrown away|dropped" in e.hint
+    assert ok(s.dispatch("docs.set_fields", **back, earlier=True))["own_fields"] == {
+        "outcome": "kept"
+    }
+
+
 def test_a_field_is_the_kinds_and_is_there_again_with_it(s):
     save(s, None, "note", fields={"outcome": "kept|dropped"})
     id_ = new(s, "One")
