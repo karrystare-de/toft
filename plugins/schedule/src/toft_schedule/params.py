@@ -133,6 +133,10 @@ class ImportParams(Params):
     dry_run: bool = field(
         default=False, metadata={"help": "List what would be added, and add nothing."}
     )
+    since: str | None = _given(
+        "Only what is on this day or later: today, a weekday or 2026-12-24. The past of a long "
+        "calendar stays out."
+    )
     leave_out: list[str] | None = _given(
         "Events not to add, each by its `key` in the list of --dry-run. Comma-separated, or "
         "repeated."

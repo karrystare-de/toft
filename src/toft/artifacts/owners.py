@@ -1,7 +1,7 @@
-"""The operations only an artifact's module runs: `register`, `update`, `touch`, `rename`,
-`remove` and `set_classification` (a child call from that module; anyone else is NOT_OWNER), and
-`marks`, which it reads before it takes one of its own away. They are hidden, as a person makes an
-artifact through its module's own commands."""
+"""The operations only an artifact's module runs: `register`, `register_all`, `update`, `touch`,
+`rename`, `remove`, `remove_all` and `set_classification` (a child call from that module; anyone
+else is NOT_OWNER), and `marks`, which it reads before it takes one of its own away. They are
+hidden, as a person makes an artifact through its module's own commands."""
 
 from __future__ import annotations
 
@@ -81,6 +81,12 @@ class RegisterParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class RegisterAllParams(Params):
+    type: str = field(metadata={"help": "One of the calling module's artifact types."})
+    names: list[str] = field(metadata={"help": "The name of each.", "unrecorded": True})
+
+
+@dataclass(frozen=True, kw_only=True)
 class IdParams(Params):
     id: str = field(metadata=ID)
 
@@ -143,27 +149,19 @@ class Register(ArtifactsHandler):
     hidden = True
 
     def run(self, levels: Levels, p: RegisterParams, r: Request) -> Report:
-        if r.caller is None:
+        module, spec = self.owner(r, p.type)
+        if p.id and module != ID_GIVER:
             raise HandlerError(
                 ErrorCategory.PERMISSION,
                 "NOT_OWNER",
-                "artifacts are registered by the module that makes them",
-                "Make it with its module's operation (e.g. toft storage create NAME); tags, "
-                "descriptions, status and links are open to everyone.",
-            )
-        spec = self.spec_of(r.caller, p.type)
-        if p.id and r.caller != ID_GIVER:
-            raise HandlerError(
-                ErrorCategory.PERMISSION,
-                "NOT_OWNER",
-                f"only {ID_GIVER} registers an artifact under an id it gives, not {r.caller}",
+                f"only {ID_GIVER} registers an artifact under an id it gives, not {module}",
                 "Leave out `id`; register gives the new id.",
             )
         name = fields.name(p.name)
         archived = p.stage == "archived"
         at = now()
         row = ArtifactRow(
-            id=p.id or new_id(), type=p.type, kind=fields.kind(p.kind), module=r.caller, name=name,
+            id=p.id or new_id(), type=p.type, kind=fields.kind(p.kind), module=module, name=name,
             name_key=fields.name_key(name), made_in=self.made_in(p.made_in),
             description=description(p.description),
             tags=tuple(checked_tags(p.tags)) if p.tags is not None else (),
@@ -179,7 +177,7 @@ class Register(ArtifactsHandler):
                 raise exists_error(cat, row.type, row.name)
             return {"type": row.type, "name": row.name, "dry_run": True}
         if p.id and (there := cat.artifact(p.id)) is not None:
-            owned(there, r.caller)  # registering again is nothing new for its owner
+            owned(there, module)  # registering again is nothing new for its owner
             return _already(there)
         try:
             with cat.transaction():
@@ -195,6 +193,18 @@ class Register(ArtifactsHandler):
     def taken(self, cat: ArtifactCatalog, row: ArtifactRow) -> Report:
         """An active artifact has the name."""
         raise exists_error(cat, row.type, row.name) from None
+
+    def owner(self, r: Request, type_: str) -> tuple[str, ModuleSpec]:
+        """The calling module and its spec; NOT_OWNER for a call that comes from none."""
+        if r.caller is None:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "NOT_OWNER",
+                "artifacts are registered by the module that makes them",
+                "Make it with its module's operation (e.g. toft storage create NAME); tags, "
+                "descriptions, status and links are open to everyone.",
+            )
+        return r.caller, self.spec_of(r.caller, type_)
 
     def spec_of(self, module: str, type_: str) -> ModuleSpec:
         """The calling module's own spec, once it says that `type_` is one of its types."""
@@ -222,11 +232,53 @@ class Register(ArtifactsHandler):
         return str(scope["id"])
 
 
+class RegisterAll(Register):
+    """Register several artifacts the calling module made, all or none (modules only): of a type
+    whose artifacts may have the same name."""
+
+    name = "artifacts.register_all"
+    params_cls = RegisterAllParams
+    history_keys = ("count",)
+    touches = False  # its caller names what it made
+
+    def run(self, levels: Levels, p: RegisterAllParams, r: Request) -> Report:  # type: ignore[override]
+        module, spec = self.owner(r, p.type)
+        if p.type not in spec.shared_names:
+            raise fields.invalid(
+                f"two artifacts of the type {fields.shown(p.type)} can't have the same name",
+                "Register each with artifacts.register.",
+            )
+        at, cat, ids = now(), self.catalog(levels), []
+        with cat.transaction():
+            for name in map(fields.name, p.names):
+                ids.append(new_id())
+                cat.add(ArtifactRow(
+                    id=ids[-1], type=p.type, kind=None, module=module, name=name,
+                    name_key=fields.name_key(name), made_in=MAIN, description=None, tags=(),
+                    classification=None, status="active", superseded_by=None,
+                    archived_because=None, stage=None, prior_stage=None, unsorted=False,
+                    shared_name=True, created_at=at, updated_at=at,
+                ))  # fmt: skip
+        return {"type": p.type, "count": len(ids), "ids": ids}
+
+
 class Ensure(Register):
     """Register an artifact, or give the module's active one that has the name (modules only).
     `created` in the report says which."""
 
     name = "artifacts.ensure"
+
+    def owner(self, r: Request, type_: str) -> tuple[str, ModuleSpec]:
+        """The calling module and its spec; NOT_OWNER for a call that comes from none."""
+        if r.caller is None:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "NOT_OWNER",
+                "artifacts are registered by the module that makes them",
+                "Make it with its module's operation (e.g. toft storage create NAME); tags, "
+                "descriptions, status and links are open to everyone.",
+            )
+        return r.caller, self.spec_of(r.caller, type_)
 
     def spec_of(self, module: str, type_: str) -> ModuleSpec:
         spec = super().spec_of(module, type_)
@@ -397,6 +449,27 @@ class Remove(ArtifactsHandler):
         return report
 
 
+class RemoveAll(ArtifactsHandler):
+    """Remove several artifacts with the links they make, all or none (their module only). One that
+    is gone already is passed over."""
+
+    name = "artifacts.remove_all"
+    params_cls = IdsParams
+    hidden = True
+    history_keys = ("removed",)
+    touches = False
+
+    def run(self, levels: Levels, p: IdsParams, r: Request) -> Report:
+        cat, removed = self.catalog(levels), 0
+        with cat.transaction():
+            for id_ in dict.fromkeys(p.ids):
+                if (row := cat.artifact(id_)) is not None:
+                    owned(row, r.caller)
+                    cat.delete(id_)
+                    removed += 1
+        return {"removed": removed}
+
+
 class SetClassification(ArtifactsHandler):
     """Set an artifact's classification (its module only)."""
 
@@ -411,4 +484,15 @@ class SetClassification(ArtifactsHandler):
         return {"id": row.id, "classification": p.level}
 
 
-HANDLERS = (Register, Ensure, Update, Touch, Rename, Marks, Remove, SetClassification)
+HANDLERS = (
+    Register,
+    RegisterAll,
+    Ensure,
+    Update,
+    Touch,
+    Rename,
+    Marks,
+    Remove,
+    RemoveAll,
+    SetClassification,
+)

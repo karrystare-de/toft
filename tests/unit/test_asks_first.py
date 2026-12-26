@@ -176,6 +176,7 @@ NEEDS_NO_QUESTION |= {
     "toolkit.verify": FINDS,
     "vault.copy": "it replaces what is on the clipboard, as every copy does",
     "schedule.create": MAKES,
+    "schedule.import": MAKES,
     "schedule.doctor": "its repair brings the entries and their artifacts in step, and takes away "
     "only a rule that toft can't read",
     "schedule.put_back": "schedule.undo takes it back for an hour",

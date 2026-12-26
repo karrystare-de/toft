@@ -15,7 +15,7 @@ is ended. A call that fails, or that Ctrl-C ends, does it itself (`Making.take_b
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -74,15 +74,22 @@ class Making:
 
     def one(self, title: str) -> str:
         """The id of a new one's artifact."""
+        return self._made(lambda: [self.its.register(title)])[0]
+
+    def all(self, titles: Sequence[str]) -> list[str]:
+        """The ids of the artifacts of several new ones."""
+        return self._made(lambda: self.its.register_all(titles))
+
+    def _made(self, make: Callable[[], list[str]]) -> list[str]:
         try:
-            id_ = self.its.register(title)
+            ids = make()
         except Exception:
             raise
         except BaseException:
             self.stopped_making = True
             raise
-        self.ids.append(id_)
-        return id_
+        self.ids += ids
+        return ids
 
     def relink(self, wanted: Sequence[Mapping[str, str]], dropped: Sequence[LinkRow]) -> None:
         """Change links, all of them or none."""

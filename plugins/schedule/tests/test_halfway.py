@@ -22,6 +22,7 @@ from toft_schedule.catalog import ScheduleCatalog
 from toft_schedule.entries import Entries
 
 from .conftest import MODULES, listed, new, ok, refused, remove, show, update
+from .files import calendar, event, saved
 
 ALL = "2026-12-01..2027-03-31"
 
@@ -124,7 +125,17 @@ def a_removal(s: Session) -> tuple[str, dict[str, Any]]:
     return "schedule.remove", {"entry": series(s), "every": True}
 
 
-CHANGES = {"a create": a_create, "a renaming": a_renaming, "a day": a_day, "a removal": a_removal}
+def an_import(s: Session) -> tuple[str, dict[str, Any]]:
+    new(s, "Review")
+    times = "DTSTART:20261224T133000Z\nDURATION:PT45M"
+    events = (event(times, title="Review"), event(f"{times}\nRRULE:FREQ=DAILY;COUNT=3", uid="two"))
+    return "schedule.import", {"file": saved(toft_home().parent, calendar(*events))}
+
+
+CHANGES = {
+    "a create": a_create, "a renaming": a_renaming, "a day": a_day, "a removal": a_removal,
+    "an import": an_import,
+}  # fmt: skip
 UNDONE = [(name, undone) for name in CHANGES for undone in (False, True)]
 NAMES = [f"{'the undo of ' if undone else ''}{name}" for name, undone in UNDONE]
 

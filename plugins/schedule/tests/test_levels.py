@@ -52,6 +52,8 @@ def test_no_change_reaches_personal_from_a_tenant(s, personal):
         ("put_back", {"entry": "x", "on": "24 Dec"}),
         ("undo", {"run_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV"}),
         ("doctor", {"repair": True}),
+        ("import", {"file": "no matter.ics"}),
+        ("import", {"file": "no matter.ics", "dry_run": True}),
     ],
 )
 def test_an_archived_tenant_s_schedule_is_read_and_never_changed(operation, params, s):

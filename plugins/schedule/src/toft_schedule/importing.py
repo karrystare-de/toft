@@ -8,12 +8,13 @@ event is added, or here already, or left out with the reason."""
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from datetime import date
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from toft.contracts import Issue
+from toft.core.days import parse_day
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import OutsidePath
 from toft.dispatch import Outcome, Request
@@ -61,7 +62,7 @@ class Import(ScheduleChange):
 
     name = "schedule.import"
     params_cls = ImportParams
-    history_keys = ("events", "new", "already", "out", "dry_run")
+    history_keys = ("events", "new", "already", "out", "earlier", "dry_run")
     tables = {
         "added": ADDED,
         "here": {"title": str, "when": str, "repeats": str, "file": str, "id": str},
@@ -69,7 +70,8 @@ class Import(ScheduleChange):
     }
 
     def on_handle(self, request: Request[ImportParams]) -> Outcome:
-        p, its, here = request.params, self.entries, clock.zone()
+        p, its, here, today = request.params, self.entries, clock.zone(), clock.today()
+        since = None if p.since is None else parse_day(p.since, "since", today)
         data = self.read(p.file)
         seen = hashlib.sha256(data).hexdigest()[:16]
         if p.seen is not None and p.seen != seen:
@@ -83,7 +85,8 @@ class Import(ScheduleChange):
         # none of these words belongs into the run history
         its.unsaid(*(one.title for one in (*found.events, *found.out)))
         known = self.known(found)
-        news = [one for one in found.events if one.uid not in known]
+        new = [one for one in found.events if one.uid not in known]
+        news = [one for one in new if since is None or still_on(one, since, here)]
         keys = {key_of(one.uid) for one in news}
         if unknown := set(p.leave_out or ()) - keys:
             raise invalid(
@@ -92,7 +95,6 @@ class Import(ScheduleChange):
             )
         to_add = [one for one in news if key_of(one.uid) not in (p.leave_out or ())]
         ids, undo = ({}, {}) if p.dry_run or not to_add else self.add(request, to_add)
-        today = clock.today()
         added = [line_of(one, ids.get(one.uid), here, today) for one in to_add]
         same = here_already(found, known, here, today)
         out = [out_of(one, here, today) for one in found.out if one.uid not in known]
@@ -102,10 +104,12 @@ class Import(ScheduleChange):
             "new": len(added),
             "already": len(same),
             "out": len(out),
+            "earlier": len(new) - len(news),
             "added": added,
             "here": same,
             "left_out": out,
             "not_kept": not_kept(found),
+            "notes": "\n".join(noted(added, same, out)) or None,
             "zone": here.key,
             "seen": seen,
             **undo,
@@ -161,8 +165,9 @@ class Import(ScheduleChange):
         its = self.entries
         making = Making(its, request.run_id)
         try:
-            making.begin([one.title for one in found])
-            ids = {one.uid: making.one(one.title) for one in found}
+            titles = [one.title for one in found]
+            making.begin(titles)
+            ids = dict(zip((one.uid for one in found), making.all(titles), strict=True))
             marks = its.marks(list(ids.values()))
             with its.to_write() as catalog, changing(catalog, request, making) as journal:
                 if catalog.of_events(ids):
@@ -177,6 +182,16 @@ class Import(ScheduleChange):
             making.take_back()
             raise
         return ids, undo_id(journal, request)
+
+
+def still_on(one: Found, since: date, here: ZoneInfo) -> bool:
+    """Whether any of it is on the day `since` or later."""
+    times = [one.time, *(day.time for day in one.days if day.time is not None)]
+    if one.repeat is not None and one.last is None:
+        return True
+    if one.last is not None:
+        times.append(one.time.on(date.fromisoformat(one.last)))
+    return any(time.span(here).last >= since for time in times)
 
 
 class Known:
@@ -223,8 +238,8 @@ def here_already(
             continue
         says = other_in_file(one, its, here, today)
         if its.removed:
-            back = f"Bring it back: toft artifacts set-status {its.row.id} active"
-            says = [f"you removed it here, so it stays away. {back}", *says]
+            back = f"toft artifacts set-status {its.row.id} active brings it back"
+            says = [f"you removed it here, so it stays away: {back}", *says]
         said.append(
             {
                 "title": its.title,
@@ -276,6 +291,20 @@ def not_kept(found: Read) -> str | None:
     return " and ".join(said) or None
 
 
+def noted(added: Iterable[Line], same: Iterable[Line], out: Iterable[Line]) -> Iterator[str]:
+    """All there is to know of one event or another, a line each: a table in a terminal cuts what
+    is longer than its column."""
+    for line in added:
+        if line["notes"]:
+            yield f"{line['title']} ({line['when']}): {'; '.join(line['notes'])}"
+    for line in same:
+        if line["differs"]:
+            yield f"{line['title']} ({line['when']}) is here already, and {line['file']}"
+    for line in out:
+        when = f" ({line['when']})" if line["when"] else ""
+        yield f"{line['title']}{when} is left out: {line['why']}"
+
+
 def told(same: Sequence[Line], out: Sequence[Line]) -> tuple[Issue, ...]:
     said = []
     if differ := sum(line["differs"] for line in same):
@@ -283,14 +312,14 @@ def told(same: Sequence[Line], out: Sequence[Line]) -> tuple[Issue, ...]:
             "EVENTS_DIFFER",
             f"{differ} event(s) of the file are here already, and not as the file has them: they "
             "stay as they are here",
-            "See `here`, and change what is to be as in the file.",
+            "See `notes`, and change here what is to be as in the file.",
             ErrorCategory.CONFLICT,
         ))  # fmt: skip
     if out:
         said.append(Issue(
             "EVENTS_LEFT_OUT",
             f"{len(out)} event(s) of the file are left out",
-            "See `left_out` for why. Add what you need by hand: toft schedule create TITLE --day "
+            "See `notes` for why. Add what you need by hand: toft schedule create TITLE --day "
             "DAY --at TIME.",
             ErrorCategory.UNSUPPORTED,
         ))  # fmt: skip

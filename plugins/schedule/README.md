@@ -16,6 +16,7 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
 |---|---|---|---|
 | `schedule.create` | main | S1 | Add an entry: a meeting, a deadline or a time block. |
 | `schedule.doctor` | main | S0 | List what is out of step in the level's schedule, or fix it (--repair). |
+| `schedule.import` | main | S1 | Add the events of a calendar file (.ics) to the schedule, once: toft syncs with nothing. |
 | `schedule.list` | main | S0 | List the entries of a week, or of the days you name, in the order they come. |
 | `schedule.names` | main | S0 | List the titles of the entries, for completion: each once, those that are not over first. |
 | `schedule.put_back` | main | S1 | Make a day of a repeating entry like the others again, that was changed or removed alone. |
@@ -90,6 +91,30 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
   tasks have too: `FREQ=WEEKLY;BYDAY=MO,TH`, `FREQ=MONTHLY;BYMONTHDAY=-1` (the last day of the month),
   `FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=24`, each with `;UNTIL=20270331` or `;COUNT=6` if it ends. A
   month without the 31st is left out. Everything else is refused, and never read almost right.
+- **A calendar file** (`.ics`: an invitation, or a calendar another program exported) is read once,
+  when you say so. toft keeps no tie to where it came from, and changes nothing there:
+
+  ```sh
+  toft schedule import invitation.ics --dry-run    # what it would add, and why it leaves one out
+  toft schedule import invitation.ics
+  toft schedule import calendar.ics --since today  # without the past of a long calendar
+  ```
+
+  An event that is here already stays as it is here, also when the file says another time: the answer
+  names both. An event goes by its own time zone, or, when only the file describes its clock, by a
+  zone that keeps the same time. An event that can't be kept as it is, is left out with the reason:
+  one every second week, one on the second Tuesday of a month, one that was cancelled. Whatever had to
+  be read one way or another is in `notes`. Alarms and guests aren't kept, and no address is opened.
+
+  | In the file | In toft |
+  |---|---|
+  | an event with a time and an end | a meeting |
+  | one with a time and no end | a deadline |
+  | one of whole days | a time block |
+  | a day of a series that was moved, changed or taken out | the same, for that day alone |
+  | a time with no time zone | this computer's, or its calendar's, with a note |
+  | a title or text with a password in it | left out of the entry, with a note |
+
 - **A meeting's address.** The first web address in a description is the one it is joined at (`join`).
   toft opens none by itself. A password for the meeting in it (`?pwd=`) may stay; any other secret is
   refused, as everywhere in toft.

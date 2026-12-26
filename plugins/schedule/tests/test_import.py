@@ -495,6 +495,27 @@ def test_only_the_events_that_are_wanted(s, bring):
     assert bring(*both)["added"][0]["title"] == "Two"
 
 
+def test_only_what_is_still_to_come(s, bring):
+    def of(uid: str, day: str, more: str = "") -> str:
+        lines = f"DTSTART;TZID=Europe/Oslo:{day}T220000\nDURATION:PT4H\n{more}"
+        return event(lines, uid=uid, title=uid)
+
+    moved = f"RECURRENCE-ID:20260601T200000Z\n{DAY}"
+    report = bring(
+        of("Past", "20261219"),
+        of("Over midnight", "20261220"),  # it ends at two on the day itself
+        of("Ended", "20260601", "RRULE:FREQ=WEEKLY;COUNT=3"),
+        of("Goes on", "20200601", "RRULE:FREQ=WEEKLY"),
+        of("Its last day", "20261214", "RRULE:FREQ=WEEKLY;COUNT=2"),
+        of("Moved", "20260601", "RRULE:FREQ=WEEKLY;COUNT=2"), event(moved, uid="Moved"),
+        since="today",
+    )  # fmt: skip
+    assert [line["title"] for line in report["added"]] == [
+        "Over midnight", "Goes on", "Its last day", "Moved",
+    ]  # fmt: skip
+    assert (report["events"], report["new"], report["earlier"]) == (6, 4, 2)
+
+
 def test_a_file_that_was_changed_since_it_was_looked_at_adds_nothing(s, bring, tmp_path):
     dry = bring(event(DAY), dry_run=True)
     file = saved(tmp_path, calendar(event(DAY), event(DAY, uid="two")))
@@ -539,6 +560,20 @@ def test_a_line_is_folded_anywhere_also_in_a_letter(s, tmp_path):
     at = text.index("ø".encode()) + 1
     file = saved(tmp_path, text[:at] + b"\r\n " + text[at:])
     assert s.dispatch("schedule.import", file=file).report["added"][0]["title"] == "Møte"
+
+
+def test_a_terminal_shows_every_reason_whole(cli, tmp_path):
+    """A table cuts a long cell."""
+    text = calendar(
+        OSLO, event(f"{DAY}\nRRULE:FREQ=MONTHLY;BYDAY=4TH", title="Board"),
+        event("DTSTART:20261224T100000", uid="two", title="Call"),
+    )  # fmt: skip
+    code, out, _ = cli("--tenant", "acme", "schedule", "import", saved(tmp_path, text), "--dry-run")
+    assert code == 0
+    assert "Board (Thu 24 Dec 14:30-15:15) is left out: repeats on the 4th Thu of the month; " \
+           "toft repeats a month by its date" in out  # fmt: skip
+    assert "Call (Thu 24 Dec 10:00): the file names no time zone for it: its time is taken as " \
+           "this computer's" in out  # fmt: skip
 
 
 def test_nothing_of_the_file_is_in_the_run_history(s, bring, tmp_path):

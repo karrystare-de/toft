@@ -300,6 +300,15 @@ class Entries:
             raise _of_title(exc) from None
         return str(made.report["id"])
 
+    def register_all(self, titles: Sequence[str]) -> list[str]:
+        """Make an artifact for each of `titles`, all or none; their ids."""
+        self.unsaid(*titles)
+        try:
+            made = self.context.dispatch("artifacts.register_all", type=ENTRY, names=list(titles))
+        except HandlerError as exc:
+            raise _of_title(exc) from None
+        return list(made.report["ids"])
+
     def rename(
         self, id_: str, title: str, was: str, takes_back: list[str] | None = None
     ) -> list[str]:
@@ -335,12 +344,14 @@ class Entries:
         return [before, after]
 
     def unregister(self, ids: Iterable[str]) -> list[Issue]:
-        """Remove the artifacts of those that have no row (any more); why one can't be."""
-        gone = [self.context.dispatch("artifacts.remove", check=False, id=id_) for id_ in ids]
+        """Remove the artifacts of those that have no row (any more); why that can't be."""
+        if not (gone := list(ids)):
+            return []
+        done = self.context.dispatch("artifacts.remove_all", check=False, ids=gone)
         return [
-            Issue(e.code, f"an entry that was taken away still has its title: {e.message}",
-                  f"Take that away too: {REPAIR}", e.category)
-            for one in gone for e in one.errors
+            Issue(e.code, f"{len(gone)} taken away still have their titles: {e.message}",
+                  f"Take those away too: {REPAIR}", e.category)
+            for e in done.errors
         ]  # fmt: skip
 
     def tell(
