@@ -8,6 +8,7 @@ event of a calendar file it was read from (`uid`).
 
 `days` holds what is different on one day of a series, under the day's date in the series: that it
 is `gone`, or its own title, kind, time and description, each NULL where it is as the series says.
+`notes` says which document has the meeting notes of a day, by the same date.
 
 `edit` is the run that last changed an entry or one of its days, so a change that was worked out
 from what it held a moment ago is made only while it still holds that. An undo gives it back with
@@ -77,6 +78,12 @@ MIGRATIONS = (
             ELSE start IS strftime('%Y-%m-%dT%H:%M', start) AND length >= 0 END)
     ) STRICT, WITHOUT ROWID;
     CREATE INDEX days_start ON days (start) WHERE start IS NOT NULL;
+    CREATE TABLE notes (
+        document TEXT NOT NULL PRIMARY KEY,
+        entry TEXT NOT NULL REFERENCES entries (id) ON UPDATE CASCADE ON DELETE CASCADE,
+        day TEXT NOT NULL CHECK (day IS date(day)),
+        UNIQUE (entry, day)
+    ) STRICT;
     CREATE TABLE changes (
         run_id TEXT NOT NULL PRIMARY KEY,
         operation TEXT NOT NULL,
@@ -145,6 +152,16 @@ class DayRow:
                 or name == "length" and value is not None}  # fmt: skip
 
 
+@dataclass(frozen=True, kw_only=True)
+class NotesRow:
+    """The `document` that has the meeting notes of the `day` of an entry, by its date in the
+    series."""
+
+    document: str
+    entry: str
+    day: str
+
+
 def timed(time: Time) -> dict[str, Any]:
     """The columns of a time, of an entry's row and of a day's."""
     return asdict(time)
@@ -155,15 +172,16 @@ class Journal:
     """What a change replaced: per entry each column it set, with its value before and after
     (`rows`), and its `edit` before and after (`edits`); per entry each of its changed days it
     wrote, before and after, None for one that is as the series, or all of them when it changed
-    when the series is (`days`); each title, before and
-    after, and when its artifact was last changed before and after that (`at`); the status its
-    artifact had and has (`stages`); the links it made and took away, as `artifacts.relink` reports
-    them (`links`); and those it made, each with what artifacts held on it then
-    (`Entries.marks`)."""
+    when the series is (`days`); per entry the date that its meeting notes were by and are by now,
+    each by its document (`notes`); each title, before and after, and when its artifact was last
+    changed before and after that (`at`); the status its artifact had and has (`stages`); the links
+    it made and took away, as `artifacts.relink` reports them (`links`); and those it made, each
+    with what artifacts held on it then (`Entries.marks`)."""
 
     rows: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
     edits: dict[str, list[str]] = field(default_factory=dict)
     days: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
+    notes: dict[str, dict[str, list[str]]] = field(default_factory=dict)
     titles: dict[str, list[str]] = field(default_factory=dict)
     at: dict[str, list[str]] = field(default_factory=dict)
     stages: dict[str, list[str]] = field(default_factory=dict)
@@ -287,6 +305,15 @@ class ScheduleCatalog(Catalog):
             found[row.entry].append(row)
         return found
 
+    def notes(self, ids: Collection[str]) -> list[NotesRow]:
+        """Which document has the notes of which day, of the entries `ids`."""
+        sql = f"SELECT * FROM notes WHERE entry IN {_AMONG} ORDER BY entry, day"
+        return self.query(sql, (json.dumps(list(ids)),), row=NotesRow)
+
+    def notes_in(self, document: str) -> NotesRow | None:
+        """The day whose notes the document has."""
+        return self.one("SELECT * FROM notes WHERE document = ?", (document,), row=NotesRow)
+
     def ids(self) -> list[str]:
         return [row["id"] for row in self.query("SELECT id FROM entries ORDER BY id")]
 
@@ -349,6 +376,23 @@ class ScheduleCatalog(Catalog):
                 kept[day] = [None if x is None else x.own for x in (old, one)]
         self.mark(row, edit)
         return True
+
+    def keep_notes(self, row: NotesRow) -> None:
+        """Say that the document has the notes of that day, and no other one."""
+        self.execute("DELETE FROM notes WHERE entry = ? AND day = ?", (row.entry, row.day))
+        self._insert("notes", asdict(row))
+
+    def move_notes(self, entry: str, moves: Mapping[str, list[str]]) -> None:
+        """Keep notes of an entry by another date, as its series was moved: per document the one it
+        has them by and the one that is to be. A date that has other notes keeps those."""
+        for document, (was, _) in moves.items():
+            sql = "DELETE FROM notes WHERE document = ? AND entry = ? AND day = ?"
+            self.execute(sql, (document, entry, was))
+        for document, (_, now) in moves.items():
+            sql = "INSERT OR IGNORE INTO notes (document, entry, day) VALUES (?, ?, ?)"
+            self.execute(sql, (document, entry, now))
+        if self.journal is not None and moves:
+            self.journal.notes[entry] = dict(moves)
 
     def rekey(self, id_: str, to: str) -> None:
         """Keep an entry under another id, with its days."""

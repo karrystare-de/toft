@@ -18,7 +18,7 @@ const TYPES = REAL.words.types.map(({ type }) => type).filter((type) => type !==
 /** Where each opens in acme: active, called orders. */
 const THERE: Record<string, string> = {
   document: `documents/${ID}`, task: `tasks/${ID}`, initiative: `initiatives/${ID}`, library_file: `library/${ID}`, lake_table: 'lakes/orders', pipeline: 'pipelines/orders', query: 'queries/orders',
-  preset: 'presets/orders', scope: 'storage/scopes/orders', lake: 'storage/scopes/orders', project: 'projects/orders', runtime: 'runtimes/orders', profile: 'vault/orders', notebook: `artifacts/${ID}`,
+  schedule_entry: `schedule/${ID}`, preset: 'presets/orders', scope: 'storage/scopes/orders', lake: 'storage/scopes/orders', project: 'projects/orders', runtime: 'runtimes/orders', profile: 'vault/orders', notebook: `artifacts/${ID}`,
 }
 const one = (type: string, more = {}) => ({ id: ID, type, name: 'orders', status: 'active', kind: null, ...more })
 
@@ -77,7 +77,7 @@ describe('each type of the server', () => {
 describe('no address of one thing is put together by hand', () => {
   /** Its own screen's folder knows what it lists, and that it is there under its name. */
   const OWN: Record<string, string> = {
-    queries: 'queries', pipelines: 'pipelines', lakes: 'lakes', tasks: 'tasks', initiatives: 'initiatives', library: 'library',
+    queries: 'queries', pipelines: 'pipelines', lakes: 'lakes', tasks: 'tasks', initiatives: 'initiatives', library: 'library', schedule: 'schedule',
     vault: 'vault', projects: 'projects', runtimes: 'runtimes', storage: 'storage', designs: 'design', runs: 'presets',
   }
   const REASONS: Record<string, string> = {

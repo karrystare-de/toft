@@ -28,7 +28,7 @@ def test_the_commands_run(cli, tmp_path, monkeypatch):
         line for block in re.findall(r"(?s)```sh\n(.*?)```", README) for line in block.split("\n")
     ]
     commands = [shlex.split(line, comments=True) for line in lines if line.strip()]
-    assert len(commands) == 14
+    assert len(commands) == 19
     for _, *argv in commands:
         code, _, err = cli(*argv)
         assert code == 0, (argv, err)

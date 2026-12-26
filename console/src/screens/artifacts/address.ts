@@ -23,6 +23,7 @@ const PAGES: Record<string, Page> = {
   library_file: { at: ['library'] },
   task: { at: ['tasks'] },
   initiative: { at: ['initiatives'] },
+  schedule_entry: { at: ['schedule'] },
   query: { at: ['queries'], notWhen: ENDED },
   pipeline: { at: ['pipelines'], notWhen: ENDED },
   preset: { at: ['presets'], notWhen: ENDED },
@@ -43,7 +44,7 @@ export type Opened = Anything | ADocument | ById | ByName
 /** As the server says one of any type; `type` and `name` are null for one that is gone. */
 interface Anything { id: string; type: string | null; name: string | null; status: string; kind: string | null }
 interface ADocument { id: string; type: 'document'; kind: string | null }
-interface ById { id: string; type: 'task' | 'initiative' | 'library_file' }
+interface ById { id: string; type: 'task' | 'initiative' | 'schedule_entry' | 'library_file' }
 type NamedType = 'query' | 'pipeline' | 'preset' | 'lake_table' | 'scope' | 'project' | 'runtime' | 'profile'
 interface ByName { id: string; type: NamedType; name: string; status: string }
 

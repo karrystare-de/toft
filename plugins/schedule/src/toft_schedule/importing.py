@@ -8,6 +8,8 @@ event is added, or here already, or left out with the reason."""
 from __future__ import annotations
 
 import hashlib
+import io
+from abc import abstractmethod
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from datetime import date
 from typing import Any
@@ -26,12 +28,13 @@ from toft_schedule.configs import ScheduleConfig
 from toft_schedule.events import ChangedDay, Found, LeftOut, Read, read
 from toft_schedule.halfway import Making, busy
 from toft_schedule.ics import calendars
-from toft_schedule.params import ImportParams, invalid
+from toft_schedule.params import ImportParams, ImportSentParams, invalid
 from toft_schedule.telling import day_said, when_of, when_said, words_of
 from toft_schedule.undo import changing, undo_id
 
 type Line = dict[str, Any]
 
+CHUNK = 1024 * 1024  # of a file that is sent
 SAYS = 3  # of the days a file has otherwise, how many are named
 ADDED = {
     "title": str, "kind": str, "when": str, "repeats": str, "changed_days": int, "notes": list,
@@ -53,15 +56,9 @@ def days_of(entry: str, days: Iterable[ChangedDay]) -> list[DayRow]:
     ]  # fmt: skip
 
 
-class Import(ScheduleChange):
-    """Add the events of a calendar file (.ics) to the schedule, once: toft syncs with nothing.
+class Importing(ScheduleChange):
+    """What a calendar file's events go through, wherever its bytes come from (`data`)."""
 
-    toft schedule import invitation.ics --dry-run says what it would add. An event that is here
-    already stays as it is here. One that toft can't keep as it is, such as one that repeats every
-    second week, is left out, and the answer says why. Alarms and guests are not kept."""
-
-    name = "schedule.import"
-    params_cls = ImportParams
     history_keys = ("events", "new", "already", "out", "earlier", "dry_run")
     tables = {
         "added": ADDED,
@@ -69,10 +66,29 @@ class Import(ScheduleChange):
         "left_out": {"title": str, "when": str, "why": str},
     }
 
-    def on_handle(self, request: Request[ImportParams]) -> Outcome:
+    @abstractmethod
+    def data(self, request: Request[Any]) -> bytes: ...
+
+    @property
+    def most(self) -> int:
+        """How large a file may be, in bytes."""
+        config = self.context.config
+        assert isinstance(config, ScheduleConfig)
+        return config.max_file_bytes
+
+    def too_large(self) -> HandlerError:
+        return HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "FILE_TOO_LARGE",
+            f"`file` is larger than {self.most:,} bytes",
+            "Export a shorter time of the calendar, or raise `max_file_bytes` in the config of "
+            "`schedule`.",
+        )
+
+    def on_handle(self, request: Request[Any]) -> Outcome:
         p, its, here, today = request.params, self.entries, clock.zone(), clock.today()
         since = None if p.since is None else parse_day(p.since, "since", today)
-        data = self.read(p.file)
+        data = self.data(request)
         seen = hashlib.sha256(data).hexdigest()[:16]
         if p.seen is not None and p.seen != seen:
             raise HandlerError(
@@ -116,36 +132,6 @@ class Import(ScheduleChange):
         }
         return Outcome(report=report, artifacts=tuple(ids.values()), warnings=told(same, out))
 
-    def read(self, file: OutsidePath) -> bytes:
-        config = self.context.config
-        assert isinstance(config, ScheduleConfig)
-        try:
-            if not file.is_file():
-                raise HandlerError(
-                    ErrorCategory.NOT_FOUND,
-                    "FILE_NOT_FOUND",
-                    "`file` names no file",
-                    "Check the path; a relative one is taken from the folder you run toft in.",
-                )
-            with file.open("rb", shared=True) as opened:
-                data = opened.read(config.max_file_bytes + 1)
-        except OSError as exc:  # its text names the file
-            raise HandlerError(
-                ErrorCategory.RESOURCE,
-                "FILE_NOT_READ",
-                f"could not read `file` ({type(exc).__name__})",
-                "Check that you can read it: a file another program holds open can refuse it.",
-            ) from None
-        if len(data) > config.max_file_bytes:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "FILE_TOO_LARGE",
-                f"`file` is larger than {config.max_file_bytes:,} bytes",
-                "Export a shorter time of the calendar, or raise `max_file_bytes` in the config of "
-                "`schedule`.",
-            )
-        return bytes(data)
-
     def known(self, found: Read) -> dict[str, Known]:
         """Of the file's events, those that are here, by their `UID`."""
         its = self.entries
@@ -182,6 +168,40 @@ class Import(ScheduleChange):
             making.take_back()
             raise
         return ids, undo_id(journal, request)
+
+
+class Import(Importing):
+    """Add the events of a calendar file (.ics) to the schedule, once: toft syncs with nothing.
+
+    toft schedule import invitation.ics --dry-run says what it would add. An event that is here
+    already stays as it is here. One that toft can't keep as it is, such as one that repeats every
+    second week, is left out, and the answer says why. Alarms and guests are not kept."""
+
+    name = "schedule.import"
+    params_cls = ImportParams
+
+    def data(self, request: Request[ImportParams]) -> bytes:
+        file: OutsidePath = request.params.file
+        try:
+            if not file.is_file():
+                raise HandlerError(
+                    ErrorCategory.NOT_FOUND,
+                    "FILE_NOT_FOUND",
+                    "`file` names no file",
+                    "Check the path; a relative one is taken from the folder you run toft in.",
+                )
+            with file.open("rb", shared=True) as opened:
+                data = bytes(opened.read(self.most + 1))
+        except OSError as exc:  # its text names the file
+            raise HandlerError(
+                ErrorCategory.RESOURCE,
+                "FILE_NOT_READ",
+                f"could not read `file` ({type(exc).__name__})",
+                "Check that you can read it: a file another program holds open can refuse it.",
+            ) from None
+        if len(data) > self.most:
+            raise self.too_large()
+        return data
 
 
 def still_on(one: Found, since: date, here: ZoneInfo) -> bool:
@@ -326,4 +346,41 @@ def told(same: Sequence[Line], out: Sequence[Line]) -> tuple[Issue, ...]:
     return tuple(said)
 
 
-HANDLERS = (Import,)
+class ImportSent(Importing):
+    """Add the events of a calendar file that a page sends (screens only).
+
+    `schedule.import` does the same with one on the disk."""
+
+    name = "schedule.import_sent"
+    params_cls = ImportSentParams
+    hidden = True
+    value_required = (
+        "Pass the file's bytes as the value: value=b'...'. Or what they are read from "
+        "(read(size), b'' at the end), with `bytes`, how many there are."
+    )
+
+    def data(self, request: Request[ImportSentParams]) -> bytes:
+        given, size = request.value, request.params.bytes
+        self.entries.unsaid(request.params.name)
+        if isinstance(given, bytes | bytearray | memoryview):
+            given, size = io.BytesIO(given), len(given)
+        if size is None or size < 0 or not callable(getattr(given, "read", None)):
+            raise invalid("the value is no bytes, nor anything they are read from",
+                          self.value_required)  # fmt: skip
+        if size > self.most:
+            raise self.too_large()
+        parts, left = list[bytes](), size + 1  # one more would be another file than was said
+        while left > 0 and (part := given.read(min(left, CHUNK))):
+            parts.append(bytes(part))
+            left -= len(part)
+        if left != 1:
+            raise HandlerError(
+                ErrorCategory.RESOURCE,
+                "FILE_NOT_WHOLE",
+                f"the file did not come whole: {size + 1 - left:,} of {size:,} bytes",
+                "Nothing was added. Send it again.",
+            )
+        return b"".join(parts)
+
+
+HANDLERS = (Import, ImportSent)

@@ -16,14 +16,19 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
 |---|---|---|---|
 | `schedule.create` | main | S1 | Add an entry: a meeting, a deadline or a time block. |
 | `schedule.doctor` | main | S0 | List what is out of step in the level's schedule, or fix it (--repair). |
+| `schedule.free` | main | S0 | List the hours that are free, between the meetings and the time blocks. |
 | `schedule.import` | main | S1 | Add the events of a calendar file (.ics) to the schedule, once: toft syncs with nothing. |
+| `schedule.import_sent` | main | S1 | Add the events of a calendar file that a page sends (screens only). |
 | `schedule.list` | main | S0 | List the entries of a week, or of the days you name, in the order they come. |
 | `schedule.names` | main | S0 | List the titles of the entries, for completion: each once, those that are not over first. |
+| `schedule.notes` | main | S1 | Make the meeting notes of an entry, or say which document has them. |
 | `schedule.put_back` | main | S1 | Make a day of a repeating entry like the others again, that was changed or removed alone. |
+| `schedule.read` | main | S0 | What is typed of when an entry is, as toft reads it (screens only). |
 | `schedule.remove` | main | S1 | Remove an entry, or one day of one that repeats. |
 | `schedule.show` | main | S0 | Show an entry: when it is, how it repeats, its text and its links both ways. |
 | `schedule.undo` | main | S1 | Undo one of your last changes to the schedule. |
 | `schedule.undoable` | main | S0 | The changes that `schedule.undo` can still take back, the newest first (screens only). |
+| `schedule.unplanned` | main | S0 | List the tasks due this week, or late, that no time is set aside for. |
 | `schedule.update` | main | S1 | Change an entry: its title, time, length, rule, text or what it is about. |
 
 ## Features
@@ -118,6 +123,26 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
 - **A meeting's address.** The first web address in a description is the one it is joined at (`join`).
   toft opens none by itself. A password for the meeting in it (`?pwd=`) may stay; any other secret is
   refused, as everywhere in toft.
+- **Meeting notes.** `toft schedule notes "Grants review" --on 2026-12-24` makes that day's: a document
+  of the kind *meeting notes*, titled with the entry and its day, and linked to the entry. The next
+  time it says which document that is and makes nothing. Each day of a series has its own, and they
+  go with the day when the series is moved. Needs `toft-docs`.
+- **Tasks that are due** show in the list on their day, under the entries. They are no entries: move
+  one with `toft work set-due`. Needs `toft-work`.
+- **Free hours and time for tasks.** What is free between the meetings and the time blocks, your own
+  and Personal's; a deadline takes no time, and an entry of whole days takes the whole day:
+
+  ```sh
+  toft schedule free                             # an hour or more, this week from now on
+  toft schedule free "next week" --length "2 h"
+  toft schedule unplanned                        # tasks due this week, or late, with no time set aside
+  toft work create "Load the grants" --due "fri"
+  toft schedule create "Load the grants" --day "fri" --at 9:00 --kind time_block --about "Load the grants"
+  ```
+
+  They are looked for Monday to Friday, 09:00 to 17:00. For other days or hours:
+  `toft.init(schedule=ScheduleConfig(free_days=("Mon", "Tue"), free_from="08:00"))`, with
+  `from toft_schedule.configs import ScheduleConfig`.
 - **Undo** takes back one change whole, once and for an hour: `toft schedule undo RUN_ID` with the
   `undo` of the answer. A removed entry also comes back with `toft artifacts set-status ID active`.
 - **Personal's entries** show in a tenant's week as `personal:TITLE`, to read. They are changed in a

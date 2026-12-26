@@ -65,6 +65,14 @@ class EntryParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class ShowParams(EntryParams):
+    on: str | None = _on(
+        "Of one that repeats, what that day has: 24 Dec, or the day and the time it has in its "
+        "series, 2026-12-24T14:30."
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class CreateParams(Params):
     title: str = field(
         metadata={"help": "What it is: one line.", "positional": True, "unrecorded": True}
@@ -113,10 +121,32 @@ class UpdateParams(EntryParams):
 
 
 @dataclass(frozen=True, kw_only=True)
+class ReadParams(Params):
+    """What is typed of when an entry is: as `schedule.create` takes it, or with `entry` as
+    `schedule.update` does."""
+
+    entry: str | None = _words("The entry that is changed. Default: a new one.")
+    on: str | None = _on(WHICH_HELP)
+    every: bool = field(default=False, metadata={"help": EVERY_HELP})
+    kind: Kind | None = _given(KIND_HELP)
+    day: str | None = _given(DAY_HELP)
+    at: str | None = _given(AT_HELP)
+    length: str | None = _given(LENGTH_HELP)
+    all_day: bool | None = _given("Whether it lasts whole days, with no time.")
+    repeat: str | None = _given(REPEAT_HELP)
+    clock: str | None = _given(CLOCK_HELP)
+
+
+@dataclass(frozen=True, kw_only=True)
 class RemoveParams(EntryParams):
     on: str | None = _on(WHICH_HELP)
     every: bool = field(default=False, metadata={"help": EVERY_HELP})
     seen: str | None = _given("The `edit` it had when you read it: refused when it has another.")
+
+
+@dataclass(frozen=True, kw_only=True)
+class NotesParams(EntryParams):
+    on: str | None = _on(WHICH_HELP)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -145,6 +175,22 @@ class ImportParams(Params):
         "The `seen` of the --dry-run you looked at: when the file was changed since, nothing is "
         "added (FILE_CHANGED)."
     )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ImportSentParams(Params):
+    name: str = field(
+        metadata={"help": "The name of the file that the bytes are.", "unrecorded": True}
+    )
+    bytes: int | None = field(
+        default=None, metadata={"help": "How many there are, when the value is read as it comes."}
+    )
+    dry_run: bool = field(
+        default=False, metadata={"help": "List what would be added, and add nothing."}
+    )
+    since: str | None = _given("Only what is on this day or later.")
+    leave_out: list[str] | None = _given("Events not to add, each by its `key`.")
+    seen: str | None = _given("The `seen` of the dry run that was looked at.")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -189,16 +235,30 @@ class DoctorParams(Params):
     )
 
 
+DAYS_HELP = (
+    "today, tomorrow, week (Monday to Sunday), next week, month, next month, a day, or days "
+    "from..to (2026-12-01..2026-12-24). Default: week."
+)
+
+
+@dataclass(frozen=True, kw_only=True)
+class FreeParams(Params):
+    when: str = field(default="week", metadata={"help": DAYS_HELP, "positional": True})
+    length: str = field(
+        default="1 h", metadata={"help": "Only what is this long or longer: 30 min, 2 h."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class UnplannedParams(Params):
+    when: str | None = _given(
+        "Those due until the end of: today, next week, a day. Default: this week."
+    )
+
+
 @dataclass(frozen=True, kw_only=True)
 class ListParams(Params):
-    when: str = field(
-        default="week",
-        metadata={
-            "help": "today, tomorrow, week (Monday to Sunday), next week, month, next month, a "
-            "day, or days from..to (2026-12-01..2026-12-24). Default: week.",
-            "positional": True,
-        },
-    )
+    when: str = field(default="week", metadata={"help": DAYS_HELP, "positional": True})
     kind: Kind | None = _given("Only this kind.")
     title: str | None = _words("Only those with these words in their title, in any order and case.")
     level: Literal["tenant", "personal"] | None = _given(

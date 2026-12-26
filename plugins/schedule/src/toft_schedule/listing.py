@@ -1,5 +1,6 @@
-"""What reads the schedule: the entries of some days, one entry with all there is about it, and the
-titles shell completion takes. Each reads what there is and makes nothing.
+"""What reads the schedule: the entries of some days with the tasks that are due then, one entry or
+one day of it with all there is about it, and the titles shell completion takes. Each reads what
+there is and makes nothing.
 
 A repeating entry is there on every day it falls on, worked out for the days asked for alone, so a
 week costs the same however long ago a series began. Personal's are read apart from the tenant's:
@@ -7,174 +8,44 @@ whatever is wrong with its catalogs is a warning, and the tenant's own list stan
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from toft.contracts import Issue
-from toft.core.days import monday, parse_day
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, about
 from toft.core.personal import from_tenant
 from toft.core.search import folded, folded_words, holds_words
-from toft.dispatch import Outcome, Request
+from toft.dispatch import HandlerContext, Outcome, Request
 from toft_schedule import clock
 from toft_schedule.addresses import addresses
 from toft_schedule.base import ScheduleRead
-from toft_schedule.entries import REPAIR, Entries
-from toft_schedule.occurring import Occurrence, occurrence, occurrences, rule_of
-from toft_schedule.params import ENTRY, EntryParams, ListParams, NamesParams, invalid
-from toft_schedule.telling import Line, changed_days, line_of, when_of, when_said, words_of
-from toft_schedule.times import NO_ZONE, refuse_far
+from toft_schedule.changes import found_on
+from toft_schedule.entries import Entries, Entry
+from toft_schedule.occurring import Occurrence, next_ones, occurrence, rule_of
+from toft_schedule.params import ENTRY, ListParams, NamesParams, ShowParams, invalid
+from toft_schedule.reading import RANGE, Read, days_of, order
+from toft_schedule.telling import Line, changed_days, when_of, when_said, words_of
+from toft_schedule.times import clock_changes
 
+TASKS = 1_000  # that are due in the days of one list
 NAMES = 1_000  # the titles shell completion takes
 COMING = 5  # of the days a series is on next, how many its page shows
-LONGEST = 366  # days one list covers
-AHEAD = 366 * 9  # days in which each rule falls on a day again: 29 February comes in eight years
-RANGE = ".."
 LINE = {
     "day": str, "at": str, "until": str, "title": str, "kind": str, "length": str, "repeats": str,
     "changed": bool, "level": str, "on": str, "id": str,
 }  # fmt: skip
-
-
-def days_of(when: str, today: date) -> tuple[date, date]:
-    """The first and the last day `when` says."""
-    this = monday(today)
-    word = " ".join(when.casefold().replace("-", " ").replace("_", " ").split())
-    match word:
-        case "week":
-            return this, this + timedelta(days=6)
-        case "next week":
-            return this + timedelta(days=7), this + timedelta(days=13)
-        case "month":
-            return _month(today)
-        case "next month":
-            return _month(_month(today)[1] + timedelta(days=1))
-    if RANGE not in when:
-        day = parse_day(when, "when", today)
-        return day, day
-    first, _, last = when.partition(RANGE)
-    if not first.strip() or not last.strip():
-        raise invalid(
-            "`when` has one end only", "Give the first day and the last: 2026-12-01..2026-12-24."
-        )
-    start, end = (parse_day(day, "when", today) for day in (first, last))
-    for day in (start, end):
-        refuse_far(day, "when")
-    if start > end:
-        raise invalid(
-            "`when` ends before it begins",
-            "Give the first day, then the last: 2026-12-01..2026-12-24.",
-        )
-    if (end - start).days >= LONGEST:
-        raise invalid(f"`when` is over {LONGEST} days", "Ask for a year at most.")
-    return start, end
-
-
-def _month(day: date) -> tuple[date, date]:
-    first = day.replace(day=1)
-    return first, (first + timedelta(days=31)).replace(day=1) - timedelta(days=1)
-
-
-@dataclass
-class Read:
-    """The entries of some days, as they are read: the lines, and what was left out."""
-
-    its: Entries
-    start: date
-    end: date
-    here: ZoneInfo
-    lost: int = 0  # their artifact is gone
-    damaged: int = 0  # their rule can't be read
-    elsewhere: int = 0  # this computer hasn't got the time zone they go by
-
-    def lines(self, personal: bool) -> Iterator[Line]:
-        """One level's, each day of an entry one line."""
-        for one, title, ref in self.found(personal):
-            yield line_of(one, title, self.here) | {
-                "id": ref,
-                "level": self.its.level(personal),
-                "read_only": self.its.read_only(personal),
-            }
-
-    def found(self, personal: bool) -> Iterator[tuple[Occurrence, str, str]]:
-        catalog = self.its.catalog(personal=personal)
-        if catalog is None:
-            return
-        with catalog:
-            rows = catalog.between(self.start, self.end)
-            days = catalog.days([row.id for row in rows])
-        about = self.its.about([row.id for row in rows], personal=personal)
-        self.its.unsaid(*(day.title for each in days.values() for day in each if day.title))
-        for row in rows:
-            if row.id not in about:
-                self.lost += 1
-                continue
-            if about[row.id]["status"] != "active":
-                continue
-            try:
-                found = occurrences(row, days[row.id], self.start, self.end, self.here)
-            except HandlerError as exc:
-                self.damaged += exc.code == "INVALID_PARAMS"
-                self.elsewhere += exc.code == "ZONE_UNKNOWN"
-                continue
-            for one in found:
-                yield one, str(about[row.id]["name"]), str(about[row.id]["id"])
-
-    def warnings(self) -> list[Issue]:
-        """What was left out, and why: no entry is missing without a word."""
-        said = []
-        if self.lost:
-            said.append(
-                Issue(
-                    "ENTRY_UNREGISTERED",
-                    f"{self.lost} entry(s) are left out: toft's artifacts lost them, and their "
-                    "titles",
-                    f"Bring them back into the lists: {REPAIR}",
-                    ErrorCategory.CONFLICT,
-                )
-            )
-        if self.damaged:
-            said.append(
-                Issue(
-                    "ENTRY_DAMAGED",
-                    f"{self.damaged} entry(s) are left out: toft can't read their repeat rule",
-                    f"See which, and what to do: {REPAIR.removesuffix(' --repair')}",
-                    ErrorCategory.CONFLICT,
-                )
-            )
-        if self.elsewhere:
-            said.append(
-                Issue(
-                    "ZONE_UNKNOWN",
-                    f"{self.elsewhere} entry(s) are left out: they go by the clock of a time zone "
-                    "this computer hasn't got",
-                    NO_ZONE,
-                    ErrorCategory.RESOURCE,
-                )
-            )
-        return said
-
-
-def order(line: Line) -> tuple[Any, ...]:
-    """By the day it is shown under, the whole days first, then by the moment: an hour that comes
-    twice is in order too."""
-    timed = not line["all_day"]
-    ends = [datetime.fromisoformat(line[end]) for end in ("start", "end")]
-    moments = [f"{end.astimezone(UTC) if timed else end:%Y-%m-%dT%H:%M}" for end in ends]
-    return (line["day"], timed, *moments, line["title"])
+DUE = {"due": str, "title": str, "status": str, "priority": str, "level": str, "id": str}
 
 
 class List(ScheduleRead):
     """List the entries of a week, or of the days you name, in the order they come.
 
-    One that repeats is there on every day it falls on."""
+    One that repeats is there on every day it falls on. The open tasks that are due then are listed
+    beside them: they are no entries, and move when their due date does."""
 
     name = "schedule.list"
     params_cls = ListParams
-    tables = {"entries": LINE}
+    tables = {"entries": LINE, "tasks": DUE}
 
     def on_handle(self, request: Request[ListParams]) -> Outcome:
         p, its, here = request.params, self.entries, clock.zone()
@@ -196,9 +67,44 @@ class List(ScheduleRead):
         lines = [line for line in lines if p.kind in (None, line["kind"])
                  and holds_words(line["title"], words)]  # fmt: skip
         lines.sort(key=order)
-        report = {"from": str(start), "to": str(end), "zone": here.key, "entries": lines,
-                  "total": len(lines)}  # fmt: skip
-        return Outcome(report=report, warnings=(*warnings, *read.warnings()))
+        tasks, left_out = ([], []) if p.kind else self.due(start, end, p)
+        report = {
+            "from": str(start), "to": str(end), "zone": here.key,
+            "now": clock.now().astimezone(here).isoformat(timespec="minutes"), "entries": lines,
+            "total": len(lines), "tasks": tasks,
+            "clock_changes": [
+                {"day": str(one.day), "turn": one.turn, "from": one.begins, "until": one.ends}
+                for one in clock_changes(here, start, end)
+            ],
+        }  # fmt: skip
+        return Outcome(report=report, warnings=(*warnings, *read.warnings(), *left_out))
+
+    def due(self, start: date, end: date, p: ListParams) -> tuple[list[Line], list[Issue]]:
+        """The tasks to do that are due on those days, as `work` has them now."""
+        return due_tasks(self.context, f"{start}{RANGE}{end}", title=p.title, level=p.level)
+
+
+def due_tasks(context: HandlerContext, due: str, **params: Any) -> tuple[list[Line], list[Issue]]:
+    """The tasks to do that are `due` then. A list of the schedule stands without them, and says
+    so."""
+    asked = context.dispatch("work.list", check=False, due=due, limit=TASKS, **params)
+    if not asked.ok:
+        issue = asked.errors[0]
+        if issue.code == "UNKNOWN_OPERATION":  # toft without that plugin has no tasks
+            return [], []
+        message = f"the tasks that are due are left out: {issue.message}"
+        return [], [Issue(issue.code, message, issue.hint, issue.category)]
+    warnings = list(asked.warnings)
+    if (more := asked.report["total"] - len(asked.report["tasks"])) > 0:
+        warnings.append(
+            Issue(
+                "TASKS_LEFT_OUT",
+                f"{more:,} of the tasks that are due are left out",
+                "See them all: toft work list --due week, or fewer days here.",
+                ErrorCategory.RESOURCE,
+            )
+        )
+    return list(asked.report["tasks"]), warnings
 
 
 def refuse_no_level(its: Entries, level: str | None) -> bool:
@@ -216,38 +122,49 @@ def refuse_no_level(its: Entries, level: str | None) -> bool:
 class Show(ScheduleRead):
     """Show an entry: when it is, how it repeats, its text and its links both ways.
 
-    Of one that repeats, also the days it is on next, and those that are not as the others."""
+    Of one that repeats, also the days it is on next, and those that are not as the others. With
+    --on, what one day of it has, which may have a title, a time and a text of its own."""
 
     name = "schedule.show"
-    params_cls = EntryParams
+    params_cls = ShowParams
     tables = {
         "days": {"day": str, "what": str, "when": str, "title": str, "in_series": bool, "on": str},
         "links": {"direction": str, "type": str, "id": str, "name": str},
     }
 
-    def on_handle(self, request: Request[EntryParams]) -> Outcome:
-        its, here, today = self.entries, clock.zone(), clock.today()
-        entry = its.named(request.params.entry)
+    def on_handle(self, request: Request[ShowParams]) -> Outcome:
+        p, its, here, today = request.params, self.entries, clock.zone(), clock.today()
+        entry = its.named(p.entry)
         row = entry.whole
         changed = {day.day: day for day in entry.days}
         first = occurrence(row, row.time.day, here)
-        if row.repeat is None and (own := changed.get(str(row.time.day))) and not own.gone:
+        if p.on is not None:
+            with about("on"):
+                first = found_on(entry, p.on, here, today)
+        elif row.repeat is None and (own := changed.get(str(row.time.day))) and not own.gone:
             first = occurrence(row, row.time.day, here, own)
-        coming = occurrences(row, entry.days, today, today + timedelta(days=AHEAD), here)
+        is_one = p.on is not None
+        text = first.description if is_one else row.description
+        coming = next_ones(row, entry.days, today, here, COMING)
+        ahead = {"on": coming[0].ref, "day": str(coming[0].span.first)} if coming else None
         linked = self.context.dispatch("artifacts.related", id=entry.ref)
-        found = addresses(row.description)
+        found = addresses(text)
         report = {
             "id": entry.ref,
-            "title": entry.title,
-            "kind": row.kind,
+            "title": (is_one and first.change and first.change.title) or entry.title,
+            "kind": first.kind if is_one else row.kind,
+            "on": first.ref if is_one else None,
+            "changed": is_one and first.change is not None,
             "when": when_said(first.span, today),
             **when_of(first.time, first.span, here),
             "repeat": row.repeat,
             "repeats": words_of(row.repeat),
             "last": row.last if row.repeat and rule_of(row.repeat).count else None,
-            "coming": [when_said(one.span, today) for one in coming[:COMING]],
+            "coming": [when_said(one.span, today) for one in coming],
+            "next": ahead if row.repeat else None,
             "days": changed_days(row, entry.days, here, today),
             "join": found[0] if found else None,
+            "document": self.notes_of(entry, first),
             "links": linked.report["links"],
             "tags": list(entry.about["tags"]),
             "imported": row.uid is not None,
@@ -257,9 +174,19 @@ class Show(ScheduleRead):
             "created_at": entry.about["created_at"],
             "updated_at": entry.about["updated_at"],
             "edit": row.edit,
-            "description": row.description,
+            "description": text,
         }
         return Outcome(report=report, warnings=linked.warnings)
+
+    def notes_of(self, entry: Entry, one: Occurrence) -> str | None:
+        """The document that has the meeting notes of that day."""
+        catalog = None if entry.personal else self.entries.catalog()
+        if catalog is None:
+            return None
+        with catalog:
+            kept = {row.day: row.document for row in catalog.notes([entry.id])}
+        document = kept.get(str(one.key))
+        return document if document and document in self.entries.written([document]) else None
 
 
 class Names(ScheduleRead):

@@ -207,6 +207,45 @@ class Time:
         )  # fmt: skip
 
 
+@dataclass(frozen=True, kw_only=True)
+class ClockChange:
+    """What a day's clock has not got (`forward`: from 02:00 to 03:00 there is nothing), or has
+    twice (`back`: from 02:00 to 03:00, and again)."""
+
+    day: date
+    turn: Turn
+    begins: str
+    ends: str
+
+
+def clock_changes(here: ZoneInfo, start: date, end: date) -> list[ClockChange]:
+    """When the clocks of `here` change on a day from `start` to `end`: a page that draws the hours
+    of a day has to know which it hasn't got."""
+    step, minute = timedelta(hours=12), timedelta(minutes=1)
+    at = datetime.combine(start, datetime.min.time(), UTC) - 2 * step
+    until, found = datetime.combine(end, datetime.min.time(), UTC) + 4 * step, []
+    while at < until:
+        before, after = (_offset(moment.astimezone(here)) for moment in (at, at + step))
+        if before != after:
+            low, high = at, at + step
+            while high - low > minute:
+                middle = low + (high - low) // 2
+                if _offset(middle.astimezone(here)) == before:
+                    low = middle
+                else:
+                    high = middle
+            turned = high.replace(second=0, microsecond=0, tzinfo=None)
+            first, last = sorted((turned + before, turned + after))
+            if start <= first.date() <= end:
+                ends = f"{last:%H:%M}" if last.date() == first.date() else "24:00"
+                turn: Turn = "forward" if after > before else "back"
+                found.append(
+                    ClockChange(day=first.date(), turn=turn, begins=f"{first:%H:%M}", ends=ends)
+                )
+        at += step
+    return found
+
+
 def _offset(at: datetime) -> timedelta:
     offset = at.utcoffset()
     assert offset is not None  # each has a zone

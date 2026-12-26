@@ -6,6 +6,7 @@ import { inPage } from '../src/undos'
 import { GLOBAL, GROUPS } from '../src/screens'
 import { artifactOf, formOf, initiativeOf, LOOK, madeOf, REAL, taskOf, TASKS } from './answers'
 import './drawing'
+import { REVIEW, SCHEDULED } from './scheduling'
 import { type Answers, type Asked, open, refused, row, settled, undoneBy } from './page'
 
 const RUNS = '/api/levels/acme/runs'
@@ -205,6 +206,8 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
   tasks: { at: 'tasks?priority=normal', answers: { '/api/levels/acme/tasks': lots } },
   initiatives: { at: 'initiatives?archived=yes', answers: { '/api/levels/acme/initiatives': REAL.initiatives.with_archived } },
   'initiatives/:id': { at: `initiatives/${MOVING.id}`, answers: { [`/api/levels/acme/initiatives/${MOVING.id}`]: MOVING } },
+  schedule: { at: 'schedule?when=2026-12-21', answers: SCHEDULED },
+  'schedule/:id': { at: `schedule/${REVIEW}?on=2026-12-24T14:30`, answers: SCHEDULED },
   'tasks/:id': { at: 'tasks/W', answers: { '/api/levels/acme/tasks/W': weekly } },
 }
 const { every } = REAL.global
@@ -223,6 +226,7 @@ export const addresses = [
   ...['dwh', REAL.vault.archived.profile.id].map((one) => ({ path: 'vault/:profile', address: `/l/acme/vault/${one}`, typed: undefined, answers: ofVault })),
   // with an edit that is not saved
   { path: 'queries/:name', address: '/l/acme/queries/orders', typed: undefined, answers: { '/api/levels/acme/query/orders': REAL.queries.typed.query } },
+  { path: 'schedule', address: '/l/acme/schedule?when=2026-12', typed: undefined, answers: SCHEDULED },
   { path: GLOBAL.path, address: '/global?show=tasks&by=day', typed: undefined, answers: EVERY_LEVEL },
   ...SCREENS.flatMap(({ path, across }) => (across ? [{ path: `global/${path}`, address: `/global/${path}`, typed: undefined, answers: {} }] : [])),
 ]

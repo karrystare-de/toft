@@ -58,6 +58,19 @@ def s() -> Iterator[Session]:
 
 
 @pytest.fixture
+def full(monkeypatch, clock) -> Iterator[Session]:
+    """A tenant's session that has tasks and documents too."""
+    import toft_docs
+    import toft_work
+
+    for module in ("toft_work", "toft_docs"):
+        monkeypatch.setattr(f"{module}.clock.now", clock)
+    monkeypatch.setattr("toft_work.clock.today", lambda: clock.at.date())
+    with inline_session(modules=(*MODULES, toft_work.MODULE, toft_docs.MODULE)) as session:
+        yield session
+
+
+@pytest.fixture
 def personal(s) -> Iterator[Session]:
     """A personal session beside `s` (tenant t, which made personal with it)."""
     with inline_session("personal", modules=MODULES) as session:
@@ -121,8 +134,8 @@ def runs(where: str = "") -> int:
     return rows(f"SELECT count(*) FROM runs {where}", module="runs")[0][0]
 
 
-def show(s: Session, entry: str) -> dict[str, Any]:
-    return ok(s.dispatch("schedule.show", entry=entry))
+def show(s: Session, entry: str, **given: Any) -> dict[str, Any]:
+    return ok(s.dispatch("schedule.show", entry=entry, **given))
 
 
 def listed(s: Session, when: str = "week", **params: Any) -> list[dict[str, Any]]:

@@ -9,15 +9,18 @@ from toft_schedule.catalog import ScheduleCatalog
 from toft_schedule.changes import HANDLERS as CHANGES
 from toft_schedule.configs import ScheduleConfig
 from toft_schedule.doctor import Doctor
+from toft_schedule.free import HANDLERS as FREE
 from toft_schedule.importing import HANDLERS as IMPORTING
 from toft_schedule.listing import HANDLERS as READS
 from toft_schedule.params import ENTRY
+from toft_schedule.saying import HANDLERS as SAYING
 from toft_schedule.undo import HANDLERS as UNDOING
+from toft_schedule.written import HANDLERS as WRITTEN
 
 MODULE = ModuleSpec(
     "schedule",
     ScheduleConfig,
-    (*READS, *CHANGES, *IMPORTING, *UNDOING, Doctor),
+    (*READS, *FREE, *SAYING, *CHANGES, *WRITTEN, *IMPORTING, *UNDOING, Doctor),
     artifact_types=(ENTRY,),
     shared_names=(ENTRY,),  # two meetings may have one title
     catalog=ScheduleCatalog,
