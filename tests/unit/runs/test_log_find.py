@@ -154,6 +154,9 @@ def test_a_position_past_the_end_finds_nothing_and_is_no_error(s, running_job):
 # -- a long log ---------------------------------------------------------------------------------
 
 
+OVER = -1.0  # a time that is over at once: a clock may stand still for some milliseconds
+
+
 @pytest.fixture(params=["whole", "in small parts", "a part at a time"])
 def in_parts(request, monkeypatch) -> None:
     """How much is looked through at once, and in one answer: neither may change what is found."""
@@ -163,7 +166,7 @@ def in_parts(request, monkeypatch) -> None:
         monkeypatch.setattr(log_finding, "MOST", 1024)
         monkeypatch.setattr(log_finding, "REST", 40)
     if request.param == "a part at a time":
-        monkeypatch.setattr(log_finding, "TAKES_S", 0.0)
+        monkeypatch.setattr(log_finding, "TAKES_S", OVER)
 
 
 def searched(log: bytes, text: str, *, back: bool = False) -> list[int]:
@@ -216,6 +219,19 @@ def test_one_very_long_line_is_looked_through_in_stretches_and_none_is_cut(s, ru
         assert any(hit["at"] - 7 <= at < hit["end"] for hit in found), at
 
 
+@pytest.mark.usefixtures("in_parts")
+@pytest.mark.parametrize("before", range(3))
+def test_a_stretch_begins_with_a_whole_letter(s, running_job, before):
+    """A letter of three bytes stands over where a stretch would end."""
+    log = ("." * before + "ộ" * log_finding.LONG + "\n").encode()
+    write(running_job, log)
+    hits = list(each(s, running_job.run_id, "ộ"))
+    assert [hit["at"] for hit in hits] == [0, *(hit["end"] for hit in hits[:-1])]
+    assert len(hits) > 2
+    for hit in hits:
+        log[hit["at"] : hit["end"]].decode("utf-8")  # it raises when one is cut
+
+
 def test_a_line_of_10_mb_is_looked_through_quickly(s, running_job):
     write(running_job, b"a b=c " * 1_700_000 + b"needle\n")
     began = time.perf_counter()
@@ -237,6 +253,17 @@ def test_a_log_of_200_mb_is_looked_through_in_parts_that_can_be_stopped(s, runni
         at = {"after": said["reached"]}
     assert said["found"]["line"] == said["found"]["lines"] == 200_000_000 // len(line) + 1
     assert longest < 3.0, f"one of {asked} answers took {longest:.2f} s"
+
+
+def test_an_answer_says_how_far_it_got_once_its_time_is_over(s, running_job, monkeypatch):
+    monkeypatch.setattr(log_finding, "TAKES_S", OVER)
+    monkeypatch.setattr(log_finding, "FIRST", 256)
+    write(running_job, "needle\n" + "row\n" * 1000 + "needle\n")
+    on = look(s, running_job.run_id, "needle", after=7)
+    assert (on["found"], on["done"]) == (None, False) and 7 < on["reached"] < 600
+    back = look(s, running_job.run_id, "needle", before=on["size"] - 7)
+    assert (back["found"], back["done"]) == (None, False)
+    assert on["size"] - 600 < back["reached"] < on["size"] - 7
 
 
 # -- what is hidden -----------------------------------------------------------------------------

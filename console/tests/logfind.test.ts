@@ -103,6 +103,15 @@ describe('finding in a run’s log', () => {
     expect(lit(page)).toEqual(['said <img src=x onerror=alert(1)> ^[[31mred^[[0m'])
     expect(page.all('.log img')).toEqual([])
   })
+  it('asks once for what is typed in one go, not once a letter', async () => {
+    const page = await shown({})
+    await finds(page, 'ro')
+    const looked = () => page.asked.filter(({ method, path }) => `${method} ${path}` === FIND).map(({ body }) => (body as { text: string }).text)
+    expect(looked()).toEqual(['ro'])
+    for (const typed of ['row', 'row 1', 'row 16']) { await page.fill('Find in the log', typed); await later(50) }
+    await later(200)
+    expect(looked()).toEqual(['ro', 'row 16'])
+  })
   it('sends the words in no address, and keeps them nowhere', async () => {
     const page = await shown({})
     const kept = [vi.spyOn(Storage.prototype, 'setItem'), vi.spyOn(history, 'replaceState'), vi.spyOn(history, 'pushState')]

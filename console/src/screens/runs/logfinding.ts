@@ -49,7 +49,6 @@ export function useLogFind({ address, show }: With) {
     try {
       for (;;) {
         const said = await post<Answer>(address(), by === 1 ? { text, after: at ?? 0 } : { text, before: at ?? END }, { signal })
-        signal.throwIfAborted()
         if (said.found) {
           await show(said.found, signal)
           signal.throwIfAborted()

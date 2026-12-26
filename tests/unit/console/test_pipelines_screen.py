@@ -16,7 +16,7 @@ import pytest
 
 from toft.console.rows import CELL_MAX
 from toft.console.screens import pipelines
-from toft.console.screens.verdicts import rows_shown, verdict_shown
+from toft.console.screens.verdicts import rows_shown, verdict_shown, verdicts_shown
 from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory
 from toft.core.ids import new_id
@@ -233,6 +233,17 @@ def test_a_very_long_value_in_a_row_is_cut_and_says_so_as_a_grids_cell_does():
 def test_what_a_rule_says_of_its_rows_is_cut_as_a_cell_is():
     said = verdict_shown(2, {"type": "range", "passed": False, "detail": "x" * 5000})
     assert (said["place"], said["type"], len(said["detail"])) == (2, "range", CELL_MAX)
+
+
+def test_a_rule_has_its_place_among_those_of_its_own_step():
+    said = [{"step": step, "type": "unique"} for step in ("first", "first", "second", "first")]
+    assert [(v["step"], v["place"]) for v in verdicts_shown(said)] == [
+        ("first", 1),
+        ("first", 2),
+        ("second", 1),
+        ("first", 3),
+    ]
+    assert [v["place"] for v in verdicts_shown([{}, {}])] == [1, 2]  # a table's, with no step
 
 
 def test_a_very_long_side_of_a_change_is_cut(start):

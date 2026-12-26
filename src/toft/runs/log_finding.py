@@ -5,7 +5,7 @@ before, over the whole of it: what `runs.log` reads a part of, a running job's a
 and after it, before a word is looked for in it, so that a secret is not found by its letters. The
 words themselves are in no run, no error and no answer.
 
-A long log is looked through a part at a time, and an answer takes about a second at most: it gives
+A long log is looked through a part at a time, and an answer takes half a second or so: it gives
 a line, or how far it got (`reached`), where the next one goes on, so that who asks can stop. A line
 that is longer than `LONG` is looked through in stretches, each as if it were a line, so that a hit
 is always near where a page begins to show it."""
