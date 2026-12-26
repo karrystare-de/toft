@@ -9,7 +9,7 @@ schedule.
 
 **Blocked by:** 56 Mockups: tasks, schedule, initiatives, templates, review queue, 60 Today
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The schedule (`schedule` plugin)", "Capture, the inbox and the day", "The
 plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "Screens"
