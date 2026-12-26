@@ -161,7 +161,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 - **A saved query is kept in the clear**, so keep no secret in one: it runs with a profile, and a
   value it needs is a bind. A save catches a URL with a login, a connection string with a
   password, a token known by its shape (GitHub's, Slack's, an AWS key id, a JWT, `sk-...`), a
-  private key, what follows `IDENTIFIED BY` or PostgreSQL's `PASSWORD`, and in a string
+  private key, what follows `IDENTIFIED BY` or PostgreSQL's `PASSWORD` (in a string or a comment
+  where a statement sets it: `-- ALTER USER a IDENTIFIED BY x`), and in a string
   `user/password@host` or `password=...` (in a comment the first, with a port, a service or
   `sqlplus` beside it). It does not catch what only you know to be one: a password compared to a
   column (`WHERE pin = '1234'`), in JSON, in a sentence (`-- the password is ...`), or cut in

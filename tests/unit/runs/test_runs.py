@@ -347,7 +347,7 @@ def test_a_run_whose_process_is_known_by_its_pid_alone_runs_while_the_pid_does(s
 
 
 def test_a_list_looks_each_process_up_once(s, monkeypatch):
-    """However many runs a process left: macOS starts `ps` for each look."""
+    """However many runs a process left: each look asks the system."""
     for _ in range(3):
         left_running(s, process_started="a start long gone")
         left_running(s)

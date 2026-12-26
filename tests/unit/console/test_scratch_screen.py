@@ -577,6 +577,8 @@ def test_the_texts_that_ran_last_are_told_once_each_the_newest_first(page):
     [
         ("postgresql://scott:tiger7f3a@db7/shop", "<connection string>"),
         ("password=tiger7f3a", "<redacted>"),
+        ("ALTER USER scott IDENTIFIED BY tiger7f3a", "IDENTIFIED BY <redacted>"),
+        ("ALTER ROLE bob PASSWORD 'tiger7f3a'", "PASSWORD '<redacted>'"),
     ],
 )
 def test_a_text_that_history_took_a_password_out_of_is_not_whole(page, comment, left):

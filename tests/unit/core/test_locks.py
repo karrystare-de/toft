@@ -5,6 +5,7 @@ locks of each runtime)."""
 from __future__ import annotations
 
 import errno
+import importlib
 import os
 import shutil
 import stat
@@ -38,6 +39,23 @@ def test_a_second_handle_in_this_process_is_refused(tmp_path):
     again = locks.try_lock(path)  # free at once once unlocked
     assert again is not None
     locks.unlock(again)
+
+
+def test_a_lock_someone_holds_is_told_from_a_folder_that_locks_no_file(tmp_path, monkeypatch):
+    path = tmp_path / "a.lock"
+    first = locks.lock_or_say(path)
+    assert first is not None and locks.lock_or_say(path) is None  # by the system's own refusal
+    locks.unlock(first)
+
+    def refused(*args: object) -> None:
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    module, call = ("msvcrt", "locking") if sys.platform == "win32" else ("fcntl", "flock")
+    monkeypatch.setattr(importlib.import_module(module), call, refused)
+    with pytest.raises(locks.NoLocks) as said:
+        locks.lock_or_say(path)
+    assert said.value.errno == errno.ENOLCK
+    assert locks.try_lock(path) is None
 
 
 def test_drop_releases_the_lock_and_removes_its_file(tmp_path):
