@@ -12,6 +12,7 @@ import DocumentPage from './screens/documents/DocumentPage.vue'
 import KnowledgeAcross from './screens/documents/KnowledgeAcross.vue'
 import KnowledgePage from './screens/documents/KnowledgePage.vue'
 import LastDocument from './screens/documents/LastDocument.vue'
+import { EveryLevelPage } from './screens/global/load'
 import GraphAcross from './screens/graph/GraphAcross.vue'
 import GraphPage from './screens/graph/GraphPage.vue'
 import { CapturePage, InboxAcross, InboxPage } from './screens/inbox/load'
@@ -361,10 +362,14 @@ export const STORAGE: Screen = {
   across: StorageAcross,
 }
 
-export const GLOBAL: Screen = later(
-  34, 'Global schedule and metrics', 'global', '0',
-  'The schedule of every level together, tenants as busy only, and their counts.',
-)
+export const GLOBAL: Screen = {
+  number: 34,
+  label: 'Global schedule and metrics',
+  path: 'global',
+  go: '0',
+  about: 'Every level side by side in counts, sizes and times, and nothing of what is in a tenant.',
+  pages: [{ path: 'global', view: EveryLevelPage, title: 'Global' }],
+}
 
 export const GROUPS: Group[] = [
   {

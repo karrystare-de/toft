@@ -207,6 +207,11 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
   'initiatives/:id': { at: `initiatives/${MOVING.id}`, answers: { [`/api/levels/acme/initiatives/${MOVING.id}`]: MOVING } },
   'tasks/:id': { at: 'tasks/W', answers: { '/api/levels/acme/tasks/W': weekly } },
 }
+const { every } = REAL.global
+/** With the month before, to pick from. */
+const EVERY_LEVEL: Answers = {
+  '/api/global': { ...every, trends: [...every.trends, { ...every.trends[0], by: 'month', begins: '2026-11-01' }] }, '/api/global/acme': REAL.global.acme,
+}
 export const SCREENS = GROUPS.flatMap((group) => group.screens)
 export const addresses = [
   ...SCREENS.flatMap((screen) => (screen.pages ?? [screen]).map(({ path }) => ({
@@ -218,7 +223,7 @@ export const addresses = [
   ...['dwh', REAL.vault.archived.profile.id].map((one) => ({ path: 'vault/:profile', address: `/l/acme/vault/${one}`, typed: undefined, answers: ofVault })),
   // with an edit that is not saved
   { path: 'queries/:name', address: '/l/acme/queries/orders', typed: undefined, answers: { '/api/levels/acme/query/orders': REAL.queries.typed.query } },
-  { path: GLOBAL.path, address: '/global', typed: undefined, answers: {} },
+  { path: GLOBAL.path, address: '/global?show=tasks&by=day', typed: undefined, answers: EVERY_LEVEL },
   ...SCREENS.flatMap(({ path, across }) => (across ? [{ path: `global/${path}`, address: `/global/${path}`, typed: undefined, answers: {} }] : [])),
 ]
 

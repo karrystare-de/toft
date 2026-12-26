@@ -11,9 +11,12 @@ const EVERY = 60_000 // ms: they change by the day, and asking reads every level
 const SIZES_EVERY = 10 * 60_000 // it reads every folder
 const SOON = 15_000 // when one could not be told, such as a level that is being restored
 
-/** The numbers of the levels, with the sizes of `sized` (null: of none) as they come. */
-export function useNumbers(sized: () => string[] | null) {
+/** The numbers of the levels, with the sizes of those that `sizedOf` names (null: of none) as they
+ * come. `one`: the page is of that one alone, so what can't be read of the others is not said on it;
+ * of that one it is, with its sizes. */
+export function useNumbers(sizedOf: (numbers: Numbers | null) => string[] | null, { one }: { one?: true } = {}) {
   const quick = shallowRef<Numbers | null>(null)
+  const sized = () => sizedOf(quick.value)
   const sizes = shallowRef<Record<string, { told: Numbers; asked: number }>>({})
   useKept('numbers', quick)
   useKept('sizes', sizes)
@@ -21,6 +24,7 @@ export function useNumbers(sized: () => string[] | null) {
     ask: (signal) => get(ofGlobal(), {}, signal),
     got: (answer) => { quick.value = answer },
     every: () => EVERY,
+    own: one && 'all',
   })
   usePoll({
     ask: async (signal) => {
@@ -44,7 +48,11 @@ export function useNumbers(sized: () => string[] | null) {
     },
     key: () => sized()?.join('/') ?? '', // no level's name has one
   })
-  const numbers = computed(() => quick.value && withSizes(quick.value, Object.values(sizes.value).map(({ told }) => told)))
+  const numbers = computed(() => {
+    const told = Object.values(sizes.value).map((some) => some.told)
+    const all = quick.value ?? (one && told[0]) // of the one that the page is of, its own answer says it all
+    return all ? withSizes(all, told) : null
+  })
   return { numbers, failure }
 }
 

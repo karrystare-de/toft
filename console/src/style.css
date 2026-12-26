@@ -459,10 +459,11 @@ table.tasks { min-width: 700px; table-layout: fixed; }
 .group > .row { gap: 8px; }
 .none { padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: 8px; background: var(--white); color: #4a4c52; }
 .tenants { min-width: 720px; table-layout: fixed; }
-.tenants th:nth-child(1) { width: 24%; }
-.tenants th:nth-child(2) { width: 72px; }
-.tenants th:nth-child(3), .tenants th:nth-child(4) { width: 14%; }
-.tenants th:nth-child(6) { position: relative; width: 200px; } /* it holds its hidden name, which else widens the page beside */
+.tenants :is(th, td):not(:first-child) { padding-inline: 6px; }
+.tenants th:nth-child(2) { width: 66px; }
+.tenants th:nth-child(3) { width: 98px; }
+.tenants th:is(:nth-child(4), :nth-child(5), :nth-child(6)) { width: 12.5%; }
+.tenants th:nth-child(7) { position: relative; width: 162px; } /* it holds its hidden name, which else widens the page beside */
 .tenants .named { align-items: flex-start; }
 .colour-button { min-width: 84px; justify-content: flex-start; }
 .colour-pop { width: 372px; }
@@ -1341,6 +1342,47 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
   .captures > li { scroll-margin-top: calc(var(--header, 53px) + 44vh + 24px); }
   .captures > li a { scroll-margin-top: inherit; }
 }
+
+/* the levels side by side */
+.every-level { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; font-size: 13px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.every-level a { color: inherit; text-decoration: none; }
+.every-level a:hover { color: var(--accent); text-decoration: underline; }
+.every-hatch { position: absolute; }
+.every-ground { fill: #e4e4df; }
+.every-line { fill: #6f7178; }
+.every-solid { fill: #45474d; }
+.every-failed { fill: var(--bad); }
+.every-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--ink-2); }
+.every-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.every-legend svg { width: 10px; height: 10px; flex: none; }
+.every-storage { max-width: 760px; }
+.every-storage table { border: 0; background: none; }
+.every-storage :is(th, td) { padding: 5px 0; border: 0; vertical-align: top; }
+.every-storage tbody th { width: 130px; padding-right: 12px; }
+.every-storage td > .small { display: block; }
+.every-share { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.every-share svg { flex: 1; min-width: 0; height: 14px; border-radius: 0 4px 4px 0; }
+.every-share b { min-width: 74px; text-align: right; white-space: nowrap; }
+.every-facts :is(th, td) { min-width: 92px; }
+.every-facts tbody th { width: 130px; background: var(--soft); font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.every-card { padding-bottom: 6px; }
+.every-trends { min-width: 660px; table-layout: fixed; border: 0; border-radius: 0; }
+.every-trends :is(th, td) { padding: 2px; border: 0; font-size: 11.5px; font-weight: 400; text-align: center; }
+.every-trends thead th { padding: 6px 0; border-bottom: 1px solid var(--line); background: none; line-height: 1.3; }
+.every-trends thead th:first-child { width: 104px; }
+.every-trends thead th:last-child { width: 66px; padding-right: 4px; text-align: right; }
+.every-trends thead b { font-weight: 600; color: var(--ink); }
+.every-trends tbody th { padding: 2px 4px 2px 0; text-align: left; color: var(--ink-2); }
+.every-trends tbody td { font-family: var(--mono); font-size: 11px; }
+.every-trends tbody td:last-child { padding-right: 4px; text-align: right; }
+.every-trends tbody tr:last-child > * { padding-bottom: 10px; }
+.every-trends .every-bars > * { padding: 6px 2px 0; border-bottom: 1px solid #9c9c95; vertical-align: bottom; }
+.every-trends .every-bars > th { padding: 0 4px 4px 0; }
+.every-bars svg { display: block; width: 26px; max-width: 70%; height: 50px; margin: 0 auto; }
+.every-bars .small { display: block; font-size: 11px; }
+.every-trends tbody .every-none { padding: 12px 2px; font: inherit; font-size: 12.5px; text-align: left; }
+.every-trends .is-off { background: var(--soft); }
+.every-trends tbody td.is-bad { color: var(--bad); font-weight: 700; }
 
 /* the row that has the focus */
 /* clear of the header, of its list's own head where that stays (`--list-head`), and of a notice; so is

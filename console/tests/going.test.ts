@@ -431,7 +431,7 @@ describe('the list', () => {
     expect(page.all(PANEL)).toEqual([])
     await later(60)
     expect(lines(page)).toHaveLength(33) // Quick capture has a key of its own
-    expect(lines(page)).toEqual(expect.arrayContaining(['Q Queries', 'D L Design library', 'F Search and commands (find)', 'X Review queue (cross them off) · not built yet', '0 Global schedule and metrics · not built yet']))
+    expect(lines(page)).toEqual(expect.arrayContaining(['Q Queries', 'D L Design library', 'F Search and commands (find)', 'X Review queue (cross them off) · not built yet', '0 Global schedule and metrics']))
     expect(page.all(`${PANEL} a b`).map((one) => one.textContent).join('')).toMatch(/^TIW/)
     expect(page.the(PANEL, '').textContent).toContain('G …')
     await key('Escape')

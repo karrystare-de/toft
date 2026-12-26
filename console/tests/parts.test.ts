@@ -1,6 +1,6 @@
 // What the shell gives every screen: a list with filters made of `useList` and `useFilters`
 // alone, and Global's own pages.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { get, inLevel } from '../src/api'
 import { useFilters } from '../src/filters'
@@ -13,7 +13,6 @@ const LIBRARY = GROUPS.flatMap((g) => g.screens).find((s) => s.path === 'library
 afterEach(() => {
   close()
   delete LIBRARY.pages
-  delete GLOBAL.pages
 })
 const page = (path: string, view: Page['view']): [Page] => [{ path, view, title: path }]
 
@@ -115,12 +114,15 @@ describe('a list screen', () => {
     })
 })
 
-it('Global opens its own page once it has one, and the others still ask for a level', async () => {
-  GLOBAL.pages = page(GLOBAL.path, defineComponent(() => () => h('h1', 'Every level')))
+it('Global opens its own page, and the other screens there still ask for a level', async () => {
   const shown = await open('/global')
-  expect(shown.the('h1', '').textContent).toBe('Every level')
+  await vi.dynamicImportSettled() // it comes in a file of its own
+  await settled()
+  expect(shown.the('h1', '').textContent).toBe('Global schedule and metrics')
   close()
   expect((await open('/global/dictionaries')).the('h1', '').textContent).toBe('Dictionaries: pick a level')
+  close()
+  expect((await open('/global/nowhere')).the('main', '').textContent).toContain('Nothing is at this address')
 })
 
 it('a page’s address holds any name as one part of it', () => {

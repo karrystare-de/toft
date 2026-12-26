@@ -214,6 +214,22 @@ describe('when a tenant was last active, and what it holds', () => {
     expect(fact(other, 'Last active')).toBe('not known')
     expect(fact(other, 'Holds')).toMatch(/^3 scopes, .*, and what can’t be read now$/)
   })
+  it('says nothing on a tenant’s page of what can’t be read of another, and waits for no answer of them all', async () => {
+    const about = (level: string) => ({ code: 'LEVEL_NOT_COUNTED', message: `not all of ${level} could be read: docs (CATALOG_OUTDATED)`, hint: null })
+    const all = { ...every, warnings: [about('borealis')] }
+    const mine = { ...told([some('acme', { size: '9.0 MiB' })]), warnings: [about('acme')] }
+    const list = await open('/l/personal/tenants', { ...server().answers, [ALL]: all })
+    expect(list.text).toContain('not all of borealis')
+    await close()
+    const page = await open('/l/personal/tenants/acme', { ...server().answers, [ALL]: all, [`${ALL}/acme`]: mine })
+    await settled()
+    expect(page.text).not.toContain('not all of borealis')
+    expect(page.text).toContain('not all of acme')
+    await close()
+    const alone = await open('/l/personal/tenants/acme', { ...server().answers, [ALL]: () => refused(500, 'X', 'no', 'Look.'), [`${ALL}/acme`]: mine })
+    await settled()
+    expect(fact(alone, 'Holds')).toMatch(/^9.0 MiB in 3 scopes/)
+  })
   it('of all of them is asked for again when a level could not be told, and no more often than that', async () => {
     let gone = true
     const page = await open('/l/personal/tenants/acme', {

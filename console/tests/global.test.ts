@@ -1,0 +1,270 @@
+// Screen 34: every level side by side, in numbers alone.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Held, Numbers, Stretch } from '../src/screens/global/shapes'
+import { monday, monthDay, plus } from '../src/days'
+import { type Answers, close, later, level, open, settled, type ShownPage, START } from './page'
+
+afterEach(close)
+const TODAY = '2026-12-22' // as `open` has it: a Tuesday
+
+const NONE = { runs: 0, failed: 0, job_seconds: 0, done: 0, open: 0, overdue: 0, created: 0, changed: 0 }
+const MIB = 2 ** 20
+const GIB = 2 ** 30
+const days = Array.from({ length: 15 }, (_, back) => plus(TODAY, back - 14))
+const weeks = Array.from({ length: 9 }, (_, back) => plus(monday(TODAY), 7 * (back - 8)))
+const BEGINS = { day: days, week: weeks, month: ['2026-11-01', '2026-12-01'] }
+
+/** The lines of a level that was there on these days, all alike but for what `told` says of one. */
+function lines(name: string, { from = '2026-01-01', to = TODAY, ...told }: { from?: string; to?: string } & Record<string, Partial<Stretch> | string> = {}): Stretch[] {
+  return Object.entries(BEGINS).flatMap(([by, begins]) => begins.flatMap((begin, n) => {
+    const next = begins[n + 1] ?? plus(TODAY, 1)
+    return next > from && begin <= to ? [{ level: name, by, begins: begin, ...NONE, ...(told[`${by}:${begin}`] as Partial<Stretch>) }] : []
+  }))
+}
+const held = (name: string, more: Partial<Held> = {}): Held => ({
+  name, status: 'active', created_at: '2026-03-02T08:00:00Z', archived_at: null, last_active: `${TODAY}T09:41:00Z`,
+  documents: 0, tasks: 0, open_tasks: 0, projects: 0, lake_tables: 0, runtimes: 0, scopes: 0, profiles: 0, queries: 0, pipelines: 0, lookups: 0, ...more,
+})
+const sizes = (bytes: number, lakes = 0, left = 0) => ({ bytes, lake_bytes: lakes, unread_folders: left, size: `${(bytes / GIB).toFixed(1)} GiB` })
+
+/** Personal and three tenants: acme works, borealis was archived on 30 November, dunmore was made today. */
+function world() {
+  const quick: Numbers = {
+    at: `${TODAY}T09:05:00Z`, unread: [],
+    levels: [
+      held('personal', { documents: 41 }),
+      held('acme', { documents: 1204, tasks: 214, open_tasks: 12, projects: 3, lake_tables: 18, runtimes: 2 }),
+      held('borealis', { status: 'archived', archived_at: '2026-11-30T12:00:00Z', last_active: '2026-11-28T12:00:00Z', tasks: 1 }),
+      held('dunmore', { created_at: `${TODAY}T08:00:00Z`, last_active: null }),
+    ],
+    trends: [
+      ...lines('personal'),
+      ...lines('acme', {
+        'week:2026-12-14': { runs: 40, failed: 2, job_seconds: 5400, done: 3, open: 14, overdue: 5, created: 20, changed: 1 },
+        'week:2026-12-21': { runs: 1, job_seconds: 60, done: 1, open: 12, overdue: 4 },
+        'day:2026-12-22': { runs: 1, job_seconds: 60, done: 1, open: 12, overdue: 4 },
+      }),
+      ...lines('borealis', { to: '2026-11-30', 'week:2026-11-23': { runs: 10, open: 1 }, 'week:2026-11-30': { open: 1 } }),
+      ...lines('dunmore', { from: TODAY }),
+    ],
+  }
+  const grown: Record<string, Partial<Stretch>> = {
+    'week:2026-12-14': { lake_size: 2 * GIB, lake_growth: 512 * MIB }, 'week:2026-12-21': { lake_size: 1.5 * GIB, lake_growth: -512 * MIB },
+    'month:2026-11-01': { lake_size: GIB, lake_growth: 256 * MIB }, 'month:2026-12-01': { lake_size: 1.5 * GIB, lake_growth: 512 * MIB },
+  }
+  const sized: Record<string, ReturnType<typeof sizes>> = { personal: sizes(GIB), acme: sizes(3 * GIB, 2 * GIB), borealis: sizes(0), dunmore: sizes(0) }
+  const one = (name: string): Numbers => ({
+    ...quick,
+    levels: quick.levels.filter((level) => level.name === name).map((level) => ({ ...level, ...sized[name] })),
+    trends: quick.trends.filter((line) => line.level === name).map((line) => ({ ...line, lake_size: 0, lake_growth: 0, ...(name === 'acme' ? grown[`${line.by}:${line.begins}`] : {}) })),
+  })
+  return { quick, sized, one }
+}
+const LEVELS = [
+  level('personal', 1, null), level('acme', 2, 'blue', { display_name: 'Acme Retail' }),
+  level('borealis', 3, 'brown', { status: 'archived', archived_at: '2026-11-30T12:00:00Z' }), level('dunmore', 4, 'teal'),
+]
+const answersOf = (of = world()): Answers => ({
+  '/api/start': { ...START, levels: LEVELS },
+  '/api/global': () => of.quick,
+  ...Object.fromEntries(of.quick.levels.map(({ name }) => [`/api/global/${name}`, () => of.one(name)])),
+})
+async function show(address = '/global', of = world()) {
+  return opened(address, answersOf(of))
+}
+async function opened(address: string, answers: Answers) {
+  const page = await open(address, answers)
+  await vi.dynamicImportSettled() // the page comes in a file of its own
+  await later(100)
+  return page
+}
+const at = () => location.pathname + location.search
+const said = (one: Element | null | undefined) => (one?.textContent ?? '').replace(/\s+/g, ' ').trim()
+/** The rows of a table, each with its cells. */
+const cells = (page: ShownPage, table: string) => page.all(`${table} tr`).map((row) => [...row.children].map(said))
+/** What the trends say of a level: its rows by name, without the bars. */
+function trend(page: ShownPage, name: string) {
+  const body = page.all('.every-trends tbody').find((one) => said(one.querySelector('th'))?.startsWith(name))
+  return Object.fromEntries([...body?.querySelectorAll('tr') ?? []].slice(1).map((row) => { const [first, ...rest] = [...row.children].map(said); return [first, rest] }))
+}
+const heads = (page: ShownPage) => page.all('.every-trends thead th').map(said)
+const card = (page: ShownPage) => page.the('.every-storage', '')
+
+describe('Global', () => {
+  it('says what each level holds, in a column of its own', async () => {
+    const page = await show()
+    expect(page.the('h1', '').textContent).toBe('Global schedule and metrics')
+    expect(cells(page, '.every-facts')).toEqual([
+      ['Fact', 'Personal', 'acme', 'borealis', 'dunmore'],
+      ['Status', 'active', 'active', 'archived 30 Nov', 'active'],
+      ['Created', '2 Mar', '2 Mar', '2 Mar', '22 Dec'],
+      ['Last active', expect.stringMatching(/^\d\d:41:00$/), expect.stringMatching(/^\d\d:41:00$/), expect.stringMatching(/^28 Nov /), 'not yet'],
+      ['Storage used', '1.0 GiB', '3.0 GiB', 'nothing yet', 'nothing yet'],
+      ['Documents', '41', '1,204', '0', '0'],
+      ['Tasks', '0', '214, 12 open', '1, none open', '0'],
+      ['Projects', '0', '3', '0', '0'], ['Lake tables', '0', '18', '0', '0'], ['Runtimes', '0', '2', '0', '0'],
+    ])
+  })
+
+  it('leads to a level by its name, and each goes by its own colour', async () => {
+    const page = await show()
+    for (const table of ['.every-storage', '.every-facts']) {
+      const links = page.all<HTMLAnchorElement>(`${table} a`)
+      expect(links.map(said)).toEqual(['Personal', 'acme', 'borealis', 'dunmore'])
+      expect(page.all(`${table} .level-square`).map((one) => [...one.classList].find((name) => name.startsWith('tone-')))).toEqual(['tone-personal', 'tone-blue', 'tone-brown', 'tone-teal'])
+    }
+    await page.click(page.the('.every-storage a', 'acme'))
+    expect(at()).toMatch(/^\/l\/acme\//)
+  })
+
+  it('draws the runs of the last nine weeks at first, one scale for all levels', async () => {
+    const page = await show()
+    expect(heads(page)).toEqual(['Level', ...weeks.map((begin, n) => `W${44 + n}${n === 8 ? 'so far' : monthDay(begin, TODAY)}`), 'in all'])
+    expect(trend(page, 'acme')).toEqual({
+      Runs: ['0', '0', '0', '0', '0', '0', '0', '40', '1', '41'], Failed: ['0', '0', '0', '0', '0', '0', '0', '2', '0', '2'],
+      'Job time, h': ['0', '0', '0', '0', '0', '0', '0', '1.5', '<0.1', '1.5'],
+    })
+    expect(trend(page, 'borealis')['Runs']).toEqual(['0', '0', '0', '0', '10', '0', '–', '–', '–', '10'])
+    expect(said(page.the('.every-trends caption', ''))).toBe('Runs by week in each level')
+    expect(page.text).toContain('Same scale for every level: the tallest bar is 40 runs.')
+    const [bars] = page.all('.every-trends tbody').slice(1).map((body) => [...body.querySelectorAll('td')].slice(0, 9))
+    expect(bars?.[7]?.title).toBe('acme, week 51, 14 Dec to 20 Dec: 40 runs, 2 failed, 1.5 h of job time')
+    expect(bars?.[8]?.title).toBe('acme, week 52, 21 Dec to today: 1 run, 0 failed, <0.1 h of job time')
+    const height = (one: Element | undefined) => [...one?.querySelectorAll('rect') ?? []].map((rect) => Number(rect.getAttribute('height')))
+    expect(height(bars?.[7])).toEqual([44, 2]) // 46 high, 2 of 40 failed
+    expect(height(bars?.[8])).toEqual([2]) // one of forty is still seen
+    expect(height(bars?.[0])).toEqual([])
+    const theirs = [...page.all('.every-trends tbody')[2]?.querySelectorAll('td') ?? []]
+    expect(theirs[4]?.title).toBe('borealis, week 48, 23 Nov to 29 Nov: 10 runs, 0 failed, 0 h of job time')
+    expect(theirs[7]?.title).toBe('borealis, week 51, 14 Dec to 20 Dec: archived')
+  })
+
+  it('draws another number, and by day, and keeps that in its address', async () => {
+    const page = await show()
+    await page.click(page.the('[role=radiogroup] label', 'Tasks'))
+    await settled()
+    expect(at()).toBe('/global?show=tasks')
+    expect(trend(page, 'acme')).toEqual({
+      Done: ['0', '0', '0', '0', '0', '0', '0', '3', '1', '4'], Open: ['0', '0', '0', '0', '0', '0', '0', '14', '12', '12 now'], Overdue: ['0', '0', '0', '0', '0', '0', '0', '5', '4', '4 now'],
+    })
+    expect(trend(page, 'borealis')['Open']?.at(-1)).toBe('1 now') // as it was archived
+    await page.click(page.the('[role=radiogroup] label', 'By day'))
+    await settled()
+    expect(at()).toBe('/global?show=tasks&by=day')
+    expect(heads(page).slice(0, 3)).toEqual(['Level', 'Tue8', 'Wed9'])
+    expect(heads(page).slice(-2)).toEqual(['Tueso far', 'in all'])
+    expect(page.all('.every-trends thead .is-off')).toHaveLength(4) // two weekends
+    expect(page.text).toContain('The last 15 days.')
+    await page.click(page.the('[role=radiogroup] label', 'Runs'))
+    await settled()
+    expect(at()).toBe('/global?by=day')
+  })
+
+  it('says why a level has no numbers: archived before, or made today', async () => {
+    const page = await show('/global?by=day')
+    const last = (name: string) => said(page.all('.every-trends tbody').find((one) => said(one).startsWith(name)))
+    expect(last('borealis')).toBe('borealisArchived 30 Nov, before these days. By week shows it.')
+    expect(last('dunmore')).toBe('dunmoreMade today: nothing to count yet.')
+    close()
+    const long = world()
+    long.quick.trends = long.quick.trends.filter((line) => line.level !== 'borealis')
+    const again = await show('/global', long)
+    expect(said(again.all('.every-trends tbody')[2])).toBe('borealisArchived 30 Nov, before these weeks.')
+  })
+
+  it('counts documents, and tells the size of the lakes and how it changed', async () => {
+    const page = await show('/global?show=documents')
+    expect(trend(page, 'acme')['Created']?.slice(-3)).toEqual(['20', '0', '20'])
+    expect(page.text).toContain('Changed counts documents, not saves.')
+    close()
+    const lakes = await show('/global?show=lakes')
+    expect(trend(lakes, 'acme')).toEqual({
+      'Size, GiB': ['0', '0', '0', '0', '0', '0', '0', '2.0', '1.5', '1.5 now'], 'Growth, MiB': ['0', '0', '0', '0', '0', '0', '0', '512', '−512', '0'],
+    })
+    const bars = [...lakes.all('.every-trends tbody')[1]?.querySelectorAll('td') ?? []]
+    expect(bars[7]?.title).toBe('acme, week 51, 14 Dec to 20 Dec: 2.0 GiB, 512 MiB more')
+    expect(bars[8]?.title).toBe('acme, week 52, 21 Dec to today: 1.5 GiB, 512 MiB less')
+    expect(bars[7]?.querySelectorAll('rect')).toHaveLength(2)
+    expect(bars[8]?.querySelectorAll('rect')).toHaveLength(1) // what is left was there before
+  })
+
+  it('shows runs by week for an address that names nothing it knows', async () => {
+    const page = await show('/global?show=names&by=hour&month=2020-01-01')
+    expect(said(page.the('.every-trends caption', ''))).toBe('Runs by week in each level')
+    expect(said(card(page))).toContain('in December')
+  })
+
+  it('says what the files of each level take, and how its lakes grew in a month', async () => {
+    const page = await show()
+    const rows = () => cells(page, '.every-storage')
+    expect(said(card(page))).toMatch(/^4\.0 GiB used now by all levels/)
+    expect(rows()).toEqual([
+      ['Level', 'What its files take'],
+      ['Personal', '1.0 GiB no lakes'], ['acme', '3.0 GiB lakes 2.0 GiB, 512.0 MiB more in December'],
+      ['borealis', 'none nothing stored'], ['dunmore', 'none nothing stored'],
+    ])
+    const [mine, acme] = page.all('.every-storage tbody tr').map((row) => [...row.querySelectorAll('rect')].map((rect) => parseFloat(rect.getAttribute('width') ?? '')))
+    expect(acme?.reduce((sum, one) => sum + one)).toBeCloseTo(100) // the most of all
+    expect(mine?.reduce((sum, one) => sum + one)).toBeCloseTo(100 / 3)
+    await page.click(page.the('[role=radiogroup] label', 'November'))
+    await settled()
+    expect(at()).toBe('/global?month=2026-11-01')
+    expect(rows()[2]?.[1]).toBe('3.0 GiB lakes 2.0 GiB, 256.0 MiB more in November')
+  })
+
+  it('shows what each level holds while its files are still being counted', async () => {
+    const of = world()
+    let tell: (() => void) | undefined
+    const answers = answersOf(of)
+    const page = await opened('/global?show=lakes', { ...answers, '/api/global/acme': () => new Promise((told) => { tell = () => told(of.one('acme')) }) })
+    expect(said(card(page))).toMatch(/^1\.0 GiB used now, as far as it is counted/)
+    expect(cells(page, '.every-storage')[2]).toEqual(['acme', '… being counted'])
+    expect(cells(page, '.every-facts')[4]).toEqual(['Storage used', '1.0 GiB', '…', '…', '…'])
+    expect(trend(page, 'acme')['Size, MiB']).toEqual(Array.from({ length: 10 }, () => '…'))
+    tell?.()
+    await later(100)
+    expect(said(card(page))).toMatch(/^4\.0 GiB used now by all levels/)
+  })
+
+  it('says what is not known instead of 0, and never why in a level’s own words', async () => {
+    const of = world()
+    of.quick.unread = [{ level: 'acme', module: 'docs', code: 'CATALOG_CORRUPT' }, { level: 'acme', module: 'storage', code: 'CATALOG_CORRUPT' }]
+    of.quick.levels = of.quick.levels.map((one) => (one.name === 'acme' ? { ...one, documents: null } : one))
+    of.quick.trends = of.quick.trends.map((one) => (one.level === 'acme' ? { ...one, created: null, changed: null } : one))
+    of.sized['acme'] = { bytes: null, lake_bytes: null, unread_folders: null, size: null } as never
+    of.sized['personal'] = sizes(GIB, 0, 2)
+    const page = await show('/global?show=documents', of)
+    expect(cells(page, '.every-facts')[5]).toEqual(['Documents', '41', 'not known', '0', '0'])
+    expect(cells(page, '.every-facts')[4]).toEqual(['Storage used', 'at least 1.0 GiB', 'not known', 'nothing yet', 'nothing yet'])
+    expect(trend(page, 'acme')['Created']).toEqual(Array.from({ length: 10 }, () => '?'))
+    expect(page.all('.every-trends tbody')[1]?.querySelector('td')?.title).toBe('acme, week 44, 26 Oct to 1 Nov: ? created, ? changed')
+    expect(page.text).toContain('“?” is what can’t be read now.')
+    expect(said(card(page))).toMatch(/^at least 1\.0 GiB used now by all levels/)
+    expect(cells(page, '.every-storage')[2]).toEqual(['acme', 'not known it can’t be read now'])
+  })
+
+  it('asks for numbers alone, and has nothing that changes a level', async () => {
+    const page = await show()
+    const asked = page.asked.map(({ method, path }) => `${method} ${path}`)
+    expect(asked).toEqual(expect.arrayContaining(['GET /api/global', ...LEVELS.map(({ name }) => `GET /api/global/${name}`)]))
+    expect(asked.filter((one) => !one.startsWith('GET ') || one.includes('/api/levels/'))).toEqual([expect.stringMatching(/inbox.capture\/typed$/)]) // the shell's own, of Personal
+    expect(page.all('main button, main form, main input:not([type=radio])')).toEqual([])
+  })
+
+  it('is picked from by keys alone', async () => {
+    const page = await show()
+    await page.press('Alt+K')
+    expect(document.activeElement?.closest('label')?.textContent?.trim()).toBe('Runs')
+    await page.press('Alt+Y')
+    expect(document.activeElement?.closest('label')?.textContent?.trim()).toBe('By week')
+    await page.press('Alt+W')
+    expect(document.activeElement?.closest('label')?.textContent?.trim()).toBe('December so far')
+  })
+
+  it('has one month to pick from no more than there is', async () => {
+    const of = world()
+    of.quick.trends = of.quick.trends.filter((line) => line.by !== 'month' || line.begins > '2026-11-30')
+    const page = await show('/global', of)
+    expect(page.the('main', '').textContent).not.toContain('November')
+  })
+})

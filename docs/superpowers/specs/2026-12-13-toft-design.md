@@ -1034,6 +1034,10 @@ How it is built *(call, ticket 96)*:
 - **A level that can't be read costs its own numbers alone**, and a module its own: they are not known
   (null, `–`), never 0, and the reason stands beside them. The numbers of a catalog that an older toft
   wrote are not known until that level is opened once.
+- **Screen 34 draws them**: the sizes and the lakes' growth in a month, a table with a column for each
+  level, and bars of the last nine weeks or fifteen days, one scale for all levels, with their numbers
+  under them. A part that is on its way, or can't be read, says so in its own place, and what is picked
+  is in the address.
 - **Quick and slow apart.** What the files take and how the lakes grew takes longer the more there is,
   so it is told only when it is asked for (`--sizes`).
 - **Days** are this computer's, from midnight to midnight, and a week begins on Monday, as the

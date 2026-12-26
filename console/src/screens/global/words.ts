@@ -3,7 +3,7 @@ import { startedAt } from '../../time'
 import { heldBy, isUnread } from './numbers'
 import type { Held, Kind, Numbers } from './shapes'
 
-const COMING = '…'
+export const COMING = '…'
 export const number = (n: number): string => n.toLocaleString('en')
 const PARTS: [kind: Kind, one: string, many: string][] = [
   ['profiles', 'profile', 'profiles'], ['documents', 'document', 'documents'], ['tasks', 'task', 'tasks'],

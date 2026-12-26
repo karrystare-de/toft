@@ -341,6 +341,20 @@ address for good, stop the console and delete `console.json`.
   A tenant's page has its **promote word list**, in the tenant's own level only: any other level has
   how many words there are. When another page or a terminal changed the list while you typed, nothing
   is saved until you say whether to bring that into yours. Global shows the same and changes nothing.
+- **Global schedule and metrics** (screen 34, `Alt`+`0`) has personal and every tenant side by side, the
+  archived ones too, in counts, sizes, days and lengths of time: no name, title or text of a tenant is on
+  it, and nothing on it changes a level. It shows
+  - what the files of each take now, what of it is lakes, and how much those grew this month or the last
+    one (`Alt`+`W`). The sizes come one level after the other, as counting reads every folder;
+  - what each holds: when it was made and last active, its documents, tasks, projects, lake tables and
+    runtimes. A level's name leads to it;
+  - **trends** of the last nine weeks or fifteen days (`Alt`+`Y`): runs, tasks, documents or lakes
+    (`Alt`+`K`), as bars on one scale for all levels, over the numbers that they are drawn from. `–` is
+    before a level was made or after it was archived, and `?` is what can't be read now.
+
+  What you picked is in the address. The numbers are those of `toft tenant overview`
+  ([tenants](../tenants/README.md)): each level counts its own, nothing of it is kept, and opening the
+  page records no run.
 - **Promote** (screen 31) takes what you wrote in a tenant to personal, as copies. Tick documents,
   queries, pipelines, presets and projects, and **Scan them** (`Alt`+`S`): that is a dry run, and each
   thing shows what gives the tenant away, beside its text. Put something else in its place, edit the
@@ -1247,6 +1261,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST /api/tenants`, `GET /api/tenants/command` | `tenant.create`; none: the same as a command |
 | `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
 | `POST /api/tenants/NAME/colour` | `tenant.set_colour`: the colour it had (`was`), and the tenant that has it now (`swapped_with`) |
+| `GET /api/global`, `GET /api/global/LEVEL` | `tenant.overview`, by week, day and month: the numbers of every level; one level's again, with what its files take and how much its lakes grew |
 | `GET /api/levels/LEVEL/goes-on` | `runs.counts`, `sessions.waiting_jobs`: what archiving it leaves to go on |
 | `GET /api/levels/LEVEL/settings` | `tenant.settings`, of that level alone: the only answer with the promote word list |
 | `POST …/settings/words` | `tenant.set_promote_words`, for the list as the page showed it (`base`). It names the words it took away |
