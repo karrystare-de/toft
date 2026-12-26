@@ -1,5 +1,4 @@
-(
-    """A profile of an environment, wherever a page uses one (a run form, a preset, a saved query): the
+"""A profile of an environment, wherever a page uses one (a run form, a preset, a saved query): the
 call runs in a session of that environment, so the console's own stay where they are, and one of
 production asks first, each time. The Scratch page alone asks once for a while
 (`toft.console.screens.scratch`), and by a rule of its own.
@@ -14,8 +13,6 @@ question and once more as the call starts. Nothing is held for the call: a docum
 between with a profile of another environment is refused by the vault, as the call is in the one
 that was asked about. The rows of a query are shown only while its profile is the one that was asked
 about (`unchanged`)."""
-    ""
-)
 
 from __future__ import annotations
 
