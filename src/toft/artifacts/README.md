@@ -96,7 +96,7 @@ active artifacts share it; none is `ARTIFACT_NOT_FOUND`, with
 the closest name.
 
 ```sh
-toft --tenant acme artifacts find --name q                 # part of the name, any case
+toft --tenant acme artifacts find --name q                 # words of the name, or parts of them
 toft --tenant acme artifacts find --name work/q3 --exact   # the whole name
 toft --tenant acme artifacts find --text "q3 review" --status all
 toft --tenant acme artifacts find --stage researching
@@ -151,8 +151,10 @@ link).
 
 `search TEXT` finds artifacts by the words of their name, description and tags, the best
 match first: a word in the name counts most, then one in a tag, then one in the
-description. Every word must match, in any case and with or without its accents (`cafe`
-finds `Café`). Each result has its id, type, name, level, status and a **snippet**: the part
+description. Every word must match, in any order, in any case and with or without its marks
+(`doi soat` finds `Đối soát`). What has the marks as you typed them comes first: `đối` finds
+`Đối tác` before `Doi tac` and `đồi`. Each result has its id, type, name, level, status and a
+**snippet**: the part
 of the description (or else the tags, or else the name) that holds the words, each matched
 word between `**`, cut with `…` around them.
 
@@ -194,12 +196,10 @@ toft --tenant acme artifacts search -- -draft
 
 What matches what:
 
-- **A name** matches in any case and Unicode form, as `find` compares names (casefolded):
-  `STRASSE`, `strasse` and `Straße` each find an artifact named `Straße`, and one named
-  `STRASSE`.
-- **A description or a tag** is folded one letter at a time (SQLite's `unicode61`
-  tokenizer): any case, and accents aside (`CAFE` finds `café`), but `ß` and `ss` stay
-  apart, so there `STRASSE` does not find `Straße`, and `Straße` does not find `strasse`.
+- **A letter** matches in any case and without its marks, however the text writes them: `CAFE`
+  finds `café`, `don hang` finds `Đơn hàng`, and `STRASSE` finds `Straße`. A letter of another
+  alphabet is itself: `и` does not find `й`. The filters of `find`, and of every list in toft,
+  go by the same rule.
 - **Words** are split at spaces and punctuation only. A run of Chinese, Japanese or Korean
   letters with no space is one word: `東京タワー` finds `東京タワー guide`, but `東京` does
   not. An emoji is no letter, so it is never part of a word and can't be searched: a word
@@ -211,7 +211,9 @@ entry in the same statement, so the two never disagree. If the index is damaged 
 disk fault, a hand edit), the artifacts are not: `toft artifacts doctor` finds it
 (`SEARCH_INDEX_STALE`) and `--repair` makes it again from them. A catalog made before search came
 gains the index, built from its rows, the first time its own level opens it (personal's
-in a personal session: see `personal:` above). Search is a read (S0): it works in an
+in a personal session: see `personal:` above), and so does one whose index did not find a word
+without its marks: 100,000 artifacts take 4 s. An older toft can't open the catalog afterwards.
+Search is a read (S0): it works in an
 archived tenant and on personal from a tenant, and moves no `@last`. Run history keeps the
 search text as its length and the tags filter as how many tags it holds, and never a
 snippet.

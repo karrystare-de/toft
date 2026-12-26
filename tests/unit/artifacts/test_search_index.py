@@ -8,6 +8,7 @@ import json
 import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -130,6 +131,19 @@ ArtifactCatalog(Path(sys.argv[1])).open()
 """
 
 
+def opened(catalog: ArtifactCatalog) -> ArtifactCatalog:
+    """The catalog, open: Windows holds a file that a killed process had mapped a moment longer."""
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            catalog.open()
+            return catalog
+        except HandlerError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.05)
+
+
 def test_a_step_that_is_killed_leaves_the_catalog_as_it_was_and_begins_again(home):
     """A real process, ended in the middle of making the index again."""
     path = catalog_path(home)
@@ -148,7 +162,7 @@ def test_a_step_that_is_killed_leaves_the_catalog_as_it_was_and_begins_again(hom
     finally:
         child.kill()
         child.communicate()
-    with WithMarks(path) as before:  # one of the next version it would refuse
+    with opened(WithMarks(path)) as before:  # one of the next version it would refuse
         matching = "SELECT count(*) AS n FROM artifacts_search WHERE artifacts_search MATCH ?"
         assert before.one(matching, ("đơn",)) == {"n": 1500}
         assert before.one(matching, ("don",)) == {"n": 0}

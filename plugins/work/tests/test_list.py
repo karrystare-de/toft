@@ -172,6 +172,12 @@ def test_the_names_to_complete_are_the_unfinished_titles_once_each(s):
     names = ok(s.dispatch("work.names"))["tasks"]
     assert [one["name"] for one in names] == ["Test it", "Write it"]
     assert [n["name"] for n in ok(s.dispatch("work.names", typed="wr"))["tasks"]] == ["Write it"]
+    new(s, "Tổng kết đợt viết")
+    for typed in ("tong", "viet dot"):  # a form's field: with or without marks, in any order
+        (one,) = ok(s.dispatch("work.names", typed=typed))["tasks"]
+        assert one["name"] == "Tổng kết đợt viết"
+    said = ok(s.dispatch("work.names", typed="t"))["tasks"]  # those that start so come first
+    assert [one["name"] for one in said] == ["Test it", "Tổng kết đợt viết", "Write it"]
 
 
 def test_a_task_whose_artifact_is_lost_breaks_no_list(s):

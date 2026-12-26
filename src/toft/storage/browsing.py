@@ -65,7 +65,8 @@ class BrowseParams(Params):
     name: str | None = field(
         default=None,
         metadata={
-            "help": "Only entries with these words in the name, or a glob (*.csv); any case."
+            "help": "Only entries with these words in the name, or a glob (*.csv), in any case and "
+            "with or without their marks."
         },
     )
     limit: int = field(

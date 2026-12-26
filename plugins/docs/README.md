@@ -149,14 +149,17 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   replace is kept as a version of its own first (`draft_kept_as`).
   With `aside` it replaces nothing: it is a version before the document's own text, which is kept
   as the last one (`latest`) in the same change. The same text and name again adds nothing.
-- **Searching.** `docs.search` finds the documents whose text has every word you type, in any case
-  and with or without its accents, the best match first, each with the words around it. The filters
+- **Searching.** `docs.search` finds the documents whose text has every word you type, in any order
+  and case and with or without its marks (`doi soat` finds `Đối soát`), each with the words around it.
+  What has the marks as you typed them comes first, then the best match. The filters
   are those of `artifacts search` (`--kind`, `--tags`, `--stage`, `--level`, `--since`, `--before`,
   `--date`), and combine. `--part` takes each word as the start of one, as the console does while you
   type. It searches the last version of a text: a draft is found once it is a version, a document in
   the trash not until it is restored, and an archived one is, with its status. From a tenant it
-  searches personal's too. A word of the title alone is for `docs list --title`, or `artifacts
-  search`; the console's `Ctrl`+`K` shows what both searches find in one list.
+  searches personal's too. The index of a level from before toft found words without their marks is
+  made again once, when the level is first opened: 100,000 documents take about a minute, and a
+  terminal is told how far it is. An older toft can't open the level's documents afterwards. A word of
+  the title alone is for `docs list --title`, or `artifacts search`; the console's `Ctrl`+`K` shows what both searches find in one list.
 - **`[[Name]]` in a text is a link** of type `mentions` to the artifact of that name, in any case. A
   version that is kept adds the links its text has names for, and drops those `docs` wrote for a
   name that is gone; a draft changes none. A link of another type, or one you made, is never

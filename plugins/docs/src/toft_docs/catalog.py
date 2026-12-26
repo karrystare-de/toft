@@ -243,10 +243,11 @@ _ADD_WORDS_BEFORE = (  # migration 2's
 
 
 def _add_words(name: str) -> str:
+    """No `INSERT ... SELECT`: before each of those, SQLite has every FTS5 table write what it holds
+    in memory, and to index many texts takes three times as long."""
     column, words = _WORDS[name]
-    return (
-        f"INSERT INTO {name} (rowid, {column}) SELECT rowid, {words} FROM documents WHERE id = ?2"
-    )
+    num = "(SELECT rowid FROM documents WHERE id = ?2)"
+    return f"INSERT INTO {name} (rowid, {column}) VALUES ({num}, {words})"
 
 
 _ROW = """d.id, d.fields, d.edit, d.writer, d.number, d.trashed_at,
