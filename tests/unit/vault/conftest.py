@@ -12,8 +12,10 @@ locked keyring does."""
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
 from collections.abc import Iterator
+from contextlib import closing
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -102,6 +104,18 @@ def failed(res: ExecutionResult, code: str) -> Issue:
     assert e.code == code, (e.code, e.message, e.hint)
     assert e.hint  # every refusal says how to fix it
     return e
+
+
+def taken_artifact_name(s: Session, name: str) -> str:
+    """Leave an active `profile` artifact named `name` with no profile, as an earlier toft let
+    `artifacts.set_status` do: the next register of that name is refused. Its id."""
+    ok(s.dispatch("vault.add", name=name, platform="echo"))
+    ok(s.dispatch("vault.archive", name=name))
+    (art,) = ok(s.dispatch("artifacts.find", type="profile", status="archived"))["artifacts"]
+    active = "UPDATE artifacts SET status = 'active', archived_because = NULL WHERE id = ?"
+    with closing(sqlite3.connect(s.context.catalog_path("artifacts"))) as con, con:
+        con.execute(active, (art["id"],))
+    return str(art["id"])
 
 
 def run_rows(s: Session) -> str:
