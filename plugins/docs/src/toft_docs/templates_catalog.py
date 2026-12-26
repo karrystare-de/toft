@@ -8,6 +8,8 @@ else the owner says beside a text:
   has them again as it comes back.
 - `still_right`: when the owner last said of an artifact, of any type, that it is still right
   (`toft_docs.reviewing`).
+- `question_ticks`: which open question a run ticked in a document's text, or unticked again, and at
+  which of its edits: for Undo, and for a text that was typed before it (`toft_docs.meanwhile`).
 - `kept_changes`: what Undo takes back of these, for an hour, each as `was` and `became`."""
 
 from __future__ import annotations
@@ -42,6 +44,15 @@ MIGRATION = """
         artifact_id TEXT NOT NULL PRIMARY KEY,
         said_at TEXT NOT NULL
     ) STRICT, WITHOUT ROWID;
+    CREATE TABLE question_ticks (
+        run_id TEXT NOT NULL PRIMARY KEY,
+        document_id TEXT NOT NULL REFERENCES documents (id) ON UPDATE CASCADE ON DELETE CASCADE,
+        edit INTEGER NOT NULL,
+        undoes TEXT,
+        question TEXT NOT NULL,
+        made_at TEXT NOT NULL
+    ) STRICT, WITHOUT ROWID;
+    CREATE INDEX question_ticks_of ON question_ticks (document_id, edit);
     CREATE TABLE kept_changes (
         run_id TEXT NOT NULL PRIMARY KEY,
         operation TEXT NOT NULL,
@@ -78,6 +89,19 @@ class KeptChange:
     artifact_id: str
     was: Any
     became: Any
+    made_at: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class TickRow:
+    """That a run ticked an open question of a document, at its `edit`; or, when it `undoes` such
+    a run, unticked it. `question` is its key (`Unticked.key`), which has no word of it."""
+
+    run_id: str
+    document_id: str
+    edit: int
+    undoes: str | None
+    question: str
     made_at: str
 
 
@@ -120,7 +144,42 @@ class TemplatesTable(Catalog):
         sql = "SELECT name, value FROM own_fields WHERE document_id = ? AND kind = ? ORDER BY name"
         return {row["name"]: row["value"] for row in self.query(sql, (id_, kind))}
 
+    def said_still_right(self) -> dict[str, str]:
+        """When each artifact was last said to be still right, by its id."""
+        return {r["artifact_id"]: r["said_at"] for r in self.query("SELECT * FROM still_right")}
+
+    def ticks_since(self, id_: str, edit: int) -> list[TickRow]:
+        """The questions that were ticked in a document, and unticked by an Undo, after its edit
+        `edit`, in order."""
+        sql = "SELECT * FROM question_ticks WHERE document_id = ? AND edit > ? ORDER BY edit"
+        return self.query(sql, (id_, edit), row=TickRow)
+
+    def ticks_to_undo(self, after: str) -> list[TickRow]:
+        """Those since `after` that are not undone."""
+        sql = """SELECT * FROM question_ticks t WHERE undoes IS NULL AND made_at > ?
+            AND NOT EXISTS (SELECT 1 FROM question_ticks u WHERE u.undoes = t.run_id)"""
+        return self.query(sql, (after,), row=TickRow)
+
     # -- writes: each in its caller's transaction ----------------------------------------------
+
+    def say_still_right(self, id_: str, at: str | None) -> None:
+        """Keep that it was said of an artifact `at` that time; None: never, for all that is
+        known."""
+        self.execute("DELETE FROM still_right WHERE artifact_id = ?", (id_,))
+        if at is not None:
+            sql = "INSERT INTO still_right (artifact_id, said_at) VALUES (?, ?)"
+            self.execute(sql, (id_, at))
+
+    def keep_tick(self, row: TickRow) -> None:
+        self.execute(
+            "INSERT INTO question_ticks (run_id, document_id, edit, undoes, question, made_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (row.run_id, row.document_id, row.edit, row.undoes, row.question, row.made_at),
+        )
+
+    def forget_ticks(self, before: str) -> None:
+        """Forget those of `before` and earlier: no text that was typed before one comes yet."""
+        self.execute("DELETE FROM question_ticks WHERE made_at <= ?", (before,))
 
     def add_template(self, row: TemplateRow) -> None:
         self.execute(

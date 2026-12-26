@@ -22408,5 +22408,168 @@
       ],
       "warnings": []
     }
+  },
+  "review": {
+    "empty": {
+      "unsorted": [],
+      "questions": [],
+      "stale": [],
+      "counts": {
+        "unsorted": 0,
+        "questions": 0,
+        "stale": 0
+      },
+      "days": 90,
+      "kinds": [
+        "note",
+        "concept",
+        "article",
+        "idea",
+        "problem",
+        "research",
+        "design",
+        "decision",
+        "pattern",
+        "runbook",
+        "case study",
+        "meeting notes",
+        "reference",
+        "snippet"
+      ],
+      "warnings": []
+    },
+    "found": {
+      "unsorted": [
+        {
+          "name": "Sales load <b>failed</b> with ORA-01555",
+          "kind": "note",
+          "status": null,
+          "captured": "2026-12-22T14:00:00.000+00:00",
+          "due": null,
+          "tags": "",
+          "suggested": "problem",
+          "initiative": null,
+          "why": "it says that something failed",
+          "id": "01K00000000000000000000328",
+          "type": "document",
+          "initiative_id": null
+        }
+      ],
+      "questions": [
+        {
+          "title": "Lake",
+          "open": 2,
+          "ticked": 1,
+          "kind": "decision",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "id": "01K00000000000000000000329",
+          "questions": [
+            {
+              "line": 5,
+              "question": "Who <b>owns</b> it?",
+              "more": "Ask Bo.",
+              "key": "7c1dd3a27d451104a57d49d645116bed"
+            },
+            {
+              "line": 7,
+              "question": "Until when?",
+              "more": "",
+              "key": "0f383aa94bee1d9a97b84e25e9df208e"
+            }
+          ]
+        }
+      ],
+      "stale": [
+        {
+          "title": "Lanes",
+          "type": "document",
+          "kind": "runbook",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "said_at": null,
+          "links": 0,
+          "id": "01K00000000000000000000331"
+        },
+        {
+          "title": "How rates are loaded",
+          "type": "document",
+          "kind": "runbook",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "said_at": null,
+          "links": 0,
+          "id": "01K00000000000000000000330"
+        }
+      ],
+      "counts": {
+        "unsorted": 1,
+        "questions": 1,
+        "stale": 2
+      },
+      "days": 90,
+      "kinds": [
+        "note",
+        "concept",
+        "article",
+        "idea",
+        "problem",
+        "research",
+        "design",
+        "decision",
+        "pattern",
+        "runbook",
+        "case study",
+        "meeting notes",
+        "reference",
+        "snippet"
+      ],
+      "warnings": []
+    },
+    "counts": {
+      "waiting": 3,
+      "warnings": []
+    },
+    "right": {
+      "id": "01K00000000000000000000330",
+      "title": "How rates are loaded",
+      "type": "document",
+      "said_at": "2026-12-22T14:00:00.000+00:00",
+      "again": "2027-03-22",
+      "undo": "01K00000000000000000000332",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000332",
+          "level": "queue",
+          "operation": "docs.still_right",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "ticked": {
+      "id": "01K00000000000000000000329",
+      "title": "Lake",
+      "question": "Who <b>owns</b> it?",
+      "left": 1,
+      "version": 2,
+      "edit": 2,
+      "undo": "01K00000000000000000000333",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000333",
+          "level": "queue",
+          "operation": "docs.tick_question",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "refused": {
+      "error": {
+        "code": "QUESTION_CHANGED",
+        "message": "no open question of the document is that one: it was ticked or changed since, or it never was one",
+        "hint": "Nothing was ticked. See what waits: toft docs review"
+      }
+    }
   }
 }

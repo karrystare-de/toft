@@ -665,6 +665,23 @@ class DocsCatalog(LibraryTable, StartsTable, TemplatesTable, IndexedCatalog):
         sql = f"SELECT {_ROW}, {_TEXT} {_FROM} AND d.id = ?"
         return self.one(sql, (id_,), row=_current)
 
+    def may_ask(self) -> list[tuple[str, str]]:
+        """The id and the current text of each document, but for those in the trash, that may have
+        an open question: it says the word, and has a box that is not ticked."""
+        sql = f"""SELECT id, text FROM (SELECT d.id, {_TEXT} {_FROM} AND d.trashed_at IS NULL)
+            WHERE instr(text, '[ ]') > 0 AND text LIKE '%questions%'"""
+        return [(r["id"], r["text"]) for r in self.query(sql)]
+
+    def drafts_since(self, after: str) -> set[str]:
+        """The documents with a draft that was typed in after that moment."""
+        sql = "SELECT document_id AS id FROM drafts WHERE saved_at > ?"
+        return {r["id"] for r in self.query(sql, (after,))}
+
+    def logs(self) -> dict[str, str]:
+        """The day of every document that is a daily log, by its id; none in the trash."""
+        rows = self.query(f"{_LOGS} AND d.trashed_at IS NULL", row=DayRow)
+        return {row.document_id: row.day for row in rows}
+
     def version(self, id_: str, version: int) -> VersionRow | None:
         if not 0 < version < 2**63:
             return None

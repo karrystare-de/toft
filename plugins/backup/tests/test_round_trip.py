@@ -293,6 +293,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             "DROP TABLE template_versions",
             "DROP TABLE own_fields",
             "DROP TABLE still_right",
+            "DROP TABLE question_ticks",
             "DROP TABLE kept_changes",
             "DROP TABLE starts",
             "DROP TABLE documents_words",

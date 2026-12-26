@@ -83,6 +83,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.library_text": {"file": "{library_file}"},
     "docs.library_uses": {"files": ["{library_file}"], "sentences": True},
     "docs.list": {"status": "all", "tags": ["star"]},
+    "docs.review": {},
     "docs.search": {"text": "two", "part": True},
     "docs.settings": {},
     "docs.show": {"doc": "{document}"},

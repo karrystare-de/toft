@@ -44,7 +44,9 @@ class Call(Handler):
 
 
 MODULES = (toft_docs.MODULE,)
-TEMPLATES_KEPT = ("template_versions", "own_fields", "still_right", "kept_changes")
+TEMPLATES_KEPT = (
+    "template_versions", "own_fields", "still_right", "question_ticks", "kept_changes",
+)  # fmt: skip
 MAKER = ModuleSpec("maker", ModuleConfig, (Call,))
 MONDAY, FRIDAY = date(2026, 12, 14), date(2026, 12, 11)
 TEXT = "## Problem\n\nThe reload takes 3 h 40 min.\n"
