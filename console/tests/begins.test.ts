@@ -5,7 +5,7 @@ import { BEGINS } from '../src/begins'
 import { SAMPLES } from './addresses'
 import { REAL } from './answers'
 import { saysOf } from './buttons'
-import { addressesSeen, type Answers, type Asked, close, focused, later, level, open, settled, START } from './page'
+import { addressesSeen, type Answers, type Asked, close, focused, keptByBrowser, later, level, open, settled, START } from './page'
 import { leave } from './states'
 
 afterEach(() => { leave(); vi.restoreAllMocks() })
@@ -155,14 +155,31 @@ describe('what is begun', () => {
     expect(at()).toBe(`/l/acme/${path}`)
     expect(window.history.state).toEqual(state)
   })
-  it.each([['a tab of its own', 'Ctrl+Enter', 'main'], ['the page beside', 'Alt+Enter', '.beside-page']])('opens in %s too, with its form', async (_, keys, place) => {
-    const page = await box('/l/acme/tasks', { ...SAMPLES.tasks?.answers, ...SAMPLES.knowledge?.answers })
+  it.each([
+    ['a tab of its own', 'Ctrl+Enter', 'main', 'tasks'], ['the page beside', 'Alt+Enter', '.beside-page', 'tasks'],
+    ['a tab of its own', 'Ctrl+Enter', 'main', 'knowledge'], ['the page beside', 'Alt+Enter', '.beside-page', 'knowledge'], // which has the button itself
+  ])('opens in %s too, with its form: %s in %s from %s', async (_, keys, place, from) => {
+    const page = await box(`/l/acme/${from}`, { ...SAMPLES.tasks?.answers, ...SAMPLES.knowledge?.answers })
     await look(page, 'new document')
     await page.press(keys)
     await arrive()
+    expect(page.all('main dialog, .beside-page dialog')).toHaveLength(1)
+    expect([page.all('.open-tabs').length, page.all('.beside-page').length]).toEqual(place === 'main' ? [1, 0] : [0, 1])
     expect(document.querySelector(place)?.contains(document.activeElement)).toBe(true)
     expect(page.the('dialog[aria-label="New document"]', '').contains(document.activeElement)).toBe(true)
   })
+})
+
+it('presses the button that says so, and no other of the same key', async () => {
+  const [, folder] = Object.entries(SAMPLES).find(([name]) => name.startsWith('storage/scopes/')) ?? []
+  const page = await box(`/l/acme/${folder?.at}`, { ...FORMS, ...SAMPLES.storage?.answers, ...folder?.answers })
+  expect(inGroup(page, 'On this page').join()).toContain('New folder…')
+  await look(page, 'new scope')
+  await page.press('Enter')
+  await arrive()
+  expect(at()).toBe('/l/acme/storage')
+  expect(field().closest('dialog, .form-row, section')?.textContent).not.toContain('older')
+  expect(page.asked.map(({ path }) => path)).not.toContain(`${LEVEL}/commands/storage.mkdir`)
 })
 
 describe('on the way to a form', () => {
@@ -389,7 +406,7 @@ describe('the last line', () => {
     expect(page.all('.capture-kinds [aria-pressed=true]').map((one) => one.textContent)).toEqual([expect.stringContaining('Note')])
     await later(3000)
     expect(sent(page).filter(([path]) => !String(path).includes('/drafts/') && !String(path).endsWith('/inbox/line'))).toEqual([])
-    expect(seen()).not.toMatch(/zebra|crossing/)
+    expect(seen() + keptByBrowser()).not.toMatch(/zebra|crossing/)
     const enter = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, composed: true })
     it.dispatchEvent(enter)
     expect(enter.defaultPrevented).toBe(false) // a line of the note

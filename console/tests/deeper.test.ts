@@ -2,7 +2,7 @@
 // answers by itself, after the names, and none of them moves a line that stands.
 import { afterEach, describe, expect, it } from 'vitest'
 import { REAL } from './answers'
-import { addressesSeen, type Answers, type Asked, close, later, open, refused, settled } from './page'
+import { addressesSeen, type Answers, type Asked, close, keptByBrowser, later, open, refused, settled } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -169,7 +169,7 @@ describe('asks', () => {
     await look(page, 'orders of the merger')
     await page.press('Enter')
     expect(at()).toBe('/l/acme/queries/late rates')
-    expect(seen()).not.toContain('merger')
+    expect(seen() + keptByBrowser()).not.toContain('merger')
   })
 })
 
@@ -298,6 +298,32 @@ describe('one that is slow', () => {
     expect(at()).toBe('/l/acme/runs')
     await now('search/tasks')
     expect(at()).toBe('/l/acme/tasks/T-Call the shop')
+  })
+})
+
+describe('an Enter from before all is there', () => {
+  const none = { [`${LEVEL}/search`]: found(), [`${LEVEL}/search/tasks`]: found(), [`${LEVEL}/search/columns`]: columns([]) }
+  it('opens what is found in the SQL alone, though the names had not answered yet', async () => {
+    const { answers, now } = heldOf({ ...ANSWERS, ...none }, 'search', 'search/sql')
+    const page = await box({ ...none, ...answers })
+    await look(page, 'orders', 100)
+    await page.press('Enter')
+    await now('search') // there is nothing called so, and the rest is still to come
+    await later(500)
+    expect(at()).toBe('/l/acme/runs')
+    await now('search/sql')
+    expect(at()).toBe('/l/acme/queries/late rates')
+  })
+  it('opens nothing once something else is typed', async () => {
+    const { answers, now } = heldOf({ [`${LEVEL}/search`]: { ...REAL.search, more: false } }, 'search')
+    const page = await box(answers)
+    await look(page, 'sal', 100)
+    await page.press('Enter')
+    await look(page, 'sales', 200)
+    await now('search')
+    await later(ALL)
+    expect([at(), page.all('dialog.palette').length]).toEqual(['/l/acme/runs', 1])
+    expect(marked(page)).toContain('sales') // which the next Enter opens
   })
 })
 

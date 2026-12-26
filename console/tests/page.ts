@@ -409,6 +409,9 @@ export function addressesSeen(): () => string {
   return () => [...been, location.href, document.title, ...[...document.querySelectorAll('a[href]')].map((a) => (a as HTMLAnchorElement).href)].join('\n')
 }
 
+/** What the browser keeps of the page by itself: its stores, and the state of the step it is at. */
+export const keptByBrowser = (): string => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, window.history.state])
+
 /** Open the page at `address`; `typed` is what was typed on it to look for something, as a reload
  * finds it; `drafts`: what was typed on its forms before that. */
 export async function open(address: string, answers: Answers = {}, typed: Record<string, string> = {}, drafts?: DraftServer): Promise<ShownPage> {
