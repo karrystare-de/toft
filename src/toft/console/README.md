@@ -155,7 +155,8 @@ address for good, stop the console and delete `console.json`.
     "About: this run" (`Alt`+`B` takes it off). **Make a task…** (`Alt`+`F`) on those pages opens the
     box for a task about it; on a run that failed the task says what to look at. A design and a file
     have it under **More**, without the key.
-  - *Keep it open for the next one* (`Alt`+`K`) is for several thoughts in a row.
+  - *Keep it open for the next one* (`Alt`+`K`) is for several thoughts in a row: each leaves the box
+    at once, and what could not be captured stands below it with the reason.
 - **Inbox** (screen 2) lists what you captured in this level and have not sorted, the last one first.
   Beside the list is what the capture could be, with the reason: a suggestion is made by rules on this
   computer ([how](../../../plugins/inbox/README.md)), and nothing is filed by one until you press.

@@ -1,5 +1,5 @@
-// What was sent from quick capture (screen 3) and is not captured yet. It left the box at once, as it was,
-// so that the next thought has the box to itself: they go to the server one after the other, each a
+// What was sent from quick capture (screen 3) and is not captured yet. The box has given it away, as it
+// was, so that the next thought has the box to itself: they go to the server one after the other, each a
 // draft of its own until it is captured, and outlive the box.
 //
 // Each has a word of its own (`once`), by which the console finds the capture of a request whose answer

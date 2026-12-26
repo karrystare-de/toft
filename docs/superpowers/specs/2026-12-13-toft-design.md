@@ -9709,6 +9709,13 @@ starts that time again *(owner, ticket 56)*.
     that is typed and not sent yet, in the page's memory: that is gone with a reload or a closed tab.
     The box opens before the server says what was left in it, so every letter is in it; when another
     text was left there, both show. After it closes, typing goes on where the cursor was.
+  - **While it is saved** the box shows it, not to be changed, and closes once it is there; Esc closes it
+    before, and it goes on. With "Keep it open" it leaves the box at once, so that the next thought can
+    be typed. Until toft has said that it is captured, what was sent is a draft of its own; they go one
+    after the other. One that got no answer is sent again by the same word (`once`) and is there once.
+    One that is refused comes back into the box, or stands below it while something else is typed.
+    After Ctrl+Enter a second one does nothing to the page under the box until the keys were let go and
+    half a second has passed.
   - **The kind follows the text until one is picked:** an address alone is a link, a picture or a file
     that is pasted is a file, all else a note. The box says what it took it for, and one key takes
     that back. A picture that was pasted is named after its time (`2026-12-26 14.32.png`). One file at
@@ -9716,7 +9723,8 @@ starts that time again *(owner, ticket 56)*.
     notice says so.
   - **Over a run, a table, a query, a document, a design or a file** it is about that: "About: this run",
     ticked; Alt+B takes it off. What was begun over another page stays about that one, by its name.
-    "Make a task" on these pages opens the same box, and says what to look at when the run failed.
+    "Make a task" on these pages opens the same box, and says what to look at when the run failed; a
+    design and a file have it under **More**, without the key.
   - An archived tenant has no box; a notice says why. At Global it is Personal's, and says so. "Keep
     it open for the next one" (Alt+K) holds while the page is open.
 - **Sorting** *(calls, ticket 59)*:
@@ -9735,8 +9743,10 @@ starts that time again *(owner, ticket 56)*.
     A name that is typed while none is picked is said, and nothing is filed before that.
   - **One change, one Undo,** also for a hundred. What can't be filed as was asked is left in the
     Inbox and told, and the others go through; a call of one alone is refused. `dry_run` says the same
-    of each. Undo is there for an hour, takes back all or nothing (`CHANGED_SINCE`), and gives links,
-    tags and the mark back.
+    of each. Undo is there for an hour and gives links, tags
+    and the mark back. It is all or nothing: every step is asked for before the first is taken back,
+    and one that can't be refuses it whole (`CHANGED_SINCE`). When another program gets in between all
+    the same, `UNDONE_IN_PART` says how many are back, and the same Undo takes back the rest.
   - **Deleting asks nothing:** Undo is there for an hour, and the trash for 30 days. A task has no
     trash, so it is dropped.
   - **The same mark everywhere.** A thing's own page, Tasks and Artifacts say "unsorted", and its page
