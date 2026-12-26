@@ -1,18 +1,19 @@
 """`day.tick`: tick a line of the day's plan, and mark the task that it is about done, as one act
 with one undo.
 
-**A tick closes the task that was meant, or none.** Which one a line closes is one rule (`closes`),
-for the page that says it beside the line and for the tick itself: the one task that the line links
-to, while it is to do and the level's own. The page sends what it said (`closes`), and the line as
-it was (`key`), so a plan or a task that changed since ticks nothing.
+**A tick closes the task that was meant, or none.** Which one a line closes is one rule
+(`toft_day.plan`), for the page that says it beside the line and for the tick itself: the one task
+that the line links to, while it is to do and the level's own. The page sends what it said
+(`closes`), and the line as it was (`key`), so a plan or a task that changed since ticks nothing.
 
 **Both or neither**, also on the way back: the line is ticked first, and has its box back when the
 task can't be closed; an undo asks for both before it takes back the first."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -22,24 +23,9 @@ from toft_day import clock
 from toft_day.asked import Asked, Report
 from toft_day.base import DayHandler
 from toft_day.catalog import DayCatalog, TickRow
+from toft_day.plan import CLOSED, About, Plan, closes
 
-CLOSED = ("done", "dropped")
 GONE = "CHANGE_NOT_FOUND"
-
-
-def linked(line: Mapping[str, Any]) -> list[str]:
-    """The tasks that all of a line of the plan links to, also behind what is shown of it, by their
-    ids."""
-    return [one["id"] for one in line["links"] if one["type"] == "task"]
-
-
-def closes(line: Mapping[str, Any], tasks: Sequence[Mapping[str, Any]] | None) -> str | None:
-    """The task that a tick of `line` marks done: none of a line that links to several, or that
-    says more than is known of it here."""
-    if tasks is None or line["more"] or line["ticked"] or len(linked(line)) != 1 or not tasks:
-        return None
-    (task,) = tasks
-    return None if task["status"] in CLOSED or task["read_only"] else str(task["id"])
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -79,14 +65,14 @@ class Tick(DayHandler):
     def on_handle(self, request: Request[TickParams]) -> Outcome:
         p = request.params
         asked = Asked(context=self.context, at=clock.now(), wide=True)
-        line = self.line(asked, p)
-        tasks = self.tasks(asked, linked(line))
+        day, line = self.line(asked, p)
+        about = self.about(asked, line, day)
         # a line that is ticked already may still have its task to close: that was meant too
-        task = closes({**line, "ticked": False}, tasks)
-        closed = [one["id"] for one in tasks if one["status"] in CLOSED]
-        is_done = task is None and p.closes in closed  # by now, as was meant
-        if p.closes is not None and task != (p.closes or None) and not is_done:
-            raise _task_changed()
+        task = closes({**line, "ticked": False}, about)
+        if p.closes is not None and task != (p.closes or None):
+            if p.closes not in about.closed:
+                raise _task_changed()
+            task = None  # it is done by now, as was meant: the next of its title is not
         ticked = self.context.dispatch(
             "docs.daily_tick", line=line["line"], day=p.day, key=line["key"]
         )
@@ -117,15 +103,17 @@ class Tick(DayHandler):
             artifacts=tuple(one for one in (report["id"], task) if one),
         )
 
-    def line(self, asked: Asked, p: TickParams) -> Mapping[str, Any]:
-        """The line as it is now: the one with the number, or the one that is what it was."""
-        plan = asked.read("docs.daily_lines", day=p.day)["plan"]
+    def line(self, asked: Asked, p: TickParams) -> tuple[date, Mapping[str, Any]]:
+        """The log's day, and the line as it is now: the one with the number, or the one that is
+        what it was."""
+        read = asked.read("docs.daily_lines", day=p.day)
+        plan = read["plan"]
         same = [one for one in plan if p.key is None or one["key"] == p.key]
         found = next((one for one in same if one["line"] == p.line), None)
         if found is None and p.key is not None and len(same) == 1:
             (found,) = same
         if found is not None and found["ticked"] is not None:
-            return found
+            return date.fromisoformat(read["day"]), found
         if p.key is not None:
             raise HandlerError(
                 ErrorCategory.CONFLICT,
@@ -141,13 +129,12 @@ class Tick(DayHandler):
             f"another list's: toft docs daily-tick {p.line}",
         )
 
-    def tasks(self, asked: Asked, ids: Sequence[str]) -> list[Mapping[str, Any]]:
-        """What each is now. When that can't be read, nothing is ticked: it would not be known
-        what a tick closes."""
-        if not ids:
-            return []
-        found = asked.read("work.list", ids=list(ids), status="all", limit=len(ids))["tasks"]
-        return list(found)
+    def about(self, asked: Asked, line: Mapping[str, Any], day: date) -> About:
+        """What the line is about now. When that can't be read, nothing is ticked: it would not be
+        known what a tick closes."""
+        plan = Plan.read([line], day, asked.at, asked.read)
+        assert plan is not None  # `read` raises
+        return plan.about(line)
 
     def close(self, task: str, line_run: str | None) -> Any:
         """Mark the task done. When it can't be, the line has its box back, or it is told that

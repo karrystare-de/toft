@@ -125,7 +125,7 @@ def test_a_line_says_what_all_of_it_links_to_wherever_it_is_cut(s, on, pad):
     a, b = new(s, "Alpha"), new(s, "Beta")
     save(s, f"## Plan\n\n- [ ] [[Alpha]]{'x' * pad}[[Beta]] and [[Alpha]]\n")
     (line,) = lines(s)["plan"]
-    assert [one["id"] for one in line["links"]] == [a, b]
+    assert [(one["id"], one["alike"]) for one in line["links"]] == [(a, []), (b, [])]
     assert line["more"] is True
     assert len(said(line)) <= 300
 

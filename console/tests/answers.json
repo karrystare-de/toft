@@ -19571,6 +19571,7 @@
                 }
               ],
               "more": false,
+              "links": 1,
               "tasks": [
                 {
                   "title": "Load the <b>ledger</b>",
@@ -19594,6 +19595,7 @@
                   "read_only": false
                 }
               ],
+              "alike": 0,
               "closes": "01K00000000000000000000323"
             },
             {
@@ -19628,6 +19630,7 @@
                 }
               ],
               "more": false,
+              "links": 2,
               "tasks": [
                 {
                   "title": "Send the figures",
@@ -19672,6 +19675,7 @@
                   "read_only": false
                 }
               ],
+              "alike": 0,
               "closes": null
             },
             {
@@ -19686,7 +19690,9 @@
                 }
               ],
               "more": false,
+              "links": 0,
               "tasks": [],
+              "alike": 0,
               "closes": null
             },
             {
@@ -19701,7 +19707,9 @@
                 }
               ],
               "more": false,
+              "links": 0,
               "tasks": [],
+              "alike": 0,
               "closes": null
             },
             {
@@ -19716,7 +19724,9 @@
                 }
               ],
               "more": false,
+              "links": 0,
               "tasks": [],
+              "alike": 0,
               "closes": null
             }
           ],

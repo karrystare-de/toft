@@ -161,14 +161,17 @@ class Links:
         if not found:
             return cls(now.text, (), {})
         asked = {now.row.id: list(dict.fromkeys(one.link for one in found))}
-        said = handler.context.read("artifacts.mentioned", texts=asked).report["texts"]
+        said = handler.context.read("artifacts.mentioned", texts=asked, alike=True)
+        said = said.report["texts"]
         return cls(now.text, found, said[0]["means"] if said else {})
 
     def of_line(self, line: Said) -> list[Report]:
-        """What all of a line links to, each once, however much of it is shown."""
+        """What all of a line links to, each once, however much of it is shown; and what else has
+        that name (`alike`)."""
         within = (one for one in self.found if line.start <= one.start < line.end)
         named = (its for one in within if (its := self.means.get(one.link)) is not None)
-        return list({its["id"]: _thing(its) for its in named}.values())
+        found = {its["id"]: _thing(its) | {"alike": its["alike"]} for its in named}
+        return list(found.values())
 
     def says(self, start: int, line: Said) -> Report:
         """What a line says from `start` on, cut where it is long: its words, and each link with
