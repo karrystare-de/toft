@@ -5,6 +5,8 @@ from __future__ import annotations
 import pytest
 
 from toft.contracts import Status
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.runs.failing import Failures
 
 from .conftest import ok, ran, refused, rows, runs, show
 
@@ -85,6 +87,47 @@ def test_they_stay_until_they_were_seen_however_often_the_page_is_opened(s, cloc
     done = ok(s.dispatch("day.seen", runs=[missed]))
     assert (done["seen"], done["left"]) == (1, 0)
     assert ids(s) == [] and failures(s)["back_to"] is None
+
+
+def test_a_quiet_time_away_is_over_with_the_next_look(s, clock):
+    """Nothing had failed: there is nothing to say "Seen" to, and what fails from then on goes after
+    three days, as ever."""
+    visit(s, clock)
+    clock.later(days=5)
+    assert failures(s)["back_to"] is not None  # until they look
+    visit(s, clock)
+    assert failures(s)["back_to"] is None
+    for _ in range(4):
+        clock.later(days=1)
+        ran(s, clock, hours=1)
+        visit(s, clock)
+    said = failures(s)
+    assert (said["total"], said["older"], said["back_to"]) == (3, 0, None)
+
+
+def test_a_look_lets_go_of_nothing_that_it_does_not_know(s, clock, monkeypatch):
+    visit(s, clock)
+    looked = clock.ago()
+    clock.later(days=5)
+
+    def broken(self, request):
+        raise HandlerError(ErrorCategory.CONFLICT, "BROKEN", "it can't be read", "Mend it.")
+
+    with monkeypatch.context() as only:
+        only.setattr(Failures, "on_handle", broken)
+        visit(s, clock)
+    assert failures(s)["back_to"] == looked
+
+
+def test_what_failed_after_the_list_was_read_is_not_let_go_with_a_time_away(s, clock):
+    """The page stood open for days and was then used, before it asked again."""
+    visit(s, clock)
+    clock.later(days=5)
+    read = clock.ago()
+    clock.later(days=5)
+    unseen = ran(s, clock, days=4)
+    ok(s.dispatch("day.visit", at=read))
+    assert ids(s) == [unseen]
 
 
 def test_seen_is_only_of_what_stood_on_the_page(s, clock):

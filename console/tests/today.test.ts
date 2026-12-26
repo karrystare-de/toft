@@ -542,7 +542,7 @@ describe('what failed', () => {
   })
   it('goes back to the last visit, says since when, and one that ran well since stays', async () => {
     const page = await show()
-    expect(said(page, 'Recent failures')).toContain('since 14 Dec, when you last looked')
+    expect(said(page, 'Recent failures')).toContain('since your visit of 14 Dec')
     expect(rows(page, 'Recent failures')[1]).toContain('Ran well since, at')
     expect(rows(page, 'Recent failures')).toHaveLength(3)
   })

@@ -6,8 +6,8 @@ of the moment that the list was read, not of when the page says so, and only a p
 at says it: the console says when.
 
 **After more than three days away**, the failures go back to the last visit, and stay so until each
-that ended before the last three days was seen: only then is what lies behind those days done
-with."""
+that ended before the last three days was seen: only then is what lies behind those days done with.
+When none did, the next visit lets go of it: there is nothing to say "Seen" to."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from typing import Any
 from toft.core.ages import parse_moment, stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.dispatch import Outcome, Request
+from toft.dispatch import HandlerContext, Outcome, Request
 from toft_day import clock
 from toft_day.base import DayHandler
 from toft_day.catalog import DayCatalog, Window
@@ -61,9 +61,7 @@ class Seen(DayHandler):
             with catalog.transaction():
                 catalog.see(request.run_id, runs, now)
                 seen = catalog.window(now)
-            left = self.context.read(
-                "runs.failures", **seen.asks(), until=seen.early, limit=1
-            ).report["total"]
+            left = unseen(self.context, seen)
             if not left:
                 # nothing that ended before the last three days is unseen, so they go from here
                 with catalog.transaction():
@@ -77,7 +75,11 @@ class Seen(DayHandler):
     def ended(self, seen: Window, ids: Sequence[str]) -> list[tuple[str, str]]:
         """Which of these runs are failures that show, each with when it ended."""
         found = self.context.read(
-            "runs.failures", **{**seen.asks(), "but": []}, ids=list(ids), limit=max(len(ids), 1)
+            "runs.failures",
+            **{**seen.asks(), "but": []},
+            ids=list(ids),
+            well=False,
+            limit=max(len(ids), 1),
         ).report["failures"]
         return [(one["run_id"], one["ended_at"] or one["started_at"]) for one in found]
 
@@ -104,9 +106,22 @@ class Visit(DayHandler):
         at = min(parse_moment(request.params.at, "at"), now)
         if self.tenant.archived or self.tenant.read_only:
             return Outcome(report={"kept": False})
-        with DayCatalog.for_tenant(self.tenant) as catalog, catalog.transaction():
-            catalog.look(stamp(at), catalog.window(now).back_to)
+        with DayCatalog.for_tenant(self.tenant) as catalog:
+            seen = catalog.window(now)
+            is_over = seen.back_to is not None and unseen(self.context, seen, check=False) == 0
+            with catalog.transaction():
+                is_same = catalog.window(now) == seen  # nobody took a "Seen" back meanwhile
+                catalog.look(
+                    stamp(at), None if is_over and is_same else catalog.window(now).back_to
+                )
         return Outcome(report={"kept": True})
+
+
+def unseen(context: HandlerContext, seen: Window, *, check: bool = True) -> int | None:
+    """How many failures show that ended before the last three days; None when it isn't known."""
+    asks = {**seen.asks(), "until": seen.early, "well": False, "limit": 1}
+    said = context.read("runs.failures", check=check, **asks)
+    return int(said.report["total"]) if said.ok else None
 
 
 HANDLERS = (Seen, Visit)

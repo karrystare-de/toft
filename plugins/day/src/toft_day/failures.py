@@ -11,6 +11,7 @@ from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext
 from toft_day.asked import Asked, Report, local_time
 from toft_day.catalog import DayCatalog, Window, window
+from toft_day.seeing import unseen
 
 SHOWN = 50  # runs; `total` counts the rest
 TOLD = ("operation", "about", "status", "ended", "error", "ran_well", "run_id")
@@ -46,8 +47,7 @@ def unseen_before(asked: Asked, seen: Window, runs: list[Report], total: int) ->
     """How many of the failures that show ended before the last three days."""
     if total <= len(runs):
         return sum(_is_older(one, seen) for one in runs)
-    more = asked.read("runs.failures", **seen.asks(), until=seen.early, limit=1)
-    return int(more["total"])
+    return unseen(asked.context, seen) or 0
 
 
 def _is_older(run: Mapping[str, Any], seen: Window) -> bool:

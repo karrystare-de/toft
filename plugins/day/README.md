@@ -69,7 +69,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 - **It makes nothing and leaves no run.** Today's log is made when you ask for it (`toft docs daily`).
   The day is this computer's, and one for all parts, also at midnight.
 - **Failures.** Those of the last three days always show, also one that was run again well since, which
-  says so (`ran_well`). When you were away for longer, they go back to when you last looked
+  says so (`ran_well`). When you were away for longer, they go back to the visit before that
   (`back_to`), and stay until each of those older ones was seen: `toft day seen`, or "Seen" on the
   page, which means the failures that stood there as you pressed it, and no other. Only opening or using the
   console's Today counts as a look; a page left open does not, nor does `toft today`. A run that you cancelled is no

@@ -9870,8 +9870,9 @@ starts that time again *(owner, ticket 56)*.
   - **A task that repeats** goes to its next day, as anywhere, and its line in the plan stays ticked and
     shows as done. The line of the next day is about the next one.
   - **Failures** are those of the last three days, always: also one that was run again well since, which
-    says so. After a longer time away they go back to the last visit, and the card says since when. Those
-    older ones stay until "Seen", which means the ones that stood there as it was pressed. A visit is the
+    says so. After a longer time away they go back to the visit before it, and the card says of which day that
+    was. Those older ones stay until "Seen", which means the ones that stood there as it was pressed. When
+    there are none, the next visit ends the time away. A visit is the
     page being opened, come back to or used: never a page that was left open, a poll or `toft today`.
     When that was and what was seen is in the level's `day` catalog, in no run, and goes with a backup;
     a level that lost it shows too much, never too little. What Today itself refused, such as a tick of
