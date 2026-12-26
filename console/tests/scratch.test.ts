@@ -634,6 +634,15 @@ describe('production', () => {
     await run(page)
     expect(questions(page)).toHaveLength(1)
   })
+  it('and as the browser is about to end the page, which may be the last that it hears', async () => {
+    const page = await show(onProd())
+    await run(page)
+    await yes(page)
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+    expect(ends(page)).toEqual(['Y1'])
+    window.dispatchEvent(new Event('pagehide'))
+    expect([ends(page), page.of('/cursors/C/end', 'POST').length]).toEqual([['Y1'], 1])
+  })
   it('leaving a page that asked, with no answer, ends the question', async () => {
     const page = await show(onProd())
     await run(page)

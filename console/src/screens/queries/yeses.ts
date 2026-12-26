@@ -1,8 +1,9 @@
 // The yes to production of one Scratch page. The console's server holds it (`src/toft/console/
 // yeses.py`) and says for how long: this page has its id in its memory, shows until when it holds, and
 // says when it is left. A yes is to one profile, so a page may have several.
-import { onBeforeUnmount, onMounted, shallowReactive } from 'vue'
+import { onBeforeUnmount, shallowReactive } from 'vue'
 import { inLevel, post, sayLast } from '../../api'
+import { useLastWord } from '../../lastword'
 import type { Yes } from './shapes'
 
 interface Held {
@@ -67,10 +68,7 @@ export function useYeses(level: string, ended: (profile: string, itsTime: boolea
     for (const profile of [...all.keys()]) sayLast(at, { yes: drop(profile)?.id })
     return open
   }
-  onMounted(() => window.addEventListener('pagehide', leave)) // a closed tab, a reload, another address
-  onBeforeUnmount(() => {
-    window.removeEventListener('pagehide', leave)
-    left(leave())
-  })
+  useLastWord(() => all.size > 0, leave)
+  onBeforeUnmount(() => left(leave()))
   return { takes, hears, idOf, until, end }
 }

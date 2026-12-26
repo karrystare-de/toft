@@ -8188,7 +8188,9 @@ counts by itself:
 - *What asks for something without a word typed in it*, up to a tenth of a second after the last proof:
   the cookie, which opens nothing any more.
 - *A tab that is closed.* It has no time to ask, so a proof of the last second does: what it holds that is
-  typed and not kept goes out, once for each text. A tab with nothing of that kind sends nothing.
+  typed and not kept goes out, once for each text. So does that its cursor can be closed, and that its
+  yes to production is over *(ticket 123)*. While a tab has something of that kind, the console proves
+  itself every 0.7 s. A tab with nothing of it sends nothing.
 - *A PDF that is open.* The browser's viewer may ask for more of the file by itself: with the cookie, and
   without anything typed.
 - *JupyterLab's page.* It runs at an address of its own (below), and saves a notebook there by itself. It
@@ -8650,7 +8652,8 @@ once the owner has turned to something else.
   - the page is left: another screen, query or level, a closed tab or browser, a
     reload. The page says so as it goes (`keepalive`, so that the request outlives it), at
     `beforeunload` already when nothing makes the browser ask first: Edge ends a page that goes to
-    another site without a `pagehide` now and then;
+    another site without a `pagehide` now and then. A page that shows another screen has the time to
+    ask first who is at the console's address, and then says it;
   - its page asks nothing any more, after a browser that crashed or lost the last word. An open
     page asks how its cursor goes every 15 seconds, and once a minute at least in a tab that is
     not looked at, so 150 seconds of silence close a cursor that waits. One that has a batch on

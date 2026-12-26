@@ -80,9 +80,22 @@ export async function onceSure(): Promise<void> {
   }
 }
 
-/** Ask again before the last proof is too old. Not one that is lost: who has something to send asks. */
-export function staySure(): void {
-  if (provenAt !== -Infinity) sure(true)?.catch(() => {})
+const BEAT = 700 // ms: so often that a page can close any moment and still say something
+const lasts = new Set<() => boolean>()
+let beating: number | undefined
+/** While `has` says that there is something to say as the page closes, have the console prove itself
+ * often enough for that (`isSure`). What this gives ends it. */
+export function staySure(has: () => boolean): () => void {
+  if (!lasts.size) beating = window.setInterval(beat, BEAT)
+  lasts.add(has)
+  return () => {
+    lasts.delete(has)
+    if (!lasts.size) clearInterval(beating)
+  }
+}
+/** Not one that is lost: who has something to send asks. */
+function beat(): void {
+  if (provenAt !== -Infinity && [...lasts].some((has) => has())) sure(true)?.catch(() => {})
 }
 
 async function ask(): Promise<void> {

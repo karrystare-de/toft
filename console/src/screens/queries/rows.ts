@@ -2,8 +2,9 @@
 // for the next batch when its reader does, and says that it goes when they leave; the server
 // closes the cursor for either, and by itself some minutes after the last batch was asked for
 // (`idle_s`), or once this page asks nothing more.
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { failureOf, get, inLevel, type Issue, post, sayLast } from '../../api'
+import { useLastWord } from '../../lastword'
 import type { BegunRows, Cell, Column, Told } from './shapes'
 
 /** The rows one page keeps: the first go as more come. */
@@ -186,21 +187,10 @@ export function useRows(level: () => string, left: () => void) {
     leave()
     if (now) shown.value = now.state === 'ended' ? now : { ...now, state: 'ended', how: 'left' }
   }
-  // Edge ends a page now and then without a `pagehide`, so it is said at `beforeunload` already,
-  // unless the browser asks: its reader may stay then. What makes it ask has a listener too, so
-  // the one here is put behind them all.
-  const last = (event: Event) => { if (!event.defaultPrevented) hidden() }
-  const goes = () => window.addEventListener('beforeunload', last, { once: true })
-  const unwatch = watch(live, (on) => {
-    if (on) window.addEventListener('beforeunload', goes, { capture: true })
-    else window.removeEventListener('beforeunload', goes, { capture: true })
-  }, { flush: 'sync' })
-  onMounted(() => window.addEventListener('pagehide', hidden))
+  useLastWord(() => live.value, hidden)
   onBeforeUnmount(() => {
     gone = true
-    window.removeEventListener('pagehide', hidden)
     if (leave()) left()
-    unwatch()
   })
   return { shown, live, start, next, end, whole }
 }

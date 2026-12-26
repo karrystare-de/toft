@@ -131,9 +131,11 @@ export async function allSent(most: number): Promise<boolean> {
   return Promise.race([all(), late]).finally(() => clearTimeout(timer))
 }
 
-/** Say something as the page goes, and wait for no answer: the request outlives the page. */
+/** Say something as the page goes, and wait for no answer: the request outlives the page. One that
+ * closes gets it out only when the console proved itself just now (`useLastWord` sees to that). One
+ * that goes on with another screen has the time to ask first. */
 export function sayLast(path: string, body: object): void {
-  post(path, body, { keepalive: true }).catch(() => undefined) // nobody is there to be told: the server lets go by itself, in time
+  post(path, body, { keepalive: isSure() }).catch(() => undefined) // nobody is there to be told: the server lets go by itself, in time
 }
 
 /** Why the console did not prove itself, as the reader is told it. */
