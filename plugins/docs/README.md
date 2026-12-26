@@ -64,6 +64,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
 | `docs.undo` | main | S1 | Undo one of your last changes to a design or a daily log, or the start of a project. |
+| `docs.undo_refused` | main | S0 | Which documents and library files can't be put back as they were, and why (modules only). |
 | `docs.undoable` | main | S0 | The changes that `docs.undo` can still take back, the newest first (screens only). |
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |

@@ -120,7 +120,7 @@ class Several[P: (SortParams, DeleteParams)](InboxHandler):
 
     def done(self, record: Record, plan: Plan, *, alone: bool) -> str | None:
         """Do it; why not, when it is refused: what was done of it by then is taken back."""
-        before = len(record.steps)
+        before, record.of = len(record.steps), plan.id
         try:
             self.do(record, plan)
         except HandlerError as exc:

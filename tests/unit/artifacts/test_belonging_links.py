@@ -91,6 +91,18 @@ def test_links_and_the_inbox_change_together_and_go_back(s):
     assert ok(s.dispatch("artifacts.get", id=a))["unsorted"] is True
 
 
+def test_a_look_refuses_what_the_change_would_be_and_changes_nothing(s):
+    a, b, c = reg(s, "a", unsorted=True), reg(s, "b"), reg(s, "c")
+    old = ok(s.dispatch("artifacts.link", source=a, type="part_of", target=b))["link_id"]
+    before = rows("SELECT * FROM artifacts"), rows("SELECT * FROM links")
+    asked = {"add": [part(a, c)], "drop": [old], "sort": [a], "look": True}
+    said = ok(relink(s, **asked))
+    assert [one["id"] for one in said["dropped"]] == [old] and said["sorted"] == [a]
+    assert (rows("SELECT * FROM artifacts"), rows("SELECT * FROM links")) == before
+    ok(s.dispatch("artifacts.unlink", link_id=old))
+    err(relink(s, **asked), "LINK_GONE")
+
+
 def test_a_change_that_is_taken_back_is_as_if_it_had_not_been(s):
     a, b = reg(s, "a"), reg(s, "b")
 

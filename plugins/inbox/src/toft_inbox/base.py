@@ -10,7 +10,6 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import from_tenant
 from toft.dispatch import Handler, HandlerContext, Request
@@ -92,6 +91,7 @@ class Record:
     steps: list[Step] = field(default_factory=list)
     times: dict[str, list[str]] = field(default_factory=dict)
     first: str | None = None
+    of: str | None = None  # the capture that the next steps are of
 
     def begin(self, ids: Collection[str]) -> None:
         """Note when each of the artifacts was last changed, before anything is done to it."""
@@ -99,7 +99,7 @@ class Record:
 
     def did(self, artifact: str | None, **step: Any) -> None:
         self.first = self.first or artifact
-        self.steps.append(step)
+        self.steps.append(step | {"of": self.of or artifact})
         self._keep()
 
     def back_to(self, many: int) -> None:
@@ -149,11 +149,6 @@ def as_it_is(context: HandlerContext, type_: str, id_: str) -> dict[str, Any]:
     if type_ == DOCUMENT:
         now["edit"] = context.read("docs.show", doc=id_).report["edit"]
     return now
-
-
-def said(done: ExecutionResult) -> tuple[Issue, ...]:
-    """The warnings of a call that a part of this one made."""
-    return done.warnings
 
 
 def conflict(code: str, message: str, hint: str) -> HandlerError:

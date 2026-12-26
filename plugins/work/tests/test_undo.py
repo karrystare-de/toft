@@ -8,6 +8,14 @@ import pytest
 from .conftest import done, listed, new, ok, refused, show, titles
 
 
+def undo_refused(s, run_id):
+    """`work.undo` refuses with CHANGED_SINCE, and `work.undo_refused` says the same before it."""
+    (said,) = ok(s.dispatch("work.undo_refused", run_ids=[run_id]))["refused"]
+    error = refused(s.dispatch("work.undo", run_id=run_id), "CHANGED_SINCE")
+    assert said == {"run_id": run_id, "code": error.code, "why": error.message}
+    return error
+
+
 def update(s, task, **given):
     ok(s.dispatch("work.update", task=task, **given))
 
@@ -79,7 +87,7 @@ def test_a_next_task_that_was_worked_on_is_not_taken_away(s, weekly, door):
     after = report["tasks"][0]["next_id"]
     (DOORS | OF_THE_NEXT)[door](s, after)
     was = listed(s, status="all", subtasks=True)
-    error = refused(s.dispatch("work.undo", run_id=report["undo"]), "CHANGED_SINCE")
+    error = undo_refused(s, report["undo"])
     if door != "a subtask moved":  # it can be put away all the same, and its subtasks with it
         assert f"toft work set-status dropped {after}" in error.hint
     assert listed(s, status="all", subtasks=True) == was
@@ -92,7 +100,7 @@ def test_a_new_task_that_was_worked_on_is_not_taken_away(s, door):
     if door == "a tag less":  # it has none to lose: one put on it and taken off is work too
         artifact(s, "tag", id=made["id"], tags=["old"])
     DOORS[door](s, made["id"])
-    refused(s.dispatch("work.undo", run_id=made["undo"]), "CHANGED_SINCE")
+    undo_refused(s, made["undo"])
     assert show(s, made["id"])["id"] == made["id"]
 
 
@@ -182,3 +190,20 @@ def test_nothing_of_a_task_is_undone_while_it_is_archived(s):
     artifact(s, "set_status", id=task, status="active")
     ok(s.dispatch("work.undo", run_id=run))
     assert (show(s, task)["title"], show(s, task)["due"]) == ("x", None)
+
+
+def test_what_would_be_refused_is_said_for_each_change_and_nothing_is_undone(s):
+    kept = ok(s.dispatch("work.create", title="Kept"))
+    changed = ok(s.dispatch("work.create", title="Changed"))
+    link = artifact(s, "link", source=changed["id"], type="related_to", target=kept["id"])
+    asked = {"run_ids": [kept["undo"], changed["undo"], "01MARSEXHB1CT4QNR91RJVXV5J"]}
+
+    def said(**but):
+        found = ok(s.dispatch("work.undo_refused", **asked, **but))["refused"]
+        return [(one["run_id"], one["code"]) for one in found]
+
+    gone = (asked["run_ids"][2], "CHANGE_NOT_FOUND")
+    linked = [(kept["undo"], "CHANGED_SINCE"), (changed["undo"], "CHANGED_SINCE")]
+    assert said() == [*linked, gone]
+    assert said(but=[link["link_id"]]) == [gone]  # it goes before
+    assert titles(s) == ["Kept", "Changed"]

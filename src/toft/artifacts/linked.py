@@ -10,6 +10,7 @@ module's own undo is that (`artifacts.undo` takes back what the owner asked arti
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal, get_args
 
@@ -151,6 +152,14 @@ class RelinkParams(Params):
             "now, and after it: when nothing changed it since, it was last changed before that."
         },
     )
+    look: bool = field(
+        default=False,
+        metadata={"help": "Refuse what would be refused, and change nothing."},
+    )
+
+
+class _Looked(Exception):
+    """All of a change could be made, and none of it was to be."""
 
 
 class Relink(ArtifactsHandler):
@@ -174,7 +183,8 @@ class Relink(ArtifactsHandler):
         cat, moment = self.catalog(levels), now()
         added: list[LinkRow] = []
         dropped: list[LinkRow] = []
-        with cat.transaction():
+        sorted_: list[str] = []
+        with suppress(_Looked), cat.transaction():
             took = {id_: cat.artifact(id_) for id_ in p.takes_back}
             for id_ in p.drop:
                 link = cat.link(id_)
@@ -206,12 +216,14 @@ class Relink(ArtifactsHandler):
                 if any(cat.artifact(end) is None for end in ends):
                     raise changed_since("what a link of it was to is gone")
                 cat.add_link(old)
-            sorted_ = [id_ for id_ in p.sort if self.in_inbox(cat, levels, id_, False)]
+            sorted_ += [id_ for id_ in p.sort if self.in_inbox(cat, levels, id_, False)]
             for id_ in p.unsort:
                 self.in_inbox(cat, levels, id_, True)
             for id_, (before, after) in p.takes_back.items():
                 if (row := took[id_]) is not None and row.updated_at == after:
                     cat.changed_at(id_, before)
+            if p.look:
+                raise _Looked  # nothing of it is kept
         return {
             "links_added": len(added),
             "links_dropped": len(dropped),

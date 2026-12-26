@@ -277,6 +277,17 @@ class UndoParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class RefusedParams(Params):
+    run_ids: list[str] = field(metadata={"help": "The runs that made the changes."})
+    but: list[str] = field(
+        default_factory=list,
+        metadata={
+            "help": "Links that whoever asks made since, each by its id, and takes away before."
+        },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class DoctorParams(Params):
     repair: bool = field(
         default=False,

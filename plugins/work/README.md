@@ -39,6 +39,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 | `work.show` | main | S0 | Show a task: what it says, its subtasks, its links both ways, and when it comes back. |
 | `work.undo` | main | S1 | Undo one of your last changes to tasks and initiatives. |
 | `work.undo_for` | main | S1 | Take back the tasks that were made for another module's run, once (modules only). |
+| `work.undo_refused` | main | S0 | Which of some changes `work.undo` would refuse now, and why (modules only). |
 | `work.undoable` | main | S0 | The changes that `work.undo` can still take back, the newest first (screens only). |
 | `work.update` | main | S1 | Change what a task says: its title, date, priority, rule, description or parent. |
 

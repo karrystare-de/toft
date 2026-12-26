@@ -1,14 +1,18 @@
 """`inbox.undo`: take back what one capture, one sorting or one deleting did, all of it or nothing.
 
 Each kept what it did step by step (`toft_inbox.base.Record`), and undo goes back through those,
-the last first, by the operations of the modules that own the things. Before the first it is seen
-to that every one is as it was left: CHANGED_SINCE, and nothing is changed, when a capture that
-would go was worked on, or what was sorted was changed in the same thing again. A step that is
-refused after that all the same leaves those before it to be undone by the next try."""
+the last first, by the operations of the modules that own the things. **Before the first, every
+step is asked for** (`look`): the module that takes it back says whether it would refuse, by the
+comparison that it makes then. So CHANGED_SINCE means that nothing was changed, whichever of a
+hundred captures is not as it was left.
+
+What another program does between that and a step can still stop it halfway: UNDONE_IN_PART says
+how much is as it was, and the next try takes back the rest. A step is written down as begun before
+it is taken back (`begun`), so the next try after a kill knows the one that may be done already."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -31,12 +35,37 @@ def no_change() -> HandlerError:
     )
 
 
-def changed_since(why: str) -> HandlerError:
+type Refused = tuple[str, str]  # the code, and why
+AGAIN = "it can't be undone any more: "
+# what a step's owner answers when the step is taken back already
+IS_BACK = {
+    "CHANGE_NOT_FOUND", "DOCUMENT_NOT_TRASHED", "LIBRARY_FILE_NOT_TRASHED", "KIND_CHANGED",
+    "LINK_GONE", "MADE",
+}  # fmt: skip
+
+
+def changed_since(whys: Sequence[str], many: int) -> HandlerError:
+    """What refuses an undo before anything is taken back; `whys`: of the captures that are not as
+    they were left, of `many`. Not which, as a title is the owner's."""
+    why = whys[0].removeprefix(AGAIN)
+    those = f"{len(whys)} of {many} {'was' if len(whys) == 1 else 'were'} changed since: "
+    these = "" if many == 1 else those
     return conflict(
         "CHANGED_SINCE",
-        f"it can't be undone any more: {why}",
+        f"{AGAIN}{these}{why}",
         "Undo takes back one change and no later one, so nothing was changed. Change it as you "
         "want it now.",
+    )
+
+
+def in_part(kept: ChangeRow, back: int, many: int, exc: HandlerError) -> HandlerError:
+    """What stopped an undo after it had taken back something."""
+    these = f"{back} of {many} are as they were before" if many > 1 else "a part of it was undone"
+    return HandlerError(
+        exc.category,
+        "UNDONE_IN_PART",
+        f"{these}, and then it stopped: {exc.message}",
+        f"{exc.hint} The rest: toft inbox undo {kept.run_id}",
     )
 
 
@@ -55,16 +84,17 @@ def take_back(context: HandlerContext, step: Step) -> None:
         dispatch(operation, **{name: step["id"]})
     elif did == "kind":
         dispatch("docs.set_kind", doc=step["id"], kind=step["was"])
-    else:  # filed: links and the flag
-        try:
-            dispatch(
-                "artifacts.relink", drop=step.get("added", []), restore=step.get("dropped", []),
-                unsort=step.get("sorted", []),
-            )  # fmt: skip
-        except HandlerError as exc:
-            if exc.code == "LINK_GONE":
-                raise changed_since("a link that it made is gone") from exc
-            raise
+    else:
+        dispatch("artifacts.relink", **relinked([step]))
+
+
+def relinked(steps: Iterable[Step]) -> dict[str, list[Any]]:
+    """What takes back the links and the flags of `steps`, as `artifacts.relink` is asked."""
+    filed = [step for step in steps if step["did"] == "filed"]
+    return {
+        name: [one for step in filed for one in step.get(did, [])]
+        for name, did in (("drop", "added"), ("restore", "dropped"), ("unsort", "sorted"))
+    }
 
 
 class Undo(InboxHandler):
@@ -82,15 +112,27 @@ class Undo(InboxHandler):
         run_id = request.params.run_id.strip().upper()
         kept = self.change(run_id)
         steps = kept.did
-        for step in steps:
-            self.refuse_changed(step)
+        self.finish_begun(steps)
+        captures = {step["of"] for step in steps}
+        if refused := self.look(steps):
+            raise changed_since([why for _, why in refused.values()], len(captures))
         left = changed_at(self.context, kept.changed)
         as_left = {id_: at for id_, (_, at) in kept.changed.items() if left.get(id_) == at}
         while steps:
-            take_back(self.context, steps[-1])
-            steps.pop()
+            steps[-1]["begun"] = True
             self.keep(kept, steps)
+            try:
+                take_back(self.context, steps[-1])
+            except HandlerError as exc:
+                del steps[-1]["begun"]  # it is refused as a whole, so it is not done
+                self.keep(kept, steps)
+                if len(steps) == len(kept.did):
+                    raise
+                still = {step["of"] for step in steps}
+                raise in_part(kept, len(captures - still), len(captures), exc) from exc
+            steps.pop()
         self.times_back(kept, as_left)
+        self.keep(kept, steps)
         report = {"undone": kept.operation, "run_id": run_id, "steps": len(kept.did)}
         touched = (kept.artifact,) if kept.artifact else ()
         return Outcome(report=report, artifacts=touched)
@@ -112,21 +154,61 @@ class Undo(InboxHandler):
             else:
                 catalog.forget(kept.run_id)
 
-    def refuse_changed(self, step: Step) -> None:
-        """CHANGED_SINCE when taking this step back would undo what was done after it. What the
-        other modules keep themselves, they refuse themselves."""
-        if step["did"] == "made":
-            try:
-                now = as_it_is(self.context, step["type"], step["id"])
-            except HandlerError:
-                now = {}
-            if not now or now != step.get("left"):
-                raise changed_since("what was captured was changed since, or is gone")
-        elif step["did"] == "kind":
-            now = self.context.read("artifacts.find", ids=[step["id"]], status="all", wide=True)
-            kinds = [one["kind"] for one in now.report["artifacts"]]
-            if kinds != [step["now"]]:
-                raise changed_since("one that was filed is of another kind by now, or is gone")
+    def finish_begun(self, steps: list[Step]) -> None:
+        """Let go of the step that an undo before this one was at when it was killed, if it was
+        done: its owner says so now."""
+        if steps and steps[-1].pop("begun", False):
+            codes = {code for code, _ in self.look(steps[-1:]).values()}
+            if codes & IS_BACK:
+                steps.pop()
+
+    def look(self, steps: Sequence[Step]) -> dict[str, Refused]:
+        """Which captures can't be as they were before, and why: none, most times. Each step is
+        asked for with those after it taken back: the links that a task was given since are no
+        change of somebody else's."""
+        refused: dict[str, Refused] = {}
+        of = {step["run"]: step["of"] for step in steps if step["did"] in ("task", "dropped")}
+        links = relinked(steps)
+        if of:
+            said = self.context.read("work.undo_refused", run_ids=list(of), but=links["drop"])
+            for one in said.report["refused"]:
+                refused[of[one["run_id"]]] = one["code"], one["why"]
+        docs: dict[str, Any] = {"restore": [], "restore_files": [], "kinds": {}}
+        for step in steps:
+            if step["did"] == "trashed":
+                docs["restore" if step["type"] == DOCUMENT else "restore_files"].append(step["id"])
+            elif step["did"] == "kind":
+                docs["kinds"][step["id"]] = step["now"]
+            elif step["did"] == "made" and not self.is_as_made(step):
+                refused[step["of"]] = "MADE", "what was captured was changed since, or is gone"
+        if any(docs.values()):
+            said = self.context.read("docs.undo_refused", **docs)
+            refused |= {one["id"]: (one["code"], one["why"]) for one in said.report["refused"]}
+        if any(links.values()):
+            refused |= self.links_refused(steps, links)
+        return refused
+
+    def links_refused(
+        self, steps: Sequence[Step], links: dict[str, list[Any]]
+    ) -> dict[str, Refused]:
+        def why(asked: dict[str, list[Any]]) -> Refused | None:
+            seen = self.context.dispatch("artifacts.relink", check=False, look=True, **asked)
+            if seen.ok:
+                return None
+            code, said = seen.errors[0].code, seen.errors[0].message
+            return code, "a link that it made is gone" if code == "LINK_GONE" else said
+
+        if why(links) is None:
+            return {}
+        whys = {step["of"]: why(relinked([step])) for step in steps if step["did"] == "filed"}
+        return {of: one for of, one in whys.items() if one is not None}
+
+    def is_as_made(self, step: Step) -> bool:
+        try:
+            now = as_it_is(self.context, step["type"], step["id"])
+        except HandlerError:
+            return False
+        return bool(now) and now == step.get("left")
 
     def times_back(self, kept: ChangeRow, as_left: dict[str, str]) -> None:
         """Those that nothing else changed since are last changed when they were before, so the

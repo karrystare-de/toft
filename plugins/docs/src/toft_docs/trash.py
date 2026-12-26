@@ -24,7 +24,7 @@ from toft.core.sizes import human_size
 from toft.dispatch import Outcome, Request
 from toft_docs import clock, library_trash
 from toft_docs.base import DocsChange
-from toft_docs.catalog import UNREADABLE, DocsCatalog
+from toft_docs.catalog import UNREADABLE, DocsCatalog, DocumentRow
 from toft_docs.documents import (
     RENAME,
     TRASH_DAYS,
@@ -78,17 +78,7 @@ class Restore(DocsChange):
         p, documents = request.params, self.documents
         title = documents.new_title(p.as_, self.name, "as_") if p.as_ is not None else None
         found = documents.to_change(p.doc, self.name, trashed=True)
-        row = found.whole
-        if row.trashed_at is None:
-            raise not_trashed()
-        if clock.now() > restore_by(row.trashed_at):
-            raise HandlerError(
-                ErrorCategory.CONFLICT,
-                "RESTORE_TOO_LATE",
-                f"that document was deleted more than {TRASH_DAYS} days ago",
-                "Its text can be read until toft docs gc deletes it for good: toft docs show "
-                f"{found.id}. Make a new document of what you still need: toft docs new TITLE.",
-            )
+        row = in_trash(found)
         self.bring_back(documents, found, title)
         with documents.to_write() as catalog:
             catalog.set_trashed(found.id, None)
@@ -113,6 +103,22 @@ class Restore(DocsChange):
             rename(documents, found.id, title, found.title, active=listed)
         elif listed:
             activate(documents, found.id, found.title, RESTORE_AS.format(id=found.id))
+
+
+def in_trash(found: Document) -> DocumentRow:
+    """The row of a document that can be brought back: DOCUMENT_NOT_TRASHED, or RESTORE_TOO_LATE."""
+    row = found.whole
+    if row.trashed_at is None:
+        raise not_trashed()
+    if clock.now() > restore_by(row.trashed_at):
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "RESTORE_TOO_LATE",
+            f"that document was deleted more than {TRASH_DAYS} days ago",
+            "Its text can be read until toft docs gc deletes it for good: toft docs show "
+            f"{found.id}. Make a new document of what you still need: toft docs new TITLE.",
+        )
+    return row
 
 
 class Archive(DocsChange):

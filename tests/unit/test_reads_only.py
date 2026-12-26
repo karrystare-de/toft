@@ -84,6 +84,11 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.settings": {},
     "docs.show": {"doc": "{document}"},
     "docs.templates": {},
+    "docs.undo_refused": {
+        "restore": ["{document}"],
+        "restore_files": ["{library_file}"],
+        "kinds": {"{document}": "note"},
+    },
     "docs.undoable": {},
     "docs.unfinished": {"id": "{design}"},
     "docs.versions": {"doc": "{document}"},
@@ -181,6 +186,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "work.names": {},
     "work.read_line": {"line": "Load raw again fri !high #raw", "keep": ["fri"]},
     "work.show": {"task": "{task}"},
+    "work.undo_refused": {"run_ids": ["{task_made_by}"], "but": ["{artifact}"]},
     "work.undoable": {},
 }
 # where a module keeps what its changes replaced, for the hour that each can be undone in
@@ -279,7 +285,8 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         added = s.dispatch("docs.library_add", file=str(paper)).raise_for_error()
         s.dispatch("docs.new", title="By it", text="![[paper.txt]]").raise_for_error()
         task = {"title": "Load raw", "due": "2027-01-04", "repeat": "weekly"}
-        made_task = s.dispatch("work.create", **task).raise_for_error().artifacts[0]
+        created = s.dispatch("work.create", **task).raise_for_error()
+        made_task = created.artifacts[0]
         s.dispatch("work.create", title="Ask for it", parent=made_task).raise_for_error()
         larger = {"name": "Raw", "goal": "All of raw is loaded."}
         billing = s.dispatch("work.initiative_create", **larger).raise_for_error().artifacts[0]
@@ -296,7 +303,7 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         job = start_job(s)
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
         ids |= {"query": query, "design": made_design}
-        ids["initiative"] = billing
+        ids |= {"initiative": billing, "task_made_by": created.run_id}
         ids |= {"library_file": added.artifacts[0], "file": str(paper), "trashed": trashed}
         yield ids | {"run": made.run_id, "job": job.run_id, "session": str(s.token)}
 

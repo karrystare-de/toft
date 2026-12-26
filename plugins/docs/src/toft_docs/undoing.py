@@ -7,21 +7,26 @@ says which there are, for the page of a run and for Ctrl+Z in the console."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
-from toft_docs import clock
+from toft_docs import clock, library_trash
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.carrying import Carry, take_back
 from toft_docs.catalog import CarriedRow, DocsCatalog
 from toft_docs.checklist import is_entry
 from toft_docs.designs import take_back_change
 from toft_docs.entries import DailyLine
+from toft_docs.library import LibraryRead
 from toft_docs.meanwhile import added_by
 from toft_docs.starts import can_be_undone, undo
+from toft_docs.titles import taken
+from toft_docs.trash import RESTORE_AS, Restore, in_trash
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -87,6 +92,67 @@ class Undo(DocsChange):
             report["note"] = f"{many}: changed since, or beside one that says the same"
         warnings = documents.tell(row.document_id)
         return Outcome(report=report, warnings=warnings, artifacts=(row.document_id,))
+
+
+@dataclass(frozen=True, kw_only=True)
+class RefusedParams(Params):
+    restore: list[str] = field(
+        default_factory=list, metadata={"help": "Documents to bring back, each by its id."}
+    )
+    restore_files: list[str] = field(
+        default_factory=list, metadata={"help": "Library files to bring back, each by its id."}
+    )
+    kinds: dict[str, str] = field(
+        default_factory=dict,
+        metadata={"help": "The kind that each document was given, which is to be taken back."},
+    )
+
+
+class UndoRefused(LibraryRead):
+    """Which documents and library files can't be put back as they were, and why (modules only).
+
+    For a module that takes back several changes in one act of the owner's, and nothing when one
+    can't be: `toft_inbox.undo`. What is in the trash is asked as its restore asks it."""
+
+    name = "docs.undo_refused"
+    params_cls = RefusedParams
+    hidden = True
+
+    def on_handle(self, request: Request[RefusedParams]) -> Outcome:
+        p, refused = request.params, []
+        asked: list[tuple[str, Callable[[str], None]]] = [
+            *((id_, self.document) for id_ in p.restore),
+            *((id_, self.file) for id_ in p.restore_files),
+            *((id_, partial(self.kind, p.kinds[id_])) for id_ in p.kinds),
+        ]
+        for id_, refuse in asked:
+            try:
+                refuse(id_)
+            except HandlerError as exc:
+                refused.append({"id": id_, "code": exc.code, "why": exc.message})
+        return Outcome(report={"refused": refused})
+
+    def document(self, id_: str) -> None:
+        found = self.documents.to_change(id_, Restore.name, trashed=True)
+        in_trash(found)
+        listed = found.about["archived_because"] == "gone"
+        if listed and self.documents.holder(found.title, but=id_) is not None:
+            raise taken(self.documents, found.title, RESTORE_AS.format(id=id_), but=id_)
+
+    def file(self, id_: str) -> None:
+        found = self.library.to_change(id_, library_trash.LibraryRestore.name, trashed=True)
+        library_trash.in_trash(found)
+        titles = library_trash.LibraryTitles(self.library, self.documents)
+        library_trash.refuse_title(titles, found, found.title)
+
+    def kind(self, given: str, id_: str) -> None:
+        if self.documents.to_change(id_, "docs.set_kind").kind.name != given:
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "KIND_CHANGED",
+                "one that was filed is of another kind by now",
+                f"See it: toft docs show {id_}",
+            )
 
 
 class Undoable(DocsRead):
