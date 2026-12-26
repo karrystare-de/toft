@@ -417,3 +417,6 @@ def test_a_command_that_is_copied_has_the_words_and_the_day_of_its_run(page, clo
     form = {"params": {"name": "noted", "vars": ["day=@yesterday"]}}
     said = page.post(f"{ACME}commands/pipeline.run/command", form).json()
     assert said["command"].endswith("pipeline run --var 'day=@yesterday' noted")
+    form["params"]["today"] = day(3)  # typed there, for a day that was missed
+    said = page.post(f"{ACME}commands/pipeline.run/command", form).json()
+    assert said["command"].endswith(f"pipeline run --var 'day=@yesterday' --today {day(3)} noted")
