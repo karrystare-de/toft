@@ -99,7 +99,8 @@ class RowsParams(Params):
         default=None,
         metadata={
             "help": "One SELECT over every active lake's tables, each a view "
-            '"alias"."table" (e.g. SELECT * FROM sales.orders); it reads no file, extension or '
+            '"alias"."table" (e.g. SELECT * FROM sales.orders); an older version is named in '
+            'quotes, as in sales."orders@3". It reads no file, extension or '
             "database, and timestamps come back in UTC. The result is as strict as the "
             "strictest active lake. Not with table. Run history keeps it, with any token, "
             "password or connection string in it hidden.",
@@ -325,6 +326,15 @@ class CheckParams(Params):
     rules: tuple[dict[str, Any], ...] | None = field(default=None, metadata=_RULES)
     rules_scope: str | None = field(default=None, metadata=_RULES_SCOPE)
     rules_file: str | None = field(default=None, metadata=_RULES_FILE)
+
+
+@dataclass(frozen=True, kw_only=True)
+class RuleQueryParams(Params):
+    table: str = field(metadata={"help": f"{_TABLE}; alias.table@3: its version 3."})
+    place: int = field(metadata={"help": "Which rule of its contract, from 1."})
+    checked_as: str = field(
+        metadata={"help": "The contract at a version, as the check said it (`checked_as`)."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

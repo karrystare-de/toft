@@ -38,6 +38,7 @@ const LISTS: Record<string, List> = {
   Knowledge: { at: 'knowledge', answers: of('knowledge'), rows: '.with-aside table tbody tr', filter: 'Filter documents', rest: '3 of 0 shown' },
   Library: { at: 'library', answers: of('library'), rows: 'table.library-files tbody tr', filter: 'Find a file', rest: '100 of 120 shown' },
   Lakes: { at: 'lakes', answers: of('lakes'), rows: '.lake tbody tr', filter: 'Find a table or a column' },
+  'The versions of a table': { at: 'lakes/sales.returns?tab=history', answers: { ...of('lakes'), ...of('lakes/:name'), [`${AT}/lakes/table/sales.returns/history`]: { versions: [2, 1, 0].map((version) => ({ ...REAL.lakes.history.versions[0], version, run_id: `V${version}` })), more: false } }, rows: 'table.versions tbody tr' },
   Queries: { at: 'queries', answers: of('queries'), rows: 'table.queries tbody tr', filter: 'Search queries', rest: '3 of 120 shown' },
   'The last texts that ran': { at: 'scratch', answers: of('scratch'), rows: 'table.ran-texts tbody tr', on: 'row' },
   Pipelines: { at: 'pipelines', answers: of('pipelines'), rows: 'table.pipelines tbody tr', filter: 'Filter pipelines' },

@@ -551,8 +551,8 @@ def _text(said: Any) -> str | None:
 
 def history(found: Located, limit: int) -> list[dict[str, Any]]:
     """The newest `limit` versions: when, what, the rows written (a merge's are the new rows it
-    was given) and the toft run. Never the operation's parameters: a delete's or a merge's
-    predicate can hold values."""
+    was given), the toft run and whether it can still be read (`damage.readable`). Never the
+    operation's parameters: a delete's or a merge's predicate can hold values."""
     table = open_table(found)
     # it counts the versions back from the newest, by the entries that say something
     damage.refuse_emptied(found, table.version(), since=table.version() - limit)
@@ -560,8 +560,12 @@ def history(found: Located, limit: int) -> list[dict[str, Any]]:
         said = list(table.history(limit))
     except (deltalake().exceptions.DeltaError, OSError) as exc:
         raise damage.why_unopened(found, exc) from None
-    versions = [_told_by(commit) for commit in said]
-    return sorted(versions, key=lambda c: c["version"], reverse=True)
+    versions = sorted(map(_told_by, said), key=lambda c: c["version"], reverse=True)
+    try:
+        whole = damage.readable(found, [one["version"] for one in versions])
+    except (OSError, ValueError, HandlerError):  # what the log says still stands
+        whole = {}
+    return [{**one, "readable": whole.get(one["version"])} for one in versions]
 
 
 def _told_by(commit: Mapping[str, Any]) -> dict[str, Any]:

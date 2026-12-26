@@ -211,6 +211,7 @@ LOOKS = {
     "the facts": ("POST", "lakes/facts"),
     "a table": ("GET", "lakes/table/sales.orders"),
     "its history": ("GET", "lakes/table/sales.orders/history"),
+    "a rule's statement": ("GET", "lakes/table/sales.orders/rule?place=1&version=0&checked_as=A"),
     "its links": ("GET", "lakes/table/sales.orders/links?artifact=A"),
     "why a job can't start": ("GET", "lakes/table/sales.orders/job/check"),
 }
@@ -231,6 +232,7 @@ def test_no_look_waits_for_a_call_of_the_level_nor_holds_one_up(start, look):
         "runs.latest": {"latest": [], "by_param": []},
         "dataset.show": shown,
         "dataset.history": {"versions": []},
+        "dataset.rule_query": {"table": "sales.orders", "version": 0, "sql": "", "others": []},
         "dataset.facts": {"tables": [], "left": []},
         "artifacts.graph": {"nodes": [], "links": []},
     })  # fmt: skip
@@ -730,6 +732,31 @@ def test_a_check_says_how_each_rule_went_with_the_rows_that_break_it(page):
     check = page.get(ACME + "lakes/last").json()["checks"][now]
     assert (check["run_id"], check["broken"]) == (said["run_id"], "3:2")
     assert said["checked_as"] == now and said["version_id"] is None
+
+
+def test_a_broken_rule_has_the_statement_that_finds_its_rows(page):
+    wants = {"type": "accepted_values", "column": "name", "values": ["name 0"], "level": "warn"}
+    put(page, rules=json.dumps([{"type": "row_count", "min": 1}, wants]))
+    ended(page, do(page, "check"))
+    now, before = shown(page), len(runs())
+    asked = f"version={now['version']}&checked_as={now['contract']['checked_as']}"
+    said = page.get(f"{ORDERS}/rule?place=2&{asked}").json()
+    text = """SELECT * FROM "sales"."orders@0" WHERE "name" NOT IN ('name 0')"""
+    assert said == {"sql": text, "version": 0, "others": [], "warnings": []}
+    assert len(runs()) == before
+    # as the Scratch page runs it
+    sent = {"sql": text, "size": 50, "once": "s1"}
+    opened = page.post(ACME + "scratch/rows", sent).json()
+    cursor = f"{ACME}cursors/{opened['started']}"
+    said = until(lambda: x if (x := page.get(cursor).json())["state"] == "ended" else None)
+    assert [row[1] for row in said["batch"]["rows"]] == ["name 1", "name 2"]
+    for bad, code in (
+        (f"place=1&{asked}", "RULE_HAS_NO_ROWS"),
+        (f"place=2&{asked}x", "CONTRACT_REPLACED"),
+        (f"place=two&{asked}", "INVALID_REQUEST"),
+        ("place=2", "INVALID_REQUEST"),
+    ):
+        assert page.get(f"{ORDERS}/rule?{bad}").json()["error"]["code"] == code, bad
 
 
 def test_a_refused_write_is_known_though_the_lake_has_another_alias_since(page):

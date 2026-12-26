@@ -372,16 +372,33 @@ def rule_cannot_run(exc: core_rules.RuleNotRun, table: str) -> core_rules.Verdic
     says so (`UNABLE`); but one that was cut short (an interrupt, no memory left) tells nothing
     of the table, and refuses the call too. What the engine says of a rule can repeat it, and it
     may hold a value, so that is left out: a check with the same rules says it."""
-    kind = exc.rule["type"]
     if exc.rule_is_wrong and exc.rule.get("level") == _WARN:
         return core_rules.verdict(exc.place, exc.rule, passed=False, detail=UNABLE)
-    raise HandlerError(
+    raise not_run(exc, table) from None
+
+
+def not_run(exc: core_rules.RuleNotRun, table: str) -> HandlerError:
+    """The error of a rule of `table`'s contract that cannot run on it."""
+    return HandlerError(
         exc.category,
         exc.code,
-        f"rule {exc.place} ({kind}) of {table}'s contract cannot run on the table"
+        f"rule {exc.place} ({exc.rule['type']}) of {table}'s contract cannot run on the table"
         + (f": {exc.safe}" if exc.safe else ""),
         f"{exc.safe_hint} {try_rules(table)}".lstrip(),
-    ) from None
+    )
+
+
+def no_query(exc: core_rules.RuleNotRun, table: str) -> HandlerError:
+    """RULE_NOT_A_QUERY: a `sql` or `expect` rule whose own text can't stand in a statement."""
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "RULE_NOT_A_QUERY",
+        f"rule {exc.place} ({exc.rule['type']}) of {table}'s contract can't be written as a "
+        "statement of its own",
+        "A check shows some of the rows that break it. A statement has the rows by the name `data` "
+        "alone, so a rule that writes main.data, or a text with a line end of another kind, has "
+        f"none. {_set_contract(table)}.",
+    )
 
 
 def try_rules(table: str) -> str:

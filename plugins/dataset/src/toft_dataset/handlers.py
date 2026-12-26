@@ -826,13 +826,25 @@ class Show(DatasetHandler):
 
 
 class History(DatasetHandler):
-    """List a lake table's versions, newest first: when, the operation, rows written, the run."""
+    """List a lake table's versions, newest first: when, what, rows, run, and if still readable.
+
+    `readable` is false for a version with a file that a vacuum took, or a log entry that is gone;
+    and nothing where toft did not look, as in a very long log."""
 
     name = "dataset.history"
     params_cls = HistoryParams
     reads_only = True
     history_keys = ("table",)
-    tables = {"versions": {"version": int, "at": str, "operation": str, "rows": int, "run_id": str}}
+    tables = {
+        "versions": {
+            "version": int,
+            "at": str,
+            "operation": str,
+            "rows": int,
+            "run_id": str,
+            "readable": bool,
+        }
+    }
 
     def on_handle(self, request: Request) -> Outcome:
         p: HistoryParams = request.params
@@ -947,7 +959,8 @@ def source_of(params: RowsParams) -> _TableRows | _QueryRows:
 
 class Rows(FetchHandler):
     """A lake table's rows, at its latest version or at alias.table@N; or the rows of one
-    SELECT over every active lake's tables (sql=...), each a view "alias"."table".
+    SELECT over every active lake's tables (sql=...), each a view "alias"."table" of its latest
+    version. A query names an older one as "alias"."table@N", and is refused when it can't be read.
 
     A query runs in a DuckDB sandbox: one SELECT only (READ_ONLY_SQL), no file, extension or
     database (SQL_SANDBOX_REFUSED), timestamps in UTC. Its result is as strict as the

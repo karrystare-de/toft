@@ -1,0 +1,284 @@
+// A statement that a lake's table carries to the Scratch page (ticket 124): "Query it", and the rows of
+// an older version. What stood in the box stays there, whatever it is, and what runs is that statement.
+import { EditorView } from '@codemirror/view'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { notice } from '../src/notices'
+import { forgetFacts } from '../src/screens/lakes/facts'
+import { forgetJobs } from '../src/screens/lakes/jobs'
+import type { Rule, Table, Version } from '../src/screens/lakes/shapes'
+import { finds, inSql } from '../src/screens/lakes/statement'
+import { carriedTo, carry } from '../src/screens/queries/carried'
+import { forgetGiven } from '../src/screens/queries/given'
+import { forgetKeepers } from '../src/screens/queries/keeper'
+import { put } from '../src/screens/queries/puts'
+import type { Remembered } from '../src/screens/queries/shapes'
+import { REAL } from './answers'
+import { addressesSeen, type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
+
+afterEach(() => {
+  forgetKeepers()
+  forgetGiven()
+  forgetFacts()
+  forgetJobs()
+  close()
+})
+const { lakes: LAKES, queries: QUERIES, scratch: SCRATCH } = REAL
+const AT = '/api/levels/acme'
+const ORDERS = { ...LAKES.table['sales.orders'], level: 'acme', version: 3 } as Table
+const BUDGET = LAKES.table['personal:mine.budget']
+const pathOf = (name: string) => `${AT}/lakes/table/${encodeURIComponent(name)}`
+const versionOf = (version: number, more: Partial<Version> = {}): Version =>
+  ({ version, at: '2026-12-18T14:02:00Z', operation: 'WRITE', rows: 2, run_id: null, maker: null, readable: true, ...more })
+const VERSIONS = [versionOf(3), versionOf(2), versionOf(1, { readable: false }), versionOf(0, { readable: null, at: null })]
+
+/** The pages of a table and the Scratch page, whose box held `sql` before. */
+function server(sql: string | null = null, { run = null, table = ORDERS, more = {} }: { run?: Remembered | null; table?: Table; more?: Answers } = {}): Answers {
+  let typed = { ...QUERIES.typed.none.typed, of: 'scratch', name: null, status: null, engine: null, sql, run, edit: sql === null ? 0 : 1 }
+  const takes = ({ body }: Asked) => {
+    typed = { ...typed, sql: (body as { sql: string }).sql || null, edit: typed.edit + 1 }
+    return { of: 'scratch', kept: true, draft: !!typed.sql, edit: typed.edit, typed_at: '2026-12-22T15:00:00Z', left_out: null }
+  }
+  return {
+    [pathOf(table.table)]: table, [`${pathOf(table.table)}/history`]: { versions: VERSIONS, more: false }, [`${pathOf(table.table)}/links`]: LAKES.links, [`${AT}/lakes/last`]: LAKES.last,
+    [`${AT}/queries`]: { ...QUERIES.library, own: 2, personal: 1 }, [`${AT}/queries/scratch/typed`]: () => ({ typed }),
+    [`POST ${AT}/queries/scratch/draft`]: takes, [`POST ${AT}/queries/scratch/left`]: takes, [`POST ${AT}/queries/scratch/remember`]: ({ body }) => ({ of: 'scratch', run: body }),
+    [`${AT}/scratch`]: SCRATCH.page, [`${AT}/scratch/ran`]: { texts: [] }, [`POST ${AT}/scratch/binds`]: { binds: [] },
+    [`POST ${AT}/scratch/rows`]: { ...SCRATCH.begun, started: 'C', profile: null }, [`${AT}/cursors/C`]: QUERIES.rows.opened, [`POST ${AT}/cursors/C/end`]: {}, ...more,
+  }
+}
+const show = (answers: Answers, query = '', table = ORDERS) => open(`/l/acme/lakes/${encodeURIComponent(table.table)}${query}`, answers)
+async function box(page: ShownPage): Promise<EditorView> {
+  const found = () => EditorView.findFromDOM(page.all('.sql').at(-1)?.shadowRoot?.querySelector('.cm-content') as HTMLElement)
+  await vi.waitFor(async () => { await settled(); if (!found()) throw new Error(`no editor: ${page.text}`) }, { timeout: 5000 })
+  await later(300)
+  return found() as EditorView
+}
+const textIn = async (page: ShownPage) => (await box(page)).state.doc.toString()
+// happy-dom tells of a selection while it is being set, and an editor refuses that; a browser does afterwards
+window.addEventListener('selectionchange', (event) => event.stopImmediatePropagation(), true)
+const runs = (page: ShownPage) => page.of('/scratch/rows', 'POST').map(({ body }) => body as { sql: string; profile: string | null })
+const runsOn = (page: ShownPage) => (page.the('select', 'Run on') as HTMLSelectElement).value
+const FIRST = 'select * from sales.orders'
+const OLDER = 'select * from sales."orders@2"'
+
+describe('Query it', () => {
+  it('opens the Scratch page with a first statement on the lakes, which never runs by itself', async () => {
+    const seen = addressesSeen()
+    const page = await show(server(null, { run: { profile: 'erp', size: 50, kinds: {} } }))
+    await page.press('Alt+P')
+    expect(await textIn(page)).toBe(FIRST)
+    expect(window.location.pathname).toBe('/l/acme/scratch')
+    expect(runsOn(page)).toBe('@lakes')
+    await later(2000)
+    expect(runs(page)).toEqual([])
+    expect(notice.value?.text).toBe('Put at the end of the box')
+    expect(notice.value?.hint).toBe('It is from the page of sales.orders. The box is on the lakes now, and no more on erp. Run it when you are ready.')
+    expect(seen()).not.toMatch(/select/i) // in no address, and in no step of the browser's history
+    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toMatch(/select/i)
+    await page.press('Ctrl+Enter')
+    await later(200)
+    expect(runs(page)).toMatchObject([{ sql: FIRST, profile: null }])
+  })
+  it('puts it below what stands there, and Undo takes away it alone, with what the box was on', async () => {
+    const page = await show(server('select 9 -- nine', { run: { profile: 'erp', size: 50, kinds: {} } }))
+    await page.click(page.button('Query it'))
+    expect(await textIn(page)).toBe(`select 9; -- nine\n\n${FIRST}`)
+    expect((await box(page)).state.selection.main.head).toBe('select 9; -- nine\n\n'.length)
+    await page.press('Alt+Z')
+    expect([await textIn(page), runsOn(page)]).toEqual(['select 9 -- nine', 'erp'])
+  })
+  it('goes to the statement when it is there already', async () => {
+    const page = await show(server(`${FIRST};\nselect 8`, { run: { profile: null, size: 50, kinds: {} } }))
+    await page.click(page.button('Query it'))
+    expect(await textIn(page)).toBe(`${FIRST};\nselect 8`)
+    expect([(await box(page)).state.selection.main.head, notice.value?.text]).toEqual([0, 'It is in the box already: the cursor is at it'])
+    expect(notice.value?.hint).not.toContain('no more on')
+  })
+  it('waits until it is known what was typed there, and writes over nothing', async () => {
+    let answers = false
+    const all = server('select 9')
+    const typed = all[`${AT}/queries/scratch/typed`] as () => unknown
+    const page = await show({ ...all, [`${AT}/queries/scratch/typed`]: () => (answers ? typed() : refused(503, 'LEVEL_BUSY', 'the level is busy', 'Wait a moment.')) })
+    await page.click(page.button('Query it'))
+    await later(1000)
+    expect(await textIn(page)).toBe('')
+    expect(page.text).toContain('The statement from the page of sales.orders waits:')
+    expect(page.of('/scratch/draft', 'POST')).toEqual([])
+    answers = true
+    await later(12_000)
+    expect(await textIn(page)).toBe(`select 9;\n\n${FIRST}`)
+    expect(page.text).not.toContain('waits:')
+  })
+  it('puts it below what another tab typed meanwhile', async () => {
+    const all = server('select 9')
+    const page = await show(all)
+    await page.click(page.link('Queries')) // the Scratch page, which knows the text then
+    await textIn(page)
+    window.history.back()
+    await later(300)
+    await (all[`POST ${AT}/queries/scratch/draft`] as (asked: unknown) => unknown)({ body: { sql: 'select 10' } })
+    await page.click(page.button('Query it'))
+    expect(await textIn(page)).toBe(`select 10;\n\n${FIRST}`)
+  })
+  it('is put there once: who comes back later finds what was left', async () => {
+    const page = await show(server())
+    await page.click(page.button('Query it'))
+    await textIn(page)
+    window.history.back()
+    await later(300)
+    await page.click(page.link('Queries'))
+    expect(await textIn(page)).toBe(FIRST)
+  })
+  it('stays on the page alone in an archived tenant, which keeps no draft', async () => {
+    const archived = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
+    const page = await show(server(null, { more: { '/api/start': archived } }))
+    await page.click(page.button('Query it'))
+    expect(await textIn(page)).toBe(FIRST)
+    await later(3000)
+    expect(page.of('/scratch/draft', 'POST')).toEqual([])
+  })
+  it('is not for a table of personal’s in a tenant, and says where it is', async () => {
+    const page = await show(server(null, { table: BUDGET }), '', BUDGET)
+    expect(page.button('Query it').textContent).toContain('A statement here reads the lakes of acme, and none of Personal’s: open the table in Personal')
+    await page.press('Alt+P')
+    expect(window.location.pathname).toContain('/lakes/')
+  })
+})
+
+describe('Read these rows', () => {
+  const offers = (page: ShownPage) => page.all('.versions tbody tr').map((row) => row.lastElementChild?.textContent?.replace(/Enter$/, ''))
+  it('is beside each older version, but for one whose files are gone', async () => {
+    const page = await show(server(), '?tab=history')
+    expect(offers(page)).toEqual(['', 'Read these rows', 'its files are gone', 'Read these rows'])
+  })
+  it('shows the rows of that version, and its statement says which', async () => {
+    const page = await show(server('select 9'), '?tab=history')
+    await page.click(page.all('.versions button')[0] as HTMLElement)
+    expect(await textIn(page)).toMatch(new RegExp(`^select 9;\\n\\n-- sales.orders as it was: version 2, 2026-12-18 \\d\\d:02:00\\n${OLDER.replace('*', '\\*')}$`))
+    await later(300)
+    expect(runs(page)).toMatchObject([{ sql: OLDER, profile: null }])
+    expect(page.the('.scratch-ran', OLDER).textContent).toContain('Statement 2 on the lakes')
+    await later(2500)
+    expect(page.of('/scratch/draft', 'POST').at(-1)?.body).toMatchObject({ sql: await textIn(page) })
+  })
+  it('of one that was read before runs that statement again, and puts nothing more there', async () => {
+    const there = `${OLDER};\nselect 8`
+    const page = await show(server(there), '?tab=history')
+    await page.click(page.all('.versions button')[0] as HTMLElement)
+    expect(await textIn(page)).toBe(there)
+    await later(300)
+    expect(runs(page)).toMatchObject([{ sql: OLDER }])
+  })
+  it('runs no other statement where the box ends in a quote or a comment that never ends', async () => {
+    for (const open of ['select 1 /* a note', "select 'abc", 'select 1; -- one\nselect "id']) {
+      const page = await show(server(open), '?tab=history')
+      await page.click(page.all('.versions button')[0] as HTMLElement)
+      const text = await textIn(page)
+      expect([text.endsWith(`${OLDER};\n\n${open}`), notice.value?.text]).toEqual([true, 'Put at the start of the box, as a quote or a comment there never ends'])
+      await later(300)
+      expect(runs(page)).toMatchObject([{ sql: OLDER }])
+      forgetKeepers()
+      forgetGiven()
+      close()
+    }
+  })
+  it('stands on the keyboard’s way through the list', async () => {
+    const page = await show(server(), '?tab=history')
+    await page.press('Alt+Q')
+    await page.press('ArrowDown')
+    expect(document.activeElement).toBe(page.all('.versions tbody tr')[1])
+  })
+  it('is not for personal’s in a tenant, where a notebook reads them', async () => {
+    const page = await show(server(null, { table: BUDGET }), '?tab=history', BUDGET)
+    expect(page.all('.versions button')).toEqual([])
+    expect(page.text).toContain('in a notebook')
+  })
+})
+
+describe('Query them', () => {
+  const CHECKED = { ...LAKES.table['sales.checked'], level: 'acme' } as Table
+  const AS_IT_IS = CHECKED.contract.checked_as ?? ''
+  const ran = (broken: string) => ({ ...LAKES.last, checks: { [AS_IT_IS]: { ...Object.values(LAKES.last.checks)[0], broken } } })
+  const contract = async (last: object, table: Table = CHECKED, more: Answers = {}) =>
+    show(server(null, { table, more: { [`${AT}/lakes/last`]: last, [`${pathOf(table.table)}/rule`]: LAKES.rule_query, ...more } } as Parameters<typeof server>[1]), '?tab=contract', table)
+  const offered = (page: ShownPage) => page.all('.rules tbody tr').map((row) => !!row.querySelector('button'))
+
+  it('is beside each rule that rows of the table break: none of the table as a whole, none that could not run', async () => {
+    expect(offered(await contract(ran('2:2 3:1')))).toEqual([false, true, false])
+    close()
+    expect(offered(await contract(ran('2:- 3:1')))).toEqual([false, false, false])
+  })
+  it('puts the statement that finds them in the box, and does not run it', async () => {
+    const page = await contract(ran('2:2 3:1'))
+    const seen = addressesSeen()
+    await page.click(page.button('Query them'))
+    expect(page.of('/rule').map(({ query }) => query)).toEqual([{ place: '2', version: String(CHECKED.version), checked_as: AS_IT_IS }])
+    expect(await textIn(page)).toBe(`-- sales.checked, version 0: the rows that break rule 2 (accepted_values)\n${LAKES.rule_query.sql}`)
+    await later(1000)
+    expect([runs(page), runsOn(page)]).toEqual([[], '@lakes'])
+    expect(seen()).not.toMatch(/select/i)
+  })
+  it('says why there is none, and stays', async () => {
+    const page = await contract(ran('2:2'), CHECKED, { [`${pathOf(CHECKED.table)}/rule`]: refused(409, 'CONTRACT_REPLACED', 'the contract is another by now', 'Check it again.') })
+    await page.click(page.button('Query them'))
+    expect(page.the('.error', 'CONTRACT_REPLACED').textContent).toContain('Check it again.')
+    expect(window.location.pathname).toContain('/lakes/')
+  })
+  it('takes nobody away who went elsewhere while it was written', async () => {
+    let answer: (said: unknown) => void = () => undefined
+    const page = await contract(ran('2:2'), CHECKED, { [`${pathOf(CHECKED.table)}/rule`]: () => new Promise((resolve) => { answer = resolve }) })
+    await page.click(page.button('Query them'))
+    await page.click(page.link('Tasks'))
+    answer(LAKES.rule_query)
+    await later(500)
+    expect(window.location.pathname).toBe('/l/acme/tasks')
+  })
+  it('is not for the rows of a refused write, which are in no table, nor for personal’s in a tenant', async () => {
+    const write = { ...Object.values(LAKES.last.writes)[0], status: 'failed', refused: true, contract_id: CHECKED.contract.id, broken: '2:2', started_at: '2031-01-01T00:00:00Z', finished_at: '2031-01-01T00:00:01Z', run_id: 'W' }
+    const page = await contract({ ...LAKES.last, checks: {}, writes: { [CHECKED.table_id]: write } })
+    expect(offered(page)).toEqual([false, false, false])
+    expect(page.the('.rules', 'The refused write').textContent).toContain('2 violations')
+    expect(page.text).toContain('The rows that broke a rule are in no table')
+    close()
+    expect(offered(await contract(ran('2:2'), { ...CHECKED, table: `personal:${CHECKED.table}`, level: 'personal' }))).toEqual([false, false, false])
+  })
+  it('says what its rows are where they are none of the table’s, and which table it reads as that is now', () => {
+    const of = (type: string, others: string[] = []) => finds('sales.orders', { place: 4, type } as Rule, { sql: 'SELECT 1', version: 3, others }).split('\n').slice(1)
+    expect(of('not_null')).toEqual(['SELECT 1'])
+    expect(of('unique')).toEqual(['-- each value that is there more than once, and how often', 'SELECT 1'])
+    expect(of('relationship', ['crm.people'])).toEqual(['-- crm.people is read as it is now', 'SELECT 1'])
+  })
+})
+
+describe('a statement on its way', () => {
+  it('is for the page that opens next: not for one that is opened later, nor for another level’s', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:all(.*)', component: {} }] })
+    const its = { sql: 'select 1', from: 'sales.orders', runs: true }
+    await carry(router, 'acme', its)
+    expect([carriedTo('umbrella'), carriedTo('acme'), carriedTo('acme')]).toEqual([null, its, null])
+    await carry(router, 'acme', its)
+    await router.push('/l/acme/tasks')
+    await router.push('/l/acme/scratch')
+    expect(carriedTo('acme')).toBeNull()
+  })
+})
+
+describe('its name in SQL', () => {
+  it('has quotes where DuckDB needs them, and a version always', () => {
+    const names: [string, number | undefined, string][] = [
+      ['sales.orders', undefined, 'sales.orders'], ['sales.orders', 0, 'sales."orders@0"'], ['sales.web-orders', undefined, 'sales."web-orders"'],
+      ['2026.orders', undefined, '"2026".orders'], ['order.order', undefined, '"order".order'], ['my-lake.2026', 12, '"my-lake"."2026@12"'], ['personal:mine.budget', undefined, 'mine.budget'],
+    ]
+    for (const [name, version, says] of names) expect(inSql(name, version)).toBe(says)
+  })
+})
+describe('a text in the box', () => {
+  it('keeps every letter of what stood there, wherever the statement is put', () => {
+    for (const was of ['', 'select 1', 'select 1;', 'select 1 -- one', '-- nothing yet', '/* open', "select 'open", 'select 1;\r\nselect "x', '$$ open', '  ', ';;']) {
+      const { sql, at } = put(was, `-- a\n${OLDER}`, 'duckdb')
+      expect(sql.replaceAll(/[;\s]/g, '')).toContain(was.replaceAll(/[;\s]/g, ''))
+      expect(sql.slice(at, at + OLDER.length)).toBe(OLDER)
+    }
+  })
+})

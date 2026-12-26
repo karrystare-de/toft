@@ -5,7 +5,7 @@ older version can be read.
 
 **Blocked by:** 123 The Scratch page
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Dataset", "What the screen review settled"
 

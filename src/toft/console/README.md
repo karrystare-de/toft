@@ -464,7 +464,9 @@ address for good, stop the console and delete `console.json`.
 - **The Scratch page** is what Queries (screen 21) opens with: SQL that has no name yet, "how many orders
   today?" for one. Each level has one, on its first tab. Pick what it runs on (`Alt`+`P`): a profile, or
   **The lakes**, whose tables are named `LAKE.TABLE`. Type, and press `Ctrl`+`Enter`: the statement at
-  the cursor runs, and its rows stand below. The box has every key of a query's (below).
+  the cursor runs, and its rows stand below. The box has every key of a query's (below). On the lakes
+  an older version is a table of its own, in quotes: `select * from sales."orders@3"`
+  ([dataset](../../../plugins/dataset/README.md)).
   - **It only reads.** Anything else is `READ_ONLY_SQL`, which says what changes data instead. On the
     lakes that is `dataset.write`, and a button opens its form. A statement that shows that it changes
     something is refused before anything is asked. What a function does its text does not show: there
@@ -487,6 +489,9 @@ address for good, stop the console and delete `console.json`.
     the one it ran on. **Undo** takes it out again.
     History keeps a text without the passwords in it, so one that held any stands there but can't be
     put back: it is another text now.
+  - **A table's page puts a statement here too:** **Query it** and **Read these rows** (see Lakes). It
+    goes to the end of the box, and what stood there stays; one that is there already is gone to. The
+    page is on the lakes then, and says what it was on before. **Undo** takes both back.
   - **When you leave** by the menu, a tab or another level, the cursor closes, and the page says so and
     that production asks again. The text is there when you come back, the rows are not.
 - **Saved queries** are the second tab: the level's queries, and personal's beside them, read-only in a
@@ -629,6 +634,17 @@ address for good, stop the console and delete `console.json`.
   version and how many rows broke each rule, and never a value.
 - **A table's rows** come 50 at a time, when you press **Read the first 50 rows** (`Ctrl`+`Enter`): that
   is a run, as every fetch is. They come from a cursor, as a query's do.
+- **A table in SQL.** **Query it** (`Alt`+`P`) opens the Scratch page with `select * from sales.orders`
+  at the end of what you have there. It does not run: change it first, or press `Ctrl`+`Enter`. In
+  **History**, **Read these rows** beside an older version does the same with that version, and shows
+  its rows, as that is what you asked for: the statement above them says which version they are of. A
+  version whose files a vacuum took says so in place of the button. In **Contract**, **Query them**
+  beside a rule that rows broke puts the statement there that finds all of them, in the version that was
+  checked, whatever is written meanwhile; it does not run it. The statement has the rule's values in it,
+  and once you run it run history keeps it, as any SQL you type. A rule about the table as a whole
+  (`row_count`, `columns`) has none, and neither have the rows of a refused write, which are in no
+  table. A table of personal's has none of these in a tenant, where a statement reads the tenant's own
+  lakes: open it in Personal.
 - **Pipelines** (screen 22) lists the level's pipelines, and personal's beside them, read-only in a
   tenant: the latest revision, how the last run went and the ones before it, and the tables each writes.
   What failed is first, and the newest of those stands above the list with why. The filter
@@ -1235,6 +1251,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/lakes/facts` | `dataset.facts`: what the list says of up to 500 tables, only of those that changed since their `marks`. It reads, and is no run |
 | `GET …/lakes/last` | `runs.latest`: the last write of each table by the table's id (`writes`), or by the name it was given when it kept no id (`named`), and the last check of each contract at a version (`checks`), each with how the rules went |
 | `GET …/lakes/table/TABLE` | `dataset.show`; with its `mark`, nothing while the table is as it was. Personal's is `personal:TABLE` |
+| `GET …/lakes/table/TABLE/rule` | `dataset.rule_query`: the statement that finds the rows that break the rule at `place` of the contract at a version (`checked_as`). It reads no row, and is no run |
 | `GET …/lakes/table/TABLE/history`, `…/links` | `dataset.history`, with who made each version (`runs.makers`); `artifacts.graph` |
 | `POST …/lakes/table/TABLE/note`, `…/contract` | `dataset.annotate`, in the place of the note that was read (`was`); `dataset.contract`, of the contract that was (`replaces`): to clear it, or to put rules back as they were (`put_back`) |
 | `POST …/lakes/table/TABLE/job/summary`, `…/job/check` | `dataset.stats`, `dataset.check`, each a started job; `of` is what the page shows, and one that runs for a page that shows the same is that one; a `GET` says why an archived tenant can't start it (`runtimes.explain`) |

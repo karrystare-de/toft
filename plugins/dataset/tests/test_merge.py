@@ -292,7 +292,7 @@ def test_the_history_says_a_merge_s_rows_and_run_and_not_how_rows_matched(t):
     assert (new["version"], new["operation"], new["rows"]) == (1, "MERGE", 1)
     assert (old["version"], old["operation"], old["rows"]) == (0, "WRITE", 2)
     assert new["run_id"] == res.run_id
-    assert set(new) == {"version", "at", "operation", "rows", "run_id"}
+    assert set(new) == {"version", "at", "operation", "rows", "run_id", "readable"}
 
 
 # -- which keys are the same ---------------------------------------------------------------

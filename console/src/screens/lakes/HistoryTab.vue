@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// A table's versions, the newest first: when each was made, how, and by which run. Never what an
-// operation was given: that can hold values of the table.
+// A table's versions, the newest first: when each was made, how, and by which run, and the rows of an
+// older one. Never what an operation was given: that can hold values of the table.
 import { computed, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
@@ -10,7 +10,9 @@ import { pageIn } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
-import type { Table, Versions } from './shapes'
+import { carry } from '../queries/carried'
+import type { Table, Version, Versions } from './shapes'
+import { inSql } from './statement'
 import { bare, maker, number, readInTenant } from './words'
 
 const props = defineProps<{ level: string; table: Table }>()
@@ -24,24 +26,34 @@ const { rows, more, failure, loadingMore, full, loadMore, now } = useSortedList(
 })
 watch(() => props.table.version, () => void now())
 const theirs = computed(() => props.table.table !== bare(props.table.table))
-const earlier = computed(() => {
-  const name = `${bare(props.table.table)}@${Math.max(0, props.table.version - 1)}`
-  return theirs.value ? readInTenant(name) : name
-})
+const earlier = computed(() => readInTenant(`${bare(props.table.table)}@${Math.max(0, props.table.version - 1)}`))
+const router = useRouter()
+/** Its rows, in the grid of the Scratch page: the statement over them says which version they are of. */
+function read({ version, at }: Version): Promise<void> {
+  const name = props.table.table
+  const sql = `-- ${name} as it was: version ${version}${at ? `, ${wholeMoment(at)}` : ''}\nselect * from ${inSql(name, version)}`
+  return carry(router, props.level, { sql, from: name, runs: true })
+}
 </script>
 
 <template>
   <div class="stack">
     <div v-if="rows.length" class="scroll">
       <table class="versions" aria-label="Versions">
-        <thead><tr><th scope="col">Version</th><th scope="col">When</th><th scope="col">Operation</th><th scope="col" class="amount">Rows written</th><th scope="col">Made by</th></tr></thead>
+        <thead><tr><th scope="col">Version</th><th scope="col">When</th><th scope="col">Operation</th><th scope="col" class="amount">Rows written</th><th scope="col">Made by</th><th v-if="!theirs" scope="col"><span class="hidden">Its rows</span></th></tr></thead>
         <tbody>
-          <tr v-for="one in rows" :key="one.version">
+          <tr v-for="one in rows" :key="one.version" :data-row="one.version">
             <td><b>{{ one.version }}</b> <span v-if="one.version === table.version" class="pill is-running">now</span></td>
             <td :title="wholeMoment(one.at)">{{ startedAt(one.at) }}</td>
             <td class="mono">{{ visible(one.operation ?? '–') }}</td>
             <td class="amount">{{ one.rows === null ? '–' : number(one.rows) }}</td>
             <td><template v-if="one.run_id">{{ one.maker ? `${visible(maker(one.maker))} ` : '' }}</template><RouterLink v-if="one.run_id" class="mono" :to="pageIn(table.level, 'runs', one.run_id)">{{ visible(one.run_id) }}</RouterLink><span v-else>outside toft: no run made it</span></td>
+            <td v-if="!theirs">
+              <template v-if="one.version !== table.version">
+                <span v-if="one.readable === false" class="muted small" title="A vacuum takes the files that only older versions have">its files are gone</span>
+                <KeyButton v-else alike small @press="read(one)">Read these rows</KeyButton>
+              </template>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -51,6 +63,6 @@ const earlier = computed(() => {
       <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">Older versions</KeyButton>
       <span v-else class="small"><b>The list stops at {{ number(MOST) }} versions.</b> <TypedCommand :command="`--tenant ${table.level} dataset history ${bare(table.table)} --limit N`" /> shows more.</span>
     </div>
-    <p v-if="rows.length" class="muted small">Read an earlier one by its number, in a notebook{{ theirs ? '' : ' or on the command line' }}: <code>{{ visible(earlier) }}</code></p>
+    <p v-if="rows.length && theirs" class="muted small">Read an earlier one by its number, in a notebook: <code>{{ visible(earlier) }}</code></p>
   </div>
 </template>

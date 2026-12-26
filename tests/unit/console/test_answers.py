@@ -1002,6 +1002,9 @@ def lakes_of() -> dict[str, Any]:
             "count": get("/count"),
             "table": {name: one(name) for name in names},
             "history": one("sales.orders", "/history?limit=1"),
+            "rule_query": one(
+                "sales.checked", "/rule?place=2&version=0&checked_as=" + checked["checked_as"]
+            ),
             "links": one("sales.orders", f"/links?artifact={orders}"),
             "gone": one("sales.gone"),
             "noted": post("/table/sales.loose/note", note="What nobody asked for.", was=""),

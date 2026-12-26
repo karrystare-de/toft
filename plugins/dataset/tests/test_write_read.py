@@ -65,6 +65,7 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
         "dataset.annotate",
         "dataset.contract",
         "dataset.contract_rules",
+        "dataset.rule_query",
         "dataset.doctor",
         "dataset.inspect_tables",
         "dataset.facts",
@@ -384,7 +385,9 @@ def test_history_has_run_id(s):
     assert [v["run_id"] for v in versions] == [second.run_id, first.run_id]
     assert [v["rows"] for v in versions] == [3, 2]
     assert {v["operation"] for v in versions} == {"WRITE"}
-    assert all(set(v) == {"version", "at", "operation", "rows", "run_id"} for v in versions)
+    assert all(
+        set(v) == {"version", "at", "operation", "rows", "run_id", "readable"} for v in versions
+    )
     assert dt.datetime.fromisoformat(versions[0]["at"]).tzinfo is not None
     assert [v["version"] for v in ok(s.dispatch(
         "dataset.history", table="sales.orders", limit=1

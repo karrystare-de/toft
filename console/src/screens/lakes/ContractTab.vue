@@ -3,7 +3,8 @@
 // or clears it. A change takes the place of the contract that shows here and of no other, and its
 // Undo brings that one back.
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef } from 'vue'
-import { failureOf } from '../../api'
+import { useRouter } from 'vue-router'
+import { failureOf, get, inLevel } from '../../api'
 import { areBelow } from '../../brokenrows'
 import { useOneAtATime, useRefused } from '../../changes'
 import ConfirmBox from '../../components/ConfirmBox.vue'
@@ -15,6 +16,7 @@ import { changed } from '../../notices'
 import { visible } from '../../text'
 import { startedAt } from '../../time'
 import { takenBack } from '../../undos'
+import { carry } from '../queries/carried'
 import CallBox from '../search/CallBox.vue'
 import type { Started } from '../search/form'
 import type { Left } from '../search/left'
@@ -23,9 +25,10 @@ import BrokenRows from './BrokenRows.vue'
 import { clearContract, keepTyped, typedOf } from './contract'
 import JobCard from './JobCard.vue'
 import type { OneJob } from './jobs'
-import type { Table, Verdict } from './shapes'
+import type { Rule, RuleQuery, Table, Verdict } from './shapes'
+import { finds, hasRows } from './statement'
 import { type Judged, type Went, wentOf } from './trust'
-import { many } from './words'
+import { bare, many } from './words'
 
 const props = defineProps<{
   level: string; table: Table; judged: Judged; job: OneJob
@@ -103,15 +106,32 @@ const older = computed(() => !!now.value?.verdicts && !verdicts.value)
 const verdictOf = (place: number): Verdict | undefined => verdicts.value?.find((one) => one.place === place)
 /** How each rule went the last time that is known of: that check, the write that was refused, or
  * what run history and the version's commit keep of the last test of these rows: counts alone. */
-const went = computed((): { by: string; broken: Went[] } | null => {
+const went = computed((): { by: string; broken: Went[]; nowhere?: true } | null => {
   // one that failed on no row could not run
   if (verdicts.value) return { by: 'Last check', broken: verdicts.value.filter(({ passed }) => !passed).map(({ place, violations }) => ({ place, violations: violations || null })) }
   const { trust, lastWrite, tested } = props.judged
-  if (trust === 'refused' && lastWrite && lastWrite.contract_id === contract.value.id) return { by: 'The refused write', broken: wentOf(lastWrite.broken) }
+  if (trust === 'refused' && lastWrite && lastWrite.contract_id === contract.value.id) return { by: 'The refused write', broken: wentOf(lastWrite.broken), nowhere: true }
   return tested ? { by: tested.by === 'check' ? 'Last check' : 'The last write', broken: tested.broken } : null
 })
 const howWent = (place: number) => went.value?.broken.find((one) => one.place === place)
 const broke = ({ violations }: Went) => (violations === null ? 'could not run' : many(violations, 'violation'))
+/** Whether a statement can find the rows that break the rule: they are in the table, and it is one of the
+ * level's own, as a statement on the Scratch page reads no other. */
+const canFind = (rule: Rule) => !!howWent(rule.place)?.violations && !went.value?.nowhere && hasRows(rule) && props.table.table === bare(props.table.table)
+const router = useRouter()
+const { alone: aloneHere, making: writing } = useOneAtATime()
+/** Take that statement to the Scratch page. It names the version that was tested, so it finds those rows
+ * whatever is written meanwhile. */
+const query = (rule: Rule) => aloneHere(async () => {
+  const [level, { table, version, contract: { checked_as } }] = [props.level, props.table]
+  refused.value = null
+  try {
+    const said = await get<RuleQuery>(inLevel(level, 'lakes', 'table', table, 'rule'), { place: rule.place, version, checked_as })
+    if (!left) await carry(router, level, { sql: finds(table, rule, said), from: table, runs: false })
+  } catch (error) {
+    refuse(failureOf(error), `The statement for rule ${rule.place} was not written`)
+  }
+})
 const samples = computed(() => (verdicts.value ?? []).filter(({ passed, sample }) => !passed && sample.rows.length))
 const cannotCheck = computed(() => {
   if (running.value) return 'A job checks it now'
@@ -163,11 +183,13 @@ const said = computed(() => {
                 <b v-else-if="howWent(rule.place)" class="broke">{{ broke(howWent(rule.place)!) }}</b>
                 <span v-else class="held">kept</span>
                 <div v-if="verdictOf(rule.place)?.detail" class="muted under">{{ visible(verdictOf(rule.place)?.detail ?? '') }}</div>
+                <KeyButton v-if="canFind(rule)" alike small :unavailable="writing" @press="query(rule)">Query them</KeyButton>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
+      <p v-if="went?.nowhere" class="muted small">The rows that broke a rule are in no table, as nothing of that write was kept: what wrote them has them.</p>
       <BrokenRows ref="brokenRows" :rules="samples" cards>
         <p class="muted small">Shown here only: run history keeps the counts, never the rows.</p>
       </BrokenRows>

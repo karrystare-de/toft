@@ -2,7 +2,7 @@
 // One table of a lake: whether its rows can be used, its note, its columns, its contract, its
 // history and its rows. Personal's is read-only in a tenant, and has its jobs in Personal.
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -19,6 +19,7 @@ import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { useVisit } from '../artifacts/visit'
+import { carry } from '../queries/carried'
 import ColumnsTab from './ColumnsTab.vue'
 import ContractTab from './ContractTab.vue'
 import { useLast } from './facts'
@@ -28,6 +29,7 @@ import NoteBox from './NoteBox.vue'
 import OtherNote from './OtherNote.vue'
 import RowsTab from './RowsTab.vue'
 import type { Table } from './shapes'
+import { inSql } from './statement'
 import TableSide from './TableSide.vue'
 import { labelOf as wordOf, trustOf } from './trust'
 import TrustCard from './TrustCard.vue'
@@ -122,6 +124,8 @@ async function copyName(): Promise<void> {
   const [text, what] = theirs.value ? [readInTenant(bare(props.name)), 'the call'] : [props.name, 'the name']
   if (await attempt(() => copyText(text, what))) tell(`Copied ${visible(text)}.`)
 }
+const router = useRouter()
+const queryIt = () => carry(router, props.level, { sql: `select * from ${inSql(props.name)}`, from: props.name, runs: false })
 const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), computed(() => bare(props.name).split('.').slice(1).join('.'))]
 </script>
 
@@ -155,6 +159,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
           <NoteBox :level="level" :table="table" :fixed="fixed" :then="noted" />
           <OtherNote :id="table.delta_id" :level="level" :name="name" />
         </div>
+        <KeyButton act="queryIt" :unavailable="theirs ? `A statement here reads the lakes of ${levelName}, and none of Personal’s: open the table in Personal` : null" @press="queryIt">Query it</KeyButton>
         <KeyButton act="copyCall" @press="copyName">{{ theirs ? 'Copy the call that reads it' : 'Copy name' }}</KeyButton>
       </div>
       <TrustCard :level="level" :table="table" :judged="judged" :keyed="tab !== 'rows'">
