@@ -1511,6 +1511,7 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
 .entry-join { overflow-wrap: anywhere; }
 .import-box { width: 720px; }
 .import-box h3 { margin: 0; font-size: 12.5px; }
+.import-adding { position: sticky; top: -18px; z-index: 1; } /* in sight wherever its long list was left */
 .event-line { display: grid; align-items: start; grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1.1fr); gap: 4px 8px; overflow-wrap: anywhere; }
 .event-join { display: block; color: var(--muted); font-family: var(--mono); }
 @media (max-width: 1100px) { .timetable-today { display: none; } }

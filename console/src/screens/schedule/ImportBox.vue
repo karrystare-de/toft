@@ -131,6 +131,7 @@ const level = computed(() => visible(labelOf(props.level)))
 <template>
   <FormBox :title="`Import an .ics file into ${level}`" class="import-box" @cancel="emit('done')">
     <template #title><LevelDot :personal="props.level === 'personal'" /> Import an .ics file into {{ level }}</template>
+    <p v-if="making" class="entry-scope import-adding" role="status">They are being added. You can close this: it goes on, and a notice says when it is done.</p>
     <div ref="box" class="stack" :class="{ 'is-over': over }">
       <p class="muted">Once, by hand. toft keeps no tie to the calendar it came from, and changes nothing there.</p>
       <GivePlace one :look="takePath" @take="take" />
@@ -139,7 +140,7 @@ const level = computed(() => visible(labelOf(props.level)))
       <template v-if="said && given">
         <div class="row" role="status">
           <span class="pill is-quiet">dry run</span>
-          <span class="grow"><b>{{ visible(nameOf(given)) }}: {{ many(said.events, 'event') }}.</b> <span class="muted">Nothing is added yet.</span></span>
+          <span class="grow"><b>{{ visible(nameOf(given)) }}: {{ many(said.events, 'event') }}.</b> <span v-if="!making" class="muted">Nothing is added yet.</span></span>
         </div>
         <label class="check"><input v-model="onlyAhead" type="checkbox" @change="again">Leave out what is over<span v-if="said.earlier" class="muted"> ({{ said.earlier.toLocaleString('en') }})</span></label>
         <section class="stack" aria-labelledby="would-add">
@@ -164,7 +165,6 @@ const level = computed(() => visible(labelOf(props.level)))
       </template>
       <div v-if="command" class="row entry-command"><code class="grow">{{ visible(command) }}</code><KeyButton act="copyCall" small @press="copy">Copy as command</KeyButton></div>
     </div>
-    <p v-if="making" class="muted" role="status">They are being added. You can close this: it goes on, and a notice says when it is done.</p>
     <div class="row end">
       <KeyButton act="cancel" @press="emit('done')">{{ making ? 'Close' : 'Cancel' }}</KeyButton>
       <KeyButton act="doIt" look="main" :unavailable="cannot" @press="add">{{ said ? `Add ${many(adds, 'entry', 'entries')}` : 'Add them' }}</KeyButton>

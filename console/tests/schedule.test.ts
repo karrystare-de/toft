@@ -854,7 +854,10 @@ describe('a calendar file', () => {
     await look(page)
     expect(page.text).not.toContain('They are being added.')
     await page.press('Ctrl+Enter')
-    expect(page.all('dialog [role=status]').map((one) => one.textContent?.trim())).toContain('They are being added. You can close this: it goes on, and a notice says when it is done.')
+    // above the list, where it stays in sight: the list may be long, and Ctrl+Enter is pressed at its top
+    expect(page.the('dialog .entry-scope.import-adding', '').textContent).toBe('They are being added. You can close this: it goes on, and a notice says when it is done.')
+    expect(page.all('dialog [role=status]')[0]?.textContent).toContain('They are being added.')
+    expect(page.text).not.toContain('Nothing is added yet.')
     await page.click(page.button('Close'))
     expect([page.all('dialog'), page.all('.notice')]).toEqual([[], []])
     answer({ ...REAL.schedule.brought, dry_run: false, ...undoneBy() })

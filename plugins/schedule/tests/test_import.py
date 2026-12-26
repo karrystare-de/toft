@@ -454,7 +454,16 @@ def test_a_clock_the_file_describes_is_this_computer_s_where_it_keeps_its_time(c
     assert "keeps the time of Europe/Copenhagen" in report["added"][0]["notes"][0]
 
 
-@pytest.mark.parametrize("day", ["-5SU", "5SU", "-6SU", "-53SU"])
+@pytest.mark.parametrize("turned", ["BYMONTH=4;BYDAY=1SU", "BYMONTH=3;BYDAY=4SU"])
+def test_a_clock_turned_a_week_beside_every_zone_s_is_none_of_theirs(bring, turned):
+    """It has their time in the middle of each month, and not in the week between."""
+    ours = OSLO.replace("Europe/Oslo", "Ours").replace("BYMONTH=3;BYDAY=-1SU", turned)
+    assert turned in ours
+    lines = "DTSTART;TZID=Ours:20261224T143000\nDURATION:PT45M\nRRULE:FREQ=WEEKLY"
+    assert "no time zone this computer knows" in bring(ours, event(lines))["left_out"][0]["why"]
+
+
+@pytest.mark.parametrize("day", ["-5SU", "5SU", "-7SU"])
 def test_a_clock_turned_on_a_fifth_sunday_of_a_month_with_four_is_not_read(bring, day):
     """It was turned on the first one then."""
     odd = CUSTOM.replace("BYDAY=2SU;BYMONTH=3", f"BYDAY={day};BYMONTH=2")
