@@ -33,7 +33,7 @@ export interface Ran {
   all: Everything
   what: 'query' | 'table'
   size: number
-  /** How its refusal is told, when a box holds what was sent. */
+  /** How its refusal is told, when a box holds what was sent: asked once, as it ends with it. */
   placed?: (issue: Issue) => Issue
 }
 /** Asks for the whole texts of cells that are cut, by their places among the rows that show. */
@@ -131,7 +131,7 @@ export function useRows(level: () => string, left: () => void) {
       ...now,
       // the server has a batch that did not come with this answer: it is on its way still
       state: !fresh && told.batches > now.batches ? 'reading' : told.state,
-      how: told.how, idle: told.idle_s, error: told.error, runId: told.run_id ?? now.runId,
+      how: told.how, idle: told.idle_s, error: told.error && (now.ran.placed?.(told.error) ?? told.error), runId: told.run_id ?? now.runId,
       columns: fresh && !now.columns.length ? fresh.columns : now.columns,
       rows: over ? rows.slice(over) : rows, places: over ? places.slice(over) : places, before: now.before + over,
       batches: fresh ? fresh.number : now.batches, at: now.at ?? (fresh ? new Date() : null), unreached: null,

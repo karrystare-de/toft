@@ -6,7 +6,7 @@
 // the console holds that yes (`yeses.ts`).
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { failureOf, get, inLevel, type Issue, post } from '../../api'
+import { get, inLevel, post } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -22,7 +22,7 @@ import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { changedSince, inPage } from '../../undos'
 import BindFields from './BindFields.vue'
-import { asJson, saidOf, type Sent as Bind } from './binds'
+import type { Sent as Bind } from './binds'
 import { type Given, givenOf, holdValues, LAKES, remember, SIZES } from './given'
 import { SCRATCH, scratchOf } from './keeper'
 import KeptBox from './KeptBox.vue'
@@ -31,16 +31,15 @@ import OnWhat from './OnWhat.vue'
 import { place, put } from './puts'
 import QueriesHead from './QueriesHead.vue'
 import ResultCard from './ResultCard.vue'
-import { useRows } from './rows'
+import { everyRow, useRun } from './run'
 import SaveScratch from './SaveScratch.vue'
-import { bindIn, type LastText, type Library, type OnWhat as On, type Profile, type Typed } from './shapes'
+import type { LastText, Library, OnWhat as On, Profile, Typed } from './shapes'
 import { type Sent, useToRun } from './torun'
 import { timeOf, useYeses } from './yeses'
 
 const { level } = defineProps<{ level: string }>() // another one has a page of its own
 const router = useRouter()
 const levelName = visible(labelOf(level))
-let here = true
 
 // -- its text ---------------------------------------------------------------------------------
 
@@ -136,8 +135,13 @@ useKey(() => 'runOn', () => onBox.value?.focus(), { does: () => 'To what it runs
 
 // -- the yes to production --------------------------------------------------------------------
 
-let cursorWas = false // whether a cursor was open as the page was left
-const { shown, start, next, end, whole } = useRows(() => level, () => { cursorWas = true })
+let cursorWas = false // whether a cursor was open as the page was left: it is told of before the yeses are
+/** The console says the binds of the statement on the profile once it knows that the statement only
+ * reads. One that is being typed on keeps those that it had; one that is refused has none of another's. */
+const { shown, next, end, whole, failed, problems, asks, starting, known, askSoon, ready, alone, send } = useRun(() => level, () => { cursorWas = true }, () => {
+  const [sql, name] = [sqlNow() ?? '', profile.value?.name]
+  return name && sql.trim() ? { at: inLevel(level, 'scratch', 'binds'), body: { profile: name, sql }, which: `${name} ${part.value?.no}`, none: [] } : null
+})
 let closed: typeof notice.value = null // what said last that the next run asks
 function tellClosed(words: string): void {
   tell(words)
@@ -174,43 +178,17 @@ const called = computed(() => (!part.value || !sure.value ? 'the statement' : pa
 const large = (words: string) => `${words[0]?.toUpperCase()}${words.slice(1)}`
 const isBlank = computed(() => !text.value.trim())
 
-/** The binds of the statement on the profile, as the console reads them once it knows that the
- * statement only reads; and why it does not say them. One that is being typed on keeps those that it
- * had, and one that is refused has none of another's. */
-const asked = shallowRef<{ of: string; no: string; binds: string[]; issue: Issue | null }>({ of: '', no: '', binds: [], issue: null })
-const binds = computed(() => (onLakes.value || isBlank.value ? [] : asked.value.binds))
-let pause: number | undefined
-async function askBinds(): Promise<void> {
-  clearTimeout(pause)
-  const [sql, name] = [sqlNow() ?? '', profile.value?.name]
-  const of = JSON.stringify([name, sql])
-  const no = JSON.stringify([name, part.value?.no])
-  if (!name || !sql.trim() || asked.value.of === of) return
-  let answer
-  try {
-    answer = { of, no, binds: (await post<{ binds: string[] }>(inLevel(level, 'scratch', 'binds'), { profile: name, sql })).binds, issue: null }
-  } catch (error) {
-    answer = { of, no, binds: asked.value.no === no ? asked.value.binds : [], issue: failureOf(error) }
-  }
-  if (of === JSON.stringify([profile.value?.name, sqlNow()])) asked.value = answer
-}
-watch([toRun, () => profile.value?.name], () => {
-  clearTimeout(pause)
-  pause = window.setTimeout(() => void askBinds(), 300)
-}, { immediate: true })
+const binds = computed(() => (onLakes.value || isBlank.value ? [] : known.value?.binds ?? []))
+watch([toRun, () => profile.value?.name], askSoon, { immediate: true })
 
 // -- a run ------------------------------------------------------------------------------------
 
 /** What a run is of, as it was pressed. The question about production is answered later: what was
  * asked about is what runs, what stands over its rows and what "Save all rows" writes. */
 interface Pressed extends Sent { sql: string; on: string; engine: string; called: string; size: number; binds: Bind[] }
-const failed = shallowRef<Issue | null>(null)
-const problems = shallowRef<{ field: string; message: string; hint: string }[]>([])
-const asks = shallowRef<{ on: string; said: string; holds: number; again: () => void } | null>(null)
 /** Whose rows show, on the profile as the console had it when they began: this page may not have
  * heard yet that it was changed. */
 const running = shallowRef<Pressed & { profile: Profile | null } | null>(null)
-const starting = ref(false)
 const fields = useTemplateRef('fields')
 const whyNot = computed(() => {
   if (!page.value || !given.value) return 'What there is to run on is being asked for'
@@ -221,39 +199,16 @@ const does = computed(() => (part.value && sure.value ? `Run ${called.value}` : 
 
 /** Take what runs now, when all of it is known; else say why not, where its reader is. */
 async function press(): Promise<Pressed | null> {
-  failed.value = refusal()
-  problems.value = []
-  if (failed.value) return null
-  const [was, sql] = [on.value, sqlNow()]
-  if (!onLakes.value) {
-    if (asked.value.issue) asked.value = { ...asked.value, of: '' } // it may have been the console
-    await askBinds()
-    await nextTick() // each has a field
-    if (!here) return null
-    if (on.value !== was || sqlNow() !== sql) {
-      failed.value = { code: 'TEXT_CHANGED', message: 'the page changed while the values it needs were asked for, and nothing ran', hint: 'Run it again: what shows now is what runs.' }
-      return null
-    }
-    if (asked.value.issue) {
-      failed.value = take().placed(asked.value.issue)
-      return null
-    }
+  if (!await ready(refusal())) return null
+  if (!onLakes.value && known.value?.issue) {
+    failed.value = take().placed(known.value.issue)
+    return null
   }
   const values = binds.value.length ? fields.value?.given() : []
-  if (!values || sql === undefined || !given.value) return null
+  if (!values || !given.value) return null
   keep()
-  const sent = take()
-  return { ...sent, sql, on: was, engine: engine.value, called: sent.called ?? 'the statement', size: given.value.size, binds: values }
-}
-/** One at a time: of two that were started at once nobody knows whose rows show. */
-async function alone(work: () => Promise<void>): Promise<void> {
-  if (starting.value) return
-  starting.value = true
-  try {
-    await work()
-  } finally {
-    starting.value = false
-  }
+  const { sql = '', called: its, placed } = take()
+  return { sql, called: its ?? 'the statement', placed, on: on.value, engine: engine.value, size: given.value.size, binds: values }
 }
 const run = () => alone(async () => {
   const now = await press()
@@ -263,34 +218,29 @@ const run = () => alone(async () => {
 async function begin(now: Pressed, said = false): Promise<void> {
   const { sql, size, placed } = now
   const lakes = now.on === LAKES
-  failed.value = asks.value = null
-  try {
-    const begun = await start(['scratch', 'rows'], {
-      sql, size, once: crypto.randomUUID(), profile: lakes ? null : now.on,
-      ...(lakes ? {} : { binds: now.binds, yes: yeses.idOf(now.on), said }),
-    }, ({ profile: its }) => {
+  const begun = await send({
+    path: ['scratch', 'rows'],
+    body: { sql, size, profile: lakes ? null : now.on, ...(lakes ? {} : { binds: now.binds, yes: yeses.idOf(now.on), said }) },
+    ran({ profile: its }) {
       const from = lakes ? `the lakes of ${levelName}` : `${now.on}, ${its?.environment ?? 'no environment'}`
       return {
         from: `${from}, ${now.called}`, what: 'query', size, placed,
-        all: lakes ? { operation: 'dataset.download', sent: { sql }, file: 'rows', sql, on: from } : {
-          operation: 'db.download', sent: { profile: now.on, sql, ...(now.binds.length ? { binds: asJson(now.binds) } : {}) }, file: 'rows',
-          sql, on: from, values: now.binds.map((one) => [bindIn(now.engine, one.name), saidOf(one)]),
-        },
+        all: lakes ? { operation: 'dataset.download', sent: { sql }, file: 'rows', sql, on: from } : everyRow(sql, now.on, now.engine, now.binds, 'rows', from),
       }
-    })
-    if (!here) return
-    const { profile: its = null } = begun
-    if (its && page.value) page.value = { ...page.value, profiles: page.value.profiles.map((one) => (one.name === its.name ? its : one)) }
-    problems.value = begun.problems
-    if (!lakes && !begun.problems.length) yeses.takes(now.on, begun.yes) // a wrong value is told before any yes
-    if (yeses.until(now.on) && closed && notice.value === closed) hide() // it is true no more
-    if (begun.asks.length) asks.value = { on: now.on, said: begun.asks.join(' '), holds: begun.yes?.holds_s ?? 0, again: () => void alone(() => begin(now, true)) }
-    else if (!begun.problems.length) running.value = { ...now, profile: its }
-  } catch (error) {
-    failed.value = placed(failureOf(error))
+    },
+    placed, on: now.on, again: () => void alone(() => begin(now, true)),
+  })
+  if (!begun) {
     // the console may have taken the yes before that: the band would say that the next run asks
     if (said) void yeses.end(now.on).catch(() => undefined)
+    return
   }
+  const { profile: its = null } = begun
+  if (its && page.value) page.value = { ...page.value, profiles: page.value.profiles.map((one) => (one.name === its.name ? its : one)) }
+  if (begun.problems.length) return // told before any yes was looked at
+  if (!lakes) yeses.takes(now.on, begun.yes)
+  if (yeses.until(now.on) && closed && notice.value === closed) hide() // it is true no more
+  if (!begun.asks.length) running.value = { ...now, profile: its }
 }
 /** The question is answered with no: it can't be said yes to any more. */
 function refuse(): void {
@@ -305,18 +255,12 @@ watch(asks, (open) => {
   clock.value = Date.now()
   if (open) ticks = window.setInterval(() => { clock.value = Date.now() }, 5000)
 })
-/** Why it failed, as the text here has it. */
-const why = shallowRef<Issue | null>(null)
-watch(() => shown.value?.error, (error) => {
-  why.value = error ? (shown.value?.ran.placed?.(error) ?? error) : null
-  if (error) void look() // the profile may be another one now
-})
-const rows = computed(() => shown.value && { ...shown.value, error: why.value })
+watch(() => shown.value?.error, (error) => { if (error) void look() }) // the profile may be another one now
 function toRows(): void {
   if (!results.value?.toRows()) tell('No rows to go to yet')
 }
 /** The operation that changes what a refused statement would: a lake's table has one. */
-const changesIt = computed(() => (why.value?.code === 'READ_ONLY_SQL' && running.value?.on === LAKES ? 'dataset.write' : null))
+const changesIt = computed(() => (shown.value?.error?.code === 'READ_ONLY_SQL' && running.value?.on === LAKES ? 'dataset.write' : null))
 
 // -- a name for it, and a text again ----------------------------------------------------------
 
@@ -359,8 +303,6 @@ async function putBack(one: LastText): Promise<void> {
 
 const letValues = holdValues(level, SCRATCH)
 onBeforeUnmount(() => {
-  here = false
-  clearTimeout(pause)
   clearInterval(ticks)
   letValues()
   keeper.leave()
@@ -411,12 +353,12 @@ onBeforeUnmount(() => {
     </section>
     <p v-else-if="!unasked" class="muted">Asking what there is to run on…</p>
     <ErrorBox v-if="failed" :issue="failed" />
-    <template v-if="rows && running">
+    <template v-if="shown && running">
       <p class="scratch-ran" :title="visible(running.sql.slice(0, 2000))"><b class="small">{{ large(running.called) }} on {{ running.on === LAKES ? 'the lakes' : visible(running.on) }}</b> <OnWhat v-if="running.profile" :lakes="false" :environment="running.profile.environment" :production="running.profile.production" /> <span class="mono">{{ visible(running.sql.slice(0, 500).replace(/\s+/g, ' ').trim()) }}</span></p>
-      <ResultCard ref="results" :level="level" name="the Scratch page" :now="rows" :whole="whole" @next="next" @end="end()" />
+      <ResultCard ref="results" :level="level" name="the Scratch page" :now="shown" :whole="whole" @next="next" @end="end()" />
       <div v-if="changesIt" class="row"><KeyButton act="openForm" @press="router.push(pageIn(level, 'commands', changesIt))">Open the form of {{ changesIt }}</KeyButton></div>
     </template>
-    <EmptyState v-if="given && page && isBlank && !rows" title="Nothing typed yet: the box above is ready">
+    <EmptyState v-if="given && page && isBlank && !shown" title="Nothing typed yet: the box above is ready">
       <span v-if="page.profiles.length">Type a SELECT and press Ctrl+Enter, for example <code>select count(*) from orders</code>. Several can stand in the box, each ended by a semicolon: the one at the cursor runs.</span>
       <span v-else>{{ levelName }} has no profile of a database yet, so only its lake tables can be asked. Add one with <TypedCommand :command="`--tenant ${level} vault add NAME --platform oracle`" />.</span>
       <span class="muted"><template v-if="!fixed">What you type is kept for {{ levelName }} until you take it out. </template>This page only reads, so nothing here can change data.</span>
