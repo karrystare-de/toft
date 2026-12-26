@@ -36,6 +36,7 @@ from toft.core.search import (
     search_words,
     snippet_of,
 )
+from toft.core.search import pages as index_pages
 from toft.testing import damage_page
 
 
@@ -442,6 +443,8 @@ OVERWRITTEN = {
     "pages in each other's place": f"UPDATE {DATA} SET block = (SELECT d.block FROM {DATA} d "
     f"WHERE d.id > {DATA}.id AND {A_PART.replace('id', 'd.id').replace('(block', '(d.block')} "
     f"ORDER BY d.id LIMIT 1) WHERE {A_PART} AND id < (SELECT max(id) FROM {DATA} WHERE {A_PART})",
+    "letters of each page": f"UPDATE {DATA} SET block = CAST(substr(block, 1, 600) || "
+    f"'{'j' * 16}' || substr(block, 617) AS BLOB) WHERE {A_PART}",
     "pages of text": f"UPDATE {DATA} SET block = 'overwritten' WHERE id > 10",
     "the list of its parts zero": f"UPDATE {DATA} SET block = zeroblob(length(block)) "
     "WHERE id = 10",
@@ -477,6 +480,69 @@ def test_a_search_of_overwritten_pages_never_says_that_there_is_nothing(pages, h
         assert catalog.index_problem() is None
         assert all(_found(catalog, _other_word(n)) == 1 for n in range(0, 20_000, 400))
         assert catalog.one("SELECT count(*) AS n FROM notes") == {"n": 4000}
+
+
+def test_the_starts_of_words_that_an_index_keeps_are_looked_up_too(tmp_path):
+    """An index that is asked as a word is typed has the short ones in pages of their own."""
+
+    class Quick(Notes):
+        INDEX = replace(
+            Notes.INDEX,
+            statements=(
+                "CREATE VIRTUAL TABLE notes_search USING fts5(body, prefix = '1 2 3')",
+                *Notes.INDEX.statements[1:],
+            ),
+        )
+        MIGRATIONS = (";\n".join(("CREATE TABLE notes (body TEXT)", *INDEX.statements)),)
+
+    def found(catalog: Quick, start: str) -> list:
+        rows = catalog.query(
+            "SELECT rowid FROM notes_search WHERE notes_search MATCH ?", (f'"{start}"*',)
+        )
+        return catalog.sure(rows, Typed([start], starts=True))
+
+    path = tmp_path / "notes.sqlite"
+    with Quick(path) as catalog:
+        with catalog.transaction():
+            for n in range(1000):
+                text = " ".join(_other_word(n * 5 + i) for i in range(5))
+                catalog.execute("INSERT INTO notes (body) VALUES (?)", (text,))
+        catalog.execute("INSERT INTO notes_search (notes_search) VALUES ('optimize')")
+        assert all(found(catalog, start) for start in ("e", "ee", "eee"))
+        assert not any(found(catalog, start) for start in ("z", "zz", "zzz", "abz"))
+    with contextlib.closing(sqlite3.connect(path)) as con, con:
+        con.execute(
+            f"UPDATE {DATA} SET block = zeroblob(length(block)) WHERE id IN (SELECT (segid << 37)"
+            " + (pgno >> 1) FROM notes_search_idx WHERE term >= x'31')"
+        )
+    with Quick(path) as catalog:
+        assert _found(catalog, _other_word(3)) == 1  # the pages of whole words are as they were
+        for start in ("e", "ee", "eee"):
+            with pytest.raises(HandlerError, match="is damaged"):
+                found(catalog, start)
+
+
+def test_a_search_that_finds_something_reads_no_page_itself(pages, monkeypatch):
+    """What most searches do costs what it did."""
+    monkeypatch.setattr(index_pages, "misleads", lambda *_: pytest.fail("it read the pages"))
+    with Notes(pages) as catalog:
+        assert _found(catalog, _other_word(3)) == 1
+
+
+def test_a_search_between_two_steps_of_a_merge_believes_the_index(tmp_path):
+    """Until a merge is over the parts it takes from are still listed, each without the pages that
+    were merged, or with none."""
+    with Notes(tmp_path / "notes.sqlite") as catalog:
+        for letter, numbers in (("a", range(300)), ("k", range(300, 1200))):
+            with catalog.transaction():
+                for n in numbers:
+                    text = " ".join(letter + _other_word(n * 5 + i) for i in range(5))
+                    catalog.execute("INSERT INTO notes (body) VALUES (?)", (text,))
+        merge = "INSERT INTO notes_search (notes_search, rank) VALUES ('merge', ?)"
+        for pages_at_a_time in (-1, *[1] * 8):
+            catalog.execute(merge, (pages_at_a_time,))
+            for word in ("0", "aa", "ab", "al", "k", "kc", "kz", "zz"):
+                assert _found(catalog, word) == 0
 
 
 def test_a_sound_index_is_believed_that_there_is_nothing(pages):
