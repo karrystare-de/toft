@@ -51,6 +51,7 @@ class Daily(StrEnum):
     RUNS = "runs"
     FAILED = "failed"
     JOB_SECONDS = "job_seconds"
+    JOBS_UNTIMED = "jobs_untimed"  # begun then, and not in `job_seconds`: nobody knows their time
     DONE = "done"
     OPEN = "open"
     OVERDUE = "overdue"

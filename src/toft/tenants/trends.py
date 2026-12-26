@@ -61,7 +61,8 @@ def trends(
     level: str, daily: Mapping[str, Sequence[int | None]], by: Sequence[By], span: Span, life: Life
 ) -> list[dict[str, Any]]:
     """One line for each week, day or month in which the level was there: `begins` is its first
-    day. A number is None when it is not known of one of the days it is made of."""
+    day. A number is None when it is not known of one of the days it is made of; and so is the time
+    of jobs of which none has one that is known."""
     lines = []
     for one in by:
         begins = _FIRST_DAYS[one](span.until)
@@ -80,6 +81,8 @@ def trends(
                     for name in daily
                     if name not in _NOT_BY_NAME
                 }
+                if told.get(Daily.JOBS_UNTIMED) and told[Daily.JOB_SECONDS] == 0:
+                    told[Daily.JOB_SECONDS] = None  # all there was, nobody knows the time of
                 lines.append({"level": level, "by": one, "begins": begin.isoformat(), **told})
     return lines
 

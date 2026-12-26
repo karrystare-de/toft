@@ -70,6 +70,18 @@ def test_what_a_week_counts_by_itself_is_not_the_sum_of_its_days():
     assert all(line == {"changed": 1} for line in by_begins("week", daily, span).values())
 
 
+def test_no_time_at_all_is_not_known_where_a_job_has_none_that_is_known():
+    span = Span(date(2026, 12, 24), SATURDAY)
+    daily = {"job_seconds": [0, 0, 60], "jobs_untimed": [0, 2, 1]}
+    assert list(by_begins("day", daily, span).values())[-3:] == [
+        {"job_seconds": 0, "jobs_untimed": 0}, {"job_seconds": None, "jobs_untimed": 2},
+        {"job_seconds": 60, "jobs_untimed": 1},
+    ]  # fmt: skip
+    daily = {"job_seconds": [0] * 26, "jobs_untimed": [0] * 25 + [1]}
+    month = by_begins("month", daily, Span(date(2026, 12, 1), SATURDAY))
+    assert month == {"2026-12-01": {"job_seconds": None, "jobs_untimed": 1}}
+
+
 def test_a_day_that_is_not_known_leaves_what_it_is_part_of_unknown():
     span = Span(date(2026, 11, 1), SATURDAY)
     days: list[int | None] = [1] * len(span)

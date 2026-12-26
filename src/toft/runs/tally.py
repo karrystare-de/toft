@@ -18,8 +18,9 @@ class TallyRuns(TallyHandler):
 
     And tell when the last run was. The runs are those a list shows, each on the day it began: what
     a run called is no run of its own. Time is told of the runs in a runtime, on the days they
-    worked. The tenant commands are no work in the level (to show it, to archive it), so none of
-    them is its last run."""
+    worked. One that was killed or still runs has none that is known: it counts by itself, on the
+    day it began. The tenant commands are no work in the level (to show it, to archive it), so none
+    of them is its last run; and of a run that was killed only its beginning is known."""
 
     name = "runs.tally"
     module = "runs"
@@ -40,9 +41,14 @@ class TallyRuns(TallyHandler):
                 f" WHERE runtime IS NOT NULL AND status IN {ENDED} AND finished_at >= ?",
                 (span.begins,),
             )
+            untimed = catalog.query(
+                "SELECT started_at FROM runs WHERE runtime IS NOT NULL"
+                f" AND status NOT IN {ENDED} AND started_at >= ? AND started_at < ?",
+                (span.begins, span.ends),
+            )
             last = catalog.one(
-                "SELECT max(coalesce(finished_at, started_at)) AS at FROM runs"
-                " WHERE module != 'tenant'"
+                f"SELECT max(coalesce(iif(status IN {ENDED}, finished_at, NULL), started_at)) AS at"
+                " FROM runs WHERE module != 'tenant'"
             )
         worked = [0.0] * len(span)
         for job in jobs:
@@ -55,8 +61,12 @@ class TallyRuns(TallyHandler):
                 run["started_at"] for run in began if run["status"] == FAILED
             ),
             Daily.JOB_SECONDS: [round(seconds) for seconds in worked],
+            Daily.JOBS_UNTIMED: span.counted(job["started_at"] for job in untimed),
         }
         return Tally({}, daily, None if last is None else last["at"])
 
 
-TALLIED = Tallied(TallyRuns.name, daily=(Daily.RUNS, Daily.FAILED, Daily.JOB_SECONDS))
+TALLIED = Tallied(
+    TallyRuns.name,
+    daily=(Daily.RUNS, Daily.FAILED, Daily.JOB_SECONDS, Daily.JOBS_UNTIMED),
+)

@@ -58,12 +58,14 @@ interface Row {
   as?: 'hours' | 'size'
   /** It is how things were as the time ended, so of several it is the last. */
   ends?: true
+  /** The number of those that it leaves out, as nobody can say what they add. */
+  lacks?: Counted
   /** One thing may be in several of them, so they are not added up. */
   apart?: true
   /** More than none is marked. */
   bad?: true
-  /** What a bar says of it. */
-  say: (told: string, n: Told) => string
+  /** What a bar says of it, and of those that it `lacks`. */
+  say: (told: string, n: Told, lacking: number) => string
 }
 export interface Measure {
   value: string
@@ -79,11 +81,18 @@ export interface Measure {
   noteBy?: (by: 'day' | 'week') => string
   /** What `?` is, when it is more than what can't be read. */
   unknown?: string
+  /** What `≥` is. */
+  atLeast?: string
 }
 const inHours = (seconds: number) => (seconds / 3600).toLocaleString('en', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 /** `1.5 h`. */
 export const hoursIn = (seconds: number): string => (seconds ? `${seconds < 180 ? '<0.1' : inHours(seconds)} h` : '0 h')
 const runs = (told: string, n: Told) => `${told} ${n === 1 ? 'run' : 'runs'}`
+/** `1.5 h of job time and 2 jobs whose time is not known`. */
+function timeOf(told: string, n: Told, lacking: number): string {
+  const others = lacking ? `${number(lacking)} ${lacking === 1 ? 'job' : 'jobs'} whose time is not known` : ''
+  return [...(others && !n ? [] : [`${told} of job time`]), ...(others ? [others] : [])].join(' and ')
+}
 /** The two parts of what are two numbers, when both are known. */
 const apart = (a: Told, b: Told, parts: (a: number, b: number) => [number, number]): [Told, Told] =>
   (typeof a === 'number' && typeof b === 'number' ? parts(a, b) : [null, null])
@@ -93,10 +102,12 @@ export const MEASURES: readonly Measure[] = [
     value: 'runs', label: 'Runs', legend: [['solid', 'did not fail'], ['failed', 'failed']],
     parts: (one) => apart(one.runs, one.failed, (all, failed) => [all - failed, failed]),
     most: (n) => runs(number(n), n), note: 'Job time is how long the runs took, added up.',
+    atLeast: '“≥” leaves out jobs that were killed or still run: nobody knows how long they worked.',
+    unknown: '“?” is what can’t be read now, or the time of such jobs alone.',
     rows: [
       { of: 'runs', name: 'Runs', say: runs },
       { of: 'failed', name: 'Failed', bad: true, say: (told) => `${told} failed` },
-      { of: 'job_seconds', name: 'Job time', as: 'hours', say: (told) => `${told} of job time` },
+      { of: 'job_seconds', name: 'Job time', as: 'hours', lacks: 'jobs_untimed', say: timeOf },
     ],
   },
   {
@@ -154,11 +165,16 @@ function said(n: Told, { each, places }: Unit): string {
   const told = many < least / 2 ? `<${least.toFixed(places)}` : many.toLocaleString('en', { minimumFractionDigits: places, maximumFractionDigits: places })
   return n < 0 ? `−${told}` : told
 }
-function inAll({ of, ends }: Row, lines: Stretch[]): Told {
-  const all = lines.map((one) => one[of])
-  if (ends) return all.at(-1)
+const AT_LEAST = '≥'
+/** How many a number leaves out, of which nobody can say what they add. */
+const lackingIn = ({ lacks }: Row, lines: Stretch[]): number => (lacks ? lines.reduce((sum, one) => sum + (one[lacks] ?? 0), 0) : 0)
+function inAll(row: Row, lines: Stretch[]): Told {
+  // null where it lacks all there is: that is said of the sum, and hides none of the others
+  const all = lines.map((one) => one[row.of] ?? (lackingIn(row, [one]) ? 0 : one[row.of]))
+  if (row.ends) return all.at(-1)
   if (all.includes(null)) return null
-  return all.includes(undefined) ? undefined : all.reduce<number>((sum, n) => sum + (n ?? 0), 0)
+  if (all.includes(undefined)) return undefined
+  return all.reduce<number>((sum, n) => sum + (n ?? 0), 0) || (lackingIn(row, lines) ? null : 0)
 }
 
 // -- as they are drawn
@@ -196,7 +212,8 @@ export function drawn(numbers: Numbers, measure: Measure, by: 'day' | 'week'): D
     const mine = lines.filter((one) => one.level === level.name)
     const there = heads.map((head) => ({ head, one: mine.find(({ begins }) => begins === head.begins) }))
     const absent = ({ begins }: Period) => (archived && begins > archived ? 'archived' : 'not made yet')
-    const tell = (one: Stretch) => rows.map(({ of, unit, say }) => say(`${said(one[of], unit)}${unit.name && ` ${unit.name}`}`, one[of])).join(', ')
+    const tell = (one: Stretch) => rows.map((row) => row.say(`${said(one[row.of], row.unit)}${row.unit.name && ` ${row.unit.name}`}`, one[row.of], lackingIn(row, [one]))).join(', ')
+    const least = (row: Row, n: Told, of: Stretch[]) => (n && lackingIn(row, of) ? AT_LEAST : '')
     return {
       level: level.name,
       gone: archived ? `archived ${monthDay(archived, today)}` : '',
@@ -208,8 +225,8 @@ export function drawn(numbers: Numbers, measure: Measure, by: 'day' | 'week'): D
         const all = inAll(row, mine)
         return {
           name: row.unit.name ? `${row.name}, ${row.unit.name}` : row.name,
-          cells: there.map(({ head, one }) => ({ said: one ? said(one[row.of], row.unit) : NOT_THERE, bad: !!row.bad && !!one?.[row.of], weekend: head.weekend })),
-          all: row.apart ? '' : `${said(all, row.unit)}${row.ends && typeof all === 'number' ? ' now' : ''}`,
+          cells: there.map(({ head, one }) => ({ said: one ? least(row, one[row.of], [one]) + said(one[row.of], row.unit) : NOT_THERE, bad: !!row.bad && !!one?.[row.of], weekend: head.weekend })),
+          all: row.apart ? '' : `${least(row, all, mine)}${said(all, row.unit)}${row.ends && typeof all === 'number' ? ' now' : ''}`,
         }
       }),
     }
@@ -232,6 +249,7 @@ export function drawn(numbers: Numbers, measure: Measure, by: 'day' | 'week'): D
       measure.note, ...(measure.noteBy ? [measure.noteBy(by)] : []),
       ...(by === 'day' && heads.length > 1 ? [`The last ${heads.length} days.`] : []),
       ...(cells.has(NOT_THERE) ? ['“–” is before a level was made, or after it was archived.'] : []),
+      ...(measure.atLeast && [...cells].some((one) => one.startsWith(AT_LEAST)) ? [measure.atLeast] : []),
       ...(cells.has(UNKNOWN) ? [measure.unknown ?? '“?” is what can’t be read now.'] : []),
     ].join(' '),
   }

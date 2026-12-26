@@ -7,7 +7,7 @@ import { type Answers, close, later, level, open, settled, type ShownPage, START
 afterEach(close)
 const TODAY = '2026-12-22' // as `open` has it: a Tuesday
 
-const NONE = { runs: 0, failed: 0, job_seconds: 0, done: 0, open: 0, overdue: 0, created: 0, changed: 0, meeting_seconds: 0, block_seconds: 0 }
+const NONE = { runs: 0, failed: 0, job_seconds: 0, jobs_untimed: 0, done: 0, open: 0, overdue: 0, created: 0, changed: 0, meeting_seconds: 0, block_seconds: 0 }
 const MIB = 2 ** 20
 const GIB = 2 ** 30
 const days = Array.from({ length: 15 }, (_, back) => plus(TODAY, back - 14))
@@ -138,6 +138,23 @@ describe('Global', () => {
     const theirs = [...page.all('.every-trends tbody')[2]?.querySelectorAll('td') ?? []]
     expect(theirs[4]?.title).toBe('borealis, week 48, 23 Nov to 29 Nov: 10 runs, 0 failed, 0 h of job time')
     expect(theirs[7]?.title).toBe('borealis, week 51, 14 Dec to 20 Dec: archived')
+  })
+
+  it('says of the time of jobs what of it nobody knows', async () => {
+    const of = world()
+    const untimed: Record<string, Partial<Stretch>> = { '2026-12-07': { runs: 1, job_seconds: null, jobs_untimed: 1 }, '2026-12-14': { runs: 40, job_seconds: 5400, jobs_untimed: 2 } }
+    of.quick.trends = of.quick.trends.map((one) => (one.level === 'acme' && one.by === 'week' ? { ...one, ...untimed[one.begins] } : one))
+    const page = await show('/global', of)
+    expect(trend(page, 'acme')['Job time, h']).toEqual(['0', '0', '0', '0', '0', '0', '?', '≥1.5', '<0.1', '≥1.5'])
+    const bars = [...page.all('.every-trends tbody')[1]?.querySelectorAll('td') ?? []]
+    expect(bars[6]?.title).toBe('acme, week 50, 7 Dec to 13 Dec: 1 run, 0 failed, 1 job whose time is not known')
+    expect(bars[7]?.title).toBe('acme, week 51, 14 Dec to 20 Dec: 40 runs, 2 failed, 1.5 h of job time and 2 jobs whose time is not known')
+    expect(page.text).toContain('“≥” leaves out jobs that were killed or still run: nobody knows how long they worked.')
+    expect(page.text).toContain('“?” is what can’t be read now, or the time of such jobs alone.')
+    close()
+    of.quick.trends = of.quick.trends.map((one) => (one.level === 'acme' && one.job_seconds ? { ...one, job_seconds: 0 } : one))
+    const again = await show('/global', of)
+    expect(trend(again, 'acme')['Job time, h']?.at(-1)).toBe('?')
   })
 
   it('draws another number, and by day, and keeps that in its address', async () => {

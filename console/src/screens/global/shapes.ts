@@ -36,7 +36,7 @@ export interface Stretch extends Record<Counted, number | null>, Partial<Record<
   begins: string
 }
 export type Counted =
-  | 'runs' | 'failed' | 'job_seconds' | 'done' | 'open' | 'overdue' | 'created' | 'changed' | 'meeting_seconds' | 'block_seconds'
+  | 'runs' | 'failed' | 'job_seconds' | 'jobs_untimed' | 'done' | 'open' | 'overdue' | 'created' | 'changed' | 'meeting_seconds' | 'block_seconds'
 export type Grown = 'lake_size' | 'lake_growth'
 
 /** What of a level can't be read: a module's part, or all of it (null). */

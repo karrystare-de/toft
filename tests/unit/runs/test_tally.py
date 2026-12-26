@@ -70,6 +70,18 @@ def test_a_job_s_time_is_told_on_the_days_it_worked(acme):
     assert told(acme)["daily"]["job_seconds"] == [3600 + 600, 1800, 0]
 
 
+def test_a_job_whose_time_nobody_can_say_is_told_beside_the_time_of_the_others(acme):
+    in_runtime = {"runtime": "auto-1"}
+    add(acme, "main", at(10, 1), status="running")  # no job
+    add(acme, "timed", at(10, 1), at(10, 2), **in_runtime)
+    add(acme, "called", at(10, 1), at(10, 2), **in_runtime, status="running", parent_run_id="main")
+    add(acme, "killed", at(11, 1), at(12, 9), **in_runtime, status="running")  # and found later
+    add(acme, "going", at(11, 23), **in_runtime, status="running")
+    add(acme, "before", at(9, 23), **in_runtime, status="running")
+    daily = told(acme)["daily"]
+    assert daily["jobs_untimed"] == [1, 2, 0] and daily["job_seconds"] == [3600, 0, 0]
+
+
 def test_it_was_last_active_when_the_last_run_there_ended_but_for_a_tenant_command(acme):
     assert told(acme)["last_active"] is None
     add(acme, "long", at(9), at(11, 7))
@@ -79,3 +91,11 @@ def test_it_was_last_active_when_the_last_run_there_ended_but_for_a_tenant_comma
     assert told(acme)["last_active"] == at(11, 7)
     add(acme, "going", at(11, 8), status="running")
     assert told(acme)["last_active"] == at(11, 8)
+
+
+def test_a_run_that_was_found_dead_was_last_active_when_it_began(acme):
+    """Its end is when somebody opened the level and found it: nothing was done there then."""
+    add(acme, "killed", at(10), at(12, 9), status="running")
+    assert told(acme)["last_active"] == at(10)
+    add(acme, "before", at(9), at(10, 13), status="cancelled")
+    assert told(acme)["last_active"] == at(10, 13)
