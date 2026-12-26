@@ -36,6 +36,7 @@ import SetAside from './SetAside.vue'
 import type { Changed, ClockChange, Entry, Found, Reading, RowKeys, Slot, Whole } from './shapes'
 import WeekGrid from './WeekGrid.vue'
 import WhichOnes from './WhichOnes.vue'
+import { askWhole } from './whole'
 
 const props = defineProps<{ level: string; /** An entry that opens over its week. */ id?: string }>()
 const router = useRouter()
@@ -195,7 +196,7 @@ async function close(): Promise<void> {
 /** The entry that the address names: its week shows, and it opens. Of a series, the day that the address
  * names, or its next one. */
 usePoll<Whole | null>({
-  ask: async (signal) => (props.id ? get<Whole>(inLevel(props.level, 'schedule', props.id), { on: typeof route.query.on === 'string' ? route.query.on : null }, signal) : null),
+  ask: async (signal) => (props.id ? askWhole(props.level, props.id, typeof route.query.on === 'string' ? route.query.on : null, signal) : null),
   got: (one) => {
     if (!one || editing.value) return
     entrysDay.value = one.on ? one.day : one.next?.day ?? one.day
