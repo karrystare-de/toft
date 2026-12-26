@@ -21,10 +21,11 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.titled import Words
 from toft.core.undo_store import BegunRow
 from toft_work import clock
 from toft_work.catalog import Left, WorkCatalog
-from toft_work.titled import REPAIR, Titled, Words, left_halfway
+from toft_work.titled import REPAIR, Titled, left_halfway
 
 # why artifacts need not be asked again: someone else gave it a title, or gave its old one to
 # another, or it is gone

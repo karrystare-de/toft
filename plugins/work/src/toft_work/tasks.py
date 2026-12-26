@@ -14,13 +14,10 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id
 from toft.core.personal import PREFIX, own_part
-from toft.core.titles import checked_title, closest
+from toft.core.titled import EVERY, Words
 from toft_work.catalog import ListedTask, TaskRow, Wanted, WorkCatalog
 from toft_work.params import TASK, invalid
-from toft_work.titled import EVERY, Held, Titled, Words
-
-EXAMPLE = 'toft work create "Reply to the DBA"'
-SHOWN = 10  # of the tasks a title names, how many a hint lists
+from toft_work.titled import REPAIR, UPGRADE, Held, Titled
 
 
 @dataclass(frozen=True)
@@ -28,7 +25,16 @@ class Task(Held[TaskRow]):
     """A task, by what its artifact says of it and its row."""
 
     words = Words(
-        "TASK", "a task", "title", "toft work show", "toft work list", "toft work list --title PART"
+        code="TASK",
+        a="a task",
+        many="tasks",
+        show="toft work show",
+        every="toft work list",
+        others=" (--status all for the done ones too).",
+        find="toft work list --title PART",
+        example='toft work create "Reply to the DBA"',
+        repair=REPAIR,
+        upgrade=UPGRADE,
     )
 
 
@@ -48,26 +54,13 @@ GONE = "gone"  # making it was undone
 _LEFT = {"TASK_ARCHIVED": ARCHIVED, "TASK_NOT_FOUND": GONE}
 
 
-class Tasks(Titled[TaskRow]):
+class Tasks(Titled[Task]):
     """The tasks a call reaches: its level's own and, from a tenant, personal's."""
 
     TYPE = TASK
     HELD = Task
     ROW = TaskRow
-
-    def new_title(self, title: str, operation: str) -> str:
-        """`checked_title` of what `operation` was given, kept out of run history: from a tenant,
-        `personal:TITLE` is PERSONAL_READ_ONLY, as it is where a task is named."""
-        self.refuse_personal(title, operation)
-        title = checked_title(title, "title", EXAMPLE)
-        self.unsaid(title)
-        return title
-
-    def to_change(self, task: str, operation: str) -> Task:
-        """The task `task` names, whole and active, for `operation` to change: PERSONAL_READ_ONLY
-        for one of personal's, before anything is looked up."""
-        self.refuse_personal(task, operation)
-        return self.named(task).to_change
+    NAMES = ("work.names", "tasks")
 
     def all_to_change(
         self, tasks: Sequence[str], operation: str, seen: Collection[str] = ()
@@ -87,7 +80,7 @@ class Tasks(Titled[TaskRow]):
             key = own_part(task)
             try:
                 if key in rows and key in about:  # so many ids take one read, not one each
-                    one = Task(about[key], rows[key], personal=False)
+                    one = Task(about[key], False, rows[key])
                 else:
                     one = self.named(task)
                 found.setdefault(one.id, one.to_change)
@@ -162,63 +155,12 @@ class Tasks(Titled[TaskRow]):
             found |= {one["id"]: one["name"] for one in self.about(ids, personal=personal).values()}
         return found
 
-    def named(self, task: str) -> Task:
-        """The task `task` names."""
-        personal, key = self.is_personal(task), own_part(task)
-        if is_id(key) and (found := self.by_id(key, personal=personal)) is not None:
-            return found
-        self.unsaid(task, key)
-        found = self.by_id(self.titled(key, personal=personal), personal=personal)
-        if found is None:  # it went between the two reads
-            raise self.not_found(key, personal=personal)
-        return found
-
-    def titled(self, title: str, *, personal: bool) -> str:
-        """The id of the task `title` names; TASK_AMBIGUOUS, with each one's id, status and date,
-        when it names several."""
-        with_title = self.find(personal, name=title, exact=True, status="all")
-        here = [one for one in with_title if one["status"] == "active"] or with_title
-        if not here:
-            raise self.not_found(title, personal=personal)
-        rows = self.rows([own_part(one["id"]) for one in here], personal=personal)
-        left = [i for i, row in rows.items() if not row.closed]
-        ids = left if len(left) == 1 else [own_part(one["id"]) for one in here]
-        if len(ids) == 1:
-            return ids[0]
-        listed = []
-        for id_ in sorted(ids, key=lambda i: i in left, reverse=True)[:SHOWN]:
-            row = rows.get(id_)
-            says = "" if row is None else f" ({row.status}{f', due {row.due}' if row.due else ''})"
-            listed.append((PREFIX if personal else "") + id_ + says)
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "TASK_AMBIGUOUS",
-            f"{len(ids)} tasks have that title",
-            f"Pass the id of the one you mean: {', '.join(listed)}",
-        )
-
-    def not_found(self, title: str, *, personal: bool) -> HandlerError:
-        """TASK_NOT_FOUND, with the closest title there is at that level."""
-        listed = self.context.dispatch("work.names", check=False).report.get("tasks", ())
-        titles = [r["name"] for r in listed]
-        level = [t for t in titles if t.startswith(PREFIX) == personal]
-        near = closest(title, level)
-        if not near and not personal:  # is it one of personal's?
-            near = closest(title, [t for t in titles if t.startswith(PREFIX)])
-        return HandlerError(
-            ErrorCategory.NOT_FOUND,
-            "TASK_NOT_FOUND",
-            "no task has that title or id",
-            f"{near} List them: toft work list (--status all for the done ones too).".lstrip(),
-        )
-
-    def put_away(self, *, personal: bool = False) -> set[str]:
-        """The tasks no list shows: archived with `toft artifacts set-status`, or superseded."""
-        away = [
-            one for status in ("archived", "superseded")
-            for one in self.find(personal, status=status)
-        ]  # fmt: skip
-        return {own_part(one["id"]) for one in away}
+    def apart(self, ids: Collection[str], *, personal: bool) -> dict[str, tuple[bool, str]]:
+        """Whether a task is not done or dropped yet; its status and its date."""
+        return {
+            id_: (not row.closed, f" ({row.status}{f', due {row.due}' if row.due else ''})")
+            for id_, row in self.rows(ids, personal=personal).items()
+        }
 
 
 def gone() -> HandlerError:
