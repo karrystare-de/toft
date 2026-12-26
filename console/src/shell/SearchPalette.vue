@@ -33,7 +33,7 @@ import { askOperations, lookedFor, matching, onlyOperations, type Operation } fr
 
 const props = defineProps<{ level: string | null }>()
 type Where = 'here' | 'tab' | 'beside'
-const emit = defineEmits<{ close: []; keys: []; act: [one: PageAct]; open: [place: Place, where: Where, press?: Wanted] }>()
+const emit = defineEmits<{ close: []; keys: []; do: [does: () => void]; open: [place: Place, where: Where, press?: Wanted] }>()
 
 const PAUSE = 80 // ms without typing, before the artifacts are asked for
 const MOST = 8 // artifacts, and operations beside them
@@ -44,14 +44,14 @@ const LONG = 1000 // ms that the names may take, before the rest is looked for a
 const SEEN = 300 // ms in which nobody can have seen that another line stands there now
 /** One with no `to` is the sheet of keys, or what the page can do (`act`). `used`: an artifact whose page
  * does not say itself that it was opened, by its id. `press`: what is pressed on the page that opens.
- * `why`: it can't be picked now. */
-interface Pick extends Omit<Way, 'to'> { under?: Piece[]; to?: Place; used?: string; quiet?: boolean; act?: PageAct; press?: Wanted; why?: string | null }
+ * `begin`: what it does right here, over the page. `why`: it can't be picked now. */
+interface Pick extends Omit<Way, 'to'> { under?: Piece[]; to?: Place; used?: string; quiet?: boolean; act?: PageAct; press?: Wanted; begin?: () => void; why?: string | null }
 interface Group { name: string; picks: Pick[]; old?: boolean; besides?: string }
 
 const here = pageActs() // before this is over the page
 useOwnKeys(true)
 let isTaken = false // by an Enter or a click, which may come twice
-useSecond(() => isTaken)
+useSecond({ isBy: () => isTaken })
 const box = useTemplateRef('box')
 const field = useTemplateRef('field')
 const before = document.activeElement // it has the focus again when nothing is picked
@@ -254,7 +254,7 @@ const there = computed<Group[]>(() => {
 /** The last line, whatever else there is. */
 const note = computed<Pick>(() => {
   const text = typed.value.trim()
-  return { key: 'new note', label: plain(text ? `New note: “${text}”` : 'New note'), hint: props.level === null ? 'a form, from Personal' : 'a form', quiet: true, ...newNote(text, props.level) }
+  return { key: 'new note', label: plain(text ? `New note: “${text}”` : 'New note'), hint: props.level === null ? 'quick capture, to Personal' : 'quick capture', quiet: true, ...newNote(text, props.level) }
 })
 const shown = computed(() => groups.value.flatMap((group) => (group.old ? [] : group.picks)))
 const picks = computed(() => [...shown.value, note.value].filter(({ why }) => !why))
@@ -276,8 +276,10 @@ watch([waiting, active, seeking], () => {
 })
 function open(where: Where, pick = active.value): void {
   if (pick) {
+    const does = pick.begin ?? pick.act?.press
+    if (does && where !== 'here') return // in another tab, or beside, the page is another one
     isTaken = true
-    if (pick.act) return where === 'here' ? emit('act', pick.act) : undefined
+    if (does) return emit('do', does)
     if (!pick.to) return emit('keys')
     picked = !pick.press // the page has the focus again when the button is one of its own
     if (pick.used) tellVisit(props.level ?? '', pick.used)

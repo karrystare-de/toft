@@ -1,10 +1,8 @@
 <script setup lang="ts">
-// A new document: its title and its kind, whose template is the text it begins with. Ctrl+K opens it with
-// a title, for a note.
+// A new document: its title and its kind, whose template is the text it begins with.
 import { computed, ref, shallowRef, useId } from 'vue'
 import { useRouter } from 'vue-router'
 import { type Failure, failureOf, inLevel, post } from '../../api'
-import { takenTitle } from '../../begins'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -19,10 +17,8 @@ const props = defineProps<{ level: string; kinds: Kind[]; kind: string }>()
 const emit = defineEmits<{ cancel: [] }>()
 const router = useRouter()
 const [titleId, kindId] = [useId(), useId()]
-const TITLE_MAX = 200 // characters, as the server has it
-const typed = takenTitle()
-const title = ref(typed ?? '')
-const kind = ref((typed === null && props.kind) || 'note')
+const title = ref('')
+const kind = ref(props.kind || 'note')
 const picked = computed(() => props.kinds.find(({ name }) => name === kind.value))
 const sections = computed(() => picked.value?.template.split('\n').filter((line) => line.startsWith('## ')).map((line) => line.slice(3)).join(' · '))
 const making = ref(false)
@@ -46,19 +42,14 @@ async function make(): Promise<void> {
     making.value = false
   }
 }
-const cannot = computed(() => {
-  if (making.value) return 'It is being made'
-  const { length } = [...title.value.trim()]
-  if (!length) return 'Give it a title first'
-  return length > TITLE_MAX ? `A title has at most ${TITLE_MAX} characters, and this one has ${length}: shorten it, and write the rest in the document` : null
-})
+const cannot = computed(() => (making.value ? 'It is being made' : title.value.trim() ? null : 'Give it a title first'))
 </script>
 
 <template>
   <FormBox title="New document" @cancel="emit('cancel')">
     <div class="param">
       <div class="param-name"><label :for="titleId"><b>Title</b></label></div>
-      <div class="param-value"><input :id="titleId" v-model="title" :maxlength="TITLE_MAX" type="text" autocomplete="one-time-code" form="nowhere"></div>
+      <div class="param-value"><input :id="titleId" v-model="title" type="text" maxlength="200" autocomplete="one-time-code" form="nowhere"></div>
     </div>
     <div class="param">
       <div class="param-name"><label :for="kindId"><b>Kind</b></label></div>

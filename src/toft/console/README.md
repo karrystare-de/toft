@@ -86,8 +86,9 @@ address for good, stop the console and delete `console.json`.
   - *On this page* has the buttons of the page you are on, or of the side that has the focus: the same that
     F1 lists, by their words (`versions`, `copy link`). `Enter` presses one. What ends or replaces something,
     and Run, only gets the focus on its button, so that you see it before you press it.
-  - *The last line is a new note* with what you typed as its title. The arrow up gets there at once, and
-    `Enter` opens the form of a new document with it. In Global the note is Personal's.
+  - *The last line is a new note* with what you typed. Once everything was looked into, the arrow up gets
+    there at once, and `Enter` opens quick capture over the page with your words in it: it is captured when
+    you say so. What you had left in that box stands below it. In Global the note is Personal's.
   - *A screen comes first* when what you type begins its name, its number, one of its tabs or another
     word for it: `que` and `Enter` opens Queries, on its Scratch page, and so do `query`, `21` and `sql`;
     `saved` is the list of saved queries, `password` is Vault, `log` is Runs and jobs, `trash` the trash.

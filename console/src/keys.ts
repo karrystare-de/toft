@@ -295,12 +295,11 @@ async function goTo(one: Bound): Promise<void> {
   button.focus()
 }
 /** The button of `act` that says `does`, on a page. */
-export interface Wanted { act: Act; does: string; /** Right before it is pressed. */ before?: () => void }
+export interface Wanted { act: Act; does: string }
 /** Press it as its key does, if the page with the focus has it and it can be pressed. */
-export function pressNow({ act, does, before }: Wanted): boolean {
+export function pressNow({ act, does }: Wanted): boolean {
   const one = bound.find((other) => other.act === act && !!other.button && !everywhere(other) && isAble(other) && words(other) === does)
   if (!one) return false
-  before?.()
   mayCome(act) // the field that it opens
   run(one)
   return true

@@ -1,7 +1,7 @@
 // What Ctrl+K begins, what it lists of the page under it, and the note it always ends with. None of them
 // makes anything by the Enter that picked it, and what was typed is in no address.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BEGINS, newNote, takenTitle } from '../src/begins'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { BEGINS } from '../src/begins'
 import { SAMPLES } from './addresses'
 import { REAL } from './answers'
 import { saysOf } from './buttons'
@@ -308,14 +308,13 @@ describe('on this page', () => {
 
 describe('the last line', () => {
   const HELD: Answers = { [`${LEVEL}/search`]: ({ query }: Asked) => (query.text === 'slow' ? new Promise(() => undefined) : { artifacts: query.text === 'sales' ? REAL.search.artifacts : [], more: false }) }
-  beforeEach(() => { takenTitle() })
   it('is always a new note with what was typed, which nothing but the arrows marks', async () => {
     const page = await box('/l/acme/runs', HELD)
-    expect(lines(page).at(-1)).toBe('New notea form')
+    expect(lines(page).at(-1)).toBe('New notequick capture')
     for (const typed of ['sales', 'zzz nothing', 'slow', '> trash', 'new', 'g', '   ']) {
       await look(page, typed)
       const text = typed.trim()
-      expect(lines(page).at(-1), typed).toBe(text ? `New note: “${text}”a form` : 'New notea form')
+      expect(lines(page).at(-1), typed).toBe(text ? `New note: “${text}”quick capture` : 'New notequick capture')
       expect(marked(page), typed).not.toContain('New note')
     }
     await look(page, 'zzz nothing')
@@ -324,60 +323,76 @@ describe('the last line', () => {
     await page.press('ArrowUp')
     expect(marked(page)).toContain('New note')
   })
-  it('opens the form of a new document with it, as a note, and makes nothing', async () => {
-    const seen = addressesSeen()
-    const page = await box('/l/acme/runs', { ...HELD, ...SAMPLES.knowledge?.answers })
-    await look(page, 'zebra crossing <b>')
+  const inBox = (page: Page) => page.the('dialog.capture-box textarea', 'What to capture') as HTMLTextAreaElement
+  /** Enter on the last line, pressed twice and then held, as a quick hand does. */
+  async function begin(page: Page, text: string): Promise<HTMLTextAreaElement> {
+    await look(page, text)
     await page.press('ArrowUp')
     await page.press('Enter')
-    await repeat('Enter')
-    await arrive()
-    expect(at()).toBe('/l/acme/knowledge')
-    expect(field().value).toBe('zebra crossing <b>')
-    expect((page.the('dialog[aria-label="New document"]', '').querySelector('select') as HTMLSelectElement).value).toBe('note')
-    expect(sent(page)).toEqual([])
+    const it = inBox(page)
+    expect(document.activeElement).toBe(it)
+    await later(80)
+    for (const isHeld of [false, true]) {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', repeat: isHeld, bubbles: true, cancelable: true, composed: true })
+      it.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(true) // or it breaks the line
+    }
+    return it
+  }
+  it('opens quick capture with it, over the page, and captures nothing', async () => {
+    const seen = addressesSeen()
+    const page = await box('/l/acme/runs', HELD)
+    const before = page.the('main', '').textContent
+    const it = await begin(page, 'zebra crossing <b>')
+    expect([it.value, it.selectionStart, it.selectionEnd, at()]).toEqual(['zebra crossing <b>', 18, 18, '/l/acme/runs'])
+    expect(page.the('main', '').textContent).toBe(before)
+    expect(page.the('.capture-to', '').textContent).toBe('to acme’s Inbox')
+    expect(page.all('.capture-kinds [aria-pressed=true]').map((one) => one.textContent)).toEqual([expect.stringContaining('Note')])
+    await later(3000)
+    expect(sent(page).filter(([path]) => !String(path).includes('/drafts/') && !String(path).endsWith('/inbox/line'))).toEqual([])
     expect(seen()).not.toMatch(/zebra|crossing/)
-    await page.press('Escape')
-    await page.press('Alt+N')
-    expect(field().value).toBe('') // it was for that one time
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, composed: true })
+    it.dispatchEvent(enter)
+    expect(enter.defaultPrevented).toBe(false) // a line of the note
   })
-  it('is a note too on a page that shows another kind, and keeps the words of a level', async () => {
-    const page = await box('/l/acme/knowledge?kind=decision', SAMPLES.knowledge?.answers)
+  it('has what was left in the box below it, and its reader where they were after Esc', async () => {
+    const page = await open('/l/acme/runs', { ...HELD, ...SAMPLES.runs?.answers })
+    const button = page.button('Re-run last failed')
+    button.focus()
+    await page.press('Ctrl+Shift+Space')
+    await page.fill('What to capture', 'Left here')
+    await page.press('Escape')
+    await page.press('Ctrl+K')
+    expect((await begin(page, 'zebra')).value).toBe('zebra')
+    expect(page.the('dialog.capture-box', '').textContent).toContain('“Left here”')
+    await page.press('Escape')
+    expect(document.activeElement).toBe(button)
+  })
+  it('is Personal’s in Global, which the line and the box say', async () => {
+    const page = await box('/global')
     await look(page, 'zebra')
+    expect(lines(page).at(-1)).toBe('New note: “zebra”quick capture, to Personal')
+    expect((await begin(page, 'zebra')).value).toBe('zebra')
+    expect(page.the('.capture-to', '').textContent).toBe('to Personal’s Inbox')
+    expect(page.the('dialog.capture-box', '').textContent).toContain('Global holds nothing of its own')
+    expect(at()).toBe('/global')
+  })
+  it('can’t be begun in an archived level, and says why', async () => {
+    const page = await box('/l/old/runs', { '/api/start': { ...START, levels: [...START.levels, level('old', 4, 'red', { status: 'archived' })] } })
+    await look(page, 'zebra')
+    const line = options(page).at(-1) as HTMLElement
+    expect([line.getAttribute('aria-disabled'), line.textContent]).toEqual(['true', expect.stringMatching(/archived/)])
+    line.click()
     await page.press('ArrowUp')
     await page.press('Enter')
     await settled()
-    expect(field().value).toBe('zebra')
-    expect((page.the('dialog[aria-label="New document"]', '').querySelector('select') as HTMLSelectElement).value).toBe('note')
-    expect(location.search).toBe('?kind=decision')
+    expect(page.all('dialog.capture-box')).toEqual([])
   })
-  it('takes 500 letters and loses none: the form says that a title is shorter', async () => {
-    const page = await box('/l/acme/runs', { ...HELD, ...SAMPLES.knowledge?.answers })
-    const long = 'wide '.repeat(100).trim()
-    await look(page, long)
-    await page.press('ArrowUp')
-    await page.press('Enter')
-    await arrive()
-    expect(field().value).toBe(long)
-    expect(page.button('Make it').getAttribute('aria-disabled')).toBe('true')
-    expect(page.button('Make it').textContent).toContain(`at most 200 characters, and this one has ${long.length}`)
-  })
-  it('is Personal’s in Global', async () => {
-    const page = await box('/global', { '/api/levels/personal/documents': REAL.documents.list, '/api/levels/personal/documents/words': REAL.documents.words })
+  it('does nothing in a tab or beside, where the page is another one', async () => {
+    const page = await box('/l/acme/runs', HELD)
     await look(page, 'zebra')
-    expect(lines(page).at(-1)).toContain('from Personal')
     await page.press('ArrowUp')
-    await page.press('Enter')
-    await arrive()
-    expect([at(), field().value]).toEqual(['/l/personal/knowledge', 'zebra'])
-  })
-  it('gives its words to the form that opens right then, and to no later one', async () => {
-    const { press } = newNote('zebra', 'acme')
-    vi.useFakeTimers()
-    press?.before?.()
-    expect([takenTitle(), takenTitle()]).toEqual(['zebra', null])
-    press?.before?.()
-    await later(10) // no form came
-    expect(takenTitle()).toBeNull()
+    for (const keys of ['Ctrl+Enter', 'Alt+Enter']) await page.press(keys)
+    expect([page.all('dialog.palette').length, page.all('dialog.capture-box').length, marked(page)]).toEqual([1, 0, expect.stringContaining('New note')])
   })
 })

@@ -8,7 +8,7 @@ import TypedCommand from './components/TypedCommand.vue'
 import { guardDrops } from './drops'
 import { followFocus, followLost } from './focus'
 import { goingOn, useFollowing } from './following'
-import { type PageAct, pressNow, pressSoon, type Wanted } from './keys'
+import { pressNow, pressSoon, type Wanted } from './keys'
 import { meant } from './letters'
 import { firstLevel, labelOf, levelNamed, loadStart, notActive, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
@@ -143,12 +143,12 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside', press?
     isThere?.()
   }
 }
-/** Do what the page can, which has the focus again as it had before Ctrl+K. */
-async function doHere(one: PageAct): Promise<void> {
+/** Do what the page can, or begin a note over it: it has the focus again as it had before Ctrl+K. */
+async function doHere(does: () => void): Promise<void> {
   searching.value = false
   meant()
   await nextTick()
-  one.press()
+  does()
 }
 
 // Ctrl+Shift+Space, whatever is open: it goes to the level of the page with the focus, and Global
@@ -199,7 +199,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
     </div>
   </div>
   <LabFrames v-if="labs.size" />
-  <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @keys="showKeys" @act="doHere" @open="openPicked" />
+  <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @keys="showKeys" @do="doHere" @open="openPicked" />
   <GoTo v-if="start" :level="level" @open="(place) => { fromSide = inSide(); void openPicked(place, 'here') }" />
   <KeysHelp ref="help" :level="level" :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
   <CaptureBox v-if="capturing" :key="boxOf(capturing)" :to="capturing" />

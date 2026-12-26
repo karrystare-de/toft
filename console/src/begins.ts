@@ -5,6 +5,7 @@
 import { type Wanted } from './keys'
 import { notActive, pageIn } from './levels'
 import { folded } from './marks'
+import { takeNote } from './screens/inbox/capturing'
 
 interface Begin {
   name: string
@@ -66,22 +67,9 @@ export function beginsLike(words: readonly string[], level: string | null): Begi
 }
 
 // -- a note with what was typed
-
-let handed: string | null = null
-/** What a new document is called that Ctrl+K began, for the form that opens now: once, and in the page's
- * memory only, as it is a part of somebody's words. */
-export function takenTitle(): string | null {
-  const title = handed
-  handed = null
-  return title
-}
-/** A new note called `text`. In Global it is Personal's. This is the one place that says what becomes of
- * it: a box that takes a note without leaving the page (`act: 'capture'`) has its place here. */
-export function newNote(text: string, level: string | null): Pick<Beginning, 'to' | 'press' | 'why'> {
+/** A new note that says `text`: quick capture opens over the page with it, and keeps nothing before its
+ * reader says so. In Global it is Personal's. */
+export function newNote(text: string, level: string | null): Pick<Beginning, 'why'> & { begin: () => void } {
   const at = level ?? 'personal'
-  const before = () => {
-    handed = text
-    window.setTimeout(() => { handed = null }) // the form has it by then, or none came
-  }
-  return { to: pageIn(at, 'knowledge'), press: { ...add('New document'), before }, why: notActive(at) }
+  return { why: notActive(at), begin: () => { takeNote(at, text, level === null) } }
 }

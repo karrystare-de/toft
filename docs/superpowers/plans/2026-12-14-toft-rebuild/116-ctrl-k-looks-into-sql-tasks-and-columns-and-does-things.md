@@ -42,5 +42,5 @@ finding words, with or without marks
 - 2026-12-26, measured in Edge on a level with 5,000 artifacts, 500 queries, 2,000 tasks and 300 tables: from the
   last letter to the names 157 and 175 ms before, 153 and 160 ms after (the middle of 24 texts, twice). The rest is
   asked after that, and only of a text that stands.
-- 2026-12-26, for ticket 59: `newNote` in `console/src/begins.ts` says what becomes of the note that Ctrl+K
-  begins. The box of quick capture can take it over there.
+- 2026-12-26, with ticket 59 merged: the note goes to quick capture (`takeNote`), and nothing of it to the form of
+  a new document any more.

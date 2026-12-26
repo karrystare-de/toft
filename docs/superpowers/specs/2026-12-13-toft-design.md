@@ -8550,9 +8550,12 @@ marked line says, and who types a name gets what they got before.
   is not pressed. Ctrl+Enter and Alt+Enter do nothing there, as another tab is another page.
 - **A document that was found** opens as from anywhere else: where its cursor last was, not at the words that
   were found in it. The Enter that picked it writes nothing in its text, however long it is held.
-- **New note** is always there and never marked by itself. Its title goes to the form in the page's memory, once:
-  it is in no address and in nothing the browser keeps. A longer text than a title may be goes in whole,
-  and the form says so.
+- **New note** is always there and never marked by itself, and no arrow reaches it while anything is still looked
+  for: a mark on it would stay there as the hits come above. It opens quick capture over the page, with what was
+  typed as if it was typed there: a draft on the server like every other, in no address and in nothing the browser
+  keeps. A second quick Enter breaks no line of it.
+- **The second of two quick presses** does nothing, by the key and by the mouse, as after quick capture: an act that
+  only gets the focus would be pressed by it, before anybody read what it says.
 
 No page takes Alt+I while a text of several lines has the cursor: Edge keeps it for itself there, and
 the page hears no key at all after it *(tried in Edge on 2026-12-25)*.
