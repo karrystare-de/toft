@@ -697,13 +697,23 @@ def test_a_profile_that_is_gone_is_said_so_and_not_as_one_of_another_environment
 
 
 def everything_of(module: str) -> list[tuple[Any, ...]]:
-    """The rows of each table of a module's catalog in tenant acme."""
+    """The rows of each table of a module's catalog in tenant acme, but for when a session was last
+    called, to the second: each look moves that, and so when it expires."""
     path = toft_home() / "tenants" / "acme" / "catalogs" / f"{module}.sqlite"
     if not path.is_file():
         return []
     with closing(sqlite3.connect(path)) as db:
         tables = db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
-        return [(name, *row) for (name,) in tables for row in db.execute(f"SELECT * FROM {name}")]
+        kept = {name: ", ".join(columns_of(db, name)) for (name,) in tables}
+        return [
+            (name, *row) for name in kept for row in db.execute(f"SELECT {kept[name]} FROM {name}")
+        ]
+
+
+def columns_of(db: sqlite3.Connection, table: str) -> list[str]:
+    names = [str(name) for _, name, *_ in db.execute(f"PRAGMA table_info({table})")]
+    moved = {"last_call_at", "expires_at"} if table == "sessions" else set()
+    return [name for name in names if name not in moved]
 
 
 # -- what is kept, and where -----------------------------------------------------------------------
