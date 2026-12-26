@@ -19,12 +19,13 @@ from typing import Any
 
 from toft import modules
 from toft.console.screens.base import Asked, Report
-from toft.core.errors import HandlerError
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Handler, OperationInfo
 
 DAYS = "days"  # of a start: what the page showed
 TODAY = "today"  # the param that is a call's day
 NONE: Mapping[str, Any] = {"today": None, "now": None, "dates": []}
+_TYPED_WRONG = (ErrorCategory.INVALID_INPUT, ErrorCategory.NOT_FOUND)
 
 
 def handler_of(operation: str) -> type[Handler]:
@@ -49,11 +50,14 @@ def days_of(
 
 
 def shown(asked: Asked, info: OperationInfo, params: Mapping[str, Any], **how: Any) -> Report:
-    """`days_of`, for a form that is still being filled in: nothing for what a run would refuse."""
+    """`days_of`, for a form that is still being filled in: nothing for what is typed wrong so far.
+    Why they can't be read otherwise is raised, and the page says it in their place."""
     try:
         return _told(days_of(asked, info, params, **how))
-    except HandlerError:
-        return dict(NONE)
+    except HandlerError as exc:
+        if exc.category in _TYPED_WRONG:
+            return dict(NONE)
+        raise
 
 
 def settled(

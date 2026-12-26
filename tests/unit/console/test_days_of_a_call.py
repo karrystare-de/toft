@@ -165,6 +165,8 @@ def test_a_call_whose_days_can_not_be_read_starts_nothing_and_says_why(page, mon
     sent = {"params": {"name": "daily"}, "once": "a", "days": before}
     said = page.post(RUN, sent).json()
     assert said["error"]["code"] == "CATALOG_BUSY" and runs_of() == 0
+    said = page.post(f"{RUN}/days", {"params": {"name": "daily"}}).json()
+    assert said["error"]["code"] == "CATALOG_BUSY"  # and no "it has no date word"
 
 
 def later(monkeypatch: pytest.MonkeyPatch, clock: Callable[[int], None], of_march: int) -> None:
