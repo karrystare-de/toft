@@ -25,6 +25,7 @@ from typing import Any
 from toft.contracts import Issue, json_value
 from toft.core.errors import HandlerError
 from toft.core.interrupts import unbroken
+from toft.core.params import date_words_in
 from toft.core.search import check_limit
 from toft.dispatch import Handler, HandlerContext, Outcome, Planner, Request
 from toft.dispatch.dispatcher import refuse_unless_caller
@@ -33,11 +34,13 @@ from toft.dispatch.progress import write_progress
 from toft_pipeline import report
 from toft_pipeline.catalog import RUNNING, PipelineCatalog, RevisionRow
 from toft_pipeline.configs import PipelineConfig
+from toft_pipeline.dates import run_day
 from toft_pipeline.document import PipelineDocument, digest, read_json
 from toft_pipeline.ops import OPS
 from toft_pipeline.overview import NamesProfileOfPipelines, Overview
 from toft_pipeline.own_runtime import made_for, needs_runtime, plan_runtime
 from toft_pipeline.params import (
+    DatesParams,
     DiffParams,
     ListParams,
     LoadParams,
@@ -54,6 +57,7 @@ from toft_pipeline.plan import (
     Asked,
     Ready,
     asked,
+    dates_of,
     lake_tables,
     plan_steps,
     produced_by,
@@ -66,6 +70,7 @@ from toft_pipeline.touches import as_own, named_in
 from toft_pipeline.uses import Uses
 
 RECORD_RUN = "pipeline.record_run"
+DATES = "pipeline.dates"
 LINE = {
     "id": str,
     "name": str,
@@ -90,7 +95,7 @@ STEP = {
     "query": str,
     "makes": str,
 }
-VARIABLE = {"name": str, "kind": str, "required": bool}
+VARIABLE = {"name": str, "kind": str, "required": bool, "is_date": bool}
 REVISION = {"rev": int, "saved_at": str, "sha256": str, "description": str, "problem": dict}
 PAST_RUN = {
     "run_id": str,
@@ -303,6 +308,42 @@ class Prepare(PipelineHandler):
         )
 
 
+class Dates(PipelineHandler):
+    """Say what each date word would be in a run that starts now (hidden).
+
+    `wrong` has each value that was given and can't be read, by the name of its variable."""
+
+    name = DATES
+    params_cls = DatesParams
+    reads_only = True
+    recorded = False  # a page that shows it asks again as long as it is open
+    hidden = True
+    tables = {
+        "dates": report.TABLES["dates"],
+        "wrong": {"name": str, "param": str, "message": str, "hint": str},
+    }
+
+    def on_handle(self, request: Request[DatesParams]) -> Outcome:
+        p = request.params
+        if p.document is not None:
+            document = PipelineDocument.from_dict(p.document, strict=True)
+        else:
+            assert p.name is not None  # its params say so
+            document = self.saved.load(p.name, p.rev).document
+        today = run_day(p.today)
+        dates, wrong = dates_of(document, p.vars, today)
+        says = {
+            "today": today.isoformat(),
+            "now": self.context.called_at.date().isoformat(),
+            "dates": [dated.to_dict() for dated in dates],
+            "wrong": [
+                {"name": name, "param": why.param, "message": why.message, "hint": why.hint}
+                for name, why in wrong.items()
+            ],
+        }
+        return Outcome(report=says)
+
+
 class Run(PipelineHandler):
     """Run a saved pipeline: each step in order, as one recorded run.
 
@@ -318,6 +359,7 @@ class Run(PipelineHandler):
     planned_in_main = True
     may_be_job = True
     ends_with = RECORD_RUN
+    days_by = DATES
     # never `samples`, `variable_values` or `verdicts`, which hold what is in rows; the run index
     # has `steps` and `writes`
     history_keys = ("id", "name", "rev", "sha256", "dry_run", "failed")
@@ -365,6 +407,8 @@ class Run(PipelineHandler):
 def _begun(params: RunParams, planner: Planner, config: PipelineConfig) -> Asked:
     """What the call asks for, and that a real run of it began, as soon as that is known."""
     what = asked(params, planner.ask, config, features_only=planner.features_only)
+    if not what.dates and not date_words_in(params.vars):  # a text may look like one
+        planner.day_unused("today")
     if what.id is not None:
         planner.at_end(pipeline=what.id, rev=what.rev)
     return what
@@ -589,6 +633,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     Diff,
     Rename,
     Prepare,
+    Dates,
     Run,
     RecordRun,
 )

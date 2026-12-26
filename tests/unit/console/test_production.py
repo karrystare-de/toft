@@ -362,11 +362,17 @@ def test_a_pipeline_that_is_not_there_is_refused_before_anything_is_asked(page, 
 
 
 @pytest.mark.parametrize("steps", [None, 7, ["x"], [{"args": 7}], [{"args": {"profile": ["x"]}}]])
-def test_a_document_of_another_shape_is_the_run_s_to_refuse(page, steps):
-    document = json.dumps({"schema_version": 1, "name": "daily", "steps": steps})
-    begun = begin(page, "pipeline.run", document=document, dry_run=True).json()
-    assert begun["asks"] == []
-    assert ended(page, begun["started"])["status"] == "failed"
+def test_a_document_of_another_shape_is_refused_as_the_run_refuses_it(page, steps):
+    """And before a run of it starts: nobody can say which day its date words are."""
+    document = {"schema_version": 1, "name": "daily", "steps": steps}
+    said = begin(page, "pipeline.run", document=json.dumps(document), dry_run=True)
+    with session("acme") as s:
+        (error,) = s.dispatch("pipeline.run", document=document, dry_run=True).errors
+        made = s.dispatch("runs.list", operation="pipeline.run").raise_for_error().report["runs"]
+    assert said.json()["error"] == {
+        "code": error.code, "message": error.message, "hint": error.hint
+    }  # fmt: skip
+    assert len(made) == 1  # the one that was made here
 
 
 def test_every_step_names_its_profile_where_the_console_looks(page):

@@ -524,9 +524,9 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
   (`rule 2 (unique): 3 violations`). The report's `verdicts` hold the rules' names and up to
   `sample_rows` violating rows; history does not keep them.
 - **No credentials.** A note and a contract are kept and shown as given, so one that holds a
-  login, a token, a private key or a connection string with a password is `SECRET_IN_TEXT`.
-  Only what is a credential beyond doubt is refused: a password written as a plain word is not
-  seen, so keep it in the vault.
+  login, a token, a private key, a connection string with a password or SQL that sets one
+  (`ALTER USER a IDENTIFIED BY x`) is `SECRET_IN_TEXT`. Only what is a credential beyond doubt is
+  refused: a password written as a plain word is not seen, so keep it in the vault.
 
 What a contract does not stop: a program that writes the lake's folder without toft
 (deltalake, Spark, a file copy).

@@ -5,6 +5,7 @@ import { Failure, type Issue, post } from '../../api'
 import type { Broken } from '../../brokenrows'
 import { humanSize } from '../../size'
 import type { Told } from '../../undos'
+import type { Days } from './days'
 
 export interface Field {
   name: string
@@ -59,6 +60,8 @@ export interface Form extends Does {
   about: string
   in: Place
   dry_run: boolean
+  /** Its values may be date words (`@yesterday`): what they are stands above Run (`days.ts`). */
+  dated?: boolean
   fields: Field[]
 }
 /** A param to give again: why (in short, `badge`), and what is left of it. `marked`: what is left stands in its field,
@@ -78,7 +81,8 @@ export interface Made extends Form {
 /** Whether the call that was kept is a dry run: made again it is one too, until its form says no. */
 export const isDry = (form: Form | Made | null): boolean => !!form && isMade(form) && form.values[DRY_RUN] === 'yes'
 export const isMade = (form: Form | Made): form is Made => 'again' in form
-export interface Problem { field: string; message: string; hint: string | null }
+/** `key`: the one value of the field that it is about, for a page that has a field for each. */
+export interface Problem { field: string; message: string; hint: string | null; key?: string }
 export interface Started extends Told {
   operation: string
   ended: boolean
@@ -97,7 +101,8 @@ export interface Started extends Told {
   errors?: (Issue & { field: string | null })[]
   warnings: Issue[]
 }
-export interface Begun { problems: Problem[]; asks: string[]; started: string | null }
+/** `days`: nothing was started, as its date words are other days by now than the page said. */
+export interface Begun { problems: Problem[]; asks: string[]; started: string | null; days?: Days | null }
 
 export const DRY_RUN = 'dry_run'
 /** What is typed in a field: a flag is `yes` or '', a list has a text for each value. */

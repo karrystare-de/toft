@@ -60,6 +60,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `planned_in_main` | `True`, for an operation in main whose params say which calls it makes (a pipeline's run): main plans the call first, and its handler then makes the calls its plan named and no other. See "A call main plans for itself". Default `False`. |
 | `may_be_job` | With `planned_in_main`: `True` when a call of it may need a runtime, which its plan says (`planner.as_job()`). Such a call is a job; any other runs in main. Default `False`. |
 | `ends_with` | With `planned_in_main`: an operation of its own module that main runs as each call whose plan said `planner.at_end(...)` begins, and once as it ends, whatever ended it. Default `None`. |
+| `days_by` | For an operation whose params may hold date words (`@yesterday`): a hidden read of its own module, with params of the same names, whose report says what each is (`dates`, each with its `word` and `day`), the day they count from (`today`) and this computer's (`now`, the day of `context.called_at`), and which given value can't be read (`wrong`: its `name`, `param`, `message` and `hint`). The console shows them above Run and gives the call that day as its `today`. An operation that is not there, may change something or takes another param is `INVALID_DAYS_BY` as the module is registered. Default `None`. |
 | `child_in_runtime` | `True`: a main operation a runtime runs too, as a job's planned child (`planner.child`), never a stand-in there: dataset's lake reads and writes (ADR 0004). Default `False`. |
 | `hidden` | `True`: left out of the CLI, completion and the facades. Default `False`. |
 | `full_help` | `True`: `--help` gives the operation's whole docstring, which is then written for the person who runs it (`tenant.archive` says what becomes of what still runs). Default `False`: the first line alone. |
@@ -292,7 +293,13 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   tried twice. A store that has a `kept_open()` (a context manager) is held open by it for the
   thread of a call, from its first event to the end of the call and of those it makes there: a
   call that makes ten others opens run history once, not 22 times. The store still writes each
-  event at once and locks nothing between two.
+  event at once and locks nothing between two. One that has a `param_dropped(run_id, param)` takes that
+  param out of the run's params: a day that the call had no use for (`planner.day_unused`).
+- **A call's one time.** A call has the time it was made (`context.called_at`, this computer's, with its
+  offset), and so have its plan (`planner.planned_at`), its job's ticket and the reads it is planned by.
+  A param that is the day of a call's date words (`day_words` names it) gets the day of that time before
+  the first event, so history has it with the words, whatever refuses the call after that; when it can't
+  write that event, the call says so (`RUN_NOT_RECORDED`). A test patches `planner._local_now`.
 - **A call's log.** While a recorded call runs, what it writes to `sys.stderr` still reaches
   the terminal and is copied to its log; its children's lines go to the same log. A session
   puts the tee on `sys.stderr` when it opens and takes it off when it closes (`runlog.hold`,
@@ -506,6 +513,7 @@ hook may use:
 | `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime (or a main one marked `child_in_runtime`). It is planned too: its features, profiles, questions and writes join the plan. What refuses its plan refuses the call's; a hook that catches that and goes on has granted the child all the same, and the job that calls it hears the refusal (`Ticket.refused`). Returns the level of its rows when it is a fetch that knows it before it runs (`planned_classification`), else `None`. |
 | `planner.defer(operation, allocate=(), path_under=None, known_files=(), **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. A session that dies as it runs one leaves it to the next, which runs it again with the same params and ids: defer only an operation that stands that (`storage.write_file` and `storage.write_files` know a file they moved). `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only: a relative folder such as `orders/2026` (`""` is the scope itself) whose names Windows takes as they are. `known_files` are the paths in the scope of the files under it that the plan knows already: a value of the call may stand in such a name, and in no other (see "A name is no secret"). |
 | `planner.at_end(**params)` | For a call `planned_in_main`: the operation it `ends_with` is run with these params, now (`running`) and once as the call ends. Nothing in a dry run, or in a child's plan. |
+| `planner.day_unused(param)` | The call has no date word after all, so the day it has in `param` says nothing: one that toft filled in goes from the run's params, and one that a person gave is a warning (`DAY_NOT_USED`). Nothing for a child, in the plan of a job, or in explain. |
 | `planner.as_job()` | For an operation that `may_be_job`: this call needs a runtime. `True`: name nothing more and return, for the hook runs again to plan the job. `False`: go on. See "A call main plans for itself". |
 | `planner.reading()` | The planner for a child that a dry run runs all the same, as it only reads: `planner.reading().child(...)` plans its profile with its secret and its driver in a dry run too. |
 | `planner.use_runtime(name, made_for=None, takes_over=None, exact=False)` | The call must run in this runtime. Without `made_for` it is one somebody made, which must hold every feature. With it (`pipeline:<id>`) it is that pipeline's alone: found by `made_for` whatever it is called, or made as `name`; when there is none, the one made for `takes_over` (`draft:<name>`: it was dry run before it was saved) becomes it. `exact`: features the call does not need go from it, when no other call uses it. |
