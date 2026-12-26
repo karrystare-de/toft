@@ -99,7 +99,7 @@ def _command(asked: Asked, given: Mapping[str, str], source: tuple[str, str]) ->
 def new(asked: Action) -> Report:
     """Make its notebook, and drop the draft of the form that asked for it."""
     given = {name: text for name in ANSWERS if (text := asked.given.get(name))}
-    made = saved(asked, NEW, from_cli=False, **given, **{DRAFT: asked.given.get(DRAFT)})
+    made = saved(asked, NEW, from_cli=False, **given)
     return {name: made[name] for name in ("name", "notebook", "table")}
 
 

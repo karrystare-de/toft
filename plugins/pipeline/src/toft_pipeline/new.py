@@ -150,7 +150,10 @@ class _Look:
         self._from()  # before the table: its lake must hold what the source gives
         self.known.follows = self._in_lake(table_name(p.name or ""))
         table = self.known.follows if p.table is None else p.table
-        self._answer("table", table, self._table)
+        if table is None and not self.lakes and (whole or p.name):
+            self._problem("table", self._no_lake())
+        else:
+            self._answer("table", table, self._table)
 
     def _answer(self, param: str, given: str | None, look: Callable[[str], None]) -> None:
         with self._at(param):
@@ -332,6 +335,14 @@ class _Look:
         if self.known.there:
             using = self.context.read("pipeline.uses", table=table).report["pipelines"]
             self.known.written_by = tuple(one["name"] for one in using if one["writes"])
+
+    def _no_lake(self) -> HandlerError:
+        return HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "LAKE_NOT_FOUND",
+            "there is no lake here yet, and a table is in one",
+            f"Make one: toft --tenant {self.context.tenant.name} storage create sales --kind lake",
+        )
 
     def _fits(self, lake: str, own: str) -> None:
         """Refuse a lake that may not hold what the source gives, as the dry run would."""

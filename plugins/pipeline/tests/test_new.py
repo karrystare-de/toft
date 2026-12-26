@@ -445,3 +445,10 @@ def test_a_database_is_never_asked(jobs, orders, monkeypatch):
         )
     )  # fmt: skip
     ok(new(jobs, **QUERY))
+
+
+def test_a_level_without_a_lake_is_told_what_makes_one(personal):
+    assert look(personal)["problems"] == []  # nobody asked for anything yet
+    (said,) = look(personal, name="rates")["problems"]
+    assert (said["param"], said["code"]) == ("table", "LAKE_NOT_FOUND")
+    assert "toft --tenant personal storage create sales --kind lake" in said["hint"]

@@ -514,9 +514,7 @@ BACKS: dict[str, Back] = {
     "docs.library_restore": Back(
         _file, _by("docs.library_delete", "file"), "file", "id", whole=True
     ),
-    "pipeline.new": Back(
-        _stored, _notebook_to_trash, says=_notebook_at, whole=True, since=_stored_since
-    ),
+    "pipeline.new": Back(_stored, _notebook_to_trash, says=_notebook_at, whole=True),
     "query.rename": Back(_query, _name_back, "name", "name"),
     "query.save": Back(_query, _query_back, "name", "name"),
     "artifacts.views": Back(_view, _view_back, "name"),
