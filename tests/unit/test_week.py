@@ -144,6 +144,8 @@ def test_a_week_that_the_clock_of_a_computer_does_not_reach_is_refused(levels):
     for long_ago in ("1960-01-01", "1970-01-04"):
         (error,) = levels.read("tenant.week", day=long_ago).errors
         assert error.code == "INVALID_PARAMS" and "5 Jan 1970" in error.message
+        command = str(error.hint).split(": toft ")[1].replace("NAME", "acme")
+        assert long_ago in command and main(command.split()) == 0  # there it is told
     for told in ("1970-01-05", "2999-12-31"):
         found = levels.read("tenant.week", day=told).raise_for_error()
         assert found.report["busy"] == [] and found.report["unread"] == []

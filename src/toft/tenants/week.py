@@ -66,8 +66,8 @@ class Week(TenantCommand):
                 ErrorCategory.INVALID_INPUT,
                 "INVALID_PARAMS",
                 f"`day` is before {day_text(_FIRST)}: no earlier week is told",
-                "Your own entries of then are in their level's schedule: toft --tenant NAME "
-                "schedule list --when 1960-01-01",
+                "Your entries of then are in the schedule of each level: toft --tenant NAME "
+                f"schedule list {day}",
             )
         last = first + timedelta(days=6)
         report: dict[str, Any] = {
