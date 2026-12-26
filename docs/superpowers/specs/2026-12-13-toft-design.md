@@ -1009,7 +1009,7 @@ Promote copies something the owner wrote from a tenant to personal.
 For each tenant and for personal, side by side *(owner)*:
 - **Facts:** when it was created, when it was last active, its status (active or archived),
   storage used, and how many documents, tasks, projects, lake tables and runtimes it holds.
-- **Trends**, by day or week: runs, failed runs and job time; tasks done, open and overdue;
+- **Trends**, by day or week: runs, failed runs and job time; tasks done, open and late;
   documents created and changed; lake size and its growth; hours in meetings and in time
   blocks.
 - **The global schedule:** personal's entries in full and each tenant's entries as busy-only
