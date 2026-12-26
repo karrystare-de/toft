@@ -8655,7 +8655,7 @@ criteria of the tickets that were still open.
   *(ticket 135)*
   - **What hides something is said.** A screen that opens with a kept filter says over its page, at any
     width, that it is as it was left, by which filters, and has a button that shows all. The line stands
-    until none of them is on. "Clear filters" is one rule for every screen: the filters go, an order and
+    until its reader has changed or taken off each of them. "Clear filters" is one rule for every screen: the filters go, an order and
     a view stay.
   - **An address wins, whole.** One with a filter in it opens with that alone, and so does a step back
     or forward, a reload, a tab, and a link that looks for something typed. What a link brought is not

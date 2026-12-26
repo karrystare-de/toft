@@ -25,7 +25,7 @@ export interface Keeps {
 const choices = (all: readonly Choice[]): Says => Object.fromEntries(all.map(({ value, label }) => [value, label]))
 const none = (value: string): string => (value === '-' ? 'none' : visible(value))
 const level: readonly [string, Says] = ['Level', (value, own) => visible(value === 'personal' ? 'Personal' : labelOf(own))]
-const tags: readonly [string, Says] = ['Tags', visible]
+const tags: readonly [string, Says] = ['Tag', visible]
 const kind: readonly [string, Says] = ['Kind', visible]
 /** Of what is found among those in use: `all` takes nothing away. */
 const status: readonly [string, Says] = ['Status', { archived: 'Archived', superseded: 'Superseded', all: '', trashed: 'In the trash' }]

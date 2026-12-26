@@ -5,7 +5,7 @@ the next day too, and changing the level goes to where the owner was in it.
 
 **Blocked by:** 114 Walk every list by keyboard
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "What the screen review settled", "Console QoL"
 
@@ -13,17 +13,17 @@ the next day too, and changing the level goes to where the owner was in it.
 
 ## Acceptance criteria
 
-- [ ] Picked filters, sort, list or board, and the menu's open groups are kept on the server by
+- [x] Picked filters, sort, list or board, and the menu's open groups are kept on the server by
       level and screen; the menu's link opens the screen with them, and "Clear filters" goes
       back to the default.
-- [ ] Words typed to find something are not kept, and open tabs are not brought back.
-- [ ] An address with filters in it wins over what was kept. A filter on something that is gone
+- [x] Words typed to find something are not kept, and open tabs are not brought back.
+- [x] An address with filters in it wins over what was kept. A filter on something that is gone
       is left out, and the page says so.
-- [ ] Alt+1 to 9 goes to that level's last page of this browser tab, with its place; the key of
+- [x] Alt+1 to 9 goes to that level's last page of this browser tab, with its place; the key of
       the level one is in goes to the screen's list. A level that was not opened yet starts at
       the same screen.
-- [ ] Keeping it records no run; a backup has it, promote leaves it out.
-- [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria
+- [x] Keeping it records no run; a backup has it, promote leaves it out.
+- [x] The README, the help text and this ticket's status are updated (`Status: done`, criteria
       ticked).
 
 ## Comments
@@ -32,3 +32,7 @@ the next day too, and changing the level goes to where the owner was in it.
   page's memory (`tabs.ts`). Only Artifacts saves views.
 - 2026-12-25, from the approved mockup (ticket 112): whether the menu is folded is kept
   too, for all levels.
+- 2026-12-26: done in PR #193. The calls are in the design under "A screen opens as it was left", and
+  what each screen keeps is in one table, `console/src/keeps.ts`: a new screen with filters needs its
+  line there, or `console/tests/keeps.test.ts` fails. The catalog of a level gets a table with this
+  (`screens`, migration 9), so an older toft can't open it any more.
