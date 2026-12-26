@@ -35,6 +35,7 @@ from toft_schedule.catalog import DayRow, EntryRow, NotesRow, ScheduleCatalog, t
 from toft_schedule.entries import Entries, Entry, changed_meanwhile
 from toft_schedule.halfway import LinkRow, Making
 from toft_schedule.occurring import (
+    AHEAD,
     Occurrence,
     counted_from,
     falls_on,
@@ -93,6 +94,18 @@ def checked_rule(text: str, first: date, today: date) -> Repeat:
             f"That is {day_text(first)}: give a later UNTIL, or leave it out.",
         )
     return rule.on(first)
+
+
+def first_after(rule: Repeat, day: date) -> date:
+    """The first day the rule falls on after `day`; INVALID_PARAMS when it has ended by then."""
+    ahead = day + timedelta(days=AHEAD)
+    found = replace(rule, count=None, until=None).between(day, day + timedelta(days=1), ahead)[0]
+    if rule.until is not None and rule.until < found:
+        raise invalid(
+            "`repeat` ends before the first day it falls on",
+            f"That is {day_text(found)}: give a later UNTIL, or leave it out.",
+        )
+    return found
 
 
 def things(its: Entries, given: Sequence[str] | None) -> list[str]:
@@ -485,8 +498,7 @@ def every_one(
                 if row.repeat is not None and p.day is None and not falls_alone(rule, first.day):
                     # Fridays do not begin on a Thursday. One that did not repeat stays where it
                     # is, and repeats from there: it would be gone from its day else
-                    first = first.on(rule.between(first.day, *_from(first.day))[1])
-                    rule = rule.on(first.day)
+                    first = first.on(first_after(rule, first.day))
     columns = {"kind": kind, **row_of(first, rule)}
     if text is not None:
         columns["description"] = text
@@ -538,11 +550,6 @@ def moves_of(notes: Iterable[NotesRow], goes: Moves) -> dict[str, list[str]]:
     """The date by which each day's notes are known, before and after the series is moved."""
     now = {one: str(goes(date.fromisoformat(one.day))) for one in notes}
     return {one.document: [one.day, day] for one, day in now.items() if day != one.day}
-
-
-def _from(day: date) -> tuple[date, date]:
-    """The days in which every rule falls on a day: 29 February comes within eight years."""
-    return day, day + timedelta(days=366 * 9)
 
 
 def rule_of_row(row: EntryRow) -> Repeat | None:

@@ -382,6 +382,36 @@ def test_a_new_rule_begins_on_its_own_first_day_and_an_entry_stays_on_its_day(s,
     assert changed["day"] == "2026-12-21" and "none of its rule's" in changed["notes"][0]
 
 
+@pytest.mark.parametrize(
+    ("rule", "then"),
+    [
+        ("FREQ=WEEKLY;BYDAY=FR;COUNT=1", "12-04"),
+        ("FREQ=WEEKLY;BYDAY=FR;UNTIL=20261204", "12-04"),
+        ("FREQ=MONTHLY;BYMONTHDAY=15;UNTIL=20270101", "12-15"),
+    ],
+)
+def test_a_new_rule_with_one_day_alone_is_on_that(s, weekly, rule, then):
+    form = ok(s.dispatch("schedule.read", entry=weekly, every=True, repeat=rule))
+    changed = update(s, weekly, every=True, repeat=rule)
+    assert changed["day"] == form["day"] == f"2026-{then}"
+    assert days(s, "2026-12-01..2027-02-28") == [f"{then} 14:30"]
+
+
+@pytest.mark.parametrize(
+    "rule",
+    ["FREQ=WEEKLY;BYDAY=FR;UNTIL=20261203", "FREQ=MONTHLY;BYMONTHDAY=15;UNTIL=20261214"],
+)
+def test_a_new_rule_that_ends_before_its_first_day_is_refused(s, weekly, rule):
+    """It was an IndexError: `a bug in toft`."""
+    before = days(s, "2026-12-01..2027-02-28")
+    asks = {"entry": weekly, "every": True, "repeat": rule}
+    error = refused(s.dispatch("schedule.update", **asks), "INVALID_PARAMS")
+    assert error.param == "repeat" and "Dec 2026: give a later UNTIL" in error.hint
+    wrong = ok(s.dispatch("schedule.read", **asks))["wrong"]
+    assert (wrong["param"], wrong["hint"]) == ("repeat", error.hint)
+    assert days(s, "2026-12-01..2027-02-28") == before
+
+
 def test_a_series_that_ends_is_on_the_day_it_is_seen_from(s, weekly):
     remove(s, weekly, on="24 Dec")
     update(s, weekly, on="31 Dec", every=True, repeat="none")
