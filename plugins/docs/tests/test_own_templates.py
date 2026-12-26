@@ -3,13 +3,16 @@ a new document starts from is `test_fill_ins.py`'s."""
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
+
 import pytest
 
 from toft.testing import inline_session, tenant_command
 from toft_docs import own_templates
 from toft_docs.templates import TEMPLATES
 
-from .conftest import MODULES, new, ok, refused, rows, runs, show
+from .conftest import MODULES, catalog_file, new, ok, refused, rows, runs, show
 
 TEXT = "## Why\n\n## What we do\n"
 API = "## Context\n\n## Contract\n\n## Open questions\n"
@@ -370,6 +373,27 @@ def test_a_design_has_its_five_templates_and_no_field_of_its_own(s):
 def test_a_text_that_makes_no_template_is_refused(s, text, code):
     refused(s.dispatch("docs.template_save", template="decision", text=text), code)
     assert shown(s)["own"] is False
+
+
+@pytest.mark.parametrize("was_a_note", [False, True])
+def test_the_page_of_a_design_compares_with_the_template_it_was_made_of(s, was_a_note):
+    save(s, template="system", text="## Context\n\n## Ours\n\n## Open questions\n")
+    if was_a_note:
+        id_ = new(s, "Lake", text=None)
+        ok(s.dispatch("docs.set_kind", doc=id_, kind="design"))
+    else:
+        id_ = new(s, "Lake", text=None, kind="design")
+    save(s, template="system", text="## Context\n\n## Newer\n\n## Open questions\n")
+    shown = ok(s.dispatch("docs.design_show", doc=id_))
+    assert [one["title"] for one in shown["sections"]] == ["Context", "Ours", "Open questions"]
+
+
+def test_a_template_that_only_another_toft_has_is_left_alone(s):
+    id_ = save(s)["id"]
+    with closing(sqlite3.connect(catalog_file())) as con, con:
+        con.execute("UPDATE template_versions SET template = 'poem' WHERE artifact_id = ?", (id_,))
+    assert not any(one["own"] for one in ok(s.dispatch("docs.templates"))["templates"])
+    assert started(s) == TEMPLATES["decision"].text
 
 
 def test_a_heading_in_code_needs_no_name(s):

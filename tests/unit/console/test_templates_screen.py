@@ -8,8 +8,9 @@ from typing import Any
 
 import pytest
 
-from toft.core.errors import ErrorCategory
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.session import TenantCommands
+from toft_docs.own_templates import TemplatesList
 
 from .conftest import failed
 from .test_designs_screen import new, ok, operations, refused
@@ -51,6 +52,22 @@ def test_a_change_is_passed_on_as_it_is_typed(start, path, body, operation, para
     up = start()
     assert up.browser.post(f"{ACME}templates/data-pipeline/{path}", body).status == 200
     assert up.session("acme").dispatched == [(operation, {"template": "data-pipeline", **params})]
+
+
+def test_personals_that_cannot_be_read_leave_the_tenants_own_with_a_warning(real, monkeypatch):
+    save(real)
+    ok_ = TemplatesList.on_handle
+
+    def outdated(self, request):
+        if request.params.level == "personal":
+            raise HandlerError(ErrorCategory.CONFLICT, "CATALOG_OUTDATED", "it is old", "Do this.")
+        return ok_(self, request)
+
+    monkeypatch.setattr(TemplatesList, "on_handle", outdated)
+    said = real.get(f"{ACME}templates").json()
+    assert [one["code"] for one in said["warnings"]] == ["CATALOG_OUTDATED"]
+    assert said["personal"] == []
+    assert {one["name"]: one["own"] for one in said["templates"]}["decision"] is True
 
 
 def test_a_refused_change_says_why_with_its_hint(start):

@@ -248,6 +248,14 @@ def pipeline(s: Hand, table: str = "raw.orders") -> None:
     do(s, "pipeline.save", document={"schema_version": 1, "name": "daily", "steps": steps})
 
 
+DECISION = {"template": "decision"}
+
+
+def templates(s: Hand) -> list[Any]:
+    shown = s.read("docs.template_show", **DECISION).report
+    return [shown["own"], shown["version"], shown["text"]]
+
+
 def personals(make: Callable[[Hand], Any]) -> Callable[[Hand], None]:
     """What `make` makes is personal's, for a copy to be taken of it."""
 
@@ -282,6 +290,11 @@ KINDS: dict[str, Kind] = {
         ("tenant.use_here", {"name": "personal:daily"}), pipelines,
         before=personals(pipeline),
         since=lambda s: pipeline(s, "raw.items"),
+    ),
+    "a copy of personal's template": Kind(
+        ("tenant.use_here", {"name": "personal:decision template"}), templates,
+        before=personals(lambda s: do(s, "docs.template_save", **DECISION, text="## Why\n")),
+        since=lambda s: do(s, "docs.template_save", **DECISION, text="## Mine\n"),
     ),
     "a query renamed": Kind(
         ("query.rename", {"name": "q", "to": "q2"}), queries,

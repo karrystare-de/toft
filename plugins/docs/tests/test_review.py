@@ -7,13 +7,14 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import closing
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
 
 import toft_docs
 import toft_query
 import toft_work
+from toft.core.errors import HandlerError
 from toft.testing import inline_session
 from toft_docs import clock, questions
 from toft_docs.checklist import unticked
@@ -150,6 +151,21 @@ def test_what_nobody_changed_for_the_time_is_listed_the_oldest_first(s):
     assert stale(s, stale_after_days=30) == ["B", "A", "C"]
 
 
+def test_what_no_review_is_of_is_not_listed_however_old_it_is(s):
+    aged(ok(s.dispatch("work.initiative_create", name="Billing", goal="x"))["id"], 400)
+    ok(s.dispatch("docs.template_save", template="note", text="## Why\n"))
+    aged(rows("SELECT id FROM artifacts WHERE type = 'template'", module="artifacts")[0][0], 400)
+    aged(new(s, "A"), 400)
+    assert stale(s) == ["A"]
+
+
+@pytest.mark.parametrize("days", [0, -1])
+def test_the_time_is_a_day_at_least(days):
+    with pytest.raises(HandlerError) as refusal:
+        DocsConfig(stale_after_days=days)
+    assert refusal.value.code == "INVALID_CONFIG" and "stale_after_days" in refusal.value.message
+
+
 def test_the_time_is_a_setting():
     config = DocsConfig(stale_after_days=5)
     with inline_session(modules=MODULES, docs=config) as s:
@@ -206,7 +222,14 @@ def test_still_right_starts_its_days_again_and_changes_nothing_of_it(s, monkeypa
     assert [(one["title"], bool(one["said_at"])) for one in listed] == [
         ("How the old extract runs", True)
     ]
-    assert done["again"] == (later - timedelta(minutes=1)).isoformat(timespec="milliseconds")[:10]
+    assert done["again"] == (later - timedelta(minutes=1)).astimezone().date().isoformat()
+
+
+@pytest.mark.parametrize("at", [time(0, 5), time(23, 55)])
+def test_the_day_it_is_asked_again_is_one_of_this_computers_clock(s, on, at):
+    id_ = new(s, "A")
+    on(date(2026, 12, 14), at)
+    assert said(s, id_)["again"] == "2027-03-14"
 
 
 def test_still_right_can_be_undone_once_and_only_while_it_is_the_last_word(s):
@@ -393,6 +416,34 @@ def test_a_question_is_in_no_run_and_what_the_history_has_is_no_word_of_it(s):
     kept = json.dumps(rows("SELECT * FROM runs", module="runs"), default=str)
     assert "docs.tick_question" in kept
     assert "SENTINELWORD" not in kept and key not in kept
+
+
+def test_no_name_that_was_given_or_is_near_it_is_in_history(s):
+    new(s, "Quarterly SENTINEL")
+    one, two = new(s, "Sentinel twins"), new(s, "Another")
+    ok(s.dispatch("docs.rename", doc=two, to="Sentinel twins 2"))
+    for doc in (one, two):
+        ok(s.dispatch("docs.archive", doc=doc))
+    e = refused(s.dispatch("docs.still_right", thing="Quarterly SENTINEL?"), "ARTIFACT_NOT_FOUND")
+    assert "Did you mean `Quarterly SENTINEL`?" in e.hint  # which the reader is told
+    refused(s.dispatch("docs.still_right", thing="Sentinel twins"), "NOT_REVIEWED")
+    ok(s.dispatch("docs.still_right", thing="quarterly sentinel"))
+    refused(s.dispatch("docs.tick_question", doc="Quarterly SENTINEL?", line=1),
+            "DOCUMENT_NOT_FOUND")  # fmt: skip
+    kept = json.dumps(rows("SELECT * FROM runs", module="runs"), default=str)
+    assert "docs.still_right" in kept and "sentinel" not in kept.casefold()
+
+
+def test_a_tick_changes_when_the_document_was_changed_and_what_it_links_to(s):
+    other = new(s, "Orders")
+    id_ = new(s, "A", TOP + "- [ ] Is [[Orders]] right?\n")
+    aged(id_, 3)
+    was = ok(s.dispatch("artifacts.get", id=id_))
+    ok(tick(s, id_, line=3))
+    now = ok(s.dispatch("artifacts.get", id=id_))
+    assert now["updated_at"] > was["updated_at"]
+    links = ok(s.dispatch("artifacts.related", id=other))["links"]
+    assert [one["type"] for one in links] == ["mentions"]
 
 
 def test_what_undo_offers_names_both(s):

@@ -258,7 +258,7 @@ class StillRight(DocsChange):
         documents, given = self.documents, request.params.thing
         refuse_change(documents.is_personal(given), self.name)
         documents.unsaid(given)
-        about = documents.context.dispatch("artifacts.get", id=given).report
+        about = named(documents, given)
         id_, title, type_ = str(about["id"]), str(about["name"]), str(about["type"])
         refuse_change(personal_part(id_) is not None, self.name)
         documents.unsaid(title)
@@ -279,6 +279,19 @@ class StillRight(DocsChange):
         if request.caller is None:
             report["undo"] = request.run_id
         return Outcome(report=report, artifacts=(id_,))
+
+
+def named(documents: Documents, given: str) -> Mapping[str, Any]:
+    """The artifact that `given` names, of any type. A refusal may say the names of others (`Did you
+    mean`), which are the owner's words too: its reader is told them, and run history is not."""
+    context = documents.context
+    got = context.read("artifacts.get", check=False, id=given)
+    if not got.ok:
+        said = " ".join(f"{one.message} {one.hint}" for one in got.errors)
+        found = context.read("artifacts.find", status="all", limit=EVERY).report["artifacts"]
+        documents.unsaid(*(str(one["name"]) for one in found if str(one["name"]) in said))
+        got.raise_for_error()
+    return got.report
 
 
 def refuse_not_reviewed(about: Mapping[str, Any]) -> None:

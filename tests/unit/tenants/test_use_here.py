@@ -1094,7 +1094,8 @@ def test_a_tenant_with_a_template_of_its_own_keeps_it(s, personal):
     e = failed(use(s, "personal:decision template"), "USE_NAME_TAKEN")
     assert "toft docs template-reset decision" in e.hint and "is kept" in e.hint
     assert in_use(s)["text"] == "## Mine\n"
-    assert used(s, "personal:decision template", dry_run=True)["taken"] is True
+    look = used(s, "personal:decision template", dry_run=True)
+    assert (look["taken"], look["free"]) == (True, None)  # there is one of each
     ok(s.dispatch("docs.template_reset", template="decision"))
     made = used(s, "personal:decision template")
     assert made["id"] != mine and in_use(s)["text"] == "## Why\n"

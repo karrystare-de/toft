@@ -30,13 +30,17 @@ def look(asked: Action) -> Report:
 
 
 def copy(asked: Action) -> Report:
-    """Take the copy. When its name is taken there is none, and the hint has a free one."""
+    """Take the copy. When its name is taken there is none, and the hint has a free one; a template
+    has the name of its kind, and no other."""
     try:
         report = asked.do(USE, from_cli=False, name=asked.given.get("of"), to=asked.given.get("to"))
     except HandlerError as exc:
         if exc.code != "USE_NAME_TAKEN":
             raise
-        free = look(asked)["free"]
+        there = look(asked)
+        if there["type"] == "template":  # which has no other name: what is refused says the way on
+            raise
+        free = there["free"]
         say = "Type another name" + (f": {free} is free." if free else ".")
         raise HandlerError(exc.category, exc.code, exc.message, say) from None
     asked.warnings = [

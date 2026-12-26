@@ -117,6 +117,18 @@ def test_a_taken_name_is_refused_with_a_free_one_and_no_command(browser, theirs)
     assert "the copy of this one that was made before" in error["message"]
 
 
+def test_a_template_that_the_tenant_has_by_now_says_how_to_go_on(browser):
+    """It can have no other name, so none is asked for."""
+    save = {"template": "decision", "text": "## Why\n"}
+    with inline_session("personal") as s:
+        theirs = ok(s.dispatch("docs.template_save", **save)).report["id"]
+    with inline_session("acme") as s:
+        ok(s.dispatch("docs.template_save", **save))
+    error = refused(copy(browser, theirs), 409, "USE_NAME_TAKEN")
+    assert "Go back to the built-in one first" in error["hint"]
+    assert "another name" not in error["hint"]
+
+
 def test_a_document_is_copied_under_its_title_which_history_has_not(browser, theirs):
     made = said(copy(browser, theirs["Order rules"], to="Rules of the orders"))
     shown = said(browser.get(f"{ACME}/documents/{made['id']}"))

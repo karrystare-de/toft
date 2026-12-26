@@ -4,6 +4,8 @@ in their place, and what is refused."""
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 
@@ -18,7 +20,7 @@ from toft_docs.kinds import KINDS
 from toft_docs.trash import Delete
 from toft_work.initiative_changes import Link
 
-from .conftest import TEXT, daily, new, ok, refused, rows, show, titles
+from .conftest import TEXT, catalog_file, daily, new, ok, refused, rows, show, titles
 
 # What the console's page of a template says of these texts too, before anything is sent.
 SHARED = json.loads(
@@ -243,6 +245,40 @@ def test_undo_gives_back_a_choice_that_the_template_has_no_more(s):
     assert ok(s.dispatch("docs.set_fields", **back, earlier=True))["own_fields"] == {
         "outcome": "kept"
     }
+
+
+def test_no_word_of_a_field_is_in_history(s):
+    save(s, None, "note", fields={"sentinel_word": "Sentinel A|Sentinel B"})
+    id_ = new(s, "One")
+    for given in ({"sentinel_word": "x"}, {"another": "x"}):
+        refused(s.dispatch("docs.set_fields", doc=id_, fields=given), "INVALID_PARAMS")
+    ok(s.dispatch("docs.set_fields", doc=id_, fields={"sentinel_word": "sentinel b"}))
+    save(s, None, "note", fields={"other": "a|b"}, drop=["sentinel_word"])
+    for given in ("Sentinel A", ""):
+        s.dispatch("docs.set_fields", doc=id_, fields={"sentinel_word": given})
+    kept = repr(rows("SELECT * FROM runs", module="runs")).casefold()
+    assert "docs.set_fields" in kept and "sentinel" not in kept
+
+
+def test_a_document_that_gets_a_number_says_its_own_title(maker, s):
+    save(s, "# {{title}}\n", "note")
+    given = {"title": "Call Anna", "unsorted": True, "numbered": True}
+    ids = [ok(maker("docs.new", **given))["id"] for _ in range(2)]
+    assert [show(s, id_)["text"] for id_ in ids] == ["# Call Anna\n", "# Call Anna (2)\n"]
+
+
+def test_a_document_that_was_made_halfway_says_the_day_it_was_made(s):
+    save(s, FILLED, "decision")
+    id_ = new(s, "Half", kind="decision")
+    for table in ("documents", "versions"):
+        with closing(sqlite3.connect(catalog_file())) as con, con:
+            column = "id" if table == "documents" else "document_id"
+            con.execute(f"DELETE FROM {table} WHERE {column} = ?", (id_,))
+    with closing(sqlite3.connect(catalog_file(module="artifacts"))) as con, con:
+        at = "2026-11-02T12:00:00.000+00:00"
+        con.execute("UPDATE artifacts SET created_at = ? WHERE id = ?", (at, id_))
+    ok(s.dispatch("docs.doctor", repair=True))
+    assert show(s, id_)["text"] == "# Half\n\nMon 2 Nov 2026, for no initiative.\n"
 
 
 def test_a_field_is_the_kinds_and_is_there_again_with_it(s):

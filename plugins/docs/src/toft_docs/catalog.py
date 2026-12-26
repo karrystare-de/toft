@@ -1087,12 +1087,14 @@ class DocsCatalog(LibraryTable, StartsTable, TemplatesTable, IndexedCatalog):
         the baseline and the ticks it had then, and none of them can be undone either; a line that
         was added since is gone, and its number is given to no other. Nor can the start of a
         project, or a change of a template; a start that the backup caught halfway goes on by
-        `docs.doctor --repair`."""
+        `docs.doctor --repair`. Nor a question that was ticked, and a text from before is refused
+        as it is, so no tick is put into one."""
         with self.transaction():
             self.execute("UPDATE documents SET writer = NULL, number = NULL")
             self.execute("DELETE FROM carried")
             self.execute("DELETE FROM design_changes")
             self.execute("DELETE FROM kept_changes")
+            self.execute("DELETE FROM question_ticks")
             self.execute("DELETE FROM starts WHERE state = 'made'")
             self.execute("UPDATE renamings SET stopped = 1 WHERE edit IS NULL")
             for row in today.query("SELECT id, edit FROM documents") if today is not None else ():
