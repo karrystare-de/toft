@@ -114,12 +114,12 @@ def test_a_task_is_late_from_the_day_after_it_was_due_at_the_owner_s_clock(s, cl
 
 
 def of_each_status(s) -> None:
-    """A task of each status whose day has passed, and one that waits for today; `week` has one
-    that is late, and one of today."""
+    """A task of each status whose day has passed, and those that wait for today, for another day
+    and for none; `week` has one that is late, and one of today."""
     for status in ("in_progress", "waiting", "done", "dropped"):
         ok(s.dispatch("work.set_status", status=status, tasks=[new(s, status, due="18 Dec")]))
-    ok(s.dispatch("work.set_status", status="waiting", tasks=[new(s, "waits now", due="today")]))
-    ok(s.dispatch("work.set_status", status="waiting", tasks=[new(s, "waits long")]))
+    for title, due in {"waits now": "today", "waits on": "tomorrow", "waits long": None}.items():
+        ok(s.dispatch("work.set_status", status="waiting", tasks=[new(s, title, due=due)]))
     new(s, "part", parent=new(s, "whole"), due="18 Dec")
 
 
