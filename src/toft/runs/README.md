@@ -223,7 +223,8 @@ from `reached`. In a terminal, `toft runs log RUN_ID` can be searched as any tex
   replaced (`toft.core.redact`): the values of its secret fields and bind values, and of
   what an operation marked secret (`vault.secret` marks what it resolves), as typed,
   `%`-encoded, `+`-encoded or decoded; the value after a secret's name (`PGPASSWORD=...`,
-  `"client_secret": "..."`, `?sig=...`, `Authorization: Bearer ...`); a token known by its
+  `"client_secret": "..."`, `?sig=...`, `Authorization: Bearer ...`); the password that SQL
+  sets (`ALTER USER a IDENTIFIED BY ...`, `ALTER ROLE a PASSWORD '...'`); a token known by its
   shape (`ghp_...`, `xoxb-...`, `AKIA...`, a JWT, `sk-...`); and a connection
   string, whole, by `<connection string>` (a URL with a user, Oracle's `user/pw@host`,
   `host=... user=...`). Then the log keeps the end of what was written, at most

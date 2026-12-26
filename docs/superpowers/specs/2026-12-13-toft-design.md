@@ -947,8 +947,8 @@ Promote copies something the owner wrote from a tenant to personal.
   between them (`**Password:** x`, a table's cell, `cfg["password"] = "x"`), and `user:x@host`. The
   scan leans to finding: a false finding costs a click, a miss a password. A type, a placeholder, a
   variable and an empty value are none.
-- **One set of shapes** *(call)*. A token, a private key, a connection string and an address's code
-  are known by the patterns of `toft.core.redact` alone, for the scan as for what hides secrets in a
+- **One set of shapes** *(call)*. A token, a private key, a connection string, the password that SQL
+  sets and an address's code are known by the patterns of `toft.core.redact` alone, for the scan as for what hides secrets in a
   log. A new shape is one line there. The scan adds what leans to finding, and a key in PuTTY's own
   format, which a log is not looked through for: it can be longer than one pattern may take there.
 - **What it can't know** *(call, ticket 95)*: a person's name, a figure, a rule only that employer
@@ -4412,7 +4412,10 @@ when it was built (Task 19)").
 
 **Run history keeps the query *(owner, 2026-12-22)*.** A fetch's `sql` is recorded as typed,
 through the secret scrubber (`toft.core.redact`): a token, a password or a connection string
-in it is hidden. A value it quotes (`WHERE customer = 'ACME'`) is kept with it. What the run
+in it is hidden, and so is the password that a statement sets (`ALTER USER a IDENTIFIED BY x`,
+`ALTER ROLE a PASSWORD 'x'`, the login of a database link), in a comment, a string or a statement
+that was refused too *(since 2026-12-26; what history held before stays as it is)*. The half of a
+statement (`identified by tiger` alone) reads as English, and stays. A value it quotes (`WHERE customer = 'ACME'`) is kept with it. What the run
 keeps of a refusal is toft's own: the line, the column and the name that is wrong, and none of
 DuckDB's words *(ticket 121)*.
 
@@ -5965,8 +5968,10 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
 - **What a save refuses:** a name that breaks the row name rule (`BAD_QUERY_NAME`), too long a
   text (`QUERY_TOO_LARGE`), another engine than the query's (`ENGINE_MISMATCH`), SQL whose
   binds can't be read (`SQL_UNREADABLE`), and SQL that holds a credential for certain
-  (`SECRET_IN_TEXT`): what `holds_unmistakable_credential` finds, and where SQL holds a password
-  (`IDENTIFIED BY`, `PASSWORD '...'`, `user/password@host` and `password=...` in a string).
+  (`SECRET_IN_TEXT`): what `holds_unmistakable_credential` finds, with the password that a
+  statement sets (one rule in core, which hides it in run history and logs too), and where only SQL
+  holds one: after `IDENTIFIED BY` or `PASSWORD` with no statement before it, and as
+  `user/password@host` or `password=...` in a string.
   It does not screen for one SELECT: db does at each run, and only its answer counts.
 - **Binds** are what the SQL declares as its engine reads it (`toft.core.sql_text`, which db's
   screen reads with too): outside strings, comments and quoted names, `:name` on Oracle (in
@@ -6745,8 +6750,8 @@ recorded run.
     a bind) and a variable may be called anything.
     - **A text that is a credential beyond doubt** is refused in args, `vars`, the name and
       the description (`toft.core.redact.holds_unmistakable_credential`): a URL with a
-      password in its login, a connection string with its password, a token known by its
-      shape, a real `Bearer` or `Basic` token, a private key. The scrubber's own rule
+      password in its login, a connection string with its password, the password that a
+      statement of SQL sets, a token known by its shape, a real `Bearer` or `Basic` token, a private key. The scrubber's own rule
       (`holds_credential`) is not used here: it takes `where pass = 1` for a password, which
       does no harm in a log but would refuse an ordinary pipeline.
     - **By its name:** a variable whose name says password, passwd, pwd, secret, token or api

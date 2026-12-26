@@ -14,6 +14,9 @@ history or logs).
   or basic credential anywhere. Also the cell beside it in a row of a table, when it looks made up
   (`| password | hunter2 |`; `_is_set`), and a random `?code=` in an address, which opens what it
   leads to.
+- **The password that SQL sets** (`_sql_passwords`), quoted or not, wherever the statement stands (a
+  comment, a string, a log's line): `ALTER USER a IDENTIFIED BY x`, `ALTER ROLE a PASSWORD 'x'`, the
+  login of a database link. The rest of the statement stays.
 - **Tokens known by their shape** (`TOKENS`), wherever they stand: GitHub's (`ghp_...`), Slack's
   (`xoxb-...`), an AWS access key id (`AKIA...`), a JWT (`eyJ....`), an API key in the `sk-...`
   shape, those of GitLab, npm, PyPI, Stripe, Google, Databricks and SendGrid, and the secret of
@@ -30,8 +33,9 @@ Every pattern replaces at most `MAX_SPAN` characters, so text cut anywhere loses
 
 What it can't tell stays, unless the call was given it: a password that nothing beside it says
 is one, also under a `password` in a table's head, which may stand in a part of the text long
-gone; a cell in a table's row that may as well be a word, a kind of token or code; and a token known
-by its shape once a text shows only a piece of it.
+gone; a cell in a table's row that may as well be a word, a kind of token or code; a word behind
+`identified by` or `password` with no statement of SQL before it; and a token known by its shape
+once a text shows only a piece of it.
 
 `StreamScrubber(secrets)` scrubs text that comes in pieces (a job's log, read from its process
 as it is written): it gives text back only where no secret can still run across the cut, and
@@ -227,7 +231,7 @@ _IN_QUOTES = re.compile(r"'[^']*'|\"[^\"]*\"")
 # What opens the value: a quote with its letter before it (`N'`, `E'`), behind a `\` in a text that
 # was written as code, and two of them in a string of SQL (`'ALTER ROLE a PASSWORD ''x'''`).
 _QUOTE = re.compile(
-    r"(?P<letter>u&|[nebx])?(?P<quote>(?P<one>\\{0,8}[\"'])(?:(?P=one)(?=[^\s\"'\\;,)]))?)",
+    r"(?P<letter>u&|[ne])?(?P<quote>(?P<one>\\{0,8}[\"'])(?:(?P=one)(?=[^\s\"'\\;,)]))?)",
     re.IGNORECASE,
 )
 _DOLLARS = re.compile(r"\$(?:[A-Za-z_]\w{0,62})?\$")
@@ -1108,19 +1112,20 @@ def redact(text: str, secrets: Iterable[str] = ()) -> str:
 
 def holds_credential(text: str) -> bool:
     """Whether `text` holds what `redact` hides from any output: a URL with a login, an Oracle
-    user/password@host, a connection string, `password=...`, a bearer token, a private key, or
-    a token known by its shape (`TOKENS`). What keeps text it was given (a profile's settings,
-    a lookup) refuses such text instead. Hiding too much does no harm, so it takes `pass = 1`
-    for a password: text that may be SQL, an expression or a sentence goes through
-    `holds_unmistakable_credential`."""
+    user/password@host, a connection string, `password=...`, a password that SQL sets, a bearer
+    token, a private key, or a token known by its shape (`TOKENS`). What keeps text it was given
+    (a profile's settings, a lookup) refuses such text instead. Hiding too much does no harm, so
+    it takes `pass = 1` for a password: text that may be SQL, an expression or a sentence goes
+    through `holds_unmistakable_credential`."""
     return redact(text) != text
 
 
 def holds_unmistakable_credential(text: str) -> bool:
     """Whether `text` holds a credential beyond doubt: a URL with a password in its login, a
-    connection string with a password written in it, a token known by its shape, a bearer or
-    basic token that is no word, or a private key. `token = :t`, `pass = 1`, `Basic plan` and
-    a path with an `@` are none. `redact` hides everything this finds."""
+    connection string with a password written in it, the password that a statement of SQL sets, a
+    token known by its shape, a bearer or basic token that is no word, or a private key.
+    `token = :t`, `pass = 1`, `IDENTIFIED BY :pw`, `Basic plan` and a path with an `@` are none.
+    `redact` hides everything this finds."""
     return next(unmistakable_credentials(text), None) is not None
 
 

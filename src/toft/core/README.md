@@ -308,6 +308,13 @@ value `sanitize` leaves out) and what a handler marked secret. One pass replaces
   `| PASS | test_orders_v2 |` stay. So do about 4 in 100 random passwords of 16 characters with
   many marks in them, which look like code, and a cell under a `password` in the table's head: a log
   is read in parts, and the head may be in one long gone;
+- the password that SQL sets, whatever holds the statement (a query, a comment, a string, an error):
+  `ALTER USER scott IDENTIFIED BY <redacted>`, `CREATE ROLE bob PASSWORD '<redacted>'`, and the same
+  for a login, a group, a database link and MySQL's `SET PASSWORD`. In such a statement any value
+  goes, quoted or not. With no such statement before it, only what can't be English goes: in quotes
+  after `IDENTIFIED BY` in capitals, or no word (`identified by its number` stays, and so does
+  `password 'region'`). `IDENTIFIED BY :pw`, `IDENTIFIED BY &pw`, `IDENTIFIED EXTERNALLY` and
+  `PASSWORD NULL` hold none;
 - a code in an address that opens something: `/back?code=0.AXoA9f3K...`, 20 characters or more
   and random. `?code=404` and `?code=ORDER_NOT_FOUND` stay;
 - a token known by its shape, anywhere: GitHub's (`ghp_...`, `github_pat_...`), GitLab's,
@@ -341,8 +348,8 @@ What keeps text for good refuses a credential in it instead. There are two rules
 - `holds_credential(text)`: anything `redact` would hide, for text that has no reason to look
   like one (a profile's settings, a lookup). It takes `pass = 1` for a password.
 - `holds_unmistakable_credential(text)`: a URL with a password in its login, a connection
-  string with a password written in it, a token known by its shape, a bearer or basic token
-  that is no word, or a private key. For text that may be SQL, an expression or a sentence:
+  string with a password written in it, the password that a statement of SQL sets, a token
+  known by its shape, a bearer or basic token that is no word, or a private key. For text that may be SQL, an expression or a sentence:
   `where token = :t`, `Basic plan` and `raw/orders@2026.csv` are none. Neither is a table's
   cell or an address's code: `redact` hides those, and this rule lets them be.
   `unmistakable_credentials(text)` says where each one stands, for what keeps the rest.

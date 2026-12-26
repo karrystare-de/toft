@@ -665,6 +665,10 @@ PW = "tiger99x"  # made up, as every value here
         ('ALTER USER a IDENTIFIED BY "&ecret99"', 'ALTER USER a IDENTIFIED BY "<redacted>"'),
         ("alter user a identified by the;", "alter user a identified by <redacted>;"),
         (
+            "SELECT 'ALTER USER a IDENTIFIED BY x' FROM t",
+            "SELECT 'ALTER USER a IDENTIFIED BY <redacted>' FROM t",
+        ),  # no `x'...'`
+        (
             "ALTER USER a IDENTIFIED BY HER ACCOUNT UNLOCK",
             "ALTER USER a IDENTIFIED BY <redacted> ACCOUNT UNLOCK",
         ),
