@@ -28,6 +28,8 @@ export interface Document {
   title: string
   kind: string
   fields: Record<string, string>
+  /** What it has of the fields that the level's own template added; one that is not set is not here. */
+  own_fields: Record<string, string>
   tags: string[]
   description: string | null
   level: string

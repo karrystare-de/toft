@@ -112,6 +112,22 @@ def test_a_page_s_text_from_before_a_rename_and_the_restore_is_no_edit_of_the_re
         assert restored.current(ID).text == "a text"
 
 
+def test_no_change_of_a_template_nor_a_tick_from_before_the_restore_can_be_undone(tmp_path):
+    with inline_session(modules=MODULES) as s:
+        saved = ok(s.dispatch("docs.template_save", template="note", text="## Why\n"))["undo"]
+        id_ = new(s, "A", "## Open questions\n\n- [ ] Who?\n")
+        right = ok(s.dispatch("docs.still_right", thing=id_))["undo"]
+        ticked = ok(s.dispatch("docs.tick_question", doc=id_, line=3))["undo"]
+        assert len(ok(s.dispatch("docs.undoable"))["changes"]) == 3
+    with DocsCatalog(catalog_file()) as restored:
+        restored.carry_over(None)
+    with inline_session(modules=MODULES) as s:
+        assert ok(s.dispatch("docs.undoable"))["changes"] == []
+        for run in (saved, right, ticked):
+            refused(s.dispatch("docs.undo", run_id=run), "CHANGE_NOT_FOUND")
+        assert show(s, id_)["text"].endswith("- [x] Who?\n")
+
+
 def test_a_restored_level_has_the_logs_of_the_backup_and_nothing_to_undo(on, tmp_path):
     """Its days and what they offer are the backup's; a carry-over from before is over, and a text
     from then follows none."""

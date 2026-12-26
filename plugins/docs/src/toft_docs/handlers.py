@@ -14,6 +14,7 @@ tag and a file's name are the owner's words: no run, log or error message holds 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from toft.contracts import Issue, Status
@@ -25,15 +26,18 @@ from toft.core.search import check_limit
 from toft.core.titles import checked_title
 from toft.dispatch import Outcome, Request
 from toft.dispatch.writing import Writing
-from toft_docs import outside
+from toft_docs import clock, outside
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.catalog import DocsCatalog
 from toft_docs.design_lines import checklist_of
-from toft_docs.design_templates import DESIGN, EARLIER
-from toft_docs.documents import EXAMPLE, REPAIR, Document, Documents, restore_by
-from toft_docs.kinds import KINDS, STAGE, Kind, kind_named
+from toft_docs.design_templates import DESIGN, EARLIER, SYSTEM
+from toft_docs.documents import EVERY, EXAMPLE, REPAIR, Document, Documents, restore_by
+from toft_docs.kinds import STAGE, Kind, kind_named
+from toft_docs.level_templates import InUse, kinds_in, templates_in, version_in
 from toft_docs.listing import LINE, listed
 from toft_docs.making import NewDocument, look, make
+from toft_docs.own_fields import fields_of, own_words, value_given
+from toft_docs.own_templates import begins_at
 from toft_docs.params import (
     AddParams,
     DiffParams,
@@ -61,8 +65,14 @@ from toft_docs.renaming import (
     take_back,
     unfinished,
 )
-from toft_docs.starting import link_to_start, start_named, started
-from toft_docs.templates import TEMPLATES, design_template, lines_of, template_for
+from toft_docs.starting import (
+    initiative_named,
+    link_to_start,
+    put_in_initiative,
+    start_named,
+    started,
+)
+from toft_docs.templates import design_template, lines_of, template_for, template_of
 from toft_docs.titled import Named, Titled
 from toft_docs.titles import first_stage, rename, set_stage, taken
 from toft_docs.writing import (
@@ -87,8 +97,9 @@ type Report = dict[str, Any]
 class New(DocsChange):
     """Write a new document: a note from its template, or any other kind, or your own text.
 
-    A design starts from one of five templates (--template), with a review checklist. One made of
-    an idea (--derived-from) is linked to it, and starts with what the idea says first."""
+    It starts from the level's own template where it has one (docs template-save). A design has five
+    (--template), with a review checklist. One made of an idea (--derived-from) is linked to it, and
+    starts with what the idea says first."""
 
     name = "docs.new"
     params_cls = NewParams
@@ -97,7 +108,8 @@ class New(DocsChange):
     def change(self, request: Request[NewParams]) -> Outcome:
         p, documents, most = request.params, self.documents, self.settings.max_text_bytes
         template = template_for(p.template, p.kind)
-        kind = KINDS[template.kind]
+        used = templates_in(documents)[template.name]
+        kind = used.kind
         title = documents.new_title(p.title, self.name)
         if p.checklist is not None and kind.name != DESIGN:
             raise invalid(
@@ -106,16 +118,21 @@ class New(DocsChange):
             )
         checklist = None if p.checklist is None else checklist_of(template, p.checklist)
         start = None if p.derived_from is None else start_named(documents, p.derived_from)
-        text = p.text
-        if text is None:
-            text = template.text if start is None else started(template.text, start.text)
+        within = None if p.initiative is None else initiative_named(documents, p.initiative)
+
+        def begun(title: str) -> str:
+            text = used.begins(title, initiative=None if within is None else within.name)
+            return checked_text(text if start is None else started(text, start.text), most)
+
         new = NewDocument(
             title=title,
             kind=kind,
-            text=checked_text(text, most),
+            text=begun(title) if p.text is None else checked_text(p.text, most),
+            begun=begun if p.text is None else None,
             tags=p.tags,
             description=p.description,
             template=template,
+            template_version=used.version,
             checklist=checklist,
             unsorted=p.unsorted,
             numbered=p.numbered,
@@ -129,6 +146,11 @@ class New(DocsChange):
             about = {"title": new.title, "kind": kind.name, **of, "bytes": size, "dry_run": True}
             return Outcome(report=about)
         id_ = make(documents, new)
+        if within is not None:
+            put_in_initiative(documents, id_, within)
+        if new.begun is not None and used.version and (place := begins_at(new.text)):
+            with documents.to_write() as catalog:
+                catalog.set_place(id_, *place)
         warnings = () if start is None else link_to_start(documents, id_, start.document)
         return Outcome(report=made(documents, id_) | of, warnings=warnings, artifacts=(id_,))
 
@@ -143,7 +165,7 @@ class Add(DocsChange):
     def change(self, request: Request[AddParams]) -> Outcome:
         p, documents = request.params, self.documents
         most = self.settings.max_text_bytes
-        kind = kind_named(p.kind)
+        kind = kinds_in(templates_in(documents))[kind_named(p.kind).name]
         documents.unsaid(p.file.name, stem(p.file.name))
         title = (
             checked_title(stem(p.file.name), "title", EXAMPLE)
@@ -239,6 +261,7 @@ class Show(DocsRead):
             if version is None and row.draft_at is None:
                 version = row.latest
             count = catalog.count(found.id)
+            own = catalog.own_fields(found.id, found.kind.name)
             place = catalog.place(found.id) if p.from_version is None else None
         trashed = row.trashed_at
         report = {
@@ -246,6 +269,7 @@ class Show(DocsRead):
             "title": found.title,
             "kind": found.kind.name,
             "fields": found.fields,
+            "own_fields": own,
             "tags": list(found.about["tags"]),
             "description": found.about["description"],
             "level": "personal" if found.personal or not from_tenant(documents.tenant)
@@ -357,47 +381,25 @@ class Diff(DocsRead):
 
 
 class KindsList(DocsRead):
-    """List the kinds of document: what each is for, its template, and the fields it has."""
+    """List the kinds of document: what each is for, its template, and the fields it has.
+
+    Both as this level has them: `own` says which fields its own template adds."""
 
     name = "docs.kinds"
     tables = {"kinds": {"name": str, "about": str, "fields": list, "template": str}}
 
     def on_handle(self, request: Request) -> Outcome:
+        templates = templates_in(self.documents)
         rows = [
             {
                 "name": kind.name,
                 "about": kind.about,
                 "fields": [field.line() for field in kind.fields],
-                "template": kind.template,
+                "template": templates[template_of(kind).name].text,
             }
-            for kind in KINDS.values()
+            for kind in kinds_in(templates).values()
         ]
         return Outcome(report={"kinds": rows})
-
-
-class TemplatesList(DocsRead):
-    """List what a new document can start from: each kind's template, and the five of a design."""
-
-    name = "docs.templates"
-    tables = {
-        "templates": {"name": str, "kind": str, "about": str, "sections": list, "diagrams": list,
-                      "checklist": list, "text": str}
-    }  # fmt: skip
-
-    def on_handle(self, request: Request) -> Outcome:
-        rows = [
-            {
-                "name": one.name,
-                "kind": one.kind,
-                "about": one.about,
-                "sections": [{"title": s.title, "about": s.about} for s in one.sections],
-                "diagrams": list(one.diagrams),
-                "checklist": [{"topic": line.topic, "text": line.text} for line in lines_of(one)],
-                "text": one.text,
-            }
-            for one in TEMPLATES.values()
-        ]
-        return Outcome(report={"templates": rows})
 
 
 class Settings(DocsRead):
@@ -649,17 +651,16 @@ class SetKind(DocsChange):
         found = documents.to_change(p.doc, self.name)
         found.whole  # noqa: B018 - one made halfway has no text to look at
         was, done = found.kind, None
-        with documents.to_write() as catalog:
-            held = catalog.current(found.id)
-            before, after = (template_text(catalog, found.id, one) for one in (was, kind))
-            untouched = (before, EARLIER) if was.name == DESIGN else (before,)
-            if kind != was and held is not None and held.text in untouched:
-                new = Text(text=after, base=held.row.edit)
+        if kind != was and (after := beginning(documents, found, kind)) is not None:
+            with documents.to_write() as catalog:
+                new = Text(text=after.text, base=after.edit)
                 try:
                     done = cut(catalog, found.id, new, None)
                 except HandlerError as exc:
                     if exc.code != "DRAFT_STALE":  # else someone wrote in it just now: it stays
                         raise
+                if done is not None and after.version is not None:  # its page compares with that
+                    catalog.begin_design(found.id, SYSTEM.name, lines_of(SYSTEM), after.version)
         self.context.dispatch("artifacts.update", id=found.id, kind=kind.name)
         now = documents.by_id(found.id)
         assert now is not None  # it was just changed
@@ -678,15 +679,50 @@ class SetKind(DocsChange):
         return Outcome(report=report, artifacts=(found.id,))
 
 
-def template_text(catalog: DocsCatalog, id_: str, kind: Kind) -> str:
-    """The text that the document would start from if it were of the kind: a design's is of the
-    template it was made of, which is kept while it is of another kind."""
-    made_of = catalog.designs([id_]).get(id_) if kind.name == DESIGN else None
-    return kind.template if made_of is None else design_template(made_of.template).text
+@dataclass(frozen=True)
+class Beginning:
+    """What an untouched document gets as its text: the template of its new kind, filled in as on
+    the day it was made. `edit`: the edit of the text that was looked at. `version`: the version of
+    the level's own template that a design is made of by that."""
+
+    text: str
+    edit: int
+    version: int | None
+
+
+def beginning(documents: Documents, found: Document, kind: Kind) -> Beginning | None:
+    """What a document whose text is still the template's starts from as another kind; None when
+    the text may be the owner's. It is the template's when it is the built-in one, or any version
+    of the level's own filled in with what the document has now: one that was renamed since, or
+    that was made for an initiative, keeps its text."""
+    templates = templates_in(documents)
+    with documents.to_write() as catalog:
+        held, first = catalog.current(found.id), catalog.version(found.id, 1)
+        design = catalog.designs([found.id]).get(found.id)
+        kept = template_of(found.kind) if design is None else design_template(design.template)
+        was = kept if found.kind.name == DESIGN else template_of(found.kind)
+        rows = catalog.template_versions(was.name, EVERY)
+        to, version = templates[template_of(kind).name], None
+        if kind.name == DESIGN and design is not None:  # it was one before: of the same template
+            to = version_in(catalog, design_template(design.template), design.template_version)
+        elif kind.name == DESIGN:
+            version = to.version
+    if held is None or first is None:  # deleted for good just now, or no longer whole
+        return None
+    title, day = found.title, clock.day_of(first.saved_at)
+    began = {was.text, *(InUse(was, row).begins(title, day=day) for row in rows)}
+    if found.kind.name == DESIGN:
+        began.add(EARLIER)
+    if held.text not in began:
+        return None
+    return Beginning(to.begins(title, day=day), held.row.edit, version)
 
 
 class SetFields(DocsChange):
-    """Set the fields a document's kind has: a decision's status, an idea's or design's stage."""
+    """Set the fields a document's kind has: a decision's status, an idea's or design's stage.
+
+    One that the level's own template added is set in the same way; with no value (outcome=), the
+    document has it not set. One that the template has no more can only be cleared so."""
 
     name = "docs.set_fields"
     params_cls = FieldsParams
@@ -697,16 +733,27 @@ class SetFields(DocsChange):
         if not p.fields:
             raise invalid("no field is given", "Pass one: --fields status=accepted")
         found = documents.to_change(p.doc, self.name)
-        kind = found.kind
+        kind = kinds_in(templates_in(documents))[found.kind.name]
         found.whole  # noqa: B018 - one made halfway keeps no field
+        documents.unsaid(*own_words(kind))
         was = found.fields
-        given = {name: kind.value(name, value) for name, value in p.fields.items()}
-        kept = {name: value for name, value in given.items() if name != STAGE}
-        if kept:
-            with documents.to_write() as catalog, catalog.transaction():
+        with documents.to_write() as catalog:
+            has = catalog.own_fields(found.id, kind.name)
+            most = catalog.last_template(kind.name) if p.earlier else 0
+            versions = catalog.template_versions(kind.name, most)
+        documents.unsaid(*has, *has.values())
+        earlier = [one for version in versions for one in fields_of(version.fields)]
+        given = {n: value_given(kind, n, value, has, earlier) for n, value in p.fields.items()}
+        own = {name: v for name, v in given.items() if name in kind.own or not kind.field(name)}
+        kept = {name: value for name, value in given.items() if name not in {STAGE, *own}}
+        with documents.to_write() as catalog, catalog.transaction():
+            had = catalog.own_fields(found.id, kind.name)
+            if kept:
                 row = catalog.document(found.id)
                 assert row is not None  # it was there, and only gc deletes one
                 catalog.set_fields(found.id, {**row.fields, **kept})
+            catalog.set_own_fields(found.id, kind.name, own)
+            has = catalog.own_fields(found.id, kind.name)
         if STAGE in given:  # which says that it changed too
             warnings = set_stage(documents, found, given[STAGE])
         else:
@@ -718,9 +765,10 @@ class SetFields(DocsChange):
             "title": found.title,
             "kind": kind.name,
             "fields": now.fields,
-            "state": next(iter(now.fields.values())),
+            "own_fields": has,
+            "state": next(iter(now.fields.values()), None),
             "status": now.about["status"],
-            "changed": now.fields != was,
+            "changed": now.fields != was or has != had,
         }
         return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
 
@@ -733,7 +781,6 @@ HANDLERS = (
     Versions,
     Diff,
     KindsList,
-    TemplatesList,
     Settings,
     Draft,
     Place,

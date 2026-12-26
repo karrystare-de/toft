@@ -1042,6 +1042,10 @@
         "module": "docs"
       },
       {
+        "type": "template",
+        "module": "docs"
+      },
+      {
         "type": "pipeline",
         "module": "pipeline"
       },
@@ -2633,6 +2637,7 @@
       "fields": {
         "status": "accepted"
       },
+      "own_fields": {},
       "state": "accepted",
       "status": "active",
       "changed": true,
@@ -2728,7 +2733,8 @@
                 "in_use",
                 "archived"
               ],
-              "default": "captured"
+              "default": "captured",
+              "own": false
             }
           ],
           "template": "## Problem\n\n## Approach\n\n## Next steps\n"
@@ -2762,7 +2768,8 @@
                 "in_use",
                 "archived"
               ],
-              "default": "captured"
+              "default": "captured",
+              "own": false
             }
           ],
           "template": "## Context\n\n## Goals and non-goals\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Diagrams\n\n### Context\n\n```mermaid\nflowchart LR\n  source[Source system] --> this[This system]\n  this --> reader[Who uses it]\n```\n\n### Component\n\n```mermaid\nflowchart TD\n  entry[Entry point] --> part[Component]\n  part --> store[(Store)]\n```\n\n### Sequence\n\n```mermaid\nsequenceDiagram\n  participant A as Caller\n  participant B as This system\n  A->>B: asks\n  B-->>A: answers\n```\n\n### State\n\n```mermaid\nstateDiagram-v2\n  [*] --> waiting\n  waiting --> running\n  running --> done\n  running --> failed\n  done --> [*]\n```\n\n## Risks and failure modes\n\n## Open questions\n"
@@ -2780,7 +2787,8 @@
                 "superseded",
                 "rejected"
               ],
-              "default": "proposed"
+              "default": "proposed",
+              "own": false
             }
           ],
           "template": "## Context\n\n## Options\n\n## Decision\n\n## Consequences\n"
@@ -2905,6 +2913,7 @@
       "fields": {
         "status": "accepted"
       },
+      "own_fields": {},
       "tags": [
         "orders"
       ],
@@ -2933,6 +2942,7 @@
       "fields": {
         "status": "accepted"
       },
+      "own_fields": {},
       "tags": [
         "orders"
       ],
@@ -2961,6 +2971,7 @@
       "fields": {
         "stage": "archived"
       },
+      "own_fields": {},
       "tags": [],
       "description": null,
       "level": "tenant",
@@ -9031,6 +9042,7 @@
       "title": "Daily log 2026-12-14",
       "kind": "daily log",
       "fields": {},
+      "own_fields": {},
       "tags": [],
       "description": null,
       "level": "tenant",
@@ -9846,12 +9858,18 @@
           "name": "note",
           "kind": "note",
           "about": "Anything written down.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "Notes",
               "about": ""
             }
           ],
+          "fields": [],
+          "fill_ins": [],
           "diagrams": [],
           "checklist": [],
           "text": "## Notes\n"
@@ -9860,6 +9878,10 @@
           "name": "daily log",
           "kind": "daily log",
           "about": "What a day held.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "Plan",
@@ -9874,6 +9896,8 @@
               "about": ""
             }
           ],
+          "fields": [],
+          "fill_ins": [],
           "diagrams": [],
           "checklist": [],
           "text": "## Plan\n\n## Log\n\n## Open questions\n"
@@ -9882,6 +9906,10 @@
           "name": "concept",
           "kind": "concept",
           "about": "What something is and how it works.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "What it is",
@@ -9900,6 +9928,8 @@
               "about": ""
             }
           ],
+          "fields": [],
+          "fill_ins": [],
           "diagrams": [],
           "checklist": [],
           "text": "## What it is\n\n## How it works\n\n## Example\n\n## See also\n"
@@ -9908,6 +9938,10 @@
           "name": "article",
           "kind": "article",
           "about": "A longer text to read.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "Summary",
@@ -9922,6 +9956,8 @@
               "about": ""
             }
           ],
+          "fields": [],
+          "fill_ins": [],
           "diagrams": [],
           "checklist": [],
           "text": "## Summary\n\n## Text\n\n## Sources\n"
@@ -9930,6 +9966,10 @@
           "name": "idea",
           "kind": "idea",
           "about": "Something worth trying.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "Problem",
@@ -9944,6 +9984,25 @@
               "about": ""
             }
           ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
           "diagrams": [],
           "checklist": [],
           "text": "## Problem\n\n## Approach\n\n## Next steps\n"
@@ -9952,6 +10011,10 @@
           "name": "problem",
           "kind": "problem",
           "about": "Something that went wrong, and why.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "Symptoms",
@@ -9970,6 +10033,8 @@
               "about": ""
             }
           ],
+          "fields": [],
+          "fill_ins": [],
           "diagrams": [],
           "checklist": [],
           "text": "## Symptoms\n\n## Cause\n\n## Fix\n\n## Prevention\n"
@@ -9978,6 +10043,10 @@
           "name": "research",
           "kind": "research",
           "about": "A question looked into.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "Question",
@@ -9996,6 +10065,8 @@
               "about": ""
             }
           ],
+          "fields": [],
+          "fill_ins": [],
           "diagrams": [],
           "checklist": [],
           "text": "## Question\n\n## Findings\n\n## Conclusion\n\n## Sources\n"
@@ -10004,6 +10075,10 @@
           "name": "system",
           "kind": "design",
           "about": "A service or component, and how it fits with the rest.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "Context",
@@ -10038,6 +10113,25 @@
               "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
             }
           ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
           "diagrams": [
             "context",
             "component",
@@ -10100,6 +10194,10 @@
           "name": "data pipeline",
           "kind": "design",
           "about": "Moving data from its sources into the lake on a schedule.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "Context",
@@ -10142,6 +10240,25 @@
               "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
             }
           ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
           "diagrams": [
             "context",
             "data flow",
@@ -10205,6 +10322,10 @@
           "name": "api",
           "kind": "design",
           "about": "Operations other code calls, with typed params and errors.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "Context",
@@ -10247,6 +10368,25 @@
               "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
             }
           ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
           "diagrams": [
             "component",
             "sequence"
@@ -10299,6 +10439,10 @@
           "name": "data model",
           "kind": "design",
           "about": "Tables, keys and history for one domain.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "Context",
@@ -10341,6 +10485,25 @@
               "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
             }
           ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
           "diagrams": [
             "ER",
             "data flow"
@@ -10393,6 +10556,10 @@
           "name": "decision record",
           "kind": "design",
           "about": "One decision, the options weighed, and why.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "Context",
@@ -10435,6 +10602,25 @@
               "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
             }
           ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
           "diagrams": [],
           "checklist": [
             {
@@ -10464,6 +10650,10 @@
           "name": "decision",
           "kind": "decision",
           "about": "What was decided, and why.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "Context",
@@ -10482,6 +10672,21 @@
               "about": ""
             }
           ],
+          "fields": [
+            {
+              "name": "status",
+              "help": "Whether it was decided so.",
+              "choices": [
+                "proposed",
+                "accepted",
+                "superseded",
+                "rejected"
+              ],
+              "default": "proposed",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
           "diagrams": [],
           "checklist": [],
           "text": "## Context\n\n## Options\n\n## Decision\n\n## Consequences\n"
@@ -10490,6 +10695,10 @@
           "name": "pattern",
           "kind": "pattern",
           "about": "A solution to use again.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "Problem",
@@ -10508,6 +10717,8 @@
               "about": ""
             }
           ],
+          "fields": [],
+          "fill_ins": [],
           "diagrams": [],
           "checklist": [],
           "text": "## Problem\n\n## Solution\n\n## When to use it\n\n## Example\n"
@@ -10516,6 +10727,10 @@
           "name": "runbook",
           "kind": "runbook",
           "about": "The steps of a task someone runs.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "When to use it",
@@ -10538,6 +10753,8 @@
               "about": ""
             }
           ],
+          "fields": [],
+          "fill_ins": [],
           "diagrams": [],
           "checklist": [],
           "text": "## When to use it\n\n## Before you start\n\n## Steps\n\n## How to tell it worked\n\n## If it fails\n"
@@ -10546,6 +10763,10 @@
           "name": "case study",
           "kind": "case study",
           "about": "What was done once, and what came of it.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "Situation",
@@ -10564,6 +10785,8 @@
               "about": ""
             }
           ],
+          "fields": [],
+          "fill_ins": [],
           "diagrams": [],
           "checklist": [],
           "text": "## Situation\n\n## What was done\n\n## Result\n\n## Lessons\n"
@@ -10572,6 +10795,10 @@
           "name": "meeting notes",
           "kind": "meeting notes",
           "about": "What was said and agreed.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "People",
@@ -10594,6 +10821,8 @@
               "about": ""
             }
           ],
+          "fields": [],
+          "fill_ins": [],
           "diagrams": [],
           "checklist": [],
           "text": "## People\n\n## Agenda\n\n## Notes\n\n## Decisions\n\n## Actions\n"
@@ -10602,6 +10831,10 @@
           "name": "reference",
           "kind": "reference",
           "about": "Facts to look up.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "Summary",
@@ -10616,6 +10849,8 @@
               "about": ""
             }
           ],
+          "fields": [],
+          "fill_ins": [],
           "diagrams": [],
           "checklist": [],
           "text": "## Summary\n\n## Details\n\n## Source\n"
@@ -10624,6 +10859,10 @@
           "name": "snippet",
           "kind": "snippet",
           "about": "Code to copy.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
           "sections": [
             {
               "title": "What it does",
@@ -10638,6 +10877,8 @@
               "about": ""
             }
           ],
+          "fields": [],
+          "fill_ins": [],
           "diagrams": [],
           "checklist": [],
           "text": "## What it does\n\n## Code\n\n## Notes\n"
@@ -11032,6 +11273,7 @@
       "fields": {
         "stage": "designed"
       },
+      "own_fields": {},
       "tags": [],
       "description": null,
       "level": "tenant",
@@ -15535,6 +15777,7 @@
       "fields": {
         "stage": "captured"
       },
+      "own_fields": {},
       "tags": [],
       "description": null,
       "level": "tenant",
@@ -16280,7 +16523,7 @@
       "error": {
         "code": "USE_NOT_PERSONAL",
         "message": "that names nothing of personal's: its names start with personal:",
-        "hint": "Write toft use personal:NAME. Use here copies a query, a pipeline, a preset or a document of personal's. See them: toft artifacts find --level personal"
+        "hint": "Write toft use personal:NAME. Use here copies a query, a pipeline, a preset, a document or a document's template of personal's. See them: toft artifacts find --level personal"
       }
     },
     "copy": {
@@ -19517,6 +19760,3072 @@
       "warnings": []
     }
   },
+  "templates": {
+    "builtin": {
+      "list": {
+        "templates": [
+          {
+            "name": "note",
+            "kind": "note",
+            "about": "Anything written down.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Notes",
+                "about": ""
+              }
+            ],
+            "fields": [],
+            "fill_ins": [],
+            "documents": 3,
+            "draft": false
+          },
+          {
+            "name": "daily log",
+            "kind": "daily log",
+            "about": "What a day held.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Plan",
+                "about": ""
+              },
+              {
+                "title": "Log",
+                "about": ""
+              },
+              {
+                "title": "Open questions",
+                "about": ""
+              }
+            ],
+            "fields": [],
+            "fill_ins": [],
+            "documents": 3,
+            "draft": false
+          },
+          {
+            "name": "idea",
+            "kind": "idea",
+            "about": "Something worth trying.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Problem",
+                "about": ""
+              },
+              {
+                "title": "Approach",
+                "about": ""
+              },
+              {
+                "title": "Next steps",
+                "about": ""
+              }
+            ],
+            "fields": [
+              {
+                "name": "stage",
+                "help": "How far it has come; archived archives the document.",
+                "choices": [
+                  "captured",
+                  "researching",
+                  "designed",
+                  "building",
+                  "validated",
+                  "reusable",
+                  "in_use",
+                  "archived"
+                ],
+                "default": "captured",
+                "own": false
+              }
+            ],
+            "fill_ins": [],
+            "documents": 2,
+            "draft": false
+          },
+          {
+            "name": "system",
+            "kind": "design",
+            "about": "A service or component, and how it fits with the rest.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Context",
+                "about": "What exists today, who it is for, and what it talks to."
+              },
+              {
+                "title": "Goals and non-goals",
+                "about": "What this must do, and what it deliberately will not."
+              },
+              {
+                "title": "Options",
+                "about": "At least two real options, compared on named criteria in the trade-off table."
+              },
+              {
+                "title": "Decision",
+                "about": "The option picked, why, and what would make you change it."
+              },
+              {
+                "title": "Interfaces and contracts",
+                "about": "Inputs, outputs and schemas, each with its version."
+              },
+              {
+                "title": "Diagrams",
+                "about": "Mermaid text; the drawing follows as you type."
+              },
+              {
+                "title": "Risks and failure modes",
+                "about": "What can fail, how you will notice, and what happens then."
+              },
+              {
+                "title": "Open questions",
+                "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+              }
+            ],
+            "fields": [
+              {
+                "name": "stage",
+                "help": "How far it has come; archived archives the document.",
+                "choices": [
+                  "captured",
+                  "researching",
+                  "designed",
+                  "building",
+                  "validated",
+                  "reusable",
+                  "in_use",
+                  "archived"
+                ],
+                "default": "captured",
+                "own": false
+              }
+            ],
+            "fill_ins": [],
+            "documents": 2,
+            "draft": false
+          },
+          {
+            "name": "concept",
+            "kind": "concept",
+            "about": "What something is and how it works.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "What it is",
+                "about": ""
+              },
+              {
+                "title": "How it works",
+                "about": ""
+              },
+              {
+                "title": "Example",
+                "about": ""
+              },
+              {
+                "title": "See also",
+                "about": ""
+              }
+            ],
+            "fields": [],
+            "fill_ins": [],
+            "documents": 1,
+            "draft": false
+          },
+          {
+            "name": "problem",
+            "kind": "problem",
+            "about": "Something that went wrong, and why.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Symptoms",
+                "about": ""
+              },
+              {
+                "title": "Cause",
+                "about": ""
+              },
+              {
+                "title": "Fix",
+                "about": ""
+              },
+              {
+                "title": "Prevention",
+                "about": ""
+              }
+            ],
+            "fields": [],
+            "fill_ins": [],
+            "documents": 1,
+            "draft": false
+          },
+          {
+            "name": "data pipeline",
+            "kind": "design",
+            "about": "Moving data from its sources into the lake on a schedule.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Context",
+                "about": "What exists today, who it is for, and what it talks to."
+              },
+              {
+                "title": "Goals and non-goals",
+                "about": "What this must do, and what it deliberately will not."
+              },
+              {
+                "title": "Sources and targets",
+                "about": "Each source and target: who owns it, how much comes, how often it changes."
+              },
+              {
+                "title": "Options",
+                "about": "At least two real options, compared on named criteria in the trade-off table."
+              },
+              {
+                "title": "Decision",
+                "about": "The option picked, why, and what would make you change it."
+              },
+              {
+                "title": "Interfaces and contracts",
+                "about": "Inputs, outputs and schemas, each with its version."
+              },
+              {
+                "title": "Diagrams",
+                "about": "Mermaid text; the drawing follows as you type."
+              },
+              {
+                "title": "Schedule and backfill",
+                "about": "When it runs, how late it may be, and how the past is loaded."
+              },
+              {
+                "title": "Risks and failure modes",
+                "about": "What can fail, how you will notice, and what happens then."
+              },
+              {
+                "title": "Open questions",
+                "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+              }
+            ],
+            "fields": [
+              {
+                "name": "stage",
+                "help": "How far it has come; archived archives the document.",
+                "choices": [
+                  "captured",
+                  "researching",
+                  "designed",
+                  "building",
+                  "validated",
+                  "reusable",
+                  "in_use",
+                  "archived"
+                ],
+                "default": "captured",
+                "own": false
+              }
+            ],
+            "fill_ins": [],
+            "documents": 1,
+            "draft": false
+          },
+          {
+            "name": "api",
+            "kind": "design",
+            "about": "Operations other code calls, with typed params and errors.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Context",
+                "about": "What exists today, who it is for, and what it talks to."
+              },
+              {
+                "title": "Goals and non-goals",
+                "about": "What this must do, and what it deliberately will not."
+              },
+              {
+                "title": "Options",
+                "about": "At least two real options, compared on named criteria in the trade-off table."
+              },
+              {
+                "title": "Decision",
+                "about": "The option picked, why, and what would make you change it."
+              },
+              {
+                "title": "Interfaces and contracts",
+                "about": "Inputs, outputs and schemas, each with its version."
+              },
+              {
+                "title": "Endpoints",
+                "about": "Each operation: its name, its params, what it answers."
+              },
+              {
+                "title": "Errors and versioning",
+                "about": "The codes a caller can meet, and how a breaking change is made."
+              },
+              {
+                "title": "Diagrams",
+                "about": "Mermaid text; the drawing follows as you type."
+              },
+              {
+                "title": "Risks and failure modes",
+                "about": "What can fail, how you will notice, and what happens then."
+              },
+              {
+                "title": "Open questions",
+                "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+              }
+            ],
+            "fields": [
+              {
+                "name": "stage",
+                "help": "How far it has come; archived archives the document.",
+                "choices": [
+                  "captured",
+                  "researching",
+                  "designed",
+                  "building",
+                  "validated",
+                  "reusable",
+                  "in_use",
+                  "archived"
+                ],
+                "default": "captured",
+                "own": false
+              }
+            ],
+            "fill_ins": [],
+            "documents": 1,
+            "draft": false
+          },
+          {
+            "name": "data model",
+            "kind": "design",
+            "about": "Tables, keys and history for one domain.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Context",
+                "about": "What exists today, who it is for, and what it talks to."
+              },
+              {
+                "title": "Goals and non-goals",
+                "about": "What this must do, and what it deliberately will not."
+              },
+              {
+                "title": "Entities",
+                "about": "Each table: what one row of it is."
+              },
+              {
+                "title": "Options",
+                "about": "At least two real options, compared on named criteria in the trade-off table."
+              },
+              {
+                "title": "Decision",
+                "about": "The option picked, why, and what would make you change it."
+              },
+              {
+                "title": "Interfaces and contracts",
+                "about": "Inputs, outputs and schemas, each with its version."
+              },
+              {
+                "title": "Keys and history",
+                "about": "How a row is told from another, and what is kept when it changes."
+              },
+              {
+                "title": "Diagrams",
+                "about": "Mermaid text; the drawing follows as you type."
+              },
+              {
+                "title": "Risks and failure modes",
+                "about": "What can fail, how you will notice, and what happens then."
+              },
+              {
+                "title": "Open questions",
+                "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+              }
+            ],
+            "fields": [
+              {
+                "name": "stage",
+                "help": "How far it has come; archived archives the document.",
+                "choices": [
+                  "captured",
+                  "researching",
+                  "designed",
+                  "building",
+                  "validated",
+                  "reusable",
+                  "in_use",
+                  "archived"
+                ],
+                "default": "captured",
+                "own": false
+              }
+            ],
+            "fill_ins": [],
+            "documents": 1,
+            "draft": false
+          },
+          {
+            "name": "decision",
+            "kind": "decision",
+            "about": "What was decided, and why.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Context",
+                "about": ""
+              },
+              {
+                "title": "Options",
+                "about": ""
+              },
+              {
+                "title": "Decision",
+                "about": ""
+              },
+              {
+                "title": "Consequences",
+                "about": ""
+              }
+            ],
+            "fields": [
+              {
+                "name": "status",
+                "help": "Whether it was decided so.",
+                "choices": [
+                  "proposed",
+                  "accepted",
+                  "superseded",
+                  "rejected"
+                ],
+                "default": "proposed",
+                "own": false
+              }
+            ],
+            "fill_ins": [],
+            "documents": 1,
+            "draft": false
+          },
+          {
+            "name": "reference",
+            "kind": "reference",
+            "about": "Facts to look up.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Summary",
+                "about": ""
+              },
+              {
+                "title": "Details",
+                "about": ""
+              },
+              {
+                "title": "Source",
+                "about": ""
+              }
+            ],
+            "fields": [],
+            "fill_ins": [],
+            "documents": 1,
+            "draft": false
+          },
+          {
+            "name": "article",
+            "kind": "article",
+            "about": "A longer text to read.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Summary",
+                "about": ""
+              },
+              {
+                "title": "Text",
+                "about": ""
+              },
+              {
+                "title": "Sources",
+                "about": ""
+              }
+            ],
+            "fields": [],
+            "fill_ins": [],
+            "documents": 0,
+            "draft": false
+          },
+          {
+            "name": "research",
+            "kind": "research",
+            "about": "A question looked into.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Question",
+                "about": ""
+              },
+              {
+                "title": "Findings",
+                "about": ""
+              },
+              {
+                "title": "Conclusion",
+                "about": ""
+              },
+              {
+                "title": "Sources",
+                "about": ""
+              }
+            ],
+            "fields": [],
+            "fill_ins": [],
+            "documents": 0,
+            "draft": false
+          },
+          {
+            "name": "decision record",
+            "kind": "design",
+            "about": "One decision, the options weighed, and why.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Context",
+                "about": "What exists today, who it is for, and what it talks to."
+              },
+              {
+                "title": "Goals and non-goals",
+                "about": "What this must do, and what it deliberately will not."
+              },
+              {
+                "title": "Decision drivers",
+                "about": "What the decision has to answer to, by weight."
+              },
+              {
+                "title": "Options",
+                "about": "At least two real options, compared on named criteria in the trade-off table."
+              },
+              {
+                "title": "Decision",
+                "about": "The option picked, why, and what would make you change it."
+              },
+              {
+                "title": "Consequences",
+                "about": "What gets easier, and what gets harder."
+              },
+              {
+                "title": "Interfaces and contracts",
+                "about": "Inputs, outputs and schemas, each with its version."
+              },
+              {
+                "title": "Diagrams",
+                "about": "Mermaid text; the drawing follows as you type."
+              },
+              {
+                "title": "Risks and failure modes",
+                "about": "What can fail, how you will notice, and what happens then."
+              },
+              {
+                "title": "Open questions",
+                "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+              }
+            ],
+            "fields": [
+              {
+                "name": "stage",
+                "help": "How far it has come; archived archives the document.",
+                "choices": [
+                  "captured",
+                  "researching",
+                  "designed",
+                  "building",
+                  "validated",
+                  "reusable",
+                  "in_use",
+                  "archived"
+                ],
+                "default": "captured",
+                "own": false
+              }
+            ],
+            "fill_ins": [],
+            "documents": 0,
+            "draft": false
+          },
+          {
+            "name": "pattern",
+            "kind": "pattern",
+            "about": "A solution to use again.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Problem",
+                "about": ""
+              },
+              {
+                "title": "Solution",
+                "about": ""
+              },
+              {
+                "title": "When to use it",
+                "about": ""
+              },
+              {
+                "title": "Example",
+                "about": ""
+              }
+            ],
+            "fields": [],
+            "fill_ins": [],
+            "documents": 0,
+            "draft": false
+          },
+          {
+            "name": "runbook",
+            "kind": "runbook",
+            "about": "The steps of a task someone runs.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "When to use it",
+                "about": ""
+              },
+              {
+                "title": "Before you start",
+                "about": ""
+              },
+              {
+                "title": "Steps",
+                "about": ""
+              },
+              {
+                "title": "How to tell it worked",
+                "about": ""
+              },
+              {
+                "title": "If it fails",
+                "about": ""
+              }
+            ],
+            "fields": [],
+            "fill_ins": [],
+            "documents": 0,
+            "draft": false
+          },
+          {
+            "name": "case study",
+            "kind": "case study",
+            "about": "What was done once, and what came of it.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Situation",
+                "about": ""
+              },
+              {
+                "title": "What was done",
+                "about": ""
+              },
+              {
+                "title": "Result",
+                "about": ""
+              },
+              {
+                "title": "Lessons",
+                "about": ""
+              }
+            ],
+            "fields": [],
+            "fill_ins": [],
+            "documents": 0,
+            "draft": false
+          },
+          {
+            "name": "meeting notes",
+            "kind": "meeting notes",
+            "about": "What was said and agreed.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "People",
+                "about": ""
+              },
+              {
+                "title": "Agenda",
+                "about": ""
+              },
+              {
+                "title": "Notes",
+                "about": ""
+              },
+              {
+                "title": "Decisions",
+                "about": ""
+              },
+              {
+                "title": "Actions",
+                "about": ""
+              }
+            ],
+            "fields": [],
+            "fill_ins": [],
+            "documents": 0,
+            "draft": false
+          },
+          {
+            "name": "snippet",
+            "kind": "snippet",
+            "about": "Code to copy.",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "What it does",
+                "about": ""
+              },
+              {
+                "title": "Code",
+                "about": ""
+              },
+              {
+                "title": "Notes",
+                "about": ""
+              }
+            ],
+            "fields": [],
+            "fill_ins": [],
+            "documents": 0,
+            "draft": false
+          }
+        ],
+        "personal": [],
+        "warnings": []
+      },
+      "page": {
+        "name": "decision",
+        "kind": "decision",
+        "about": "What was decided, and why.",
+        "own": false,
+        "version": null,
+        "saved_at": null,
+        "id": null,
+        "sections": [
+          {
+            "title": "Context",
+            "about": ""
+          },
+          {
+            "title": "Options",
+            "about": ""
+          },
+          {
+            "title": "Decision",
+            "about": ""
+          },
+          {
+            "title": "Consequences",
+            "about": ""
+          }
+        ],
+        "fields": [
+          {
+            "name": "status",
+            "help": "Whether it was decided so.",
+            "choices": [
+              "proposed",
+              "accepted",
+              "superseded",
+              "rejected"
+            ],
+            "default": "proposed",
+            "own": false
+          }
+        ],
+        "fill_ins": [],
+        "diagrams": [],
+        "checklist": [],
+        "text": "## Context\n\n## Options\n\n## Decision\n\n## Consequences\n",
+        "in_use": null,
+        "latest": 0,
+        "builtin_sections": [
+          "Context",
+          "Options",
+          "Decision",
+          "Consequences"
+        ],
+        "level": "tenant",
+        "read_only": false,
+        "documents": 1,
+        "here": null,
+        "warnings": []
+      }
+    },
+    "first": {
+      "id": "01K00000000000000000000323",
+      "template": "decision",
+      "kind": "decision",
+      "version": 1,
+      "was": null,
+      "changed": true,
+      "bytes": 71,
+      "fields": 1,
+      "dry_run": false,
+      "undo": "01K00000000000000000000322",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000322",
+          "level": "acme",
+          "operation": "docs.template_save",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "saved": {
+      "id": "01K00000000000000000000323",
+      "template": "decision",
+      "kind": "decision",
+      "version": 2,
+      "was": 1,
+      "changed": true,
+      "bytes": 81,
+      "fields": 1,
+      "dry_run": false,
+      "undo": "01K00000000000000000000324",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000324",
+          "level": "acme",
+          "operation": "docs.template_save",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "same": {
+      "id": "01K00000000000000000000323",
+      "template": "decision",
+      "kind": "decision",
+      "version": 2,
+      "was": 2,
+      "changed": false,
+      "bytes": 81,
+      "fields": 1,
+      "dry_run": false,
+      "note": "it was so already; nothing changed",
+      "warnings": []
+    },
+    "list": {
+      "templates": [
+        {
+          "name": "note",
+          "kind": "note",
+          "about": "Anything written down.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Notes",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 3,
+          "draft": false
+        },
+        {
+          "name": "daily log",
+          "kind": "daily log",
+          "about": "What a day held.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Plan",
+              "about": ""
+            },
+            {
+              "title": "Log",
+              "about": ""
+            },
+            {
+              "title": "Open questions",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 3,
+          "draft": false
+        },
+        {
+          "name": "idea",
+          "kind": "idea",
+          "about": "Something worth trying.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Problem",
+              "about": ""
+            },
+            {
+              "title": "Approach",
+              "about": ""
+            },
+            {
+              "title": "Next steps",
+              "about": ""
+            }
+          ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
+          "documents": 2,
+          "draft": false
+        },
+        {
+          "name": "system",
+          "kind": "design",
+          "about": "A service or component, and how it fits with the rest.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
+          "documents": 2,
+          "draft": false
+        },
+        {
+          "name": "concept",
+          "kind": "concept",
+          "about": "What something is and how it works.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "What it is",
+              "about": ""
+            },
+            {
+              "title": "How it works",
+              "about": ""
+            },
+            {
+              "title": "Example",
+              "about": ""
+            },
+            {
+              "title": "See also",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 1,
+          "draft": false
+        },
+        {
+          "name": "problem",
+          "kind": "problem",
+          "about": "Something that went wrong, and why.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Symptoms",
+              "about": ""
+            },
+            {
+              "title": "Cause",
+              "about": ""
+            },
+            {
+              "title": "Fix",
+              "about": ""
+            },
+            {
+              "title": "Prevention",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 1,
+          "draft": false
+        },
+        {
+          "name": "data pipeline",
+          "kind": "design",
+          "about": "Moving data from its sources into the lake on a schedule.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Sources and targets",
+              "about": "Each source and target: who owns it, how much comes, how often it changes."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Schedule and backfill",
+              "about": "When it runs, how late it may be, and how the past is loaded."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
+          "documents": 1,
+          "draft": false
+        },
+        {
+          "name": "api",
+          "kind": "design",
+          "about": "Operations other code calls, with typed params and errors.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Endpoints",
+              "about": "Each operation: its name, its params, what it answers."
+            },
+            {
+              "title": "Errors and versioning",
+              "about": "The codes a caller can meet, and how a breaking change is made."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
+          "documents": 1,
+          "draft": false
+        },
+        {
+          "name": "data model",
+          "kind": "design",
+          "about": "Tables, keys and history for one domain.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Entities",
+              "about": "Each table: what one row of it is."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Keys and history",
+              "about": "How a row is told from another, and what is kept when it changes."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
+          "documents": 1,
+          "draft": false
+        },
+        {
+          "name": "decision",
+          "kind": "decision",
+          "about": "What was decided, and why.",
+          "own": true,
+          "version": 2,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "id": "01K00000000000000000000323",
+          "sections": [
+            {
+              "title": "Why",
+              "about": ""
+            },
+            {
+              "title": "What then",
+              "about": ""
+            },
+            {
+              "title": "Later",
+              "about": ""
+            }
+          ],
+          "fields": [
+            {
+              "name": "status",
+              "help": "Whether it was decided so.",
+              "choices": [
+                "proposed",
+                "accepted",
+                "superseded",
+                "rejected"
+              ],
+              "default": "proposed",
+              "own": false
+            },
+            {
+              "name": "outcome",
+              "help": "How it ended",
+              "choices": [
+                "kept",
+                "dropped"
+              ],
+              "default": "kept",
+              "own": true
+            }
+          ],
+          "fill_ins": [
+            "date",
+            "title",
+            "initiative"
+          ],
+          "documents": 1,
+          "draft": false
+        },
+        {
+          "name": "reference",
+          "kind": "reference",
+          "about": "Facts to look up.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Summary",
+              "about": ""
+            },
+            {
+              "title": "Details",
+              "about": ""
+            },
+            {
+              "title": "Source",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 1,
+          "draft": false
+        },
+        {
+          "name": "article",
+          "kind": "article",
+          "about": "A longer text to read.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Summary",
+              "about": ""
+            },
+            {
+              "title": "Text",
+              "about": ""
+            },
+            {
+              "title": "Sources",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "research",
+          "kind": "research",
+          "about": "A question looked into.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Question",
+              "about": ""
+            },
+            {
+              "title": "Findings",
+              "about": ""
+            },
+            {
+              "title": "Conclusion",
+              "about": ""
+            },
+            {
+              "title": "Sources",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "decision record",
+          "kind": "design",
+          "about": "One decision, the options weighed, and why.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Decision drivers",
+              "about": "What the decision has to answer to, by weight."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Consequences",
+              "about": "What gets easier, and what gets harder."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "pattern",
+          "kind": "pattern",
+          "about": "A solution to use again.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Problem",
+              "about": ""
+            },
+            {
+              "title": "Solution",
+              "about": ""
+            },
+            {
+              "title": "When to use it",
+              "about": ""
+            },
+            {
+              "title": "Example",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "runbook",
+          "kind": "runbook",
+          "about": "The steps of a task someone runs.",
+          "own": true,
+          "version": 1,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "id": "01K00000000000000000000326",
+          "sections": [
+            {
+              "title": "Of runbook",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [
+            "title"
+          ],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "case study",
+          "kind": "case study",
+          "about": "What was done once, and what came of it.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Situation",
+              "about": ""
+            },
+            {
+              "title": "What was done",
+              "about": ""
+            },
+            {
+              "title": "Result",
+              "about": ""
+            },
+            {
+              "title": "Lessons",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "meeting notes",
+          "kind": "meeting notes",
+          "about": "What was said and agreed.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "People",
+              "about": ""
+            },
+            {
+              "title": "Agenda",
+              "about": ""
+            },
+            {
+              "title": "Notes",
+              "about": ""
+            },
+            {
+              "title": "Decisions",
+              "about": ""
+            },
+            {
+              "title": "Actions",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "snippet",
+          "kind": "snippet",
+          "about": "Code to copy.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "What it does",
+              "about": ""
+            },
+            {
+              "title": "Code",
+              "about": ""
+            },
+            {
+              "title": "Notes",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        }
+      ],
+      "personal": [
+        {
+          "name": "personal:decision",
+          "kind": "decision",
+          "about": "What was decided, and why.",
+          "own": true,
+          "version": 1,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "id": "personal:01K00000000000000000000320",
+          "sections": [
+            {
+              "title": "Of decision",
+              "about": ""
+            }
+          ],
+          "fields": [
+            {
+              "name": "status",
+              "help": "Whether it was decided so.",
+              "choices": [
+                "proposed",
+                "accepted",
+                "superseded",
+                "rejected"
+              ],
+              "default": "proposed",
+              "own": false
+            }
+          ],
+          "fill_ins": [
+            "title"
+          ],
+          "read_only": true,
+          "here": {
+            "version": 2,
+            "is_copy": false
+          }
+        },
+        {
+          "name": "personal:runbook",
+          "kind": "runbook",
+          "about": "The steps of a task someone runs.",
+          "own": true,
+          "version": 1,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "id": "personal:01K00000000000000000000321",
+          "sections": [
+            {
+              "title": "Of runbook",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [
+            "title"
+          ],
+          "read_only": true,
+          "here": {
+            "version": 1,
+            "is_copy": true
+          }
+        }
+      ],
+      "warnings": []
+    },
+    "personal": {
+      "templates": [
+        {
+          "name": "note",
+          "kind": "note",
+          "about": "Anything written down.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Notes",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 2,
+          "draft": false
+        },
+        {
+          "name": "system",
+          "kind": "design",
+          "about": "A service or component, and how it fits with the rest.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
+          "documents": 2,
+          "draft": false
+        },
+        {
+          "name": "concept",
+          "kind": "concept",
+          "about": "What something is and how it works.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "What it is",
+              "about": ""
+            },
+            {
+              "title": "How it works",
+              "about": ""
+            },
+            {
+              "title": "Example",
+              "about": ""
+            },
+            {
+              "title": "See also",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 1,
+          "draft": false
+        },
+        {
+          "name": "daily log",
+          "kind": "daily log",
+          "about": "What a day held.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Plan",
+              "about": ""
+            },
+            {
+              "title": "Log",
+              "about": ""
+            },
+            {
+              "title": "Open questions",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "article",
+          "kind": "article",
+          "about": "A longer text to read.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Summary",
+              "about": ""
+            },
+            {
+              "title": "Text",
+              "about": ""
+            },
+            {
+              "title": "Sources",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "idea",
+          "kind": "idea",
+          "about": "Something worth trying.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Problem",
+              "about": ""
+            },
+            {
+              "title": "Approach",
+              "about": ""
+            },
+            {
+              "title": "Next steps",
+              "about": ""
+            }
+          ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "problem",
+          "kind": "problem",
+          "about": "Something that went wrong, and why.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Symptoms",
+              "about": ""
+            },
+            {
+              "title": "Cause",
+              "about": ""
+            },
+            {
+              "title": "Fix",
+              "about": ""
+            },
+            {
+              "title": "Prevention",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "research",
+          "kind": "research",
+          "about": "A question looked into.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Question",
+              "about": ""
+            },
+            {
+              "title": "Findings",
+              "about": ""
+            },
+            {
+              "title": "Conclusion",
+              "about": ""
+            },
+            {
+              "title": "Sources",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "data pipeline",
+          "kind": "design",
+          "about": "Moving data from its sources into the lake on a schedule.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Sources and targets",
+              "about": "Each source and target: who owns it, how much comes, how often it changes."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Schedule and backfill",
+              "about": "When it runs, how late it may be, and how the past is loaded."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "api",
+          "kind": "design",
+          "about": "Operations other code calls, with typed params and errors.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Endpoints",
+              "about": "Each operation: its name, its params, what it answers."
+            },
+            {
+              "title": "Errors and versioning",
+              "about": "The codes a caller can meet, and how a breaking change is made."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "data model",
+          "kind": "design",
+          "about": "Tables, keys and history for one domain.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Entities",
+              "about": "Each table: what one row of it is."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Keys and history",
+              "about": "How a row is told from another, and what is kept when it changes."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "decision record",
+          "kind": "design",
+          "about": "One decision, the options weighed, and why.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Decision drivers",
+              "about": "What the decision has to answer to, by weight."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Consequences",
+              "about": "What gets easier, and what gets harder."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured",
+              "own": false
+            }
+          ],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "decision",
+          "kind": "decision",
+          "about": "What was decided, and why.",
+          "own": true,
+          "version": 1,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "id": "01K00000000000000000000320",
+          "sections": [
+            {
+              "title": "Of decision",
+              "about": ""
+            }
+          ],
+          "fields": [
+            {
+              "name": "status",
+              "help": "Whether it was decided so.",
+              "choices": [
+                "proposed",
+                "accepted",
+                "superseded",
+                "rejected"
+              ],
+              "default": "proposed",
+              "own": false
+            }
+          ],
+          "fill_ins": [
+            "title"
+          ],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "pattern",
+          "kind": "pattern",
+          "about": "A solution to use again.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Problem",
+              "about": ""
+            },
+            {
+              "title": "Solution",
+              "about": ""
+            },
+            {
+              "title": "When to use it",
+              "about": ""
+            },
+            {
+              "title": "Example",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "runbook",
+          "kind": "runbook",
+          "about": "The steps of a task someone runs.",
+          "own": true,
+          "version": 1,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "id": "01K00000000000000000000321",
+          "sections": [
+            {
+              "title": "Of runbook",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [
+            "title"
+          ],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "case study",
+          "kind": "case study",
+          "about": "What was done once, and what came of it.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Situation",
+              "about": ""
+            },
+            {
+              "title": "What was done",
+              "about": ""
+            },
+            {
+              "title": "Result",
+              "about": ""
+            },
+            {
+              "title": "Lessons",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "meeting notes",
+          "kind": "meeting notes",
+          "about": "What was said and agreed.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "People",
+              "about": ""
+            },
+            {
+              "title": "Agenda",
+              "about": ""
+            },
+            {
+              "title": "Notes",
+              "about": ""
+            },
+            {
+              "title": "Decisions",
+              "about": ""
+            },
+            {
+              "title": "Actions",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "reference",
+          "kind": "reference",
+          "about": "Facts to look up.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Summary",
+              "about": ""
+            },
+            {
+              "title": "Details",
+              "about": ""
+            },
+            {
+              "title": "Source",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "snippet",
+          "kind": "snippet",
+          "about": "Code to copy.",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "What it does",
+              "about": ""
+            },
+            {
+              "title": "Code",
+              "about": ""
+            },
+            {
+              "title": "Notes",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        }
+      ],
+      "personal": [],
+      "warnings": []
+    },
+    "counts": {
+      "own": 2,
+      "warnings": []
+    },
+    "page": {
+      "name": "decision",
+      "kind": "decision",
+      "about": "What was decided, and why.",
+      "own": true,
+      "version": 2,
+      "saved_at": "2026-12-22T14:00:00.000+00:00",
+      "id": "01K00000000000000000000323",
+      "sections": [
+        {
+          "title": "Why",
+          "about": ""
+        },
+        {
+          "title": "What then",
+          "about": ""
+        },
+        {
+          "title": "Later",
+          "about": ""
+        }
+      ],
+      "fields": [
+        {
+          "name": "status",
+          "help": "Whether it was decided so.",
+          "choices": [
+            "proposed",
+            "accepted",
+            "superseded",
+            "rejected"
+          ],
+          "default": "proposed",
+          "own": false
+        },
+        {
+          "name": "outcome",
+          "help": "How it ended",
+          "choices": [
+            "kept",
+            "dropped"
+          ],
+          "default": "kept",
+          "own": true
+        }
+      ],
+      "fill_ins": [
+        "date",
+        "title",
+        "initiative"
+      ],
+      "diagrams": [],
+      "checklist": [],
+      "text": "# {{title}}\n\n<b>{{date}}</b>, for {{initiative}}\n\n## Why\n\n## What then\n\n## Later\n",
+      "in_use": 2,
+      "latest": 2,
+      "builtin_sections": [
+        "Context",
+        "Options",
+        "Decision",
+        "Consequences"
+      ],
+      "level": "tenant",
+      "read_only": false,
+      "documents": 1,
+      "here": null,
+      "warnings": []
+    },
+    "earlier": {
+      "name": "decision",
+      "kind": "decision",
+      "about": "What was decided, and why.",
+      "own": true,
+      "version": 1,
+      "saved_at": "2026-12-22T14:00:00.000+00:00",
+      "id": "01K00000000000000000000323",
+      "sections": [
+        {
+          "title": "Why",
+          "about": ""
+        },
+        {
+          "title": "What then",
+          "about": ""
+        }
+      ],
+      "fields": [
+        {
+          "name": "status",
+          "help": "Whether it was decided so.",
+          "choices": [
+            "proposed",
+            "accepted",
+            "superseded",
+            "rejected"
+          ],
+          "default": "proposed",
+          "own": false
+        },
+        {
+          "name": "outcome",
+          "help": "How it ended",
+          "choices": [
+            "kept",
+            "dropped"
+          ],
+          "default": "kept",
+          "own": true
+        }
+      ],
+      "fill_ins": [
+        "date",
+        "title",
+        "initiative"
+      ],
+      "diagrams": [],
+      "checklist": [],
+      "text": "# {{title}}\n\n<b>{{date}}</b>, for {{initiative}}\n\n## Why\n\n## What then\n",
+      "in_use": 2,
+      "latest": 2,
+      "builtin_sections": [
+        "Context",
+        "Options",
+        "Decision",
+        "Consequences"
+      ],
+      "level": "tenant",
+      "read_only": false,
+      "documents": 1,
+      "here": null,
+      "warnings": []
+    },
+    "theirs": {
+      "name": "personal:runbook",
+      "kind": "runbook",
+      "about": "The steps of a task someone runs.",
+      "own": true,
+      "version": 1,
+      "saved_at": "2026-12-22T14:00:00.000+00:00",
+      "id": "personal:01K00000000000000000000321",
+      "sections": [
+        {
+          "title": "Of runbook",
+          "about": ""
+        }
+      ],
+      "fields": [],
+      "fill_ins": [
+        "title"
+      ],
+      "diagrams": [],
+      "checklist": [],
+      "text": "# {{title}}\n\n## Of runbook\n",
+      "in_use": 1,
+      "latest": 1,
+      "builtin_sections": [
+        "When to use it",
+        "Before you start",
+        "Steps",
+        "How to tell it worked",
+        "If it fails"
+      ],
+      "level": "personal",
+      "read_only": true,
+      "documents": null,
+      "here": null,
+      "warnings": []
+    },
+    "copied": {
+      "name": "runbook",
+      "kind": "runbook",
+      "about": "The steps of a task someone runs.",
+      "own": true,
+      "version": 1,
+      "saved_at": "2026-12-22T14:00:00.000+00:00",
+      "id": "01K00000000000000000000326",
+      "sections": [
+        {
+          "title": "Of runbook",
+          "about": ""
+        }
+      ],
+      "fields": [],
+      "fill_ins": [
+        "title"
+      ],
+      "diagrams": [],
+      "checklist": [],
+      "text": "# {{title}}\n\n## Of runbook\n",
+      "in_use": 1,
+      "latest": 1,
+      "builtin_sections": [
+        "When to use it",
+        "Before you start",
+        "Steps",
+        "How to tell it worked",
+        "If it fails"
+      ],
+      "level": "tenant",
+      "read_only": false,
+      "documents": 0,
+      "here": null,
+      "warnings": []
+    },
+    "copied_from": {
+      "name": "personal:runbook",
+      "kind": "runbook",
+      "about": "The steps of a task someone runs.",
+      "own": true,
+      "version": 1,
+      "saved_at": "2026-12-22T14:00:00.000+00:00",
+      "id": "personal:01K00000000000000000000321",
+      "sections": [
+        {
+          "title": "Of runbook",
+          "about": ""
+        }
+      ],
+      "fields": [],
+      "fill_ins": [
+        "title"
+      ],
+      "diagrams": [],
+      "checklist": [],
+      "text": "# {{title}}\n\n## Of runbook\n",
+      "in_use": 1,
+      "latest": 1,
+      "builtin_sections": [
+        "When to use it",
+        "Before you start",
+        "Steps",
+        "How to tell it worked",
+        "If it fails"
+      ],
+      "level": "personal",
+      "read_only": true,
+      "documents": null,
+      "here": {
+        "version": 1,
+        "is_copy": true
+      },
+      "warnings": []
+    },
+    "copy": {
+      "type": "template",
+      "name": "runbook template",
+      "id": "01K00000000000000000000326",
+      "original": "personal:runbook template",
+      "from": "personal:01K00000000000000000000321",
+      "revision": "1",
+      "names": [],
+      "pins": [],
+      "notes": [],
+      "earlier": [],
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000325",
+          "level": "acme",
+          "operation": "tenant.use_here",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "versions": {
+      "versions": [
+        {
+          "version": 2,
+          "in_use": true,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "bytes": 81,
+          "fields": 1
+        },
+        {
+          "version": 1,
+          "in_use": false,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "bytes": 71,
+          "fields": 1
+        }
+      ],
+      "warnings": []
+    },
+    "unknown": {
+      "error": {
+        "code": "FILL_IN_UNKNOWN",
+        "message": "line 1 has a fill-in that there is not",
+        "hint": "Did you mean `title`? Fill-ins: date, initiative, title. To have it as text, put a backslash before it: \\{{...}}"
+      }
+    },
+    "unnamed": {
+      "error": {
+        "code": "SECTION_UNNAMED",
+        "message": "line 3 begins a section that has no name",
+        "hint": "Type its name after the #, or take the line out."
+      }
+    },
+    "changed": {
+      "error": {
+        "code": "TEMPLATE_CHANGED",
+        "message": "the template was changed since: version 2 is used now, and nothing was changed",
+        "hint": "Read it (toft docs template-show decision), then change what is there now."
+      }
+    },
+    "warned": {
+      "id": "01K00000000000000000000328",
+      "template": "daily log",
+      "kind": "daily log",
+      "version": 1,
+      "was": null,
+      "changed": true,
+      "bytes": 8,
+      "fields": 0,
+      "dry_run": false,
+      "undo": "01K00000000000000000000327",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000327",
+          "level": "acme",
+          "operation": "docs.template_save",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": [
+        {
+          "code": "SECTION_USED",
+          "message": "toft itself uses the sections “Log” and “Open questions”, which this template has not",
+          "hint": "Put it back if you miss it: without “Log” the first line that is added makes that section again, at the end; without “Open questions” the Review queue finds no open question in one."
+        }
+      ]
+    },
+    "reset": {
+      "id": "01K00000000000000000000323",
+      "template": "decision",
+      "kind": "decision",
+      "was": 2,
+      "changed": true,
+      "dry_run": false,
+      "undo": "01K00000000000000000000329",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000329",
+          "level": "acme",
+          "operation": "docs.template_reset",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    }
+  },
+  "review": {
+    "empty": {
+      "unsorted": [],
+      "questions": [],
+      "stale": [],
+      "counts": {
+        "unsorted": 0,
+        "questions": 0,
+        "stale": 0
+      },
+      "days": 90,
+      "kinds": [
+        "note",
+        "concept",
+        "article",
+        "idea",
+        "problem",
+        "research",
+        "design",
+        "decision",
+        "pattern",
+        "runbook",
+        "case study",
+        "meeting notes",
+        "reference",
+        "snippet"
+      ],
+      "warnings": []
+    },
+    "found": {
+      "unsorted": [
+        {
+          "name": "Sales load <b>failed</b> with ORA-01555",
+          "kind": "note",
+          "status": null,
+          "captured": "2026-12-22T14:00:00.000+00:00",
+          "due": null,
+          "tags": "",
+          "suggested": "problem",
+          "initiative": null,
+          "why": "it says that something failed",
+          "id": "01K00000000000000000000330",
+          "type": "document",
+          "initiative_id": null
+        }
+      ],
+      "questions": [
+        {
+          "title": "Lake",
+          "open": 2,
+          "ticked": 1,
+          "kind": "decision",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "id": "01K00000000000000000000331",
+          "questions": [
+            {
+              "line": 5,
+              "question": "Who <b>owns</b> it?",
+              "more": "Ask Bo.",
+              "key": "7c1dd3a27d451104a57d49d645116bed"
+            },
+            {
+              "line": 7,
+              "question": "Until when?",
+              "more": "",
+              "key": "0f383aa94bee1d9a97b84e25e9df208e"
+            }
+          ]
+        }
+      ],
+      "stale": [
+        {
+          "title": "Lanes",
+          "type": "document",
+          "kind": "runbook",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "said_at": null,
+          "links": 0,
+          "id": "01K00000000000000000000333"
+        },
+        {
+          "title": "How rates are loaded",
+          "type": "document",
+          "kind": "runbook",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "said_at": null,
+          "links": 0,
+          "id": "01K00000000000000000000332"
+        }
+      ],
+      "counts": {
+        "unsorted": 1,
+        "questions": 1,
+        "stale": 2
+      },
+      "days": 90,
+      "kinds": [
+        "note",
+        "concept",
+        "article",
+        "idea",
+        "problem",
+        "research",
+        "design",
+        "decision",
+        "pattern",
+        "runbook",
+        "case study",
+        "meeting notes",
+        "reference",
+        "snippet"
+      ],
+      "warnings": []
+    },
+    "counts": {
+      "waiting": 3,
+      "warnings": []
+    },
+    "right": {
+      "id": "01K00000000000000000000332",
+      "title": "How rates are loaded",
+      "type": "document",
+      "said_at": "2026-12-22T14:00:00.000+00:00",
+      "again": "2027-03-22",
+      "undo": "01K00000000000000000000334",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000334",
+          "level": "queue",
+          "operation": "docs.still_right",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "ticked": {
+      "id": "01K00000000000000000000331",
+      "title": "Lake",
+      "question": "Who <b>owns</b> it?",
+      "left": 1,
+      "version": 2,
+      "edit": 2,
+      "undo": "01K00000000000000000000335",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000335",
+          "level": "queue",
+          "operation": "docs.tick_question",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "refused": {
+      "error": {
+        "code": "QUESTION_CHANGED",
+        "message": "no open question of the document is that one: it was ticked or changed since, or it never was one",
+        "hint": "Nothing was ticked. See what waits: toft docs review"
+      }
+    }
+  },
   "today": {
     "empty": {
       "tasks": {
@@ -19657,14 +22966,14 @@
               "tags": [],
               "closed_at": null,
               "edit": 1,
-              "id": "01K00000000000000000000323",
+              "id": "01K00000000000000000000339",
               "level": "tenant",
               "read_only": false,
               "note": null,
               "runs": [
                 {
                   "type": "pipeline",
-                  "id": "01K00000000000000000000322",
+                  "id": "01K00000000000000000000338",
                   "name": "load",
                   "known": true,
                   "last_status": null,
@@ -19690,7 +22999,7 @@
               "tags": [],
               "closed_at": null,
               "edit": 1,
-              "id": "01K00000000000000000000324",
+              "id": "01K00000000000000000000340",
               "level": "tenant",
               "read_only": false,
               "note": null,
@@ -19713,7 +23022,7 @@
               "tags": [],
               "closed_at": null,
               "edit": 2,
-              "id": "01K00000000000000000000325",
+              "id": "01K00000000000000000000341",
               "level": "tenant",
               "read_only": false,
               "note": "Chase: the <i>DBA</i> team",
@@ -19736,18 +23045,18 @@
               "tags": [],
               "closed_at": null,
               "edit": 1,
-              "id": "01K00000000000000000000326",
+              "id": "01K00000000000000000000342",
               "level": "tenant",
               "read_only": false,
               "note": null,
               "runs": [
                 {
                   "type": "preset",
-                  "id": "01K00000000000000000000320",
+                  "id": "01K00000000000000000000336",
                   "name": "scopes",
                   "known": true,
                   "last_status": "success",
-                  "last_run": "01K00000000000000000000321",
+                  "last_run": "01K00000000000000000000337",
                   "last_at": "2026-12-22T14:00:00.000+00:00"
                 }
               ]
@@ -19764,7 +23073,7 @@
         "week": 52,
         "at": "2026-12-22T14:00:00.000+00:00",
         "log": {
-          "id": "01K00000000000000000000328",
+          "id": "01K00000000000000000000344",
           "title": "Daily log 2026-12-22",
           "status": "active",
           "restore_by": null,
@@ -19781,7 +23090,7 @@
                 {
                   "text": "Load the <b>ledger</b>",
                   "to": {
-                    "id": "01K00000000000000000000323",
+                    "id": "01K00000000000000000000339",
                     "type": "task",
                     "kind": null,
                     "name": "Load the <b>ledger</b>",
@@ -19813,13 +23122,13 @@
                   "tags": [],
                   "closed_at": null,
                   "edit": 1,
-                  "id": "01K00000000000000000000323",
+                  "id": "01K00000000000000000000339",
                   "level": "tenant",
                   "read_only": false
                 }
               ],
               "alike": 0,
-              "closes": "01K00000000000000000000323"
+              "closes": "01K00000000000000000000339"
             },
             {
               "line": 4,
@@ -19830,7 +23139,7 @@
                 {
                   "text": "Send the figures",
                   "to": {
-                    "id": "01K00000000000000000000324",
+                    "id": "01K00000000000000000000340",
                     "type": "task",
                     "kind": null,
                     "name": "Send the figures",
@@ -19844,7 +23153,7 @@
                 {
                   "text": "Later",
                   "to": {
-                    "id": "01K00000000000000000000327",
+                    "id": "01K00000000000000000000343",
                     "type": "task",
                     "kind": null,
                     "name": "Later",
@@ -19872,7 +23181,7 @@
                   "tags": [],
                   "closed_at": null,
                   "edit": 1,
-                  "id": "01K00000000000000000000324",
+                  "id": "01K00000000000000000000340",
                   "level": "tenant",
                   "read_only": false
                 },
@@ -19893,7 +23202,7 @@
                   "tags": [],
                   "closed_at": null,
                   "edit": 1,
-                  "id": "01K00000000000000000000327",
+                  "id": "01K00000000000000000000343",
                   "level": "tenant",
                   "read_only": false
                 }
@@ -19982,7 +23291,7 @@
                 {
                   "text": "See the scopes",
                   "to": {
-                    "id": "01K00000000000000000000326",
+                    "id": "01K00000000000000000000342",
                     "type": "task",
                     "kind": null,
                     "name": "See the scopes",
@@ -20004,7 +23313,7 @@
         "running": {
           "runs": [
             {
-              "run_id": "01K00000000000000000000335",
+              "run_id": "01K00000000000000000000351",
               "operation": "echo.register",
               "level": "tenant",
               "status": "running",
@@ -20039,7 +23348,7 @@
         "failures": {
           "runs": [
             {
-              "run_id": "01K00000000000000000000331",
+              "run_id": "01K00000000000000000000347",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -20059,7 +23368,7 @@
               "older": false
             },
             {
-              "run_id": "01K00000000000000000000330",
+              "run_id": "01K00000000000000000000346",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -20076,13 +23385,13 @@
               "error": "no scope 'raw'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
               "ran_well": {
-                "run_id": "01K00000000000000000000332",
+                "run_id": "01K00000000000000000000348",
                 "at": "2026-12-22T14:00:00.000+00:00"
               },
               "older": false
             },
             {
-              "run_id": "01K00000000000000000000329",
+              "run_id": "01K00000000000000000000345",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -20128,7 +23437,7 @@
               "suggested": "idea",
               "initiative": null,
               "why": "it was captured as one",
-              "id": "01K00000000000000000000334",
+              "id": "01K00000000000000000000350",
               "type": "document",
               "initiative_id": null
             },
@@ -20142,7 +23451,7 @@
               "suggested": "task",
               "initiative": null,
               "why": "it is a task",
-              "id": "01K00000000000000000000333",
+              "id": "01K00000000000000000000349",
               "type": "task",
               "initiative_id": null
             }
@@ -20206,21 +23515,21 @@
         "waiting": [
           {
             "title": "Grants on the slot",
-            "id": "01K00000000000000000000325"
+            "id": "01K00000000000000000000341"
           }
         ],
         "next": [
           {
             "title": "Load the <b>ledger</b>",
-            "id": "01K00000000000000000000323"
+            "id": "01K00000000000000000000339"
           },
           {
             "title": "Send the figures",
-            "id": "01K00000000000000000000324"
+            "id": "01K00000000000000000000340"
           },
           {
             "title": "See the scopes",
-            "id": "01K00000000000000000000326"
+            "id": "01K00000000000000000000342"
           }
         ],
         "text": "Waiting\n- Grants on the slot\n\nNext\n- Load the <b>ledger</b>\n- Send the figures\n- See the scopes"
@@ -20236,19 +23545,19 @@
       "warnings": []
     },
     "ticked": {
-      "id": "01K00000000000000000000328",
+      "id": "01K00000000000000000000344",
       "day": "2026-12-22",
       "line": 3,
       "text": "Load the <b>ledger</b> before ten",
-      "task": "01K00000000000000000000323",
+      "task": "01K00000000000000000000339",
       "title": "Load the <b>ledger</b>",
       "next_due": null,
       "subtasks_open": 0,
       "already": false,
-      "undo": "01K00000000000000000000336",
+      "undo": "01K00000000000000000000352",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000336",
+          "run_id": "01K00000000000000000000352",
           "level": "depot",
           "operation": "day.tick",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -20265,7 +23574,7 @@
       }
     },
     "line": {
-      "id": "01K00000000000000000000328",
+      "id": "01K00000000000000000000344",
       "title": "Daily log 2026-12-22",
       "day": "2026-12-22",
       "at": "2026-12-22T14:00:00.000+00:00",
@@ -20273,10 +23582,10 @@
       "made": false,
       "version": 4,
       "edit": 4,
-      "undo": "01K00000000000000000000337",
+      "undo": "01K00000000000000000000353",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000337",
+          "run_id": "01K00000000000000000000353",
           "level": "depot",
           "operation": "docs.daily_line",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -20289,10 +23598,10 @@
       "seen": 1,
       "left": 0,
       "since": "2026-12-22T14:00:00.000+00:00",
-      "undo": "01K00000000000000000000338",
+      "undo": "01K00000000000000000000354",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000338",
+          "run_id": "01K00000000000000000000354",
           "level": "depot",
           "operation": "day.seen",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -20308,7 +23617,7 @@
       "failures": {
         "runs": [
           {
-            "run_id": "01K00000000000000000000331",
+            "run_id": "01K00000000000000000000347",
             "operation": "storage.show",
             "level": "tenant",
             "status": "failed",
@@ -20328,7 +23637,7 @@
             "older": false
           },
           {
-            "run_id": "01K00000000000000000000330",
+            "run_id": "01K00000000000000000000346",
             "operation": "storage.show",
             "level": "tenant",
             "status": "failed",
@@ -20345,7 +23654,7 @@
             "error": "no scope 'raw'",
             "ended_at": "2026-12-22T14:00:07.000+00:00",
             "ran_well": {
-              "run_id": "01K00000000000000000000332",
+              "run_id": "01K00000000000000000000348",
               "at": "2026-12-22T14:00:00.000+00:00"
             },
             "older": false
@@ -20487,7 +23796,7 @@
               "tags": [],
               "closed_at": "2026-12-22T14:00:00.000+00:00",
               "edit": 2,
-              "id": "01K00000000000000000000344",
+              "id": "01K00000000000000000000360",
               "level": "tenant",
               "read_only": false
             },
@@ -20502,13 +23811,13 @@
               "subtasks": 0,
               "subtasks_done": 0,
               "part_of": "Load the <b>ledger</b>",
-              "parent_id": "01K00000000000000000000341",
+              "parent_id": "01K00000000000000000000357",
               "initiatives": [],
               "initiative_ids": [],
               "tags": [],
               "closed_at": "2026-12-22T14:00:00.000+00:00",
               "edit": 2,
-              "id": "01K00000000000000000000342",
+              "id": "01K00000000000000000000358",
               "level": "tenant",
               "read_only": false
             }
@@ -20551,7 +23860,7 @@
               "tags": [],
               "closed_at": null,
               "edit": 1,
-              "id": "01K00000000000000000000346",
+              "id": "01K00000000000000000000362",
               "level": "tenant",
               "read_only": false,
               "steps": []
@@ -20573,12 +23882,12 @@
               "tags": [],
               "closed_at": null,
               "edit": 1,
-              "id": "01K00000000000000000000341",
+              "id": "01K00000000000000000000357",
               "level": "tenant",
               "read_only": false,
               "steps": [
                 {
-                  "id": "01K00000000000000000000343",
+                  "id": "01K00000000000000000000359",
                   "edit": 1
                 }
               ]
@@ -20600,7 +23909,7 @@
               "tags": [],
               "closed_at": null,
               "edit": 2,
-              "id": "01K00000000000000000000347",
+              "id": "01K00000000000000000000363",
               "level": "tenant",
               "read_only": false,
               "steps": []
@@ -20617,7 +23926,7 @@
               "suggested": "reference",
               "initiative": null,
               "why": "it is a link",
-              "id": "01K00000000000000000000352",
+              "id": "01K00000000000000000000368",
               "type": "document",
               "initiative_id": null
             },
@@ -20631,7 +23940,7 @@
               "suggested": "idea",
               "initiative": null,
               "why": "it was captured as one",
-              "id": "01K00000000000000000000351",
+              "id": "01K00000000000000000000367",
               "type": "document",
               "initiative_id": null
             }
@@ -20657,7 +23966,7 @@
                 "tags": [],
                 "closed_at": null,
                 "edit": 1,
-                "id": "01K00000000000000000000348",
+                "id": "01K00000000000000000000364",
                 "level": "tenant",
                 "read_only": false
               },
@@ -20678,7 +23987,7 @@
                 "tags": [],
                 "closed_at": null,
                 "edit": 1,
-                "id": "01K00000000000000000000345",
+                "id": "01K00000000000000000000361",
                 "level": "tenant",
                 "read_only": false
               }
@@ -20711,7 +24020,7 @@
               "draft": false,
               "written": "2026-12-22T14:00:00.000+00:00",
               "status": "active",
-              "id": "01K00000000000000000000352"
+              "id": "01K00000000000000000000368"
             },
             {
               "title": "Why is <b>raw</b> so large",
@@ -20721,7 +24030,7 @@
               "draft": false,
               "written": "2026-12-22T14:00:00.000+00:00",
               "status": "active",
-              "id": "01K00000000000000000000351"
+              "id": "01K00000000000000000000367"
             },
             {
               "title": "Extract by SCN",
@@ -20731,7 +24040,7 @@
               "draft": false,
               "written": "2026-12-22T14:00:00.000+00:00",
               "status": "active",
-              "id": "01K00000000000000000000349"
+              "id": "01K00000000000000000000365"
             },
             {
               "title": "Runbook <b>slots</b>",
@@ -20741,14 +24050,14 @@
               "draft": false,
               "written": "2026-12-22T14:00:00.000+00:00",
               "status": "active",
-              "id": "01K00000000000000000000339"
+              "id": "01K00000000000000000000355"
             }
           ],
           "total": 4,
           "logs": [
             {
               "day": "2026-12-22",
-              "id": "01K00000000000000000000350"
+              "id": "01K00000000000000000000366"
             }
           ]
         },
@@ -20770,7 +24079,7 @@
         "failed": {
           "runs": [
             {
-              "run_id": "01K00000000000000000000353",
+              "run_id": "01K00000000000000000000369",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -20789,7 +24098,7 @@
               "ran_well": null
             },
             {
-              "run_id": "01K00000000000000000000354",
+              "run_id": "01K00000000000000000000370",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -20806,7 +24115,7 @@
               "error": "no scope 'raw'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
               "ran_well": {
-                "run_id": "01K00000000000000000000355",
+                "run_id": "01K00000000000000000000371",
                 "at": "2026-12-22T14:00:00.000+00:00"
               }
             }
@@ -20851,7 +24160,7 @@
               "tags": [],
               "closed_at": "2026-12-22T14:00:00.000+00:00",
               "edit": 2,
-              "id": "01K00000000000000000000340",
+              "id": "01K00000000000000000000356",
               "level": "tenant",
               "read_only": false
             }
@@ -20894,7 +24203,7 @@
               "tags": [],
               "closed_at": null,
               "edit": 1,
-              "id": "01K00000000000000000000346",
+              "id": "01K00000000000000000000362",
               "level": "tenant",
               "read_only": false,
               "steps": []
@@ -20916,12 +24225,12 @@
               "tags": [],
               "closed_at": null,
               "edit": 1,
-              "id": "01K00000000000000000000341",
+              "id": "01K00000000000000000000357",
               "level": "tenant",
               "read_only": false,
               "steps": [
                 {
-                  "id": "01K00000000000000000000343",
+                  "id": "01K00000000000000000000359",
                   "edit": 1
                 }
               ]
@@ -20943,7 +24252,7 @@
               "tags": [],
               "closed_at": null,
               "edit": 2,
-              "id": "01K00000000000000000000347",
+              "id": "01K00000000000000000000363",
               "level": "tenant",
               "read_only": false,
               "steps": []
@@ -20960,7 +24269,7 @@
               "suggested": "reference",
               "initiative": null,
               "why": "it is a link",
-              "id": "01K00000000000000000000352",
+              "id": "01K00000000000000000000368",
               "type": "document",
               "initiative_id": null
             },
@@ -20974,7 +24283,7 @@
               "suggested": "idea",
               "initiative": null,
               "why": "it was captured as one",
-              "id": "01K00000000000000000000351",
+              "id": "01K00000000000000000000367",
               "type": "document",
               "initiative_id": null
             }
@@ -21000,7 +24309,7 @@
                 "tags": [],
                 "closed_at": null,
                 "edit": 1,
-                "id": "01K00000000000000000000348",
+                "id": "01K00000000000000000000364",
                 "level": "tenant",
                 "read_only": false
               },
@@ -21021,7 +24330,7 @@
                 "tags": [],
                 "closed_at": null,
                 "edit": 1,
-                "id": "01K00000000000000000000345",
+                "id": "01K00000000000000000000361",
                 "level": "tenant",
                 "read_only": false
               }
@@ -21094,28 +24403,28 @@
         "done": [
           {
             "title": "Agree the columns",
-            "id": "01K00000000000000000000340"
+            "id": "01K00000000000000000000356"
           }
         ],
         "in_progress": [],
         "waiting": [
           {
             "title": "The slot’s owner",
-            "id": "01K00000000000000000000347"
+            "id": "01K00000000000000000000363"
           }
         ],
         "next": [
           {
             "title": "Ask for the grant",
-            "id": "01K00000000000000000000346"
+            "id": "01K00000000000000000000362"
           },
           {
             "title": "Cut over",
-            "id": "01K00000000000000000000348"
+            "id": "01K00000000000000000000364"
           },
           {
             "title": "Send the figures",
-            "id": "01K00000000000000000000345"
+            "id": "01K00000000000000000000361"
           }
         ],
         "text": "Done\n- Agree the columns\n\nWaiting\n- The slot’s owner\n\nNext\n- Ask for the grant\n- Cut over\n- Send the figures"
@@ -21139,7 +24448,7 @@
       "dry_run": false,
       "tasks": [
         {
-          "id": "01K00000000000000000000346",
+          "id": "01K00000000000000000000362",
           "title": "Ask for the grant",
           "was": "2026-12-18",
           "due": "2026-12-28",
@@ -21148,10 +24457,10 @@
           "repeats": null
         }
       ],
-      "undo": "01K00000000000000000000356",
+      "undo": "01K00000000000000000000372",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000356",
+          "run_id": "01K00000000000000000000372",
           "level": "harbour",
           "operation": "work.set_due",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -21169,7 +24478,7 @@
       "dry_run": false,
       "tasks": [
         {
-          "id": "01K00000000000000000000341",
+          "id": "01K00000000000000000000357",
           "title": "Load the <b>ledger</b>",
           "was": "open",
           "status": "dropped",
@@ -21180,7 +24489,7 @@
           "subtasks_open": 1
         },
         {
-          "id": "01K00000000000000000000343",
+          "id": "01K00000000000000000000359",
           "title": "See the totals",
           "was": "open",
           "status": "dropped",
@@ -21192,10 +24501,10 @@
         }
       ],
       "note": "1 subtask(s) still open: toft work list --subtasks",
-      "undo": "01K00000000000000000000357",
+      "undo": "01K00000000000000000000373",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000357",
+          "run_id": "01K00000000000000000000373",
           "level": "harbour",
           "operation": "work.set_status",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -21210,7 +24519,7 @@
       "dry_run": false,
       "captures": [
         {
-          "id": "01K00000000000000000000351",
+          "id": "01K00000000000000000000367",
           "name": "Why is <b>raw</b> so large",
           "was": "idea",
           "now": "task",
@@ -21219,10 +24528,10 @@
           "why": null
         }
       ],
-      "undo": "01K00000000000000000000358",
+      "undo": "01K00000000000000000000374",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000358",
+          "run_id": "01K00000000000000000000374",
           "level": "harbour",
           "operation": "inbox.sort",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -21250,16 +24559,16 @@
       "first": "2026-12-21",
       "last": "2026-12-27",
       "title": "Weekly review 2026-W52",
-      "id": "01K00000000000000000000361",
+      "id": "01K00000000000000000000377",
       "done": 2,
       "dropped": 2,
       "planned": 6,
       "written": 2,
       "failed": 2,
-      "undo": "01K00000000000000000000360",
+      "undo": "01K00000000000000000000376",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000360",
+          "run_id": "01K00000000000000000000376",
           "level": "harbour",
           "operation": "day.week_finish",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -21280,8 +24589,8 @@
           "at": "2026-12-22T14:00:00.000+00:00",
           "document": "Weekly review 2026-W52",
           "state": "there",
-          "id": "01K00000000000000000000361",
-          "hint": "Read it: toft docs show 01K00000000000000000000361"
+          "id": "01K00000000000000000000377",
+          "hint": "Read it: toft docs show 01K00000000000000000000377"
         },
         "before": {
           "week": "2026-W51",
@@ -21307,7 +24616,7 @@
               "tags": [],
               "closed_at": "2026-12-22T14:00:00.000+00:00",
               "edit": 2,
-              "id": "01K00000000000000000000344",
+              "id": "01K00000000000000000000360",
               "level": "tenant",
               "read_only": false
             },
@@ -21322,13 +24631,13 @@
               "subtasks": 0,
               "subtasks_done": 0,
               "part_of": "Load the <b>ledger</b>",
-              "parent_id": "01K00000000000000000000341",
+              "parent_id": "01K00000000000000000000357",
               "initiatives": [],
               "initiative_ids": [],
               "tags": [],
               "closed_at": "2026-12-22T14:00:00.000+00:00",
               "edit": 2,
-              "id": "01K00000000000000000000342",
+              "id": "01K00000000000000000000358",
               "level": "tenant",
               "read_only": false
             }
@@ -21349,8 +24658,8 @@
           "at": "2026-12-22T14:00:00.000+00:00",
           "document": "Weekly review 2026-W52",
           "state": "there",
-          "id": "01K00000000000000000000361",
-          "hint": "Read it: toft docs show 01K00000000000000000000361"
+          "id": "01K00000000000000000000377",
+          "hint": "Read it: toft docs show 01K00000000000000000000377"
         },
         "before": {
           "week": "2026-W51",
@@ -21382,7 +24691,7 @@
                 "tags": [],
                 "closed_at": null,
                 "edit": 3,
-                "id": "01K00000000000000000000347",
+                "id": "01K00000000000000000000363",
                 "level": "tenant",
                 "read_only": false
               },
@@ -21403,7 +24712,7 @@
                 "tags": [],
                 "closed_at": null,
                 "edit": 1,
-                "id": "01K00000000000000000000359",
+                "id": "01K00000000000000000000375",
                 "level": "tenant",
                 "read_only": false
               },
@@ -21424,7 +24733,7 @@
                 "tags": [],
                 "closed_at": null,
                 "edit": 2,
-                "id": "01K00000000000000000000346",
+                "id": "01K00000000000000000000362",
                 "level": "tenant",
                 "read_only": false
               },
@@ -21445,7 +24754,7 @@
                 "tags": [],
                 "closed_at": null,
                 "edit": 1,
-                "id": "01K00000000000000000000348",
+                "id": "01K00000000000000000000364",
                 "level": "tenant",
                 "read_only": false
               },
@@ -21466,7 +24775,7 @@
                 "tags": [],
                 "closed_at": null,
                 "edit": 1,
-                "id": "01K00000000000000000000345",
+                "id": "01K00000000000000000000361",
                 "level": "tenant",
                 "read_only": false
               }
@@ -21487,8 +24796,8 @@
           "at": "2026-12-22T14:00:00.000+00:00",
           "document": "Weekly review 2026-W52",
           "state": "there",
-          "id": "01K00000000000000000000361",
-          "hint": "Read it: toft docs show 01K00000000000000000000361"
+          "id": "01K00000000000000000000377",
+          "hint": "Read it: toft docs show 01K00000000000000000000377"
         },
         "before": {
           "week": "2026-W51",
@@ -21505,7 +24814,7 @@
               "draft": false,
               "written": "2026-12-22T14:00:00.000+00:00",
               "status": "active",
-              "id": "01K00000000000000000000349"
+              "id": "01K00000000000000000000365"
             },
             {
               "title": "Runbook <b>slots</b>",
@@ -21515,14 +24824,14 @@
               "draft": false,
               "written": "2026-12-22T14:00:00.000+00:00",
               "status": "active",
-              "id": "01K00000000000000000000339"
+              "id": "01K00000000000000000000355"
             }
           ],
           "total": 2,
           "logs": [
             {
               "day": "2026-12-22",
-              "id": "01K00000000000000000000350"
+              "id": "01K00000000000000000000366"
             }
           ]
         },
@@ -21539,8 +24848,8 @@
           "at": "2026-12-22T14:00:00.000+00:00",
           "document": "Weekly review 2026-W52",
           "state": "there",
-          "id": "01K00000000000000000000361",
-          "hint": "Read it: toft docs show 01K00000000000000000000361"
+          "id": "01K00000000000000000000377",
+          "hint": "Read it: toft docs show 01K00000000000000000000377"
         },
         "before": {
           "week": "2026-W51",
@@ -21550,7 +24859,7 @@
         "failed": {
           "runs": [
             {
-              "run_id": "01K00000000000000000000353",
+              "run_id": "01K00000000000000000000369",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -21569,7 +24878,7 @@
               "ran_well": null
             },
             {
-              "run_id": "01K00000000000000000000354",
+              "run_id": "01K00000000000000000000370",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -21586,7 +24895,7 @@
               "error": "no scope 'raw'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
               "ran_well": {
-                "run_id": "01K00000000000000000000355",
+                "run_id": "01K00000000000000000000371",
                 "at": "2026-12-22T14:00:00.000+00:00"
               }
             }
@@ -21602,16 +24911,16 @@
       "at": "2026-12-22T14:00:00.000+00:00",
       "document": "Weekly review 2026-W52",
       "state": "trash",
-      "id": "01K00000000000000000000361",
+      "id": "01K00000000000000000000377",
       "until": "2026-12-29T14:00:00.000+00:00",
-      "restore": "toft docs restore 01K00000000000000000000361",
-      "hint": "Its document is in the trash: toft docs restore 01K00000000000000000000361"
+      "restore": "toft docs restore 01K00000000000000000000377",
+      "hint": "Its document is in the trash: toft docs restore 01K00000000000000000000377"
     },
     "gone": {
       "at": "2026-12-22T14:00:00.000+00:00",
       "document": null,
       "state": "gone",
-      "id": "01K00000000000000000000361",
+      "id": "01K00000000000000000000377",
       "hint": "Its document was deleted for good. The week stays finished."
     }
   }

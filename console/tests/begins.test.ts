@@ -98,9 +98,9 @@ describe('what is begun', () => {
       ['new note', 'New note'], ['notes', 'New note'], ['new notes', 'New note'], ['add note', 'New note'], ['note new', 'New note'], ['new tasks', 'New task'], ['tasks new', 'New task'], ['create task', 'New task'],
       ['to do', 'New task'], ['to-do', 'New task'], ['new to do', 'New task'], ['todo', 'New task'], ['new docs', 'New document'], ['add a document', 'New document'], ['make projects', 'New project'], ['new ta', 'New task'],
       // but not a verb alone, a word that only finds it, or an operation's own name
-      ['create', 'work.create'], ['docs.new', 'docs.new'], ['docs.notes', 'docs.notes'], ['work.create', 'work.create'], ['note list', 'docs.notes'], ['template', 'docs.new'], ['files', 'Add files'],
+      ['create', 'work.create'], ['docs.new', 'docs.new'], ['docs.notes', 'docs.notes'], ['work.create', 'work.create'], ['note list', 'docs.notes'], ['like', 'docs.new'], ['files', 'Add files'],
       // and a screen that is called so comes before both, as it did
-      ['no', 'Go to Notebooks'], ['save', 'Go to Saved queries'], ['log', 'Go to Runs and jobs'], ['document', 'Go to Document page'], ['task', 'Go to Tasks'], ['note', 'Go to Notebooks'],
+      ['no', 'Go to Notebooks'], ['save', 'Go to Saved queries'], ['log', 'Go to Runs and jobs'], ['document', 'Go to Document page'], ['task', 'Go to Tasks'], ['note', 'Go to Notebooks'], ['template', 'Go to Templates'],
     ] as const) {
       await look(page, typed)
       expect(marked(page), typed).toMatch(new RegExp(`^${first}`))
