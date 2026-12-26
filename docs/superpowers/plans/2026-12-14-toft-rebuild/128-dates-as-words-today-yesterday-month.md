@@ -6,7 +6,7 @@ value can be a word.
 **Blocked by:** 88 Pipeline: shape and analytics, 108 The pipeline plugin takes its names from
 `toft.dispatch.named`
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What the screen review settled", "Pipeline (`toft-pipeline`)", "Runs (module
 `runs`)"
