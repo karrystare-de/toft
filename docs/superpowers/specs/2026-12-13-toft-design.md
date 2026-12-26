@@ -8302,7 +8302,7 @@ a field, an editor, a grid or a box is never the way to another screen, and a ju
   It names each screen with its letters, and the ones that are not built yet too. A letter of those opens
   the page that says so, as the menu does. With two pages side by side, the one with the focus changes.
 - The letter is the one typed, so it follows the keyboard's layout; on a keyboard with no Latin letters
-  it is the key at that place.
+  it is the key at that place, also where that types a sign, as Q does in Greek and Q and W in Hebrew.
 - G leaves a page as a click in the menu does: what is a draft is kept as one, and what is typed in a
   line that is not sent yet (a task's step, an initiative's next task, a line of a checklist, the title
   of a new design) is there again on return, in the page's memory only. So is a line that is refused once

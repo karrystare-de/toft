@@ -47,6 +47,10 @@ describe('each type of the server', () => {
     expect(openIn('acme', one(type, { status: 'archived' }))).toBe(`/l/acme/${where}`)
     expect(openIn('acme', one(type, { name: null }))).toBe(`/l/acme/${byName ? `artifacts/${ID}` : THERE[type]}`)
   })
+  it.each(TYPES)('%s: so does what is superseded, but for a table and a scope, whose names stay theirs', (type) => {
+    const byName = ['query', 'pipeline', 'preset', 'project', 'runtime', 'profile'].includes(type)
+    expect(openIn('acme', one(type, { status: 'superseded' }))).toBe(`/l/acme/${byName ? `artifacts/${ID}` : THERE[type]}`)
+  })
   it.each(TYPES)('%s: personal’s opens where a tenant can read it, or at Personal', (type) => {
     const theirs = one(type, { id: `personal:${ID}`, name: 'personal:orders' })
     const own = ['project', 'runtime', 'profile'].includes(type)
@@ -149,6 +153,7 @@ describe('Ctrl+K', () => {
     for (const [down, address] of [[0, '/l/acme/queries/orders'], [1, `/l/acme/artifacts/${ID}`]] as const) {
       const page = await palette({}, { [`${LEVEL}/views`]: views })
       await page.fill('Search and commands', '')
+      expect(page.all('.palette [role=option]').slice(0, 2).map((one) => one.textContent?.includes('archived'))).toEqual([false, true])
       for (let i = 0; i < down; i += 1) await page.press('ArrowDown')
       await page.press('Enter')
       expect(at()).toBe(address)
@@ -186,6 +191,7 @@ describe('a link on a page', () => {
     ['one that is superseded, to the query that took its place', superseded({ type: 'query', kind: null, name: 'orders2', status: 'active' }), 'orders2', '/l/acme/queries/orders2'],
     ['to one that is superseded itself', superseded({ type: 'query', kind: null, name: 'orders2', status: 'superseded' }), 'orders2', `/l/acme/artifacts/${ID}`],
     ['to a design', superseded({ type: 'document', kind: 'design', name: 'Orders extract', status: 'active' }), 'Orders extract', DESIGN],
+    ['a query, to a design that explains it', ['queries/orders', { [`${LEVEL}/query/orders`]: { ...QUERY, links: [{ link_id: 'L', direction: '<-', type: 'explains', id: ID, end_type: 'document', kind: 'design', name: 'Orders extract', status: 'active', written_by: 'owner' }] } }], 'Orders extract', DESIGN],
     ['a table, to a design that explains it', ['lakes/sales.returns', { ...SAMPLES['lakes/:name']?.answers, [`${LEVEL}/lakes/table/sales.returns/links`]: { links: [{ id: ID, type: 'document', kind: 'design', name: 'Orders extract', status: 'active', link: 'explains', out: false }], level: 'acme' } }], 'Orders extract', DESIGN],
   ])('of %s', async (_, [at, answers], name, address) => {
     const page = await open(`/l/acme/${at}`, answers)

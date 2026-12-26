@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import lab from '../public/lab.js?raw'
 import { type Act, ACTS, ALONE, HANDED, HARMS, LEVELS, MENU, SHARED, SHELL, TABLE } from '../src/acts'
 import { shownKeys } from '../src/keys'
-import { BROWSERS, hearing, KEY_OF_WORDS, literalsOf, registered, wordsKey, written } from './buttons'
+import { BROWSERS, hearing, KEY_OF_WORDS, listeners, literalsOf, registered, wordsKey, written } from './buttons'
 
 // not `?raw`: once this file is in vitest's cache, a change of the design alone has Vite refuse it, outside console/
 const design = readFileSync(join(__dirname, '../../docs/superpowers/specs/2026-12-13-toft-design.md'), 'utf-8')
@@ -137,13 +137,19 @@ describe('every button', () => {
 
 /** Who hears a key besides `useKey`, and what holds it to the set. */
 const HEARS: Record<string, string> = {
-  'keys.ts': 'the one listener', 'rows.ts': 'the rows of every list (`usePartKeys`)',
+  'keys.ts': 'the keyboard of all pages', 'rows.ts': 'the rows of every list (`usePartKeys`)',
   'public/lab.js': 'JupyterLab’s page hands over what HANDED names: tests/lab.test.ts', 'screens/notebooks/frames.ts': 'and this presses it here',
   'editor/editor.ts': 'a text: tests/inside.test.ts reads its keymaps', 'editor/box.ts': 'a text', 'editor/links.ts': 'a text',
   'components/DataGrid.vue': 'a part (`usePartKeys`): tests/inside.test.ts presses every key in it', 'components/PopList.vue': 'a part', 'graph/GraphPicture.vue': 'a part', 'screens/pipelines/StepDiagram.vue': 'a part', 'screens/tasks/TaskBoard.vue': 'a part',
 }
-it('a key is heard by the one listener, by a part of a page that says its keys, and by a field its Enter, Esc and arrows', () => {
+it('a key is heard by `keys.ts`, by a part of a page that says its keys, and by a field its Enter, Esc and arrows', () => {
   const found = hearing()
   expect([...found].filter(([file]) => !HEARS[file])).toEqual([])
   expect(Object.keys(HEARS).filter((file) => !found.has(file))).toEqual([])
+})
+it('and listened to for a whole page five times: before what has the focus takes a key and after it, and thrice for the rows of lists', () => {
+  expect(listeners()).toEqual({
+    'keys.ts': ["window.addEventListener('keydown', pressed)", "window.addEventListener('keydown', heard, true)"],
+    'rows.ts': ["for (const kind of ['keydown', 'pointerdown']) document.addEventListener(kind, acted)", "document.addEventListener('keydown', pressed)", "document.addEventListener('keydown', tooEarly, true)"],
+  })
 })

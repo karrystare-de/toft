@@ -1,8 +1,9 @@
-// The keyboard: the one place that listens to it, and what each key is for now. A page has its keys before the shell
-// (`usePageKeys`: of two side by side, the one with the focus), and a dialog before both
-// (`useOwnKeys`), until it goes. In one view a key is for one thing: for two is an error, which
-// the page shows. Which key an act has is in `acts.ts`; what works now, in words, is `keysNow`; and
-// which letter is typed to nobody, and so is no page's, is in `letters.ts`.
+// The keyboard, and what each key is for now. It listens twice, for all pages: before what has the focus
+// takes a key (`heard`), and after it (`pressed`). A page has its keys before the shell (`usePageKeys`:
+// of two side by side, the one with the focus), and a dialog before both (`useOwnKeys`), until it goes.
+// In one view a key is for one thing: for two is an error, which the page shows. Which key an act has is
+// in `acts.ts`; what works now, in words, is `keysNow`; and which letter is typed to nobody, and so is no
+// page's, is in `letters.ts`.
 import { type ComponentInternalInstance, getCurrentInstance, inject, type InjectionKey, nextTick, onBeforeUnmount, provide, shallowReactive, watch } from 'vue'
 import { type Act, ACTS, LEVELS } from './acts'
 import { cameTo, clicked, INTO_TEXT, isTyped, mayCome, takesLetters, typing, unheard } from './letters'
@@ -298,17 +299,21 @@ function moved(event: FocusEvent): void {
   cameTo(event.composedPath()[0])
   if (next && (!isAble(next.by) || isKept(next.by, event.composedPath()[0]))) endNext()
 }
+let isLatin = true // whether the letter that was typed last is one of A to Z
 /** The letter or the number that a key types, in capitals: by what is typed, as a Dvorak keyboard has it
- * elsewhere, and by its place where another alphabet is typed. */
+ * elsewhere, and by its place where another alphabet is typed. That may have a sign at the place of a
+ * letter, as Greek has at Q: it counts right after a letter of that alphabet, which G is there. */
 function letterOf({ key, code }: KeyboardEvent): string | null {
+  const isLetter = /^\p{L}$/u.test(key)
+  if (isLetter) isLatin = /^[a-z]$/i.test(key)
   if (/^[a-z\d]$/i.test(key)) return key.toUpperCase()
-  return /^\p{L}$/u.test(key) ? /^(?:Key|Digit)([A-Z\d])$/.exec(code)?.[1] ?? null : null
+  return isLetter || !isLatin && [...key].length === 1 ? /^(?:Key|Digit)([A-Z\d])$/.exec(code)?.[1] ?? null : null
 }
 
 /** Whether Esc closes something in the page now, or lets go of it: an open menu, a form, a question, a
  * card that is carried. The letters are that one's then. */
 export const isBusy = (): boolean =>
-  bound.some((one) => keysOf(one) === 'Escape' && !viewOf(one).anywhere && isAble(one))
+  bound.some((one) => keysOf(one) === 'Escape' && isAble(one))
 const isAble = (one: Bound): boolean =>
   viewOf(one).above >= (modals.at(-1)?.above ?? 0) && (one.enabled?.() ?? true) && (one.view?.here?.() ?? true)
 

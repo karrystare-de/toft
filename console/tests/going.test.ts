@@ -163,6 +163,43 @@ describe('G and a letter', () => {
     expect(await key('Process', { code: 'KeyR', isComposing: true })).toBe(false)
     expect([at(), going.value]).toEqual(['/l/acme/queries', null])
   })
+  it.each([
+    ['Greek', 'γ', ';', 'KeyQ', 'queries'], ['Bulgarian', 'ж', ',', 'KeyQ', 'queries'], ['Hebrew', 'ע', '/', 'KeyQ', 'queries'], ['Hebrew', 'ע', "'", 'KeyW', 'review'],
+  ])('and there, if it types no letter at all: %s, %s then %s', async (_, g, sign, code, screen) => {
+    await open(RUNS)
+    await key(g, { code: 'KeyG' })
+    await key(sign, { code })
+    expect(at()).toBe(`/l/acme/${screen}`)
+  })
+  it('is heard by nothing else: what has the focus does not get the letter after G', async () => {
+    const page = await open(RUNS)
+    const link = page.all('main a')[0] as HTMLElement
+    const had: string[] = []
+    link.addEventListener('keydown', (event) => had.push(event.key))
+    link.focus()
+    await keys('g', 'q')
+    expect([had, at()]).toEqual([['g'], '/l/acme/queries'])
+  })
+  it.each(['CapsLock', 'Shift', 'AltGraph'])('%s between the two is no letter, and does not end the wait', async (name) => {
+    await open(RUNS)
+    await key('g')
+    expect(await key(name)).toBe(false)
+    expect(going.value).toBe('')
+    await key('Q', { code: 'KeyQ' })
+    expect(at()).toBe('/l/acme/queries')
+  })
+  it('but a sign is none where the keyboard has the letter elsewhere', async () => {
+    await open(RUNS)
+    await key('g', { code: 'KeyU' }) // Dvorak
+    expect(await key("'", { code: 'KeyQ' })).toBe(false)
+    expect([at(), going.value]).toEqual([RUNS, null])
+    await key('Escape')
+    await key('γ', { code: 'KeyG' })
+    await key('Escape')
+    await key('g') // and the other keyboard again
+    await key(';', { code: 'KeyQ' })
+    expect([at(), going.value]).toEqual([RUNS, null])
+  })
   it('is not Ctrl+G, Alt+G, AltGr+G or Shift+G', async () => {
     await open(RUNS)
     for (const more of [{ ctrlKey: true }, { altKey: true }, { ctrlKey: true, altKey: true }, { metaKey: true }, { shiftKey: true }]) await key('g', more)
