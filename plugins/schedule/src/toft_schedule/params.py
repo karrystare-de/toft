@@ -1,0 +1,177 @@
+"""Params of the schedule operations (light: no driver).
+
+A title and a description are the owner's own words: run history keeps the length of each, never
+the words (`unrecorded`)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
+from toft_schedule.catalog import Kind
+
+ENTRY = "schedule_entry"  # the artifact type
+NONE = "none"  # what takes a rule or the links away
+HERE = "here"  # this computer's clock
+
+DAY_HELP = "The day: 24 Dec, 2026-12-24, fri, tomorrow or next week."
+AT_HELP = "When it starts, by this computer's clock: 14:30."
+LENGTH_HELP = "How long it lasts: 45 min, 1 h 30 or 1:30; an all-day one 1 day or 2 days."
+KIND_HELP = (
+    "meeting (with others), time_block (time kept for something) or deadline (a day or a moment, "
+    "with no length)."
+)
+REPEAT_HELP = (
+    "How it repeats: daily, weekly, monthly, yearly, or a rule such as FREQ=WEEKLY;BYDAY=MO,TH or "
+    "FREQ=MONTHLY;BYMONTHDAY=-1;UNTIL=20270331 (in quotes)."
+)
+CLOCK_HELP = (
+    "The clock it goes by, by which its time is read: America/New_York, or here. It keeps its time "
+    "there when the clocks change here."
+)
+DESCRIPTION_HELP = "What there is to say about it, in Markdown: an address to join it at, say."
+ABOUT_HELP = "What it is about: a document, a task or anything else, by its name or its id."
+ENTRY_FIELD: dict[str, Any] = {
+    "help": "An entry: its id, @last, or its title in any case when one entry has it. From a "
+    "tenant, personal:TITLE is one of personal's, to read.",
+    "positional": True,
+    "complete": ENTRY,
+    "unrecorded": True,
+}
+
+
+def invalid(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
+
+
+def _given(help: str, **more: Any) -> Any:
+    return field(default=None, metadata={"help": help, **more})
+
+
+def _words(help: str, **more: Any) -> Any:
+    return _given(help, unrecorded=True, **more)
+
+
+def _on(help: str) -> Any:
+    return _given(help)
+
+
+@dataclass(frozen=True, kw_only=True)
+class EntryParams(Params):
+    entry: str = field(metadata=ENTRY_FIELD)
+
+
+@dataclass(frozen=True, kw_only=True)
+class CreateParams(Params):
+    title: str = field(
+        metadata={"help": "What it is: one line.", "positional": True, "unrecorded": True}
+    )
+    day: str = field(metadata={"help": DAY_HELP})
+    at: str | None = _given(f"{AT_HELP} Without it, a deadline is the whole day's.")
+    length: str | None = _given(LENGTH_HELP)
+    all_day: bool = field(default=False, metadata={"help": "It lasts whole days, with no time."})
+    kind: Kind = field(default="meeting", metadata={"help": KIND_HELP})
+    repeat: str | None = _given(REPEAT_HELP)
+    clock: str | None = _given(f"{CLOCK_HELP} Default: here.")
+    about: list[str] | None = _words(f"{ABOUT_HELP} Comma-separated, or repeated.")
+    description: str | None = _words(DESCRIPTION_HELP, piped=True)
+
+
+WHICH_HELP = (
+    "Of one that repeats, that day alone: 24 Dec, or the day and the time it has in its series, "
+    "2026-12-24T14:30 (`on` in the list)."
+)
+EVERY_HELP = "Every one of one that repeats, those before today too."
+
+
+@dataclass(frozen=True, kw_only=True)
+class UpdateParams(EntryParams):
+    on: str | None = _on(WHICH_HELP)
+    every: bool = field(
+        default=False,
+        metadata={"help": f"{EVERY_HELP} With --on, its new --day is that one's."},
+    )
+    title: str | None = _words("Its new title.")
+    kind: Kind | None = _given(KIND_HELP)
+    day: str | None = _given(DAY_HELP)
+    at: str | None = _given(AT_HELP)
+    length: str | None = _given(LENGTH_HELP)
+    all_day: bool | None = _given("Whether it lasts whole days, with no time.")
+    repeat: str | None = _given(f"{REPEAT_HELP} none makes it repeat no more.")
+    clock: str | None = _given(CLOCK_HELP)
+    about: list[str] | None = _words(
+        f"{ABOUT_HELP} These in the place of those it has; none: none."
+    )
+    description: str | None = _words(f"{DESCRIPTION_HELP} '' clears it.", piped=True)
+    seen: str | None = _given(
+        "The `edit` it had when you read it (toft --json schedule show): when it was changed "
+        "since, nothing changes (ENTRY_CHANGED)."
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class RemoveParams(EntryParams):
+    on: str | None = _on(WHICH_HELP)
+    every: bool = field(default=False, metadata={"help": EVERY_HELP})
+    seen: str | None = _given("The `edit` it had when you read it: refused when it has another.")
+
+
+@dataclass(frozen=True, kw_only=True)
+class PutBackParams(EntryParams):
+    on: str = field(
+        metadata={
+            "help": "The day that was changed or removed: 24 Dec, or 2026-12-24T14:30, as `on` "
+            "says in toft schedule show.",
+            "positional": True,
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class NamesParams(Params):
+    typed: str = field(
+        default="",
+        metadata={
+            "help": "Only the titles with these words, those that start so first.",
+            "unrecorded": True,
+        },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class UndoParams(Params):
+    run_id: str = field(
+        metadata={
+            "help": "The run that made the change: its whole id (toft runs list, or `undo` in the "
+            "change's report).",
+            "positional": True,
+            "complete": "run",
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class DoctorParams(Params):
+    repair: bool = field(
+        default=False,
+        metadata={"help": "Fix what is found; without it, only list it and how to fix it."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ListParams(Params):
+    when: str = field(
+        default="week",
+        metadata={
+            "help": "today, tomorrow, week (Monday to Sunday), next week, month, next month, a "
+            "day, or days from..to (2026-12-01..2026-12-24). Default: week.",
+            "positional": True,
+        },
+    )
+    kind: Kind | None = _given("Only this kind.")
+    title: str | None = _words("Only those with these words in their title, in any order and case.")
+    level: Literal["tenant", "personal"] | None = _given(
+        "Only this level's (default: from a tenant, personal's too)."
+    )

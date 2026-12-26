@@ -615,7 +615,7 @@ def _step_args(document: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
 OF_A_LEVEL = frozenset(
     {"profile", "query", "pipeline", "preset", "lake_table", "lake", "scope", "project"}
     | {"lookup", "document", "library_file", "artifact", "kit", "runtime", "initiative"}
-    | {"work_task"}
+    | {"work_task", "schedule_entry"}
 )
 
 

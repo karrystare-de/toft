@@ -1,0 +1,28 @@
+[project]
+name = "toft-schedule"
+version = "0.1.0"
+description = "The schedule: meetings, deadlines and time blocks, once or repeating, and calendar files read in."
+requires-python = ">=3.12,<3.13"
+dependencies = ["toft"]
+
+[project.optional-dependencies]
+run = []  # every schedule operation runs in main: a runtime never needs the plugin
+
+[tool.uv.sources]
+toft = { workspace = true }
+
+[tool.toft]
+title = "Schedule"
+summary = "Meetings, deadlines and time blocks, each with a time, a length, a repeat rule and links, made by hand or read from an `.ics` file. It keeps them and shows them: it never runs anything, reminds of nothing, and syncs with nothing."
+module = "schedule"
+tags = ["schedule", "calendar", "meetings", "deadlines", "ics"]
+
+[tool.toft.features]
+run = "nothing: every operation runs in main"
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/toft_schedule"]

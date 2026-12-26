@@ -1,0 +1,590 @@
+"""The operations that change entries by hand. Every one runs in main, on the level's own catalogs.
+
+**One day or every one.** A repeating entry is changed on one day (`on`), which then has what it
+was given for its own, or as a whole (`every`). Neither is assumed: a change of one that repeats
+without either is refused, as a series that is moved by mistake is found out by a meeting missed.
+A day that was changed or removed by itself stays as it is when its series is changed, and the
+answer names it (`stays`).
+
+**Two catalogs.** An entry's title and whether it was removed are its artifact's; everything else
+is in the schedule catalog. An operation works out the change, does what it needs in artifacts'
+catalog, and then writes every row in one transaction, only while the entry is still as it was
+found (`edit`). One that stops in between is taken back (`toft_schedule.halfway`).
+
+**What run history keeps** of a call is ids, days, times and counts. A title and a description are
+the owner's words: no run, log or error message holds one."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from toft.core.days import day_text, parse_day
+from toft.core.errors import ErrorCategory, HandlerError, about
+from toft.core.repeats import Repeat, parse_repeat
+from toft.dispatch import Outcome, Request
+from toft_schedule import clock
+from toft_schedule.addresses import refuse_secrets
+from toft_schedule.asking import time_of
+from toft_schedule.base import ScheduleChange
+from toft_schedule.catalog import DayRow, EntryRow, ScheduleCatalog, timed
+from toft_schedule.entries import Entries, Entry, changed_meanwhile
+from toft_schedule.halfway import LinkRow, Making
+from toft_schedule.occurring import Occurrence, falls_on, last_of, occurrence, occurrences, rule_of
+from toft_schedule.params import (
+    NONE,
+    CreateParams,
+    PutBackParams,
+    RemoveParams,
+    UpdateParams,
+    invalid,
+)
+from toft_schedule.series import Moved, moved
+from toft_schedule.telling import day_said, stays, when_of, when_said, words_of
+from toft_schedule.times import Time
+from toft_schedule.undo import changing, undo_id
+
+type Report = dict[str, Any]
+
+DESCRIPTION_MAX = 100_000  # characters: a document holds more
+ABOUT = "related_to"  # the link from an entry to what it is about
+ABOUT_MAX = 50
+_EXACT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d", re.ASCII)
+
+
+# -- what a value may be -----------------------------------------------------------------------
+
+
+def checked_description(its: Entries, text: str) -> str:
+    """A description as it was typed, its line ends as `\\n`."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    its.unsaid(text)
+    if len(text) > DESCRIPTION_MAX:
+        raise invalid(
+            f"the description is over {DESCRIPTION_MAX:,} characters",
+            "Keep it in a document, and link the entry to it: toft docs new TITLE.",
+        )
+    if "\x00" in text or any("\ud800" <= c <= "\udfff" for c in text):
+        raise invalid("the description is no text", "Give it as UTF-8 text.")
+    refuse_secrets(text, "description")
+    return text
+
+
+def checked_rule(text: str, first: date, today: date) -> Repeat:
+    """The rule `text` says, with what it leaves open taken from the `first` day."""
+    rule = parse_repeat(text, "repeat", today)
+    if rule.until is not None and rule.until < first:
+        raise invalid(
+            "`repeat` ends before the first day",
+            f"That is {day_text(first)}: give a later UNTIL, or leave it out.",
+        )
+    return rule.on(first)
+
+
+def things(its: Entries, given: Sequence[str] | None) -> list[str]:
+    """What an entry is to be about, each by its id; [] for `none`."""
+    refs = [ref.strip() for ref in given or () if ref.strip()]
+    if len(refs) == 1 and refs[0].casefold() == NONE:
+        return []
+    if len(refs) > ABOUT_MAX:
+        raise invalid(f"`about` names over {ABOUT_MAX} things", "Name the few that matter.")
+    its.unsaid(*refs)
+    got = [its.context.dispatch("artifacts.get", id=ref).report for ref in refs]
+    its.unsaid(*(str(one["name"]) for one in got))
+    return list(dict.fromkeys(str(one["id"]) for one in got))
+
+
+# -- which day of one that repeats -------------------------------------------------------------
+
+
+def is_series(entry: Entry) -> bool:
+    """Whether it is on several days: it repeats, or a day of it was changed when it still did."""
+    return entry.whole.repeat is not None or any(not day.gone for day in entry.days)
+
+
+@dataclass(frozen=True)
+class Which:
+    """The day of a series a change is about, as it was found; `one`: that day alone."""
+
+    found: Occurrence
+    one: bool
+
+
+def which(entry: Entry, on: str | None, every: bool, here: ZoneInfo, today: date) -> Which:
+    """What `on` and `every` say of `entry`; ENTRY_REPEATS when they say nothing of a series."""
+    row = entry.whole
+    series = is_series(entry)
+    if series and on is None and not every:
+        near = _next(entry, here, today)
+        day = "" if near is None else f" --on {near.span.first}"
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "ENTRY_REPEATS",
+            "that entry repeats: say whether you mean one day of it or every one",
+            f"One day alone:{day or ' --on DAY'}. All of them, those before today too: --every.",
+        )
+    if on is not None:
+        with about("on"):
+            return Which(found_on(entry, on, here, today), one=series and not every)
+    first = row.time.day
+    changed = {day.day: day for day in entry.days if not day.gone}.get(str(first))
+    return Which(occurrence(row, first, here, None if series else changed), one=False)
+
+
+def _next(entry: Entry, here: ZoneInfo, today: date) -> Occurrence | None:
+    """The next day of it from today on, or its first one."""
+    for start, days in ((today, 400), (entry.whole.time.day, 1)):
+        end = start + timedelta(days=days)
+        if found := occurrences(entry.whole, entry.days, start, end, here):
+            return found[0]
+    return None
+
+
+def found_on(entry: Entry, on: str, here: ZoneInfo, today: date) -> Occurrence:
+    """The day of `entry` that `on` names: one it begins on as it is shown here, or exactly by its
+    day and time in the series (`2026-12-24T14:30`). NOT_ON_THAT_DAY when it is on none."""
+    row, text = entry.whole, on.strip()
+    changed = {day.day: day for day in entry.days}
+    if (key := exact_day(text)) is not None or text in changed:
+        key = key or date.fromisoformat(text)
+        if row.time.on(key).start == text and (falls_on(row, key) or str(key) in changed):
+            own = changed.get(str(key))
+            if own is not None and own.gone:
+                raise _not_on(entry, occurrence(row, key, here).span.first, here, today)
+            return occurrence(row, key, here, own)
+        if text not in changed:
+            raise _no_exact_day()
+    day = parse_day(text, "on", today)
+    begins = [o for o in occurrences(row, entry.days, day, day, here) if o.span.first == day]
+    if len(begins) == 1:
+        return begins[0]
+    if begins:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "ENTRY_AMBIGUOUS",
+            f"it is on that day {len(begins)} times: a day of it was moved there",
+            "Say which one, by its day and time in the series: "
+            + " or ".join(f"--on {one.ref}" for one in begins),
+        )
+    raise _not_on(entry, day, here, today)
+
+
+def exact_day(text: str) -> date | None:
+    """The day of a day and time as a series has it (`2026-12-24T14:30`); None for other words."""
+    if _EXACT.fullmatch(text) is None:
+        return None
+    try:
+        return datetime.fromisoformat(text).date()
+    except ValueError:
+        raise _no_exact_day() from None
+
+
+def _no_exact_day() -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "NOT_ON_THAT_DAY",
+        "the entry has no such day and time in its series by now",
+        "Read it again: toft schedule show says each day it was changed on (`on`).",
+    )
+
+
+def _not_on(entry: Entry, day: date, here: ZoneInfo, today: date) -> HandlerError:
+    """NOT_ON_THAT_DAY, with where that day of the series went, or the next one there is."""
+    row = entry.whole
+    by_day = {occurrence(row, date.fromisoformat(d.day), here).span.first: d for d in entry.days}
+    went = by_day.get(day)
+    if went is not None and went.gone:
+        hint = f"That day was removed. Bring it back: toft schedule put-back {entry.ref} {day}"
+    elif went is not None:
+        now = occurrence(row, date.fromisoformat(went.day), here, went)
+        hint = f"That day's is on {when_said(now.span, today)} now: --on {now.span.first}"
+    elif (near := _next(entry, here, day)) is not None:
+        hint = f"It is on {when_said(near.span, today)}: --on {near.span.first}"
+    else:
+        hint = f"See its days: toft schedule show {entry.ref}"
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "NOT_ON_THAT_DAY",
+        f"the entry does not begin on {day_said(day, today)}",
+        hint,
+    )
+
+
+# -- the operations ----------------------------------------------------------------------------
+
+
+def row_of(time: Time, repeat: Repeat | None) -> dict[str, Any]:
+    """The columns of when an entry is and how it repeats."""
+    text = None if repeat is None else repeat.text
+    last = last_of(time, text)
+    return {**timed(time), "repeat": text, "last": None if last is None else str(last)}
+
+
+class Create(ScheduleChange):
+    """Add an entry: a meeting, a deadline or a time block.
+
+    toft schedule create "Grants review" --day fri --at 14:30 --length "45 min"
+
+    A meeting lasts an hour when you don't say. With --repeat it comes back: --repeat weekly."""
+
+    name = "schedule.create"
+    params_cls = CreateParams
+    history_keys = ("id", "kind", "start", "length")
+
+    def on_handle(self, request: Request[CreateParams]) -> Outcome:
+        p, its, here, today = request.params, self.entries, clock.zone(), clock.today()
+        with about("title"):
+            title = its.new_title(p.title, self.name)
+        time = time_of(p, p.kind, None, here, today)
+        with about("repeat"):
+            rule = checked_rule(p.repeat, time.day, today) if p.repeat else None
+        with about("description"):
+            description = checked_description(its, p.description or "")
+        with about("about"):
+            targets = things(its, p.about)
+        making = Making(its, request.run_id)
+        try:
+            making.begin([title])
+            id_ = making.one(title)
+            row = EntryRow(id=id_, kind=p.kind, description=description, edit=request.run_id,
+                           **row_of(time, rule))  # fmt: skip
+            if targets:  # they go with the artifact, if that is taken back
+                making.relink([{"source": id_, "type": ABOUT, "target": to} for to in targets], [])
+            marks = its.marks([id_])
+            with its.to_write() as catalog, changing(catalog, request, making) as journal:
+                catalog.add(row)
+                journal.made = marks
+        except BaseException:
+            making.take_back()
+            raise
+        found = occurrence(row, time.day, here)
+        report = {"id": id_, "title": title, "kind": p.kind, **said(found, here, today)}
+        report |= {"repeats": words_of(row.repeat), **undo_id(journal, request)}
+        report["notes"] += first_day_notes(row)
+        return Outcome(report=report, artifacts=(id_,))
+
+
+def falls_alone(rule: Repeat, day: date) -> bool:
+    """Whether the rule falls on `day` by itself, and not only as the first day of a series."""
+    free = replace(rule, count=None, until=None)
+    return bool(free.between(day - timedelta(days=1), day, day))
+
+
+def first_day_notes(row: EntryRow) -> list[str]:
+    """That a series is on its first day too, which its rule doesn't fall on."""
+    if row.repeat is None or falls_alone(rule_of(row.repeat), row.time.day):
+        return []
+    return [f"its first day, {day_text(row.time.day)}, is none of its rule's: it is there too"]
+
+
+def said(one: Occurrence, here: ZoneInfo, today: date) -> Report:
+    return {"when": when_said(one.span, today), **when_of(one.time, one.span, here)}
+
+
+@dataclass(frozen=True)
+class Change:
+    """What a change makes of an entry: its new columns, and its changed days."""
+
+    columns: dict[str, Any]
+    days: tuple[DayRow, ...]
+    shown: date  # the day in the series to tell of
+
+
+class Update(ScheduleChange):
+    """Change an entry: its title, time, length, rule, text or what it is about.
+
+    One that repeats needs --on DAY, for that day alone, or --every: then the days that were
+    changed by themselves stay as they are, and the answer names them."""
+
+    name = "schedule.update"
+    params_cls = UpdateParams
+    history_keys = ("id", "changed", "one_day", "start", "length")
+
+    def on_handle(self, request: Request[UpdateParams]) -> Outcome:
+        p, its, here, today = request.params, self.entries, clock.zone(), clock.today()
+        given = [name for name in ("title", "kind", "day", "at", "length", "all_day", "repeat",
+                                   "clock", "about", "description")
+                 if getattr(p, name) is not None]  # fmt: skip
+        if not given:
+            raise invalid(
+                "nothing to change is given",
+                'Pass what is new: --day fri, --at 15:00, --length "1 h" or --title "...".',
+            )
+        with about("title"):
+            title = None if p.title is None else its.new_title(p.title, self.name)
+        with about("description"):
+            text = None if p.description is None else checked_description(its, p.description)
+        entry = its.to_change(p.entry, self.name, p.seen)
+        at = which(entry, p.on, p.every, here, today)
+        if at.one:
+            refuse_whole(p)
+            change = one_day(p, entry, at.found, title, text, here, today)
+            title = None  # the day's own
+        else:
+            change = every_one(p, entry, at.found, text, here, today)
+        with about("about"):
+            wanted, dropped = links_to_change(its, entry, p.about)
+        if title == entry.title:
+            title = None
+        making, times, row = Making(its, request.run_id), None, entry.whole
+        try:
+            if title is not None or wanted or dropped:  # the artifact's; put back if the rest
+                making.begin(  # can't be changed
+                    renaming={} if title is None else {entry.id: [title, entry.title]},
+                    linking={"wanted": wanted, "dropped": dropped} if wanted or dropped else {},
+                )
+            if title is not None:
+                times = its.rename(entry.id, title, entry.title)
+            if wanted or dropped:
+                making.relink(wanted, dropped)
+            with its.to_write() as catalog, changing(catalog, request, making) as journal:
+                still(catalog, entry)
+                changed = catalog.change(row, request.run_id, **change.columns)
+                changed |= catalog.set_days(row, request.run_id, entry.days, change.days)
+                if title is not None and times is not None:
+                    journal.titles[entry.id] = [entry.title, title]
+                    journal.at[entry.id] = times
+                if making.links:
+                    journal.links = making.links
+                changed |= title is not None or bool(making.links)
+                if changed:
+                    catalog.mark(row, request.run_id)
+                now, days = catalog.entry(entry.id) or row, catalog.days([entry.id])[entry.id]
+        except BaseException:
+            making.take_back()
+            raise
+        warnings = its.tell([entry.id], request.run_id) if changed else ()
+        own = next((day for day in days if day.day == str(change.shown) and not day.gone), None)
+        found = occurrence(now, change.shown, here, own if at.one or not is_series(entry) else None)
+        report = {
+            "id": entry.id,
+            "title": (own.title if at.one and own else None) or title or entry.title,
+            "kind": found.kind,
+            **said(found, here, today),
+            "repeats": words_of(now.repeat),
+            "changed": changed,
+            "one_day": at.one,
+            "stays": [] if at.one else stays(now, days, here, today),
+            **undo_id(journal, request),
+        }
+        if p.repeat is not None:
+            report["notes"] += first_day_notes(now)
+        return Outcome(report=report, warnings=warnings, artifacts=(entry.id,))
+
+
+def refuse_whole(p: UpdateParams) -> None:
+    """What only a whole series has, and no day of it."""
+    for name, what in (("repeat", "how it repeats"), ("about", "what it is about")):
+        if getattr(p, name) is not None:
+            with about(name):
+                raise invalid(
+                    f"`{name}` says {what}: that is of the whole series, not of one day",
+                    "Change that for every one: --every in the place of --on.",
+                )
+
+
+def one_day(
+    p: UpdateParams, entry: Entry, found: Occurrence, title: str | None, text: str | None,
+    here: ZoneInfo, today: date,
+) -> Change:  # fmt: skip
+    """That day of the series with what is its own from now on. What is as the series says is not
+    its own, and follows the series."""
+    row, was = entry.whole, found.change or DayRow(entry=entry.id, day=str(found.key))
+    kind = p.kind or found.kind
+    time = time_of(p, kind, found.time, here, today)
+    series = row.time.on(found.key)
+    title = was.title if title is None else title if title != entry.title else None
+    if p.description is None:
+        text = was.description
+    elif text == row.description:
+        text = None
+    # a day that the series falls on no more stands by itself, so its time is its own
+    follows = time == series and falls_on(row, found.key)
+    own: dict[str, Any] = {} if follows else timed(time)
+    new = DayRow(entry=entry.id, day=str(found.key), title=title, description=text,
+                 kind=None if kind == row.kind else kind, **own)  # fmt: skip
+    others = tuple(day for day in entry.days if day.day != new.day)
+    return Change({}, (*others, new) if new.own else others, found.key)
+
+
+def every_one(
+    p: UpdateParams, entry: Entry, found: Occurrence, text: str | None, here: ZoneInfo, today: date
+) -> Change:
+    """The whole entry with what is new. A new day is that of the one it is seen from (`found`),
+    and all the others go as far."""
+    row = entry.whole
+    kind = p.kind or row.kind
+    base = row.time.on(found.key)
+    to = time_of(p, kind, base, here, today)
+    after = Moved(replace(row.time, length=to.length), rule_of_row(row), entry.days)
+    if to != base:
+        after = moved(row, entry.days, found.key, to)
+    first, rule = after.first, after.rule
+    if p.repeat is not None:
+        with about("repeat"):
+            if p.repeat.strip().casefold() in ("", NONE):
+                # it is where it is seen from, on that day alone, removed there before or not
+                rule, first = None, to if p.on is not None else first
+                after = replace(after, days=tuple(day for day in after.days if not day.gone))
+            else:
+                rule = checked_rule(p.repeat, first.day, today)
+                if row.repeat is not None and p.day is None and not falls_alone(rule, first.day):
+                    # Fridays do not begin on a Thursday. One that did not repeat stays where it
+                    # is, and repeats from there: it would be gone from its day else
+                    first = first.on(rule.between(first.day, *_from(first.day))[1])
+                    rule = rule.on(first.day)
+    columns = {"kind": kind, **row_of(first, rule)}
+    if text is not None:
+        columns["description"] = text
+    shift = to.day - found.key
+    return Change(columns, after.days, first.day if p.repeat is not None else found.key + shift)
+
+
+def _from(day: date) -> tuple[date, date]:
+    """The days in which every rule falls on a day: 29 February comes within eight years."""
+    return day, day + timedelta(days=366 * 9)
+
+
+def rule_of_row(row: EntryRow) -> Repeat | None:
+    return None if row.repeat is None else rule_of(row.repeat)
+
+
+def still(catalog: ScheduleCatalog, entry: Entry) -> None:
+    """ENTRY_CHANGED when the entry is not as it was read a moment ago."""
+    now = catalog.entry(entry.id)
+    if now is None or now.edit != entry.whole.edit:
+        raise changed_meanwhile(entry.id)
+
+
+def links_to_change(
+    its: Entries, entry: Entry, given: Sequence[str] | None
+) -> tuple[list[dict[str, str]], list[LinkRow]]:
+    """The links to make and those to take away, for the entry to be about what is `given`."""
+    if given is None:
+        return [], []
+    about = things(its, given)
+    linked = its.context.dispatch(
+        "artifacts.linked", ids=[entry.id], direction="out", type=ABOUT
+    ).report["links"]  # fmt: skip
+    has = {
+        link["id"]: LinkRow(id=link["link_id"], source_id=entry.id, type=ABOUT, target=link["id"],
+                            created_at=link["created_at"], written_by=link["written_by"],
+                            revision=link["revision"] or "")
+        for link in linked
+    }  # fmt: skip
+    add = [{"source": entry.id, "type": ABOUT, "target": to} for to in about if to not in has]
+    return add, [link for to, link in has.items() if to not in about]
+
+
+class Remove(ScheduleChange):
+    """Remove an entry, or one day of one that repeats.
+
+    One that repeats needs --on DAY, for that day alone, or --every. A removed entry is archived:
+    toft artifacts set-status ID active brings it back, also when Undo's hour is over."""
+
+    name = "schedule.remove"
+    params_cls = RemoveParams
+    history_keys = ("id", "one_day", "day")
+
+    def on_handle(self, request: Request[RemoveParams]) -> Outcome:
+        p, its, here, today = request.params, self.entries, clock.zone(), clock.today()
+        entry = its.to_change(p.entry, self.name, p.seen)
+        at = which(entry, p.on, p.every, here, today)
+        making, id_, row = Making(its, request.run_id), entry.id, entry.whole
+        try:
+            times = None
+            if not at.one:
+                making.begin(removing={id_: ["archived", "active"]})
+                times = its.set_stage(id_, "archived")
+            with its.to_write() as catalog, changing(catalog, request, making) as journal:
+                still(catalog, entry)
+                if times is not None:
+                    journal.stages[id_], journal.at[id_] = ["active", "archived"], times
+                    catalog.mark(row, request.run_id)
+                else:
+                    key = str(at.found.key)
+                    others = [day for day in entry.days if day.day != key]
+                    if falls_on(row, at.found.key):
+                        others.append(DayRow(entry=id_, day=key, gone=1))
+                    catalog.set_days(row, request.run_id, entry.days, others)
+        except BaseException:
+            making.take_back()
+            raise
+        warnings = its.tell([id_], request.run_id) if at.one else ()
+        own = None if at.found.change is None else at.found.change.title
+        report = {
+            "id": id_,
+            "title": own if at.one and own else entry.title,
+            "one_day": at.one,
+            "day": str(at.found.span.first),
+            "when": when_said(at.found.span, today),
+            "on": at.found.ref if at.one else None,
+            **undo_id(journal, request),
+        }
+        return Outcome(report=report, warnings=warnings, artifacts=(id_,))
+
+
+class PutBack(ScheduleChange):
+    """Make a day of a repeating entry like the others again, that was changed or removed alone."""
+
+    name = "schedule.put_back"
+    params_cls = PutBackParams
+    history_keys = ("id", "day")
+
+    def on_handle(self, request: Request[PutBackParams]) -> Outcome:
+        p, its, here, today = request.params, self.entries, clock.zone(), clock.today()
+        entry = its.to_change(p.entry, self.name)
+        row = entry.whole
+        with about("on"):
+            day = own_day(entry, p.on, here, today)
+            key = date.fromisoformat(day.day)
+            if not falls_on(row, key):
+                raise HandlerError(
+                    ErrorCategory.CONFLICT,
+                    "NOT_IN_SERIES",
+                    "the series falls on that day no more, so there is nothing it could be like",
+                    f"Remove it instead: toft schedule remove {entry.ref} --on "
+                    f"{row.time.on(key).start}",
+                )
+        others = [one for one in entry.days if one.day != day.day]
+        with its.to_write() as catalog, changing(catalog, request) as journal:
+            still(catalog, entry)
+            catalog.set_days(row, request.run_id, entry.days, others)
+        warnings = its.tell([entry.id], request.run_id)
+        found = occurrence(row, key, here)
+        report = {"id": entry.id, "title": entry.title, "kind": found.kind,
+                  **said(found, here, today), **undo_id(journal, request)}  # fmt: skip
+        return Outcome(report=report, warnings=warnings, artifacts=(entry.id,))
+
+
+def own_day(entry: Entry, on: str, here: ZoneInfo, today: date) -> DayRow:
+    """The changed or removed day that `on` names: by where it was in the series, or by where it
+    is now."""
+    row, text = entry.whole, on.strip()
+    days = {date.fromisoformat(day.day): day for day in entry.days}
+    named = {row.time.on(key).start: day for key, day in days.items()}
+    if text in named:
+        return named[text]
+    if exact_day(text) is not None:
+        raise _no_exact_day()
+    wanted = parse_day(text, "on", today)
+    for key, day in days.items():
+        if occurrence(row, key, here).span.first == wanted:
+            return day
+    for key, day in days.items():
+        if not day.gone and occurrence(row, key, here, day).span.first == wanted:
+            return day
+    listed = ", ".join(sorted(named)) or "none"
+    raise HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "DAY_NOT_CHANGED",
+        "that day of it is as the others: it was neither changed nor removed by itself",
+        f"The days that were: {listed}. toft schedule show {entry.ref} says how.",
+    )
+
+
+HANDLERS = (Create, Update, Remove, PutBack)

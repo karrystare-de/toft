@@ -182,6 +182,10 @@ CASES: dict[str, dict[str, Any] | str] = {
     "work.initiative_show": {"initiative": "{initiative}"},
     "work.initiative_things": {"initiative": "{initiative}"},
     "work.initiatives": {"archived": True},
+    "schedule.list": {"when": "2026-12-01..2027-01-31", "title": "raw"},
+    "schedule.names": {},
+    "schedule.show": {"entry": "{entry}"},
+    "schedule.undoable": {},
     "work.initiatives_of": {"things": ["{task}", "{artifact}"]},
     "work.list": {"status": "all", "due": "2026-12-01..2027-01-31", "title": "raw"},
     "work.names": {},
@@ -192,7 +196,8 @@ CASES: dict[str, dict[str, Any] | str] = {
 }
 # where a module keeps what its changes replaced, for the hour that each can be undone in
 KEPT_FOR_UNDO = {
-    "artifacts": "changes", "docs": "design_changes", "inbox": "changes", "work": "changes",
+    "artifacts": "changes", "docs": "design_changes", "inbox": "changes",
+    "schedule": "changes", "work": "changes",
 }  # fmt: skip
 MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 
@@ -201,9 +206,9 @@ MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 def filled_level(folder: Path) -> Iterator[dict[str, str]]:
     """Tenant acme with artifacts, runs, a saved query, a preset, a document with two versions
     and a draft, today's daily log, a design with a baseline and a ticked line, a library file, a
-    task that repeats and has a subtask, an initiative, a backup, a job that runs and an open
-    session; the ids that CASES name. No change of it can be undone any more, and what each replaced
-    is still there. All of it is in `folder`, TOFT_HOME too (`use_level_in`)."""
+    task that repeats and has a subtask, an initiative, a meeting that repeats, a backup, a job that
+    runs and an open session; the ids that CASES name. No change of it can be undone any more, and
+    what each replaced is still there. All of it is in `folder`, TOFT_HOME too (`use_level_in`)."""
     with pytest.MonkeyPatch.context() as mp, watched() as watch:
         use_level_in(folder, mp)
         mp.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
@@ -297,13 +302,17 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         }
         s.dispatch("work.initiative_link", **inside).raise_for_error()
         s.dispatch("inbox.capture", text="Call Anna").raise_for_error()
+        meeting = {"title": "Raw review", "day": "2026-12-24", "at": "14:30", "repeat": "weekly"}
+        entry = s.dispatch("schedule.create", **meeting).raise_for_error().artifacts[0]
+        one_day = {"entry": entry, "on": "2026-12-31", "at": "10:00"}
+        s.dispatch("schedule.update", **one_day).raise_for_error()
         s.dispatch("storage.create", scope="old", kind="folder").raise_for_error()
         trashed = s.dispatch("storage.trash", scope="old").raise_for_error().report["trash_id"]
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()
         hours_later()
         job = start_job(s)
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
-        ids |= {"query": query, "design": made_design}
+        ids |= {"query": query, "design": made_design, "entry": entry}
         ids |= {"initiative": billing, "task_made_by": created.run_id}
         ids |= {"library_file": added.artifacts[0], "file": str(paper), "trashed": trashed}
         yield ids | {"run": made.run_id, "job": job.run_id, "session": str(s.token)}

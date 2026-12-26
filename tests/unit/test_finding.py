@@ -36,6 +36,8 @@ FINDS: dict[str, dict[str, Any]] = {
     "runs.counts.find": {"operation": "lookups.set"},
     "runs.list.find": {"operation": "lookups.set"},
     "runs.log_find.text": {},  # `run_id`: of the run that `filled` gives a log
+    "schedule.list.title": {"when": "fri"},
+    "schedule.names.typed": {},
     "storage.browse.name": {"scope": "work/files"},
     "storage.search.name": {"scope": "work/files"},
     "storage.search.text": {"scope": "work/files"},
@@ -45,7 +47,7 @@ FINDS: dict[str, dict[str, Any]] = {
     "work.names.typed": {},
 }
 # where more than one thing is called so
-MANY = {"artifacts.counts": 5, "artifacts.find": 5, "artifacts.search": 5, "docs.list": 2}
+MANY = {"artifacts.counts": 6, "artifacts.find": 6, "artifacts.search": 6, "docs.list": 2}
 # and each that only looks as if it did: the name of one thing, or a pattern of names that another
 # system keeps, which has its own rule
 OTHERS = {
@@ -104,6 +106,7 @@ def _made(s: Session, folder: Path, name: str, said: str) -> None:
         ("docs.library_add", {"file": str(file), "title": f"{said} 3"}),
         ("lookups.set", {"name": name, "data": 1, "description": said}),
         ("query.save", {"name": name, "sql": f"SELECT 1 -- {said}", "engine": "sqlite"}),
+        ("schedule.create", {"title": said, "day": "fri", "at": "9:00"}),
         ("work.add", {"line": said}),
         ("work.initiative_create", {"name": f"{said} 4", "goal": "none of it"}),
     )
