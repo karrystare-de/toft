@@ -214,7 +214,8 @@ def test_a_start_is_the_one_ps_says(sleeper, which):
     pid = {"this": os.getpid(), "another user's": 1}.get(which, proc.pid)
     if which == "a stopped child":
         proc.send_signal(signal.SIGSTOP)
-        while not by_ps(pid)[0].startswith("T"):
+        while not (state := by_ps(pid)[0]).startswith("T"):
+            assert state, "it stops, and does not end"
             time.sleep(0.01)
     if which == "another user's":
         with pytest.raises(PermissionError):

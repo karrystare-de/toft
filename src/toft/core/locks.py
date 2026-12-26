@@ -40,9 +40,10 @@ class NoLocks(OSError):
 
 def try_lock(path: Path, *, denied_s: float = DENIED_S) -> IO[bytes] | None:
     """An exclusive OS lock on `path` (created if missing): the open handle, or None when
-    someone else holds it. Release it with `unlock` (or `drop`). A path that can't be opened
-    at all raises its OSError; `denied_s` is how long Windows' refusal is tried again first (0
-    where another look comes later, or where nobody else knows of the path)."""
+    someone else holds it, or when the system locks no file there (`lock_or_say` tells the two
+    apart). Release it with `unlock` (or `drop`). A path that can't be opened at all raises its
+    OSError; `denied_s` is how long Windows' refusal is tried again first (0 where another look
+    comes later, or where nobody else knows of the path)."""
     try:
         return lock_or_say(path, denied_s=denied_s)
     except NoLocks:

@@ -60,7 +60,7 @@ def held_by_another(path: Path, access: int, share: int) -> Iterator[Callable[[]
 def is_quicker(
     work: Callable[[], object], times: float, other: Callable[[], object], *, spare_s: float = 0.0
 ) -> bool:
-    """Whether `work` takes less than `times` as long as `other` does, and `spare_s`.
+    """Whether `work` takes less than `times` the time of `other`, and `spare_s` more.
 
     By what this thread itself works: a clock on the wall also counts the time it waits for a
     processor that other tests have. The two take turns, and the best of each counts, as a slow

@@ -249,8 +249,8 @@ def _is_no_pid(pid: int) -> bool:
         os.kill(pid, 0)  # only looks
     except (ProcessLookupError, OverflowError):
         return True
-    except PermissionError:  # another user's
-        return False
+    except PermissionError:
+        pass  # another user's
     return False
 
 
