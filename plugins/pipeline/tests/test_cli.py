@@ -302,6 +302,7 @@ def test_names_revisions_and_variables_complete(cli):
         "diff",
         "list",
         "load",
+        "new",
         "prepare",
         "rename",
         "run",
