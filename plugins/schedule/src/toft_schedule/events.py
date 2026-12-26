@@ -495,7 +495,9 @@ def _entry(uid: str, event: _Event, start: _Moment, timed: _Timed, of_days: list
     kind = "time_block" if time.all_day else "meeting" if time.length else "deadline"
     repeat, days = None, tuple[ChangedDay, ...]()
     if block.one("RDATE") is not None:
-        raise NotKept("falls on single days besides its first one, or its rule's")
+        raise NotKept(
+            "is on more days, which the file names one by one; toft repeats only by a rule"
+        )
     if block.one("EXRULE") is not None:
         raise NotKept("has a rule for the days it doesn't fall on")
     if line is not None:
@@ -702,17 +704,26 @@ def _title(block: Block) -> tuple[str, list[str]]:
     return title, []
 
 
+# Ends of a line that a text may have; and what no one sees in one, though it may hide a part of it
+# or turn it around: control and direction marks. A tab stays, and so do the joiners that letters
+# need.
+_ENDS = re.compile("\r\n|[\r\v\f\x85\u2028\u2029]")
+_MARKS = re.compile(
+    "[\x00-\x08\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u206f\ufeff\ufff9-\ufffb]"
+)
+
+
 def _text(line: Line | None) -> str:
     """What a line says, no longer than a description may be: it is cut before anything looks
     through it, as a file may have megabytes in one line."""
     if line is None:
         return ""
-    return unicodedata.normalize("NFC", line.text[:TEXT_MAX]).replace("\x00", "")
+    return _MARKS.sub("", _ENDS.sub("\n", unicodedata.normalize("NFC", line.text[:TEXT_MAX])))
 
 
 def _description(block: Block) -> tuple[str, list[str]]:
     """Its text: the address it is joined at first, where it is, and what it says."""
-    said = _text(block.one("DESCRIPTION")).replace("\r", "\n").strip()
+    said = _text(block.one("DESCRIPTION")).strip()
     where = " ".join(_text(block.one("LOCATION")).split())
     parts = [f"Where: {where[:PLACE_MAX]}"] if where else []
     parts += [said] if said else []

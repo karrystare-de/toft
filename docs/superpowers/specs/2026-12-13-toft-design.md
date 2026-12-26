@@ -10025,6 +10025,12 @@ starts that time again *(owner, ticket 56)*.
   - **A file is read whole or refused.** One that is cut short, or broken between its events, has events
     that nobody would miss. At most 50 MB (a config field) and 20,000 events. What is wrong in one event
     leaves out that one.
+  - **No file takes minutes, and none makes others wait.** The clocks that a file describes are read up to
+    200,000 turns in all; what goes by one beyond that is left out with that reason. A clock for each
+    zone that Windows has, turned twice a year from 1601 on as Exchange writes them, takes 170,000. All
+    that a file brings is worked out before the catalog is held, as every other change of the level waits
+    for that: of the 9 s that 20,000 events take, 0.7. The page says that it adds them, and that its
+    reader can go on meanwhile.
   - **Nothing of it is passed over in silence:** each event is added, here already, or left out with the
     reason, and the dry run says the same of each as the import does. What had to be read one way or
     another is in the event's notes.
@@ -10047,8 +10053,11 @@ starts that time again *(owner, ticket 56)*.
     describes it, one event is a moment and is kept as that; a series is kept by a zone that has the
     same time all through its years, and left out when there is none. A time with no clock is read by
     the calendar's or this computer's, with a note.
-  - **What it brings is somebody else's text.** Control marks are taken out of it, a title or a text
-    with a secret in it is left out with a note, no address is opened and nothing attached is fetched.
+  - **What it brings is somebody else's text.** Control and direction marks are taken out of it, as they
+    hide a part of it or turn it around; its lines, its tabs and the joiners that letters need stay. A
+    title or a text with a secret in it is left out with a note, no address is opened and nothing
+    attached is fetched. Why something is left out is said in words, never in those of the file
+    (`BYSETPOS`).
     Alarms and guests are not kept, and the answer says how many there were. The page sends the file
     itself, and toft keeps none of it.
 - **The page** *(calls, ticket 65; the approved board of ticket 56)*:
