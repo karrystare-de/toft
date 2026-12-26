@@ -1,0 +1,372 @@
+// Screen 14, Templates: the list, and one template with its text, its fields and its versions. What is
+// typed is a draft until Save; a save goes over no version that its writer has not seen, and nothing
+// that was written goes without a way back.
+import { EditorView } from '@codemirror/view'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { notice } from '../src/notices'
+import { changesOf } from '../src/screens/templates/working'
+import { aTemplate } from './addresses'
+import { REAL } from './answers'
+import { type Answers, type Asked, close, focused, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
+
+afterEach(close)
+// happy-dom tells of a selection while it is being set, and an editor refuses that; a browser does afterwards
+window.addEventListener('selectionchange', (event) => event.stopImmediatePropagation(), true)
+const AT = '/api/levels/acme/templates'
+const { templates: SAID } = REAL
+const ONE = '/l/acme/templates/decision'
+const DRAFT = 'docs.template_save:decision'
+const ARCHIVED = { '/api/start': { ...START, levels: [level('personal', 1, null), level('acme', 2, 'blue', { status: 'archived' })] } }
+
+/** The editor of the page, once it is there. */
+async function editorOf(page: ShownPage): Promise<EditorView> {
+  const found = () => EditorView.findFromDOM(page.all('.editor').at(-1)?.shadowRoot?.querySelector('.cm-content') as HTMLElement)
+  await vi.waitFor(async () => { await settled(); if (!found()) throw new Error(`no editor: ${page.text}`) }, { timeout: 5000 })
+  return found() as EditorView
+}
+const textOf = async (page: ShownPage) => (await editorOf(page)).state.doc.toString()
+async function write(page: ShownPage, insert: string, at?: number): Promise<void> {
+  const editor = await editorOf(page)
+  editor.dispatch({ changes: { from: at ?? editor.state.doc.length, insert }, userEvent: 'input.type' })
+  await settled()
+}
+async function cursorAt(page: ShownPage, words: string): Promise<EditorView> {
+  const editor = await editorOf(page)
+  editor.dispatch({ selection: { anchor: editor.state.doc.toString().indexOf(words) } })
+  editor.focus()
+  return editor
+}
+const click = (page: ShownPage, name: string) => page.click(page.button(name))
+const saves = (page: ShownPage) => page.of('/save', 'POST').map(({ body }) => Object.fromEntries(Object.entries(body as object).filter(([name]) => name !== 'draft')))
+const show = async (more: Answers = {}, address = ONE) => { const page = await open(address, { ...aTemplate, ...more }); await editorOf(page); return page }
+const unavailable = (page: ShownPage, name: string) => page.button(name).getAttribute('aria-disabled') === 'true'
+const TEXT = SAID.page.text
+
+describe('the list', () => {
+  const list = (more: Answers = {}) => open('/l/acme/templates', { [AT]: SAID.list, ...more })
+  it('says what a new one of each kind starts with, whose it is, and how many there are', async () => {
+    const page = await list()
+    const [row] = page.all('table[aria-label=Templates] tbody tr').filter((one) => one.dataset.row === 'decision')
+    expect(row?.textContent).toContain('Why · What then · Later')
+    expect(row?.textContent).toContain('fields: status, outcome · fills in the date, the title and the initiative')
+    expect(row?.textContent).toContain('acme’s own')
+    expect(row?.querySelector('a')?.getAttribute('href')).toBe(ONE)
+    expect(page.text).toContain('2 of 19 are acme’s own; the rest are built in.') // the other one is a copy
+  })
+  it('says that all are built in, and marks what is typed and not saved', async () => {
+    const page = await list({ [AT]: { ...SAID.builtin.list, templates: SAID.builtin.list.templates.map((one, at) => ({ ...one, draft: at === 0 })) } })
+    expect(page.text).toContain('All 19 are built in.')
+    expect(page.all('.template-unsaved')).toHaveLength(1)
+  })
+  it('of a tenant has Personal’s own under it, to read, and says which is copied', async () => {
+    const page = await list()
+    const rows = page.all('table[aria-label="Personal’s own templates"] tbody tr')
+    expect(rows.map((one) => one.querySelector('a')?.getAttribute('href'))).toEqual(['/l/acme/templates/personal%3Adecision', '/l/acme/templates/personal%3Arunbook'])
+    expect(rows[1]?.textContent).toContain('copied here')
+    // the tenant has another of its own there: a copy would take its place
+    expect(rows[0]?.querySelector('button')?.getAttribute('aria-disabled')).toBe('true')
+    expect(rows[0]?.textContent).toContain('acme has its own already')
+  })
+  it('copies one of them, with an Undo, and stays', async () => {
+    const page = await list({ [AT]: { ...SAID.list, personal: SAID.list.personal.map((one) => ({ ...one, here: null })) }, 'POST /api/levels/acme/use': () => ({ ...SAID.copy, ...undoneBy() }) })
+    await click(page, 'Use here: runbook')
+    expect(page.of('/use', 'POST').map(({ body }) => body)).toEqual([{ of: SAID.theirs.id }])
+    expect(notice.value).toMatchObject({ text: 'Copied Personal’s runbook template into acme (tenant.use_here). New ones in acme start from the copy.', undo: expect.anything() as object })
+    expect(location.pathname).toBe('/l/acme/templates')
+  })
+  it('of an archived tenant can be read, and nothing of it changed', async () => {
+    const page = await list({ ...ARCHIVED, [AT]: { ...SAID.list, personal: SAID.list.personal.map((one) => ({ ...one, here: null })) } })
+    expect(page.text).toContain('can be looked at, and not changed')
+    expect(page.all('tbody button').every((one) => one.getAttribute('aria-disabled') === 'true')).toBe(true)
+  })
+  it('in Global counts, and names none', async () => {
+    const page = await open('/global/templates', { '/api/levels/acme/templates/counts': { own: 2 } })
+    expect(page.text).toContain('2 templates of its own')
+    expect(page.text).not.toContain('decision')
+    expect(page.of('/templates')).toHaveLength(0)
+  })
+})
+
+describe('what is typed', () => {
+  it('is no template before Save: it is kept as a draft, and the page says so', async () => {
+    const page = await show()
+    expect(unavailable(page, 'Save')).toBe(true)
+    await write(page, '\nMore\n')
+    await later(2500)
+    expect(page.drafts.texts(DRAFT)).toEqual({ text: `${TEXT}\nMore\n` })
+    expect(page.drafts.row(DRAFT).was).toMatchObject({ after: '2' })
+    expect(page.all('.template-unsaved')).toHaveLength(1)
+    expect(saves(page)).toEqual([])
+  })
+  it('is saved over the version it was typed over, and the rest stays as it is', async () => {
+    const page = await show()
+    await write(page, '\nMore\n')
+    page.answers[`${AT}/decision`] = { ...SAID.page, version: 3, text: `${TEXT}\nMore\n` }
+    page.answers[`POST ${AT}/decision/save`] = () => ({ ...SAID.saved, version: 3, was: 2, ...undoneBy() })
+    await page.press('Ctrl+S')
+    await later(600)
+    expect(saves(page)).toEqual([{ text: `${TEXT}\nMore\n`, after: 2 }])
+    expect(notice.value?.text).toMatch(/^Saved acme’s decision template \(docs\.template_save\)\. New ones start from it/)
+    expect([page.drafts.texts(DRAFT), await textOf(page), unavailable(page, 'Save')]).toEqual([null, `${TEXT}\nMore\n`, true])
+  })
+  it('comes back as the draft when the save is undone', async () => {
+    const page = await show()
+    await write(page, '\nMore\n')
+    page.answers[`${AT}/decision`] = { ...SAID.page, version: 3, text: `${TEXT}\nMore\n` }
+    page.answers[`POST ${AT}/decision/save`] = () => ({ ...SAID.saved, version: 3, was: 2, ...undoneBy(() => { page.answers[`${AT}/decision`] = SAID.page; return {} }) })
+    await page.press('Ctrl+S')
+    await later(600)
+    await page.press('Alt+Z')
+    await later(600)
+    expect([await textOf(page), page.drafts.texts(DRAFT)?.text]).toEqual([`${TEXT}\nMore\n`, `${TEXT}\nMore\n`])
+  })
+  it('never goes over a version that came meanwhile, unless its writer says so', async () => {
+    const page = await show()
+    await write(page, '\nMine\n')
+    page.answers[`${AT}/decision`] = { ...SAID.page, version: 3, text: '## Theirs\n' }
+    await later(11_000)
+    expect(page.text).toContain('The template was changed since you began.')
+    expect(page.text).toContain('Version 3 is used now.')
+    expect(await textOf(page)).toBe(`${TEXT}\nMine\n`) // it is still there
+    await page.press('Ctrl+S')
+    expect(saves(page)).toEqual([])
+    await page.press('Alt+Y')
+    await later(100)
+    expect(saves(page)).toEqual([{ text: `${TEXT}\nMine\n`, after: 3 }])
+  })
+  it('stays where it is when a save is refused, with why', async () => {
+    const page = await show({ [`POST ${AT}/decision/save`]: () => refused(409, 'TEMPLATE_CHANGED', SAID.changed.error.message, 'Read it.') })
+    await write(page, '\nMore\n')
+    await page.press('Ctrl+S')
+    await later(300)
+    expect(page.text).toContain('TEMPLATE_CHANGED')
+    expect([await textOf(page), page.drafts.texts(DRAFT)?.text]).toEqual([`${TEXT}\nMore\n`, `${TEXT}\nMore\n`])
+  })
+  it('is another draft once more is typed while it is saved', async () => {
+    let answer: (said: object) => void = () => undefined
+    const page = await show({ [`POST ${AT}/decision/save`]: () => new Promise((ok) => { answer = ok }) })
+    await write(page, 'One\n')
+    await page.press('Ctrl+S')
+    await write(page, 'Two\n')
+    page.answers[`${AT}/decision`] = { ...SAID.page, version: 3, text: `${TEXT}One\n` }
+    answer({ ...SAID.saved, version: 3, was: 2, ...undoneBy() })
+    await later(3000)
+    expect(await textOf(page)).toBe(`${TEXT}One\nTwo\n`)
+    expect([page.drafts.texts(DRAFT), page.drafts.row(DRAFT).was?.after]).toEqual([{ text: `${TEXT}One\nTwo\n` }, '3'])
+    expect(page.text).not.toContain('changed since you began')
+  })
+  it('is dropped with an Undo, and the focus goes to what is left', async () => {
+    const page = await show()
+    await write(page, '\nMore\n')
+    await later(2500)
+    await click(page, 'Drop the changes')
+    await later(100)
+    expect([await textOf(page), page.drafts.texts(DRAFT), focused()]).toEqual([TEXT, null, expect.stringContaining('Save')])
+    await page.press('Alt+Z')
+    await later(300)
+    expect(await textOf(page)).toBe(`${TEXT}\nMore\n`)
+  })
+  it('of another page shows here, when nothing is typed here', async () => {
+    const page = await show()
+    page.drafts.other({ text: '## Elsewhere\n' }, DRAFT, { after: '2', text: TEXT, fields: '[]' })
+    await later(11_000)
+    expect(await textOf(page)).toBe('## Elsewhere\n')
+  })
+})
+
+describe('a text that can’t be a template', () => {
+  it('with an unknown fill-in is not sent: the page says which and where, and writes the nearest', async () => {
+    const page = await show()
+    await write(page, 'by {{titel}}\n')
+    await page.press('Ctrl+S')
+    expect(page.text).toContain(`Line ${TEXT.split('\n').length}: “titel” is no fill-in. Nothing was saved.`)
+    expect(page.text).toContain('The fill-ins are date, title and initiative.')
+    expect(saves(page)).toEqual([])
+    await page.press('Alt+Y')
+    expect(await textOf(page)).toBe(`${TEXT}by {{title}}\n`)
+    expect(page.text).not.toContain('is no fill-in')
+  })
+  it('with a section that has no name offers to take the line out', async () => {
+    const page = await show()
+    await write(page, '\n##\n')
+    await page.press('Ctrl+S')
+    expect(page.text).toContain('this section has no name. Nothing was saved.')
+    await click(page, 'Take the line out')
+    expect(await textOf(page)).toBe(`${TEXT}\n`)
+  })
+})
+
+describe('its sections', () => {
+  const heads = async (page: ShownPage) => (await textOf(page)).split('\n').filter((line) => line.startsWith('## ')).map((line) => line.slice(3))
+  it('move with Alt and an arrow on their line, and Ctrl+Z takes one move back', async () => {
+    const page = await show()
+    const editor = await cursorAt(page, '## Later')
+    await page.press('Alt+ArrowUp', editor.contentDOM)
+    expect(await heads(page)).toEqual(['Why', 'Later', 'What then'])
+    expect(editor.state.doc.lineAt(editor.state.selection.main.head).text).toBe('## Later')
+    await page.press('Ctrl+Z', editor.contentDOM)
+    expect(await textOf(page)).toBe(TEXT)
+  })
+  it('and on another line it moves the line, as in any text', async () => {
+    const page = await show()
+    const { contentDOM } = await cursorAt(page, 'for {{initiative}}')
+    await page.press('Alt+ArrowDown', contentDOM)
+    expect(await heads(page)).toEqual(['Why', 'What then', 'Later'])
+    expect(await textOf(page)).not.toBe(TEXT)
+  })
+  it('move with their buttons, and not past the first and the last', async () => {
+    const page = await show()
+    await click(page, 'Move Why down')
+    expect(await heads(page)).toEqual(['What then', 'Why', 'Later'])
+    expect([unavailable(page, 'Move What then up'), unavailable(page, 'Move Later down')]).toEqual([true, true])
+  })
+  it('go with an Undo, that puts one back where it stood, also when more was typed since', async () => {
+    const page = await show()
+    await click(page, 'Take out What then')
+    expect([await heads(page), notice.value?.text]).toEqual([['Why', 'Later'], 'Took out “What then”. Save to keep it so.'])
+    await page.press('Alt+Z')
+    expect(await textOf(page)).toBe(TEXT)
+    await click(page, 'Take out What then')
+    await write(page, 'typed since\n')
+    await page.press('Alt+Z')
+    expect(await heads(page)).toEqual(['Why', 'What then', 'Later'])
+    expect(await textOf(page)).toContain('typed since')
+  })
+  it('get one more, with the cursor where its name goes', async () => {
+    const page = await show()
+    await page.press('Alt+S')
+    const editor = await editorOf(page)
+    expect(editor.state.doc.toString().endsWith('## Later\n\n## ')).toBe(true)
+    expect(editor.state.selection.main.head).toBe(editor.state.doc.length)
+  })
+  it('a fill-in goes to the cursor', async () => {
+    const page = await show()
+    await cursorAt(page, '## Later')
+    await click(page, 'date')
+    expect(await textOf(page)).toContain('{{date}}## Later')
+  })
+})
+
+describe('a new one, made now', () => {
+  it('shows what is typed with everything filled in, and makes nothing', async () => {
+    const page = await show({ '/api/levels/acme/initiatives/names': { initiatives: [{ id: 'I1', name: 'Billing', status: 'active', level: 'acme' }, { id: 'personal:I2', name: 'personal:Rust', status: 'active', level: 'personal' }] } })
+    await page.fill('Try it with a title', 'Pay {{date}}')
+    const shown = () => page.all('.template-new')[0]?.textContent ?? ''
+    expect(shown()).toContain('Pay {{date}}')
+    expect(shown()).toContain('<b>Tue 22 Dec 2026</b>, for no initiative')
+    expect(page.all('option').map((one) => one.textContent)).toEqual(['none', 'Billing']) // none of Personal’s
+    await page.fill('and an initiative', 'I1')
+    expect(shown()).toContain('for Billing')
+    expect(shown()).toContain('outcome: kept')
+    expect(page.asked.filter(({ method, path }) => method === 'POST' && path.endsWith('/new'))).toEqual([])
+  })
+})
+
+describe('its fields', () => {
+  it('are added, and are what a save sends beside the text', async () => {
+    const page = await show()
+    await page.press('Alt+F')
+    await page.fill('Its name', 'weight')
+    await page.fill('One of', 'light, heavy')
+    await page.fill('Starts as', 'heavy')
+    await page.press('Ctrl+Enter')
+    expect(notice.value?.text).toBe('Added the field weight. Save to keep it.')
+    await page.press('Ctrl+S')
+    await later(100)
+    expect(saves(page)).toEqual([{ fields: { weight: 'light|heavy' }, starts: { weight: 'heavy' }, after: 2 }])
+  })
+  it('go out with an Undo, and the built-in ones have no button', async () => {
+    const page = await show()
+    expect(page.all('.template-fields button').map((one) => one.getAttribute('aria-label') ?? one.textContent?.trim())).toHaveLength(2)
+    await click(page, 'Take out the field outcome')
+    expect(page.all('.template-fields tbody tr')).toHaveLength(1)
+    await page.press('Alt+Z')
+    expect(page.all('.template-fields tbody tr')).toHaveLength(2)
+    await click(page, 'Take out the field outcome')
+    await page.press('Ctrl+S')
+    await later(100)
+    expect(saves(page)).toEqual([{ drop: ['outcome'], after: 2 }])
+  })
+  it('are refused where they are typed when they could not be kept', async () => {
+    const page = await show()
+    await page.press('Alt+F')
+    for (const [name, words, why] of [['Weight', 'a, b', 'small letters'], ['outcome', 'a, b', 'already'], ['weight', 'a', 'two words'], ['weight', 'in use, in-use', 'twice']] as const) {
+      await page.fill('Its name', name)
+      await page.fill('One of', words)
+      expect([unavailable(page, 'Add it'), page.button('Add it').textContent], name).toEqual([true, expect.stringContaining(why)])
+    }
+  })
+  it('of a design are none of its own, as the page says', async () => {
+    const page = await show({ [`${AT}/system`]: { ...SAID.builtin.page, name: 'system', kind: 'design' } }, '/l/acme/templates/system')
+    expect(page.text).toContain('The five templates of a design share its one field')
+    expect(page.text).not.toContain('Add a field')
+  })
+  it('are sent as what is new, changed, said otherwise and gone', () => {
+    const one = { name: 'a', help: '', choices: ['x', 'y'], default: 'x' }
+    expect(changesOf([one], [one])).toEqual({})
+    expect(changesOf([one], [{ ...one, default: 'y' }])).toEqual({ fields: { a: 'x|y' }, starts: { a: 'y' } })
+    expect(changesOf([one], [{ ...one, help: 'why' }])).toEqual({ field_help: { a: 'why' } })
+    expect(changesOf([{ ...one, help: 'why' }], [one])).toEqual({ field_help: { a: '' } })
+    expect(changesOf([one], [{ ...one, name: 'b' }])).toEqual({ fields: { b: 'x|y' }, starts: { b: 'x' }, drop: ['a'] })
+  })
+})
+
+describe('the way back', () => {
+  it('to the built-in one says the version it leaves, and comes back with Undo', async () => {
+    const page = await show()
+    page.answers[`${AT}/decision`] = { ...SAID.builtin.page, latest: 2 }
+    page.answers[`POST ${AT}/decision/reset`] = () => ({ ...SAID.reset, ...undoneBy(() => { page.answers[`${AT}/decision`] = SAID.page; return {} }) })
+    await page.press('Alt+W')
+    await later(600)
+    expect(page.of('/reset', 'POST').map(({ body }) => body)).toEqual([{ after: 2 }])
+    expect(notice.value).toMatchObject({ text: 'New decision documents in acme start from the built-in template again (docs.template_reset).', hint: 'What was there is kept among its earlier versions.' })
+    expect([await textOf(page), focused()]).toEqual([SAID.builtin.page.text, expect.stringContaining('Save')])
+    await page.press('Alt+Z')
+    await later(600)
+    expect(await textOf(page)).toBe(TEXT)
+  })
+  it('is not there while something is typed: it would leave a text of nothing', async () => {
+    const page = await show()
+    await write(page, 'x')
+    expect(unavailable(page, 'Back to the built-in one')).toBe(true)
+    await page.press('Alt+W')
+    expect(page.of('/reset', 'POST')).toEqual([])
+  })
+  it('to an earlier version puts it into the text, unsaved, and what was typed comes back with Undo', async () => {
+    const page = await show({ [`${AT}/decision`]: ({ query }: Asked) => (query.from_version ? SAID.earlier : SAID.page) })
+    await write(page, 'typed\n')
+    await click(page, 'Put it in: version 1')
+    await later(100)
+    expect([await textOf(page), saves(page)]).toEqual([SAID.earlier.text, []])
+    await page.press('Alt+Z')
+    expect(await textOf(page)).toBe(`${TEXT}typed\n`)
+  })
+})
+
+describe('where nothing of it can be changed', () => {
+  const theirs = { [`${AT}/personal%3Arunbook`]: SAID.theirs, [`${AT}/personal%3Arunbook/versions`]: SAID.versions }
+  it('Personal’s is read-only in a tenant, and Use here opens the copy', async () => {
+    const page = await show({ ...theirs, [`${AT}/runbook`]: SAID.copied, 'POST /api/levels/acme/use': () => ({ ...SAID.copy, ...undoneBy() }) }, '/l/acme/templates/personal%3Arunbook')
+    expect(page.text).toContain('Personal · read-only in acme.')
+    expect((await editorOf(page)).state.readOnly).toBe(true)
+    expect(page.all('button').map((one) => one.textContent?.trim()).filter((said) => /^(Save|Back to|Add a|Drop)/.test(said ?? ''))).toEqual([])
+    expect(page.asked.filter(({ path }) => path.includes('/drafts/docs.template_save'))).toEqual([])
+    await page.press('Alt+N')
+    await later(300)
+    expect(page.of('/use', 'POST').map(({ body }) => body)).toEqual([{ of: SAID.theirs.id }])
+    expect(location.pathname).toBe('/l/acme/templates/runbook')
+  })
+  it('an archived tenant’s shows, and each button says why it does nothing', async () => {
+    const page = await show(ARCHIVED)
+    expect((await editorOf(page)).state.readOnly).toBe(true)
+    for (const keys of ['Ctrl+S', 'Alt+W', 'Alt+S', 'Alt+F']) await page.press(keys)
+    expect(page.asked.filter(({ method, path }) => method === 'POST' && path.includes('/templates/'))).toEqual([])
+    expect(page.button('Back to the built-in one').textContent).toContain('acme is archived')
+    expect(await textOf(page)).toBe(TEXT)
+  })
+  it('a name that is none says so, and leads to those there are', async () => {
+    const page = await open('/l/acme/templates/decisoin', { [`${AT}/decisoin`]: refused(404, 'TEMPLATE_UNKNOWN', 'no', 'Did you mean `decision`?') })
+    expect(page.text).toContain('There is no template of that name')
+    expect(page.link('See the templates of acme').getAttribute('href')).toBe('/l/acme/templates')
+  })
+})

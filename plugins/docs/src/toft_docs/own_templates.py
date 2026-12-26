@@ -30,7 +30,7 @@ from toft_docs.base import DocsChange, DocsRead
 from toft_docs.catalog import size
 from toft_docs.design_templates import CONTEXT, DESIGN, QUESTIONS, Template
 from toft_docs.documents import Documents
-from toft_docs.fill_ins import refuse_unknown
+from toft_docs.fill_ins import refuse_unknown, used_in
 from toft_docs.kinds import KINDS, KindField
 from toft_docs.level_templates import (
     TEMPLATE_TYPE,
@@ -102,6 +102,7 @@ def line_of(one: InUse, *, personal: bool = False) -> Report:
         "id": None if about is None else about["id"],
         "sections": [{"title": s.title, "about": s.about} for s in one.sections],
         "fields": [field.line() for field in one.kind.fields],
+        "fill_ins": used_in(one.text) if row is not None else [],
         "diagrams": list(one.builtin.diagrams),
         "checklist": [{"topic": line.topic, "text": line.text} for line in lines_of(one.builtin)],
         "text": one.text,

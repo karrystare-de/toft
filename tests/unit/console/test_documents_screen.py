@@ -70,6 +70,8 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
     [
         ("documents/new", {"title": "T", "kind": "idea", "tags": ["x"], "description": "d"},
          "docs.new", {"title": "T", "kind": "idea", "tags": ["x"], "description": "d"}),
+        ("documents/new", {"title": "T", "initiative": "I1"},
+         "docs.new", {"title": "T", "initiative": "I1"}),
         (f"documents/{D}/draft", WRITES, "docs.draft", {"id": D, **WRITES}),
         (f"documents/{D}/save", {}, "docs.save", {"doc": D}),
         (f"documents/{D}/save", {**WRITES, "name": "first"}, "docs.save",

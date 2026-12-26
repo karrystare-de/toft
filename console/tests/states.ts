@@ -11,7 +11,7 @@ import { forgetGiven } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
 import { beside } from '../src/tabs'
 import { inPage } from '../src/undos'
-import { FILES_IT, SAMPLES } from './addresses'
+import { aTemplate, FILES_IT, SAMPLES } from './addresses'
 import { artifactOf, formOf, initiativeOf, REAL } from './answers'
 import { Calls } from './calling'
 import { type Answers, type Asked, carrying, close, hand, later, level, refused, settled, type ShownPage, START, undoneBy } from './page'
@@ -270,6 +270,12 @@ export const FURTHER: State[] = [
     hand('paste', page.the('textarea', 'What to capture'), carrying([new File(['png'], 'image.png', { type: 'image/png' })]))
     await settled()
   } },
+  { name: 'a template that was saved while it is typed', address: '/l/acme/templates/decision', answers: () => ({ ...aTemplate }), go: async (page) => {
+    await write(page, 'mine')
+    page.answers[`${AT}/templates/decision`] = { ...REAL.templates.page, version: 3, text: '## Theirs' }
+    await later(11_000)
+  } },
+  { name: 'a template with a fill-in that there is not', address: '/l/acme/templates/decision', answers: () => ({ ...aTemplate }), go: async (page) => { await write(page, '{{titel}}'); await page.press('Ctrl+S') } },
   { name: 'captures that are ticked', address: '/l/acme/inbox', answers: FILES_IT, go: (page) => page.click(page.the('label.check', 'Select all')) },
   { name: 'a capture that has a kind to pick', address: '/l/acme/inbox', answers: FILES_IT, go: () => undefined },
   { name: 'the sheet of keys', address: '/l/acme/runs', answers: {}, go: (page) => page.press('F1') },
@@ -282,7 +288,7 @@ export const PARTS: [name: string, state: string, box: string][] = [
   ['On a row', 'runs', '[data-row] a'], ['On a row', 'a task of what comes next', ''], ['In the rows', 'the rows of a query', '[role=grid]'], ['In the rows', 'a word that is looked for in the rows', ''],
   ['In the log', 'runs/:runId', '[role=log]'], ['In the log', 'words that are looked for in a log', ''],
   ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
-  ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'], ['In the text', 'a file in quick capture', '.capture-text'],
+  ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'], ['In the text', 'templates/:name', '.editor'], ['In the text', 'a file in quick capture', '.capture-text'],
   ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''], ['In the list', 'the archived tenants under More', ''], ['In the list', 'the colours of a tenant', ''],
 ]
 /** The focus goes into `box`: what has it then. */

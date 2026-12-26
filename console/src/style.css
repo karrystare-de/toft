@@ -1340,6 +1340,35 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
   .captures > li a { scroll-margin-top: inherit; }
 }
 
+/* the templates */
+.template-list { min-width: 620px; table-layout: fixed; }
+.template-list td { vertical-align: top; overflow-wrap: anywhere; }
+.template-list th:nth-child(1) { width: 25%; }
+.template-list th:nth-child(3) { width: 17%; }
+.template-list th:nth-child(4) { width: 14%; }
+.template-own { background: #dfe7fb; color: var(--accent-dark); white-space: normal; }
+.template-unsaved { background: #fdf1dc; color: #7a4d06; }
+.template-side { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: 14px; }
+.template-side > .stack { gap: 14px; min-width: 0; }
+.template-text .editor { min-height: 300px; }
+.template-parts { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.template-parts > li { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.template-parts .line-link { min-width: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.template-try { display: flex; flex: 1 1 150px; flex-direction: column; gap: 4px; min-width: 0; font-size: 12.5px; }
+.template-new { max-height: 420px; padding: 12px 14px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+.template-new p { min-height: 8px; margin: 2px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.template-new .is-title { font-size: 16px; font-weight: 700; }
+.template-new .is-head { margin-top: 10px; font-weight: 700; }
+.template-new .is-item::before { content: "•  "; }
+.template-new .is-box::before { content: "☐  "; }
+.template-new .is-code { font: 12px/1.5 var(--mono); }
+.template-now { max-height: 260px; margin: 8px 0 0; padding: 10px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--white); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.template-fields td { vertical-align: top; overflow-wrap: anywhere; }
+.template-versions { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.template-versions > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.template-versions .grow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+@container (max-width: 980px) { .template-side { grid-template-columns: minmax(0, 1fr); } }
+
 /* the row that has the focus */
 /* clear of the header, of its list's own head where that stays (`--list-head`), and of a notice; so is
    the filter over it */

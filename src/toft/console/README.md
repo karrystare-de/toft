@@ -352,10 +352,24 @@ address for good, stop the console and delete `console.json`.
   [tenants](../tenants/README.md#use-here-take-a-copy-of-what-personal-has).
 - **Knowledge home** (screen 9) lists the level's documents, and personal's beside them, read-only
   in a tenant. Filter by kind, stage, level, status, tag or part of the title, and sort by either
-  heading; **New document** (`Alt`+`N`) makes one from its kind's template and opens it. **In the
+  heading; **New document** (`Alt`+`N`) makes one from its kind's template and opens it, for an
+  initiative of the level if you pick one. **In the
   trash** shows until when each can be restored. The console deletes for good what is over its 30
   days (`toft docs gc`) each time it starts, in personal and every tenant that is not archived. A
   level where that fails stops nothing: the terminal says so, and so does its trash.
+- **Templates** (screen 14, `G` then `M`) lists what a new document of each kind starts with, and whether that
+  is toft's built-in one or the level's own. Open one to change its text, its sections and its fields.
+  What you type is kept as a draft and is no template before **Save** (`Ctrl`+`S`). A document that is
+  there never changes with its template. In the text, `{{date}}`, `{{title}}` and `{{initiative}}` are
+  filled in when a document is made: the buttons above it put one at the cursor, and **A new one, made now**
+  shows what comes of it. A save with another word in double braces is refused, with its line and the
+  nearest word that there is. `Alt`+`↑` and `Alt`+`↓` on a heading move its whole section, `Alt`+`S` adds one
+  and `Alt`+`F` adds a field, whose word each document of the kind then has beside its text. **Back to the
+  built-in one** (`Alt`+`W`) has an Undo, and every version that was saved stays under **Versions**:
+  **Put it in** has its text back in the editor, for you to save. When another window saved the template
+  meanwhile, yours goes over it only after you say so. In a tenant, personal's own templates show
+  under the tenant's, read-only: **Use here** copies one, which works as long as the tenant has none of its
+  own of that name. Global says how many each level has of its own, and never which.
 - **Knowledge graph** (screen 13) draws every artifact of the level and the links between them:
   documents as circles, the others as squares, and in a tenant personal's too, with a double edge and
   the word `personal`. Tick kinds, tags and types of link to narrow it, or hide what has no link; the
@@ -1237,6 +1251,9 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `name_version`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |
 | `POST …/documents/ID/aside` | `docs.save` with `aside`: a text that another one came before, as a version before the document's own |
 | `POST …/documents/ID/follow` | `artifacts.mentioned`, with recording off: what a `[[link]]` names, by its `target`, as it is written |
+| `GET …/templates`, `…/templates/counts` | `docs.templates`, with what is typed and not saved (`draft`), and in a tenant personal's own beside them; for Global only how many of its own each level has |
+| `GET …/templates/NAME`, `…/versions` | `docs.template_show` (`from_version=N`; `builtin=true`: toft's own), `docs.template_versions` |
+| `POST …/templates/NAME/save`, `…/reset` | `docs.template_save`, `docs.template_reset`: `after=N`, the version that it was typed over, is refused with 409 when another came meanwhile |
 | `GET …/designs`, `…/designs/counts` | `docs.design_list`: the designs, with their projects, baseline and checklist, and `work.initiatives_of` those it shows (`initiative=ID`, or `none`: only its designs, by `work.initiative_things`); for Global only how many at each stage |
 | `GET …/designs/templates`, `…/designs/ID` | `docs.templates`; `docs.design_show`: what a design has beside its text |
 | `POST …/designs/ID/start` | `docs.start_project` |

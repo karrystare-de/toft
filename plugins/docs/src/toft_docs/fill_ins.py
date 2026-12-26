@@ -40,6 +40,12 @@ def refuse_unknown(text: str) -> None:
             )
 
 
+def used_in(text: str) -> list[str]:
+    """The fill-ins that a template has, each once."""
+    has = {found[2].casefold() for found in _FILL_IN.finditer(text) if not found[1]}
+    return [name for name in FILL_INS if name in has]
+
+
 def filled(text: str, *, day: date, title: str, initiative: str | None = None) -> str:
     """The template's text as a document made on `day` begins with it."""
     said = {"date": day_text(day), "title": title, "initiative": initiative or NO_INITIATIVE}

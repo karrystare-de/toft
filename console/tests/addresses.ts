@@ -31,6 +31,16 @@ export const FILES_IT: Answers = Object.fromEntries([
     return { ...REAL.inbox.deleted, changed: 1, captures: [{ ...one, name: `One ${filings += 1}` }], ...undoneBy() }
   }]),
 ])
+const TEMPLATES = '/api/levels/acme/templates'
+/** One of the tenant's own, with a field of its own and two versions. */
+export const aTemplate: Answers = {
+  [`${TEMPLATES}/decision`]: REAL.templates.page, [`${TEMPLATES}/decision/versions`]: REAL.templates.versions,
+  [`POST ${TEMPLATES}/decision/save`]: () => ({ ...REAL.templates.saved, ...undoneBy() }), [`POST ${TEMPLATES}/decision/reset`]: () => ({ ...REAL.templates.reset, ...undoneBy() }),
+}
+/** The same with something typed that is not saved: Save and Drop the changes have a use. */
+const typedOver: Answers = { ...aTemplate, '/api/levels/acme/drafts/docs.template_save%3Adecision/typed': { typed: {
+  save: 'docs.template_save', of: 'decision', texts: { text: `${REAL.templates.page.text}more\n` }, was: { after: '2', text: REAL.templates.page.text, fields: '[]' }, edit: 1, typed_at: '2026-12-22T14:00:00.000+00:00', writer: 'other', number: 1, is_saved: false,
+} } }
 const STORAGE = '/api/levels/acme/storage'
 const GRAPH = REAL.graph.level
 const [scope] = REAL.storage.scopes.scopes
@@ -200,6 +210,8 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
     at: 'storage/scopes/sales', typed: { name: 'o' },
     answers: { [`${STORAGE}/scopes/sales`]: REAL.storage.scope.sales, [`${STORAGE}/scopes/sales/files`]: { ...REAL.storage.files.top, more: true } },
   },
+  templates: { at: 'templates', answers: { [TEMPLATES]: { ...REAL.templates.list, personal: REAL.templates.list.personal.map((one, at) => ({ ...one, here: at ? null : one.here })) } } },
+  'templates/:name': { at: 'templates/decision', answers: typedOver },
   inbox: { at: 'inbox?kind=note', answers: FILES_IT },
   capture: { at: 'capture', answers: FILES_IT },
   tasks: { at: 'tasks?priority=normal', answers: { '/api/levels/acme/tasks': lots } },
@@ -214,6 +226,8 @@ export const addresses = [
   }))),
   ...['contract', 'history', 'rows'].map((tab) => ({ path: 'lakes/:name', address: `/l/acme/lakes/sales.returns?tab=${tab}`, typed: undefined, answers: LAKES })),
   ...FILES.slice(1).map(({ id }) => ({ path: 'library/:id', address: `/l/acme/library/${encodeURIComponent(id)}`, typed: undefined, answers: ofLibrary })),
+  { path: 'templates/:name', address: '/l/acme/templates/decision', typed: undefined, answers: aTemplate },
+  { path: 'templates/:name', address: '/l/acme/templates/personal%3Arunbook', typed: undefined, answers: { [`${TEMPLATES}/personal%3Arunbook`]: REAL.templates.theirs, [`${TEMPLATES}/personal%3Arunbook/versions`]: REAL.templates.versions } },
   ...['runs', 'revisions'].map((tab) => ({ path: 'pipelines/:name', address: `/l/acme/pipelines/nightly?tab=${tab}`, typed: undefined, answers: PIPELINES })),
   ...['dwh', REAL.vault.archived.profile.id].map((one) => ({ path: 'vault/:profile', address: `/l/acme/vault/${one}`, typed: undefined, answers: ofVault })),
   // with an edit that is not saved

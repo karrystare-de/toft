@@ -3,7 +3,9 @@ in their place, and what is refused."""
 
 from __future__ import annotations
 
+import json
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -14,6 +16,10 @@ from toft_docs.kinds import KINDS
 
 from .conftest import TEXT, daily, new, ok, refused, rows, show, titles
 
+# What the console's page of a template says of these texts too, before anything is sent.
+SHARED = json.loads(
+    (Path(__file__).parents[3] / "console" / "tests" / "fillins.json").read_text(encoding="utf-8")
+)
 FILLED = "# {{title}}\n\n{{ Date }}, for {{initiative}}.\n"
 
 
@@ -29,6 +35,22 @@ def save(s, text, template="decision", **params):
 
 def made(s, title="Keep it", kind="decision", **params):
     return show(s, ok(s.dispatch("docs.new", title=title, kind=kind, **params))["id"])
+
+
+@pytest.mark.parametrize("case", SHARED["texts"], ids=lambda case: repr(case["text"])[:40])
+def test_the_page_and_the_server_say_the_same_of_a_template(s, on, case):
+    on(date.fromisoformat(SHARED["day"]))
+    given = {"template": "decision", "text": case["text"]}
+    for what, code in (("unknown", "FILL_IN_UNKNOWN"), ("unnamed", "SECTION_UNNAMED")):
+        if what in case:
+            e = refused(s.dispatch("docs.template_save", **given), code)
+            assert f"line {case[what]} " in e.message
+            return
+    ok(s.dispatch("docs.template_save", **given))
+    assert ok(s.dispatch("docs.template_show", template="decision"))["fill_ins"] == case["used"]
+    ok(s.dispatch("work.initiative_create", name=SHARED["initiative"], goal="x"))
+    one = made(s, SHARED["title"], initiative=SHARED["initiative"])
+    assert one["text"] == case["filled"]
 
 
 def test_each_is_filled_in_once_as_the_document_is_made(s, on):

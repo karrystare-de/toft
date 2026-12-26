@@ -24,6 +24,7 @@ import type { Folder as Files, GitLine, Listed as Projects, Place, Project } fro
 import type { Listed as Runtimes, Runtime, Sizes } from '../src/screens/runtimes/shapes'
 import type { Backups, Emptying, Folder, Help, Look, OneScope, Scopes, TrashFound, Used } from '../src/screens/storage/shapes'
 import type { Added as AddedTask, Counts as TaskCounts, DueSet, Found as Tasks, LineRead, PrioritySet, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
+import type { Saved as TemplateSaved, Template, Templates as OwnTemplates, Version } from '../src/screens/templates/shapes'
 import type { Changed as TenantChanged, Coloured, Coming, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Tool } from '../src/screens/tools/tools'
 import type { Copied as UsedHere, Look as UseLook, Original } from '../src/screens/use/shapes'
@@ -319,6 +320,28 @@ interface Real {
     deleted: Sorted & Warned
     refused: { error: Issue }
     counts: { waiting: number } & Warned
+  }
+  templates: {
+    builtin: { list: OwnTemplates & Warned; page: Told<Template> & Warned }
+    first: TemplateSaved & Warned
+    saved: TemplateSaved & Warned
+    /** A save of what is there already, which is no change and has no Undo. */
+    same: TemplateSaved & { warnings: Issue[] }
+    list: OwnTemplates & Warned
+    personal: OwnTemplates & Warned
+    counts: { own: number } & Warned
+    page: Told<Template> & Warned
+    earlier: Told<Template> & Warned
+    /** Personal's, in a tenant: before and after it is copied, and the copy. */
+    theirs: Told<Template> & Warned
+    copied_from: Told<Template> & Warned
+    copied: Told<Template> & Warned
+    copy: UsedHere & Warned
+    versions: { versions: Version[] } & Warned
+    unknown: { error: Issue }
+    unnamed: { error: Issue }
+    changed: { error: Issue }
+    reset: Omit<TemplateSaved, 'version'> & Warned
   }
   notebooks: {
     none: NotebooksState & Warned

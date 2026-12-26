@@ -7,7 +7,7 @@ interface Body { texts?: Texts; was?: Texts; base?: number; writer?: string; num
 interface Row { texts: Texts | null; was: Texts | null; edit: number; writer?: string; number: number }
 const TAKES = ['texts', 'was', 'base', 'writer', 'number']
 /** The operation of a page's own route that saves a text. */
-const SAVES: Record<string, string> = { update: 'work.update', describe: 'artifacts.describe', note: 'dataset.annotate', capture: 'inbox.capture' }
+const SAVES: Record<string, string> = { update: 'work.update', describe: 'artifacts.describe', note: 'dataset.annotate', capture: 'inbox.capture', save: 'docs.template_save' }
 const AT = '2026-12-22T15:00:00.000+00:00'
 
 export class DraftServer {

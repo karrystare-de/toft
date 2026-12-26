@@ -36,6 +36,8 @@ const LISTS: Record<string, List> = {
   Runs: { at: 'runs', answers: { [`${AT}/runs`]: { runs: [...'CBA'].map((id) => row(id)), more: true }, [`${AT}/runs/counts`]: counts(40) }, rows: 'table.runs tbody tr', filter: 'Filter runs', rest: '3 of 40 shown' },
   Artifacts: { at: 'artifacts', answers: of('artifacts'), rows: 'table.artifacts tbody tr', filter: 'Filter artifacts', rest: '4 of 4 shown' },
   Inbox: { at: 'inbox', answers: { [`${AT}/inbox`]: { ...REAL.inbox.found, waiting: 731 } }, rows: '.captures > li', filter: 'Find a capture', rest: 'These are the last 6 captures of 731. The others show once some of these are sorted.' },
+  Templates: { at: 'templates', answers: of('templates'), rows: 'table[aria-label=Templates] tbody tr', named: 'templates' },
+  'Personal’s own templates': { at: 'templates', answers: of('templates'), rows: 'table[aria-label="Personal’s own templates"] tbody tr', named: 'personals', under: true },
   Knowledge: { at: 'knowledge', answers: of('knowledge'), rows: '.with-aside table tbody tr', filter: 'Filter documents', rest: '3 of 0 shown' },
   Library: { at: 'library', answers: of('library'), rows: 'table.library-files tbody tr', filter: 'Find a file', rest: '100 of 120 shown' },
   Lakes: { at: 'lakes', answers: of('lakes'), rows: '.lake tbody tr', filter: 'Find a table or a column' },

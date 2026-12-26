@@ -24,6 +24,7 @@ import '../src/screens/pipelines/pages'
 import '../src/screens/projects/pages'
 import '../src/screens/queries/pages'
 import '../src/screens/runtimes/pages'
+import '../src/screens/templates/pages'
 import { forgetCalls as forgetStarted } from '../src/screens/calls/calls'
 import '../src/screens/vault/pages'
 import { forgetPromotes } from '../src/screens/promote/store'
@@ -93,6 +94,8 @@ const NOTHING: Record<string, object> = {
   '/designs': { designs: [], found: 0, open: 0, counts: [], projects: [] },
   '/designs/counts': { found: 0, open: 0, counts: [] },
   '/designs/templates': { templates: [] },
+  '/templates': { templates: [], personal: [] },
+  '/templates/counts': { own: 0 },
   '/lakes': { lakes: [], more: 0 },
   '/lakes/last': { writes: {}, named: {}, checks: {} },
   '/lakes/count': { lakes: 0, tables: 0 },

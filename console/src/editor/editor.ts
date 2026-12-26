@@ -5,8 +5,8 @@
 // Content-Security-Policy allows; in the page itself they would be <style> elements, which it
 // refuses. What the page listens for finds the editor's own elements by `composedPath`.
 import {
-  copyLineDown, copyLineUp, deleteLine, history, historyKeymap, indentLess, indentMore, insertNewline, moveLineDown,
-  moveLineUp, simplifySelection, standardKeymap,
+  copyLineDown, copyLineUp, deleteLine, history, historyKeymap, indentLess, indentMore, insertNewline, isolateHistory,
+  moveLineDown, moveLineUp, simplifySelection, standardKeymap,
 } from '@codemirror/commands'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState, type Extension, StateEffect, StateField, type Text } from '@codemirror/state'
@@ -34,6 +34,9 @@ export interface Editor {
   text: () => string
   /** Show another text, that was written elsewhere: no step of the reader's to take back. */
   show: (text: string) => void
+  /** Put a text in as its reader would, one step to take back: over what is picked, or at the place that
+   * is said, with the cursor where that says. */
+  put: (text: string, at?: { from: number; to: number; cursor: number }) => void
   fix: (readOnly: boolean) => void
   focus: () => void
   /** What it leaves out for this text, as the page says it; null when nothing. */
@@ -80,6 +83,9 @@ export interface Opening {
   sees?: (links: string[]) => void
   /** Takes the files that are pasted or dropped into it (`files.ts`). */
   takes?: Takes
+  /** Asked first as Alt with an arrow up (-1) or down is pressed: true when the page moved more than the
+   * line, a section say. */
+  moves?: (by: -1 | 1) => boolean
 }
 
 // Markdown is read a paragraph at a time (a table is one, too): all of it, again at each letter
@@ -132,7 +138,7 @@ const forNobody = EditorView.updateListener.of(({ view }) => {
   for (const field of view.dom.querySelectorAll('.cm-panels input')) field.setAttribute('autocomplete', 'one-time-code')
 })
 
-export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, typed, untaken: missed, follow, sees, takes }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, typed, untaken: missed, follow, sees, takes, moves }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -148,7 +154,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       selection: { anchor: within(place?.cursor ?? 0) },
       extensions: [
         exact(ends), history(), language === 'sql' ? [sql(engine), sqlBox(!!chooses)] : [follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc), diagrams(), EditorView.lineWrapping],
-        takes ? files(takes) : [], keys, look,
+        takes ? files(takes) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
         EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': 'Tab leaves the text' }),
@@ -173,6 +179,14 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       } finally {
         own = true
       }
+    },
+    put(text, at) {
+      const { from, to } = at ?? view.state.selection.main
+      const insert = view.state.toText(text)
+      view.dispatch({
+        changes: { from, to, insert }, selection: { anchor: at?.cursor ?? from + insert.length },
+        scrollIntoView: true, userEvent: 'input', annotations: isolateHistory.of('full'),
+      })
     },
     fix: (on) => { view.dispatch({ effects: fixed.reconfigure(fixedBy(on)) }) },
     focus: () => { view.focus() },

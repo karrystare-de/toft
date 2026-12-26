@@ -1170,6 +1170,46 @@ def inbox_of(browser: Browser) -> dict[str, Any]:
     }
 
 
+def templates_of(browser: Browser) -> dict[str, Any]:
+    """What is said of templates: the built-in ones, one of the tenant's own with a field and two
+    versions, two of personal's own (one that the tenant has another in place of, and one that is
+    copied), and what a save, the way back and each refusal say."""
+
+    def ask(path: str, body: dict[str, Any] | None = None, level: str = "acme") -> Any:
+        at = f"/api/levels/{level}/templates{path}"
+        return (browser.get(at) if body is None else browser.post(at, body)).json()
+
+    builtin = {"list": ask(""), "page": ask("/decision")}
+    why = "# {{title}}\n\n<b>{{date}}</b>, for {{initiative}}\n\n## Why\n\n## What then\n"
+    for name in ("decision", "runbook"):
+        ask(f"/{name}/save", {"text": f"# {{{{title}}}}\n\n## Of {name}\n"}, "personal")
+    fields = {"fields": {"outcome": "kept|dropped"}, "field_help": {"outcome": "How it ended"}}
+    first = ask("/decision/save", {"text": why, "after": 0, **fields})
+    saved = ask("/decision/save", {"text": f"{why}\n## Later\n", "after": 1})
+    theirs = ask("/personal%3Arunbook")
+    copy = browser.post("/api/levels/acme/use", {"of": theirs["id"]}).json()
+    said = {
+        "builtin": builtin,
+        "first": first,
+        "saved": saved,
+        "same": ask("/decision/save", {"after": 2}),
+        "list": ask(""),
+        "personal": ask("", level="personal"),
+        "counts": ask("/counts"),
+        "page": ask("/decision"),
+        "earlier": ask("/decision?from_version=1"),
+        "theirs": theirs,
+        "copied": ask("/runbook"),
+        "copied_from": ask("/personal%3Arunbook"),
+        "copy": copy,
+        "versions": ask("/decision/versions"),
+        "unknown": ask("/decision/save", {"text": "# {{titel}}\n"}),
+        "unnamed": ask("/decision/save", {"text": "## Why\n\n##\n"}),
+        "changed": ask("/decision/save", {"text": "## Mine\n", "after": 1}),
+    }
+    return said | {"reset": ask("/decision/reset", {"after": 2})}
+
+
 def initiatives_of(browser: Browser) -> dict[str, Any]:
     """What is said of initiatives: one with a task, a document, a project, a query and a run, one
     that is paused, one that is archived and one of personal's, and each change of one."""
@@ -1827,6 +1867,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "changes": numbered(get("levels/acme/changes")["changes"]),
                 "calls": numbered(get("calls")["calls"]),
                 "inbox": inbox_of(browser),
+                "templates": templates_of(browser),
             }
         )
 

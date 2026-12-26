@@ -1,6 +1,6 @@
 // The Knowledge home and the document page (screens 9 and 10), with the server's own answers.
 import { EditorView } from '@codemirror/view'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
 import EditorBox from '../src/screens/documents/EditorBox.vue'
 import { type Keeper, keepers } from '../src/screens/documents/keeper'
@@ -116,6 +116,26 @@ it('makes a new one of a kind, and opens it with the cursor in its text', async 
   await vi.waitFor(async () => { await settled(); expect(document.activeElement?.className).toBe('editor') }, { timeout: 5000 })
   await page.click(page.button('Undo'))
   expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
+})
+
+it('makes a new one for an initiative of the level, which its template may name', async () => {
+  const names = { initiatives: [
+    { id: 'I1', name: 'Billing', status: 'active', level: 'acme' }, { id: 'I2', name: 'Old', status: 'done', level: 'acme' }, { id: 'personal:I3', name: 'personal:Rust', status: 'active', level: 'personal' },
+  ] }
+  const page = await home('', { '/api/levels/acme/initiatives/names': names, [`POST ${AT}/new`]: () => ({ ...DOCS.made, id: ID, ...undoneBy() }) })
+  await page.press('Alt+N')
+  expect([...page.the('dialog select[aria-label=Initiative]', '').querySelectorAll('option')].map((one) => one.textContent)).toEqual(['None', 'Billing'])
+  await page.fill('Title', 'Keep orders')
+  await page.fill('Initiative', 'I1')
+  await page.press('Ctrl+Enter')
+  expect(page.of('/new', 'POST').map(({ body }) => body)).toEqual([{ title: 'Keep orders', kind: 'note', initiative: 'I1' }])
+  expect(page.text).toContain('in “Billing” (docs.new).')
+})
+
+it('has no field for an initiative where there is none', async () => {
+  const page = await home()
+  await page.press('Alt+N')
+  expect(page.all<HTMLSelectElement>('dialog select').map((one) => one.labels?.[0]?.textContent?.trim())).toEqual(['Kind'])
 })
 
 it('says in the form why one was not made, and keeps what was typed', async () => {
@@ -700,6 +720,40 @@ it('says nothing of a change that was made here, nor of its Undo', async () => {
   await later(6000)
   expect(editor(page).state.doc.toString()).toBe('the template of decision')
   expect(page.text).not.toContain('hanged elsewhere')
+})
+
+// A field that the level's own template added: its document may have it not set, or a word that the
+// template lists no more. Neither is changed by looking, nor by setting another field.
+describe('a field of the level’s own template', () => {
+  const words = (choices: string[]) => ({ ...DOCS.words, kinds: DOCS.words.kinds.map((one) => (one.name === 'decision' ? { ...one, fields: [...one.fields, { name: 'outcome', help: 'What came of it.', choices, default: 'open', own: true }] } : one)) })
+  const with_ = async (own: Record<string, string>, choices = ['open', 'kept', 'reversed']) => {
+    const page = await show({
+      [`${AT}/words`]: words(choices),
+      [`${AT}/${ID}`]: () => ({ ...now, own_fields: own }),
+      [`POST ${AT}/${ID}/fields`]: () => ({ ...DOCS.fielded, own_fields: { outcome: 'kept' }, ...undoneBy() }),
+    })
+    return { page, outcome: () => page.the('select[aria-label=Outcome]', '') as HTMLSelectElement }
+  }
+  const says = (one: HTMLSelectElement) => [one.selectedOptions[0]?.textContent, [...one.options].map((option) => option.textContent)]
+  it('shows its value, and sets that one alone', async () => {
+    const { page, outcome } = await with_({ outcome: 'open' })
+    expect(says(outcome())).toEqual(['open', ['open', 'kept', 'reversed']])
+    await page.fill('Outcome', 'kept')
+    await page.press('Alt+K')
+    expect(posted(page, 'fields')).toEqual([{ fields: { outcome: 'kept' } }])
+  })
+  it('is “not set” in a document that is older than the field, and stays so until it is set', async () => {
+    const { page, outcome } = await with_({})
+    expect(says(outcome())).toEqual(['not set', ['not set', 'open', 'kept', 'reversed']])
+    await page.fill('Status', 'rejected')
+    await page.press('Alt+K')
+    expect(posted(page, 'fields')).toEqual([{ fields: { status: 'rejected' } }])
+  })
+  it('keeps a word that the template lists no more', async () => {
+    const { page, outcome } = await with_({ outcome: 'reversed' }, ['open', 'kept'])
+    expect(says(outcome())).toEqual(['reversed', ['reversed', 'open', 'kept']])
+    expect(page.all('button').some((one) => one.textContent?.includes('Set '))).toBe(false)
+  })
 })
 
 it('changes its title, kind, fields and place, each with its Undo', async () => {
