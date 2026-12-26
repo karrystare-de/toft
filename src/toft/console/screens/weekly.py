@@ -25,7 +25,10 @@ def finish(asked: Action) -> Report:
     """Finish the week. Without notes, what is typed as such in another window is taken."""
     if asked.path["week"] == "this":
         raise invalid("a finish names its week", "Reload the page.")
-    return saved(asked, "day.week_finish", week=asked.path["week"], from_cli=False, **asked.given)
+    done = saved(asked, "day.week_finish", week=asked.path["week"], from_cli=False, **asked.given)
+    # the draft may lag behind the notes that came with it; one that is left, the page shows itself
+    asked.warnings[:] = [one for one in asked.warnings if one.code != "NOTES_STAY_A_DRAFT"]
+    return done
 
 
 def counts(asked: Asked) -> Report:

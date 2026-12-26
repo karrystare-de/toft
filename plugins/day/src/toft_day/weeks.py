@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 
-from toft.core.days import YEARS, monday
+from toft.core.days import YEARS, begins, monday
 from toft.core.errors import ErrorCategory, HandlerError
 
 WEEK_HELP = "this (default), last, 2026-W51, its number (51), or a day in it (2026-12-14)."
@@ -38,17 +38,12 @@ class Week:
 
     @property
     def begins(self) -> datetime:
-        return _begins(self.monday)
+        return begins(self.monday)
 
     @property
     def ends(self) -> datetime:
         """The first moment after it."""
-        return _begins(self.monday + timedelta(days=7))
-
-
-def _begins(day: date) -> datetime:
-    """The first moment of a day here, with summer time or without, as it is then."""
-    return datetime.combine(day, time()).astimezone()
+        return begins(self.monday + timedelta(days=7))
 
 
 def week_of(day: date) -> Week:

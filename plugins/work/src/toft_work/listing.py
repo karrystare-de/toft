@@ -15,7 +15,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.ages import AGE, parse_age, stamp
-from toft.core.days import DAY_HINT, monday, parse_day
+from toft.core.days import DAY_HINT, begins, monday, parse_day
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import PREFIX, from_tenant, own_part
@@ -100,8 +100,8 @@ def closed_days(text: str, today: date) -> dict[str, Any]:
             CLOSED_HINT,
         )
     return {
-        "closed_since": after and stamp(clock.begins(after)),
-        "closed_before": before and stamp(clock.begins(before + timedelta(days=1))),
+        "closed_since": after and stamp(begins(after)),
+        "closed_before": before and stamp(begins(before + timedelta(days=1))),
     }
 
 
@@ -218,7 +218,8 @@ def level_tasks(
     if catalog is None:
         return
     with catalog:
-        wanted = replace(wanted, but=tasks.put_away(personal=personal))
+        if not p.put_away:
+            wanted = replace(wanted, but=tasks.put_away(personal=personal))
         if p.title:
             named = tasks.find(personal, name=own_part(p.title), status="all")
             has = [own_part(one["id"]) for one in named]

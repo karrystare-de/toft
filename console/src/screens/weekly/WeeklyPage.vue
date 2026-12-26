@@ -37,7 +37,9 @@ const stopped = computed(() => notActive(level))
 // -- which week -----------------------------------------------------------------------------------
 const number = computed(() => (of.value ? weekOf(of.value.first).week : null))
 useTitle(() => (number.value ? `Weekly review, week ${number.value}` : null))
-const days = computed(() => (of.value ? `${shortDay(of.value.first, today.value)} to ${shortDay(of.value.last, today.value)}${of.value.over ? '' : ', so far'}` : 'asking…'))
+/** No part of it could be read, so each says why. */
+const isRefused = computed(() => Object.values(parts).every(({ failure }) => failure))
+const days = computed(() => (of.value ? `${shortDay(of.value.first, today.value)} to ${shortDay(of.value.last, today.value)}${of.value.over ? '' : ', so far'}` : isRefused.value ? 'not known' : 'asking…'))
 const NOT_KNOWN = 'It is not known yet which week this is'
 const beside = (days: number) => (of.value ? weekOf(plus(of.value.first, days)).name : null)
 const before = computed(() => beside(-7))
@@ -52,6 +54,7 @@ const unfinished = computed(() => (isNow.value && of.value?.before?.finished ===
 
 // -- the four numbers, each the way to its list -----------------------------------------------------
 const cards = { done: useTemplateRef('done'), open: useTemplateRef('open'), finished: useTemplateRef('finished'), written: useTemplateRef('written'), failed: useTemplateRef('failed') }
+const notes = useTemplateRef('notes')
 /** What a part says now: one that can't be asked again is not known, whatever it said before, and nor is
  * one that has not answered on this visit. */
 const known = <N extends Name>(name: N) => (parts[name].failure || parts[name].old ? null : (parts[name] as Part<N>).is)
@@ -59,14 +62,15 @@ const known = <N extends Name>(name: N) => (parts[name].failure || parts[name].o
 const lacks = (name: Name) => !!known(name) && !parts[name].whole
 const counted = (name: Name, many: number | undefined) => (lacks(name) && !many ? null : many ?? null)
 const noNumber = (name: Name) => (parts[name].failure ? 'not known' : lacks(name) ? 'not all known' : 'asking…')
+const called = (what: string, many: number | undefined) => (many === 1 ? what : `${what}s`)
 const tiles = computed((): { name: Name | 'finished'; title: string; many: number | string | null; under: string }[] => {
   const [done, left, written, failed] = [known('done'), known('open'), known('written'), known('failed')]
   return [
-    { name: 'done', title: 'Done', many: counted('done', done?.total), under: done?.dropped ? `and ${done.dropped.toLocaleString('en')} dropped` : 'tasks' },
+    { name: 'done', title: 'Done', many: counted('done', done?.total), under: done?.dropped ? `and ${done.dropped.toLocaleString('en')} dropped` : called('task', done?.total) },
     finished.value ? { name: 'finished', title: 'Review', many: 'Finished', under: startedAt(finished.value.at) }
       : { name: 'open', title: 'Still open', many: counted('open', left?.to_decide), under: left?.to_decide ? 'to plan or drop' : 'all decided' },
-    { name: 'written', title: 'Written', many: counted('written', written?.total), under: written?.logs.length ? `and ${many(written.logs.length, 'daily log')}` : 'documents' },
-    { name: 'failed', title: 'Failed', many: counted('failed', failed?.total), under: failed?.total ? (failed.still ? `${failed.still.toLocaleString('en')} not run well since` : lacks('failed') ? 'runs' : 'all ran well since') : 'runs' },
+    { name: 'written', title: 'Written', many: counted('written', written?.total), under: written?.logs.length ? `and ${many(written.logs.length, 'daily log')}` : called('document', written?.total) },
+    { name: 'failed', title: 'Failed', many: counted('failed', failed?.total), under: failed?.total ? (failed.still ? `${failed.still.toLocaleString('en')} not run well since` : lacks('failed') ? called('run', failed.total) : 'all ran well since') : 'runs' },
   ]
 })
 const go = (name: keyof typeof cards) => {
@@ -101,7 +105,7 @@ async function look(): Promise<boolean> {
   await ask('done', 'open', 'written', 'failed')
   return !!finished.value
 }
-followLost(() => !!finished.value, () => cards.finished.value?.box())
+followLost(() => !!finished.value, () => (cards.finished.value ?? notes.value)?.box()) // finished, or taken back
 </script>
 
 <template>
@@ -132,7 +136,7 @@ followLost(() => !!finished.value, () => cards.finished.value?.box())
         <PlannedCard v-if="parts.open.is && !finished" :level="level" :planned="parts.open.is.planned" :whole="parts.open.whole" :today="today" />
         <WrittenCard ref="written" :level="level" :part="parts.written" />
         <FailedCard ref="failed" :level="level" :part="parts.failed" />
-        <NotesCard v-if="of && !finished" :level="level" :week="of.week" :fixed="stopped" :waits="waits" :look="look" />
+        <NotesCard v-if="of && !finished" ref="notes" :level="level" :week="of.week" :fixed="stopped" :waits="waits" :look="look" />
       </div>
     </div>
   </section>

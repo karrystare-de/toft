@@ -198,6 +198,9 @@ class ListParams(Params):
         default=None,
         metadata={"help": "Only these, by their whole ids, subtasks too.", "internal": True},
     )
+    put_away: bool = field(
+        default=False, metadata={"help": "Those that were archived too.", "internal": True}
+    )
     limit: int = field(default=LISTED, metadata={"help": f"At most this many (default {LISTED})."})
 
 

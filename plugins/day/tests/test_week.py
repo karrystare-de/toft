@@ -279,8 +279,26 @@ def test_the_rest_of_a_long_list_is_counted_and_a_page_has_every_one(s, monkeypa
         new(s, title)
     report = still_open(s)
     assert (len(report["tasks"]), report["to_decide"]) == (2, 3)
-    assert "1 more" in report["hint"]
+    assert "1 more: toft day week --parts open --wide." in report["hint"]
     assert len(still_open(s, wide=True)["tasks"]) == 3
+
+
+def test_a_task_that_was_archived_is_put_away_and_not_to_decide(s):
+    """Whether it was done, and archived since, is another thing: that is told."""
+    for title in ("open", "done", "dropped"):
+        id_ = new(s, title)
+        if title != "open":
+            ok(s.dispatch("work.set_status", status=title, tasks=[id_]))
+        ok(s.dispatch("artifacts.set_status", id=id_, status="archived"))
+    report = ok(s.dispatch("day.week"))
+    assert report["open"]["to_decide"] == 0 and "Nothing is left" in report["open"]["hint"]
+    assert [one["title"] for one in report["done"]["tasks"]] == ["done"]
+    assert (report["done"]["total"], report["done"]["dropped"]) == (1, 1)
+
+
+def test_a_week_of_long_ago_is_an_empty_one(s):
+    """Windows knows no zone of a day before 1970."""
+    assert ok(s.dispatch("day.week", week="1969-W30"))["first"] == "1969-07-21"
 
 
 # -- what was written, what failed -----------------------------------------------------------------

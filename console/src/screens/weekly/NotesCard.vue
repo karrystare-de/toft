@@ -3,7 +3,7 @@
 // the first letter, and goes with it into the review's document. The server says whether anything is left
 // to decide, whatever this page shows by then.
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { type Failure, inLevel, post, warningsIn } from '../../api'
+import { type Failure, inLevel, post } from '../../api'
 import { useOneAtATime } from '../../changes'
 import DraftLine from '../../components/DraftLine.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -37,6 +37,8 @@ function type(now: string): void {
   draft.keeper?.typed({ texts: { notes: now }, was: {} }, !now)
 }
 
+const card = useTemplateRef('card')
+defineExpose({ box: () => card.value })
 let left = false
 onBeforeUnmount(() => { left = true })
 const { alone, making } = useOneAtATime()
@@ -58,7 +60,7 @@ const finish = () => alone(async () => {
     void saves?.over(true) // before the page shows the finished week, where a draft is one that is left
     return done
   }, (failure) => { why = failure })
-  if (done) changed(`Finished week ${numberOf(week)}: its review is “${visible(done.title)}” (day.week_finish).`, takenBack(done, look), { warnings: warningsIn(done) })
+  if (done) changed(`Finished week ${numberOf(week)}: its review is “${visible(done.title)}” (day.week_finish).`, takenBack(done, look))
   const failure = why as Failure | null
   refused.value = failure
   // a browser sends a request again whose answer was lost, and the second one finds the week finished: the
@@ -74,7 +76,7 @@ const finish = () => alone(async () => {
 </script>
 
 <template>
-  <section class="card week-card" tabindex="-1" aria-label="Notes for next week">
+  <section ref="card" class="card week-card" tabindex="-1" aria-label="Notes for next week">
     <h2>Notes for next week</h2>
     <DraftLine :draft="draft" open :fixed="fixed" @gone="box?.focus()" />
     <textarea

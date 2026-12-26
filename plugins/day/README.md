@@ -104,16 +104,17 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 
   | Part | What it holds | It is as |
   |---|---|---|
-  | `done` | the tasks that were marked done in the week and still are, and how many were dropped; a step by itself only when its task was not closed in the same week | in that week |
+  | `done` | the tasks that were marked done in the week and still are, and how many were dropped, also those that you archived since; a subtask by itself only when its task was not closed in the same week | in that week |
   | `open` | what is neither planned nor dropped (`to_decide`), and what is planned until the end of next week | things are now, whichever week is shown |
   | `written` | the documents that got a version or a draft in the week, with their number of versions; not one in which only a link followed a new title, nor the reviews; and the daily logs | in that week |
   | `failed` | the runs that failed in the week, and which of them ran well since | in that week |
 
 - **What is to decide** is a task with no day, or with one that has gone by, whatever its status: one that
-  waits for somebody has no day to ask again. A step goes with its task while that is open, unless its own
+  waits for somebody has no day to ask again. A subtask goes with its task while that is open, unless its own
   day has gone by. So is each capture that is not sorted; a task among them counts as a task. **Planned** is a
   task with a day, today or later. A task of which a half is
-  lost, its title or all but that, counts too (`unlisted`): nobody knows that it is planned.
+  lost, its title or all but that, counts too (`unlisted`): nobody knows that it is planned. A task that you
+  archived is put away, and not to decide.
 - **A week is finished only once nothing is left to decide** (`toft day week-finish`). That is asked as it
   finishes, whatever a page still shows. When a part can't be read, or something was left out of it, such as a
   task that artifacts lost, the week is not finished, with why: its review would lack that for good.
@@ -121,7 +122,8 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   and not in the document. A week is finished once (`WEEK_FINISHED`), and of two windows at once, one does it.
 - **The review is a document**, `Weekly review 2026-W51`: your notes first, then what the week held, as text,
   so it reads the same in a year. Notes that would take in what follows them, such as a code block with no end,
-  stand last. Without `--notes`, what is typed as notes in the console is taken.
+  stand last. Without `--notes`, what is typed as notes in the console is taken; with them, other notes that are
+  typed there stay a draft, and it says so (`NOTES_STAY_A_DRAFT`).
 - **That it was finished is kept apart from its document.** A week whose review was moved to the trash, or
   deleted for good, stays finished, and `toft day week` says what became of it. Undo, within the hour, moves the
   document to the trash, opens the week and has the notes typed again; it does neither once somebody wrote in the

@@ -42,7 +42,7 @@ from toft_day.weeks import WEEK_HELP, Week, week_named
 
 WAIT_S = 10.0  # how long a call waits for another one that finishes a week of the level
 KIND, NOTES = "note", "notes"  # the document's kind, and the param that is typed as a draft
-NOT_DECIDED = "WEEK_NOT_DECIDED"
+NOT_DECIDED, STAYS_A_DRAFT = "WEEK_NOT_DECIDED", "NOTES_STAY_A_DRAFT"
 
 
 @contextmanager
@@ -115,6 +115,8 @@ class FinishWeek(DayHandler):
         if draft["texts"] is not None and p.notes is None:
             # it is saved, so it is no draft any more; what was typed since then stays one
             _throw_away(self.context, week, draft["edit"])
+        if p.notes is not None and _notes_in(draft) not in ("", p.notes):
+            asked.warnings.append(_stays_a_draft(week, request.run_id))
         report: Report = {
             "week": week.name,
             "first": str(week.monday),
@@ -235,6 +237,15 @@ def _draft(context: HandlerContext, week: Week) -> Mapping[str, Any]:
 
 def _notes_in(draft: Mapping[str, Any]) -> str:
     return str((draft["texts"] or {}).get(NOTES, ""))
+
+
+def _stays_a_draft(week: Week, run_id: str) -> Issue:
+    return Issue(
+        STAYS_A_DRAFT,
+        f"other notes are typed for week {week.name} in the console: they are not in this review, "
+        "and stay a draft",
+        f"To have those in it: toft day undo {run_id}, and finish the week without --notes",
+    )
 
 
 def _not_decided(week: Week, left: Open) -> HandlerError:

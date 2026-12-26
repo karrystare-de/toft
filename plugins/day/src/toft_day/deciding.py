@@ -10,6 +10,8 @@ be finished with.
 - a task of which a half is lost (`unlisted`): artifacts lost it, and its title, or it has only
   that, as what made it stopped halfway. Nobody can say that it is planned.
 
+A task that was archived is put away: no list has it, and nobody is asked about it here.
+
 It is always as things are now, whichever week it is asked for, and of the level's own alone:
 personal's are reviewed in personal. One read has every open task, so none can move from one list
 to another between two of them; and the Inbox is read before it, so a capture that is made a task

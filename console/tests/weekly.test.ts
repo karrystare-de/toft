@@ -197,6 +197,14 @@ describe('a part that has no answer', () => {
     await later(60_000)
     expect(tiles(page)[3]).toEqual(['Failed', String(failed.total), 'runs'])
   })
+  it('counts one as one', async () => {
+    Object.assign(week.done.done, { total: 1, dropped: 0 })
+    Object.assign(week.written.written, { total: 1, logs: [] })
+    Object.assign(week.failed, { not_whole: ['failed'] })
+    Object.assign(week.failed.failed, { total: 1, still: 0 })
+    const page = await show()
+    expect(tiles(page).filter(([, many]) => many === '1')).toEqual([['Done', '1', 'task'], ['Written', '1', 'document'], ['Failed', '1', 'run']])
+  })
   it('of which something is left out still says what it has', async () => {
     Object.assign(week.open, { not_whole: ['open'] })
     const page = await show()
@@ -358,15 +366,15 @@ describe('what is still open', () => {
     await enter(page)
     expect(posted(page, 'due')).toEqual([])
   })
-  it('takes the second click of two for none, once the ticks went', async () => {
+  it('takes a press for none right after the ticks went', async () => {
     const page = await show()
     await page.click(tickOf(page, TASK))
-    await page.click(page.the('[aria-label="Several at once"] button', 'Tomorrow'))
-    await page.click(page.button('Give all 2 a day…'))
+    await page.click(tickOf(page, TASK))
+    await page.click(page.button('Give all 3 a day…')) // it stands where the buttons of the ticked one were
     expect(page.all('.form-box')).toEqual([])
     await later(ENOUGH)
-    await page.click(page.button('Give all 2 a day…'))
-    expect(asked(page)).toBe('Give all 2 tasks a day')
+    await page.click(page.button('Give all 3 a day…'))
+    expect(asked(page)).toBe('Give all 3 tasks a day')
   })
   it('is dropped at once only where it was ticked', async () => {
     const page = await show()
@@ -493,7 +501,7 @@ describe('which week', () => {
     const coming = Object.fromEntries(PARTS.map((part) => [`${AT}/review/2027-W20/${part}`, refused(400, 'WEEK_NOT_BEGUN', REAL.weekly.coming.error.message, REAL.weekly.coming.error.hint ?? '')]))
     const page = await show(coming, '/l/acme/review/2027-W20')
     expect(page.text).toContain('week 2027-W20 has not begun')
-    expect(page.text).not.toMatch(/all decided|Nothing is left/)
+    expect(page.text).not.toMatch(/all decided|Nothing is left|asking…/)
   })
   it('is the new one once it began, in every part', async () => {
     const page = await show()
@@ -579,6 +587,22 @@ describe('its finish', () => {
     expect(box(page).value).toBe('Ask Bo')
     expect(finish(page).getAttribute('aria-disabled')).toBeNull()
     expect(page.text).not.toMatch(/is finished|typed since|typed elsewhere/)
+  })
+  it.each(['Ctrl+Z', 'its button'])('is taken back, by %s, and the reader is at the notes then', async (how) => {
+    decided()
+    const page = await show()
+    await page.fill('Notes for next week', 'Ask Bo')
+    await page.press('Alt+K')
+    await later(ENOUGH)
+    expect(document.activeElement).toBe(card(page, 'Week 52 is finished'))
+    if (how === 'Ctrl+Z') await page.press('Ctrl+Z')
+    else {
+      page.button('Undo').focus()
+      await page.click(page.button('Undo'))
+    }
+    await later(ENOUGH)
+    expect(page.text).not.toContain('Week 52 is finished')
+    expect(document.activeElement).toBe(card(page, 'Notes for next week'))
   })
   it('takes the notes of another window when none are typed here', async () => {
     decided()

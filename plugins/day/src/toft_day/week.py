@@ -45,12 +45,12 @@ def done(asked: Asked, week: Week) -> Report:
 
 
 def closed(asked: Asked, week: Week, status: str) -> list[Report]:
-    """The level's own tasks that were closed in the week. A step is told with its task when that
-    was closed in the same week."""
+    """The level's own tasks that were closed in the week, also one that was archived since. A step
+    is told with its task when that was closed in the same week."""
     found = asked.read(
         "work.list",
         status=status, closed=f"{week.monday}..{week.sunday}", subtasks=True,
-        level=asked.own_level, limit=EVERY,
+        level=asked.own_level, put_away=True, limit=EVERY,
     )["tasks"]  # fmt: skip
     ids = {one["id"] for one in found}
     return [one for one in found if one["parent_id"] not in ids]
@@ -91,7 +91,8 @@ def open_(asked: Asked, week: Week) -> Report:
         )
         return report
     hidden = left.to_decide - left.unlisted - len(report["tasks"]) - len(report["captures"])
-    report["hint"] = (f"{hidden} more. " if hidden else "") + how_to_decide(left)
+    rest = f"{hidden} more: toft day week --parts open --wide. " if hidden else ""
+    report["hint"] = rest + how_to_decide(left)
     return report
 
 
@@ -104,7 +105,9 @@ def how_to_decide(left: Open) -> str:
             "TASK)."
         )
     if left.captures:
-        how.append("File a capture (toft inbox sort CAPTURE).")
+        how.append(
+            "File a capture (toft inbox sort CAPTURE) or delete it (toft inbox delete CAPTURE)."
+        )
     if left.unlisted:
         how.append(
             f"Bring back {left.unlisted} task(s) of which a half is lost (toft work doctor "

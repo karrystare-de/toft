@@ -102,6 +102,7 @@ def test_it_is_one_run_with_the_document_made_under_it(s):
         ("one whose day went by", "toft work set-status dropped"),
         ("one that waits", "toft work set-due"),
         ("a capture", "toft inbox sort"),
+        ("a capture", "toft inbox delete"),
         ("a step of a task that is done", "toft work set-due"),
         ("a task that artifacts lost", "toft work doctor"),
         ("a task that has no row", "toft work doctor"),
@@ -384,9 +385,25 @@ def test_what_is_typed_as_notes_is_in_the_document_and_no_draft_any_more(s):
 
 def test_what_was_typed_stays_when_other_notes_are_given(s):
     type_(s, "typed")
-    text = show(s, finish(s, notes="given")["id"])["text"]
+    text = show(s, s.dispatch("day.week_finish", notes="given").report["id"])["text"]
     assert "given" in text and "typed" not in text
     assert typed(s)["texts"] == {"notes": "typed"}
+
+
+@pytest.mark.parametrize("given", ["given", ""])
+def test_it_says_that_notes_which_are_typed_elsewhere_stay_a_draft(s, given):
+    type_(s, "typed")
+    result = s.dispatch("day.week_finish", notes=given)
+    (warning,) = result.warnings
+    assert result.ok and warning.code == "NOTES_STAY_A_DRAFT" and "typed" in warning.message
+    assert f"toft day undo {result.report['undo']}" in warning.hint
+
+
+@pytest.mark.parametrize("draft", [None, "typed"])
+def test_it_says_nothing_of_a_draft_when_there_is_no_other(s, draft):
+    if draft is not None:
+        type_(s, draft)
+    finish(s, notes="typed")
 
 
 def test_what_is_typed_while_the_week_is_finished_stays_a_draft(s, monkeypatch):

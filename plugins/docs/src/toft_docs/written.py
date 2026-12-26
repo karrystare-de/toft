@@ -17,7 +17,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.ages import stamp
-from toft.core.days import parse_day
+from toft.core.days import begins, parse_day
 from toft.core.errors import ErrorCategory
 from toft.core.mentions import mentions_in
 from toft.core.params import Params
@@ -60,7 +60,7 @@ class Written(DocsRead):
         catalog = self.documents.catalog()
         if catalog is None:
             return Outcome(report={"documents": [], "total": 0, "logs": []})
-        since, until = clock.begins(first), clock.begins(last + timedelta(days=1))
+        since, until = begins(first), begins(last + timedelta(days=1))
         with catalog:
             logs = catalog.logs_between(str(first), str(last))
             written = _written(catalog, stamp(since), stamp(until))

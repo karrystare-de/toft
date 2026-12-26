@@ -175,6 +175,16 @@ def test_a_week_is_finished_with_what_is_typed_and_that_is_no_draft_any_more(rea
     assert typed(real, week)["texts"] == {"notes": "Keep the <b>slot</b>."}
 
 
+def test_notes_that_were_kept_a_moment_ago_are_no_other_notes(real):
+    """The page finishes with all that is typed, of which the draft has what was typed by then."""
+    week = shown(real)["week"]
+    typing = {"texts": {"notes": "Keep"}, "was": {}, "base": 0, "writer": "a page", "number": 1}
+    real.post(ACME + f"drafts/day.week_finish:{week}/draft", typing)
+    draft = {**typing, "of": week, "texts": {"notes": "Keep the slot."}, "number": 2}
+    done = real.post(ACME + f"review/{week}/finish", {"notes": "Keep the slot.", "draft": draft})
+    assert done.status == 200 and not done.json().get("warnings")
+
+
 def test_what_another_window_typed_as_notes_is_taken_when_the_page_has_none(real):
     week = shown(real)["week"]
     typing = {"texts": {"notes": "From there"}, "was": {}, "base": 0, "writer": "b", "number": 1}
