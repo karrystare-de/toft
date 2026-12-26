@@ -7,7 +7,10 @@ latest revision's SQL (or as the start of one, while it is typed), through the c
 index, in any case and with or without its marks. The best first: a query that has the marks as
 they were typed, then one whose name holds more of the words, then more of them in its tags or
 description, then the SQL as the search index ranks it, then by name. A search of the SQL alone
-goes by that rank. A hit says the line of its SQL that holds the most of the words (`line_of`)."""
+goes by that rank. A hit says the line of its SQL that holds the most of the words (`line_of`).
+
+What a hit shows of the SQL is told without the secrets in it (`shown_lines`), whoever asks: a
+password that stands in a query finds it, and shows nowhere."""
 
 from __future__ import annotations
 
@@ -20,7 +23,16 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import LevelRead, from_tenant, read_levels
-from toft.core.search import Typed, folded, highlighted, snippet_of
+from toft.core.redact import Scrubber
+from toft.core.search import (
+    AROUND_CHARS,
+    CUT,
+    HIGHLIGHT,
+    Typed,
+    folded,
+    highlighted,
+    snippet_of,
+)
 from toft.dispatch.named import NamedArtifact
 from toft_query.catalog import NO_CHANGE, Change, QueryCatalog, QueryRow
 from toft_query.saved import UPGRADE, SavedQueries, unfinished
@@ -36,6 +48,8 @@ LINE = {
     "id": str,
 }
 _LINE_END = re.compile(r"\r\n|\r|\n")
+_HIDES = Scrubber()
+LINE_CHARS = 2 * AROUND_CHARS  # of a line in which nothing is marked
 RANKED_WORDS = 32  # the search index ranks and marks this many: more in one FTS5 query is refused
 
 
@@ -194,17 +208,30 @@ def found(
     def hit(q: Listed) -> Hit:
         if not (sql := sql_of(q)):
             return Hit(q, has_marks[q.artifact.id], None)
-        snippet = snippet_of(sql, marked, starts=starts)
-        line = line_of(sql, marked, starts=starts)
+        shown = shown_lines(sql)
+        line = line_of(sql, shown, marked, starts=starts)
+        snippet = snippet_of("\n".join(shown), marked, starts=starts)
+        if snippet is None and line is not None:  # only what is hidden holds them
+            snippet = line[1]
         return Hit(q, has_marks[q.artifact.id], snippet, *(line or ()))
 
     return [hit(q) for q in sorted(left, key=order)[:limit]]
 
 
-def line_of(sql: str, words: Sequence[str], *, starts: bool = False) -> tuple[int, str] | None:
-    """The first line of `sql` that holds the most of `words`: its number from 1, as an editor
-    counts them, and its text around them, each marked (`snippet_of`). None when none does: a word
-    such as `customer_id` may stand on two lines."""
+def shown_lines(sql: str) -> list[str]:
+    """The lines of `sql` as they may be shown, with every secret in them replaced, before anything
+    is cut or marked: a piece of one looks like none. Each keeps its number, as an editor counts
+    them: of a secret of several lines the first has what stands for it, the others are empty."""
+    ends = [end.end() for end in _LINE_END.finditer(sql)]
+    return [line.rstrip("\r\n") for line in _HIDES.scrub_parts(sql, [0, *ends, len(sql)])]
+
+
+def line_of(
+    sql: str, shown: Sequence[str], words: Sequence[str], *, starts: bool = False
+) -> tuple[int, str] | None:
+    """The first line of `sql` that holds the most of `words`: its number from 1, and its text
+    around them as it is `shown`, each marked (`snippet_of`); its beginning, when only a secret in
+    it holds them. None when no line does: a word such as `customer_id` may stand on two lines."""
     held = [
         (number, line)
         for number, line in enumerate(_LINE_END.split(sql), 1)
@@ -216,10 +243,15 @@ def line_of(sql: str, words: Sequence[str], *, starts: bool = False) -> tuple[in
     def has(line: str) -> int:
         return sum(highlighted(line, [word], starts=starts) is not None for word in words)
 
-    number, line = max(held, key=lambda one: has(one[1])) if len(words) > 1 else held[0]
+    number, _ = max(held, key=lambda one: has(one[1])) if len(words) > 1 else held[0]
+    line = shown[number - 1]
     said = snippet_of(line, words, starts=starts)
-    assert said is not None  # it holds one
-    return number, said.strip()
+    return number, (said if said is not None else _beginning(line)).strip()
+
+
+def _beginning(line: str) -> str:
+    said = " ".join(line.replace(HIGHLIGHT, "").split())
+    return said if len(said) <= LINE_CHARS else said[: LINE_CHARS - 1] + CUT
 
 
 def _is_called(query: Listed, key: str) -> bool:

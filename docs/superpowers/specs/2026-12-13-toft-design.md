@@ -8531,8 +8531,9 @@ marked line says, and who types a name gets what they got before.
   stands in one order; what comes later goes under it. No line moves for a late one, a click on a line that
   came under the pointer less than 0.3 s ago only marks it, and an Enter from before the answer opens none of them. A
   source that fails is named, and the rest shows.
-- **The line** of the SQL goes through the same hand that hides secrets in the query's own list. Drafts are
-  not looked into, as an edit that nobody saved is no saved query. Tasks need no index: 2,000 are read in 25 to
+- **The line** of the SQL is told without the secrets in it, as a run's log is, by `query.search` itself and
+  before it is cut or marked: `password = '<redacted>'`. Who looks for the secret finds the query, with nothing
+  marked in it. Drafts are not looked into, as an edit that nobody saved is no saved query. Tasks need no index: 2,000 are read in 25 to
   60 ms, 20,000 in under 0.7 s.
 - **Columns** are read from a table's own files, not from a copy in the catalog, which a write from elsewhere
   would leave behind. The console keeps them in its memory, looks for what changed once that is 30 s old, and

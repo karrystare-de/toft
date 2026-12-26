@@ -16,6 +16,7 @@ from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.testing import inline_session
+from toft_query import listing
 
 from .conftest import MODULES, ORDERS, folder, names, ok, refused, save
 
@@ -275,6 +276,44 @@ def test_a_hit_says_the_line_of_the_sql_that_holds_the_most_words(s):
     assert said("orders") == (None, None)  # it is only called so
     save(s, sql="SELECT customer\n_id FROM t")
     assert said("customer_id") == (None, None)  # one word on two lines: the snippet has both
+
+
+FAR = "x" * 55  # what stands before it takes the value over the place where the text is cut
+
+
+@pytest.mark.parametrize(
+    ("line", "word", "shown"),
+    [
+        ("UPDATE accounts SET password = 'Hunter2zz'", "accounts", "**accounts** SET password = "),
+        ("SELECT f('api_key=Hunter2zz') FROM accounts", "accounts", "FROM **accounts**"),
+        ("SELECT * FROM read_csv('https://a.example/accounts?sig=Hunter2zzHunter2zz%3D')",
+         "accounts", "**accounts**?sig="),
+        (f"SELECT accounts, '{FAR}' WHERE password = 'Hunter2zz'", "accounts", "**accounts**"),
+        (f"SELECT 1 WHERE password = 'Hunter2zzHunter2zz' /* {FAR} */ AND accounts = 1", "accounts",
+         "**accounts** = 1"),
+        ("SELECT accounts WHERE password = 'Hunter2zz'", "hunter2zz", "SELECT accounts WHERE"),
+        ("SELECT accounts WHERE password = 'Hunter2zz'", "hunt", "SELECT accounts WHERE"),
+        (f"SELECT '{FAR * 9}' WHERE password = 'Hunter2zz'", "hunter2zz", "SELECT 'xxx"),
+    ],
+)  # fmt: skip
+def test_a_line_of_the_sql_is_shown_without_the_secret_in_it(s, line, word, shown):
+    """Also when the secret is what was looked for: it finds the query, and marks nothing."""
+    save(s, sql=f"-- one\r\n-- two\n{line}\nLIMIT 5")
+    result = s.dispatch("query.search", text=word, wide=True, part=True)
+    (row,) = ok(result)["queries"]
+    assert row["line"] == 3 and shown in row["in_line"], row
+    assert shown in row["snippet"], row
+    for text in (row["in_line"], row["snippet"]):
+        assert len(text) < 400 and "hunt" not in text.lower() and "zz" not in text, row
+        assert ("**" in text) == (word == "accounts"), row
+    assert "Hunter2" not in repr(result)
+
+
+def test_a_secret_of_several_lines_leaves_the_number_of_each_line_as_it_is(s):
+    key = "-----BEGIN PRIVATE KEY-----\nMIIBhunter2zz\nMIIBhunter3zz\n-----END PRIVATE KEY-----"
+    text = listing.shown_lines(f"SELECT 1 -- {key} tail\nFROM orders")
+    assert text == ["SELECT 1 -- <redacted>", "", "", " tail", "FROM orders"]
+    assert listing.shown_lines("a\r\nb\rc\n") == ["a", "b", "c", ""]
 
 
 def test_a_search_of_the_sql_alone_goes_by_the_sql_alone(s, personal):
