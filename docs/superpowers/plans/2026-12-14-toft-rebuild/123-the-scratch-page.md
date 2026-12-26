@@ -6,7 +6,7 @@ today?" is typed and run.
 **Blocked by:** 112 Mockups: what the screen review adds, 120 Queries keep what was typed, 121
 The SQL box: its keys, and the line that is wrong
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "What the screen review settled", "Screens", "Security", "query (`toft-query`)"
 
@@ -14,21 +14,21 @@ The SQL box: its keys, and the line that is wrong
 
 ## Acceptance criteria
 
-- [ ] The Scratch page is the first thing on the Queries screen: a profile, a box with several
+- [x] The Scratch page is the first thing on the Queries screen: a profile, a box with several
       statements, Ctrl+Enter for the one at the cursor, the rows below.
-- [ ] Its text is kept as a draft; there is one for each level.
-- [ ] It only reads: anything else is refused as `READ_ONLY_SQL` with the way to the operation
+- [x] Its text is kept as a draft; there is one for each level.
+- [x] It only reads: anything else is refused as `READ_ONLY_SQL` with the way to the operation
       that changes data.
-- [ ] A production profile asks once, then not until the page was left or 30 minutes have
+- [x] A production profile asks once, then not until the page was left or 30 minutes have
       passed; the profile's environment is always seen beside the box. While it is open, a red
       band over the box says until when, with "Ask again from now on". Everywhere else asks as
       before.
-- [ ] "Save as query" asks for a name and takes the statement along. The last texts that ran
+- [x] "Save as query" asks for a name and takes the statement along. The last texts that ran
       stand below, from run history.
-- [ ] Each run is recorded as a query's is, its text through the secret scrubber, never a row or
+- [x] Each run is recorded as a query's is, its text through the secret scrubber, never a row or
       a value.
-- [ ] Matches the approved mockup (ticket 112).
-- [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria
+- [x] Matches the approved mockup (ticket 112).
+- [x] The README, the help text and this ticket's status are updated (`Status: done`, criteria
       ticked).
 
 ## Comments

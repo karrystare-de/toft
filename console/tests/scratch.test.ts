@@ -217,6 +217,21 @@ describe('a run', () => {
     expect(page.the('.error', 'TEXT_CHANGED')).toBeTruthy()
     expect(runs(page)).toEqual([])
   })
+  it('two presses in one breath are one run', async () => {
+    const server = new Server()
+    const answers: ((said: object) => void)[] = []
+    server.answers[`POST ${AT}/scratch/rows`] = () => new Promise((is) => { answers.push(is) })
+    const page = await show(server)
+    await write(page, 'select 1')
+    await later(400)
+    await page.press('Ctrl+Enter')
+    await page.press('Ctrl+Enter')
+    expect(runs(page)).toHaveLength(1)
+    answers[0]?.({ ...said.begun, started: 'C' })
+    await settled()
+    await page.press('Ctrl+Enter')
+    expect(runs(page)).toHaveLength(2) // the next one is another run
+  })
   it('F6 goes into the SQL, to the rows and back', async () => {
     const page = await show()
     await write(page, 'select 1')
@@ -513,6 +528,24 @@ describe('values', () => {
     expect(JSON.stringify(others)).not.toContain('tomorrow-9')
     expect(window.location.href).not.toContain('tomorrow-9')
     expect(page.of('/queries/scratch/remember', 'POST').at(-1)?.body).toEqual({ profile: 'erp', size: 200, kinds: { day: 'text', n: 'number' } })
+  })
+  it('a statement that is refused shows no field of another, and one being typed keeps its own', async () => {
+    const server = new Server()
+    const asks = server.answers[`POST ${AT}/scratch/binds`] as (asked: Asked) => unknown
+    server.answers[`POST ${AT}/scratch/binds`] = (asked: Asked) => (/delete|'$/.test((asked.body as { sql: string }).sql) ? refused(403, 'READ_ONLY_SQL', 'line 1: no', 'Fix it.') : asks(asked))
+    const page = await show(server)
+    await write(page, "select :day, '")
+    await later(400)
+    expect(page.all('.run-field')).toHaveLength(0)
+    await write(page, 'select :day')
+    await later(400)
+    expect(page.all('.run-field')).toHaveLength(1)
+    await write(page, "select :day, '")
+    await later(400)
+    expect(page.all('.run-field')).toHaveLength(1) // the text is not at its end yet
+    await write(page, 'select :day;\ndelete from orders')
+    await later(400)
+    expect(page.all('.run-field')).toHaveLength(0)
   })
   it('they are gone once the page is left', async () => {
     const page = await show()

@@ -170,20 +170,22 @@ const small = (words: string) => `${words[0]?.toLowerCase()}${words.slice(1)}`
 const isBlank = computed(() => !text.value.trim())
 
 /** The binds of the statement on the profile, as the console reads them once it knows that the
- * statement only reads; and why it does not say them. */
-const asked = shallowRef<{ of: string; binds: string[]; issue: Issue | null }>({ of: '', binds: [], issue: null })
+ * statement only reads; and why it does not say them. One that is being typed on keeps those that it
+ * had, and one that is refused has none of another's. */
+const asked = shallowRef<{ of: string; no: string; binds: string[]; issue: Issue | null }>({ of: '', no: '', binds: [], issue: null })
 const binds = computed(() => (onLakes.value || isBlank.value ? [] : asked.value.binds))
 let pause: number | undefined
 async function askBinds(): Promise<void> {
   clearTimeout(pause)
   const [sql, name] = [sqlNow() ?? '', profile.value?.name]
   const of = JSON.stringify([name, sql])
+  const no = JSON.stringify([name, part.value?.no])
   if (!name || !sql.trim() || asked.value.of === of) return
   let answer
   try {
-    answer = { of, binds: (await post<{ binds: string[] }>(inLevel(level, 'scratch', 'binds'), { profile: name, sql })).binds, issue: null }
+    answer = { of, no, binds: (await post<{ binds: string[] }>(inLevel(level, 'scratch', 'binds'), { profile: name, sql })).binds, issue: null }
   } catch (error) {
-    answer = { of, binds: asked.value.binds, issue: failureOf(error) }
+    answer = { of, no, binds: asked.value.no === no ? asked.value.binds : [], issue: failureOf(error) }
   }
   if (of === JSON.stringify([profile.value?.name, sqlNow()])) asked.value = answer
 }
@@ -397,7 +399,7 @@ onBeforeUnmount(() => {
     <EmptyState v-if="given && page && isBlank && !rows" title="Nothing typed yet: the box above is ready">
       <span v-if="page.profiles.length">Type a SELECT and press Ctrl+Enter, for example <code>select count(*) from orders</code>. Several can stand in the box, each ended by a semicolon: the one at the cursor runs.</span>
       <span v-else>{{ levelName }} has no profile of a database yet, so only its lake tables can be asked. Add one with <TypedCommand :command="`--tenant ${level} vault add NAME --platform oracle`" />.</span>
-      <span class="muted">What you type is kept for {{ levelName }} until you take it out. This page only reads, so nothing here can change data.</span>
+      <span class="muted"><template v-if="!fixed">What you type is kept for {{ levelName }} until you take it out. </template>This page only reads, so nothing here can change data.</span>
     </EmptyState>
     <LastTexts :level="level" :after="`${shown?.runId ?? ''} ${shown?.state === 'ended'}`" @put="putBack" />
     <p class="muted small">This page only reads. Run history keeps the text of what ran, with passwords left out, and never a value or a row.</p>
