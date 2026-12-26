@@ -68,7 +68,8 @@ _Avoid_: retry, replay, repeat
 
 **Preset**:
 A call kept under a name, an operation and its params, to run again as it is or with other
-params. It keeps what run history keeps, so no secret and no bound value.
+params. It keeps what run history keeps, so no secret and no bound value; of a date word it keeps
+the word, and not the day it was.
 _Avoid_: template, shortcut, favourite, saved query (a query's own text, with revisions)
 
 **Scratch page**:
@@ -193,6 +194,12 @@ _Avoid_: DAG, flow, workflow, job
 A value, or a list of values, that a pipeline's expressions and SQL read by its name: `:since`,
 `id in :ids`. It is written in the pipeline, given to a run, or cut by a slice, and is never read as SQL.
 _Avoid_: parameter, placeholder
+
+**Date word**:
+A word that stands for a day in a pipeline: `@today`, `@yesterday`, `@today-7`, `@month`,
+`@last-month`. All those of a run count from one day, the day of the run, which run history keeps.
+`@last` and `@last-run` are other words: they stand for a name.
+_Avoid_: macro, date placeholder, relative date, dynamic date
 
 **Slice**:
 A step that cuts a part of the rows and keeps it under a name, beside the chain: a variable when it

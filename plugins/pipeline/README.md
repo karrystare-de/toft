@@ -154,10 +154,11 @@ run of a pipeline with one of them ("A run as a job", below).
   SQL it is just text. `binds` holds a value for each bind, text, a number, true, false or
   null, and a run may give another by the bind's name: `p.run(since="2026-03-01")`, or
   `--var since=2026-03-01`. One that is null in the pipeline is given by each run
-  (`VARIABLE_NOT_GIVEN`). A date is text, which the query converts. A bind that several steps
+  (`VARIABLE_NOT_GIVEN`). A date is text, which the query converts, and may be a word, such as
+  `@yesterday` ("Dates as words" below). A bind that several steps
   have gets the one value in all of them. A bind can't have the name of a variable or of a
   temporary table.
-- **The value a run gives is kept nowhere,** as a variable's is not. What `binds` holds in the
+- **The value a run gives is kept nowhere,** as a variable's is not, but for a date word. What `binds` holds in the
   document is kept with it.
 - **The binds must be the query's, all of them and no other** (`BIND_MISMATCH`). A run tells before
   its first step, and saving tells it of a saved query.
@@ -753,7 +754,7 @@ True
 
 | Field | What it holds |
 |---|---|
-| `schema_version` | `1`. Another version is `UNSUPPORTED_SCHEMA_VERSION`, naming the one this toft reads; a field this toft does not know is ignored, except in a document given to be saved. |
+| `schema_version` | `1`, or `2` when the document has a date word or `{date}` in the path of a file. Another version is `UNSUPPORTED_SCHEMA_VERSION`, naming the one this toft reads; a field this toft does not know is ignored, except in a document given to be saved. |
 | `name`, `description` | Text; the description may be null. |
 | `vars` | Each variable's value: text, a number, true, false or null, or a list of those (a list variable), whose values are of one type. Null is a value given when the pipeline runs. |
 | `runtime` | Only when the pipeline names the runtime it runs in. |
@@ -888,6 +889,7 @@ toft pipeline list                                  # each with its last run, an
 toft pipeline show big_orders                       # its steps, their args, its variables
 toft pipeline run big_orders --dry-run --rows 100   # what each step gives; writes nothing
 toft pipeline run big_orders --var since=2026-03-01
+toft pipeline run big_orders --var 'since=@yesterday'   # a date as a word (below)
 toft pipeline run @last                             # the one saved, renamed or run last
 toft pipeline prepare big_orders --dry-run          # what its runtime lacks, if it needs one
 toft pipeline runs big_orders                       # its runs, with what each step did
@@ -932,9 +934,48 @@ Names, `--rev` and the variables of `--var` complete on Tab, and every command t
   value for a list, a list whose values are not of one type. A value for a slice's variable is used
   instead of the slice.
 
+**Dates as words.** A daily run needs no date typed by hand: a date may be a word, as a variable's or a
+bind's value in the document, as the value a run gives (`--var 'since=@yesterday'`,
+`p.run(since="@yesterday")`, or typed in the console), and so in a preset.
+
+| Word | The day it is |
+|---|---|
+| `@today` | the day of the run |
+| `@yesterday` | the day before it |
+| `@today-7` | seven days before it; any number of days, back to 1900 |
+| `@month` | the first of its month |
+| `@last-month` | the first of the month before it |
+
+- **Every day of a run comes from one:** the day this computer has as the run is planned, in its own
+  time zone. A word becomes its day then, as text (`2026-12-24`), and nothing looks at a clock after
+  that. So a job that waits for its turn, goes on over midnight or runs in a runtime with another time
+  zone reads and writes the day its report says (`dates`, with each `word` and its `day`).
+- **`--today 2026-12-20` is another day for the run,** for one that was missed: every word and `{date}`
+  count from it.
+- **The path of a `file` step takes `{date}`,** the day of the run: `path="in/orders_{date}.csv"`. It
+  is the day that `@today` is. `{time}` and `{run_id}` are refused there: no file that is read has them
+  in its name. In the `to_dir` and `to_name` of an operation that writes a file, `{date}` is the day
+  that operation was planned.
+- **The console says above Run what each is** ("`@yesterday` is 24 Dec"), asks again while the form is
+  open, and starts nothing when it is another day by the time you press.
+- **In quotes on the command line:** a bare `@` is PowerShell's own. Capitals and blanks do not matter
+  (`@Today - 7`). There is no `@tomorrow` and no `@today+1`.
+- **Only a date takes a word.** Which variable is one, its value in the document says: a day or a word,
+  or null and a slice, which may be anything. There a text with an `@` that is no word is
+  `INVALID_VARIABLE`, with the words there are, the nearest first. Where the document has another text,
+  any text stays the text it is, `@today` too. A moment (`2026-12-24 06:00`) takes no word, as a word is
+  a whole day (`WRONG_WORD`); nor is `@last` one: it stands for a name.
+- **A slip of a word is refused as the document is saved** (`@yesterdy`), as it would be compared as a
+  text, which no row has. A text such as `@bob` is one.
+- **Run history keeps the word and its day,** and no other value: `vars` has the words, `today` the day.
+  `toft runs rerun` gives both back, so it is that day again. A preset keeps the word alone, so each run
+  of it works it out anew.
+- **A document with a word or `{date}` has schema version 2,** which a toft without them refuses: it
+  would take them for texts. Any other document stays version 1, with the sha256 it had.
+
 **What is kept of a value.**
 
-- **A variable's value is kept nowhere:** not in run history, a log, an error, a preset, a real run's
+- **A variable's value is kept nowhere,** but for a date word and its day: not in run history, a log, an error, a preset, a real run's
   report or a lake table's history. A dry run's report shows it, to whoever runs it. History says `<1 not recorded>`, so running it again from
   there (`toft runs rerun`) asks for the values. DuckDB's own message is left out when it could
   repeat one.

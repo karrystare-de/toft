@@ -539,7 +539,8 @@ toft code a module or plugin may import.
   - Field help lives in `field(metadata={"help": ...})`. Other metadata keys used here:
     `secret` (never recorded), `unrecorded` (run history keeps how many items, as
     `"<2 not recorded>"`, never the items: `storage.write_files`' `names`; None stays
-    None), `complete` (`"profile"`, `"scope"`, `"operation"`: what the shell completes, and
+    None), `day_words` (its date words are kept though its values are not; it names the param that
+    is the call's day), `complete` (`"profile"`, `"scope"`, `"operation"`: what the shell completes, and
     `"profile"` is also planned automatically), `params_of` (a dict of another operation's
     params) and, in kits, `file`.
   - `parse(cls, raw: Mapping) -> Params` refuses unknown, missing and wrongly typed keys with
@@ -1749,7 +1750,9 @@ after it.
 - **Params are sanitized** before storing: secret fields and every bind value are dropped,
   and an `unrecorded` field (a batch's names) is kept as how many it holds. A bind that is a
   constant of a saved document is no secret: a handler says so (`mark_open`), and only the
-  param itself stays dropped *(call, ticket 103 review)*. A value a call gives only to a child it
+  param itself stays dropped *(call, ticket 103 review)*. A date word (`@yesterday`) in a pipeline's
+  `vars` is no secret either: history keeps the word, and in `today` the day it was
+  (`planner.keep_day`) *(call, ticket 128)*. A value a call gives only to a child it
   plans is a secret of the call as well, in main, in a job's record and in the runtime.
 - **History keys.** A handler names report keys that run history keeps (`history_keys`). A
   runtime call also keeps `runtime`, `installed` and `ticket_id`, never the ticket.
@@ -1800,10 +1803,11 @@ after it.
   elsewhere. What would not be the same call is refused with what to do instead: a child run, a
   cursor, a run of another level or environment, a param the operation lost. A call that
   deletes, stops or replaces something asks first (`asks_first`), whoever makes it again, and a
-  yes is for one call *(ticket 68)*.
+  yes is for one call *(ticket 68)*. It has the day of the run it repeats, for each date word
+  *(ticket 128)*.
 - **Presets *(owner)*.** `runs.preset_save(name, operation, params)` keeps a named set of
   params for any operation, sanitized the same way (a preset never holds a secret or a bound
-  value). `runs.preset_run(name, **overrides)` runs it; the console's form runs it only as it showed it
+  value; it keeps a date word as the word, with `today` as `@today`, so an older toft refuses it). `runs.preset_run(name, **overrides)` runs it; the console's form runs it only as it showed it
   (`saved_at`), not one that was saved again meanwhile. A preset keeps no level and no
   environment, so a run made in another one is not saved from its page. Presets are artifacts
   (`preset`). A run keeps which preset made it, so the list has when each last ran at the level and
@@ -6690,7 +6694,9 @@ recorded run.
 ### The pipeline document
 
 - JSON with `{"schema_version": 1, "name", "description", "vars": {...}, "steps": [{"id",
-  "op", "inputs": [ids], "args": {...}}]}`. Step ids are generated (`s1`, `s2`, ...) unless
+  "op", "inputs": [ids], "args": {...}}]}`. One with a date word or `{date}` in the path of a file has
+  schema version 2, as an older toft would take them for texts; any other stays 1, with the sha256
+  it had *(call, ticket 128)*. Step ids are generated (`s1`, `s2`, ...) unless
   the user names them. It may name the runtime it runs in (see "Each pipeline's own
   runtime").
 - The document is validated when saved and when run. It must be acyclic, every input must
@@ -6866,7 +6872,7 @@ recorded run.
 - **Variables** are referenced as `:name`. Scalars are bound as DuckDB parameters. Lists and
   slice tables are Parquet files used as subqueries (see "Execution"). Values are never pasted
   into SQL. A run's report gives each variable's name and kind: no bound value reaches run history
-  *(ticket 83)*. A dry run's report has the values too, under a key of its own that run history
+  *(ticket 83)*, and of a date word the word and its day *(ticket 128)*. A dry run's report has the values too, under a key of its own that run history
   leaves out *(ticket 89)*.
 
 ### Step catalogue
@@ -8423,7 +8429,11 @@ criteria of the tickets that were still open.
 - **Dates as words** in a variable's default or a preset's value: `@today`, `@yesterday`, `@today-7`,
   `@month` (the first of this month), `@last-month`. They are worked out once, as the call is planned,
   and shown above Run. A preset works them out anew each time; a run that is made again keeps the
-  dates it had.
+  dates it had. *(built, ticket 128)* One fact gives every day of a run: its `today`, by default this
+  computer's day as it is planned. `{date}` in the path of a `file` step is that day too. Above Run stands
+  what the server says; the start sends that along, and nothing starts when it is another day by then.
+  Only a variable or a bind that is a date takes a word: elsewhere a text with an `@` stays one.
+  Rejected: a day worked out by each step, or by the runtime, which may be another one than the page said.
 - **Run beside a task or in a runbook** opens the form, filled in, and never starts by itself. When the
   run succeeded, its notice offers to tick the task.
 - **A job that ended says so** on any page of the console, and in the tab's title; a failure stays until

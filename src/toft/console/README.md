@@ -200,7 +200,8 @@ time to close them: they show as open until they expire, or until **Finish now**
   It starts at once when run history kept all of it, and otherwise shows the operation's form with
   what was kept filled in and what was dropped to give again: a secret, bind values. What deletes or
   replaces something asks first, each time. When the answer to it is lost, pressing it again asks for
-  the same call, and starts no second one. **Re-run last failed** does it for the newest run of the
+  the same call, and starts no second one. A date word (`@yesterday`) is the day it was in that run.
+  **Re-run last failed** does it for the newest run of the
   level that failed. An operation the console never runs says so, with the command to type.
 - **Copy as command** (`Alt`+`G`) puts the `toft` command that makes the run's call on the clipboard,
   for bash and PowerShell alike. What history dropped stands there as `<password>`: type it in its
@@ -1043,6 +1044,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/commands/OPERATION/names` | what the command line completes a field with |
 | `POST …/commands/OPERATION/command` | `runs.kept`: the call a form holds as a command, or its `problems`. No run |
 | `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed |
+| `POST …/commands/OPERATION/start/days`, `…/runs/RUN_ID/rerun/days`, `…/presets/NAME/run/days` | the operation's `days_by` (`pipeline.dates`): which day each date word of the form is now. No run. The start gets back what the page showed (`days`): when that is no longer so it starts nothing, and answers with the new `days` |
 | `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), whether it waits for a program (`can_cancel`), what a job says it did so far (`report`), and its answer |
 | `POST …/started/ID/left` | nobody will ask for that answer: the browser's page goes while the call runs |
 | `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal |
