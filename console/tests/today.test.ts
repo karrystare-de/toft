@@ -499,6 +499,14 @@ describe('what failed', () => {
     expect((page.all('.day-add input')[0] as HTMLInputElement).value).toBe('storage.show nowhere failed: ')
     expect(posted(page, '/today/line')).toEqual([])
   })
+  it.each([
+    ['is not known', { [`${AT}/today/log`]: gone }, 'Whether today has a log is not known now'],
+    ['is not there', { [`${AT}/today/log`]: () => ({ ...day.log, log: { ...day.log.log, id: null } }) }, 'There is no log for today to write in yet'],
+  ])('can’t be noted in a log that %s, and says which of the two it is', async (_, log, why) => {
+    const page = await show(log)
+    const note = nth([...card(page, 'Recent failures').querySelectorAll('button')].filter((one) => one.textContent?.includes('Note in log')))
+    expect(note.textContent).toContain(why)
+  })
 })
 
 describe('a task about something that runs', () => {
