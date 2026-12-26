@@ -1,10 +1,13 @@
 <script setup lang="ts">
-// A week by its hours, all levels in one: Personal's entries by their titles, a tenant's by its name.
+// A week by its hours, all levels in one: Personal's entries by their titles, a tenant's by its name,
+// each with its level's colour at its edge.
 // It is looked at, and nothing in it is moved. A press on anything of a day shows that day as a list,
 // and so does the day's name, which the keys reach.
 import { computed } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { plus, shortDay, weekday, WEEKDAYS } from '../../days'
+import { levelNamed } from '../../levels'
+import { toneOf } from '../../tones'
 import { barsOf, hoursShown, keyOf, type Part, partsOf, timeOf, weekOf } from '../schedule/schedule'
 import type { Entry } from '../schedule/shapes'
 import { isMine, nameOf, tipOf, whatOf } from './week'
@@ -24,6 +27,7 @@ const styleOf = (part: Part) => ({
   top: `${top(part.from)}px`, height: `${((part.to - part.from) / 60) * HOUR - 1}px`,
   left: `calc(${(part.column * 100) / part.columns}% + 2px)`, width: `calc(${100 / part.columns}% - 4px)`,
 })
+const looksOf = (one: Entry) => [toneOf(levelNamed(one.level)), { 'is-mine': isMine(one) }]
 const headOf = (one: Entry) => (isMine(one) ? whatOf(one) : nameOf(one.level))
 </script>
 
@@ -39,7 +43,7 @@ const headOf = (one: Entry) => (isMine(one) ? whatOf(one) : nameOf(one.level))
       <div v-if="bars.length" class="every-days every-whole" :style="{ height: `${lines * BAR + 6}px` }">
         <span class="muted small">all day</span>
         <div
-          v-for="bar in bars" :key="keyOf(bar.one)" class="every-busy" :class="{ 'is-mine': isMine(bar.one) }" :title="tipOf(bar.one, today)"
+          v-for="bar in bars" :key="keyOf(bar.one)" class="every-busy" :class="looksOf(bar.one)" :title="tipOf(bar.one, today)"
           :style="{ gridColumn: `${bar.first + 2} / ${bar.last + 3}`, marginTop: `${bar.row * BAR + 3}px` }" @click="emit('day', plus(from, bar.first))"
         ><span class="hidden">{{ tipOf(bar.one, today) }}</span><span aria-hidden="true">{{ bar.more ? '‹ ' : '' }}<b>{{ headOf(bar.one) }}</b>{{ isMine(bar.one) ? '' : ' · busy' }}{{ bar.goesOn ? ' ›' : '' }}</span></div>
       </div>
@@ -47,7 +51,7 @@ const headOf = (one: Entry) => (isMine(one) ? whatOf(one) : nameOf(one.level))
         <div class="every-clock" aria-hidden="true"><span v-for="hour in hours[1] - hours[0] - 1" :key="hour" class="small muted" :style="{ top: `${hour * HOUR - 8}px` }">{{ timeOf((hours[0] + hour) * 60) }}</span></div>
         <div v-for="(day, at) in days" :key="day" class="every-day" :class="{ 'is-today': day === today, 'is-off': weekday(day) > 4 }" role="group" :aria-label="shortDay(day, today)">
           <div
-            v-for="part in parts[at]" :key="keyOf(part.one)" class="every-busy" :class="{ 'is-mine': isMine(part.one), 'is-low': part.to - part.from < 40 }"
+            v-for="part in parts[at]" :key="keyOf(part.one)" class="every-busy" :class="[looksOf(part.one), { 'is-low': part.to - part.from < 40 }]"
             :title="tipOf(part.one, today)" :style="styleOf(part)" @click="emit('day', day)"
           ><span class="hidden">{{ tipOf(part.one, today) }}</span><span aria-hidden="true">{{ part.more ? '… ' : '' }}<b>{{ headOf(part.one) }}</b>{{ part.one.length ? ` · ${part.one.length}` : '' }}</span></div>
           <span v-if="day === today && now >= hours[0] * 60 && now <= hours[1] * 60" class="every-now" :title="`now, ${timeOf(now)}`" :style="{ top: `${top(now)}px` }" />

@@ -355,8 +355,8 @@ def every_level(folder: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
     """What is said of the levels side by side, in a home of their own: one with something of most
     things, one whose documents can't be read, and an archived one. They were made today, so each
     has one line of each trend. And the week of 24 December 2026 in all of them: `week` has when the
-    tenants are busy, `mine` what personal has, `free` when personal has time. For the schedule it is
-    16:00 on the 22nd, whenever this runs: no hour of an entry is over, and what is free is to come."""
+    tenants are busy, `mine` what personal has, `free` when personal has time. For the schedule it
+    is 16:00 on the 22nd, whenever this runs: no hour of an entry is over yet."""
 
     def steady(value: Any, key: str = "", by: str = "") -> Any:  # what differs by day and computer
         if key in ("start", "end", "now") and "T" in value:  # each computer has a zone of its own

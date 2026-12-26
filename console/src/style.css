@@ -1398,9 +1398,9 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
 .every-clock span { position: absolute; right: 6px; font-size: 11px; }
 .every-day { position: relative; min-width: 0; border-left: 1px solid var(--line-soft); background: repeating-linear-gradient(var(--white) 0 47px, var(--line-soft) 47px 48px); }
 .every-day.is-off { background: repeating-linear-gradient(var(--soft) 0 47px, var(--line-soft) 47px 48px); }
-.every-busy { box-sizing: border-box; min-width: 0; padding: 1px 5px; overflow: hidden; border: 1px solid #c9c9c2; border-radius: 5px; background: #ededea; color: var(--ink); font-size: 11.5px; line-height: 14px; cursor: pointer; }
-.every-busy.is-mine { border-color: #c9b4ec; background: #f2ecfc; }
-.every-busy:hover { z-index: 3; border-color: #5e6066; }
+.every-busy { box-sizing: border-box; min-width: 0; padding: 1px 5px; overflow: hidden; border: 1px solid #c9c9c2; border-left: 3px solid var(--tone, #c9c9c2); border-radius: 5px; background: #ededea; color: var(--ink); font-size: 11.5px; line-height: 14px; cursor: pointer; }
+.every-busy.is-mine { border-block-color: #c9b4ec; border-right-color: #c9b4ec; background: #f2ecfc; }
+.every-busy:hover { z-index: 3; border-block-color: #5e6066; border-right-color: #5e6066; }
 .every-busy.is-low { white-space: nowrap; text-overflow: ellipsis; }
 .every-day > .every-busy { position: absolute; }
 .every-now { position: absolute; left: -5px; z-index: 4; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--bad); }

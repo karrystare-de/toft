@@ -74,6 +74,15 @@ describe('the global week', () => {
     expect(page.all('.every-busy.is-mine')).toHaveLength(3)
   })
 
+  it('has the colour of its level on each, the whole days too', async () => {
+    const page = await show()
+    const tones = (of: string) => page.all(`${of} .every-busy`).map((one) => [said(one.querySelector('b')), [...one.classList].filter((name) => name.startsWith('tone-'))])
+    expect(tones('.every-whole')).toEqual([['Day off', ['tone-personal']], ['acme', ['tone-blue']]])
+    expect(tones('[aria-label="Wed 23 Dec"]')).toEqual([
+      ['acme', ['tone-blue']], ['acme', ['tone-blue']], ['Tax call', ['tone-personal']], ['dunmore', ['tone-teal']], ['Send the form', ['tone-personal']],
+    ])
+  })
+
   it('stands side by side what is on at once, and has as many hours as it needs', async () => {
     const page = await show()
     const clock = page.all('.every-clock span').map(said)
