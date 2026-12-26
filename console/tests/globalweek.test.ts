@@ -143,6 +143,14 @@ describe('the global week', () => {
     expect(title(page)).toContain('this week')
   })
 
+  it('finds no overlap of what ends as the other begins, nor of what takes no time', async () => {
+    const page = await show('/global', {
+      theirs: [busy('acme', { day: WED, at: '10:00', minutes: 60 }), busy('dunmore', { day: WED, at: '11:00', minutes: 30 }), busy('acme', { day: WED })],
+      mine: [mine('Due', { day: WED, at: '10:30', minutes: 0 }, { kind: 'deadline' })],
+    })
+    expect(said(page.the('.every-overlaps', ''))).toBe('No overlaps this week.')
+  })
+
   it('reads a day as a list: what, how long, and with what it overlaps', async () => {
     const page = await show()
     await page.click(page.the('.every-head button', 'Wed 23'))

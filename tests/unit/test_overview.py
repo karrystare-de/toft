@@ -291,10 +291,14 @@ def test_while_toft_tenant_is_set_only_its_tenant_and_personal_are_told(levels, 
     assert error.code == "TENANT_LOCKED"
 
 
-def test_a_session_in_a_tenant_asks_no_level(levels):
+@pytest.mark.parametrize("operation", ["tenant.overview", "tenant.week"])
+def test_a_session_in_a_tenant_asks_no_level(levels, operation):
+    runs = "SELECT count(*) FROM runs"
     with Session("acme", opened_by="script") as s:
-        (error,) = s.dispatch("tenant.overview").errors
+        before = one_of("acme", "runs", runs)
+        (error,) = s.dispatch(operation).errors
         assert error.code == "TENANT_COMMAND_IN_TENANT"
+    assert one_of("acme", "runs", runs) == before
 
 
 def test_a_name_there_is_not_is_refused_with_the_close_one(levels):
