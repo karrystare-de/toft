@@ -516,6 +516,20 @@ describe('a tick', () => {
     expect(day.log.log.plan.filter(({ ticked }) => ticked).length).toBeGreaterThanOrEqual(2)
     expect(page.text).not.toContain('being ticked…')
   })
+  it('of a second line that says the same waits its turn too', async () => {
+    const { held, go } = slowly(`POST ${AT}/today/tick`)
+    const line = { ...nth(day.log.log.plan), key: 'call', says: [{ text: 'Call the bank', to: null }], tasks: [], links: 0, closes: null, ticked: false, more: false }
+    day.log.log.plan = [{ ...line, line: 3 }, { ...line, line: 4 }]
+    const page = await show(held)
+    const boxes = () => page.all('[data-rows=plan] input[type=checkbox]') as HTMLInputElement[]
+    await page.click(nth(boxes()))
+    expect(rows(page, LOG).map((row) => row.includes('being ticked…'))).toEqual([true, false])
+    await page.click(nth(boxes(), 1))
+    await go()
+    await go()
+    expect(posted(page, '/today/tick').map((body) => (body as { line: number }).line)).toEqual([3, 4])
+    expect(boxes().map(({ checked }) => checked)).toEqual([true, true])
+  })
   it('leaves the focus in the plan: on the next line that can be ticked, else on the one before, else on the line', async () => {
     const line = nth(day.log.log.plan)
     const plain = (text: string, at: number, ticked = false): PlanLine => ({ ...line, line: at, key: text, says: [{ text, to: null }], tasks: [], links: 0, closes: null, ticked, more: false })

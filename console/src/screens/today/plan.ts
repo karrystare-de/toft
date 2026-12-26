@@ -4,6 +4,9 @@ import type { PlanLine } from './shapes'
 
 export const wordsOf = ({ says }: Pick<PlanLine, 'says'>): string => says.map(({ text }) => text).join('')
 
+/** What tells a line of the plan as it stands now from every other one: two may say the same. */
+export const standing = ({ line, key }: Pick<PlanLine, 'line' | 'key'>): string => `${line} ${key}`
+
 /** Each line by what it says, and by which of those that say the same: neither a tick nor a line that is
  * added above it makes it another one, so the focus stays with it. */
 export function known(plan: readonly PlanLine[]): [id: string, line: PlanLine][] {

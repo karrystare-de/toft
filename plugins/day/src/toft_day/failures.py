@@ -21,7 +21,7 @@ def failures(asked: Asked) -> Report:
     said = asked.read("runs.failures", **seen.asks(), limit=SHOWN)
     runs, total = said["failures"], said["total"]
     older = sum(_is_older(one, seen) for one in runs)
-    if total > len(runs):
+    if total > len(runs) and seen.back_to is not None:
         # those from a time away show in any case: they stay until each was seen
         away = asked.read("runs.failures", **seen.asks(), until=seen.early, limit=SHOWN)
         have = {one["run_id"] for one in runs}

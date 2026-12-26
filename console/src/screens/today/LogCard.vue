@@ -15,7 +15,7 @@ import { isClosed, lower, many, titleOf } from '../tasks/tasks'
 import AddToLog from './AddToLog.vue'
 import PartCard from './PartCard.vue'
 import type { Part } from './parts'
-import { alone, known, leads, unknown, wordsOf } from './plan'
+import { alone, known, leads, standing, unknown, wordsOf } from './plan'
 import SaidLine from './SaidLine.vue'
 import type { PlanLine } from './shapes'
 import { goOnFrom, isSecond, type OnTheWay } from './ticks'
@@ -24,7 +24,7 @@ const props = defineProps<{
   level: string; part: Part<'log'>; today: string; making: string | null
   add: (text: string) => Promise<boolean>
   tick: (line: PlanLine) => Promise<boolean>
-  /** The lines that are being ticked, by their keys. */
+  /** The lines that are being ticked (`standing`). */
   ticking: OnTheWay
 }>()
 const emit = defineEmits<{ open: [] }>()
@@ -71,7 +71,7 @@ defineExpose({ note: (text: string) => adding.value?.start(text) })
               {{ ' ' }}<TaskPill v-if="leads(line, task.id)" :status="task.status" :title="titleOf(task)" />
               <RouterLink v-else class="plain" :to="openIn(level, { id: task.id, type: 'task' })" :aria-label="`${titleOf(task)}: ${lower(task.status)}`"><TaskPill :status="task.status" :title="titleOf(task)" /></RouterLink><span v-if="task.due && !isClosed(task)" class="muted small"> due {{ near(task.due, today) }}</span>
             </template>
-            <span v-if="ticking.has(line.key)" class="muted small"> being ticked…</span>
+            <span v-if="ticking.has(standing(line))" class="muted small"> being ticked…</span>
             <div v-if="unknown(line) ?? alone(line)" class="muted small">{{ unknown(line) ?? alone(line) }}</div>
           </div>
         </div>

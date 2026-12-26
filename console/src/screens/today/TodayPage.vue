@@ -29,7 +29,7 @@ import InboxCard from './InboxCard.vue'
 import LogCard from './LogCard.vue'
 import { type Part, useDay, WORDS } from './parts'
 import PipelinesCard from './PipelinesCard.vue'
-import { lineOf, wordsOf } from './plan'
+import { lineOf, standing, wordsOf } from './plan'
 import RunAbout from './RunAbout.vue'
 import RunningCard from './RunningCard.vue'
 import type { About, Answer, Log, PlanLine, Ticked } from './shapes'
@@ -81,7 +81,7 @@ type Refused = (failure: Failure) => void
 const tick = (one: PlanLine, day = parts.log.day, refused?: Refused) => {
   const { line, key, closes } = one
   const task = one.tasks?.find(({ id }) => id === closes)
-  return once([key, ...(closes ? [closes] : [])], () => done<Ticked>(['today', 'tick'], { line, day, key, closes: closes ?? '' }, ({ next_due: next, subtasks_open: open, already }) => {
+  return once([standing(one), ...(closes ? [closes] : [])], () => done<Ticked>(['today', 'tick'], { line, day, key, closes: closes ?? '' }, ({ next_due: next, subtasks_open: open, already }) => {
     if (already) return ''
     if (!task) return `Ticked “${visible(wordsOf(one).trim())}” in the plan (day.tick).`
     const more = [next && `The next one is due ${near(next, today.value)}.`, open && `${many(open, 'subtask is', 'subtasks are')} still open.`].filter(Boolean).join(' ')
