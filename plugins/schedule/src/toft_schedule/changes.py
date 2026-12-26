@@ -427,10 +427,12 @@ def every_one(
     row = entry.whole
     kind = p.kind or row.kind
     base = row.time.on(found.key)
-    to = time_of(p, kind, base, here, today)
-    after = Moved(replace(row.time, length=to.length), rule_of_row(row), entry.days)
+    to, days = time_of(p, kind, base, here, today), entry.days
+    if "deadline" in (kind, row.kind) and kind != row.kind:
+        days = tuple(as_it_was(day, row, kind) for day in days)
+    after = Moved(replace(row.time, length=to.length), rule_of_row(row), days)
     if to != base:
-        after = moved(row, entry.days, found.key, to)
+        after = moved(row, days, found.key, to)
     first, rule = after.first, after.rule
     if p.repeat is not None:
         with about("repeat"):
@@ -451,6 +453,16 @@ def every_one(
     shift = to.day - found.key
     shown = first.day if p.repeat is not None else found.key + shift
     return Change(columns, after.days, shown, after.goes)
+
+
+def as_it_was(day: DayRow, row: EntryRow, kind: str) -> DayRow:
+    """A changed day of the series `row`, which becomes a deadline, or none any more (`kind`): one
+    with a time or a kind of its own keeps both. Its length would not go with its kind else."""
+    if day.gone or day.kind is None and day.time is None:
+        return day
+    its = day.kind or row.kind
+    time = day.time or row.time.on(date.fromisoformat(day.day))
+    return replace(day, kind=None if its == kind else its, **timed(time))
 
 
 def moves_of(notes: Iterable[NotesRow], goes: Moves) -> dict[str, list[str]]:

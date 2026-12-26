@@ -17,7 +17,7 @@ from toft_schedule.base import ScheduleHandler
 from toft_schedule.catalog import BegunRow, EntryRow, ScheduleCatalog
 from toft_schedule.entries import REPAIR, UPGRADE, Entries, left_halfway
 from toft_schedule.halfway import stopped
-from toft_schedule.occurring import last_of, rule_of
+from toft_schedule.occurring import last_of
 from toft_schedule.params import DoctorParams
 from toft_schedule.times import zone_of
 
@@ -31,8 +31,7 @@ class Doctor(ScheduleHandler):
     and its title with it; repair lists it again as "Recovered entry ID". ENTRY_DAMAGED: it has a
     repeat rule toft can't read; repair takes the rule away, and it stays on its first day.
     ZONE_UNKNOWN: this computer doesn't say which time zone it is in, or hasn't got the one an entry
-    goes by. From a tenant, also why
-    personal's entries can't be read, such as CATALOG_OUTDATED."""
+    goes by. From a tenant, also why personal's entries can't be read, such as CATALOG_OUTDATED."""
 
     name = "schedule.doctor"
     params_cls = DoctorParams
@@ -104,8 +103,6 @@ def damaged(
                 REPAIR,
                 partial(recover, its, row.id),
             )
-        if row.repeat is None:
-            continue
         try:
             last = last_of(row.time, row.repeat)
         except HandlerError:
@@ -120,8 +117,7 @@ def damaged(
         if (None if last is None else str(last)) != row.last:
             yield Finding(
                 "ENTRY_DAMAGED",
-                f"the entry {row.id} says another last day than its rule, so a list may leave "
-                "it out",
+                f"the entry {row.id} says another last day than it has, so a list may leave it out",
                 REPAIR,
                 partial(right_last, its, run_id, row),
             )
@@ -146,7 +142,7 @@ def forget_rule(its: Entries, run_id: str, row: EntryRow) -> None:
 
 
 def right_last(its: Entries, run_id: str, row: EntryRow) -> None:
-    last = None if row.repeat is None else rule_of(row.repeat).last(row.time.day)
+    last = last_of(row.time, row.repeat)
     _mend(its, run_id, row, replace(row, last=None if last is None else str(last)))
 
 

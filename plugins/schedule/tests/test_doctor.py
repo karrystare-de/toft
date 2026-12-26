@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from toft.core.errors import ErrorCategory, HandlerError
 
 from .conftest import findings, listed, new, ok, refused, rows, seen, show, update
@@ -45,12 +47,15 @@ def test_a_rule_toft_cannot_read_is_taken_away(s):
     update(s, id_, repeat="weekly")
 
 
-def test_a_wrong_last_day_that_hides_an_entry_is_found(s):
-    new(s, "Stand-up", "2026-12-01", repeat="daily")
+@pytest.mark.parametrize(
+    ("day", "repeat", "many"), [("2026-12-01", "daily", 7), ("24 Dec", None, 1)]
+)
+def test_a_wrong_last_day_that_hides_an_entry_is_found(s, day, repeat, many):
+    new(s, "Stand-up", day, repeat=repeat)
     rows("UPDATE entries SET last = '2026-12-05'")
     assert listed(s) == []
     mended(s, "ENTRY_DAMAGED")
-    assert len(listed(s)) == 7
+    assert len(listed(s)) == many
 
 
 def test_an_entry_whose_row_is_lost_is_the_owners_to_remove(s, clock):

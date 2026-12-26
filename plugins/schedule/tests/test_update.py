@@ -183,6 +183,43 @@ def test_a_changed_day_after_an_earlier_end_is_told_of_too(s, weekly):
     assert len(changed["stays"]) == 1
 
 
+@pytest.mark.parametrize(
+    ("series", "own", "to", "stays"),
+    [
+        ("meeting", {"at": "10:00"}, {"kind": "deadline"}, "meeting 10:00-10:45"),
+        ("meeting", {"kind": "time_block"}, {"kind": "deadline"}, "time_block 14:30-15:15"),
+        ("meeting", {"kind": "time_block"}, {"kind": "deadline", "at": "9:00"},
+         "time_block 14:30-15:15"),
+        ("meeting", {"kind": "deadline"}, {"kind": "deadline"}, "deadline 14:30-None"),
+        ("meeting", {"title": "Alone"}, {"kind": "deadline"}, "deadline 14:30-None"),
+        ("meeting", {"at": "10:00"}, {"kind": "time_block"}, "time_block 10:00-10:45"),
+        ("deadline", {"at": "10:00"}, {"kind": "meeting"}, "deadline 10:00-None"),
+        ("deadline", {"kind": "meeting", "length": "2 h"}, {"kind": "meeting"},
+         "meeting 14:30-16:30"),
+    ],
+)  # fmt: skip
+def test_a_changed_day_stays_what_it_is_when_its_series_becomes_a_deadline_or_none(
+    s, series, own, to, stays
+):
+    """A deadline has no length, and all else has one: a day that kept its time and not its kind
+    was neither, and the next change of its title gave it another time."""
+
+    def on_24() -> str:
+        (one,) = (one for one in listed(s, "month") if one["day"] == "2026-12-24")
+        return f"{one['kind']} {one['at']}-{one['until']}"
+
+    id_ = new(s, day="3 Dec", kind=series, at="14:30", repeat="weekly",
+              length=None if series == "deadline" else "45 min")  # fmt: skip
+    update(s, id_, on="24 Dec", **own)
+    before = on_24()
+    changed = update(s, id_, every=True, **to)
+    assert on_24() == stays
+    assert update(s, id_, on="24 Dec", title="Another")["changed"] and on_24() == stays
+    undo(s, {"undo": s.dispatch("schedule.undoable").report["changes"][0]["run_id"]})
+    undo(s, changed)
+    assert on_24() == before
+
+
 @pytest.mark.parametrize("own", [{"title": "The big one"}, {"kind": "deadline"}, {"at": "10:00"}])
 def test_a_changed_day_that_its_series_no_longer_reaches_is_not_lost(s, weekly, own):
     """Whatever it has of its own: its time may be the series', which has ended before it, or
