@@ -10,7 +10,7 @@ templates' daily-use helpers listed in the design's "The editor" all work on the
 111 The Knowledge home and the document page, 113 One set of keys, and F1 shows them, 119
 Nothing typed is lost: tasks, Ctrl+S and the console's address
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The editor", "Documents", "Console QoL", "Artifacts (module `artifacts`)"
 (saved views, tags)
