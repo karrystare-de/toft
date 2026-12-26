@@ -619,8 +619,8 @@ address for good, stop the console and delete `console.json`.
   filter says how many it leaves out ([pipeline](../../../plugins/pipeline/README.md) has every case).
   Nothing is started.
 - **New pipeline** (`Alt`+`N`) asks for a name, what it reads and the table it writes, and makes a notebook with
-  those steps in it. It saves no pipeline and runs nothing. What it reads is **a saved query** (`Alt`+`S`)
-  with a profile, or **a file** (`Alt`+`F`) of a scope: each field finds what there is as you type. It
+  those steps in it. It saves no pipeline and runs nothing. What it reads is **A saved query** (`Alt`+`S`)
+  with a profile, or **A file** (`Alt`+`F`) of a scope: each field finds what there is as you type. It
   says what is known of an answer, and what is wrong at its field, with a name that would do. The table
   follows the name until you change it, and one that is there gets more rows. For a profile of
   production it says that the notebook opens a session there. **Make the notebook** (`Ctrl`+`Enter`)
