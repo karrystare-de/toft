@@ -333,6 +333,7 @@ class Run(PipelineHandler):
             planner.goes_on(what.unfit)
         with refused_as(what.unfit):
             run = ready(what, planner.ask)
+        planner.mark_open(*run.constants)  # the owner wrote them in the document
         if run.is_job:
             plan_runtime(run.asked, planner)
             if planner.as_job():
@@ -347,7 +348,7 @@ class Run(PipelineHandler):
         assert isinstance(config, PipelineConfig)
         what = asked(request.params, ask, config)
         run = ready(what, ask)
-        self.context.mark_open(*run.constants)  # the owner wrote them in the document
+        self.context.mark_open(*run.constants)  # as the plan did, which a job's runtime never saw
         revision = {"id": what.id, "rev": what.rev, "sha256": what.sha256}
         if what.dry_run:
             done = run_pipeline(self.context, request, run)

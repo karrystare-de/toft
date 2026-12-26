@@ -9,17 +9,26 @@ import codecs
 import decimal
 import hashlib
 import inspect
+import json
 import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+import toft_files
 from toft.contracts import ErrorCategory
+from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.names import WINDOWS_NAME_RULE
+from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
-from toft.testing import held_open, on_each_move
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft.testing import held_open, inline_session, on_each_move
 
 from .files_helpers import error, fetch, folder, never_shown, ok, temp_scopes
 
@@ -502,3 +511,40 @@ def test_the_help_lists_every_formats_options(cli, capsys):
     out = capsys.readouterr().out
     for word in ("--to-name", "--json-opts", "--excel", "--parquet", "--allow-classification"):
         assert word in out
+
+
+@dataclass(frozen=True, kw_only=True)
+class SaveParams(Params):
+    binds: Mapping[str, Any] = field(default_factory=dict, metadata={"help": "Its values."})
+    pack: bool = field(default=False, metadata={"help": "A zip of the scope, not a table."})
+
+
+class Save(Handler):
+    """Another module's operation, which is given values and makes a file named after the day."""
+
+    name, module, params_cls, safety_tier = "maker.save", "maker", SaveParams, "S1"
+
+    def on_handle(self, request: Request) -> Outcome:
+        ending = "zip" if request.params.pack else "parquet"
+        where = {"to_scope": "raw", "to_dir": "in", "to_name": f"saved_{{date}}.{ending}"}
+        if request.params.pack:
+            self.context.dispatch("files.pack", scope="raw", names=("a.txt",), **where)
+        else:
+            self.context.dispatch("files.write", pa.table({"n": [1]}), **where)
+        return Outcome()
+
+
+@pytest.mark.parametrize("pack", [False, True])
+def test_history_does_not_say_which_of_its_caller_s_values_is_in_the_name(pack):
+    """`in/saved_<redacted>.zip` beside the `to_name` it comes from would."""
+    given = {"binds": {"day": f"{datetime.now():%Y-%m-%d}"}, "pack": pack}
+    maker = ModuleSpec("maker", ModuleConfig, (Save,))
+    with inline_session(modules=(toft_files.MODULE, maker)) as s:
+        ok(s.dispatch("storage.create", scope="raw"))
+        ok(s.dispatch("storage.write_file", b"a", scope="raw", path="a.txt"))
+        ok(s.dispatch("maker.save", **given))
+        assert error(s.dispatch("maker.save", **given)).code == "FILE_EXISTS"
+        runs = ok(s.dispatch("runs.list", all=True, limit=50)).report["runs"]
+        kept = [ok(s.dispatch("runs.show", run_id=run["run_id"])).report for run in runs]
+    said = [json.dumps(one, default=dict).replace("saved_{date}", "") for one in kept]
+    assert len(said) > 6 and [one for one in said if "saved_" in one] == []

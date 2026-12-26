@@ -3,11 +3,13 @@
 A `Scrubber` takes a secret out wherever it stands in a text, by the letters alone. That is right
 for what came from a source, a driver or the owner, and wrong for what toft reads again itself: a
 run given the value `sales` would lose the name of its table `sales.a`, and with it the link and
-the write main makes for it. So three things stay as they are, whatever they hold: a result's own
-fields, the names an operation says stand in it (`Handler.result_names`), and the names of an
-operation's own params (`scrubbed_params`). None can say a secret: toft wrote them, or the owner
-did, in the open. What main planned itself, what stands in an effect's params, it knows again in
-what a runtime scrubbed (`is_scrubbed`), and takes from its own ticket (`Grants.as_planned`)."""
+the write main makes for it. So four things stay as they are, whatever they hold: a result's own
+fields, the names an operation says stand in it (`Handler.result_names`), the names of an
+operation's own params (`scrubbed_params`), and in the write of a file main's own words, with which
+its `path` and `staged` begin (`scrubbed_after`, `Grants.own_words`). None can say a secret: toft
+wrote them, or the owner did, in the open. What main planned itself, what stands in an effect's
+params, it knows again in what a runtime scrubbed (`is_scrubbed`), and takes from its own ticket
+(`Grants.as_planned`)."""
 
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
-from toft.core.redact import CONNECTION_STRING, REDACTED
+from toft.core.redact import CONNECTION_STRING, REDACTED, Scrubber
 
 type Scrub = Callable[[str], str]
 type Path = tuple[str, ...]
@@ -57,6 +59,20 @@ def scrubbed_params(
         name if own is None or name in own else scrub(name): scrubbed_json(value, scrub)
         for name, value in params.items()
     }
+
+
+def scrubbed_after(text: str, own: str, scrubber: Scrubber) -> str:
+    """`text`, which begins with `own`, words of toft's or the owner's, with what stands behind them
+    scrubbed; all of it when a value begins in the one and ends in the other."""
+    end = len(own)
+    if any(start < end < stop for start, stop in scrubber.values_in(text)):
+        return scrubber.scrub(text)
+    return own + scrubber.scrub(text[end:])
+
+
+def holds_mark(text: str) -> bool:
+    """Whether a scrubber took something out of `text`."""
+    return _MARKS.search(text) is not None
 
 
 def scrubbed_code(scrubbed: str) -> str:

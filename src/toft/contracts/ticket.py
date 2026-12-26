@@ -145,19 +145,28 @@ class Answer(WireContract):
 class DeferredGrant(WireContract):
     """A main-side write the job may ask main to run once it finishes (`planner.defer`).
     `path_under` lets one `storage.write_file` grant cover a folder; `ids` holds the ids main
-    allocated for it, by param name, which main's write uses whatever the job passes."""
+    allocated for it, by param name, which main's write uses whatever the job passes. `files` are
+    the paths in the scope of those files under the folder that main named itself while planning:
+    the job gives such a path back as it is, where any other name of a file is scrubbed."""
 
     WHERE: ClassVar[str] = "deferred grant"
 
     call: Call
     path_under: str | None = None
     ids: Mapping[str, str] = field(default_factory=dict)
+    files: tuple[str, ...] = field(default=(), repr=False)  # a name may hold a value's letters
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "ids", frozen(self.ids, self.WHERE))
+        object.__setattr__(self, "files", tuple(self.files))
 
     def to_dict(self) -> dict[str, Any]:
-        return {"call": self.call.to_dict(), "path_under": self.path_under, "ids": dict(self.ids)}
+        return {
+            "call": self.call.to_dict(),
+            "path_under": self.path_under,
+            "ids": dict(self.ids),
+            "files": list(self.files),
+        }
 
     @classmethod
     def from_dict(cls, data: Any, where: str = WHERE) -> DeferredGrant:
@@ -165,6 +174,7 @@ class DeferredGrant(WireContract):
             Call.from_dict(field_of(data, "call", dict, where), f"{where}.call"),
             field_of(data, "path_under", str | None, where, None),
             field_of(data, "ids", dict[str, str], where, {}),
+            tuple(field_of(data, "files", list[str], where, [])),
         )
 
 

@@ -367,6 +367,24 @@ def test_a_secret_marked_by_a_thread_nobody_knows_is_taken_out_of_every_call(s):
     assert "is refused" in str(kept.to_dict()) and MARKER not in str(kept.to_dict())
 
 
+def test_a_name_marked_by_a_thread_of_the_call_s_is_taken_out_whole(s):
+    """And each way it is said: the folder it is in, and a free name beside it."""
+
+    def act(context: HandlerContext, request: Request) -> Any:
+        context.mark_secret(MARKER)
+        with ThreadPoolExecutor(1) as pool:
+            pool.submit(context.mark_names, f"in/{MARKER}/a.csv", f"b_{MARKER}.tar.gz").result(30)
+        said = f"[in/{MARKER}/a.csv] [in/{MARKER}] [b_{MARKER}.tar.gz] [b_{MARKER}-2.tar.gz]"
+        raise HandlerError(ErrorCategory.CONFLICT, "FILE_EXISTS", said, "Name another.")
+
+    acts(act)
+    res = s.dispatch("shop.chain", name="a")
+    refused(res, "FILE_EXISTS")
+    (kept,) = s.dispatch("runs.show", run_id=res.run_id).report["result"]["errors"]
+    gone = "<redacted>"
+    assert kept["message"] == f"[{gone}] [{gone}] [{gone}] [{gone}-2.tar.gz]"
+
+
 def test_what_its_plan_refuses_never_reaches_its_handler(s):
     acts(lambda context, request: pytest.fail("it ran"))
 

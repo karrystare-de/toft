@@ -39,8 +39,10 @@ executor plans the call again as a job's, with what this plan heard (`for_job`).
 A plan has one time, `planned_at`: main's local time with its UTC offset, fixed when planning
 starts, so the runtime fills `{date}` and `{time}` as main would have, after midnight too.
 
-Secrets: `profile` keeps a profile's secret as an `Answer` for the ticket. No `repr` here
-shows answers, params or reports, and no error carries a value.
+Secrets: `profile` keeps a profile's secret as an `Answer` for the ticket. What `child` is given
+in a secret param is a secret of the call (`mark_open` says what is none), and a file's name one
+stands in is kept in no history (`mark_names`). No `repr` here shows answers, params or reports,
+and no error carries a value.
 """
 
 from __future__ import annotations
@@ -70,7 +72,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.interrupts import finishes, interruptible
-from toft.core.params import Params, parse
+from toft.core.params import Params, parse, secret_values
 from toft.core.personal import from_tenant, personal_part, personal_read_only
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.tenant import tenant_required
@@ -80,7 +82,7 @@ from toft.dispatch.executor import no_executor
 from toft.dispatch.fetch import LAKE_WRITE, FetchHandler, LakeTarget, lake_write_params
 from toft.dispatch.handler import Handler, HandlerContext
 from toft.dispatch.values import temp_scope
-from toft.dispatch.wire import fields_to_json, to_json
+from toft.dispatch.wire import fields_from_json, fields_to_json, to_json
 
 PROFILE = "profile"  # the `complete` metadata of a param that names a profile
 FOLDER_WRITE = "storage.write_file"  # the one operation a `path_under` grant can allow
@@ -106,6 +108,12 @@ def call_of(caller: str, operation: str, params: Params) -> Call:
     JSON values. Planning and the runtime's grants both build calls with this, so they match
     whether a param was given or left to its default."""
     return Call(caller, operation, fields_to_json(params, f"the params of {operation}"))
+
+
+def secrets_of(call: Call, params_cls: type[Params]) -> set[str]:
+    """What the params of `call` keep secret (`secret_values`), which its text alone doesn't say."""
+    raw = fields_from_json(params_cls, dict(call.params))
+    return secret_values(parse(params_cls, raw, caller=call.module))
 
 
 def _answered(value: Any) -> AnsweredPath | None:
@@ -656,7 +664,8 @@ class Planner:
     def child(self, operation: str, /, **params: Any) -> Classification | None:
         """The job may run the runtime operation `operation` itself, in the same runtime (or a
         main one marked `child_in_runtime`: dataset's lake reads and writes, ADR 0004); a call
-        that is `planned_in_main` may name any operation. It is planned too (its features,
+        that is `planned_in_main` may name any operation. What its params keep secret is a secret
+        of this call from here on (`mark_open` says what is none). It is planned too (its features,
         profiles, questions and writes join this plan), so what refuses it refuses this call;
         it is granted before that, for a plan that takes its refusal for an answer: the job
         that calls it then hears that refusal, and it does not run. Returns the level its rows
@@ -666,6 +675,7 @@ class Planner:
         # its outside paths checked now, as the Dispatcher checks a call's: the runtime binds
         # them from what main found, having no TOFT_HOME of its own
         parsed = self._context.dispatcher.bound(parsed)
+        self._context.dispatcher.mark_planned(self._context, parsed)
         call = call_of(self._context.module, operation, parsed)
         self._state.children.setdefault(call.key(), call)
         planner = self._for_module(cls.module)
@@ -677,6 +687,17 @@ class Planner:
         except HandlerError as exc:
             self._state.refused[call.key()] = RefusedCall(call, Issue.from_error(exc))
             raise
+
+    def mark_open(self, *values: Any) -> None:
+        """Say that `values`, which the plan gives children as binds, are no secrets, before it
+        plans them: what `HandlerContext.mark_open` says as the call runs, here for main, where a
+        job's handler never runs."""
+        self._context.mark_open(*values)
+
+    def mark_names(self, *names: str) -> None:
+        """What `HandlerContext.mark_names` says of a file's name, before the plan asks or refuses
+        anything by it. `download_targets` says it of its own."""
+        self._context.mark_names(*names)
 
     def goes_on(self, refusal: HandlerError) -> None:
         """A plan for the features alone (`features_only`) goes on past `refusal`, which would end
@@ -690,6 +711,7 @@ class Planner:
         *,
         allocate: Sequence[str] = (),
         path_under: str | None = None,
+        known_files: Sequence[str] = (),
         **params: Any,
     ) -> Mapping[str, str]:
         """The job may ask main to run the main-side write `operation` once it finishes: one
@@ -698,7 +720,9 @@ class Planner:
         (it leaves them out). Returns those ids, in a dry run too, where nothing is granted.
         `path_under` grants a folder instead of one path, for `storage.write_file` only: a
         relative folder (`orders/2026`, or "" for the scope itself) whose names Windows takes
-        as they are."""
+        as they are. `known_files` are the paths in the scope of the files under it that the plan
+        knows already: a value of the call may stand in such a name (`orders_2026-12-26.csv`),
+        and in no other."""
         ids = self._allocate(operation, allocate, params)
         cls, parsed = self._parse(_Verb.DEFER, operation, {**params, **ids})
         self._refuse_change(operation)
@@ -713,7 +737,8 @@ class Planner:
             )
         if path_under is not None:
             files.check_folder(path_under, "path_under")
-        grant = DeferredGrant(call_of(self._context.module, operation, parsed), path_under, ids)
+        call = call_of(self._context.module, operation, parsed)
+        grant = DeferredGrant(call, path_under, ids, tuple(known_files))
         if self.explain and not self.call_dry_run:  # what the call would be granted
             self._state.would_defer.append(grant)
         elif not self.dry_run:
@@ -857,6 +882,7 @@ class Planner:
         *,
         classification: Classification,
         sources: Sequence[str] = (),
+        names: Sequence[str] = (),
         level_from: str | None = None,
     ) -> str:
         """Check `to_name` is a plain name (`files.check_name_template`: the caller's own name
@@ -872,7 +898,10 @@ class Planner:
         `sources`: the source names of the files, when the plan knows them (`files.target_name`
         names each): two written to one file (`a.csv` and `d/a.csv`; `a.csv` and `A.CSV`
         where names fold case) are INVALID_PARAMS, and under `if_exists="fail"` the ones
-        already there are FILE_EXISTS, listed together, before anything runs.
+        already there are FILE_EXISTS, listed together, before anything runs. `names`: the files
+        the plan names itself (a kit's), as they will be called under `to_dir`; those already there
+        are refused as well. The grant names them all (`known_files`), so give the plan every name
+        it can know: a value of the call may stand in one of these, and in no other.
 
         `level_from`: what sets the files' level (`profile erp`). With it, a level the scope
         does not take is CLASSIFICATION_BLOCKED now, its hint naming it, so nothing is read
@@ -888,6 +917,7 @@ class Planner:
         if self.is_call_scope(params.to_scope):
             return to_dir
         self._refuse_change(FOLDER_WRITE)  # a dry run's too
+        self.mark_names(to_dir)
         try:
             held = self.ask("storage.show", scope=params.to_scope)
         except HandlerError as exc:
@@ -900,16 +930,19 @@ class Planner:
         # where the folder is now: one already linked out of the scope (into another
         # tenant's) is storage's PATH_OUTSIDE_SCOPE before anything is granted
         self.ask("storage.path", scope=params.to_scope, relative=to_dir)
-        names = [files.target_name(params, source, **when) for source in sources]
-        downloads.refuse_shared_names(names)
+        to_names = [files.target_name(params, source, **when) for source in sources]
+        paths = [files.path_in_folder(to_dir, name) for name in (*to_names, *names)]
+        self.mark_names(*paths)
+        downloads.refuse_shared_names(to_names)
         if params.if_exists == "fail":
-            self._refuse_existing(params.to_scope, [files.path_in_folder(to_dir, n) for n in names])
+            self._refuse_existing(params.to_scope, paths)
         if level_from is not None:
             _refuse_level(params, classification, held.get("classification"), level_from)
         if not params.dry_run:  # the planner's own dry run grants nothing either
             self.defer(
                 FOLDER_WRITE,
                 path_under=to_dir,
+                known_files=paths,
                 scope=params.to_scope,
                 path=to_dir,
                 if_exists=params.if_exists,

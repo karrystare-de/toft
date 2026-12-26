@@ -278,7 +278,7 @@ record of another schema version applies nothing (`UNSUPPORTED_SCHEMA_VERSION`).
 Two kinds of job end with their kernel, as a cursor does:
 
 - **A job whose deferred write holds a secret** (a secret field, or a value the call met as
-  one), the owner's call: toft keeps no secret for a later session. Its worker is tied to main
+  one, in the name of a file it writes too), the owner's call: toft keeps no secret for a later session. Its worker is tied to main
   (Windows: a job object only main holds; POSIX: it ends itself once stdin hangs up), its
   grant record keeps none of its deferred writes, and it keeps no result file. If main dies,
   the next session records the run `JOB_ENDED_WITH_MAIN`: look at the run, then call it again.

@@ -118,9 +118,10 @@ class Pack(Handler):
         name = _zip_name(p, folder, run_id=request.run_id, now=now)
         to_dir = fill_dir_template(p.to_dir, run_id=request.run_id, now=now)
         check_folder(to_dir, "to_dir")
+        path = path_in_folder(to_dir, name)
+        self.context.mark_names(path)
         answer, root = Locating(self.context).where(p.scope, folder)
         refuse_lake(answer)
-        path = path_in_folder(to_dir, name)
         return _Call(p, folder, path, Classification(answer["level"])), root
 
     def _accepted(self, call: _Call, files: Sequence[Packed]) -> list[Packed]:
