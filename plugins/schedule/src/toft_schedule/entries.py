@@ -31,7 +31,7 @@ from toft.core.personal import (
 )
 from toft.core.tenant import TenantContext
 from toft.core.titles import checked_title, closest, of_title
-from toft.dispatch import HandlerContext
+from toft.dispatch import HandlerContext, Where
 from toft_schedule import clock
 from toft_schedule.catalog import DayRow, EntryRow, ScheduleCatalog
 from toft_schedule.occurring import rule_of
@@ -281,6 +281,27 @@ class Entries:
         rows = self.find(personal, ids=list(ids), status="all")
         self.unsaid(*(own_part(one["name"]) for one in rows))
         return {own_part(one["id"]): one for one in rows}
+
+    def written(self, documents: Collection[str]) -> dict[str, str]:
+        """Of the documents that have meeting notes, the title of each that is there, by its id:
+        not of one that is gone, or in the trash."""
+        if not documents:
+            return {}
+        found = self.context.dispatch(
+            "artifacts.find", type="document", ids=list(documents), status="all",
+            level=self.level(False), limit=EVERY,
+        ).report["artifacts"]  # fmt: skip
+        self.unsaid(*(one["name"] for one in found))
+        return {
+            one["id"]: str(one["name"])
+            for one in found
+            if one["status"] == "active" or self.where(one["id"])["state"] == Where.THERE
+        }
+
+    def where(self, document: str) -> dict[str, Any]:
+        """Whether a document is there, in the trash or gone, and what brings it back: an archived
+        one is there."""
+        return dict(self.context.dispatch("docs.whereabouts", id=document).report)
 
     def marks(self, ids: Collection[str]) -> dict[str, dict[str, Any]]:
         """What tells whether anyone did anything to each of `ids` by another door than this

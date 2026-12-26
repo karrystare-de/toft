@@ -19,7 +19,7 @@ operation asked for is that module's to take back, so none is kept of it.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -37,6 +37,7 @@ from toft_schedule.catalog import (
     EntryRow,
     Journal,
     Left,
+    NotesRow,
     ScheduleCatalog,
 )
 from toft_schedule.entries import Entries, refuse_removed
@@ -226,7 +227,16 @@ def take_back(
             put = [DayRow(entry=id_, day=day, **was) for day, (was, _) in each.items()
                    if was is not None]  # fmt: skip
             catalog.set_days(row, edit, now, put)
+    for id_, moves in what.notes.items():
+        catalog.move_notes(id_, back_again(catalog.notes([id_]), moves))
     catalog.delete(what.made)
+
+
+def back_again(notes: Iterable[NotesRow], moves: Mapping[str, list[str]]) -> dict[str, list[str]]:
+    """The dates that `moves` gave to a day's notes, taken back, of those that still have it."""
+    at = {one.document: one.day for one in notes}
+    return {document: [now, was] for document, (was, now) in moves.items()
+            if at.get(document) == now}  # fmt: skip
 
 
 def _worked_on(id_: str) -> HandlerError:

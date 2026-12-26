@@ -7,7 +7,7 @@ wherever it was moved to, so a day that was changed is found again after the ser
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, timedelta
 from functools import lru_cache
@@ -16,6 +16,8 @@ from zoneinfo import ZoneInfo
 from toft.core.repeats import Repeat, parse_repeat
 from toft_schedule.catalog import DayRow, EntryRow
 from toft_schedule.times import FIRST, LAST, Span, Time
+
+AHEAD = 366 * 9  # days in which each rule falls on a day again
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -85,6 +87,20 @@ def occurrences(
     found += [occurrence(row, key, here, day) for key, day in changed.items() if not day.gone]
     shown = (one for one in found if one.span.on(start, end))
     return sorted(shown, key=lambda one: (one.span.start.astimezone(UTC), one.key))
+
+
+def next_ones(
+    row: EntryRow, days: Collection[DayRow], start: date, here: ZoneInfo, many: int
+) -> list[Occurrence]:
+    """The first `many` that are on the day `start` or later. A few weeks say it of nearly every
+    rule; 29 February comes in eight years."""
+    found: list[Occurrence] = []
+    for ahead in (60, 400, AHEAD):
+        end = min(start, LAST) + timedelta(days=min(ahead, (LAST - min(start, LAST)).days))
+        found = occurrences(row, days, start, end, here)
+        if len(found) >= many:
+            break
+    return found[:many]
 
 
 def occurrence(row: EntryRow, key: date, here: ZoneInfo, day: DayRow | None = None) -> Occurrence:

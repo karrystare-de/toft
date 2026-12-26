@@ -17,7 +17,7 @@ the owner's words: no run, log or error message holds one."""
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -31,7 +31,7 @@ from toft_schedule import clock
 from toft_schedule.addresses import refuse_secrets
 from toft_schedule.asking import time_of
 from toft_schedule.base import ScheduleChange
-from toft_schedule.catalog import DayRow, EntryRow, ScheduleCatalog, timed
+from toft_schedule.catalog import DayRow, EntryRow, NotesRow, ScheduleCatalog, timed
 from toft_schedule.entries import Entries, Entry, changed_meanwhile
 from toft_schedule.halfway import LinkRow, Making
 from toft_schedule.occurring import Occurrence, falls_on, last_of, occurrence, occurrences, rule_of
@@ -43,7 +43,7 @@ from toft_schedule.params import (
     UpdateParams,
     invalid,
 )
-from toft_schedule.series import Moved, moved
+from toft_schedule.series import Moved, Moves, moved
 from toft_schedule.telling import day_said, stays, when_of, when_said, words_of
 from toft_schedule.times import Time
 from toft_schedule.undo import changing, undo_id
@@ -292,6 +292,7 @@ class Change:
     columns: dict[str, Any]
     days: tuple[DayRow, ...]
     shown: date  # the day in the series to tell of
+    goes: Moves | None = None  # where each date of the series goes, when it is moved
 
 
 class Update(ScheduleChange):
@@ -345,6 +346,8 @@ class Update(ScheduleChange):
                 still(catalog, entry)
                 changed = catalog.change(row, request.run_id, **change.columns)
                 changed |= catalog.set_days(row, request.run_id, entry.days, change.days)
+                if change.goes is not None:
+                    catalog.move_notes(row.id, moves_of(catalog.notes([row.id]), change.goes))
                 if title is not None and times is not None:
                     journal.titles[entry.id] = [entry.title, title]
                     journal.at[entry.id] = times
@@ -441,7 +444,14 @@ def every_one(
     if text is not None:
         columns["description"] = text
     shift = to.day - found.key
-    return Change(columns, after.days, first.day if p.repeat is not None else found.key + shift)
+    shown = first.day if p.repeat is not None else found.key + shift
+    return Change(columns, after.days, shown, after.goes)
+
+
+def moves_of(notes: Iterable[NotesRow], goes: Moves) -> dict[str, list[str]]:
+    """The date by which each day's notes are known, before and after the series is moved."""
+    now = {one: str(goes(date.fromisoformat(one.day))) for one in notes}
+    return {one.document: [one.day, day] for one, day in now.items() if day != one.day}
 
 
 def _from(day: date) -> tuple[date, date]:

@@ -26,6 +26,7 @@ class Moved:
     first: Time
     rule: Repeat | None
     days: tuple[DayRow, ...]
+    goes: Moves | None = None  # the date each day has now, by the one it had; None: the same
 
 
 def moved(row: EntryRow, days: Iterable[DayRow], key: date, to: Time) -> Moved:
@@ -36,11 +37,11 @@ def moved(row: EntryRow, days: Iterable[DayRow], key: date, to: Time) -> Moved:
         return Moved(_first(to, key, time.day), rule, tuple(days))
     if rule is None:
         goes: Moves = _by_days(to.day - key)
-        return Moved(_first(to, key, goes(time.day)), None, _keyed(days, goes))
+        return Moved(_first(to, key, goes(time.day)), None, _keyed(days, goes), goes)
     new, goes = _rule(rule, key, to.day)
     until = None if rule.until is None or row.last is None else goes(date.fromisoformat(row.last))
     new = replace(new, until=until)
-    return Moved(_first(to, key, goes(time.day)), new, _keyed(days, goes))
+    return Moved(_first(to, key, goes(time.day)), new, _keyed(days, goes), goes)
 
 
 def _first(to: Time, key: date, day: date) -> Time:
