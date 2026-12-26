@@ -24,6 +24,13 @@ function here(state: EditorState): { table: Table; line: Line; at: number } | nu
   return { table, line, at: Math.max(at, 0) }
 }
 const ruleOf = ({ first }: Table) => first + 1
+/** Whether what is put at `at` is in a cell: not before the first `|` of a row, behind its last, or under the head. */
+export function cellAt(state: EditorState, at: number): boolean {
+  const table = tableAt(state, at)
+  const line = state.doc.lineAt(at)
+  const column = at - line.from
+  return !!table && line.number !== ruleOf(table) && cellsIn(table, line).some(({ start, to }) => (line.text[start] === '|' ? start < column : start <= column) && column <= to)
+}
 /** How many cells a row has: as many as the head. */
 const widthOf = ({ doc }: EditorState, table: Table): number => cellsIn(table, doc.line(table.first)).length
 /** What a new row stands behind: the signs of a quote, and the space under a list's sign. That sign itself

@@ -2,13 +2,12 @@
 // there, and the letters behind it narrow that. The `/` and its letters are text like any other, until
 // something is chosen: nothing opens in a path, a date or code, and Enter chooses only what is marked.
 import { isolateHistory } from '@codemirror/commands'
-import { syntaxTree } from '@codemirror/language'
 import { type EditorState, Facet, Prec, StateEffect, StateField, type TransactionSpec } from '@codemirror/state'
 import { type Command, EditorView, keymap, showTooltip, type Tooltip } from '@codemirror/view'
 import { columnAfter, columnBefore, type Edit, rowAbove, rowBelow, rowsAndColumns, takeColumn, takeRow } from './cells'
 import { asksFiles } from './files'
 import { spend } from './held'
-import { leadOf, lengthOf } from './lists'
+import { isCode, leadOf, lengthOf } from './lists'
 
 interface Item {
   name: string
@@ -116,12 +115,6 @@ const LONGEST = 24
 const turns = StateEffect.define<number>()
 const closes = StateEffect.define<null>()
 
-function isCode(state: EditorState, at: number): boolean {
-  for (let node: { name: string; parent: unknown } | null = syntaxTree(state).resolveInner(at, -1); node; node = node.parent as typeof node) {
-    if (['FencedCode', 'CodeBlock', 'InlineCode'].includes(node.name)) return true
-  }
-  return false
-}
 /** The menu of a `/` at `from`, with the cursor behind what is typed after it; null when that is no word. */
 function menuAt(state: EditorState, from: number, was?: Menu): Menu | null {
   const { main, ranges } = state.selection

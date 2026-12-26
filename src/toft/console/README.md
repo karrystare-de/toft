@@ -390,8 +390,11 @@ address for good, stop the console and delete `console.json`.
   the next cell and `Shift`+`Tab` back; behind the last cell, `Tab` makes a new row. In a table, `/` offers a row
   below or above, a column after or before, and to take out the row or the column. Cells you copied in
   Excel come in as a table, the first row as its head; inside a table they are rows below the cursor's.
+  One cell alone comes in as its text. So does a table from a web page that holds code, a heading or a quote. What you
+  paste or drop into a cell stays in that cell: a `|` comes in as `\|` and a line end as `<br>`, unless you copied it out of a
+  table in this page, which comes in as it is.
   Only what was typed or pasted changes: toft never lays a table out again. `Ctrl`+`Shift`+`V` pastes
-  them as text.
+  cells as text.
 - **Code** between two lines of ` ``` ` has colours when the first names its language: `sql`, `python`,
   `json`, `javascript`, `typescript`, `yaml`, `toml`, `shell`, `powershell`. **Copy** in its corner, or `Ctrl`+`Shift`+`H`
   with the cursor in it, copies what is between the lines, letter for letter.

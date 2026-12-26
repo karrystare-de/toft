@@ -9344,8 +9344,12 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
 - **Rows and columns** are put in as the table is written: with a `|` at its edges or without, behind a quote's
   signs and under a list's. What was put in and is taken out again leaves the text as it was. Only a table without them that
   is down to one column gets the `|` at its edges: it would be a heading.
-- **A range from Excel** becomes a table only when what was copied is one table and nothing else. `|` in a cell is
-  written `\|`, a line end in it `<br>`.
+- **A range from Excel** becomes a table only when what was copied is one table of words and nothing else. `|` in a cell is
+  written `\|`, a line end in it `<br>`. One that holds code, a heading or a quote, or that only lays a page out, comes as its text:
+  a Markdown table can't keep the blanks and lines of code. One cell alone is its text, without the
+  quotes and the line end that Excel puts around it.
+- **What is pasted or dropped into a cell stays in it**, wherever it is from: `\|` and `<br>` there too, and the last line end
+  is left out. What was copied, cut or dragged out of a table in this page is Markdown already, and comes in letter for letter.
 - **Code** is coloured by `@codemirror/legacy-modes`, one small part for each language, loaded when a text shows
   one; SQL by the reader that queries have. A block of SQL over 20,000 letters stays without colours.
 - **Spelling** is the browser's own, off in code, addresses and links. toft can't see whether the

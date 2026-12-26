@@ -1,7 +1,7 @@
 // What helps to write a table: Tab, rows and columns (`cells.ts`), and a range from Excel (`sheets.ts`).
 // `¦` is the cursor.
 import type { EditorView } from '@codemirror/view'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { columnAfter, columnBefore, type Edit, edited, rowAbove, rowBelow, rowsAndColumns, takeColumn, takeRow } from '../src/editor/cells'
 import { rowsOf } from '../src/editor/sheets'
 import { clipOf } from '../src/gridcopy'
@@ -169,15 +169,44 @@ describe('a range from Excel', () => {
     paste(view, RANGE)
     expect(now(view)).toBe('a¦')
   })
-  it('of one cell is the words of it, with no line end that nobody copied', () => {
-    const view = opened('a ¦b')
-    paste(view, excel(row('one | two'), 'one | two\r\n'))
-    expect(now(view)).toBe('a one | two¦b')
+  it.each([
+    ['a sign of a table', row('one | two'), 'one | two\r\n', 'one | two'], ['two blanks', row('a<span style="mso-spacerun:yes">\u00a0 </span>b'), 'a  b\r\n', 'a  b'],
+    ['blanks before it', row('<span style="mso-spacerun:yes">\u00a0\u00a0 </span>007'), '   007\r\n', '   007'],
+    ['several lines, for which Excel writes quotes', row('SELECT "a"<br>\r\n<span style="mso-spacerun:yes">\u00a0\u00a0\u00a0 </span>FROM b'), '"SELECT ""a""\n    FROM b"\r\n', 'SELECT "a"\n    FROM b'],
+    ['quotes of its own', row('"a"'), '"a"\r\n', '"a"'], ['quotes of its own around lines', row('"a<br>b"'), '"""a\nb"""\r\n', '"a\nb"'],
+    ['the layout of a mail', '<tr><td><p>Hello,</p><p>it failed:</p><pre>ORA-00942\n  at line 3</pre></td></tr>', 'Hello,\n\nit failed:\n\nORA-00942\n  at line 3', 'Hello,\n\nit failed:\n\nORA-00942\n  at line 3'],
+  ])('of one cell alone is its text, with none of what stands around it for a table: %s', (_what, cell, words, want) => {
+    const view = opened('x ¦y')
+    paste(view, excel(cell, words))
+    expect(now(view)).toBe(`x ${want}¦y`)
+    pressIn(view, 'Ctrl+Z')
+    expect(now(view)).toBe('x ¦y')
+  })
+  it('of one cell that toft copied is the value itself, also with a line end behind it', () => {
+    const clip = clipOf([{ name: 'said', type: 'string', kind: 'text' }] as never, [['  a\n b\n']], false)
+    const view = opened('¦')
+    paste(view, { 'text/html': clip.html, 'text/plain': clip.text })
+    expect(now(view)).toBe('  a\n b\n¦')
+  })
+  it.each([
+    ['lines of code beside their numbers', '<tr><td><pre>1\n2\n3</pre></td><td><pre>def f(a):\n    if a:\n        return 1</pre></td></tr>'], ['a cell with code', `${row('Job', 'SQL')}${row('load', '<pre>SELECT a</pre>')}`],
+    ['a diff', ['def f(a):', '    if a:'].map((line, at) => `<tr><td style="white-space: normal">${at}</td><td><span style="color: red; white-space: pre">${line}</span></td></tr>`).join('')],
+    ['the same as Edge 114 and later write it', '<tr><td>1</td><td><code style="white-space-collapse: preserve;">a\n  b</code></td></tr>'], ['a page that is laid out by a table', '<tr><td><h2>News</h2></td><td>more</td></tr>'],
+  ])('with %s is no table: its text comes', (_what, rows) => {
+    const view = opened('¦')
+    paste(view, excel(rows, 'the text\n  of it'))
+    expect(now(view)).toBe('the text\n  of it¦')
+    editorNow()?.close()
+    const named = opened('¦')
+    paste(named, { 'text/html': '<table role="presentation"><tr><td>a</td><td>b</td></tr></table>', 'text/plain': 'a\tb' })
+    expect(now(named)).toBe('a\tb¦')
   })
   it.each([
     ['a sign of a table, and a line break', row('a|b\\|c', 'one<br>two'), '| a\\|b\\\\\\|c | one<br>two |'], ['a formula’s sign', row('=1+1', '-3'), '| =1+1 | -3 |'], ['an empty column', row('a', '<td></td>', 'c'), '| a |  | c |'],
     ['cells made into one', row('<td colspan=2 rowspan=2>a</td>', 'b') + row('c') + row('d', 'e', 'f'), '| a |  | b |\n| --- | --- | --- |\n|  |  | c |\n| d | e | f |'],
-    ['a text that Excel writes over several lines', row('one\r\n  two<span style="mso-spacerun:yes">\u00a0\u00a0 </span>three', '1\u00a0200'), '| one two three | 1\u00a0200 |'],
+    ['a text that Excel writes over several lines', row('one\r\n  two<span style="mso-spacerun:yes">\u00a0\u00a0 </span>three', '1\u00a0200'), '| one two   three | 1\u00a0200 |'],
+    ['words in blocks of their own', row('Hello,<div>it</div> failed:<ul><li>one</li><li><p>two</p></li></ul>three', '<p>a<br></p>\r\n<p>b</p>'), '| Hello,<br>it<br>failed:<br>one<br>two<br>three | a<br>b |'],
+    ['blanks that count', row('a<br>\r\n  <span style="mso-spacerun:yes">\u00a0\u00a0 </span>b', 'x\u00a0\u00a0y', ' z '), '| a<br>   b | x  y | z |'], ['blanks of a page that is laid out in lines', '<tr><td style="white-space: pre-wrap">a b</td><td>c\r\n   d</td></tr>', '| a b | c d |'],
     ['signs of HTML', row('&lt;b&gt; &amp;amp;', '<font class="font5">x</font>'), '| <b> &amp; | x |'], ['rows of other lengths', row('a', 'b') + row('c'), '| a | b |\n| --- | --- |\n| c |  |'],
     ['the row that Excel ends with', `${row('a', 'b')}<![if supportMisalignedColumns]><tr height=0 style='display:none'><td width=64></td><td></td></tr><![endif]>`, '| a | b |'],
   ])('with %s keeps it', (_what, cells, want) => {
@@ -190,7 +219,7 @@ describe('a range from Excel', () => {
     const clip = clipOf([{ name: 'id', type: 'int64', kind: 'number' }, { name: 'said', type: 'string', kind: 'text' }] as never, [['1', 'a  |\n b'], ['2', null], ['3', '"x"\ty']], true)
     const view = opened('¦')
     paste(view, { 'text/html': clip.html, 'text/plain': clip.text })
-    expect(view.state.doc.toString()).toBe('| id | said |\n| --- | --- |\n| 1 | a  \\|<br> b |\n| 2 |  |\n| 3 | "x" y |')
+    expect(view.state.doc.toString()).toBe('| id | said |\n| --- | --- |\n| 1 | a  \\|<br> b |\n| 2 |  |\n| 3 | "x"\ty |')
   })
   it('is one table and nothing besides: part of a page is not, nor code from an editor', () => {
     for (const html of ['<p>one</p><table><tr><td>a<td>b</table>', '<table><tr><td><table><tr><td>a<td>b</table></table>', '<div><span>a</span>\t<span>b</span></div>', '<table></table>', '<table><tr><td> <td></table>', '']) expect(rowsOf(html)).toBeNull()
@@ -202,6 +231,19 @@ describe('a range from Excel', () => {
     expect(rowsOf('<table><tr><td>a<img src="https://example.com/x.png" onerror="window.ran = 1"><script>window.ran = 1</script><td>b</table>')).toEqual([['a', 'b']])
     expect('ran' in window).toBe(false)
   })
+  it('comes under a row that is filled in part, and all its words stay', () => {
+    const view = opened('| a | b |\n|---|---|\n| 1¦ |  |\n|  | 2 |')
+    paste(view, RANGE)
+    expect(now(view)).toBe('| a | b |\n|---|---|\n| 1 |  |\n| Name | Rows |\n| orders | 1.200,5 |¦\n|  | 2 |')
+  })
+  it('in a table of a list or a quote stands under its rows', () => {
+    for (const [text, lead] of [['- | a | b |\n  |---|---|\n  | 1 | 2¦ |', '  '], ['> - | a | b |\n>   |---|---|\n>   | 1 | 2¦ |', '>   ']] as const) {
+      const view = opened(text)
+      paste(view, RANGE)
+      expect(now(view)).toBe(`${text.replace('¦', '')}\n${lead}| Name | Rows |\n${lead}| orders | 1.200,5 |¦`)
+      editorNow()?.close()
+    }
+  })
   it('of 5,000 rows is there in a moment', () => {
     const view = opened('one\n\n¦')
     const clip = clipOf(['a', 'b', 'c', 'd'].map((name) => ({ name, type: 'string', kind: 'text' })) as never, Array.from({ length: 5000 }, (_, at) => [`row ${at}`, 'x', 'y | z', '4']), true)
@@ -209,5 +251,73 @@ describe('a range from Excel', () => {
     paste(view, { 'text/html': clip.html, 'text/plain': clip.text })
     expect([view.state.doc.lines, view.state.doc.line(5004).text]).toEqual([5004, '| row 4999 | x | y \\| z | 4 |'])
     expect(performance.now() - began).toBeLessThan(5000)
+  })
+})
+
+describe('what is pasted into a cell', () => {
+  const HERE = '| a | b |\n|---|---|\n| 1¦ | 2 |'
+  const text = (words: string) => ({ 'text/plain': words })
+  it.each([
+    ['one cell with a sign of a table', excel(row('a|b'), 'a|b\r\n'), 'a\\|b'], ['one with a line end', excel(row('a<br>b'), '"a\nb"\r\n'), 'a<br>b'],
+    ['words from elsewhere', text('x|y\\|z'), 'x\\|y\\\\\\|z'], ['lines from elsewhere', text('one\r\n  two\n\nthree\n'), 'one<br>  two<br><br>three'], ['a tab', text('a\tb'), 'a\tb'], ['a word', text('word'), 'word'],
+    ['a table of layout', { 'text/html': '<table><tr><td>a<pre>b\n c</pre></table>', 'text/plain': 'a\nb\n c' }, 'a<br>b<br> c'],
+  ])('stays in it: %s', (_what, data, want) => {
+    const view = opened(HERE)
+    paste(view, data)
+    expect(now(view)).toBe(HERE.replace('¦', `${want}¦`))
+    pressIn(view, 'Ctrl+Z')
+    expect(now(view)).toBe(HERE)
+  })
+  it.each([
+    ['in a cell of its head', '| a¦ | b |\n|---|---|', true], ['in place of what is picked', '| a | b |\n|---|---|\n| «1» | 2 |', true], ['in one with no outer signs', 'a | b\n---|---\n1 | 2¦', true], ['at the start of one', 'a | b\n---|---\n¦1 | 2', true],
+    ['in a list', '- | a | b |\n  |---|---|\n  | 1¦ | 2 |', true], ['before the first sign of a row', '| a | b |\n|---|---|\n¦| 1 | 2 |', false], ['behind the last one', '| a | b |\n|---|---|\n| 1 | 2 |¦', false],
+    ['on the line under the head', '| a | b |\n|--¦-|---|\n| 1 | 2 |', false], ['in words', 'one ¦two', false], ['in code', '```\n| a | b |\n|---|---|\n| 1¦ | 2 |\n```', false],
+  ])('and only there: %s', (_what, before, is) => {
+    const view = opened(before)
+    paste(view, text('x|y\nz'))
+    expect(now(view)).toBe(before.replace(/«.*»|¦/, is ? 'x\\|y<br>z¦' : 'x|y\nz¦'))
+  })
+  it('comes in letter for letter when it is out of a table here, copied or cut, with something picked or not', () => {
+    const copied = (view: EditorView, what: 'copy' | 'cut') => {
+      const event = new Event(what, { bubbles: true, cancelable: true })
+      let words = ''
+      Object.assign(event, { clipboardData: { clearData: () => undefined, setData: (_type: string, data: string) => { words = data } } })
+      view.contentDOM.dispatchEvent(event)
+      return words
+    }
+    const TEXT = '| a | b |\n|---|---|\n| «x\\|y» | 2 |\n| 3 | 4 |'
+    for (const what of ['copy', 'cut'] as const) {
+      const view = opened(TEXT)
+      const words = copied(view, what)
+      view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf('3') + 1 } })
+      paste(view, text(words.replace(/\n/g, '\r\n')))
+      expect(now(view)).toBe(`| a | b |\n|---|---|\n| ${what === 'cut' ? '' : 'x\\|y'} | 2 |\n| 3x\\|y¦ | 4 |`)
+      editorNow()?.close()
+    }
+    const rows = opened('| a | b |\n|---|---|\n| 1¦ | 2 |')
+    paste(rows, text(copied(rows, 'copy')))
+    expect(now(rows)).toBe('| a | b |\n|---|---|\n| 1 | 2 |\n| 1¦ | 2 |') // the row, as in every editor
+    editorNow()?.close()
+    const words = opened('«x|y»\n\n| a | b |\n|---|---|')
+    const bar = copied(words, 'copy')
+    words.dispatch({ selection: { anchor: words.state.doc.toString().indexOf('b') } })
+    paste(words, text(bar))
+    expect(now(words)).toBe('x|y\n\n| a | x\\|y¦b |\n|---|---|')
+  })
+  it('so is what is dropped there, wherever the cursor is', () => {
+    const view = opened('¦one\n\n| a | b |\n|---|---|\n| 1 | 2 |')
+    const drop = (words: string, at: number) => {
+      vi.spyOn(view, 'posAtCoords').mockReturnValue(at)
+      const event = new Event('drop', { bubbles: true, cancelable: true })
+      Object.assign(event, { dataTransfer: { types: ['text/plain'], files: [], getData: () => words }, clientX: 1, clientY: 1 })
+      view.contentDOM.dispatchEvent(event)
+    }
+    drop('x|y', view.state.doc.toString().indexOf('1') + 1)
+    expect(view.state.doc.line(5).text).toBe('| 1x\\|y | 2 |')
+    drop('x|y', 0)
+    expect(view.state.doc.line(1).text).toBe('x|yone')
+    view.dispatch({ selection: { anchor: 0 } })
+    paste(view, text('|'))
+    expect(view.state.doc.line(1).text).toBe('|x|yone')
   })
 })

@@ -2,7 +2,7 @@
 // and an empty one ends it, a level at a time. Shift+Enter is a new line and nothing more, as Enter is
 // everywhere else. No other line changes: the numbers after a new one stay as they were typed.
 import { insertNewline } from '@codemirror/commands'
-import { ensureSyntaxTree } from '@codemirror/language'
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import { EditorSelection, type EditorState, type Line, type SelectionRange } from '@codemirror/state'
 import type { Command } from '@codemirror/view'
 import type { Tree } from '@lezer/common'
@@ -37,6 +37,9 @@ const within = (tree: Tree, at: number, names: readonly string[]): boolean => {
   }
   return false
 }
+const CODE = ['FencedCode', 'CodeBlock']
+/** Whether what is typed at `at` is code: in a block of it, or between its signs in a line. */
+export const isCode = (state: EditorState, at: number): boolean => within(syntaxTree(state), at, [...CODE, 'InlineCode'])
 /** Whether the sign that a line begins with makes a list: a year at the start of a line may not. */
 function isMark(tree: Tree, at: number): boolean {
   let is = false
@@ -56,7 +59,6 @@ function above(state: EditorState, tree: Tree, line: Line, lead: Lead): Lead | n
   return null
 }
 
-const CODE = ['FencedCode', 'CodeBlock']
 /** What becomes of the line that `range` begins in: `from` to `to` goes, and `insert` comes. */
 function enter(state: EditorState, tree: Tree, { from, to, empty }: SelectionRange): { from: number; to: number; insert: string } {
   const line = state.doc.lineAt(from)
