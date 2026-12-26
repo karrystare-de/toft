@@ -102,6 +102,15 @@ def test_those_that_were_seen_are_left_out_and_counted(s):
     assert ids(report) == [new] and (report["total"], report["left_out"]) == (1, 1)
 
 
+def test_what_an_operation_refused_can_be_left_out_and_never_what_nobody_saw_end(s, home):
+    told, other, killed = (s.dispatch("probe.fail", token="x").run_id for _ in range(3))
+    change(home, other, operation="probe.other")
+    change(home, killed, status="running", finished_at=None, pid=2**30)
+    assert set(ids(failures(s))) == {told, other, killed}
+    report = failures(s, but_refused=["probe.fail"])
+    assert set(ids(report)) == {other, killed} and report["total"] == 2
+
+
 def test_one_that_was_run_again_well_says_so(s, home):
     failed = s.dispatch("probe.fail", token="x").run_id
     again = s.dispatch("probe.ok").run_id

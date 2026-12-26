@@ -17,11 +17,13 @@ type Report = dict[str, Any]
 @dataclass(frozen=True, kw_only=True)
 class Asked:
     """`at`: when the call began, so a day that ends meanwhile is one day in every part. `wide`:
-    all that a page needs of each line, and not only what a person reads in a terminal."""
+    all that a page needs of each line, and not only what a person reads in a terminal. `own`: of a
+    tenant's tasks its own alone."""
 
     context: HandlerContext
     at: datetime
     wide: bool
+    own: bool = False
     warnings: list[Issue] = field(default_factory=list)
 
     @property

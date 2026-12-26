@@ -29,7 +29,8 @@ def slow(name: str) -> Route:
 
 
 def counts(asked: Asked) -> Report:
-    """What Global says of a level: how many, never which; None of what is not known."""
+    """What Global says of a level: how many, never which; None of what is not known. Personal's
+    tasks count in Personal alone, though each tenant's page shows them too."""
     tasks = _part(asked, "tasks")
     return {
         "due": tasks.get("total"),
@@ -42,7 +43,7 @@ def counts(asked: Asked) -> Report:
 
 def _part(asked: Asked, name: str) -> Report:
     try:
-        return asked.read("day.show", parts=[name]).get(name) or {}
+        return asked.read("day.show", parts=[name], own=True).get(name) or {}
     except HandlerError as exc:  # the other counts stand
         asked.warnings.append(Issue.from_error(exc))
         return {}

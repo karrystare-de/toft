@@ -18,11 +18,13 @@ TOLD = ("operation", "about", "status", "ended", "error", "ran_well", "run_id")
 
 def failures(asked: Asked) -> Report:
     seen = _window(asked)
-    said = asked.read("runs.failures", since=seen.since, but=list(seen.but), limit=SHOWN)
+    said = asked.read("runs.failures", **seen.asks(), limit=SHOWN)
     runs, total = said["failures"], said["total"]
     older = unseen_before(asked, seen, runs, total)
     report: Report = {
-        "runs": runs if asked.wide else [_line(one) for one in runs],
+        "runs": [
+            {**one, "older": _is_older(one, seen)} if asked.wide else _line(one) for one in runs
+        ],
         "total": total,
         "since": local_time(seen.back_to or seen.since) if not asked.wide else seen.since,
         "back_to": seen.back_to,
@@ -43,12 +45,14 @@ def failures(asked: Asked) -> Report:
 def unseen_before(asked: Asked, seen: Window, runs: list[Report], total: int) -> int:
     """How many of the failures that show ended before the last three days."""
     if total <= len(runs):
-        return sum((one["ended_at"] or one["started_at"]) < seen.early for one in runs)
-    return int(
-        asked.read(
-            "runs.failures", since=seen.since, until=seen.early, but=list(seen.but), limit=1
-        )["total"]
-    )
+        return sum(_is_older(one, seen) for one in runs)
+    more = asked.read("runs.failures", **seen.asks(), until=seen.early, limit=1)
+    return int(more["total"])
+
+
+def _is_older(run: Mapping[str, Any], seen: Window) -> bool:
+    """Whether it ended before the last three days, and shows until it was seen."""
+    return bool((run["ended_at"] or run["started_at"]) < seen.early)
 
 
 def _window(asked: Asked) -> Window:

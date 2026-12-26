@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Self
+from typing import Any, Self
 
 from toft.core.ages import stamp
 from toft.core.catalog import Catalog
@@ -18,6 +18,8 @@ from toft_day import clock
 SPAN = timedelta(days=3)  # failures of so long always show
 MARGIN = timedelta(minutes=1)  # one that ended as the list was read may have been written after it
 SEEN_KEPT = timedelta(days=365)
+# what these refuse is told where it is asked for, and changes nothing: no failure to look at
+OWN = ["day.seen", "day.tick", "day.undo"]
 
 MIGRATIONS = (
     """
@@ -92,6 +94,10 @@ class Window:
     early: str
     back_to: str | None = None
     but: tuple[str, ...] = ()
+
+    def asks(self) -> dict[str, Any]:
+        """What `runs.failures` is asked with for them."""
+        return {"since": self.since, "but": list(self.but), "but_refused": OWN}
 
 
 def window(looked: Looked | None, seen: Mapping[str, str], now: datetime) -> Window:

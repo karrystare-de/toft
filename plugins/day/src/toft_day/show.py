@@ -51,6 +51,10 @@ class ShowParams(Params):
     wide: bool = field(
         default=False, metadata={"help": "All there is of each line, as the console's page has it."}
     )
+    own: bool = field(
+        default=False,
+        metadata={"help": "This level's own tasks alone, without Personal's beside them."},
+    )
 
 
 class Show(Handler):
@@ -76,7 +80,7 @@ class Show(Handler):
                 "`parts` names a part the day has not",
                 f"The parts are {NAMES}.",
             )
-        asked = Asked(context=self.context, at=clock.now(), wide=p.wide)
+        asked = Asked(context=self.context, at=clock.now(), wide=p.wide, own=p.own)
         report: Report = {"day": str(asked.day), "week": asked.day.isocalendar().week}
         if p.wide:
             report["at"] = stamp(asked.at)

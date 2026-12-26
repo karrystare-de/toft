@@ -28,7 +28,7 @@ const [, , failed] = TODAY.failures.failures.runs
 export const A_DAY: Answers = Object.fromEntries(Object.entries({
   ...TODAY,
   tasks: { ...TODAY.tasks, tasks: { due: [...TODAY.tasks.tasks.due, ...Array.from({ length: 8 }, (_, at) => ({ ...due, id: `D${at}`, title: `More ${at}` }))], total: 30, late: 9 } },
-  failures: { ...TODAY.failures, failures: { runs: [...TODAY.failures.failures.runs.slice(0, 2), ...Array.from({ length: 6 }, (_, at) => ({ ...failed, run_id: `F${at}`, ended_at: '2026-12-16T12:00:00.000+00:00' }))], total: 90, since: '2026-12-19T15:00:00.000+00:00', back_to: '2026-12-14T12:00:00.000+00:00', older: 88 } },
+  failures: { ...TODAY.failures, failures: { runs: [...TODAY.failures.failures.runs.slice(0, 2), ...Array.from({ length: 6 }, (_, at) => ({ ...failed, run_id: `F${at}`, ended_at: '2026-12-16T12:00:00.000+00:00', older: true }))], total: 90, since: '2026-12-14T11:59:00.000+00:00', back_to: '2026-12-14T12:00:00.000+00:00', older: 88 } },
   pipelines: { ...TODAY.pipelines, pipelines: { behind: ['nightly', 'weekly'].map((name) => ({ id: name, name, rev: 3, last_run: 'A', last_status: 'success', last_started: '2026-12-21T01:00:00+00:00', problem: null, newer: [{ table: 'sales.orders', at: '2026-12-22T13:00:00+00:00' }], after: [] })), total: 9, not_known: 1 } },
 }).map(([part, answer]) => [`/api/levels/acme/today/${part}`, answer]))
 let filings = 0

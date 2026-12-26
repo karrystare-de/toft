@@ -369,6 +369,14 @@ describe('what runs', () => {
     expect(page.text).toContain('Cancelled echo.register.')
     expect(said(page, 'Running jobs')).toContain('Nothing is running.')
   })
+  it('that can’t be cancelled here says where it is stopped, and nothing when that is not known', async () => {
+    day.running.running = { runs: [{ ...RUN, can_cancel: false }, { ...RUN, run_id: 'OTHER', can_cancel: null }], total: 2 }
+    const page = await show()
+    const [here, unknown] = rows(page, 'Running jobs')
+    expect(here).toContain('It runs in main: stop it where it was started.')
+    expect(unknown).not.toContain('stop it')
+    expect(said(page, 'Running jobs')).not.toContain('Cancel')
+  })
   it('that ended has the failures asked for at once', async () => {
     const page = await show()
     const before = page.of('/today/failures').length
@@ -388,10 +396,10 @@ describe('what failed', () => {
   /** With the moments that the answers settle: the last of them ended before the last three days. */
   function dated(): Failed[] {
     const [last, again, missed] = [nth(RUNS), nth(RUNS, 1), nth(RUNS, 2)]
-    return [{ ...last, ended_at: '2026-12-22T14:00:07.000+00:00' }, again, { ...missed, ended_at: '2026-12-16T12:00:00.000+00:00' }]
+    return [{ ...last, ended_at: '2026-12-22T14:00:07.000+00:00' }, again, { ...missed, ended_at: '2026-12-16T12:00:00.000+00:00', older: true }]
   }
   beforeEach(() => {
-    day.failures.failures = { runs: dated(), total: 3, since: '2026-12-19T15:00:00.000+00:00', back_to: '2026-12-14T12:00:00.000+00:00', older: 1 }
+    day.failures.failures = { runs: dated(), total: 3, since: '2026-12-14T11:59:00.000+00:00', back_to: '2026-12-14T12:00:00.000+00:00', older: 1 }
   })
   it('goes back to the last visit, says since when, and one that ran well since stays', async () => {
     const page = await show()

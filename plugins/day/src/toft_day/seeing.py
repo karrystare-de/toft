@@ -62,7 +62,7 @@ class Seen(DayHandler):
                 catalog.see(request.run_id, runs, now)
                 seen = catalog.window(now)
             left = self.context.read(
-                "runs.failures", since=seen.since, until=seen.early, but=list(seen.but), limit=1
+                "runs.failures", **seen.asks(), until=seen.early, limit=1
             ).report["total"]
             if not left:
                 # nothing that ended before the last three days is unseen, so they go from here
@@ -77,7 +77,7 @@ class Seen(DayHandler):
     def ended(self, seen: Window, ids: Sequence[str]) -> list[tuple[str, str]]:
         """Which of these runs are failures that show, each with when it ended."""
         found = self.context.read(
-            "runs.failures", since=seen.since, ids=list(ids), limit=max(len(ids), 1)
+            "runs.failures", **{**seen.asks(), "but": []}, ids=list(ids), limit=max(len(ids), 1)
         ).report["failures"]
         return [(one["run_id"], one["ended_at"] or one["started_at"]) for one in found]
 

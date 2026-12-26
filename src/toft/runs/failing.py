@@ -45,6 +45,13 @@ class FailuresParams(Params):
     but: list[str] = field(
         default_factory=list, metadata={"help": "Runs to leave out, each by its whole id."}
     )
+    but_refused: list[str] = field(
+        default_factory=list,
+        metadata={
+            "help": "Operations that tell who asks what they refused: a failed run of one is none "
+            "here. One that was interrupted is."
+        },
+    )
     ids: list[str] | None = field(
         default=None, metadata={"help": "Only those of these runs, each by its whole id."}
     )
@@ -76,7 +83,8 @@ class Failures(Read):
         since = stamp(parse_moment(p.since, "since"))
         if cat is None:
             return {"failures": [], "total": 0, "left_out": 0}
-        found = _since(cat, since, None if p.until is None else parse_moment(p.until, "until"))
+        until = None if p.until is None else parse_moment(p.until, "until")
+        found = _since(cat, since, until, p.but_refused)
         if p.ids is not None:
             found = {run_id: found[run_id] for run_id in found if run_id in set(p.ids)}
         but = set(p.but)
@@ -97,15 +105,18 @@ class Failures(Read):
         }
 
 
-def _since(cat: RunCatalog, since: str, until: datetime | None) -> dict[str, str]:
+def _since(
+    cat: RunCatalog, since: str, until: datetime | None, but_refused: list[str]
+) -> dict[str, str]:
     """The ids of the runs that went wrong since then, the last to end first, each with its
     status."""
     rows = cat.query(
         "SELECT id, status, started_at, finished_at, pid, process_started FROM runs"
         " WHERE parent_run_id IS NULL AND (status = ? AND finished_at IS NULL"  # `runs_told_apart`
         " OR status IN ('failed', ?) AND finished_at > ?"
-        " OR status = 'partial' AND finished_at > ? AND safety_tier != 'S0')",
-        (RUNNING, RUNNING, since, since),
+        " OR status = 'partial' AND finished_at > ? AND safety_tier != 'S0')"
+        " AND NOT (status = 'failed' AND operation IN (SELECT value FROM json_each(?)))",
+        (RUNNING, RUNNING, since, since, json.dumps(but_refused)),
         row=_Ended,
     )
     runs = cache(process_runs)

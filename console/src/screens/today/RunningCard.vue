@@ -28,7 +28,7 @@ function far({ progress }: Going): string {
   const { steps } = progress ?? {}
   return Array.isArray(steps) ? (steps.length ? `${many(steps.length, 'step')} done.` : 'In its first step.') : ''
 }
-const said = (run: Going) => [far(run), usuallyTakes(run.usually_takes ?? undefined)].filter(Boolean).join(' ')
+const said = (run: Going) => [far(run), usuallyTakes(run.usually_takes ?? undefined), run.can_cancel === false && 'It runs in main: stop it where it was started.'].filter(Boolean).join(' ')
 
 /** The run that is asked about; it asks no more once that has ended. */
 const asked = ref<string | null>(null)

@@ -15,12 +15,13 @@ RUNS = ("pipeline", "preset")  # what a task can be about that runs
 
 
 def tasks(asked: Asked) -> Report:
-    found = asked.read("work.list", due=f"..{asked.day}", limit=TASKS)
+    level = {"level": asked.own_level} if asked.own else {}
+    found = asked.read("work.list", due=f"..{asked.day}", limit=TASKS, **level)
     due, total = found["tasks"], found["total"]
     late = sum(one["due"] < str(asked.day) for one in due)
     if total > len(due):
         before = f"..{asked.day - timedelta(days=1)}"
-        late = asked.read("work.list", due=before, limit=1)["total"]
+        late = asked.read("work.list", due=before, limit=1, **level)["total"]
     about = ran_last(asked, [one["id"] for one in due])
     lines = [line(asked, one, about) for one in due]
     report: Report = {"due": lines, "total": total, "late": late}

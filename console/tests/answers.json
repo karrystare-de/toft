@@ -19815,7 +19815,8 @@
               "error_code": "SCOPE_NOT_FOUND",
               "error": "no scope 'nowhere'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
-              "ran_well": null
+              "ran_well": null,
+              "older": false
             },
             {
               "run_id": "01K00000000000000000000330",
@@ -19837,7 +19838,8 @@
               "ran_well": {
                 "run_id": "01K00000000000000000000332",
                 "at": "2026-12-22T14:00:00.000+00:00"
-              }
+              },
+              "older": false
             },
             {
               "run_id": "01K00000000000000000000329",
@@ -19856,7 +19858,8 @@
               "error_code": "SCOPE_NOT_FOUND",
               "error": "no scope 'old'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
-              "ran_well": null
+              "ran_well": null,
+              "older": true
             }
           ],
           "total": 3,
@@ -20032,7 +20035,8 @@
             "error_code": "LINE_CHANGED",
             "error": "the line was changed since it was listed, or is gone, so nothing was ticked",
             "ended_at": "2026-12-22T14:00:07.000+00:00",
-            "ran_well": null
+            "ran_well": null,
+            "older": false
           },
           {
             "run_id": "01K00000000000000000000331",
@@ -20051,7 +20055,8 @@
             "error_code": "SCOPE_NOT_FOUND",
             "error": "no scope 'nowhere'",
             "ended_at": "2026-12-22T14:00:07.000+00:00",
-            "ran_well": null
+            "ran_well": null,
+            "older": false
           },
           {
             "run_id": "01K00000000000000000000330",
@@ -20073,7 +20078,8 @@
             "ran_well": {
               "run_id": "01K00000000000000000000332",
               "at": "2026-12-22T14:00:00.000+00:00"
-            }
+            },
+            "older": false
           }
         ],
         "total": 3,

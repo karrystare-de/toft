@@ -32,10 +32,8 @@ useKept('the day: all failures', all)
 const runs = computed(() => props.part.is?.runs ?? [])
 const shown = computed(() => (all.value ? runs.value : runs.value.slice(0, FIRST)))
 const cut = computed(() => (props.part.is?.total ?? 0) - runs.value.length)
-const since = computed(() => props.part.is?.since ?? '')
-const isOlder = ({ ended_at, started_at }: Failed) => (ended_at ?? started_at) < since.value
 /** Those from before the last three days that stand here. */
-const older = computed(() => shown.value.filter(isOlder).map(({ run_id }) => run_id))
+const older = computed(() => shown.value.filter(({ older: is }) => is).map(({ run_id }) => run_id))
 const from = computed(() => (props.part.is?.older && props.part.is.back_to ? `since ${dayOfMoment(props.part.is.back_to)}, when you last looked` : 'last 3 days'))
 const called = ({ operation, about }: Failed) => visible(about ? `${operation} ${about}` : operation)
 const noted = (run: Failed) => `${run.operation}${run.about ? ` ${run.about}` : ''} ${statusLabel(run.status)}: `

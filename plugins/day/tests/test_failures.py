@@ -32,6 +32,22 @@ def test_what_failed_in_the_last_three_days(s, clock):
     assert line["ended"] == "2026-12-21 07:00:00" and line["error"]
 
 
+def test_what_the_page_itself_refused_was_told_there_and_is_none(s, clock):
+    refused(s.dispatch("day.seen", runs=["01J000000000000000000000AA"]), "FAILURE_NOT_FOUND")
+    refused(s.dispatch("day.tick", line=1, closes=""), "LINE_NOT_FOUND")
+    assert ids(s) == []
+
+
+def test_a_refused_tick_from_before_is_not_left_when_the_rest_was_seen(s, clock):
+    visit(s, clock)
+    clock.later(days=5)
+    missed, tick = ran(s, clock, days=4), ran(s, clock, days=4)
+    rows("runs", "UPDATE runs SET operation = 'day.tick' WHERE id = ?", tick)
+    assert (ids(s), failures(s)["older"]) == ([missed], 1)
+    assert ok(s.dispatch("day.seen", runs=[missed]))["left"] == 0
+    assert failures(s)["back_to"] is None
+
+
 def test_after_more_than_three_days_away_they_go_back_to_the_last_look(s, clock):
     ran(s, clock, hours=1)  # seen: it stood on the page
     visit(s, clock)
@@ -42,6 +58,9 @@ def test_after_more_than_three_days_away_they_go_back_to_the_last_look(s, clock)
     assert [one["run_id"] for one in said["runs"]] == [new, missed]
     assert (said["back_to"], said["older"]) == (looked, 1)
     assert "toft day seen" in said["hint"]
+    # the page is told which of them "Seen" is for
+    whole = failures(s, wide=True)["runs"]
+    assert [(one["run_id"], one["older"]) for one in whole] == [(new, False), (missed, True)]
 
 
 def test_three_days_away_are_not_more_than_three(s, clock):

@@ -109,6 +109,15 @@ def test_a_day_with_real_modules_leaves_no_run_until_something_is_done(real):
     assert history() == before
 
 
+def test_global_counts_each_task_in_its_own_level_alone(real):
+    """A tenant shows Personal's tasks beside its own; Global has them in Personal's count."""
+    real.post(MINE + "tasks/create", {"title": "Dentist", "due": "18 Dec 2026"})
+    real.post(ACME + "tasks/create", {"title": "Load the ledger", "due": "today"})
+    assert real.get(ACME + "today/tasks").json()["tasks"]["total"] == 2
+    counts = [real.get(level + "today/counts").json() for level in (ACME, MINE)]
+    assert [(one["due"], one["late"]) for one in counts] == [(1, 0), (1, 1)]
+
+
 def test_one_undo_takes_back_the_line_and_the_task(real):
     made = real.post(ACME + "tasks/create", {"title": "Load the ledger", "due": "today"}).json()
     log = real.post(ACME + "daily/start", {}).json()["id"]
