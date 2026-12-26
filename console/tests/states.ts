@@ -157,6 +157,10 @@ export const FURTHER: State[] = [
   { name: 'an initiative that is archived', address: '/l/acme/initiatives/I', answers: { [`${AT}/initiatives/I`]: initiativeOf('archived') }, go: () => undefined },
   { name: 'no initiative of the status that is asked for', address: '/l/acme/initiatives?status=active', answers: { [`${AT}/initiatives`]: { ...NONE, total: 1 } }, go: () => undefined },
   { name: 'another initiative for a design', address: `/l/acme/design/${DESIGN}`, answers: { ...aDesign(), [`${AT}/initiatives/names`]: { initiatives: REAL.initiatives.found.initiatives }, [`${AT}/initiatives/of/${DESIGN}`]: { ...REAL.initiatives.of_a_task, id: DESIGN } }, go: (page) => page.press('Alt+N') },
+  { name: 'a task that is gone, and what was typed for it', address: '/l/acme/tasks/T', answers: {
+    [`${AT}/tasks/T`]: () => refused(404, 'TASK_NOT_FOUND', 'no task has that title or id', 'See: toft work list'),
+    [`${AT}/drafts/work.update%3AT/typed`]: { typed: { save: 'work.update', of: 'T', texts: { description: 'Ask Ana' }, was: { description: '' }, edit: 1, typed_at: null } },
+  }, go: () => undefined },
   { name: 'no column that fits', address: '/l/acme/lakes/sales.returns', answers: LAKES, go: (page) => page.type('Filter columns', 'zz') },
   { name: 'a note that another one was saved over', address: '/l/acme/lakes/sales.returns', answers: noted, go: async (page) => { await page.press('Alt+E'); await page.fill('Note', 'mine'); await page.press('Ctrl+Enter'); await later(100) } },
   { name: 'a table that is gone, and the note that was typed for it', address: '/l/acme/lakes/sales.returns', answers: LAKES, go: async (page) => {

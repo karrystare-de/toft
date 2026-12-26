@@ -97,6 +97,8 @@ export interface State<T> {
 export interface Keeper<T, Its = never> extends Closing {
   readonly level: string
   readonly state: State<T>
+  /** The text as its writer copies it; nothing when none is typed. */
+  plain: () => string
   /** The reader typed `text`. `isSaved`: it is what is saved, or nothing at all, so no draft. */
   typed: (text: T, isSaved?: boolean) => void
   /** What the server says the draft is: it shows when it is newer and nothing here waits. The text
@@ -320,6 +322,7 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
   const me: Keeper<T, Its> = {
     level,
     state,
+    plain: () => (state.text ? plain(state.text) : ''),
     typed(text, isSaved = false) {
       typedAt = Date.now()
       if (typedNo === sentNo || !isChanged()) changedAt = typedAt
@@ -484,6 +487,7 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
     },
     told: () => toldNo === typedNo,
     waits: isChanged,
+    fails: () => state.phase === 'failing' || state.phase === 'apart',
   }
   return me
 }

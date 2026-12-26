@@ -151,6 +151,7 @@ it('loads its own code from its own console alone, and asks for that each time',
 /** A text that is typed and not sent. */
 function typed(): Closing {
   const one: Closing = {
+    fails: () => false,
     leftAt: () => DRAFT, closing: () => ({ body: { sql: 'typed last' }, safe: true }), closed: () => {}, waits: () => true, told: () => false,
     again: () => Promise.resolve(), hurry: () => {}, goOn: () => {},
   }

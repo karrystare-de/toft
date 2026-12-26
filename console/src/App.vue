@@ -19,6 +19,7 @@ import { LEFT } from './screens/search/left'
 import KeysHelp from './shell/KeysHelp.vue'
 import LeftOut from './shell/LeftOut.vue'
 import NotAnswered from './shell/NotAnswered.vue'
+import OlderPage from './shell/OlderPage.vue'
 import PageKeys from './shell/PageKeys.vue'
 import SearchPalette from './shell/SearchPalette.vue'
 import SideNav from './shell/SideNav.vue'
@@ -123,6 +124,7 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promi
     <TabStrip />
     <div class="panes">
     <main id="main" ref="main" tabindex="-1">
+      <OlderPage />
       <NotAnswered />
       <LeftOut />
       <template v-if="start">

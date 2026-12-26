@@ -1,9 +1,9 @@
 // A page, or a part of one, that is loaded when it is first opened, so that the console's own file
 // stays small and no other page waits for it. One that can't be had is among what the shell says it
-// could not ask (`shell/NotAnswered.vue`), whose Try again loads it where it is: a reload would lose
-// what is typed on other pages. A new visit tries again too.
+// could not ask (`shell/NotAnswered.vue`), whose Try again loads it where it is, as a reload loses what
+// a form without a draft has. A new visit tries again too.
 import { type Component, defineComponent, h, onBeforeUnmount, shallowRef } from 'vue'
-import { Failure } from './api'
+import { notLoaded } from './api'
 import { failing } from './poll'
 import { fromConsole } from './recognise'
 
@@ -28,14 +28,11 @@ export function lazily(load: () => Promise<Component>, part?: string): Component
           loaded = await fromConsole(load)
           component.value = loaded
           failing.delete(me)
-        } catch {
+        } catch (error) {
+          const failure = await notLoaded(what, error, { code: 'PAGE_NOT_LOADED', hint: 'Try again. If it stays so, look at the terminal toft console runs in.' })
           if (left) return
           says.value = `Not loaded: ${what}. Why stands above.`
-          failing.set(me, { now, failure: new Failure({
-            code: 'PAGE_NOT_LOADED',
-            message: `${what} could not be loaded`,
-            hint: 'Try again. If the console was stopped, start it again with toft console, and use the page that opens. If toft was upgraded meanwhile, reload the page: what is typed and not saved is lost then.',
-          }) })
+          failing.set(me, { now, failure })
         } finally {
           clearTimeout(soon)
         }

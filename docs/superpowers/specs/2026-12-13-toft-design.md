@@ -8074,6 +8074,11 @@ counts by itself:
 `console/tests/ways.test.ts` has every way in which the page asks for something, in its sources and as it
 is built, each with what stands before it. A new one fails there first.
 
+**A page that is older than its console.** With one address a tab outlives an update of toft, and what it
+asks for may be gone. `/api/start` says which toft it is, and which page that toft has; when that is
+another one than the page began with, its top says to reload, and whether something typed is on the page
+only. It is asked at once when something is refused or not loaded that a page of its own toft has.
+
 **When the address is taken**, the console takes one the system picks, keeps the first, and tries it
 again at the next start. The terminal and the page say so, and by whom: another console of this home,
 which proves itself in the same way; another program; or the system, which keeps ports back (Windows

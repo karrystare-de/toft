@@ -505,6 +505,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     },
     told: () => toldNo === typedNo,
     waits: isChanged,
+    fails: () => state.phase === 'failing' || state.untaken,
   }
   keepers.add(me)
   atClose(me, true)

@@ -2,9 +2,11 @@
 // What keeps a text that was typed from being kept, and what can be done: another one was typed
 // elsewhere meanwhile, and its writer says which goes on; or the server did not take it.
 import { computed, ref } from 'vue'
+import { isOlder } from '../api'
 import { useOneAtATime } from '../changes'
+import { copyText } from '../copy'
 import { followLost } from '../focus'
-import { attempt, changed } from '../notices'
+import { attempt, changed, tell } from '../notices'
 import { visible } from '../text'
 import { startedAt } from '../time'
 import type { Keeper } from '../typed'
@@ -46,6 +48,9 @@ const choose = (which: 'mine' | 'other') => alone(async () => {
 })
 followLost(() => [state.value.other, state.value.phase], () => ({ focus: () => emit('gone') }))
 
+async function copy(): Promise<void> {
+  if (await attempt(() => copyText(props.keeper.plain(), 'it'))) tell(`Copied what you typed for ${props.name}.`)
+}
 const trying = ref(false)
 async function again(): Promise<void> {
   trying.value = true
@@ -74,8 +79,9 @@ async function again(): Promise<void> {
   <div v-else-if="state.phase === 'failing' && state.failure" class="unkept">
     <ErrorBox :issue="state.failure" />
     <p v-if="state.isPartly">The rest is kept. What is left out is on this page only: it is kept once there is no password in it.</p>
+    <p v-else-if="state.text && isOlder">What you typed is on this page only: copy it before you reload the page.</p>
     <p v-else-if="state.text">What you typed is on this page only. It is sent again {{ state.stuck ? 'once you change it' : 'by itself until it is kept' }}.</p>
     <p v-else>You typed the text back to what is saved, but the draft of before is there still{{ state.stuck ? '' : '. It goes by itself in a moment' }}.</p>
-    <div class="row"><KeyButton alike :unavailable="fixed || (trying ? 'It is being sent' : null)" @press="again">Send it now</KeyButton></div>
+    <div class="row"><KeyButton alike :unavailable="fixed || (trying ? 'It is being sent' : null)" @press="again">Send it now</KeyButton><KeyButton v-if="state.text" alike @press="copy">Copy it</KeyButton></div>
   </div>
 </template>

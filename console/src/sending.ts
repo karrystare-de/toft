@@ -1,6 +1,7 @@
 // What each keeper of a typed text does alike, of a document's (`screens/documents/keeper.ts`) and
 // of a query's (`screens/queries/keeper.ts`): how long it waits for an answer, when it tries again,
 // and what goes to the server as the browser's page closes.
+import { shallowReactive } from 'vue'
 import { Failure, failureOf, isAwayNow, type Issue, post } from './api'
 import { isSure, staySure } from './recognise'
 
@@ -47,6 +48,8 @@ export interface Closing {
   closed: () => void
   /** Whether something typed is not sent yet. */
   waits: () => boolean
+  /** Whether it has a text that the server did not take, or that is one of two. */
+  fails: () => boolean
   /** Whether that was the last that was typed or sent here. */
   told: () => boolean
   /** Try again now. */
@@ -56,7 +59,9 @@ export interface Closing {
   /** It is seen again: try what failed once more, but for what would be refused again. */
   goOn: () => void
 }
-const all = new Set<Closing>()
+const all = shallowReactive(new Set<Closing>())
+/** Whether a text is on this page only, and not just for a moment. */
+export const someFail = (): boolean => [...all].some((one) => one.fails())
 export const bytesOf = (body: object): number => new TextEncoder().encode(JSON.stringify(body)).length
 
 /** The browser's page closes. All is sent at `beforeunload`, when it can still ask to stay: Edge

@@ -3,7 +3,7 @@
 // the editor all the while, and is sent again by itself.
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { isAwayNow } from '../../api'
+import { isAwayNow, isOlder } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -24,6 +24,7 @@ const trying = ref(false)
 const dropping = ref(false)
 const stopped = computed(() => isAwayNow(failure.value))
 const becomes = computed(() => {
+  if (isOlder.value) return 'is to be copied before you reload the page.'
   if (props.keeper.state.stuck) return 'is sent again once you change it.'
   return stopped.value ? 'is sent once the console answers again.' : 'is sent again by itself until it is.'
 })

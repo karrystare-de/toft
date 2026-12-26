@@ -151,6 +151,9 @@ address for good, stop the console and delete `console.json`.
     **Copy it** and **Let it go**. A table's note stays a draft without its table, and belongs to that
     table alone: it moves along when the lake gets another alias. A page of the table's name of then,
     gone or another table by now, shows it with **Copy it** and never puts it in its own form.
+  - *toft was updated while the page was open:* its top says so within half a minute, or as soon as
+    the new one does not know what the page asks for: reload it (`F5`). Every draft is kept. When
+    something you typed is not, it says to copy that first, and the box beside the text has **Copy it**.
   - *The browser is killed:* what you typed in the last two seconds is lost. A tab that is closed
     sends them as it goes.
 - **A line that adds a task,** on a task's page and an initiative's, reads a day (`fri`, `24 Dec`),
@@ -1012,7 +1015,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 
 | Request | Operation |
 | --- | --- |
-| `GET /api/start` | `tenant.list`: the levels with their numbers and colours, and the one to open at; what a page knows this console again by, and why it is not at its usual address |
+| `GET /api/start` | `tenant.list`: the levels with their numbers and colours, and the one to open at; which toft it is (`version`, and `built` of its page), what a page knows this console again by, and why it is not at its usual address |
 | `GET /api/tenants` | `tenant.list`: every tenant and personal, with how many promote words each has; and the number and colour that the `next` one gets, by the rule that `tenant.create` has |
 | `POST /api/tenants`, `GET /api/tenants/command` | `tenant.create`; none: the same as a command |
 | `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
@@ -1176,7 +1179,8 @@ It is for the console's own page, which is built with it, and changes with it.
 | `NO_PREVIEW` | The browser shows no file of this type here, whatever its name says. Download it. |
 | `DESCRIPTION_CHANGED`, `GOAL_CHANGED`, `NOTE_CHANGED` | The text is another one than when you began: the form shows it. Save yours over it, or discard yours. |
 | `DRAFT_STALE` | Another page typed there meanwhile: the page shows both, and you pick one. |
-| `INVALID_REQUEST`, `METHOD_NOT_ALLOWED`, `BODY_TOO_LARGE` | The page is older than the console: reload it. |
+| `INVALID_REQUEST`, `METHOD_NOT_ALLOWED`, `BODY_TOO_LARGE` | The request is none that the page of this toft makes. |
+| `PAGE_IS_OLDER` | toft was updated while the page was open: reload it. Its top says whether what you typed is kept. |
 | `CONSOLE_NOT_BUILT` | `git checkout -- src/toft/console/web`, or build it: `console/README.md`. |
 | `CONSOLE_NOT_INSTALLED` | `uv sync --all-packages --extra all` in the checkout. |
 | `HOME_IN_CHECKOUT` | Start it from your work folder. |

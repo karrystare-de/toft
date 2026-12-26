@@ -3,7 +3,7 @@
 import nodes from 'node:console' // the one that happy-dom writes to
 import { createApp, nextTick, type App as VueApp } from 'vue'
 import { vi } from 'vitest'
-import { forgetSent, type Issue } from '../src/api'
+import { forgetSent, forgetToft, type Issue } from '../src/api'
 import App from '../src/App.vue'
 import { forgetDrafts } from '../src/drafts'
 import { broken, opened } from '../src/opened'
@@ -48,7 +48,7 @@ export const level = (name: string, number: number, colour: string | null, more:
   name, display_name: null, number, colour, status: 'active', archived_at: null, current: false, ...more,
 })
 export const START = {
-  levels: [level('personal', 1, null), level('acme', 2, 'blue'), level('borealis', 3, 'brown')], selected: 'acme', toft: 'toft', version: '1.2.3',
+  levels: [level('personal', 1, null), level('acme', 2, 'blue'), level('borealis', 3, 'brown')], selected: 'acme', toft: 'toft', version: '1.2.3', built: 'this',
 }
 const NO_RUNS = { runs: [], more: false, warnings: [] }
 const NO_COUNTS = { counts: [{ filter: 'total', value: null, runs: 0 }], warnings: [] }
@@ -85,7 +85,7 @@ const NOTHING: Record<string, object> = {
   '/designs/counts': { found: 0, open: 0, counts: [] },
   '/designs/templates': { templates: [] },
   '/lakes': { lakes: [], more: 0 },
-  '/lakes/last': { writes: {}, checks: {} },
+  '/lakes/last': { writes: {}, named: {}, checks: {} },
   '/lakes/count': { lakes: 0, tables: 0 },
   '/library': { files: [], uses: {}, more: false },
   '/pipelines': { pipelines: [], more: 0 },
@@ -436,6 +436,7 @@ export function close(): void {
   forgetChanges()
   forgetPresses()
   forgetSent()
+  forgetToft()
   backs.clear()
   forgetCalls()
   document.body.replaceChildren()

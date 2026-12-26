@@ -1,6 +1,7 @@
 // What the page asks of the console's server. The cookie the browser holds is sent by itself;
 // the page never reads the token. No answer is believed that is not of this page's own console, and
 // nothing is sent to anybody else (`recognise.ts`).
+import { ref } from 'vue'
 import { isPassing, isSure, isThere, lost, PROOF, question, sure, Unknown } from './recognise'
 
 export interface Issue {
@@ -174,7 +175,49 @@ const aborted = (signal: AbortSignal) => new Promise<never>((_, failed) => {
   else signal.addEventListener('abort', now, { once: true })
 })
 
+// -- a page that is older than its console -------------------------------------------------------
+
+const START = '/api/start'
+/** Whether toft was updated since this page was loaded: parts of it, and what it asks for, may be
+ * there no more. The shell says so (`shell/OlderPage.vue`). */
+export const isOlder = ref(false)
+let began: string | null = null
+interface Toft { version: string; built: string }
+/** The toft that answers, as `/api/start` says it. */
+export function answeredBy({ version, built }: Toft): void {
+  const now = `${version} ${built}`
+  began ??= now
+  isOlder.value = now !== began
+}
+/** Whether toft was updated: asked now, as something was refused that no page of its own asks for. */
+export async function isUpdated(): Promise<boolean> {
+  if (began !== null) await get<Toft>(START).then(answeredBy, () => undefined)
+  return isOlder.value
+}
+/** For a test: a page that starts anew is of the first toft that answers it. */
+export function forgetToft(): void {
+  began = null
+  isOlder.value = false
+}
+const NOT_OF_ITS_OWN = new Set(['NOT_FOUND', 'METHOD_NOT_ALLOWED', 'INVALID_REQUEST', UNREADABLE.code])
+export const OLDER = 'PAGE_IS_OLDER'
+const older = (message: string) => new Failure({ code: OLDER, message, hint: 'Reload the page. Its top says whether what you typed is kept.' })
+/** Why `what`, a part of the page, could not be loaded: `error` says it, or an update of toft. */
+export async function notLoaded(what: string, error: unknown, { code, hint }: { code: string; hint: string }): Promise<Failure> {
+  if (await isUpdated()) return older(`${what} could not be loaded: toft was updated, and this page is of the one before`)
+  const why = unknownTo(error)
+  return new Failure({ code, message: `${what} could not be loaded`, hint: why instanceof Failure ? why.hint : hint })
+}
+
 async function ask<T>(path: string, init: RequestInit): Promise<T> {
+  try {
+    return await askOnce(path, init)
+  } catch (error) {
+    if (path === START || !(error instanceof Failure) || !NOT_OF_ITS_OWN.has(error.code) || !await isUpdated()) throw error
+    throw older('toft was updated, and this page is of the one before: it asks for what is not there any more')
+  }
+}
+async function askOnce<T>(path: string, init: RequestInit): Promise<T> {
   let said: unknown
   const answer = await answerOf(path, init)
   try {

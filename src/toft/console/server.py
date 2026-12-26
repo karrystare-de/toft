@@ -726,6 +726,7 @@ class _Handler(RequestHandler):
             "selected": self.console.selected,
             "toft": self.console.toft,
             "version": __version__,
+            "built": self.console.pages.built,
             "page": self.console.at.new_page(),
             "address": self.console.at.told(),
         }
