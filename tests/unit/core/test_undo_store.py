@@ -15,7 +15,6 @@ from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.undo_store import (
     CHANGES_KEPT,
-    UNDO_FOR,
     UNDO_TABLES,
     BegunRow,
     ChangeRow,
@@ -25,6 +24,7 @@ from toft.core.undo_store import (
 )
 
 NOON = datetime(2026, 12, 14, 12, tzinfo=UTC)
+HOUR = timedelta(hours=1)
 LENT = "books.lend"  # another module's, which takes them back itself
 
 
@@ -157,9 +157,9 @@ def test_the_line_of_a_change_names_the_first_thing_of_it():
 
 def test_a_change_can_be_undone_for_an_hour(books):
     move(books, "R1", "a")
-    books.time = NOON + UNDO_FOR - timedelta(milliseconds=1)
+    books.time = NOON + HOUR - timedelta(milliseconds=1)
     assert kept(books) == ["R1"] and books.kept_change("R1") is not None
-    books.time = NOON + UNDO_FOR
+    books.time = NOON + HOUR
     assert (kept(books), books.kept_change("R1")) == ([], None)
     assert len(books.changes()) == 1  # a read erases nothing
 
@@ -167,7 +167,7 @@ def test_a_change_can_be_undone_for_an_hour(books):
 def test_the_next_change_erases_what_an_old_one_replaced_from_the_file_too(books):
     move(books, "R1", "a-secret-typed-by-mistake")
     move(books, "R2", "b")
-    books.time = NOON + UNDO_FOR
+    books.time = NOON + HOUR
     with books.changing(None, "books.move"):
         assert [change.run_id for change in books.changes()] == []
     files = [books.path, books.path.with_name("books.sqlite-wal")]
@@ -218,7 +218,7 @@ def test_what_is_kept_apart_is_no_change_to_undo_and_outlives_the_others(lending
     move(lending, "R1", "a", LENT)
     move(lending, "R2", "b")
     assert (kept(lending), lending.kept_change("R1")) == (["R2"], None)
-    lending.time = NOON + 2 * UNDO_FOR
+    lending.time = NOON + 2 * HOUR
     move(lending, "R3", "c")
     assert [change.run_id for change in lending.changes()] == ["R3", "R1"]
     lending.carry_over(None)
@@ -251,7 +251,7 @@ def test_when_an_artifact_was_changed_before_and_by_a_change_is_kept_with_it(boo
 def test_no_times_are_kept_for_a_change_that_is_not(books):
     move(books, "R1", "a")
     books.keep_times("R2", {"dune": ["1", "2"]})
-    books.time = NOON + UNDO_FOR
+    books.time = NOON + HOUR
     books.keep_times("R1", {"dune": ["1", "2"]})
     assert [change.journal.at for change in books.changes()] == [{}]
 
@@ -286,14 +286,13 @@ def test_a_restore_ends_every_undo_and_keeps_what_is_half_done(books):
 
 def test_the_tables_hold_what_they_always_did(books):
     """Two modules' catalogs were made with this text: a new column is a migration of its own."""
-    columns = [
-        (table, one["name"], one["type"], one["notnull"])
-        for table in ("changes", "begun")
-        for one in books.query(f"PRAGMA table_info({table})")
-    ]
-    assert columns == [
-        ("changes", "run_id", "TEXT", 1), ("changes", "operation", "TEXT", 1),
-        ("changes", "made_at", "TEXT", 1), ("changes", "what", "TEXT", 1),
-        ("begun", "run_id", "TEXT", 1), ("begun", "begun_at", "TEXT", 1),
-        ("begun", "back", "INTEGER", 1), ("begun", "what", "TEXT", 1),
-    ]  # fmt: skip
+    made = {name: " ".join(sql.split()) for name, sql in books.query(
+        "SELECT name, sql FROM sqlite_schema WHERE name IN ('changes', 'begun')",
+        row=lambda name, sql: (name, sql),
+    )}  # fmt: skip
+    assert made == {
+        "changes": "CREATE TABLE changes ( run_id TEXT NOT NULL PRIMARY KEY, operation TEXT NOT "
+        "NULL, made_at TEXT NOT NULL, what TEXT NOT NULL ) STRICT",
+        "begun": "CREATE TABLE begun ( run_id TEXT NOT NULL PRIMARY KEY, begun_at TEXT NOT NULL, "
+        "back INTEGER NOT NULL CHECK (back IN (0, 1)), what TEXT NOT NULL ) STRICT",
+    }

@@ -247,6 +247,7 @@ def test_from_a_tenant_one_of_personal_s_is_named_and_not_changed(books, calls):
         found = books.named(given)
         assert (found.ref, found.id, found.personal) == (f"personal:{DUNE}", DUNE, True)
         assert found.whole == Row(DUNE)
+    assert "personal:dune" in calls.secrets  # as it was typed too
     refused(lambda: books.refuse_personal(" personal:dune", "books.read"), "PERSONAL_READ_ONLY")
     assert (books.level(True), books.level(False)) == ("personal", "tenant")
     assert books.read_only(True) and not books.read_only(False)
