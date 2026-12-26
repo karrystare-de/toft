@@ -52,3 +52,11 @@ tenant
   comes second takes 8.
 - 2026-12-26: `toft runs find` is ticket 127's: its branch has the same rule under other names, and who
   comes second leaves one of the two. The editor's own find is not touched, as it replaces too.
+- 2026-12-26, after the review: the new indexes have names of their own (`artifacts_words`,
+  `documents_words`, `query_words`, `lookups_words`), so an old one with a damaged page can stay where it
+  is and the level opens. A damaged page of the rows leaves the catalog without an index. When the file's
+  list of empty pages is damaged no step can write, and the refusal says so and how to restore the level.
+- 2026-12-26, after the review: a word without a letter or a digit asks for nothing. On the Search page
+  what is called so stays before what says so, each with the typed marks first: the answers of the two
+  searches don't say which hits have them.
+- 2026-12-26, for later: an index whose data was overwritten but still reads answers nothing, in silence.

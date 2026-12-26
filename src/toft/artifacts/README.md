@@ -213,7 +213,8 @@ disk fault, a hand edit), the artifacts are not: `toft artifacts doctor` finds i
 gains the index, built from its rows, the first time its own level opens it (personal's
 in a personal session: see `personal:` above), and so does one whose index did not find a word
 without its marks: 100,000 artifacts take 4 s. An older toft can't open the catalog afterwards.
-A damaged page in the index from before stops none of it: that index stays in the file, unread.
+A damaged page in the index from before stops none of it: that index stays in the file, unread, and
+`toft backup create` refuses such a file, as it does any damaged one.
 Search is a read (S0): it works in an
 archived tenant and on personal from a tenant, and moves no `@last`. Run history keeps the
 search text as its length and the tags filter as how many tags it holds, and never a
