@@ -2,9 +2,9 @@
 was not seen, and what else needs a look (`day.show`).
 
 Each part is asked for by itself, so a slow one holds up no other, and one that can't be read says
-so in its own place and never looks empty. Those that read every pipeline or backup are answered
-beside the level's session (`Route.apart`). Looking makes nothing and is no run; a tick in the plan,
-"Seen" and a line for the log are one run each, with one undo."""
+so in its own place and never looks empty. Those that read every pipeline or backup, or a long
+history, are answered beside the level's session (`Route.apart`). Looking makes nothing and is no
+run; a tick in the plan, "Seen" and a line for the log are one run each, with one undo."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from toft.console.screens.fields import invalid
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
 
-SLOW = ("pipelines", "backup")
+SLOW = ("failures", "pipelines", "backup")
 TICK = ("line", "day", "key", "closes")
 
 

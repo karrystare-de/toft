@@ -27,6 +27,17 @@ def test_each_part_is_read_by_itself_with_recording_off(start, part):
     assert asked == [("read", "day.show", {"parts": [part], "wide": True})]
 
 
+@pytest.mark.parametrize("part", ["failures", "pipelines", "backup"])
+def test_a_part_that_may_take_long_holds_up_no_other_call_of_the_level(start, part):
+    up = start({"day.show": {"day": "2026-12-21", part: {}}})
+    up.browser.get(ACME + "today/tasks")
+    up.browser.get(ACME + f"today/{part}")
+    its, beside = [one for one in up.opened if one.level == "acme"]
+    assert [[call[2]["parts"] for call in one.calls] for one in (its, beside)] == [
+        [["tasks"]], [[part]],
+    ]  # fmt: skip
+
+
 def test_a_part_that_can_t_be_read_is_no_empty_one(start):
     up = start({"day.show": failed("day.show", "CATALOG_BUSY", ErrorCategory.CONFLICT)})
     said = up.browser.get(ACME + "today/tasks")
