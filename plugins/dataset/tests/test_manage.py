@@ -178,6 +178,16 @@ def test_only_its_restore_makes_the_artifact_of_a_dropped_table_active(s):
     assert artifact_ids(s) == {}
 
 
+def test_each_of_several_dropped_tables_has_its_own_restore(s):
+    said = {}
+    for name in ("sales.orders", "sales.lines", "sales.notes"):
+        ok(write(s, name, orders()))
+        dropped = ok(s.dispatch("dataset.drop", table=name)).report
+        said[dropped["artifact_id"]] = dropped["restore"]
+    for artifact, restore in said.items():
+        assert ok(s.dispatch("artifacts.whereabouts", id=artifact)).report["restore"] == restore
+
+
 def test_restore_registers_a_table_whose_artifact_is_gone(s):
     ok(write(s, "sales.orders", orders()))
     ok(write(s, "sales.other", orders()))

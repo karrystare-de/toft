@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from toft.artifacts.base import ID, WARNINGS, ArtifactsHandler, Report
+from toft.artifacts.base import ID, WARNINGS, Report
 from toft.artifacts.catalog import ArtifactRow
 from toft.artifacts.levels import Found, Levels
+from toft.artifacts.reads import Read
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
@@ -41,13 +42,14 @@ def refuse_away(context: HandlerContext, found: Found, caller: str | None) -> No
     at, one = whereabouts(context, found), found.row.type.replace("_", " ")
     if at.state is Where.THERE:
         return
-    code, hint = "ARTIFACT_GONE", "It stays archived, for what links to it and for its runs."
+    code, stays = "ARTIFACT_GONE", "It stays archived, for what links to it and for its runs."
+    hint = f"Nothing brings it back. {stays}"
     if at.state is Where.TRASH:
         code, what = "ARTIFACT_TRASHED", f"that {one} is in the trash"
         if at.restore is not None:
             hint = f"Bring it back first: {at.restore}"
         else:
-            hint = f"No command brings it back any more. {hint}"
+            hint = f"No command brings it back any more. {stays}"
     elif at.state is Where.GONE:
         what = f"that {one} is gone for good"
     else:
@@ -61,17 +63,14 @@ class WhereParams(Params):
     id: str = field(metadata=ID)
 
 
-class WhereIs(ArtifactsHandler):
+class WhereIs(Read):
     """Where the thing is that an artifact stands for: `there`, in the `trash`, `gone` for good, or
     `away`, when its module says no more. Of one in the trash also until when it is kept, and what
     restores it."""
 
     name = "artifacts.whereabouts"
     params_cls = WhereParams
-    safety_tier = "S0"
     hidden = True
-    reads_only = True
-    touches = False
 
     def run(self, levels: Levels, p: WhereParams, r: Request) -> Report:
         found = levels.resolve(p.id)

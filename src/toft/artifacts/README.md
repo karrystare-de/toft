@@ -272,7 +272,8 @@ ARTIFACT_TRASHED: that scope is in the trash
 
 Its module says where the thing is (`ModuleSpec.whereabouts`), and `artifacts.whereabouts ID` reads it
 for a page: `there`, in the `trash` (and until when), `gone`, or `away`, when the module has no trash
-to ask and archived it as its file went. One you archived yourself is `there`, and is made active as
+to ask and archived it as its file went. The artifact of a profile that was archived in the vault is
+`gone` too: its secret was deleted, and nothing takes that back. One you archived yourself is `there`, and is made active as
 ever. One of personal's is asked about in personal.
 
 **`[[Name]]` in a text** is a `mentions` link that the text's module writes, a document's today

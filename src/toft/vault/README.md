@@ -128,7 +128,8 @@ never lowers it.
 Each secret is one keyring entry: service `toft/<tenant>`, user the profile's id. The id
 stays the same when a profile is edited; a name added again after an archive is a new
 profile with a new id, so an old entry never answers for it. Archive deletes the entry:
-nothing reads an archived profile's secret again. If the keyring refuses, the profile is
+nothing reads an archived profile's secret again, so nothing makes that profile, or its artifact
+(`ARTIFACT_GONE`), active again: add it anew. If the keyring refuses, the profile is
 archived anyway and the warning `SECRET_NOT_DELETED` names the entry to remove with your
 keyring's tool.
 
@@ -330,7 +331,7 @@ says how the store is, also when no profile has a secret and that is no finding.
 ## Files
 
 - `handlers.py`: the profile operations, `test`, `platforms` and the child-only answers.
-- `overview.py`: `overview`, `named_by`, `forms` and `check_settings`, for a page.
+- `overview.py`: `overview`, `named_by`, `forms` and `check_settings`, for a page; and `whereabouts`, which artifacts asks.
 - `exports.py`: `export` and `import`; `portable.py`: the envelope and the document.
 - `restoring.py`: `restore_secrets`, a step of `toft backup restore`.
 - `doctor.py`: `vault.doctor`.

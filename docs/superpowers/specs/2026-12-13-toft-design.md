@@ -1663,7 +1663,8 @@ after it.
     trash, archived. Making it active there gave an artifact of nothing: its page said "active", the
     scope's page `SCOPE_NOT_FOUND`. So `set_status`, `set_stage`, a `supersedes` link and its end, and
     `undo` are `ARTIFACT_TRASHED` for it, with the module's own command as the hint
-    (`toft storage restore ID`), and `ARTIFACT_GONE` once the trash was emptied; only the module, which
+    (`toft storage restore ID`), and `ARTIFACT_GONE` once the trash was emptied, or for a profile that was archived in the vault,
+    which has no way back; only the module, which
     brings the thing back too, makes it active. The page of the artifact says that it is in the trash and
     until when, and leads to Restore. A module says where a thing is by a hidden read
     (`ModuleSpec.whereabouts`, by type), and artifacts asks it before the catalog is locked. Three ways

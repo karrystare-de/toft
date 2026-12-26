@@ -171,6 +171,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "vault.list": {},
     "vault.named_by": {"name": "app"},
     "vault.overview": {},
+    "vault.whereabouts": {"id": "{artifact}"},
     "vault.resolve": "a child of runtimes.explain",
     "work.counts": {},
     "work.initiative_counts": {},

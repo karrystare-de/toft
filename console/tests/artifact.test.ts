@@ -437,6 +437,13 @@ describe('of what is not there', () => {
     expect(page.all('main .warnings a')).toEqual([])
     expect(keyOf(page, 'Unarchive')).toBe('true')
   })
+  it('of an archived profile, opens what the vault keeps of it', async () => {
+    const page = await show(at({ state: 'gone' }, { type: 'profile', module: 'vault', name: 'app' }))
+    expect(page.link('Open the profile').getAttribute('href')).toBe(`/l/acme/vault/${ID}`)
+    close()
+    const scope = await show(at({ state: 'trash' }, { status: 'superseded', type: 'scope', name: 'raw' }))
+    expect(scope.text).not.toContain('Open the scope')
+  })
   it('of personal’s, sends to Personal', async () => {
     const page = await show(at({ state: 'away' }, {}, `personal:${ID}`))
     expect(note(page)[0]).toContain('Whether it can be restored, its page in Personal says.')

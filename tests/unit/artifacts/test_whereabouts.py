@@ -101,6 +101,30 @@ def test_undo_does_not_take_it_out_of_the_trash(s):
     ok(s.dispatch("storage.restore", trash_id=trashed["trash_id"]))
 
 
+def test_undo_does_not_make_it_superseded_in_the_trash_either(s):
+    old, newer = scope(s), reg(s, "newer")
+    ok(s.dispatch("artifacts.set_status", id=old, status="superseded", superseded_by=newer))
+    put_away = ok(s.dispatch("artifacts.set_status", id=old, status="archived"))["undo"]
+    ok(s.dispatch("storage.trash", scope="raw"))
+    err(s.dispatch("artifacts.undo", run_id=put_away), "ARTIFACT_TRASHED")
+
+
+def test_each_of_several_in_the_trash_has_its_own_restore(s):
+    trashed = {}
+    for name in ("raw", "bronze", "silver"):
+        aid = scope(s, name)
+        trashed[aid] = ok(s.dispatch("storage.trash", scope=name))["restore"]
+    assert {aid: where(s, aid)["restore"] for aid in trashed} == trashed
+
+
+def test_of_an_active_one_its_module_is_not_asked(s):
+    """Nothing is made active, so a damaged catalog of its module's is in nobody's way."""
+    old, newer = reg(s, "Plan", "document", who="writer"), reg(s, "newer")
+    THINGS[old] = None
+    ok(s.dispatch("artifacts.set_status", id=old, status="superseded", superseded_by=newer))
+    err(s.dispatch(STATUS[0], id=old, **STATUS[1]), "CATALOG_CORRUPT")
+
+
 def test_undo_of_what_is_there_still_works(s):
     aid = scope(s)
     put_away = ok(s.dispatch("artifacts.set_status", id=aid, status="archived"))["undo"]
