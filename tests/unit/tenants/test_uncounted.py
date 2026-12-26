@@ -29,8 +29,16 @@ def test_a_reason_is_said_once_in_the_same_words_whoever_was_asked():
     assert uncounted.warnings("acme", {}) == []
 
 
+def test_a_lake_s_folder_that_is_gone_is_said_once_as_it_is_its_scope_s():
+    """dataset misses it, and storage does once the sizes are asked for."""
+    (quick,) = uncounted.warnings("acme", {"dataset": "LAKE_FOLDER_MISSING"})
+    both = {"dataset": "LAKE_FOLDER_MISSING", "storage": "SCOPE_FOLDER_MISSING"}
+    assert uncounted.warnings("acme", both) == [quick] and "storage list" in str(quick.hint)
+
+
 @pytest.mark.parametrize("code", sorted(gate.CODES | {gate.NOT_COUNTED}))
 def test_every_reason_has_a_way_out_with_the_level_s_name_filled_in(code):
     for module in (None, "pipeline", "storage"):
         (one,) = uncounted.warnings("acme", {module: code})
-        assert one.hint and "{" not in one.hint and code in one.message
+        said = "SCOPE_FOLDER_MISSING" if code == "LAKE_FOLDER_MISSING" else code
+        assert one.hint and "{" not in one.hint and said in one.message

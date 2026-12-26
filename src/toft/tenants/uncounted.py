@@ -30,6 +30,8 @@ _WAYS = {
     "FOLDER_UNREADABLE": "Take back the right to read it: toft --tenant {level} storage show SCOPE "
     "--size says of each scope how many of its folders can't be read, and where they are.",
 }
+# a lake is a scope, whose folder it is that is gone: said once for both
+_SAME = {"LAKE_FOLDER_MISSING": "SCOPE_FOLDER_MISSING"}
 _ELSE = f"See what is wrong there: {_DOCTOR}"
 
 
@@ -38,7 +40,7 @@ def warnings(level: str, unread: Mapping[str | None, str]) -> list[Issue]:
     and in the same words whichever modules it is of. So a page that asks about a level twice says
     it once."""
     what = f"{level} could not be read" if None in unread else f"not all of {level} could be read"
-    codes = dict.fromkeys(unread.values())
+    codes = dict.fromkeys(_SAME.get(code, code) for code in unread.values())
     return [Issue(NOT_COUNTED, f"{what} ({code})", _way(level, code)) for code in codes]
 
 
