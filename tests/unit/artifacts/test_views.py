@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from toft.artifacts.catalog import ArtifactCatalog
+from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session
 
 from .conftest import err, ok, reg
@@ -69,6 +71,20 @@ def test_pins_and_recent_artifacts_say_what_a_screen_opens_them_by(s):
     ok(s.dispatch("artifacts.set_status", id=old, status="archived"))
     said = [(p["id"], p["status"], p["kind"]) for p in ok(s.read("artifacts.saved"))["pins"]]
     assert said == [(plan, "active", "design"), (old, "archived", None)]
+
+
+def test_a_pin_of_personals_says_so_when_what_it_names_is_gone(home):
+    with Session("personal") as p:
+        theirs = reg(p, "theirs")
+    with Session("acme") as s:
+        views(s, action="pin", id=f"personal:{theirs}")
+        (pin,) = ok(s.read("artifacts.saved"))["pins"]
+        assert (pin["id"], pin["name"]) == (f"personal:{theirs}", "personal:theirs")
+        with ArtifactCatalog.for_tenant(TenantContext.at(toft_home(), "personal")) as catalog:
+            catalog.delete(theirs)  # a tenant's pin is not in the catalog it goes from
+        (pin,) = ok(s.read("artifacts.saved"))["pins"]
+        assert pin["id"] == f"personal:{theirs}"
+        assert (pin["type"], pin["status"], pin["kind"]) == ("-", "missing", None)
 
 
 def test_recent_artifacts_keep_the_newest_twenty(s):
