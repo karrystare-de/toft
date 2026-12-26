@@ -9,6 +9,7 @@ import { visible } from '../text'
 import { type Copies, CopyButton, sqlIn } from './code'
 import { seenIn } from './links'
 import { barePartsOf, isBare, nearChanged, nearness, type Part } from './near'
+import { picked } from './picked'
 import { Box } from './ticks'
 import { cellsOf, type Column, columnsOf, type Table, tableOf } from './tables'
 
@@ -230,11 +231,28 @@ const said = (link: string): number => {
 const shown = ViewPlugin.fromClass(class {
   marks: DecorationSet = Decoration.none
   outer: DecorationSet = Decoration.none
+  /** Whether an input method makes a word: the browser counts where it is in the lines as they are, so none
+   * changes its look before it is done. With the row under a table's head taken out, no line is a row. */
+  composes = false
+  late = false
+  timer: number | undefined
   constructor(view: EditorView) { this.look(view) }
-  update({ view, state, startState, docChanged, viewportChanged }: ViewUpdate) {
-    if (docChanged || viewportChanged || syntaxTree(state) !== syntaxTree(startState) || state.readOnly !== startState.readOnly || nearChanged(startState, state)) this.look(view)
+  update({ view, state, startState, changes, docChanged, viewportChanged }: ViewUpdate) {
+    if (this.composes) {
+      this.late = true
+      this.marks = this.marks.map(changes)
+      this.outer = this.outer.map(changes)
+    } else if (this.late || docChanged || viewportChanged || syntaxTree(state) !== syntaxTree(startState) || state.readOnly !== startState.readOnly || nearChanged(startState, state)) this.look(view)
   }
+  /** The word is in the text a moment after its end. */
+  done(view: EditorView): void {
+    this.composes = false
+    clearTimeout(this.timer)
+    this.timer = window.setTimeout(() => { if (this.late && !this.composes) view.dispatch({}) })
+  }
+  destroy(): void { clearTimeout(this.timer) }
   look(view: EditorView): void {
+    this.late = false
     const { state, visibleRanges } = view
     const bare = barePartsOf(state)
     const found: Range<Decoration>[] = []
@@ -262,6 +280,7 @@ const shown = ViewPlugin.fromClass(class {
   }
 }, {
   decorations: ({ marks }) => marks,
+  eventObservers: { compositionstart() { this.composes = true }, compositionend(_event, view) { this.done(view) } },
   provide: (plugin) => EditorView.outerDecorations.of((view) => view.plugin(plugin)?.outer ?? Decoration.none),
 })
 
@@ -272,4 +291,4 @@ export function hiddenTo(view: EditorView, at: number): number | null {
   return end
 }
 
-export const preview = (copies?: Copies): Extension => [nearness(), copies ? copying.of(copies) : [], shown]
+export const preview = (copies?: Copies): Extension => [nearness(), copies ? copying.of(copies) : [], picked, shown]

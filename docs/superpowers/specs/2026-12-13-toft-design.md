@@ -9327,6 +9327,12 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   or laid out again unless a key asks for it, and each such key is one step to undo. The signs show on the lines
   the cursor or a selection touches, while the text has the focus. What Ctrl+F finds in a hidden sign
   shows, as its line is the selected one. A picture of another address is not loaded.
+- **What is picked goes by the editor's own change.** A browser takes several picked lines out of the page itself, and the
+  editor reads that back. Lines laid out as rows it takes apart its own way: line ends came in that nobody
+  typed, and letters went that nobody picked. So before it changes more than one line, by a key, a menu, a word it offers
+  or a drop, the editor does it instead (`picked.ts`). An input method's word can't be kept from the page: there what is
+  picked goes as the word begins, and no line changes its look before the word is done. 2,000 random
+  selections over every kind of line are exact with that; without it one in five was not.
 - **Enter** goes on with a list, a checklist or a quote, and on an empty line ends it, one level at a time.
   Later numbers stay as they are: to number them anew would change lines nobody touched. Shift+Enter is a
   line end alone. **Ctrl+.** ticks a line (Ctrl+Enter opens a link already). Ctrl+B and Ctrl+I give each picked line its own signs.
