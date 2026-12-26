@@ -72,6 +72,13 @@ class MentionedParams(TextsParams):
             "unrecorded": True,
         },
     )
+    alike: bool = field(
+        default=False,
+        metadata={
+            "help": "Say beside what each link names the other active artifacts of its type that "
+            "have that name (`alike`, their ids in the order they were made)."
+        },
+    )
 
 
 @dataclass(frozen=True)
@@ -83,6 +90,7 @@ class Text:
     links: list[LinkRow]
     means: Mapping[str, tuple[Found, Reading] | None]
     unread: bool
+    alike: Mapping[str, list[str]]  # what else of its type has the name that a link names
 
     @property
     def lacks(self) -> list[str]:
@@ -133,13 +141,15 @@ def texts_of(
         for link in cat.links_of_type(MENTIONS, ids):
             links.setdefault(link.source_id, []).append(link)
     for found, says in rows:
+        means = {link: names.means(asked[link, found.personal], found.personal, shown=shows(link))
+                 for link in says}  # fmt: skip
         yield Text(
             found,
             links.get(found.row.id, []),
-            {link: names.means(asked[link, found.personal], found.personal, shown=shows(link))
-             for link in says},
+            means,
             unread=levels.left_out is not None,
-        )  # fmt: skip
+            alike={link: names.alike(*its) for link, its in means.items() if its is not None},
+        )
 
 
 class Names:
@@ -201,6 +211,15 @@ class Names:
                 return Found(one.row, personal=at), reading
         return None
 
+    def alike(self, found: Found, reading: Reading) -> list[str]:
+        """The other active artifacts of its type that have the name by which `found` is named:
+        none when it only had that name once, or is put away."""
+        called = self.called.get(found.personal, {}).get(name_key(reading.name), [])
+        its = [one.row for one in called if rank_of(one) == 0 and one.row.type == found.row.type]
+        if found.row.id not in [row.id for row in its]:
+            return []
+        return [Found(row, personal=found.personal).ref for row in its if row.id != found.row.id]
+
 
 def kept(key: str, each: list[Called]) -> list[Called]:
     """`each`, without the library files that gave the name up to another (`take_name` of the
@@ -252,23 +271,27 @@ class Mentioned(Read):
                 {
                     "id": text.found.ref,
                     "in_step": not (text.lacks or text.extra),
-                    "means": {target: said(means) for target, means in text.means.items()},
+                    "means": {
+                        target: said(means, text.alike.get(target) if p.alike else None)
+                        for target, means in text.means.items()
+                    },
                 }
                 for text in texts_of(levels, p.texts, p.as_if, p.as_new)
             ]
         }
 
 
-def said(means: tuple[Found, Reading] | None) -> Report | None:
+def said(means: tuple[Found, Reading] | None, alike: list[str] | None = None) -> Report | None:
     if means is None:
         return None
     found, reading = means
-    return {
+    its = {
         **found.shown(),
         "heading": reading.heading,
         "start": reading.start,
         "end": reading.end,
     }
+    return its if alike is None else its | {"alike": alike}
 
 
 @dataclass(frozen=True, kw_only=True)

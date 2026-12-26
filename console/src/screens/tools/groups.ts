@@ -30,6 +30,7 @@ export const ABOUT: Record<string, About> = {
   artifacts: { about: 'Everything with a name, and its links', screen: 'artifacts' },
   docs: { about: 'Documents and their versions', words: 'markdown note knowledge', screen: 'knowledge' },
   work: { about: 'Tasks', words: 'task todo due', screen: 'tasks' },
+  day: { about: 'What today holds', words: 'today due failed', screen: 'today' },
   inbox: { about: 'Quick capture, and what waits to be sorted', words: 'note idea link', screen: 'inbox' },
   schedule: { about: 'Meetings, deadlines and time blocks', words: 'calendar ics week event', screen: 'schedule' },
   runs: { about: 'What ran, and presets', screen: 'runs' },

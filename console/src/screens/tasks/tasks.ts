@@ -142,6 +142,11 @@ export function dueText(task: Dated, today: string): string {
   return kindOf(task, today) === 'late' ? `${many(daysTo(task.due, today), 'day')} late` : near(task.due, today)
 }
 
+/** What to do about a task that waits for somebody, once its day has come: `Chase: the DBA team`. '' for
+ * every other task. */
+export const chase = (task: Pick<Task, 'status' | 'due' | 'waiting_for'>, today: string): string =>
+  (task.status === 'waiting' && !!task.due && task.due <= today ? (task.waiting_for ? `Chase: ${visible(task.waiting_for)}` : 'Chase it') : '')
+
 const DUES: Record<string, Kind[]> = { late: ['late'], today: ['today'], week: ['today', 'week'], none: ['none'] }
 export const DUE_NAMES: [string, string][] = [['', 'All'], ['late', 'Late'], ['today', 'Today'], ['week', 'This week'], ['none', 'No date']]
 /** Whether a filter by due day takes it. Without one, a subtask shows on its task's page alone. */
