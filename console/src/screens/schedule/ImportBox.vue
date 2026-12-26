@@ -164,6 +164,7 @@ const level = computed(() => visible(labelOf(props.level)))
       </template>
       <div v-if="command" class="row entry-command"><code class="grow">{{ visible(command) }}</code><KeyButton act="copyCall" small @press="copy">Copy as command</KeyButton></div>
     </div>
+    <p v-if="making" class="muted" role="status">They are being added. You can close this: it goes on, and a notice says when it is done.</p>
     <div class="row end">
       <KeyButton act="cancel" @press="emit('done')">{{ making ? 'Close' : 'Cancel' }}</KeyButton>
       <KeyButton act="doIt" look="main" :unavailable="cannot" @press="add">{{ said ? `Add ${many(adds, 'entry', 'entries')}` : 'Add them' }}</KeyButton>

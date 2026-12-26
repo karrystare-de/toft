@@ -10076,7 +10076,8 @@ starts that time again *(owner, ticket 56)*.
     days of a series and which days stay as they are. What is typed is a draft by the rules of ticket
     119.
   - **Beside this week and the next ones** stand the free hours, one press from a time block, and the
-    tasks with no time set aside, with "Find an hour". The line at the top says what is on now and next,
+    tasks with no time set aside, with "Find an hour"; the next one has the focus once a task has its
+    hour, and "New entry…" after the last. The line at the top says what is on now and next,
     with Join and Notes.
   - **Its own keys:** Alt+S imports a file, Alt+C joins the meeting that is next, Alt+E opens its notes;
     the week has them for the entry that has the focus. Not Alt+I, which Edge keeps.

@@ -16,6 +16,7 @@ import ShapeIcon from '../../components/ShapeIcon.vue'
 import { monday, monthsOf, plus, shortDay } from '../../days'
 import { useDraft } from '../../drafts'
 import { useFilters } from '../../filters'
+import { focusFrom } from '../../focus'
 import { useKey } from '../../keys'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { usePoll } from '../../poll'
@@ -166,6 +167,12 @@ async function move(one: Entry, to: Place): Promise<boolean> {
   }, saidOfChange)
 }
 const finding = shallowRef<Task | null>(null)
+/** The next task has the focus once one has its hour; after the last one it would be the page's start. */
+async function foundOne(): Promise<void> {
+  finding.value = null
+  await nextTick()
+  focusFrom(addButton.value?.$el)
+}
 const importing = ref(false)
 
 // -- one entry, or a new one
@@ -230,7 +237,7 @@ const notes = (one: { id: string; document: string | null; on: string | null; se
     <div v-if="stopped" class="personal-note">{{ stopped }}</div>
     <DraftLine v-if="!editing" :draft="draft" opens="New entry" :fixed="stopped" @gone="addButton?.focus()" />
     <PlanCards v-if="isPlanned" ref="plans" :level="level" :from="from" :to="to" :today="today" :whose="inTenant ? `${name}’s and Personal’s` : 'your'" @slot="fill" @find="finding = $event" />
-    <SetAside v-if="finding" :key="finding.id" :level="level" :task="finding" :today="today" :change="change" @done="finding = null" />
+    <SetAside v-if="finding" :key="finding.id" :level="level" :task="finding" :today="today" :change="change" @done="foundOne" />
 
     <div class="row">
       <div class="row tight">
