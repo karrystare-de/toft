@@ -21,6 +21,7 @@ import { useKept } from '../../visits'
 import LinksCard from '../artifacts/LinksCard.vue'
 import type { ArtifactPage } from '../artifacts/shapes'
 import { useWords } from '../artifacts/words'
+import UnsortedLine from '../inbox/UnsortedLine.vue'
 import { showing, useActs } from './acts'
 import AddPlace from './AddPlace.vue'
 import CopyingCard from './CopyingCard.vue'
@@ -171,6 +172,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
         A newer one took its place<template v-if="newer">: <RouterLink :to="pageIn(level, 'library', newer.id)">{{ visible(bareOf(newer.name ?? newer.id)) }}</RouterLink></template>. Documents that name this one still show this one.
       </p>
       <p v-else-if="file.status === 'archived'" class="warnings"><b>Archived.</b> It is out of the list; the documents that name it still show it.</p>
+      <UnsortedLine v-if="artifact?.artifact.unsorted && !theirs && !trashed" :level="level" :of="artifact.artifact" :fixed="fixed" :change="acts.changeArtifact" />
       <div class="row top" data-del>
         <div class="stack of-file grow">
           <div class="row">

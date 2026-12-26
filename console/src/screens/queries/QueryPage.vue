@@ -27,6 +27,7 @@ import type { Writing } from '../../typed'
 import { inPage, takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
+import MakeTask from '../inbox/MakeTask.vue'
 import UsedIn from '../pipelines/UsedIn.vue'
 import { useUses } from '../pipelines/uses'
 import MadeFrom from '../use/MadeFrom.vue'
@@ -355,6 +356,7 @@ async function copyEdited(): Promise<void> {
           <MadeFrom :id="query.id" :level="level" />
         </div>
         <KeyButton ref="renameButton" act="rename" :unavailable="fixed" @press="renaming = true">Rename…</KeyButton>
+        <MakeTask :level="level" :about="{ id: query.id, what: 'query', name: query.name }" />
       </div>
       <div ref="tabs" class="tabs">
         <RouterLink v-slot="{ href, navigate }" custom :to="withQuery(pageIn(level, 'queries', name), filters.rev ? { rev: filters.rev } : {})">

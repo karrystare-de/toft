@@ -100,7 +100,8 @@ export const ALONE = {
   // quick capture: what it is to be, each by its letter. Alt+T makes a note a task: the one key of the
   // shell that a dialog has for something else. An idea has no Alt+I, which Edge keeps in a text
   asNote: 'Alt+N', asTask: 'Alt+T', asIdea: 'Alt+E', asLink: 'Alt+L', asFile: 'Alt+F', asLog: 'Alt+G',
-  keepOpen: 'Alt+K',
+  keepOpen: 'Alt+K', about: 'Alt+B', // whether it is linked to what the page is about
+  makeTask: 'Alt+F', // on the page of a run, a table, a query or a document: a task about it
   // the inbox
   fileIt: 'Alt+S', sortAll: 'Alt+G',
   // the vault, promote

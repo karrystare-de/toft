@@ -181,7 +181,7 @@ const isTarget = (status: Status) =>
   held.value?.to === status && (byId(held.value.id)?.status !== status || !held.value.drag)
 
 const said = (task: Task) => [
-  titleOf(task), lower(where(task)), ...(isClosed(task) ? [] : [task.due ? `due ${dueText(task, props.today)}` : 'no date']),
+  titleOf(task), ...(task.unsorted ? ['unsorted'] : []), lower(where(task)), ...(isClosed(task) ? [] : [task.due ? `due ${dueText(task, props.today)}` : 'no date']),
   ...(props.fixed(task) ? ['can’t be moved here'] : []), ...(byKeys.value?.id === task.id ? ['picked up'] : []),
 ].join(', ')
 /** Closed, and staying so: its card says when, and no more. */
@@ -211,7 +211,7 @@ const line = computed(() => {
             class="task-card" :class="{ 'is-fixed': fixed(task), held: byKeys?.id === task.id, ended: ended(task) }" :to="pageIn(level, 'tasks', task.id)" :data-row="task.id"
             :aria-label="said(task)" :aria-describedby="stopped ? undefined : how" :draggable="!fixed(task)" @keydown="pressed($event, task)" @dragstart="start($event, task)" @dragend="putBack"
           >
-            <span class="row tight top"><span class="grow strong">{{ titleOf(task) }}</span><span v-if="isPersonals(task)" class="lock" title="Personal: read-only in a tenant"><ShapeIcon shape="lock" /></span></span>
+            <span class="row tight top"><span class="grow strong">{{ titleOf(task) }}</span><span v-if="task.unsorted" class="pill is-quiet">unsorted</span><span v-if="isPersonals(task)" class="lock" title="Personal: read-only in a tenant"><ShapeIcon shape="lock" /></span></span>
             <span v-if="ended(task)" class="muted small">{{ lower(task.status) }} {{ closedDay(task, today) }}</span>
             <template v-else>
               <span v-if="task.waiting_for && where(task) === 'waiting'" class="waits small">for {{ visible(task.waiting_for) }}</span>

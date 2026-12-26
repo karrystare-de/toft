@@ -6,6 +6,7 @@ import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import { useKey } from '../../keys'
 import { pageIn, withQuery } from '../../levels'
+import MakeTask from '../inbox/MakeTask.vue'
 import type { Document } from './shapes'
 
 defineProps<{ level: string; document: Document; fixed: string | null; making: string | null }>()
@@ -38,6 +39,7 @@ defineExpose({ focus: () => button.value?.focus() })
     <div v-show="open" ref="menu" class="menu" role="group" aria-label="More actions">
       <KeyButton act="rename" :unavailable="fixed" @press="rename">Rename…</KeyButton>
       <KeyButton act="copyLink" @press="pick(() => emit('copy'))">Copy link</KeyButton>
+      <MakeTask :level="level" :about="{ id: document.id, what: document.kind === 'design' ? 'design' : 'document', name: document.title }" :keyless="document.kind === 'design'" :before="() => pick(() => undefined)" />
       <RouterLink v-if="document.kind !== 'design'" :to="withQuery(pageIn(level, 'designs', 'new'), { from: document.id })">Make a design of it…</RouterLink>
       <RouterLink :to="pageIn(level, 'artifacts', document.id)">What touched it, its description</RouterLink>
       <hr>

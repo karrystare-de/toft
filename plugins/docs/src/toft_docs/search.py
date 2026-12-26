@@ -147,6 +147,7 @@ def kept(
         since=p.since,
         before=p.before,
         date=p.date,
+        unsorted=p.unsorted,
         status="all",
         level="personal" if personal or not from_tenant(documents.tenant) else "tenant",
         limit=len(ids),

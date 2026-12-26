@@ -296,6 +296,9 @@ class SearchParams(Params):
         default=None,
         metadata={"help": "The date --since and --before compare: updated (default) or created."},
     )
+    unsorted: bool | None = field(
+        default=None, metadata={"help": "Only those in the inbox (--unsorted), or the sorted ones."}
+    )
     limit: int = field(default=20, metadata={"help": "At most this many (default 20)."})
 
 

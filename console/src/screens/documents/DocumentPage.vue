@@ -27,6 +27,7 @@ import { type ArtifactPage, implementing } from '../artifacts/shapes'
 import TagsRow from '../artifacts/TagsRow.vue'
 import { useDesign } from '../designs/design'
 import { ChecklistPanel, DesignBar, DesignSections, ProjectButton } from '../designs/load'
+import UnsortedLine from '../inbox/UnsortedLine.vue'
 import { InitiativeField } from '../initiatives/load'
 import MadeFrom from '../use/MadeFrom.vue'
 import UseHere from '../use/UseHere.vue'
@@ -168,6 +169,7 @@ const size = computed(() => {
           <MoreMenu v-if="!trashed" ref="more" :level="level" :document="document" :fixed="fixed" :making="making" @rename="renaming = true" @copy="copyLink" @archive="acts.toggleArchive" @trash="acts.trash" />
         </div>
       </div>
+      <UnsortedLine v-if="artifact?.artifact.unsorted && !personal && !trashed" :level="level" :of="artifact.artifact" :fixed="fixed" :change="changeArtifact" />
       <MadeFrom :id="document.id" :level="level" />
       <div class="row about-document">
         <KindRow :document="document" :kinds="words.kinds" :without="isDesign ? 'stage' : undefined" :fixed="fixed" :making="making" @kind="acts.setKind" @fields="acts.setFields" />

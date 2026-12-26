@@ -26,6 +26,7 @@ import NameForm from '../artifacts/NameForm.vue'
 import TagsRow from '../artifacts/TagsRow.vue'
 import TouchedBy from '../artifacts/TouchedBy.vue'
 import { useWords } from '../artifacts/words'
+import UnsortedLine from '../inbox/UnsortedLine.vue'
 import { InitiativeField } from '../initiatives/load'
 import DuePill from './DuePill.vue'
 import SubtasksCard from './SubtasksCard.vue'
@@ -153,6 +154,7 @@ const facts = computed(() => {
         <KeyButton v-if="!adding" ref="addButton" act="addLink" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
         <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
       </div>
+      <UnsortedLine v-if="task.unsorted" :level="level" :of="{ id: task.id, name: title }" :fixed="fixed" :change="change" />
       <div class="cards">
         <div class="stack double-card">
           <section class="card" aria-label="Description">

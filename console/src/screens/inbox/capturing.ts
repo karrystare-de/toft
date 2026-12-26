@@ -2,6 +2,7 @@
 // draft on the server, as every other that is typed (`drafts.ts`); a file is kept by this page alone
 // until it is captured, so the browser asks before that is lost.
 import { shallowReactive, shallowRef } from 'vue'
+import type { About } from '../../about'
 import { get, inLevel } from '../../api'
 import { draftOf, type NowTyped, type Place } from '../../drafts'
 import { labelOf } from '../../levels'
@@ -16,6 +17,11 @@ export interface Capturing {
   level: string
   /** It was opened in Global, which holds nothing of its own. */
   fromGlobal?: boolean
+  /** What the page is about that it was opened over. */
+  about?: About | null
+  /** It was opened by "Make a task" of that page, and says this to begin with. What is typed there is a
+   * draft of its own, so it is not mixed with a thought that was left in the level's box. */
+  task?: string
 }
 /** What the box is open for; null while it is closed. */
 export const capturing = shallowRef<Capturing | null>(null)
@@ -24,23 +30,36 @@ export const staysOpen = shallowRef(false)
 
 /** A file in the box, under the name that it will have. */
 export interface Taken { file: File; name: string; isPicture: boolean }
-/** By the level that each is in the box of. */
+/** By the box that each is in (`boxOf`). */
 export const taken = shallowReactive(new Map<string, Taken>())
 askBeforeLosing(() => taken.size > 0)
 
-export const placeOf = ({ level }: Capturing): Place => ({ level, save: 'inbox.capture', name: 'quick capture' })
+const SAVE = 'inbox.capture'
+/** The place of its draft: the level's box has one, and each thing that a task is made about. It is of a
+ * name and not of the thing itself, so it stays when that goes, and Personal's things have one here. */
+export const placeOf = ({ level, about, task }: Capturing): Place => (task === undefined || !about
+  ? { level, save: SAVE, name: 'quick capture' }
+  : { level, save: SAVE, of: `about:${about.id}`, name: `a task about ${about.name}` })
+/** One word for each box there can be. */
+export const boxOf = (to: Capturing): string => JSON.stringify([to.level, placeOf(to).of])
 const known = new Set<string>()
-/** Have what was typed in a level's box the last time, before it is opened: the letters that come right
- * after its key go on from that, and are no second text beside it. */
-export async function readTyped(level: string): Promise<void> {
-  if (known.has(level)) return
-  known.add(level)
-  const place = placeOf({ level })
+/** Have what was typed in a box the last time, before it is opened: the letters that come right after its
+ * key go on from that, and are no second text beside it. */
+export async function readTyped(to: Capturing): Promise<void> {
+  const [place, box] = [placeOf(to), boxOf(to)]
+  if (known.has(box)) return
+  known.add(box)
   try {
-    draftOf(place).seen((await get<{ typed: NowTyped }>(inLevel(level, 'drafts', place.save, 'typed'))).typed)
+    draftOf(place).seen((await get<{ typed: NowTyped }>(inLevel(to.level, 'drafts', place.of ? `${SAVE}:${place.of}` : SAVE, 'typed'))).typed)
   } catch { // the box asks again as it opens
-    known.delete(level)
+    known.delete(box)
   }
+}
+/** Open the box for a task about a thing, which says `text` to begin with. */
+export async function makeTask(level: string, about: About, text = ''): Promise<void> {
+  const to = { level, about, task: text }
+  await readTyped(to)
+  capturing.value ??= to
 }
 export const inboxOf = (level: string): string => `${visible(labelOf(level))}’s Inbox`
 

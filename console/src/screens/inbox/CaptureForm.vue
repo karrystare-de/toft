@@ -7,6 +7,7 @@
 // and one that is refused stays, with why.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import type { About } from '../../about'
 import { type Act } from '../../acts'
 import { failureOf, inLevel, type Issue, post, warningsIn } from '../../api'
 import { useOneAtATime } from '../../changes'
@@ -30,7 +31,7 @@ import { sendFile } from '../library/sending'
 import { useReading } from '../tasks/reading'
 import ReadChips from '../tasks/ReadChips.vue'
 import { type LineRead, many, type Read } from '../tasks/tasks'
-import { capturing, type Capturing, inboxOf, isAddress, type Kind, linesOf, placeOf, staysOpen, taken, takenAs } from './capturing'
+import { boxOf, capturing, type Capturing, inboxOf, isAddress, type Kind, linesOf, placeOf, staysOpen, taken, takenAs } from './capturing'
 import type { Captured } from './shapes'
 import { captured, FOOT, HINTS, stayWords } from './words'
 
@@ -46,13 +47,16 @@ const { keeper } = draft
 
 const root = useTemplateRef('root')
 const box = useTemplateRef('box')
-const file = computed(() => taken.get(level))
+const its = boxOf(props.to)
+const file = computed(() => taken.get(its))
 
 // -- what is typed: the draft, or while that is being saved, what comes after it
 const texts = computed(() => draft.text?.texts)
-const before = ref<{ kind?: Kind }>({}) // picked while nothing is typed yet, which is no draft
+/** Picked while nothing is typed yet, which is no draft. */
+const before = ref<{ kind?: Kind; isAbout?: boolean }>({ kind: props.to.task === undefined ? undefined : 'task' })
+const begins = ref(props.to.task ?? '') // what it says until something is typed, which is no draft either
 const after = ref<string | null>(null)
-const text = computed(() => after.value ?? (texts.value?.text as string | undefined) ?? '')
+const text = computed(() => after.value ?? (texts.value?.text as string | undefined) ?? begins.value)
 const picked = computed(() => (texts.value ? texts.value.kind as Kind | undefined : before.value.kind))
 const keep = computed<string[]>({
   get: () => (texts.value?.keep as string[] | undefined) ?? [],
@@ -61,15 +65,36 @@ const keep = computed<string[]>({
 const kind = computed<Kind>(() => (file.value ? 'file' : picked.value ?? (isAddress(text.value) ? 'link' : 'note')))
 watch(kind, (now) => emit('log', now === 'log'), { immediate: true })
 
+// what it is about: what the page is that the box was opened over; or what the draft was begun over,
+// which goes on from another page
+const about = shallowRef<About | null>(props.to.about ?? null)
+watch(() => texts.value?.about, (now) => {
+  if (Array.isArray(now) && now[0]) about.value = { id: now[0], what: now[1] ?? 'artifact', name: now[2] ?? now[0] }
+}, { immediate: true })
+const isAbout = computed(() => !!about.value && (texts.value ? !!texts.value.about : before.value.isAbout ?? true))
+const showsAbout = computed(() => !!about.value && kind.value !== 'log') // a line of the log has no links
+
 /** What is typed is `more` from now on. A text that says nothing is no draft. */
-function put(more: { text?: string; kind?: Kind; keep?: string[] }): void {
+function put(more: { text?: string; kind?: Kind; keep?: string[]; isAbout?: boolean }): void {
   if (after.value !== null) return // it is being saved as it is
-  const now = { text: text.value, kind: picked.value, keep: keep.value, ...more }
-  before.value = { kind: now.kind }
+  const typed = asTyped(more)
+  before.value = { kind: typed.texts.kind as Kind | undefined, isAbout: !!typed.texts.about }
+  begins.value = ''
+  keeper?.typed(typed, !typed.texts.text)
+}
+function asTyped(more: Parameters<typeof put>[0] = {}): Typing {
+  const now = { text: text.value, kind: picked.value, keep: keep.value, isAbout: isAbout.value, ...more }
   const all: Record<string, string | string[]> = { text: now.text }
   if (now.kind) all.kind = now.kind
   if (now.keep.length) all.keep = now.keep
-  keeper?.typed({ texts: all, was: {} }, !now.text)
+  if (now.isAbout && about.value) all.about = [about.value.id, about.value.what, about.value.name]
+  return { texts: all, was: {} }
+}
+/** The next one is as this box was opened, with nothing in it. */
+function anew(): void {
+  begins.value = ''
+  about.value = props.to.about ?? null
+  before.value = { kind: props.to.task === undefined ? undefined : 'task' }
 }
 const reading = useReading<Line>(() => text.value, keep, (line, kept) => (['log', 'file'].includes(kind.value) || !line
   ? null
@@ -112,10 +137,10 @@ const title = computed(() => {
   if (kind.value !== 'link' && lines.value < 2 && !its.read.length && !keep.value.length) return null
   return `${its.title}${lines.value > 1 && kind.value !== 'link' ? ` (and ${many(lines.value - 1, 'more line')})` : ''}`
 })
-const wasLeft = computed(() => isFresh.value && !!text.value.trim())
+const wasLeft = computed(() => isFresh.value && !!texts.value && !!text.value.trim())
 async function empty(): Promise<void> {
   here()
-  if (await draft.discard(here)) before.value = {}
+  if (await draft.discard(here)) anew()
 }
 
 // -- a file
@@ -128,21 +153,20 @@ function take(files: File[], folders: string[] = []): void {
   else if (files.length > 1) why.value = { code: 'ONE_FILE', message: `${many(files.length, 'file')} are more than one capture takes`, hint: 'Give them one by one, or all at once to the Library, which takes many.' }
   else if (one && file.value) why.value = { code: 'ONE_FILE', message: `there is a file already: ${visible(file.value.name)}`, hint: 'Capture that one first, or take it out.' }
   else if (one) {
-    const its = takenAs(one)
-    taken.set(level, its)
-    cameAs.value = its.isPicture ? 'picture' : 'file'
+    const now = takenAs(one)
+    taken.set(its, now)
+    cameAs.value = now.isPicture ? 'picture' : 'file'
   }
   here()
 }
 function takeOut(): void {
-  taken.delete(level)
+  taken.delete(its)
   cameAs.value = null
   why.value = null
   here()
 }
 function rename(event: Event): void {
-  const its = file.value
-  if (its) taken.set(level, { ...its, name: (event.target as HTMLInputElement).value })
+  if (file.value) taken.set(its, { ...file.value, name: (event.target as HTMLInputElement).value })
 }
 function pasted(event: ClipboardEvent): void {
   const data = event.clipboardData
@@ -193,25 +217,25 @@ function press(): void {
 }
 const save = (confirm = false) => alone(async () => {
   why.value = null
-  const { value: its } = file
+  const { value: one } = file
   const words = text.value.trim()
-  const [as, stays, sent] = [kind.value, staysOpen.value, draft.text as Typing | null]
-  const saves = sent ? draft.saves() : null
-  const more = { text: words, draft: saves?.draft }
+  const [as, stays, sent] = [kind.value, staysOpen.value, draft.text ?? (begins.value ? asTyped() : null)]
+  const saves = draft.text ? draft.saves() : null
+  const more = { text: words, draft: saves?.draft, about: showsAbout.value && isAbout.value ? about.value?.id : undefined }
   saving.value = true
   if (stays) {
     after.value = '' // the next one can be typed at once
     here()
   }
   try {
-    const answer = its ? await send(its, { ...more, confirm }) : await post<Captured>(inLevel(level, 'inbox', 'capture'), {
+    const answer = one ? await send(one, { ...more, confirm }) : await post<Captured>(inLevel(level, 'inbox', 'capture'), {
       ...more, kind: as, keep: keep.value.length ? keep.value : undefined, read_on: as === 'task' ? said.value?.read_on : undefined,
     })
-    if (its) taken.delete(level)
+    if (one) taken.delete(its)
     cameAs.value = null
-    if (its && !answer.added) return isThere(answer, words, saves)
+    if (one && !answer.added) return isThere(answer, words, saves)
     void saves?.over(true)
-    before.value = {}
+    anew()
     goOn('')
     done(answer, sent, words)
     if (!stays && !isGone) emit('close')
@@ -220,7 +244,7 @@ const save = (confirm = false) => alone(async () => {
     void saves?.over(isNotRun(failure) ? null : false).then((isWell) => { // the answer alone was lost
       if (isWell && !isGone && why.value === failure) why.value = null
     })
-    goOn(String(sent?.texts.text ?? ''))
+    goOn(sent?.texts.text as string | undefined ?? '')
     if (isGone) tellFailure({ ...failure, message: `Not captured to ${inboxOf(level)}: ${failure.message}` }, { label: 'Open it again', run: () => { capturing.value = props.to } })
     else why.value = failure
   } finally {
@@ -244,11 +268,11 @@ function goOn(rest: string): void {
   if (next?.trim()) put({ text: [rest, next].filter(Boolean).join('\n') })
   isFresh.value = false
 }
-async function send({ file: its, name }: { file: File; name: string }, more: { text: string; draft?: object; confirm: boolean }): Promise<Captured & Told> {
+async function send({ file: of, name }: { file: File; name: string }, more: { text: string; draft?: object; about?: string; confirm: boolean }): Promise<Captured & Told> {
   isSending.value = { gone: 0 }
   try {
-    return await sendFile<Captured>(level, its, {
-      name: name.trim() || its.name, text: more.text || undefined, draft: more.draft, confirm: more.confirm || undefined,
+    return await sendFile<Captured>(level, of, {
+      name: name.trim() || of.name, text: more.text || undefined, draft: more.draft, about: more.about, confirm: more.confirm || undefined,
     }, (gone) => { isSending.value = { gone } }, ['inbox', 'file']).answer
   } finally {
     isSending.value = null
@@ -263,6 +287,7 @@ function done(answer: Captured & Told, sent: Typing | null, words: string): void
     warnings: warningsIn(answer),
   })
 }
+useKey(() => (showsAbout.value ? 'about' : undefined), () => put({ isAbout: !isAbout.value }), { does: () => `${isAbout.value ? 'Don’t link' : 'Link'} it to ${aboutWhat.value}` })
 useKey(() => 'keepOpen', () => { staysOpen.value = !staysOpen.value }, { does: () => (staysOpen.value ? 'Close it after this one' : 'Keep it open for the next one') })
 const KIND_BUTTONS: [kind: Kind, act: Act, label: string][] = [
   ['note', 'asNote', 'Note'], ['task', 'asTask', 'Task'], ['idea', 'asIdea', 'Idea'], ['link', 'asLink', 'Link'], ['file', 'asFile', 'File'], ['log', 'asLog', 'Today’s log'],
@@ -272,6 +297,8 @@ onMounted(() => {
   root.value?.closest('dialog')?.addEventListener('paste', pasted) // wherever in it the focus is
   void reading.again()
 })
+/** `this run`; of a draft that was begun over another page, `the run`. */
+const aboutWhat = computed(() => about.value && `${about.value.id === props.to.about?.id ? 'this' : 'the'} ${about.value.what}`)
 /** The dialog is open now: the cursor goes to the end of what is there. */
 function begin(): void {
   here()
@@ -336,6 +363,9 @@ defineExpose({ begin })
     <ErrorBox v-if="why" :issue="why">
       <KeyButton v-if="why.code === 'COPY_NOT_CONFIRMED'" alike small @press="save(true)">Keep it all the same</KeyButton>
     </ErrorBox>
+    <div v-if="showsAbout && about" class="row">
+      <label class="check capture-about"><input type="checkbox" :checked="isAbout" :disabled="after !== null" @change="put({ isAbout: !isAbout })"><span>About: {{ aboutWhat }} <b>{{ visible(about.name) }}</b></span> <KeyHint act="about" /></label>
+    </div>
     <div class="row">
       <label class="check grow"><input v-model="staysOpen" type="checkbox">Keep it open for the next one <KeyHint act="keepOpen" /></label>
       <KeyButton act="cancel" @press="emit('close')">Close</KeyButton>

@@ -17,6 +17,8 @@ export interface Line {
   module: string
   links: number
   broken: boolean
+  /** It waits in the Inbox. */
+  unsorted: boolean
   created_at: string
   updated_at: string
 }
@@ -63,6 +65,8 @@ export interface Artifact {
   stage: string | null
   status: string
   superseded_by: string | null
+  /** It waits in the Inbox. */
+  unsorted: boolean
   classification: string | null
   made_in: string | null
   created_at: string

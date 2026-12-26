@@ -93,6 +93,29 @@ def test_what_is_captured_is_no_draft_and_can_be_taken_back():
         assert waiting(browser) == []
 
 
+def test_a_task_about_a_thing_has_a_draft_of_its_own_also_about_one_of_personals():
+    make_tenants("acme")
+    with over_own_sessions() as browser, Session("personal") as mine:
+        rates = mine.dispatch("docs.new", title="Rates").report["id"]
+        run = mine.dispatch("docs.new", title="Another").run_id
+        browser.post(ACME + DRAFTS + "draft", writing("Call Anna"))
+        for of, about in (
+            (f"about:personal:{rates}", f"personal:{rates}"),
+            (f"about:run:{run}", None),
+        ):
+            typed = writing("Ask Bo", kind="task", about=[about or "run:x", "run", "Rates"])
+            place = f"drafts/inbox.capture:{of}/"
+            assert browser.post(ACME + place + "draft", typed).json()["kept"] is True
+            assert browser.get(ACME + place + "typed").json()["typed"]["texts"] == typed["texts"]
+            body = {"text": "Ask Bo", "kind": "task", "draft": {**typed, "number": 2, "of": of}}
+            made = browser.post(ACME + "inbox/capture", {**body, "about": about}).json()
+            assert (made["kind"], made.get("about")) == ("task", about)
+            assert browser.get(ACME + place + "typed").json()["typed"]["texts"] is None
+        assert browser.get(ACME + DRAFTS + "typed").json()["typed"]["texts"] == {
+            "text": "Call Anna"
+        }
+
+
 def test_a_refused_capture_is_still_the_draft(start):
     make_tenants("acme")
     with over_own_sessions() as browser:

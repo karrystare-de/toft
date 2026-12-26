@@ -173,6 +173,7 @@ const about = (task: Task) => [
               <div class="named">
                 <LevelDot :personal="task.level === 'personal'" :read-only="isPersonals(task)" />
                 <RouterLink class="strong" :to="pageIn(level, 'tasks', task.id)">{{ titleOf(task) }}</RouterLink>
+                <span v-if="task.unsorted" class="pill is-quiet">unsorted</span>
               </div>
               <div v-if="about(task)" class="muted under">{{ about(task) }}</div>
             </td>
