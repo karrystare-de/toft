@@ -22,6 +22,7 @@ import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
+import UnsortedLine from '../inbox/UnsortedLine.vue'
 import { InitiativeField } from '../initiatives/load'
 import { askUses } from '../pipelines/uses'
 import MadeFrom from '../use/MadeFrom.vue'
@@ -164,6 +165,7 @@ const facts = computed(() => {
         <KeyButton :act="active ? 'remove' : 'restore'" :unavailable="fixed ?? (active ? null : lost) ?? making ?? looking" @press="toggleArchive">{{ active ? 'Archive' : artifact.status === 'archived' ? 'Unarchive' : 'Make active' }}</KeyButton>
         <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
       </div>
+      <UnsortedLine v-if="artifact.unsorted && !personal" :level="level" :of="artifact" :fixed="fixed" :change="change" />
       <WhereNote v-if="at && lost" :level="level" :artifact="artifact" :at="at" />
       <MadeFrom :id="artifact.id" :level="level" />
       <SupersedeForm v-if="superseding" :level="level" :artifact="artifact" @pick="supersede" @cancel="superseding = false" />

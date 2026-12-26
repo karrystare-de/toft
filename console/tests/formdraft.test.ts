@@ -279,5 +279,5 @@ describe('an initiative', () => {
 
 it('a form without a draft asks nothing of one', async () => {
   const page = await open('/l/acme/storage/scopes', { [`${AT}/commands/storage.create`]: ({ path }: Asked) => ({ ...REAL.new_task.form, name: path }) })
-  expect(page.asked.some(({ path }) => path.includes('/drafts/'))).toBe(false)
+  expect(page.draftsAsked).toEqual([])
 })

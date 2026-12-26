@@ -71,10 +71,10 @@ class Making:
         with self.its.to_write() as catalog, catalog.transaction():
             catalog.begin(self.run_id, stamp(clock.now()), left)
 
-    def one(self, title: str, tags: str = "") -> str:
+    def one(self, title: str, tags: str = "", *, unsorted: bool = False) -> str:
         """The id of a new one's artifact."""
         try:
-            id_ = self.its.register(title, tags)
+            id_ = self.its.register(title, tags, unsorted=unsorted)
         except Exception:
             raise
         except BaseException:

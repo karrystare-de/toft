@@ -77,7 +77,7 @@ TOP_COMMANDS = (
 )
 _BY_NAME = {c.name: c for c in TOP_COMMANDS}
 # a word after `toft` that stands for one operation, with its params, its help and its Tab
-SHORT = {"use": "tenant.use_here"}
+SHORT = {"use": "tenant.use_here", "capture": "inbox.capture", "log": "docs.daily_line"}
 # an operation typed with nothing after it, and the look that this stands for: `toft storage trash`
 # shows the trash, as `toft storage trash SCOPE` puts something in it
 ALONE = {"storage.trash": "storage.trash_list"}

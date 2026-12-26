@@ -451,7 +451,7 @@ describe('the keyboard', () => {
     page.all('iframe')[0]?.focus()
     await says({ keys: 'F1' })
     expect(page.all('.key-sheet li').map((line) => line.textContent)).toEqual([
-      'In and out of JupyterLabAltE', 'JupyterLab’s own keysCtrlShiftH', 'Search and commandsCtrlK', 'Change the levelAlt1to3', 'These keysF1',
+      'In and out of JupyterLabAltE', 'JupyterLab’s own keysCtrlShiftH', 'Search and commandsCtrlK', 'CaptureCtrlShiftSpace', 'Change the levelAlt1to3', 'These keysF1',
     ])
     await page.press('F1')
     expect(page.all('dialog')).toEqual([])

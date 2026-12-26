@@ -48,7 +48,7 @@ describe('a screen is found', () => {
   })
   // each screen by the first word of its name in both its numbers, by the thing it shows, and by what else its name has
   it.each(Object.entries({
-    'Search and commands': 'search searches command commands', Tasks: 'task tasks', Initiatives: 'initiative initiatives', 'Knowledge home': 'knowledge',
+    'Search and commands': 'search searches command commands', Inbox: 'inbox', 'Quick capture': 'quick capture captures', Tasks: 'task tasks', Initiatives: 'initiative initiatives', 'Knowledge home': 'knowledge',
     'Document page': 'document documents', 'Daily log': 'daily', Library: 'library libraries', 'Knowledge graph': 'graph graphs', 'Design library': 'design designs',
     'New design': 'new', Lakes: 'lake lakes table tables', Queries: 'query queries sql', Pipelines: 'pipeline pipelines', Projects: 'project projects', Notebooks: 'notebook notebooks',
     Tools: 'tool tools operation operations', Runtimes: 'runtime runtimes', 'Runs and jobs': 'run runs job jobs log logs', Artifacts: 'artifact artifacts', Vault: 'vault vaults profile profiles password passwords',
@@ -74,7 +74,7 @@ describe('a screen is found', () => {
     expect(like('p')[0]).toEqual(['Go to Promote', 'Go to Projects', 'Go to Pipelines', 'Go to Presets', 'Go to Vault (password)'])
     expect(like('l')[0]).toEqual(['Go to Lakes', 'Go to Library', 'Go to Runs and jobs (log)'])
     expect(like('6')[0]).toEqual(['Go to Tasks'])
-    expect(screensLike('2', 'acme').first.map(({ hint }) => hint.split(' · ')[0])).toEqual([21, 22, 24, 25, 26, 27, 28, 29].map((at) => `screen ${at}`)) // 20 and 23 are not built
+    expect(screensLike('2', 'acme').first.map(({ hint }) => hint.split(' · ')[0])).toEqual([2, 21, 22, 24, 25, 26, 27, 28, 29].map((at) => `screen ${at}`)) // 20 and 23 are not built
   })
   it('after the rest by another part of its name, and while it is not built', () => {
     expect(like('page design')).toEqual([[], ['Go to Design page']])

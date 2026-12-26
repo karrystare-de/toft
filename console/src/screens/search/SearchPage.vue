@@ -33,7 +33,7 @@ import { askOperations, lookedFor, matching, onlyOperations, type Operation } fr
 
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
-const NARROW = ['type', 'kind', 'tags', 'level', 'stage', 'since'] as const
+const NARROW = ['type', 'kind', 'tags', 'level', 'stage', 'since', 'unsorted'] as const
 const { filters, pick, one, typing } = useFilters([...NARROW, 'sort'] as const, ['text'])
 const text = typing('text')
 const [type, kind, ofLevel, stage, since, sort] = [one('type'), one('kind'), one('level'), one('stage'), one('since'), one('sort')]
@@ -45,7 +45,8 @@ const only = computed(() => onlyOperations(filters.value.text))
 const looked = computed(() => lookedFor(filters.value.text))
 const words = computed(() => wordsOf(looked.value))
 const filtered = computed(() => NARROW.some((filter) => filters.value[filter]))
-const clear = () => void pick({ type: '', kind: '', tags: '', level: '', stage: '', since: '' })
+const clear = () => void pick({ type: '', kind: '', tags: '', level: '', stage: '', since: '', unsorted: '' })
+const toggleUnsorted = () => void pick({ unsorted: filters.value.unsorted ? '' : 'true' })
 
 const MOST = 200 // results on the page
 type Shown = Hits & { of: string }
@@ -53,8 +54,8 @@ const NONE: Shown = { artifacts: [], more: false, of: '' }
 const found = shallowRef<Shown>(NONE)
 useKept('results', found)
 const narrow = computed(() => {
-  const { type, kind, tags, level, stage, since } = filters.value
-  return { type, kind, tags, level, stage, since }
+  const { type, kind, tags, level, stage, since, unsorted } = filters.value
+  return { type, kind, tags, level, stage, since, unsorted }
 })
 const ask = async (query: object, signal: AbortSignal): Promise<Hits> =>
   get<Hits>(inLevel(props.level, 'search'), { text: looked.value, limit: MOST, part: true, ...query }, signal)
@@ -157,6 +158,7 @@ const under = (hit: Hit) => {
         <ChoiceRow v-for="facet in facets" :key="facet.name" v-model="facet.model.value" :name="facet.name" :act="facet.act" :choices="facet.choices" />
         <TagChips :tags="tags" />
         <ChoiceRow v-model="since" name="Changed" act="when" :choices="CHANGED" />
+        <div><KeyButton alike look="chip" small :on="!!filters.unsorted" @press="toggleUnsorted">Unsorted</KeyButton></div>
         <div v-if="filtered"><KeyButton act="clearFilters" small @press="clear">Clear filters</KeyButton></div>
         <p v-if="all.more" class="muted small">Counted in the best {{ all.artifacts.length }}.</p>
       </aside>

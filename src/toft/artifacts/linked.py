@@ -10,6 +10,7 @@ module's own undo is that (`artifacts.undo` takes back what the owner asked arti
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal, get_args
 
@@ -20,6 +21,7 @@ from toft.artifacts.changes import self_link
 from toft.artifacts.levels import RUN, UNREAD, Levels, as_seen, is_run
 from toft.artifacts.reads import Read, link_ref
 from toft.artifacts.undo import changed_since
+from toft.core.descriptions import checked_tags
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.params import Params
@@ -144,6 +146,28 @@ class RelinkParams(Params):
     unsort: list[str] = field(
         default_factory=list, metadata={"help": "Artifacts to put back into it."}
     )
+    tags: dict[str, dict[str, list[str]]] = field(
+        default_factory=dict,
+        metadata={
+            "help": "Per artifact the tags that it has, and those to have in their place (`was` "
+            "and `now`): refused when it has others by now."
+        },
+    )
+    takes_back: dict[str, list[str]] = field(
+        default_factory=dict,
+        metadata={
+            "help": "Per artifact when it was last changed before the change that is taken back "
+            "now, and after it: when nothing changed it since, it was last changed before that."
+        },
+    )
+    look: bool = field(
+        default=False,
+        metadata={"help": "Refuse what would be refused, and change nothing."},
+    )
+
+
+class _Looked(Exception):
+    """All of a change could be made, and none of it was to be."""
 
 
 class Relink(ArtifactsHandler):
@@ -167,7 +191,9 @@ class Relink(ArtifactsHandler):
         cat, moment = self.catalog(levels), now()
         added: list[LinkRow] = []
         dropped: list[LinkRow] = []
-        with cat.transaction():
+        sorted_: list[str] = []
+        with suppress(_Looked), cat.transaction():
+            took = {id_: cat.artifact(id_) for id_ in p.takes_back}
             for id_ in p.drop:
                 link = cat.link(id_)
                 if link is None:
@@ -198,9 +224,16 @@ class Relink(ArtifactsHandler):
                 if any(cat.artifact(end) is None for end in ends):
                     raise changed_since("what a link of it was to is gone")
                 cat.add_link(old)
-            sorted_ = [id_ for id_ in p.sort if self.in_inbox(cat, levels, id_, False)]
+            sorted_ += [id_ for id_ in p.sort if self.in_inbox(cat, levels, id_, False)]
             for id_ in p.unsort:
                 self.in_inbox(cat, levels, id_, True)
+            for id_, tags in p.tags.items():
+                self.retag(cat, levels, id_, tags)
+            for id_, (before, after) in p.takes_back.items():
+                if (row := took[id_]) is not None and row.updated_at == after:
+                    cat.changed_at(id_, before)
+            if p.look:
+                raise _Looked  # nothing of it is kept
         return {
             "links_added": len(added),
             "links_dropped": len(dropped),
@@ -222,6 +255,19 @@ class Relink(ArtifactsHandler):
         if source == target:
             raise self_link("an artifact can't link to itself", "Pick another target.")
         return LinkRow(new_id(), source, given["type"], target, moment, OWNER)
+
+    def retag(
+        self, cat: ArtifactCatalog, levels: Levels, id_: str, tags: dict[str, list[str]]
+    ) -> None:
+        row = self.changeable(levels, id_).row
+        if list(row.tags) != tags["was"]:
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "TAGS_CHANGED",
+                "it has other tags by now",
+                f"See them: toft artifacts get {row.id}. Nothing was changed.",
+            )
+        change(cat, row, tags=checked_tags(tags["now"]) if tags["now"] else [])
 
     def in_inbox(self, cat: ArtifactCatalog, levels: Levels, id_: str, wanted: bool) -> bool:
         """Put the artifact into the inbox or take it out; whether it was the other way."""

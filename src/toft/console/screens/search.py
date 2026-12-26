@@ -21,7 +21,10 @@ from toft.core.personal import personal_part
 
 COUNTED = 100  # matches `matches` counts to
 DOCUMENT = "document"
-FILTERS = ("type", "kind", "tags", "level", "stage", "since", "before", "date", "text", "part")
+FILTERS = (
+    *("type", "kind", "tags", "level", "stage", "since", "before", "date", "unsorted"),
+    *("text", "part"),
+)
 # a filter that no document can have: there is a kind only another artifact has
 NO_DOCUMENT = "KIND_UNKNOWN"
 type Rows = list[Report]

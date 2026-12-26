@@ -9,6 +9,7 @@ import type { Offered } from '../src/screens/designs/initiatives'
 import type { Counts as DesignCounts, Design, Library as Designs, ProjectMade, Templates } from '../src/screens/designs/shapes'
 import type { Aside, Diff, Document, Drafted, Found as Documents, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Counts as InitiativeCounts, Found as Initiatives, In, Linked, StatusSet as InitiativeSet, Whole as Initiative } from '../src/screens/initiatives/initiatives'
+import type { Captured, Found as Waiting, Sorted } from '../src/screens/inbox/shapes'
 import type { Call, Listed, Past } from '../src/screens/promote/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/form'
@@ -311,6 +312,16 @@ interface Real {
     sizes: Sizes & Warned
     /** Of a reset while its uv runs, and of who asks that it is cancelled. */
     resetting: { now: Started; cancel: { error: Issue } }
+  }
+  inbox: {
+    empty: Waiting & Warned
+    found: Waiting & Warned
+    made: Record<keyof typeof answers.inbox.made, Told<Captured> & Warned>
+    dry: Sorted & Warned
+    sorted: Sorted & Warned
+    deleted: Sorted & Warned
+    refused: { error: Issue }
+    counts: { waiting: number } & Warned
   }
   notebooks: {
     none: NotebooksState & Warned

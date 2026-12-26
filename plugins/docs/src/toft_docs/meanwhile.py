@@ -1,6 +1,6 @@
 """What toft itself changes in a document's text while somebody may be typing in it: the names of a
-rename (`toft_docs.renaming`), and the lines carried over into a daily log, or out of it again
-(`toft_docs.carrying`).
+rename (`toft_docs.renaming`), and the lines carried over into a daily log (`toft_docs.carrying`),
+or an entry of it (`toft_docs.entries`), or out of it again.
 
 Neither is a stranger's text, so nobody is asked about it: a text that was made before one gets the
 same change as it is written (`toft_docs.writing`)."""
@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from toft.core.mentions import reworded
 from toft_docs.catalog import CarriedRow, DocsCatalog
-from toft_docs.checklist import Taken, put_missing, take_out
+from toft_docs.checklist import Taken, is_entry, put_entry, put_missing, take_entry_out, take_out
 
 
 @dataclass(frozen=True)
@@ -54,9 +54,10 @@ def put_since(cat: DocsCatalog, id_: str, edit: int) -> list[str]:
     carried = cat.carried_since(id_, edit)
     undone = _undone(carried)
     return [
-        with_lines(cat, row)[row.at : row.at + row.length]
+        added
         for row in carried
         if row.undoes is None and row.run_id not in undone
+        if not is_entry(added := added_by(cat, row))
     ]
 
 
@@ -64,8 +65,9 @@ def _again(cat: DocsCatalog, row: CarriedRow, text: str) -> str:
     """Another text with the lines of `row` put in too, or taken out."""
     if row.undoes is not None:
         return taken_out(cat, row, text).text
-    was = with_lines(cat, row)
-    return put_missing(text, was[row.at : row.at + row.length])
+    if is_entry(added := added_by(cat, row)):  # a text from before it can't have it
+        return put_entry(text, entry_of(added)).text
+    return put_missing(text, added)
 
 
 def taken_out(cat: DocsCatalog, row: CarriedRow, text: str) -> Taken:
@@ -85,7 +87,20 @@ def taken_out(cat: DocsCatalog, row: CarriedRow, text: str) -> Taken:
             was = reworded(was, targets)
         return was
 
-    return take_out(text, with_lines(cat, row), row.at, row.length, renamed if titles else None)
+    out = take_entry_out if is_entry(added_by(cat, row)) else take_out
+    return out(text, with_lines(cat, row), row.at, row.length, renamed if titles else None)
+
+
+def added_by(cat: DocsCatalog, row: CarriedRow) -> str:
+    """What was put into the document."""
+    return with_lines(cat, row)[row.at : row.at + row.length]
+
+
+def entry_of(added: str) -> str:
+    """The entry in what was put into a text for it, which may begin the log too."""
+    lines = added.splitlines()
+    first = next(n for n, line in enumerate(lines) if line.startswith("- "))
+    return "\n".join(lines[first:]).rstrip("\n")
 
 
 def with_lines(cat: DocsCatalog, row: CarriedRow) -> str:

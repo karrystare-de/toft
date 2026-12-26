@@ -200,6 +200,11 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
         call("docs.daily"),
     ),
     "docs.daily_carry": (days_logs, carry(lines=[1]), carry(leave=True)),
+    "docs.daily_line": (
+        lambda s: ok(s.dispatch("docs.daily"))["id"],
+        call("docs.daily_line", text="Restarted the slot"),
+        None,
+    ),
     "artifacts.set_stage": (
         document("idea"),
         lambda s: s.dispatch("artifacts.set_stage", id=plan(s), stage="researching"),
@@ -296,6 +301,18 @@ def test_every_operation_has_its_answer():
         if sum(answers) != 1:
             unknown.append((one.name, answers))
     assert unknown == []
+
+
+def test_a_capture_that_is_sorted_into_one_says_so_once_and_as_what_it_is(s):
+    start(s, "Billing")
+    captured = [ok(s.dispatch("inbox.capture", text=text))["id"] for text in ("Bo", "Load failed")]
+    ok(s.dispatch("inbox.sort", captures=captured[:1], as_="note", initiative="Billing"))
+    assert [what for what, _ in moves(s)] == ["Bo belongs to it now", "Bo was made", "Made"]
+    ok(s.dispatch("inbox.sort", captures=captured[1:], as_="problem", initiative="Billing"))
+    assert [what for what, _ in moves(s)][:2] == [
+        "Load failed belongs to it now",
+        "Load failed changed",
+    ]
 
 
 def test_a_task_that_was_done_before_does_not_move_beside_another(s):

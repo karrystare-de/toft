@@ -37,6 +37,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.find": {"text": "raw", "status": "all", "level": "all", "wide": True},
     "artifacts.get": {"id": "{artifact}"},
     "artifacts.graph": {"id": "{artifact}", "depth": 2},
+    "artifacts.drafts": {"save": "artifacts.describe"},
     "artifacts.graph_filters": {},
     "artifacts.linked": {"ids": ["{artifact}"]},
     "artifacts.mentioned": {
@@ -86,11 +87,19 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.settings": {},
     "docs.show": {"doc": "{document}"},
     "docs.templates": {},
+    "docs.undo_refused": {
+        "restore": ["{document}"],
+        "restore_files": ["{library_file}"],
+        "kinds": {"{document}": "note"},
+    },
     "docs.undoable": {},
     "docs.unfinished": {"id": "{design}"},
     "docs.versions": {"doc": "{document}"},
     "docs.whereabouts": {"id": "{document}"},
     "httpapi.connector_schema": {"platform": "http"},
+    "inbox.list": {},
+    "inbox.read": {"text": "Call Anna fri #oracle", "keep": ["fri"]},
+    "inbox.undoable": {},
     "mail.connector_schema": {"platform": "owa"},
     "notebook.list": {},
     "notebook.reach": {},
@@ -184,10 +193,14 @@ CASES: dict[str, dict[str, Any] | str] = {
     "work.names": {},
     "work.read_line": {"line": "Load raw again fri !high #raw", "keep": ["fri"]},
     "work.show": {"task": "{task}"},
+    "work.add_refused": {"line": "Load raw again fri", "description": "x"},
+    "work.undo_refused": {"run_ids": ["{task_made_by}"], "but": ["{artifact}"]},
     "work.undoable": {},
 }
 # where a module keeps what its changes replaced, for the hour that each can be undone in
-KEPT_FOR_UNDO = {"artifacts": "changes", "docs": "design_changes", "work": "changes"}
+KEPT_FOR_UNDO = {
+    "artifacts": "changes", "docs": "design_changes", "inbox": "changes", "work": "changes",
+}  # fmt: skip
 MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 
 
@@ -280,7 +293,8 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         added = s.dispatch("docs.library_add", file=str(paper)).raise_for_error()
         s.dispatch("docs.new", title="By it", text="![[paper.txt]]").raise_for_error()
         task = {"title": "Load raw", "due": "2027-01-04", "repeat": "weekly"}
-        made_task = s.dispatch("work.create", **task).raise_for_error().artifacts[0]
+        created = s.dispatch("work.create", **task).raise_for_error()
+        made_task = created.artifacts[0]
         s.dispatch("work.create", title="Ask for it", parent=made_task).raise_for_error()
         larger = {"name": "Raw", "goal": "All of raw is loaded."}
         billing = s.dispatch("work.initiative_create", **larger).raise_for_error().artifacts[0]
@@ -289,6 +303,7 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
             "things": [made_task, made.artifacts[0], f"run:{made.run_id}"],
         }
         s.dispatch("work.initiative_link", **inside).raise_for_error()
+        s.dispatch("inbox.capture", text="Call Anna").raise_for_error()
         s.dispatch("storage.create", scope="old", kind="folder").raise_for_error()
         trashed = s.dispatch("storage.trash", scope="old").raise_for_error().report["trash_id"]
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()
@@ -296,7 +311,7 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         job = start_job(s)
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
         ids |= {"query": query, "design": made_design}
-        ids["initiative"] = billing
+        ids |= {"initiative": billing, "task_made_by": created.run_id}
         ids |= {"library_file": added.artifacts[0], "file": str(paper), "trashed": trashed}
         yield ids | {"run": made.run_id, "job": job.run_id, "session": str(s.token)}
 

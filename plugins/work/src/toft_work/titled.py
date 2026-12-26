@@ -239,14 +239,15 @@ class Titled[Row: (TaskRow, InitiativeRow)]:
         found = self.context.dispatch("artifacts.marks", ids=list(ids)).report["artifacts"]
         return {one["id"]: dict(one) for one in found}
 
-    def register(self, title: str, tags: str = "") -> str:
+    def register(self, title: str, tags: str = "", *, unsorted: bool = False) -> str:
         """Make an artifact; its id. Its row is written after it, so what is in the work catalog
         always has its title (`toft_work.halfway`: one that gets no further)."""
         self.unsaid(title)
         try:
             made = self.context.dispatch(
-                "artifacts.register", type=self.TYPE, name=title, tags=[tags] if tags else None
-            )
+                "artifacts.register", type=self.TYPE, name=title, tags=[tags] if tags else None,
+                unsorted=unsorted,
+            )  # fmt: skip
         except HandlerError as exc:
             raise self._refused(exc) from None
         return str(made.report["id"])

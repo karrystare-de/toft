@@ -62,17 +62,7 @@ class LibraryRestore(LibraryChange):
         p, library = request.params, self.library
         title = library.new_title(p.as_, self.name, "as_") if p.as_ is not None else None
         found = library.to_change(p.file, self.name, trashed=True)
-        row = found.whole
-        if row.trashed_at is None:
-            raise WORDS.not_trashed()
-        if clock.now() > restore_by(row.trashed_at):
-            raise HandlerError(
-                ErrorCategory.CONFLICT,
-                "RESTORE_TOO_LATE",
-                f"that library file was deleted more than {TRASH_DAYS} days ago",
-                "Its file is there until toft docs gc deletes it for good: toft docs library-show "
-                f"{found.id} says where. Add it again: toft docs library-add FILE",
-            )
+        in_trash(found)
         self.bring_back(found, title, take_over=p.take_over)
         with library.to_write() as catalog:
             catalog.set_library_trashed(found.id, None)
@@ -85,17 +75,38 @@ class LibraryRestore(LibraryChange):
     def bring_back(self, found: LibraryFile, title: str | None, *, take_over: bool) -> None:
         """Give its artifact its title again, or `title` when one is given, and make it active; one
         archived on purpose before it was deleted stays archived."""
-        otherwise = RESTORE_AS.format(id=found.id)
-        titles, title = LibraryTitles(self.library, self.documents), title or found.title
-        titles.refuse_taken(title, otherwise, but=found.id)
-        titles.refuse_shown(
-            title, take_over=take_over, of=found.id,
-            otherwise="bring this one back under another title (--as NEW-TITLE)",
-        )  # fmt: skip
+        otherwise, title = RESTORE_AS.format(id=found.id), title or found.title
+        refuse_title(LibraryTitles(self.library, self.documents), found, title, take_over)
         rename(
             self.documents, found.id, title, found.title, names=self.library, otherwise=otherwise,
             active=found.about["archived_because"] == "gone",
         )  # fmt: skip
+
+
+def in_trash(found: LibraryFile) -> None:
+    """LIBRARY_FILE_NOT_TRASHED or RESTORE_TOO_LATE for one that can't be brought back."""
+    row = found.whole
+    if row.trashed_at is None:
+        raise WORDS.not_trashed()
+    if clock.now() > restore_by(row.trashed_at):
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "RESTORE_TOO_LATE",
+            f"that library file was deleted more than {TRASH_DAYS} days ago",
+            "Its file is there until toft docs gc deletes it for good: toft docs library-show "
+            f"{found.id} says where. Add it again: toft docs library-add FILE",
+        )
+
+
+def refuse_title(
+    titles: LibraryTitles, found: LibraryFile, title: str, take_over: bool = False
+) -> None:
+    """Refuse to bring one back under a title that another has, or is shown by in documents."""
+    titles.refuse_taken(title, RESTORE_AS.format(id=found.id), but=found.id)
+    titles.refuse_shown(
+        title, take_over=take_over, of=found.id,
+        otherwise="bring this one back under another title (--as NEW-TITLE)",
+    )  # fmt: skip
 
 
 def empty(documents: Documents, before: str, warnings: list[Issue]) -> tuple[int, int]:

@@ -41,10 +41,10 @@ const nameOf = (one: Element) => (one.matches('button') ? saysOf(one) : one.getA
 const HEADS: Record<string, string[]> = {
   'screens/artifacts/ArtifactPage.vue': ['Add link', 'Archive', 'Copy link', 'Supersede…'],
   'screens/artifacts/SavedViews.vue': ['Delete it', 'Unpin x', 'xpinned'], // of the view that is open, and no other
-  'screens/documents/MoreMenu.vue': ['Archive', 'Copy link', 'More', 'Move to trash', 'Rename…', 'Save version', 'Start a project from this design'],
+  'screens/documents/MoreMenu.vue': ['Archive', 'Copy link', 'Make a task…', 'More', 'Move to trash', 'Rename…', 'Save version', 'Start a project from this design'],
   'screens/initiatives/InitiativePage.vue': ['Archive', 'Copy link', 'Edit…'],
   'screens/lakes/ContractTab.vue': ['Check now', 'Clear it', 'Set other rules…'],
-  'screens/library/FileMenu.vue': ['Archive', 'Copy ![[…]]', 'Copy the link to this page', 'Download', 'More', 'Move to the trash', 'Rename', 'its title'],
+  'screens/library/FileMenu.vue': ['Archive', 'Copy ![[…]]', 'Copy the link to this page', 'Download', 'Make a task…', 'More', 'Move to the trash', 'Rename', 'its title'],
   'screens/runtimes/RuntimePage.vue': ['Doctor', 'Install…', 'Remove…', 'Reset…', 'Test a plugin…', 'Uninstall…'],
   'screens/storage/ScopePage.vue': ['Copy in…', 'Mark…', 'New folder…', 'Trash scope…'],
   'screens/tenants/TenantPage.vue': ['Archive'],
@@ -71,6 +71,7 @@ it.each(STATES)('$name: Del is the page’s only where the page’s own thing ha
     const button = its.button?.() ?? null
     for (const one of page.all(FOCUSABLE)) {
       one.focus()
+      if (one.closest('[data-del=row]')) continue // the row that the page is about while it has the focus: tests/inbox.test.ts
       if (document.activeElement !== one || !press() || one !== button && one.contains(button)) continue
       const name = one.matches('h1') ? 'its title' : nameOf(one)
       took.get(its.file)?.add(name)

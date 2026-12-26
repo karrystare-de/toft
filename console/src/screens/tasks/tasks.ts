@@ -42,6 +42,8 @@ export interface Task extends Known {
   edit: number
   level: string
   read_only: boolean
+  /** It waits in the Inbox: Tasks itself says so. */
+  unsorted?: boolean
 }
 export type Counts = Record<Status | 'late' | 'today', number>
 /** `counts`: of all there are, by level, but for subtasks. `total`: how many match, shown or not. */
@@ -65,6 +67,7 @@ export interface Whole extends Known {
   archived: boolean
   level: string
   read_only: boolean
+  unsorted: boolean
   created_at: string
   updated_at: string
   description: string

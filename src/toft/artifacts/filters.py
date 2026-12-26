@@ -55,6 +55,9 @@ class FilterParams(Params):
         default=None,
         metadata={"help": "The date --since and --before compare: updated (default) or created."},
     )
+    unsorted: bool | None = field(
+        default=None, metadata={"help": "Only those in the inbox (--unsorted), or the sorted ones."}
+    )
 
 
 def known_types(dispatcher: Dispatcher) -> list[str]:
@@ -93,6 +96,7 @@ class Narrow:
                 type=p.type,
                 status=None,
                 stage=p.stage,
+                unsorted=p.unsorted,
                 since=_moment(p.since, "since"),
                 before=_moment(p.before, "before"),
                 date=p.date or "updated",

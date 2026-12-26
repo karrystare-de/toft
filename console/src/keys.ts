@@ -7,6 +7,7 @@
 import { type ComponentInternalInstance, getCurrentInstance, inject, type InjectionKey, nextTick, onBeforeUnmount, onUnmounted, provide, shallowReactive, watch } from 'vue'
 import { type Act, ACTS, LEVELS } from './acts'
 import { cameTo, clicked, INTO_TEXT, isTyped, mayCome, takesLetters, typing, unheard } from './letters'
+import { isSecond, isSecondClick } from './moment'
 import { broken } from './opened'
 
 type Run = () => void
@@ -74,6 +75,7 @@ export function onKey(act: Act, run: Run, more: Omit<Bound, 'act' | 'run'> = {})
     window.addEventListener('keydown', heard, true) // before what has the focus takes it
     window.addEventListener('focusin', moved)
     window.addEventListener('pointerdown', pointed, true)
+    window.addEventListener('click', clickedTwice, true)
   }
   const one = { act, run, ...more }
   bound.push(one)
@@ -87,6 +89,7 @@ export function onKey(act: Act, run: Run, more: Omit<Bound, 'act' | 'run'> = {})
     window.removeEventListener('keydown', heard, true)
     window.removeEventListener('focusin', moved)
     window.removeEventListener('pointerdown', pointed, true)
+    window.removeEventListener('click', clickedTwice, true)
   }
 }
 
@@ -125,10 +128,9 @@ export function useOwnKeys(modal = false, here: () => boolean = () => true): voi
 /** This component's keys, and those of what is in it, work whatever is open over the page: the
  * notice's, which is on top of that. Nothing else has any of them. */
 export function useKeysAnywhere(): void {
-  const view = { above: Infinity, anywhere: true }
-  provide(VIEW, view)
+  provide(VIEW, ANYWHERE)
   const me = getCurrentInstance()
-  if (me) own.set(me, view)
+  if (me) own.set(me, ANYWHERE)
 }
 
 /** What is in this component has its keys while `here` says so, before the shell. A page takes
@@ -147,6 +149,8 @@ export function useKeysWhile(here: () => boolean): void {
   provide(VIEW, { ...view, here: () => here() && (view.here?.() ?? true) })
 }
 
+/** Where the keys are that work whatever is open over the page. */
+const ANYWHERE: View = { above: Infinity, anywhere: true }
 /** What a key presses, or what it does where no button shows it. */
 type Told = { button: NonNullable<Bound['button']>; does?: never } | { does: () => string; button?: never }
 function useView(): View {
@@ -155,9 +159,10 @@ function useView(): View {
 }
 
 /** `onKey` for as long as a component is on the page; it does something while `enabled` says so. `spare`:
- * another part of the page may have the key too, while this one leaves it. */
-export function useKey(act: () => Act | undefined, run: Run, { enabled = () => true, button, does, inWord, spare }: Told & Pick<Bound, 'enabled' | 'inWord'> & { spare?: boolean }): void {
-  const its = useView()
+ * another part of the page may have the key too, while this one leaves it. `anywhere`: it works
+ * whatever is open over the page. */
+export function useKey(act: () => Act | undefined, run: Run, { enabled = () => true, button, does, inWord, spare, anywhere }: Told & Pick<Bound, 'enabled' | 'inWord'> & { spare?: boolean; anywhere?: boolean }): void {
+  const its = anywhere ? ANYWHERE : useView()
   const view = spare ? { ...its } : its // a view of its own: in one, a key is for one thing
   let off: (() => void) | undefined
   watch(
@@ -278,12 +283,13 @@ function endNext(): void {
 }
 function heard(event: KeyboardEvent): void {
   if (/^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/.test(event.key)) return // not pressed for itself
-  if (!event.repeat) typing(event, matches(event, ACTS.keepVersion))
-  if (isTyped()) endNext()
   const mine = () => {
     event.preventDefault()
     event.stopImmediatePropagation()
   }
+  if (isSecond(event)) return mine()
+  if (!event.repeat) typing(event, matches(event, ACTS.keepVersion))
+  if (isTyped()) endNext()
   // a letter that is held must not go on into the field of the page that it opened
   if (event.repeat) return next || (down && event.code === down) ? mine() : undefined
   down = ''
@@ -296,6 +302,11 @@ function heard(event: KeyboardEvent): void {
   if (was === 'more') return
   endNext()
   if (was === 'none') unheard(event)
+}
+function clickedTwice(event: MouseEvent): void {
+  if (!isSecondClick(event)) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
 }
 const pointed = (event: Event) => { clicked(event.composedPath()[0]) }
 function moved(event: FocusEvent): void {
@@ -392,6 +403,7 @@ function isKept(found: Bound, target: EventTarget | null | undefined): boolean {
 }
 /** Whether Del there means the thing that the page is about, whose button is `button`: only while no
  * more than the page itself has the focus, or what is marked `data-del`, the thing's own title and
- * buttons. All else is of another thing: a row, a tag, a line, a tab; and a link leads to one. */
+ * buttons. All else is of another thing: a row, a tag, a line, a tab; and a link leads to one. A row that
+ * is marked `data-del="row"` is what its page's button is of, while it has the focus. */
 const isOfPage = (target: Element, button?: Element | null): boolean =>
-  target === document.body || !!button && target !== button && target.contains(button) || !!target.closest('[data-del]') && !target.closest('a[href]')
+  target === document.body || !!button && target !== button && target.contains(button) || !!target.closest('[data-del=row]') || !!target.closest('[data-del]') && !target.closest('a[href]')

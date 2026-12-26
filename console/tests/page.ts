@@ -17,6 +17,7 @@ import { type Level, start } from '../src/levels'
 import { forgetConsole } from '../src/recognise'
 import { newRouter } from '../src/router'
 import '../src/screens/designs/pages' // loaded late by the page, and here before any test
+import '../src/screens/inbox/pages'
 import '../src/screens/initiatives/pages'
 import '../src/screens/library/pages'
 import '../src/screens/notebooks/pages'
@@ -29,6 +30,9 @@ import '../src/screens/vault/pages'
 import './selection'
 import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
+import { forgetSecond } from '../src/moment'
+import { forgetCapture } from '../src/screens/inbox/capturing'
+import { forgetUnderWay } from '../src/screens/inbox/underway'
 import { forgetHeld } from '../src/screens/vault/clipboard'
 import { foundIn } from '../src/shell/findings'
 import { forgetUnsent } from '../src/unsent'
@@ -277,6 +281,10 @@ export class ShownPage {
     return said instanceof Response ? said.clone() : new Response(JSON.stringify(said))
   }
 
+  /** The drafts that were asked for or written: not that of quick capture, which every page asks for once. */
+  get draftsAsked(): Asked[] {
+    return this.asked.filter(({ path }) => path.includes('/drafts/') && !path.endsWith('/drafts/inbox.capture/typed'))
+  }
   /** What was asked of `path` (its end), in order. */
   of(path: string, method = 'GET'): Asked[] {
     return this.asked.filter((a) => a.method === method && a.path.endsWith(path))
@@ -321,13 +329,14 @@ export class ShownPage {
     await settled()
   }
 
-  async press(keys: string, on: Element = document.activeElement ?? document.body): Promise<void> {
+  /** `repeat`: the key is held since before, and its system sends it again. */
+  async press(keys: string, on: Element = document.activeElement ?? document.body, repeat = false): Promise<void> {
     const parts = keys.split('+')
     const key = parts.pop() ?? ''
     const code = /^[A-Z]$/.test(key) ? `Key${key}` : /^\d$/.test(key) ? `Digit${key}` : key
     on.dispatchEvent(new KeyboardEvent('keydown', {
       key: key.length === 1 ? key.toLowerCase() : key, code, bubbles: true, cancelable: true, composed: true,
-      altKey: parts.includes('Alt'), ctrlKey: parts.includes('Ctrl'), shiftKey: parts.includes('Shift'),
+      altKey: parts.includes('Alt'), ctrlKey: parts.includes('Ctrl'), shiftKey: parts.includes('Shift'), repeat,
     }))
     await settled()
   }
@@ -432,6 +441,9 @@ export function close(): void {
   forgetPromotes()
   forgetStarted()
   forgetHeld()
+  forgetCapture()
+  forgetUnderWay()
+  forgetSecond()
   awaited.clear()
   hide()
   forgetChanges()

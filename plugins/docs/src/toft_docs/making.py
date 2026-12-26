@@ -4,12 +4,13 @@ warning, and making the title again (or `docs.doctor --repair`) finishes it."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 from typing import Any
 
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
-from toft.core.titles import of_title
+from toft.core.titles import TITLE_MAX, of_title
 from toft_docs import clock
 from toft_docs.catalog import LineRow, names_in
 from toft_docs.design_templates import DESIGN, Template
@@ -17,8 +18,10 @@ from toft_docs.documents import Documents, exists_error
 from toft_docs.kinds import STAGE, Kind
 from toft_docs.params import DOCUMENT
 from toft_docs.templates import lines_of
+from toft_docs.titled import EVERY
 from toft_docs.titles import give, put_away
 
+_NUMBERED = re.compile(r" \(\d{1,3}\)\Z")
 ANOTHER = "Pick another title, or write in that one: toft docs save DOC --file FILE"
 
 
@@ -26,7 +29,8 @@ ANOTHER = "Pick another title, or write in that one: toft docs save DOC --file F
 class NewDocument:
     """What a new document is made of; the title, kind and text checked already. `template` is the
     one it was made of, which a design keeps, with its review checklist: the template's, unless
-    `checklist` has another."""
+    `checklist` has another. `unsorted`: it waits in the inbox, by the same row that lists it, so
+    none is there without that. `numbered`: a title that another one has gets a number."""
 
     title: str
     kind: Kind
@@ -35,6 +39,8 @@ class NewDocument:
     description: str | None = None
     template: Template | None = None
     checklist: list[LineRow] | None = None
+    unsorted: bool = False
+    numbered: bool = False
 
     @property
     def stage(self) -> str | None:
@@ -43,7 +49,37 @@ class NewDocument:
 
 
 def make(documents: Documents, new: NewDocument) -> str:
-    """Make the document; its id. DOCUMENT_EXISTS when another active one has the title."""
+    """Make the document; its id. DOCUMENT_EXISTS when another active one has the title, unless it
+    may be `numbered`."""
+    while True:
+        try:
+            return _make(documents, new)
+        except HandlerError as exc:
+            if exc.code != "DOCUMENT_EXISTS" or not new.numbered:
+                raise
+        new = replace(new, title=free(documents, new.title))
+
+
+def free(documents: Documents, title: str) -> str:
+    """`title` with the first number that no active document has it with: `Call Anna (2)`."""
+    stem, number = _NUMBERED.sub("", title), 1
+    documents.unsaid(stem, stem[:100])
+    has = {
+        str(one["name"]).casefold()
+        for one in documents.context.dispatch(
+            "artifacts.find", type=DOCUMENT, name=stem[:100], limit=EVERY
+        ).report["artifacts"]
+    }
+    while True:
+        number += 1
+        after = f" ({number})"
+        numbered = stem[: TITLE_MAX - len(after)] + after
+        if numbered.casefold() not in has:
+            documents.unsaid(numbered)
+            return numbered
+
+
+def _make(documents: Documents, new: NewDocument) -> str:
     documents.with_title(new.title)  # a refusal would name the one that has it
     try:
         id_ = register(documents, new)
@@ -85,6 +121,7 @@ def _register(documents: Documents, new: NewDocument, *, dry_run: bool = False) 
         stage=new.stage,
         tags=new.tags,
         description=new.description,
+        unsorted=new.unsorted,
         dry_run=dry_run,
     ).report
 
@@ -104,9 +141,17 @@ def in_place_of(documents: Documents, new: NewDocument) -> str:
         id_ = register(documents, new)
         add_text(documents, id_, new)
         return id_
-    if row is not None or not add_text(documents, holder, new):
+    if row is not None:
         raise exists_error(holder, ANOTHER)
-    dispatch = documents.context.dispatch
+    dispatch, read = documents.context.dispatch, documents.context.read
+    # before the text: a call that is killed after that would leave a text that waits nowhere
+    marks = new.unsorted and not read("artifacts.get", id=holder).report["unsorted"]
+    if marks:
+        dispatch("artifacts.relink", unsort=[holder])
+    if not add_text(documents, holder, new):  # its own call was quicker: it is that one's
+        if marks:
+            dispatch("artifacts.relink", sort=[holder])
+        raise exists_error(holder, ANOTHER)
     dispatch("artifacts.update", id=holder, kind=new.kind.name)
     if new.stage is not None:
         dispatch("artifacts.set_stage", id=holder, stage=new.stage)

@@ -25,6 +25,7 @@ const STATES: State[] = [...addresses.map((one) => ({ ...one, name: one.address,
 const AT_ONCE: Record<string, string> = {
   'screens/daily/CarryBox.vue leaveThem': '“Look again” brings them back',
   'screens/documents/UnkeptBox.vue add': 'a new one is made beside what there is',
+  'screens/inbox/SortCard.vue dryRun': 'it changes nothing',
   'screens/lakes/ColumnsTab.vue summarize': 'it reads',
   'screens/lakes/ContractTab.vue check': 'it reads',
   'screens/lakes/TablePage.vue check': 'it reads',
@@ -60,7 +61,8 @@ const SAYS: [asked: RegExp, answer: Answers[string]][] = [
 ]
 /** What was sent and taken, but for what only looks or keeps what is typed. */
 const taken: string[] = []
-const LOOKS = /\/(visit|seen|draft|place|aside|binds|look|plan|facts|remember|left|command|days|scan|next|end)$/
+const LOOKS =
+  /\/(visit|seen|draft|place|aside|binds|look|plan|facts|remember|left|command|days|scan|next|end|line)$/
 
 afterEach(() => { live.clear(); leave() })
 

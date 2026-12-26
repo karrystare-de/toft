@@ -33,7 +33,7 @@ it('what is typed in a field of any screen is in no address', async () => {
 }, 30_000)
 /** The line under a SQL box says what the button's Ctrl+Enter runs, and a tenant's row which key its level
  * has in the switcher: that is the same key again. */
-const keysOf = (page: Awaited<ReturnType<typeof open>>) => page.all('.keys:not(.focused)')
+const keysOf = (page: Awaited<ReturnType<typeof open>>) => page.all(page.all('dialog').length ? 'dialog .keys:not(.focused)' : '.keys:not(.focused)') // under one, no key works
   .map((hint) => ({ keys: [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'), box: hint.closest('.sql-keys'), row: hint.matches('.level-key') }))
   .filter(({ keys, box, row }) => (!box || keys !== 'Ctrl+Enter') && (!row || !/^Alt\+[1-9]$/.test(keys))).map(({ keys }) => keys)
 
@@ -53,7 +53,7 @@ it.each(addresses)('$address: every button shows its key, no key is twice, and a
   expect(keys.filter((key) => isLetter(key) && !LETTERS.includes(key))).toEqual([])
   // a switch says whether it is on; nothing else sounds like one
   const switches = page.all('button[aria-pressed]').map((button) => (button.textContent ?? '').replace(/(Alt|Enter).*$|F$/, '').trim())
-  expect(switches.filter((name) => !/^#|^(Columns|Options.*|With a broken link|Follow.*|Log of .*|Open this page beside.*|Mon|Tue|Wed|Thu|Fri|Sat|Sun|(captured|researching|designed|building|validated|reusable|in use|archived) \d+)$/.test(name))).toEqual([])
+  expect(switches.filter((name) => !/^#|^(Columns|Options.*|Unsorted|With a broken link|Follow.*|Log of .*|Open this page beside.*|Note|Task|Idea|Link|File|Today’s log|Mon|Tue|Wed|Thu|Fri|Sat|Sun|(captured|researching|designed|building|validated|reusable|in use|archived) \d+)$/.test(name))).toEqual([])
 })
 
 it('each letter alone that the README names is on a page', async () => {

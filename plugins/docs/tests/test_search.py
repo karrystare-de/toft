@@ -194,8 +194,8 @@ def test_each_filter_leaves_what_it_says(s, personal):
     b = new(s, "B", "orders", kind="note", tags=["q3"])
     s.dispatch("docs.set_fields", doc=a, fields={"stage": "building"}).raise_for_error()
     with closing(sqlite3.connect(catalog_file(module="artifacts"))) as con:
-        con.execute("UPDATE artifacts SET updated_at = '2020-01-01T00:00:00.000+00:00' "
-                    "WHERE id = ?", (b,))  # fmt: skip
+        con.execute("UPDATE artifacts SET updated_at = '2020-01-01T00:00:00.000+00:00', "
+                    "unsorted = 1 WHERE id = ?", (b,))  # fmt: skip
         con.commit()
 
     def left(**filters: Any) -> set[str]:
@@ -206,6 +206,7 @@ def test_each_filter_leaves_what_it_says(s, personal):
     assert left(tags=["oracle"]) == {"A"} and left(tags=["oracle", "q3"]) == set()
     assert left(level="tenant") == {"A", "B"} and left(level="personal") == {"personal:Mine"}
     assert left(stage="building") == {"A"}
+    assert left(unsorted=True) == {"B"} and left(unsorted=False) == {"A", "personal:Mine"}
     assert left(since="1d") == {"A", "personal:Mine"} and left(before="2021-01-01") == {"B"}
     assert left(since="1d", date="created", level="tenant") == {"A", "B"}
     refused(s.dispatch("docs.search", text="orders", kind="nothing"), "KIND_UNKNOWN")

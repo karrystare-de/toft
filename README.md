@@ -30,6 +30,8 @@ uv run toft tenant create acme --display-name "Acme Corp"   # your first tenant,
 uv run toft tenant list
 uv run toft sessions list                   # the open notebook and script sessions
 uv run toft runs list --failed              # what ran, newest first: src/toft/runs/README.md
+uv run toft capture "Ask Bo about the lock" # a thought into the Inbox: plugins/inbox/README.md
+uv run toft log "Restarted the slot"        # a line in today's daily log
 uv run toft doctor                          # every module's doctor: each finding with its fix
 uv run toft --json tenant show acme         # the result contract, for scripts
 uv run toft tenant show --help              # every field, with its help

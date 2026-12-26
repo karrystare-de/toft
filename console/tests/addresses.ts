@@ -6,7 +6,7 @@ import { inPage } from '../src/undos'
 import { GLOBAL, GROUPS } from '../src/screens'
 import { artifactOf, formOf, initiativeOf, LOOK, madeOf, REAL, taskOf, TASKS } from './answers'
 import './drawing'
-import { type Answers, type Asked, open, refused, row, settled } from './page'
+import { type Answers, type Asked, open, refused, row, settled, undoneBy } from './page'
 
 const RUNS = '/api/levels/acme/runs'
 const DOCS = '/api/levels/acme/documents'
@@ -21,6 +21,16 @@ const aDesign: Answers = {
   [`/api/levels/acme/designs/${DESIGN}`]: { ...DESIGNS.design, ticked: 1 }, [`${DOCS}/${DESIGN}`]: DESIGNS.document, [`${DOCS}/${DESIGN}/versions`]: { ...REAL.documents.versions, more: true },
   [`/api/levels/acme/artifacts/${DESIGN}`]: REAL.starts.page, // no project implements it yet
 }
+let filings = 0
+/** An Inbox that takes each change, and says it of another title, so that each has a notice of its own. */
+export const FILES_IT: Answers = Object.fromEntries([
+  ['/api/levels/acme/inbox', REAL.inbox.found],
+  ...(['sort', 'delete'] as const).map((what) => [`POST /api/levels/acme/inbox/${what}`, ({ body }: Asked) => {
+    if ((body as { dry_run?: boolean }).dry_run) return REAL.inbox.dry
+    const [one] = REAL.inbox[what === 'sort' ? 'sorted' : 'deleted'].captures.filter((each) => each.changes)
+    return { ...REAL.inbox.deleted, changed: 1, captures: [{ ...one, name: `One ${filings += 1}` }], ...undoneBy() }
+  }]),
+])
 const STORAGE = '/api/levels/acme/storage'
 const GRAPH = REAL.graph.level
 const [scope] = REAL.storage.scopes.scopes
@@ -190,6 +200,8 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
     at: 'storage/scopes/sales', typed: { name: 'o' },
     answers: { [`${STORAGE}/scopes/sales`]: REAL.storage.scope.sales, [`${STORAGE}/scopes/sales/files`]: { ...REAL.storage.files.top, more: true } },
   },
+  inbox: { at: 'inbox?kind=note', answers: FILES_IT },
+  capture: { at: 'capture', answers: FILES_IT },
   tasks: { at: 'tasks?priority=normal', answers: { '/api/levels/acme/tasks': lots } },
   initiatives: { at: 'initiatives?archived=yes', answers: { '/api/levels/acme/initiatives': REAL.initiatives.with_archived } },
   'initiatives/:id': { at: `initiatives/${MOVING.id}`, answers: { [`/api/levels/acme/initiatives/${MOVING.id}`]: MOVING } },

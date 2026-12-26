@@ -7,6 +7,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import closing
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import Any
@@ -15,12 +16,35 @@ import pytest
 
 import toft_docs
 from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
 from toft.core.tenant import toft_home
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.session import Session
 from toft.testing import TenantCli, inline_session, tenant_cli
 from toft_docs import clock
 
+
+@dataclass(frozen=True, kw_only=True)
+class CallParams(Params):
+    op: str = field(metadata={"help": "Operation."})
+    args: dict[str, Any] = field(
+        default_factory=dict, metadata={"help": "Its params.", "unrecorded": True}
+    )
+
+
+class Call(Handler):
+    """Another module's operation, which calls `op`: with params that only a module may give."""
+
+    name, module, params_cls, safety_tier = "maker.call", "maker", CallParams, "S1"
+
+    def on_handle(self, request: Request[CallParams]) -> Outcome:
+        done = self.context.dispatch(request.params.op, **request.params.args)
+        return Outcome(report=done.report, warnings=done.warnings)
+
+
 MODULES = (toft_docs.MODULE,)
+MAKER = ModuleSpec("maker", ModuleConfig, (Call,))
 MONDAY, FRIDAY = date(2026, 12, 14), date(2026, 12, 11)
 TEXT = "## Problem\n\nThe reload takes 3 h 40 min.\n"
 QUESTIONS = """## Context
@@ -66,6 +90,13 @@ def on(monkeypatch) -> Callable[..., None]:
 
     move(MONDAY)
     return move
+
+
+@pytest.fixture
+def maker(s) -> Iterator[Callable[..., ExecutionResult]]:
+    """`maker(op, **args)`: the call as another module makes it, in the level of `s`."""
+    with inline_session(modules=(*MODULES, MAKER)) as session:
+        yield lambda op, **args: session.dispatch("maker.call", op=op, args=args)
 
 
 def ok(result: ExecutionResult) -> dict[str, Any]:

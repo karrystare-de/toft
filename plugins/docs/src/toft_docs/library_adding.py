@@ -186,7 +186,7 @@ class Adding(LibraryChange):
         with incoming.ready() as looked:
             id_, title, numbered = titles.register(
                 title, looked.type.kind, tags=details.tags, description=details.description,
-                take_over=p.take_over,
+                take_over=p.take_over, unsorted=p.unsorted,
             )  # fmt: skip
             source = details.source if details.source is not None else incoming.came_from
             keep(self.documents, id_, stored, incoming.name, looked, source)

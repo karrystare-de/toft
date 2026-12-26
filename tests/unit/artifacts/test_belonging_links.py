@@ -91,6 +91,35 @@ def test_links_and_the_inbox_change_together_and_go_back(s):
     assert ok(s.dispatch("artifacts.get", id=a))["unsorted"] is True
 
 
+def test_a_look_refuses_what_the_change_would_be_and_changes_nothing(s):
+    a, b, c = reg(s, "a", unsorted=True), reg(s, "b"), reg(s, "c")
+    old = ok(s.dispatch("artifacts.link", source=a, type="part_of", target=b))["link_id"]
+    before = rows("SELECT * FROM artifacts"), rows("SELECT * FROM links")
+    asked = {"add": [part(a, c)], "drop": [old], "sort": [a], "look": True}
+    said = ok(relink(s, **asked))
+    assert [one["id"] for one in said["dropped"]] == [old] and said["sorted"] == [a]
+    assert (rows("SELECT * FROM artifacts"), rows("SELECT * FROM links")) == before
+    ok(s.dispatch("artifacts.unlink", link_id=old))
+    err(relink(s, **asked), "LINK_GONE")
+
+
+def test_a_change_that_is_taken_back_is_as_if_it_had_not_been(s):
+    a, b = reg(s, "a"), reg(s, "b")
+
+    def changed() -> dict[str, str]:
+        return dict(rows("SELECT id, updated_at FROM artifacts"))
+
+    before = changed()
+    ok(relink(s, unsort=[a, b]))
+    left = changed()
+    assert left[a] > before[a] and left[b] > before[b]
+    times = {id_: [before[id_], left[id_]] for id_ in (a, b)}
+    ok(s.dispatch("artifacts.tag", id=b, tags=["later"]))  # b was changed since
+    later = changed()[b]
+    ok(relink(s, sort=[a], takes_back=times))
+    assert changed() == before | {b: later}
+
+
 def test_a_link_that_is_there_is_not_made_twice(s):
     a, c = reg(s, "a"), reg(s, "c")
     first = ok(relink(s, add=[part(a, c)]))["added"][0]
@@ -150,3 +179,21 @@ def test_links_of_personal_s_that_can_t_be_read_are_an_error_not_none(home):
     rows("PRAGMA user_version = 1", level="personal")
     with Session("acme") as s:
         err(s.read("artifacts.linked", ids=[f"personal:{one}"]), "CATALOG_OUTDATED")
+
+
+def test_tags_are_changed_with_the_links_and_not_when_they_are_others_by_now(s):
+    a, b = reg(s, "a"), reg(s, "b")
+    ok(s.dispatch("artifacts.tag", id=a, tags=["oracle"]))
+
+    def tags():
+        return ok(s.dispatch("artifacts.get", id=a))["tags"]
+
+    to_dwh = {a: {"was": ["oracle"], "now": ["dwh"]}}
+    ok(relink(s, tags=to_dwh, look=True))
+    assert tags() == ["oracle"]
+    ok(relink(s, tags=to_dwh))
+    assert tags() == ["dwh"]
+    err(relink(s, tags=to_dwh, add=[part(a, b)]), "TAGS_CHANGED")
+    assert linked(s, a) == []
+    ok(relink(s, tags={a: {"was": ["dwh"], "now": []}}))
+    assert tags() == []
