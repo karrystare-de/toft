@@ -156,6 +156,7 @@ def index_before(con: sqlite3.Connection) -> None:
         " content_rowid = 'num', tokenize = 'unicode61 remove_diacritics 2')"
     )
     con.execute("INSERT INTO documents_search (documents_search) VALUES ('rebuild')")
+    con.execute("DROP TABLE places")  # a later migration made it
 
 
 def catalog_file(level: str = "t", module: str = "docs") -> Path:

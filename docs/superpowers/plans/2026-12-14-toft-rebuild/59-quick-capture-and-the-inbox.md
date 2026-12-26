@@ -87,4 +87,5 @@ Tasks: words at a line's end, and many at once
   until it is captured (`underway.ts`), sent again by one word (`once`). A box over a page that closes by
   the key that sends it calls `useSecond` (`moment.ts`), so that a second press reaches nothing below.
   The card of the Inbox fills in the title, the day and the tags (`inbox.sort title, due, tags`). A
-  library file has "Make a task" under More, without a key: Alt+F picks files there.
+  library file has "Make a task" under More, without a key: Alt+F picks files there. For 116:
+  `takeNote(level, text)` (`capturing.ts`) opens the box with a note that says `text`.

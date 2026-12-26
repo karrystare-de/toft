@@ -2922,6 +2922,7 @@
       "draft_at": null,
       "edit": 3,
       "renamed": false,
+      "place": null,
       "text": "# Keep\r\n\nFor seven years.",
       "warnings": []
     },
@@ -2949,6 +2950,7 @@
       "draft_at": null,
       "edit": 3,
       "renamed": false,
+      "place": null,
       "text": null,
       "warnings": []
     },
@@ -2974,6 +2976,7 @@
       "draft_at": null,
       "edit": 2,
       "renamed": false,
+      "place": null,
       "text": "## Problem\n\n## Approach\n\n## Next steps\n",
       "warnings": []
     },
@@ -9040,6 +9043,7 @@
       "draft_at": null,
       "edit": 4,
       "renamed": false,
+      "place": null,
       "text": "## Plan\n\nMine\n",
       "warnings": []
     }
@@ -11038,6 +11042,7 @@
       "draft_at": null,
       "edit": 3,
       "renamed": false,
+      "place": null,
       "text": "## Context\n\nReload <b>less</b>.\n\n## Goals and non-goals\n\n## Sources and targets\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Diagrams\n\n### Context\n\n```mermaid\nflowchart LR\n  source[Source system] --> this[This system]\n  this --> reader[Who uses it]\n```\n\n### Data flow\n\n```mermaid\nflowchart LR\n  source[(Source)] --> stage[Staging]\n  stage --> target[(Target)]\n```\n\n### Sequence\n\n```mermaid\nsequenceDiagram\n  participant A as Caller\n  participant B as This system\n  A->>B: asks\n  B-->>A: answers\n```\n\n### ER\n\n```mermaid\nerDiagram\n  PARENT ||--o{ CHILD : has\n  PARENT {\n    int id PK\n  }\n  CHILD {\n    int id PK\n    int parent_id FK\n  }\n```\n\n### State\n\n```mermaid\nstateDiagram-v2\n  [*] --> waiting\n  waiting --> running\n  running --> done\n  running --> failed\n  done --> [*]\n```\n\n## Schedule and backfill\n\n## Risks and failure modes\n\n## Open questions\n\nTwo\n",
       "warnings": []
     },
@@ -15540,6 +15545,7 @@
       "draft_at": null,
       "edit": 1,
       "renamed": false,
+      "place": null,
       "text": "## Open questions\n\n- [ ] Which <b>schema</b>?\n- [x] Who owns it\n- [ ] UTC?\n",
       "warnings": []
     },
@@ -19984,10 +19990,10 @@
       "made": false,
       "version": 4,
       "edit": 4,
-      "undo": "01K00000000000000000000338",
+      "undo": "01K00000000000000000000337",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000338",
+          "run_id": "01K00000000000000000000337",
           "level": "depot",
           "operation": "docs.daily_line",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -20000,10 +20006,10 @@
       "seen": 1,
       "left": 0,
       "since": "2026-12-22T14:00:00.000+00:00",
-      "undo": "01K00000000000000000000339",
+      "undo": "01K00000000000000000000338",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000339",
+          "run_id": "01K00000000000000000000338",
           "level": "depot",
           "operation": "day.seen",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -20018,26 +20024,6 @@
       "at": "2026-12-22T14:00:00.000+00:00",
       "failures": {
         "runs": [
-          {
-            "run_id": "01K00000000000000000000337",
-            "operation": "day.tick",
-            "level": "tenant",
-            "status": "failed",
-            "started": "2026-12-22 14:00:00",
-            "duration": "12ms",
-            "about": "2026-12-22",
-            "module": "day",
-            "runs_in": "main",
-            "environment": null,
-            "opened_by": "console",
-            "notebook": null,
-            "started_at": "2026-12-22T14:00:00.000+00:00",
-            "error_code": "LINE_CHANGED",
-            "error": "the line was changed since it was listed, or is gone, so nothing was ticked",
-            "ended_at": "2026-12-22T14:00:07.000+00:00",
-            "ran_well": null,
-            "older": false
-          },
           {
             "run_id": "01K00000000000000000000331",
             "operation": "storage.show",
@@ -20082,7 +20068,7 @@
             "older": false
           }
         ],
-        "total": 3,
+        "total": 2,
         "since": "2026-12-22T14:00:00.000+00:00",
         "back_to": null,
         "older": 0,

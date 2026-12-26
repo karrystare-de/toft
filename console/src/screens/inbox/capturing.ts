@@ -22,6 +22,8 @@ export interface Capturing {
   /** It was opened by "Make a task" of that page, and says this to begin with. What is typed there is a
    * draft of its own, so it is not mixed with a thought that was left in the level's box. */
   task?: string
+  /** What it says to begin with, as if it was typed there (`takeNote`). */
+  text?: string
 }
 /** What the box is open for; null while it is closed. */
 export const capturing = shallowRef<Capturing | null>(null)
@@ -59,6 +61,12 @@ export async function readTyped(to: Capturing): Promise<void> {
  * says whether a text was left there, so that no letter is lost: when both are there, both show. */
 export function makeTask(level: string, about: About, text = ''): void {
   capturing.value ??= { level, about, task: text }
+}
+/** Open the level's box with a note that says `text`, for a page that has the words already. It is what is
+ * typed there from then on: nothing is captured before its reader says so. A text or a file that was left
+ * in the box stands below it, as it was. */
+export function takeNote(level: string, text: string, fromGlobal = false): void {
+  capturing.value ??= { level, text, fromGlobal }
 }
 export const inboxOf = (level: string): string => `${visible(labelOf(level))}’s Inbox`
 

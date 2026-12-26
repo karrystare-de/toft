@@ -3,6 +3,7 @@
 import { EditorView } from '@codemirror/view'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Editor, openEditor } from '../src/editor/editor'
+import './selection'
 
 let editor: Editor | undefined
 let said: boolean[] = []
