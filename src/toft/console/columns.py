@@ -135,7 +135,7 @@ class Columns:
                 more = len(row["columns"]) - len(before.columns)
                 if more > room:
                     room = self._room(mine, wanted=more)
-                now = _told(before, row, keeps=more <= room)
+                now = _told(before, row, keeps=more <= max(room, 0))  # two looks may fill it
                 room -= len(now.columns) - len(before.columns)
                 mine.tables[now.name] = now
             mine.todo = [*said["left"], *mine.todo[ASKED:]]

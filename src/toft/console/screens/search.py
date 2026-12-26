@@ -234,7 +234,8 @@ def in_columns(asked: Asked) -> Report:
     if asked.given.get("text") and (over := sum(one.over for one in looks)):
         asked.warnings.append(_no_room(over))
     if found and (kept := _kept(asked, TABLE)) is not None:
-        found = [one for one in found if one["id"] in {*kept}]
+        ids = {*kept}
+        found = [one for one in found if one["id"] in ids]
     limit = limit_of(asked)
     return {
         "artifacts": found[:limit],

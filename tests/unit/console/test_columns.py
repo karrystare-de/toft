@@ -174,6 +174,14 @@ def test_a_level_nobody_asks_of_any_more_gives_its_room_to_the_one_that_is_looke
     assert found(known, "customer", level="beta") and found(known, "customer") == {}
 
 
+def test_a_table_that_can_not_be_looked_into_is_no_table_without_room(monkeypatch):
+    known = Columns()
+    known.look("acme", Lakes(SALES))
+    monkeypatch.setattr(columns_module, "NAMES", 5)  # as after two levels that filled it at once
+    said = known.look("beta", Lakes({"sales.broken": [], "sales.last": ["customer"]}))
+    assert (said.lost, said.over) == (1, 1)
+
+
 def test_two_pages_that_ask_at_once_look_once():
     known, lakes = Columns(), Lakes(SALES)
     inside, go = threading.Event(), threading.Event()
