@@ -22,6 +22,7 @@ from toft.dispatch import (
     Tally,
     TallyHandler,
 )
+from toft.testing import inline_session
 
 SPAN = Span(date(2026, 10, 24), date(2026, 10, 26))
 
@@ -99,6 +100,25 @@ def test_only_an_operation_made_for_it_tells(module, says):
     with Dispatcher(None, {}, NullRunStore()) as d, pytest.raises(HandlerError) as refused:
         d.register(module)
     assert refused.value.code == "INVALID_TALLY" and says in str(refused.value.hint)
+
+
+class Far(Handler):
+    """Read where its data is."""
+
+    name = "notes.far"
+    module = "notes"
+    safety_tier = "S0"
+    runs_in = "runtime"
+
+    def on_handle(self, request) -> Outcome:
+        return Outcome(report={"ran": True})
+
+
+def test_a_module_that_tells_runs_in_a_runtime_too():
+    """There the operation that tells is a stand-in for main's, which nobody asks."""
+    notes = ModuleSpec("notes", ModuleConfig, (Told, Far), tally=Tallied("notes.tally"))
+    with inline_session(modules=(notes,)) as s:
+        assert s.dispatch("notes.far").raise_for_error().report["ran"]
 
 
 def test_a_number_has_one_module_that_tells_it():

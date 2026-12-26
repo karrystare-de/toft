@@ -341,6 +341,7 @@ def test_the_tenant_commands_are_a_managing_module():
         "tenant.create": "S1",
         "tenant.list": "S0",
         "tenant.show": "S0",
+        "tenant.overview": "S0",
         "tenant.archive": "S1",
         "tenant.unarchive": "S1",
         "tenant.set_colour": "S1",

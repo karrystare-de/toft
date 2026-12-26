@@ -457,8 +457,11 @@ class TicketRun:
             return runs_here(h) or (h.name == self.ticket.operation and runs_as_job(h))
 
         handlers = tuple(h if real(h) else self._stand_in(h) for h in spec.handlers)
-        # no executor and no run store inside a runtime: runtime operations run right here
-        return dataclasses.replace(spec, handlers=handlers, executor=None, run_store=None)
+        # no executor and no run store inside a runtime: runtime operations run right here, and the
+        # global view is never asked from there
+        return dataclasses.replace(
+            spec, handlers=handlers, executor=None, run_store=None, tally=None
+        )
 
     def _stand_in(self, real: type[Handler]) -> type[Handler]:
         attrs = {
