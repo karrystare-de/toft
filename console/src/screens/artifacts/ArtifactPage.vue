@@ -36,6 +36,7 @@ import StageField from './StageField.vue'
 import SupersedeForm from './SupersedeForm.vue'
 import TouchedBy from './TouchedBy.vue'
 import { useVisit } from './visit'
+import WhereNote from './WhereNote.vue'
 import { useWords } from './words'
 
 const props = defineProps<{ level: string; id: string }>()
@@ -61,6 +62,12 @@ const bare = computed(() => artifact.value?.id.replace(/^personal:/, '') ?? '')
 /** Why nothing of it can be changed here. */
 const fixed = computed(() =>
   (personal.value ? `Personal’s is read-only in ${name.value}: open it in Personal` : notActive(props.level)))
+
+const at = computed(() => page.value?.whereabouts)
+/** Why nobody makes it active here: what it stands for is not there. */
+const lost = computed(() => ({
+  there: null, trash: 'It is in the trash: restore it first', gone: 'It is gone for good', away: 'It is not there any more',
+}[at.value?.state ?? 'there']))
 
 const { change, making } = useChanges(() => props.level, now)
 const superseding = ref(false)
@@ -151,12 +158,13 @@ const facts = computed(() => {
           <span class="pill is-quiet">{{ visible(artifact.type) }}</span>
           <StatusPill :status="artifact.status" />
         </div>
-        <RouterLink v-if="page && hasPage(artifact)" class="button" :to="openIn(level, artifact)">Open the {{ artifact.type.replace('_', ' ') }}</RouterLink>
+        <RouterLink v-if="page && hasPage(lost ? { ...artifact, status: 'archived' } : artifact)" class="button" :to="openIn(level, artifact)">Open the {{ artifact.type.replace('_', ' ') }}</RouterLink>
         <KeyButton v-if="!adding" ref="addButton" act="addLink" look="main" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
         <KeyButton v-if="!superseding" ref="supersedeButton" act="supersede" :unavailable="fixed ?? (active ? null : `It is ${artifact.status}`)" @press="superseding = true">Supersede…</KeyButton>
-        <KeyButton :act="active ? 'remove' : 'restore'" :unavailable="fixed ?? making ?? looking" @press="toggleArchive">{{ active ? 'Archive' : artifact.status === 'archived' ? 'Unarchive' : 'Make active' }}</KeyButton>
+        <KeyButton :act="active ? 'remove' : 'restore'" :unavailable="fixed ?? (active ? null : lost) ?? making ?? looking" @press="toggleArchive">{{ active ? 'Archive' : artifact.status === 'archived' ? 'Unarchive' : 'Make active' }}</KeyButton>
         <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
       </div>
+      <WhereNote v-if="at && lost" :level="level" :artifact="artifact" :at="at" />
       <MadeFrom :id="artifact.id" :level="level" />
       <SupersedeForm v-if="superseding" :level="level" :artifact="artifact" @pick="supersede" @cancel="superseding = false" />
       <div class="cards">
@@ -169,7 +177,7 @@ const facts = computed(() => {
         <section class="card" aria-label="Details">
           <h2>Details</h2>
           <InitiativeField v-if="artifact.type !== 'initiative'" :id="artifact.id" :level="level" :page="page" :fixed="fixed" :making="making" :change="change" />
-          <StageField :artifact="artifact" :stages="words.stages" :unfinished="page?.unfinished ?? []" :fixed="fixed" :change="change" :making="making" />
+          <StageField :artifact="artifact" :stages="words.stages" :unfinished="page?.unfinished ?? []" :fixed="fixed ?? (active ? null : lost)" :change="change" :making="making" />
           <dl>
             <template v-if="artifact.superseded_by">
               <dt>Superseded by</dt>

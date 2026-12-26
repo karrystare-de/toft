@@ -44,6 +44,7 @@ from toft.core.search import (
     index_text,
     phrase,
 )
+from toft.core.search import Typed as TypedWords
 from toft.dispatch.named import RevNumbers, next_rev
 
 SEARCH = "query_words"
@@ -478,7 +479,7 @@ class QueryCatalog(IndexedCatalog):
             f" WHERE {SEARCH} MATCH ?",
             (_term(word, starts),),
         )
-        return {r["id"] for r in rows}
+        return self.sure({r["id"] for r in rows}, TypedWords([word], starts=starts))
 
     def ranked(self, words: Collection[str], *, starts: bool = False) -> dict[str, float]:
         """The queries whose SQL holds any of `words` (with `starts`, a word that starts so), each

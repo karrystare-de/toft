@@ -65,7 +65,7 @@ class ArtifactsHandler(Handler):
         levels = Levels(tenant, own)
         try:
             if self.undoable:
-                params = self.looked_up(levels, request.params)  # before the catalog is locked
+                params = self.looked_up(levels, request)  # before the catalog is locked
                 report = self.kept(levels, dataclasses.replace(request, params=params))
             else:
                 report = self.run(levels, request.params, request)
@@ -79,10 +79,10 @@ class ArtifactsHandler(Handler):
         status = Status.PARTIAL if errors else Status.SUCCESS
         return Outcome(status, report, warnings, errors, artifacts=touched)
 
-    def looked_up(self, levels: Levels, params: Any) -> Any:
-        """`params` with what `run` needs of another module looked up. `kept` holds the catalog's
+    def looked_up(self, levels: Levels, r: Request) -> Any:
+        """The params with what `run` needs of another module looked up. `kept` holds the catalog's
         lock over `run`, so an undoable operation's `run` dispatches nothing."""
-        return params
+        return r.params
 
     def kept(self, levels: Levels, r: Request) -> Report:
         """`run` in one transaction, with what it replaced: its report's `undo` is the run id

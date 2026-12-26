@@ -15,6 +15,7 @@ from toft.vault.doctor import HANDLERS as DOCTOR
 from toft.vault.exports import HANDLERS as EXPORTS
 from toft.vault.handlers import ARTIFACT_TYPE, HANDLERS
 from toft.vault.overview import HANDLERS as PAGES
+from toft.vault.overview import WhereIs
 from toft.vault.restoring import HANDLERS as RESTORING
 
 # profile names come from the artifacts (a profile is an artifact of type `profile`), and
@@ -32,6 +33,7 @@ MODULE = ModuleSpec(
     HANDLERS + EXPORTS + RESTORING + DOCTOR + PAGES,
     catalog=VaultCatalog,
     artifact_types=(ARTIFACT_TYPE,),
+    whereabouts={ARTIFACT_TYPE: WhereIs.name},
     names=NAMES,
 )
 

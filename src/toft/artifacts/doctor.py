@@ -33,11 +33,12 @@ from typing import Any
 from toft.artifacts.base import ERRORS, REPAIR, WARNINGS, ArtifactsHandler, Report, move, writer
 from toft.artifacts.catalog import SEARCH, ArtifactCatalog
 from toft.artifacts.fields import name_key
-from toft.artifacts.levels import RUN, UPGRADE, Levels
+from toft.artifacts.levels import RUN, UPGRADE, Found, Levels
+from toft.artifacts.whereabouts import whereabouts
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.dispatch import Request
+from toft.dispatch import Request, Where
 
 STORAGE = "storage"  # the module whose scopes are artifacts
 GONE = "gone"  # why storage archived an artifact: its scope went
@@ -201,15 +202,15 @@ class Doctor(ArtifactsHandler):
             return f"storage {synced.report['done']}"
         row = cat.artifact(f.id)
         assert row is not None  # found a moment ago, and doctor removes none
-        status, because = {
-            Action.ARCHIVE: ("archived", GONE),
-            Action.ACTIVATE: ("active", "chosen"),
-            Action.CLEAR: ("active", "chosen"),
-        }[f.action]
+        archive = f.action is Action.ARCHIVE
+        if f.action is Action.CLEAR:  # one in the trash is active once it is restored
+            archive = whereabouts(self.context, Found(row)).state is not Where.THERE
+        status, because = ("archived", GONE) if archive else ("active", "chosen")
         with cat.transaction():
             move(cat, row, writer(r), status=status, because=because)
         if f.action is Action.CLEAR:
-            return f"cleared superseded_by {row.superseded_by}: it is active again"
+            now = "archived, as it is not there" if archive else "active again"
+            return f"cleared superseded_by {row.superseded_by}: it is {now}"
         return f"made it {status}"
 
 

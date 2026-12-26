@@ -8,6 +8,7 @@ after it held it against what is there now:
 - a tag it added goes and one it removed comes back, whatever happened to the other tags;
 - any other column goes back only while it still holds what the change set, else CHANGED_SINCE:
   to undo it would take the later change back too;
+- one whose thing went to the trash since stays archived (`toft.artifacts.whereabouts`);
 - a link it added goes, and one it dropped comes back as it was (its id, its writer, its time);
 - when nothing else changed the artifact since, it is said to be last changed when it was before:
   so the change before this one finds it as it left it, and can be undone next.
@@ -27,8 +28,9 @@ from dataclasses import dataclass, field
 from toft.artifacts import fields
 from toft.artifacts.base import ArtifactsHandler, Report, change, refuse_cycle
 from toft.artifacts.catalog import CHANGES_KEPT, ArtifactCatalog, ArtifactRow, ChangeRow, LinkRow
-from toft.artifacts.levels import Levels
+from toft.artifacts.levels import Found, Levels
 from toft.artifacts.reads import Read
+from toft.artifacts.whereabouts import refuse_away
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Request
@@ -57,6 +59,7 @@ class Undo(ArtifactsHandler):
 
     def run(self, levels: Levels, p: UndoParams, r: Request) -> Report:
         cat = self.catalog(levels)
+        self.refuse_away(cat, p.run_id, r)
         with cat.transaction():
             kept = cat.kept_change(p.run_id.strip().upper())
             if kept is None:
@@ -70,6 +73,16 @@ class Undo(ArtifactsHandler):
             take_back(cat, kept)
             cat.drop_change(kept.run_id)
         return {"id": kept.artifact, "undone": kept.operation, "run_id": kept.run_id}
+
+    def refuse_away(self, cat: ArtifactCatalog, run_id: str, r: Request) -> None:
+        """As `artifacts.set_status` refuses it, for an artifact whose thing went since and that
+        would be archived no more. Asked before the catalog is locked."""
+        kept = cat.kept_change(run_id.strip().upper())
+        for artifact_id, columns in kept.journal.rows.items() if kept is not None else ():
+            row = cat.artifact(artifact_id)
+            before, _ = columns.get("status", ("archived", None))
+            if row is not None and before != "archived":
+                refuse_away(self.context, Found(row), r.caller)
 
 
 class Undoable(Read):

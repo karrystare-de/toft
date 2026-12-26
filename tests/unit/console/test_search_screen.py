@@ -478,7 +478,7 @@ def test_an_overwritten_index_is_said_and_empties_no_other_place(real, which, te
         assert con.execute(zero).rowcount
 
     def ask(path: str) -> Any:
-        return real.get(f"{ACME}{path}?text={text}&part=true&limit=8")
+        return real.get(f"{ACME}{path}?text={text}&part=true")
 
     names = {
         path: {one["name"] for one in ask(path).json().get("artifacts", ())}

@@ -709,7 +709,8 @@ class ArtifactCatalog(IndexedCatalog):
             "ORDER BY as_typed DESC, search_rank, a.updated_at DESC, a.id DESC LIMIT ?",
             (*asked, query, *values, limit),
         )
-        return [SearchHit(_row(r), bool(r["as_typed"]), r["search_rank"]) for r in rows]
+        found = [SearchHit(_row(r), bool(r["as_typed"]), r["search_rank"]) for r in rows]
+        return self.sure(found, typed)
 
     def of_module(self, module: str) -> list[ArtifactRow]:
         return self._rows("module = ?", (module,))
