@@ -5,8 +5,8 @@
 // in `acts.ts`; what works now, in words, is `keysNow`; and which letter is typed to nobody, and so is no
 // page's, is in `letters.ts`.
 import { type ComponentInternalInstance, getCurrentInstance, inject, type InjectionKey, nextTick, onBeforeUnmount, onUnmounted, provide, shallowReactive, watch } from 'vue'
-import { type Act, ACTS, LEVELS } from './acts'
-import { cameTo, clicked, INTO_TEXT, isTyped, mayCome, takesLetters, typing, unheard } from './letters'
+import { type Act, ACTS, HARMS, LEVELS } from './acts'
+import { cameTo, clicked, INTO_TEXT, isTextAwaited, isTyped, mayCome, meant, takesLetters, toText, typing, unheard } from './letters'
 import { isSecond, isSecondClick } from './moment'
 import { broken } from './opened'
 
@@ -226,6 +226,10 @@ function linesOf(some: Bound[]): KeyLine[] {
   }
   return [...lines.values()]
 }
+/** Of several with one key, the one that has it. */
+const onTopOf = (able: readonly Bound[]): Bound[] => able.filter((one, place) => !able.some((other, where) => keysOf(other) === keysOf(one)
+  && (viewOf(other).above > viewOf(one).above || (viewOf(other).above === viewOf(one).above && where > place))))
+const everywhere = (one: Bound): boolean => viewOf(one) === SHELL || !!viewOf(one).anywhere
 /** Every key that does something now, in groups, as the sheet shows them: `named` is what is open over
  * the page, whose keys are the only ones then. */
 export function keysNow(named?: string): KeyGroup[] {
@@ -238,11 +242,9 @@ export function keysNow(named?: string): KeyGroup[] {
   const taken = new Set(inside?.lines().flatMap(([, keys]) => keys.split(' | ')))
   const able = bound.filter((one) => isHere(viewOf(one)) && (one.enabled?.() ?? true) && words(one)
     && !taken.has(keysOf(one)) && (inside?.leaves?.includes(one.act) ?? true))
-  const first = able.filter((one, place) => !able.some((other, where) => keysOf(other) === keysOf(one)
-    && (viewOf(other).above > viewOf(one).above || (viewOf(other).above === viewOf(one).above && where > place))))
+  const first = onTopOf(able)
   const waits = first.filter((one) => isKept(one, at) && !['Enter', 'Escape', '?'].includes(keysOf(one)))
   const works = first.filter((one) => !isKept(one, at))
-  const everywhere = (one: Bound) => viewOf(one) === SHELL || !!viewOf(one).anywhere
   const isOpen = (one: Bound) => !everywhere(one) && viewOf(one).above > 1
   const groups: KeyGroup[] = [
     { name: named ?? 'What is open here', lines: linesOf(works.filter(isOpen)) },
@@ -255,6 +257,72 @@ export function keysNow(named?: string): KeyGroup[] {
   const [one] = groups.filter(({ lines }) => lines.length)
   if (one && waits.length) one.later = `Once you are out of here: ${linesOf(waits).map(({ does, keys }) => `${shownKeys(keys).join('+')}, ${does}`).join('; ')}.`
   return groups.filter(({ lines, later: how }) => lines.length || how)
+}
+
+// -- pressed from elsewhere: Ctrl+K lists what the page can do, and begins things on other pages
+/** What a button of the page does now, in its own words. */
+export interface PageAct {
+  act: Act
+  does: string
+  /** Whether pressing it from elsewhere only goes to it, for who sees the button to press it. */
+  goes: boolean
+  press: () => void
+}
+/** Those that answer what is open, or go to a level, are nothing that a page can do. */
+const NONE: readonly Act[] = ['cancel', 'confirm', 'yes', ...LEVELS]
+/** What ends or replaces something, or runs something. */
+const SEEN: readonly Act[] = [...HARMS, 'doIt', 'run']
+/** The buttons of the page with the focus that can be pressed now, in the order of `acts.ts`. `isUnder`: of
+ * the page under the box that is on top. */
+export function pageActs(isUnder = false): PageAct[] {
+  const over = isUnder ? modals.pop() : undefined
+  const able = bound.filter((one) => one.button && !NONE.includes(one.act) && !everywhere(one) && isAble(one) && words(one))
+  if (over) modals.push(over)
+  return onTopOf(able).sort((a, b) => ORDER.indexOf(a.act) - ORDER.indexOf(b.act)).map((one) => {
+    const goes = SEEN.includes(one.act)
+    const does = words(one)
+    // one that says something else by now (`Unpin sales`) does that: its reader sees it first
+    return { act: one.act, does, goes, press: () => { if (bound.includes(one)) void (goes || !isAble(one) || words(one) !== does ? goTo : run)(one) } }
+  })
+}
+/** The focus goes to its button; one in a menu that is closed is there once that is open. */
+async function goTo(one: Bound): Promise<void> {
+  const button = one.button?.()
+  if (!(button instanceof HTMLElement)) return
+  const closed = button.closest('.menu-place')?.querySelector('[aria-expanded=false]')
+  const menu = closed && bound.find((other) => other.button?.() === closed)
+  if (menu) {
+    run(menu)
+    for (let i = 0; i < 2; i += 1) await nextTick() // it gives the focus to its first line first
+  }
+  button.focus()
+}
+/** The button of `act` that says `does`, on a page. */
+export interface Wanted { act: Act; does: string }
+/** Press it as its key does, if the page with the focus has it and it can be pressed. */
+export function pressNow({ act, does }: Wanted): boolean {
+  const one = bound.find((other) => other.act === act && !!other.button && !everywhere(other) && isAble(other) && words(other) === does)
+  if (!one) return false
+  mayCome(act) // the field that it opens
+  run(one)
+  return true
+}
+const COMES = 15_000 // ms that a page may take until it has the button
+const LOOK = 30 // ms
+/** The same for a page that is still to be opened: what is typed until then is for what the button opens.
+ * What this gives is to be called once the page is there. Esc, a click or a key that means something else
+ * gives it up. */
+export function pressSoon(wanted: Wanted): () => void {
+  toText(wanted.act)
+  return () => {
+    const end = performance.now() + COMES
+    const look = () => {
+      if (!isTextAwaited(wanted.act) || pressNow(wanted)) return
+      if (performance.now() < end) window.setTimeout(look, LOOK)
+      else meant()
+    }
+    look()
+  }
 }
 
 // -- a letter after a key, as after G
@@ -348,11 +416,15 @@ function pressed(event: KeyboardEvent): void {
   if (/^(.|Delete)$/.test(keysOf(found)) && isTyped()) return unheard(event)
   event.preventDefault()
   if (event.repeat) return
-  byKey = found.button?.() ?? null
-  window.setTimeout(() => { byKey = null }) // what it opens is there by then
-  found.run()
+  down = event.code // while it is held it presses nothing of what comes of it
+  run(found)
 }
 let byKey: Element | null = null // the button that a key presses now
+function run(one: Bound): void {
+  byKey = one.button?.() ?? null
+  window.setTimeout(() => { byKey = null }) // what it opens is there by then
+  one.run()
+}
 
 /** What opens a dialog now, which has the focus back as that goes: what has it, or the button whose
  * key was pressed while nothing had it. */

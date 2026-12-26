@@ -3415,7 +3415,7 @@ to select which package to install")*.
 | Plugin | Features (dependencies) | Runs in a runtime | Runs in main | Catalog, scope | Artifact types |
 |---|---|---|---|---|---|
 | db | `db` (pyarrow), `db[oracle]` (oracledb), `db[postgres]` (psycopg), `db[sqlite]` (none) | probe, list, show, fetch_*, download | connector_schema | none | none |
-| dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_*, write (ADR 0004) and download *(ticket 122)*, show, history, tables, facts, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
+| dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_*, write (ADR 0004) and download *(ticket 122)*, show, history, tables, facts, columns, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
 | files | `files` (pyarrow), `files[excel]` (openpyxl), `files[xml]` (defusedxml) | fetch_* | show, write (Parquet, CSV, JSON, XML, Excel), pack, unpack | none | none |
 | query | `query` (none): a job whose plan asks `query.text` gets it | none | save, show, list, search, diff, rename, text, compare and binds (hidden: of a text that is not saved), draft, drafts, typed, remember (hidden), fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
 | httpapi | `httpapi` (pyarrow) | probe, fetch_*, download | connector_schema | none | none |
@@ -3426,7 +3426,7 @@ to select which package to install")*.
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, name_version, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; the library's add, list, show, rename, set_source, delete, restore and put_back *(ticket 53)*; later context | DocsCatalog; `library` | document, library_file |
-| work | `work` (none) | none | list, show, counts, create, update, set_status, undo, doctor; initiatives, initiative_show, _create, _update, _set_status, _link, _unlink, _counts | WorkCatalog | task, initiative |
+| work | `work` (none) | none | list, search, show, counts, create, update, set_status, undo, doctor; initiatives, initiative_show, _create, _update, _set_status, _link, _unlink, _counts | WorkCatalog | task, initiative |
 | schedule | `schedule` (none) | none | list, show, create, update, remove, put_back, notes, import, free, unplanned, undo, doctor; names, read, undoable and import_sent (hidden) | ScheduleCatalog | schedule_entry |
 
 Six plugins (query, backup, lookups, docs, work and schedule) have no execution part of
@@ -8346,7 +8346,9 @@ criteria come from this text and its mockup.
 - **Ctrl+K** opens search and commands from anywhere: any artifact by part of its name, any
   operation, recent and pinned items. An operation whose params or answer are rows for code
   is not offered *(call, ticket 47)*: a notebook runs it. A screen that what is typed begins comes
-  first, and a thing opens on the screen of its type (see "One set of keys") *(owner, ticket 115)*.
+  first, and a thing opens on the screen of its type (see "One set of keys") *(owner, ticket 115)*. It
+  also finds a saved query by its SQL, a task by its description and a table by a column, begins the plain
+  acts, lists what the page can do, and ends with a new note *(owner, ticket 116)*.
 - **A card is moved without a mouse** *(owner, ticket 56)*: Space picks it up, the arrows move it,
   Space sets it down, Esc puts it back. Nothing changes until it is set down.
 - **What is typed in a run form and not run** is there for who comes back to the form, by level and
@@ -8517,6 +8519,59 @@ a field, an editor, a grid or a box is never the way to another screen, and a ju
   settings are read there, and one like it is made from them. One that is gone has a page that says so, never a blank one.
 - What is personal's opens in the tenant where it can be read there, and the page says whose it is. A project, a
   runtime and a profile have no page in another level: theirs opens in Personal, and Ctrl+K says so before.
+
+**What Ctrl+K looks into, and what it does** *(calls, ticket 116)*. One rule is over all: Enter does what the
+marked line says, and who types a name gets what they got before.
+
+- **Order.** Screens, what is called so, documents that say it, the acts and operations, other levels, what
+  the page can do; under all of it the lines of SQL, tasks and columns; last the new note. An act stands
+  before the operations when Enter opens a screen anyway, when the act is called what was typed and no
+  operation is, or when what it makes is named, alone where that is said for it (note, to do) or with a word for
+  making it, in any order and number: "back up" is the form of Back up now, "new note", "notes" and "tasks new" are
+  acts, "docs.new" stays the operation. A thing's name comes before an act in any case, and so does a screen's:
+  "note" begins Notebooks, and New note stands under it.
+- **Late answers.** SQL, tasks and columns are asked once the names have answered and the typed text stood
+  for a quarter of a second, each on its own, so the names come as fast as they did. What answers within 0.3 s
+  stands in one order; what comes later goes under it. No line moves for a late one, a click on a line that
+  came under the pointer less than 0.3 s ago only marks it. An Enter from before any answer waits, and opens the
+  first line that comes, as the box says meanwhile; what is called nearly so, New note and what the page can do
+  are never opened by it. A source that fails is named, and the rest shows.
+- **The line** of the SQL is told without the secrets in it, as a run's log is, by `query.search` itself and
+  before it is cut or marked: `password = '<redacted>'`. Who looks for the secret finds the query, with nothing
+  marked in it. Drafts are not looked into, as an edit that nobody saved is no saved query. Tasks need no index:
+  2,000 are read in 25 to 60 ms, 20,000 in about 0.7 s, or 2 s for a word with its marks that nearly all have.
+- **A word is looked for as it was copied**: the quotes, brackets and commas around it are left out for tasks and
+  columns, as the index of the SQL does by itself; a sign that belongs to it stays for a title (`C#`, `50%`).
+- **Screen 4's filters** are asked of artifacts first, and the SQL and the tasks are looked through among those
+  alone: a filter over the best thousand left out the one that was looked for. A number at a filter is what it
+  shows when it is picked, with a + where it was counted in the first of more. A table that toft did not write
+  has no artifact, so no tag and no day: the page says that it is left out by such a filter.
+- **Columns** are read from a table's own files, not from a copy in the catalog, which a write from elsewhere
+  would leave behind. The console keeps them in its memory, looks for what changed once that is 30 s old, and
+  the heading says as of when it is. The first look after a start reads every table, some 15 ms each; it begins
+  as the box opens, and the box says how far it is. At most 500,000 columns are kept, some 80 MB: a level that nobody
+  asked of for a minute gives its room to the one that is looked at, and of one that is larger by itself the box
+  says how many tables were not looked into.
+- **Called nearly so** is offered only when nothing at all matches, at most two, and never marked by itself.
+- **The acts** are one table (`console/src/begins.ts`). Each goes to its page's address and presses that page's own
+  button as soon as it can be pressed, so a form is the same from here as from there, and nothing is made by the
+  Enter that picked it. Letters typed on the way are for the form; Esc, a click or another key gives it up. In an
+  archived level a line says why it can't be done; Global has New tenant and New note alone. New note goes to no
+  page: it opens quick capture.
+- **On this page** has the buttons that F1 lists for the side with the focus, in their own words, and leaves out
+  one that can't be pressed now, as F1 does. One that is called just what was typed (`versions`, `move to trash`)
+  stands before the operations that have the word in their name; what comes to a page that still loads stands
+  under the others. Before anything is typed only the arrows mark one, and
+  an Enter from before they were seen does none. What ends or replaces something, and Run, gets the focus and
+  is not pressed. Ctrl+Enter and Alt+Enter do nothing there, as another tab is another page.
+- **A document that was found** opens as from anywhere else: where its cursor last was, not at the words that
+  were found in it. The Enter that picked it writes nothing in its text, however long it is held.
+- **New note** is always there and never marked by itself, and no arrow reaches it while anything is still looked
+  for: a mark on it would stay there as the hits come above. It opens quick capture over the page, with what was
+  typed as if it was typed there: a draft on the server like every other, in no address and in nothing the browser
+  keeps. A second quick Enter breaks no line of it. The box takes 500 letters, and the line says so when it is full.
+- **The second of two quick presses** does nothing, by the key and by the mouse, as after quick capture: an act that
+  only gets the focus would be pressed by it, before anybody read what it says.
 
 No page takes Alt+I while a text of several lines has the cursor: Edge keeps it for itself there, and
 the page hears no key at all after it *(tried in Edge on 2026-12-25)*.

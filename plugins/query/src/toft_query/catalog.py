@@ -472,22 +472,22 @@ class QueryCatalog(IndexedCatalog):
 
     # -- search ------------------------------------------------------------------------------
 
-    def with_word(self, word: str) -> set[str]:
-        """The queries whose SQL holds `word`, any case."""
+    def with_word(self, word: str, *, starts: bool = False) -> set[str]:
+        """The queries whose SQL holds `word`, any case; with `starts`, a word that starts so."""
         rows = self.query(
             f"SELECT q.id FROM {SEARCH} JOIN queries q ON q.num = {SEARCH}.rowid"
             f" WHERE {SEARCH} MATCH ?",
-            (phrase(word),),
+            (_term(word, starts),),
         )
-        return self.sure({r["id"] for r in rows}, TypedWords([word]))
+        return self.sure({r["id"] for r in rows}, TypedWords([word], starts=starts))
 
-    def ranked(self, words: Collection[str]) -> dict[str, float]:
-        """The queries whose SQL holds any of `words`, each with how well (the lower the
-        better), as FTS5's bm25 weighs them."""
+    def ranked(self, words: Collection[str], *, starts: bool = False) -> dict[str, float]:
+        """The queries whose SQL holds any of `words` (with `starts`, a word that starts so), each
+        with how well (the lower the better), as FTS5's bm25 weighs them."""
         rows = self.query(
             f"SELECT q.id, bm25({SEARCH}) AS rank FROM {SEARCH}"
             f" JOIN queries q ON q.num = {SEARCH}.rowid WHERE {SEARCH} MATCH ?",
-            (_any(words),),
+            (_any(words, starts),),
         )
         return {r["id"]: r["rank"] for r in rows}
 
@@ -506,8 +506,12 @@ def _draft_in(row: dict[str, Any]) -> DraftRow:
     return DraftRow(**its, typed=None if row["sql"] is None else Typed(**typed))
 
 
-def _any(words: Iterable[str]) -> str:
-    return " OR ".join(map(phrase, words))
+def _term(word: str, starts: bool) -> str:
+    return phrase(word) + "*" * starts
+
+
+def _any(words: Iterable[str], starts: bool) -> str:
+    return " OR ".join(_term(word, starts) for word in words)
 
 
 def _without(row: dict[str, Any], key: str) -> dict[str, Any]:

@@ -120,6 +120,10 @@ const NOTHING: Record<string, object> = {
   '/vault/forms': { platforms: [], classification_by_environment: {} },
   '/vault/copied': { copy: null, profile: null, field: null, state: null, left_s: 0 },
   '/search/matches': { artifacts: 0, more: false },
+  '/search/sql': { artifacts: [], more: false },
+  '/search/tasks': { artifacts: [], more: false },
+  '/search/columns': { artifacts: [], more: false, left: 0, lost: 0, at: null },
+  '/search/closest': { artifacts: [] },
   '/graph': { nodes: [], links: [], counts: [{ filter: 'total', value: null, count: 0 }], more_links: false },
   '/schedule': { from: '', to: '', zone: 'Europe/Oslo', now: '2026-12-22T16:00+01:00', entries: [], total: 0, tasks: [], clock_changes: [] },
   '/schedule/plan': { free: { free: [], full: [], hours: '09:00-17:00' }, unplanned: [] },
@@ -411,6 +415,9 @@ export function addressesSeen(): () => string {
   }
   return () => [...been, location.href, document.title, ...[...document.querySelectorAll('a[href]')].map((a) => (a as HTMLAnchorElement).href)].join('\n')
 }
+
+/** What the browser keeps of the page by itself: its stores, and the state of the step it is at. */
+export const keptByBrowser = (): string => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, window.history.state])
 
 /** Open the page at `address`; `typed` is what was typed on it to look for something, as a reload
  * finds it; `drafts`: what was typed on its forms before that. */
