@@ -6,7 +6,7 @@ import { screensLike } from '../src/goto'
 import { matching as operationsLike } from '../src/screens/search/operations'
 import { matching as toolsLike, type Tool } from '../src/screens/tools/tools'
 import { REAL, TASKS, VAULT } from './answers'
-import { type Answers, close, level, open, settled, type ShownPage, START } from './page'
+import { type Answers, type Asked, close, later, level, open, row, settled, type ShownPage, START } from './page'
 
 afterEach(() => {
   close()
@@ -60,6 +60,21 @@ it('operations and what they do', () => {
   if (!tool) throw new Error('none')
   expect(toolsLike([tool, { ...tool, name: 'kho.xem', help: `Xem ${SAID}.` }], ['hang', 'doi']).map(({ name }) => name)).toEqual(['kho.xem'])
   expect(toolsLike([tool, { ...tool, name: 'kho.đợt' }], ['dot']).map(({ name }) => name)).toEqual(['kho.đợt'])
+})
+it('a line of a run’s log, which the server finds and the page marks', async () => {
+  const run = '/api/levels/acme/runs/R'
+  const part = (log: string, start: number, end: number) => ({ run_id: 'R', live: false, log, start, end, size: 30, warnings: [] })
+  const page = await open('/l/acme/runs/R', {
+    [run]: { ...row('R'), params: {}, result: null, artifacts: [], children: [], warnings: [], asks_for: [] },
+    [`${run}/log`]: ({ query }: Asked) => (query.after === '4' ? part(`${SAID}\n`, 4, 30) : query.before ? part('kho\n', 0, 4) : part(`kho\n${SAID}\n`, 0, 30)),
+    [`POST ${run}/log/find`]: { live: false, size: 30, found: { at: 4, end: 30, line: 2, lines: 2 }, reached: 30, done: false, warnings: [] },
+  })
+  page.the('[role=log]', '').focus()
+  await page.press('Ctrl+F')
+  await page.fill('Find in the log', 'hang DOI')
+  await later(200)
+  expect(page.of('/log/find', 'POST').map(({ body }) => body)).toEqual([{ text: 'hang DOI', after: 0 }]) // as it was typed
+  expect(page.all('.log mark').map((one) => one.textContent)).toEqual(['Đối', 'hàng'])
 })
 it('screens', () => {
   expect(screensLike('home know', 'acme').others.map(({ label }) => label.map(({ text }) => text).join(''))).toEqual(['Go to Knowledge home'])

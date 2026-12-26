@@ -1,10 +1,11 @@
 // How the pages of the pipelines say what a run did: of a pipeline in the list, of a run, and of
 // each of its steps. Of rules and rows it says how many, as run history does.
 import type { Issue } from '../../api'
+import { breaksRule } from '../../brokenrows'
 import { statusLabel } from '../../status'
 import { startedAt } from '../../time'
 import { many, number } from '../lakes/words'
-import type { Inputs, LastRun, Line, NotKnown, Run, Step, Went, Wrote } from './shapes'
+import type { Answer, Inputs, LastRun, Line, NotKnown, Run, Step, Verdict, Went, Wrote } from './shapes'
 
 export const NEVER = 'never'
 export const isRunning = ({ status }: { status: string }): boolean => status === 'running'
@@ -184,13 +185,15 @@ export interface Told {
   /** Rows broke a rule, and nobody has them any more. */
   rowsLost: boolean
 }
-/** What only the run's own answer or history knows of it. */
+/** The rules that rows broke in a run this page started, which has some of those rows. */
+export const brokenIn = (answer: Pick<Answer, 'verdicts'> | null): Verdict[] => (answer?.verdicts ?? []).filter(({ passed, sample }) => !passed && sample.rows.length)
+/** What only the run's own answer or history knows of it; `rows`: the page has those that broke a rule. */
 export interface Besides { errors: Issue[]; warnings: Issue[]; failed: string | null; rows: boolean; usual?: string }
 
 const FIRST_ROWS = 'reads the first rows of each source, and writes nothing'
 /** How a run went, as its card says it; `run` is null when the revision that is shown never ran. */
 export function toldOf(run: Run | null, { steps, rev, level }: { steps: readonly Step[]; rev: number; level: string }, known: Besides): Told {
-  const told: Told = { status: run?.status ?? NEVER, head: '', text: '', wrote: [], wroteSaid: '', errors: known.errors, warnings: known.warnings, rowsLost: false }
+  const told: Told = { status: run?.status ?? NEVER, head: '', text: '', wrote: [], wroteSaid: '', errors: known.errors, warnings: known.warnings, rowsLost: !!run && !isRunning(run) && !known.rows && brokeRows(run, known) }
   if (!run) return { ...told, head: rev ? `Rev ${rev} has not run in ${level}.` : `It has never run in ${level}.`, text: `Start with a dry run: it ${FIRST_ROWS}. The diagram is drawn from the saved document.` }
   const dry = run.dry_run
   const done = run.steps?.length ?? 0
@@ -214,10 +217,9 @@ export function toldOf(run: Run | null, { steps, rev, level }: { steps: readonly
   }
   if (run.status === 'failed') {
     const failed = known.failed ?? run.steps?.find((one) => one.error)?.id
-    const rules = run.steps?.some((one) => one.error && errors(one)) ?? known.errors.some(({ code }) => /^(CHECK|CONTRACT)_FAILED$/.test(code))
     return {
       ...told, head: failed ? `Step ${failed} failed.` : endOf(run, at), text: `${when}${wroteNone()}`,
-      wrote, wroteSaid: 'Already written, and kept:', rowsLost: rules && !known.rows,
+      wrote, wroteSaid: 'Already written, and kept:',
     }
   }
   if (isStopped(run)) {
@@ -227,6 +229,9 @@ export function toldOf(run: Run | null, { steps, rev, level }: { steps: readonly
   if (dry) return { ...told, status: 'dry_run', head: 'Every step ran, and nothing was written.', text: when }
   return { ...told, head: run.steps && run.status === 'success' ? 'Every step ended well.' : `It ended: ${statusLabel(run.status)}.`, text: run.writes ? when : `${when}${wroteNone()}`, wrote, wroteSaid: 'Wrote' }
 }
+/** Whether rows broke a rule in it: a rule that could not run says of none. */
+const brokeRows = ({ steps }: Run, { errors: failed, warnings }: Besides): boolean =>
+  steps?.some(({ findings }) => findings.some(({ violations }) => violations)) ?? [...failed, ...warnings].some(breaksRule)
 /** Where a run failed that no step tells of; `at`: the step that was at work. */
 function endOf(run: Run, at: Step | undefined): string {
   if (run.refused) return 'It was refused before it began.'

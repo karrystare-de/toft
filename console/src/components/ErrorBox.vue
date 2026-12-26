@@ -3,6 +3,7 @@
 // knows of it.
 import type { Issue } from '../api'
 import { visible } from '../text'
+import SaidWords from './SaidWords.vue'
 
 defineProps<{ issue: Issue }>()
 </script>
@@ -11,9 +12,9 @@ defineProps<{ issue: Issue }>()
   <div class="error" role="alert">
     <div class="error-said">
       <span class="code">{{ visible(issue.code) }}</span>
-      <span>{{ visible(issue.message) }}</span>
+      <span><SaidWords :text="issue.message" /></span>
     </div>
-    <div v-if="issue.hint" class="fix"><b>How to fix:</b> {{ visible(issue.hint) }}</div>
+    <div v-if="issue.hint" class="fix"><b>How to fix:</b> <SaidWords :text="issue.hint" /></div>
     <slot />
   </div>
 </template>

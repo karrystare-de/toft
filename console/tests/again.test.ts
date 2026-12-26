@@ -263,6 +263,102 @@ describe('a run again', () => {
   })
 })
 
+describe('a run again with a value changed', () => {
+  const NAME = 'Change and run again'
+  const changing = async (more: Answers = {}, run: object = RUN) => {
+    const page = await show(more, run)
+    await page.click(page.button(NAME))
+    return page
+  }
+  it('opens the form filled in though history kept all of it, and starts nothing by itself', async () => {
+    const page = await changing()
+    await later(5000)
+    expect(sent(page)).toEqual([])
+    const dialog = page.the('dialog[open]', `Change and run ${whole.name} again`)
+    expect(dialog.textContent).toContain('What it ran with is filled in')
+    expect(dialog.textContent).not.toContain('takes something else now')
+    const [name, was] = Object.entries(whole.values).find(([, one]) => typeof one === 'string') as [string, string]
+    expect(page.the('dialog .param', name).querySelector<HTMLInputElement>('input, select')?.value).toBe(was)
+  })
+  it('sends only what was changed, once Run is pressed, and says which run it is', async () => {
+    const page = await changing({ [`${AT}/rerun`]: { ...asks, again: [], values: { ...asks.values, text: 'As it was.' } } })
+    await page.fill('text', 'Another reason.')
+    await page.press('Ctrl+Enter')
+    await later(500)
+    expect(sent(page).map(({ params }) => params)).toEqual([{ text: 'Another reason.' }])
+    expect(inBox(page)).toEqual([])
+    expect(notice(page)).toContain('started as run')
+  })
+  it('asks for what history did not keep: the field is empty and says why, with no mark in it', async () => {
+    const page = await changing({ [`${AT}/rerun`]: asks })
+    const param = page.the('dialog .param', 'text')
+    expect(param.textContent).toContain('run history keeps only its size')
+    expect(value(page, 'text')?.value).toBe('')
+    expect(page.the('dialog[open]', '').textContent).toContain('asked for again')
+    expect(page.all<HTMLInputElement>('dialog input').map((one) => one.value).join(' ')).not.toMatch(/<redacted>|<\d/)
+  })
+  it('says at once which value the operation takes no longer', async () => {
+    const wrong = [{ field: 'kind', message: 'This is not one of its choices', hint: 'Pick one.' }]
+    const page = await changing({ [`${AT}/rerun`]: { ...whole, wrong } })
+    expect(page.the('dialog .param.wrong', 'kind').textContent).toContain('This is not one of its choices')
+  })
+  it('of an operation that is gone says so', async () => {
+    const page = await changing({ [`${AT}/rerun`]: refused(404, 'OPERATION_NOT_FOUND', 'there is no operation shop.old', 'See Tools.') })
+    expect(inBox(page)).toEqual([])
+    expect(notice(page)).toContain('there is no operation shop.old')
+  })
+  it('asks first what the operation asks first, of what the form holds then', async () => {
+    const answer = ({ body }: Asked) => ((body as Sent).confirmed ? BEGUN : { ...BEGUN, asks: ['It is production.'], started: null })
+    const page = await changing({ [`${AT}/rerun`]: asks, [`POST ${AT}/rerun`]: answer })
+    await page.fill('text', 'Why.')
+    await page.press('Ctrl+Enter')
+    expect(page.the('dialog .confirm', '').textContent).toContain('It is production.')
+    await later(600)
+    await page.press('Enter')
+    expect(sent(page).map(({ confirmed }) => confirmed)).toEqual([undefined, ['It is production.']])
+  })
+  it('changes nothing on Esc, and gives the button its focus back', async () => {
+    const page = await show()
+    page.button(NAME).focus()
+    await page.click(page.button(NAME))
+    await page.press('Escape')
+    expect(inBox(page)).toEqual([])
+    expect(document.activeElement).toBe(page.button(NAME))
+    expect(sent(page)).toEqual([])
+  })
+  it('can’t be pressed where Re-run can’t', async () => {
+    const page = await show({}, { ...RUN, status: 'running', job: true })
+    expect(page.button(NAME).textContent).toContain('still running')
+    await page.click(page.button(NAME))
+    expect(page.of('/rerun')).toEqual([])
+    close()
+    expect((await show({}, REAL.run.child)).button(NAME).textContent).toContain('part of another run')
+  })
+  it('is there for each of a tool’s last runs, and they are asked for again once it runs', async () => {
+    const at = `${LEVEL}/runs/B`
+    const page = await open(`/l/acme/commands/${asks.name}`, {
+      [`${LEVEL}/commands/${asks.name}`]: asks, [`${LEVEL}/presets`]: { presets: [] },
+      [`${LEVEL}/runs`]: { runs: [row('A', { status: 'running' }), row('B', { about: 'orders' }), row('C', { parent: 'P', started_at: '2026-12-22T14:00:01.000+00:00' })], more: false },
+      [`${at}/rerun`]: asks, [`POST ${at}/rerun`]: BEGUN, [`${LEVEL}/started/S1`]: STARTED,
+    })
+    const last = page.all<HTMLButtonElement>('[aria-label="Its last runs"] li button')
+    expect(last).toHaveLength(3)
+    expect(new Set(last.map((one) => one.getAttribute('aria-label'))).size).toBe(3)
+    expect(last.map((one) => one.getAttribute('aria-disabled'))).toEqual(['true', null, 'true'])
+    await page.click(last[1] as HTMLElement)
+    expect(page.the('dialog[open]', '').textContent).toContain('asked for again')
+    const given = value(page, 'text') as HTMLInputElement // the page's own form has a field of that name too
+    given.value = 'Why.'
+    given.dispatchEvent(new Event('input', { bubbles: true }))
+    const before = page.of('/acme/runs').length
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    expect(page.of('/runs/B/rerun', 'POST').map(({ body }) => (body as Sent).params)).toEqual([{ text: 'Why.' }])
+    expect(notice(page)).toContain('started as run')
+    expect(page.of('/acme/runs').length).toBeGreaterThan(before)
+  })
+})
+
 describe('the last failed run', () => {
   const list = (runs: object[]): Answers => ({
     [`${LEVEL}/runs`]: ({ query }: Asked) => ({ runs: query.status === 'failed' ? runs : [row('A')], more: false }),

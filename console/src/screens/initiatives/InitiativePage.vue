@@ -11,6 +11,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import TypedForGone from '../../components/TypedForGone.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import { monthDay } from '../../days'
 import { useDraft } from '../../drafts'
 import { followLost } from '../../focus'
@@ -113,7 +114,7 @@ const facts = computed(() => {
       <RouterLink :to="pageIn(level, 'initiatives')">Initiatives</RouterLink><span>›</span><span>{{ title || visible(id) }}</span>
     </div>
     <EmptyState v-if="gone" title="This initiative is not here any more">
-      <span>{{ gone.code === 'NOT_AN_INITIATIVE' ? 'What has this id is no initiative.' : 'Its making was undone, or it is of another level.' }} {{ visible(gone.hint ?? '') }}</span>
+      <span>{{ gone.code === 'NOT_AN_INITIATIVE' ? 'What has this id is no initiative.' : 'Its making was undone, or it is of another level.' }} <SaidWords :text="gone.hint ?? ''" /></span>
       <span class="row">
         <TypedForGone :place="editOf(id)" />
         <RouterLink class="button" :to="pageIn(level, 'initiatives')">See the initiatives of {{ name }}</RouterLink>

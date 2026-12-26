@@ -29,6 +29,30 @@ def verdict_shown(place: int, row: Mapping[str, Any]) -> Report:
     }
 
 
+def verdicts_shown(said: Sequence[Mapping[str, Any]]) -> list[Report]:
+    """How each rule of a report went, with its place among those of its table, or of its `step`,
+    as the findings count them."""
+    places: dict[str | None, int] = {}
+    found = []
+    for row in said:
+        step = row.get("step")
+        places[step] = places.get(step, 0) + 1
+        of = {} if step is None else {"step": step}
+        found.append({**of, **verdict_shown(places[step], row)})
+    return found
+
+
+def broken_of(report: Mapping[str, Any]) -> tuple[list[Report], Mapping[str, Any]]:
+    """The rules of a report that rows break, each with some of those rows; and the report without
+    them, so that they go to a page once."""
+    said = report.get("verdicts")
+    if not isinstance(said, list) or not all(isinstance(row, Mapping) for row in said):
+        return [], report
+    broken = [v for v in verdicts_shown(said) if not v["passed"] and v["sample"]["rows"]]
+    told = [{key: value for key, value in row.items() if key != "sample"} for row in said]
+    return broken, {**report, "verdicts": told}
+
+
 def rows_shown(
     rows: Sequence[Mapping[str, Any]], columns: Sequence[str] = (), *, sampled: bool = False
 ) -> Report:

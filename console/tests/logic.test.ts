@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { merged } from '../src/list'
 import {
-  appended, earlier, endsAt, type Held, LOG_MAX, startOf, startsAt, textOf,
+  appended, earlier, endsAt, type Held, litIn, LOG_MAX, startOf, startsAt, textOf,
 } from '../src/screens/runs/log'
 import { folded, holds, marked, wordsOf } from '../src/marks'
 import { visible } from '../src/text'
@@ -134,5 +134,20 @@ describe('one rule for finding words, which the server holds to the same table',
       if (all.length) expect(pieces.some(({ hit }) => hit)).toBe(all.some((word) => folded(text).includes(word)))
       if (all.length === 1) for (const { text: lit, hit } of pieces) if (hit) expect(folded(lit)).toContain(all[0])
     }
+  })
+})
+
+describe('a line of a log that was found', () => {
+  const lit = (text: string, typed: string) => litIn(text, wordsOf(typed))
+  it('is the first one of the part that begins there', () => {
+    expect(lit('row 2: bad\r\nrow 3\n', 'BAD')).toEqual({ line: [{ text: 'row 2: ', hit: false }, { text: 'bad', hit: true }], rest: '\r\nrow 3\n' })
+    expect(lit('row 2', 'row').rest).toBe('')
+    const said = lit('Đối soát: Straße 7\n', 'strasse doi').line.map(({ text, hit }) => (hit ? `[${text}]` : text)).join('')
+    expect(said).toBe('[Đối] soát: [Straße] 7') // the words as the server found them, in their own place
+  })
+  it('shows only so many marks, and all of its text', () => {
+    const { line } = lit('ab'.repeat(20_000), 'a')
+    expect(line).toHaveLength(1001)
+    expect(line.map(({ text }) => text).join('')).toBe('ab'.repeat(20_000))
   })
 })

@@ -43,6 +43,11 @@ it('what shows with the focus takes no place: a press takes the focus away, and 
   expect(shown.filter((name) => !apart(name))).toEqual([])
 })
 
+it('a log is laid out as a whole while a line of it is found: a part that is not drawn has no height, so there is no place to go to', () => {
+  expect(css).toMatch(/\n\.log pre \{[^}]*content-visibility: auto; \}/)
+  expect(css).toMatch(/\n\.log:has\(\.log-hit\) pre \{ content-visibility: visible; \}/)
+})
+
 it('the row that has the focus is marked, stops clear of what stays in sight over it, and shows the keys of its buttons', () => {
   const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector = '', body = '']) => ({ selector: selector.trim(), body }))
   const of = (property: string, ...parts: string[]) => rules.filter(({ selector, body }) => parts.every((part) => selector.includes(part)) && new RegExp(`(^|;|\\s)${property}:`).test(body))

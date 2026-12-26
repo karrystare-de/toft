@@ -8,6 +8,7 @@ import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { labelOf, pageIn } from '../../levels'
 import { attempt } from '../../notices'
@@ -153,10 +154,10 @@ const moved = computed(() => going.value.some((row) => row.move))
                 </div>
               </div>
               <div v-if="adding.wrong(row)" class="error small" role="alert">
-                <span>{{ visible(adding.wrong(row)?.message ?? '') }}</span>
+                <span><SaidWords :text="adding.wrong(row)?.message ?? ''" /></span>
                 <div class="fix">
                   <template v-if="row.said?.free"><b>How to fix:</b> give it another title. <KeyButton alike small @press="adding.retitle(row, row.said?.free ?? ''); toTitle(row)">Call it “{{ visible(row.said.free) }}”</KeyButton></template>
-                  <template v-else><b>How to fix:</b> {{ visible(adding.wrong(row)?.hint ?? '') }}</template>
+                  <template v-else><b>How to fix:</b> <SaidWords :text="adding.wrong(row)?.hint ?? ''" /></template>
                 </div>
               </div>
             </template>
