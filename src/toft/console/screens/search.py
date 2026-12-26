@@ -44,7 +44,7 @@ FILTERS = (
 # a filter that no document can have: there is a kind only another artifact has
 NO_DOCUMENT = "KIND_UNKNOWN"
 # the filters that ask what `artifacts` alone knows of a query, a task or a table
-OF_ARTIFACTS = ("kind", "tags", "level", "stage", "since", "before", "date", "unsorted")
+OF_ARTIFACTS = ("kind", "tags", "stage", "since", "before", "date", "unsorted")
 type Rows = list[Report]
 
 
@@ -61,6 +61,8 @@ def matches(asked: Asked) -> Report:
     named, said = _both(asked, COUNTED + 1)
     found = {one["id"] for one in [*named, *said]}
     for what, rows in (("the SQL of the saved queries", _queries), ("the tasks", _tasks)):
+        if len(found) > COUNTED:
+            break  # that is known without them
         try:
             found |= {one["id"] for one in rows(asked, COUNTED + 1)}
         except HandlerError as exc:
@@ -162,7 +164,8 @@ def _kept(asked: Asked, type_: str, rows: Rows) -> Rows:
 
 
 def _words(asked: Asked) -> Report:
-    return {name: asked.given[name] for name in ("text", "part") if name in asked.given}
+    """What is looked for, and in whose things: each of the searches takes the level itself."""
+    return {name: asked.given[name] for name in ("text", "part", "level") if asked.given.get(name)}
 
 
 def _queries(asked: Asked, limit: int) -> Rows:
@@ -202,13 +205,17 @@ def _line(asked: Asked, type_: str, one: Mapping[str, Any], snippet: str | None)
 
 def in_columns(asked: Asked) -> Report:
     """The lakes' tables that have a column which holds the words, each with those columns, as far
-    as is known: `left` tables are still to be looked into, `lost` could not be, and the last look
-    at all of them began `at`. Asked again, it knows more. With no text it only looks."""
+    as is known: `left` tables are still to be looked into (null: how many is not known yet), `lost`
+    could not be, and the last look at all of them began `at`. Asked again until `left` is 0, it
+    knows them all. With no text it only looks."""
     if asked.given.get("type") not in (None, "", TABLE):
         return {"artifacts": [], "more": False, "left": 0, "lost": 0, "at": None}
-    looks = [_look(asked, asked.level, asked.read)]
-    found = _tables(asked, asked.level, "")
-    if asked.level != PERSONAL:
+    level = asked.given.get("level") or None
+    looks, found = [], []
+    if asked.level == PERSONAL or level != PERSONAL:
+        looks.append(_look(asked, asked.level, asked.read))
+        found += _tables(asked, asked.level, "")
+    if asked.level != PERSONAL and level in (None, PERSONAL):
         told = [*asked.warnings]
         theirs = of_personal(asked, lambda read: [_look(asked, PERSONAL, read)])
         looks += theirs
@@ -218,10 +225,16 @@ def in_columns(asked: Asked) -> Report:
     return {
         "artifacts": kept[:limit],
         "more": len(kept) > limit,
-        "left": sum(one.left for one in looks),
+        "left": _all_of([one.left for one in looks], sum),
         "lost": sum(one.lost for one in looks),
-        "at": min((one.at for one in looks if one.at), default=None),
+        "at": _all_of([one.at for one in looks], min) if looks else None,
     }
+
+
+def _all_of[T](some: list[T | None], fold: Callable[[list[T]], T]) -> T | None:
+    """What `fold` makes of them; None while one of them is not known."""
+    known = [one for one in some if one is not None]
+    return fold(known) if len(known) == len(some) else None
 
 
 def _look(asked: Asked, level: str, read: Callable[..., Report]) -> Known:

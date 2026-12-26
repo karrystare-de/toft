@@ -213,7 +213,7 @@ class Search(QueryHandler):
         check_limit(p.limit)
         warnings: list[Issue] = []
         hits: list[Hit] = []
-        for level in levels(self.saved, warnings):
+        for level in levels(self.saved, warnings, p.level):
             try:
                 hits += found(level, words, p.limit, starts=p.part, sql_alone=p.sql)
             except HandlerError as exc:

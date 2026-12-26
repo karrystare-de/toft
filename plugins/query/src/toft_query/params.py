@@ -317,6 +317,10 @@ class SearchParams(Params):
             "called so, or described so, is left out."
         },
     )
+    level: Literal["tenant", "personal"] | None = field(
+        default=None,
+        metadata={"help": "Only this level's (default: from a tenant, personal's too)."},
+    )
     limit: int = field(default=20, metadata={"help": "At most this many (default 20)."})
     wide: bool = _wide()
 

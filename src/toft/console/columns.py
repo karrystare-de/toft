@@ -6,7 +6,9 @@ table's log had.
 
 A question brings that up to date by itself: when the last look is over (`AGAIN_S` old), it lists
 the tables, and asks what is new of them for a moment (`dataset.columns`). So an answer says how
-many tables are still to be looked into (`left`) and when the look began that it is of (`at`)."""
+many tables are still to be looked into (`left`; None before the first look has listed them) and
+when the look began that it is of (`at`). Only the one that looks knows whether that is all: a
+page asks again until `left` is 0."""
 
 from __future__ import annotations
 
@@ -50,10 +52,11 @@ class Found:
 
 @dataclass(frozen=True)
 class Known:
-    """How much is known: how many tables are still to be looked into, how many could not be, and
-    when the last whole look began; None before the first is over."""
+    """How much is known: how many tables are still to be looked into (None: nobody knows yet how
+    many there are), how many could not be, and when the last whole look began; None before the
+    first is over."""
 
-    left: int = 0
+    left: int | None = 0
     lost: int = 0
     at: str | None = None
 
@@ -85,8 +88,10 @@ class Columns:
                 self._go_on(mine, read)
             finally:
                 mine.turn.release()
-        lost = sum(table.lost for table in mine.tables.values())
-        return Known(len(mine.todo), lost, mine.at)
+        lost = sum(table.lost for table in [*mine.tables.values()])
+        left = len(mine.todo)
+        # another page's look, the first, still lists the tables or is about to say that it is over
+        return Known(left if left or mine.at is not None else None, lost, mine.at)
 
     def _go_on(self, mine: _Level, read: Read) -> None:
         if not mine.todo:

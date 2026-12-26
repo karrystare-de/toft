@@ -12,13 +12,14 @@ goes by that rank. A hit says the line of its SQL that holds the most of the wor
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, partial
 from typing import Any
 
 from toft.contracts import Issue
-from toft.core.personal import read_levels
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.personal import LevelRead, from_tenant, read_levels
 from toft.core.search import Typed, folded, highlighted, snippet_of
 from toft.dispatch.named import NamedArtifact
 from toft_query.catalog import NO_CHANGE, Change, QueryCatalog, QueryRow
@@ -78,12 +79,16 @@ class Listed:
 
 @dataclass(frozen=True)
 class Level:
-    """A level's queries by name, its catalog, open for the level's turn only, and whether it is
-    personal's, read from a tenant."""
+    """A level's queries by name (`read` for whoever asks for them), its catalog, open for the
+    level's turn only, and whether it is personal's, read from a tenant."""
 
-    queries: list[Listed]
+    read: Callable[[], list[Listed]]
     catalog: QueryCatalog | None
     personal: bool
+
+    @cached_property
+    def queries(self) -> list[Listed]:
+        return self.read()
 
 
 @dataclass(frozen=True)
@@ -104,35 +109,68 @@ class Hit:
         return {**said, "in_line": self.in_line} if wide else said
 
 
-def levels(saved: SavedQueries, warnings: list[Issue]) -> Iterator[Level]:
-    """Each level a list or a search reads: the call's own, then, from a tenant, personal's.
+def levels(saved: SavedQueries, warnings: list[Issue], only: str | None = None) -> Iterator[Level]:
+    """Each level a list or a search reads: the call's own, then, from a tenant, personal's; or
+    `only` the tenant's or personal's, INVALID_PARAMS for a tenant's in a personal session.
     One that can't be read is left out, with a warning in `warnings`; so is a query whose
     first save has not finished told there. It is listed: it has the name."""
+    tenant = from_tenant(saved.tenant)
+    if only == "tenant" and not tenant:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            "a personal session has no tenant level: it reads only personal's queries",
+            "Leave out `level`; a tenant's queries are read in its own session "
+            "(toft --tenant NAME query search).",
+        )
     for level in read_levels(QueryCatalog, saved.tenant, UPGRADE, "queries"):
+        if only is not None and (only == "personal") != (level.personal or not tenant):
+            continue
         if why := level.left_out:
             warnings.append(Issue.from_error(why))
             continue
-        artifacts, left_out = saved.named.every(personal=level.personal)
-        warnings.extend(left_out)
-        rows = level.catalog.every() if level.catalog is not None else {}
-        queries = [Listed(one, *rows.get(one.id, (None, None, NO_CHANGE))) for one in artifacts]
-        queries.sort(key=lambda q: q.artifact.name.name)
-        warnings.extend(unfinished(q.artifact) for q in queries if q.query is None)
-        yield Level(queries, level.catalog, level.personal)
+        read = partial(_queries, saved, level, warnings)
+        yield Level(read, level.catalog, level.personal)
+
+
+def _queries(
+    saved: SavedQueries, level: LevelRead[QueryCatalog], warnings: list[Issue]
+) -> list[Listed]:
+    artifacts, left_out = saved.named.every(personal=level.personal)
+    warnings.extend(left_out)
+    rows = level.catalog.every() if level.catalog is not None else {}
+    queries = [Listed(one, *rows.get(one.id, (None, None, NO_CHANGE))) for one in artifacts]
+    queries.sort(key=lambda q: q.artifact.name.name)
+    warnings.extend(unfinished(q.artifact) for q in queries if q.query is None)
+    return queries
 
 
 def found(
     level: Level, words: Sequence[str], limit: int, *, starts: bool = False, sql_alone: bool = False
 ) -> list[Hit]:
     """The level's queries that hold every one of `words`, the best first, up to `limit`. With
-    `starts`, a word of the SQL may only start so; with `sql_alone`, the SQL holds them all."""
-    catalog, left = level.catalog, level.queries
+    `starts`, a word of the SQL may only start so; with `sql_alone`, the SQL holds them all, and
+    the queries are not even read when none does."""
+    catalog = level.catalog
     keys = {folded(word): word for word in words}
+    left: list[Listed] | None = None
+    in_all: set[str] | None = None
     for key, word in keys.items():
+        in_sql = catalog.with_word(word, starts=starts) if catalog is not None else set()
+        if sql_alone:
+            in_all = in_sql if in_all is None else in_all & in_sql
+            if not in_all:
+                return []
+            continue
+        left = [
+            q for q in (level.queries if left is None else left)
+            if q.artifact.id in in_sql or _is_called(q, key)
+        ]  # fmt: skip
         if not left:
             return []
-        in_sql = catalog.with_word(word, starts=starts) if catalog is not None else set()
-        left = [q for q in left if q.artifact.id in in_sql or not sql_alone and _is_called(q, key)]
+    if in_all is not None:
+        left = [q for q in level.queries if q.artifact.id in in_all]
+    assert left is not None  # a search is for a word at least
     marked = list(keys.values())[:RANKED_WORDS]
     ranks = catalog.ranked(marked, starts=starts) if catalog is not None else {}
     typed = Typed(words, starts=starts)

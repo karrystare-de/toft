@@ -9,9 +9,11 @@ from contextlib import closing
 from typing import Any
 from urllib.parse import quote
 
+import deltalake
 import pyarrow as pa
 import pytest
 
+from toft.console.columns import _Level
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
@@ -278,7 +280,7 @@ def test_a_filter_by_another_type_asks_nothing_of_it(start, source, type_, opera
 
 @pytest.mark.parametrize(
     "given",
-    [{"kind": "note"}, {"stage": "captured"}, {"tags": "a,b"}, {"level": "personal"},
+    [{"kind": "note"}, {"stage": "captured"}, {"tags": "a,b"},
      {"since": "7d", "date": "created"}, {"before": "1d"}, {"unsorted": "true"}],
 )  # fmt: skip
 def test_the_page_s_filters_hold_for_them_too(start, given):
@@ -407,6 +409,69 @@ def test_global_counts_what_the_sql_and_the_tasks_say_too(start):
         "query.search", "SEARCH_INDEX_STALE", ErrorCategory.RESOURCE)})  # fmt: skip
     said = up.browser.get(f"{ACME}search/matches?text=plan").json()
     assert said["artifacts"] == 1 and "without the SQL" in said["warnings"][0]["message"]
+
+
+def test_once_the_names_are_too_many_to_count_nothing_more_is_asked(start):
+    up = start(both([artifact(f"{i}") for i in range(300)], []))
+    assert up.browser.get(f"{ACME}search/matches?text=plan&level=tenant").json()["more"]
+    assert {operation for _, operation, _ in up.calls} == {"artifacts.search", "docs.search"}
+    many = {"queries": [query(f"{i}") for i in range(101)]}
+    up = start({**both([], []), "query.search": many})
+    assert up.browser.get(f"{ACME}search/matches?text=plan&level=tenant").json()["more"]
+    assert "work.search" not in {operation for _, operation, _ in up.calls}
+
+
+@pytest.mark.parametrize("kind", ["names", "documents", "queries", "tasks"])
+def test_global_counts_what_is_personals_at_personal_alone(real, kind):
+    """What Global asks of a level (`countMatches`): it is a match there, and at no tenant."""
+    operation, params = {
+        "names": ("docs.new", {"title": "Quokka"}),
+        "documents": ("docs.new", {"title": "Ferry", "text": "the quokka"}),
+        "queries": ("query.save", {"name": "ferry", "sql": "SELECT quokka", "engine": "sqlite"}),
+        "tasks": ("work.create", {"title": "Ferry", "description": "the quokka"}),
+    }[kind]
+
+    def counted(level: str) -> int:
+        own = "personal" if level == "personal" else "tenant"
+        said = real.get(f"/api/levels/{level}/search/matches?text=quok&part=true&level={own}")
+        assert said.status == 200 and not said.json()["warnings"], said.text
+        return said.json()["artifacts"]
+
+    with Session("personal") as s:
+        s.dispatch(operation, **params).raise_for_error()
+    assert (counted("personal"), counted("acme")) == (1, 0)
+    with Session("acme") as s:
+        s.dispatch(operation, **params).raise_for_error()
+    assert (counted("personal"), counted("acme")) == (1, 1)
+
+
+@pytest.mark.parametrize(("level", "names"), [("tenant", ["ours"]), ("personal", ["theirs"])])
+def test_a_level_that_is_picked_holds_for_what_is_said_elsewhere(real, level, names):
+    for at, name in (("personal", "theirs"), ("acme", "ours")):
+        with Session(at) as s:
+            sql = "SELECT quokka FROM t"
+            s.dispatch("query.save", name=name, sql=sql, engine="sqlite").raise_for_error()
+            s.dispatch("work.create", title=name, description="a quokka").raise_for_error()
+            scope = {"scope": "work/zoo", "kind": "lake", "alias": f"{name}_lake"}
+            s.dispatch("storage.create", **scope).raise_for_error()
+            path = toft_home() / "tenants" / at / "files" / "work" / "zoo" / "animals"
+            deltalake.write_deltalake(str(path), pa.table({"quokka_id": [1]}))  # by no toft
+    for source in ("sql", "tasks", "columns"):
+        said = real.get(f"{ACME}search/{source}?text=quok&part=true&level={level}").json()
+        found = [one["name"].removeprefix("personal:") for one in said["artifacts"]]
+        assert found == ([f"{names[0]}_lake.animals"] if source == "columns" else names), source
+
+
+def test_how_many_tables_are_left_is_not_known_before_the_first_look_listed_them(start):
+    """Another page looks now, and lists the tables: nothing found is not nothing there."""
+    up = start(LAKE)
+    told(up, "columns")  # so that the level is known
+    for level in ("acme", "personal"):
+        listing = up.console.columns._levels[level] = _Level()
+        listing.turn.acquire()
+    said = told(up, "columns", "text=customer")
+    assert said == {"artifacts": [], "more": False, "left": None, "lost": 0, "at": None,
+                    "warnings": []}  # fmt: skip
 
 
 def test_what_is_typed_reaches_no_run(start):

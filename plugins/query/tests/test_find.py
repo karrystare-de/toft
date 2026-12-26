@@ -291,6 +291,16 @@ def test_a_search_of_the_sql_alone_goes_by_the_sql_alone(s, personal):
     assert names(s.dispatch("query.search", text="amount region", sql=True)) == ["personal:mine"]
 
 
+def test_a_search_of_one_level_leaves_the_other_out(s, personal):
+    save(s, name="ours", sql="SELECT amount FROM t")
+    save(personal, name="mine", sql="SELECT amount FROM t")
+    assert names(s.dispatch("query.search", text="amount", level="tenant")) == ["ours"]
+    assert names(s.dispatch("query.search", text="amount", level="personal")) == ["personal:mine"]
+    assert names(personal.dispatch("query.search", text="amount", level="personal")) == ["mine"]
+    issue = refused(personal.dispatch("query.search", text="x", level="tenant"), "INVALID_PARAMS")
+    assert "no tenant level" in issue.message and "own session" in issue.hint
+
+
 def test_what_has_the_marks_as_they_were_typed_comes_first(s, personal):
     save(s, name="doi-doi", sql="SELECT 1", description="doi doi")
     save(s, name="hill", sql="SELECT 'đồi, doi'")

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from toft.console import columns as columns_module
-from toft.console.columns import Columns
+from toft.console.columns import Columns, Known
 
 
 class Lakes:
@@ -153,10 +153,30 @@ def test_two_pages_that_ask_at_once_look_once():
     first = threading.Thread(target=lambda: known.look("acme", slow))
     first.start()
     assert inside.wait(30)
-    assert known.look("acme", lakes).at is None and lakes.asked == []  # it waits for nothing
+    # it waits for nothing, and does not know yet how many there are: that is not none
+    assert known.look("acme", lakes) == Known(left=None, lost=0, at=None) and lakes.asked == []
     go.set()
     first.join(30)
-    assert found(known, "customer")
+    assert found(known, "customer") and known.look("acme", lakes).left == 0
+
+
+def test_a_page_that_asks_while_another_one_looks_is_told_how_far_that_is():
+    known, lakes = Columns(), Lakes(SALES, at_once=1)
+    assert known.look("acme", lakes).left == 2
+    inside, go = threading.Event(), threading.Event()
+
+    def slow(operation: str, **params: Any) -> dict[str, Any]:
+        inside.set()
+        assert go.wait(30)
+        return lakes(operation, **params)
+
+    first = threading.Thread(target=lambda: known.look("acme", slow))
+    first.start()
+    assert inside.wait(30)
+    assert [known.look("acme", lakes).left for _ in range(3)] == [2, 2, 2]
+    go.set()
+    first.join(30)
+    assert known.look("acme", lakes).left == 0
 
 
 def test_marks_and_case_are_no_matter():
