@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-
-from toft.core.ages import stamp
-from toft.core.ids import first_id, made_at
 from toft.dispatch import Daily, Held, Span, Tallied, Tally, TallyHandler
 from toft_docs.catalog import DocsCatalog
 from toft_docs.params import DOCUMENT
@@ -26,7 +22,6 @@ class TallyDocuments(TallyHandler):
         if catalog is None:
             none = [0] * len(span)
             return Tally({Held.DOCUMENTS: 0}, {Daily.CREATED: none, Daily.CHANGED: none})
-        begins = datetime.fromisoformat(f"{span.begins}+00:00")
         with catalog:
             here = {
                 row["id"]
@@ -38,16 +33,14 @@ class TallyDocuments(TallyHandler):
                 (span.begins,),
             )
         here -= self.away(DOCUMENT)
-        since = first_id(begins)
         changed = {(span.day_of(row["saved_at"]), row["id"]) for row in saved if row["id"] in here}
-        daily = {
-            Daily.CREATED: span.counted(stamp(made_at(id_)) for id_ in here if id_ >= since),
-            Daily.CHANGED: [0] * len(span),
-        }
-        for day, _ in changed:
-            if day < len(span):  # the clock was set back since
-                daily[Daily.CHANGED][day] += 1
-        return Tally({Held.DOCUMENTS: len(here)}, daily)
+        return Tally(
+            {Held.DOCUMENTS: len(here)},
+            {
+                Daily.CREATED: span.count(map(span.made_on, here)),
+                Daily.CHANGED: span.count(day for day, _ in changed),
+            },
+        )
 
 
 TALLIED = Tallied(TallyDocuments.name, held=(Held.DOCUMENTS,), daily=(Daily.CREATED, Daily.CHANGED))

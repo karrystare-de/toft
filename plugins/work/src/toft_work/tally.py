@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import date
 from itertools import accumulate
 
-from toft.core.ages import stamp
-from toft.core.ids import made_at
 from toft.dispatch import Daily, Held, Span, Tallied, Tally, TallyHandler
 from toft_work.catalog import CLOSED, WorkCatalog
 from toft_work.params import TASK
@@ -36,9 +34,13 @@ class TallyTasks(TallyHandler):
         away = self.away(TASK)
         rows = [row for row in rows if row["id"] not in away]
         days = len(span)
+        after = {  # the day after it is due: of many tasks, few dates
+            due: (date.fromisoformat(due) - span.since).days + 1
+            for due in {row["due"] for row in rows} - {None}
+        }
         opened, late = [0] * (days + 1), [0] * (days + 1)  # how each day changes the number
         for row in rows:
-            begins = max(0, span.day_of(stamp(made_at(row["id"]))))
+            begins = max(0, span.made_on(row["id"]))
             closed = days if row["closed_at"] is None else span.day_of(row["closed_at"])
             if (ends := min(closed, days)) <= begins:
                 continue  # it was closed on the day it was made, or before the first day
@@ -46,7 +48,7 @@ class TallyTasks(TallyHandler):
             opened[ends] -= 1
             if row["due"] is None:
                 continue
-            since = max(begins, (date.fromisoformat(row["due"]) - span.since).days + 1)
+            since = max(begins, after[row["due"]])
             if since < ends:
                 late[since] += 1
                 late[ends] -= 1

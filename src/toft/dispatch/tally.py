@@ -18,6 +18,7 @@ from enum import StrEnum
 from typing import Any, NamedTuple
 
 from toft.contracts import ExecutionResult
+from toft.core.ids import first_id
 from toft.core.params import Params
 from toft.dispatch.handler import Handler, Outcome, Request
 
@@ -90,6 +91,7 @@ class Span:
         self._starts = [f"{at.astimezone(UTC):%Y-%m-%dT%H:%M:%S}" for at in starts]
         # in seconds since 1970, each day's midnight and the one after the last day
         self.moments = [at.timestamp() for at in starts]
+        self._ids = [first_id(at) for at in starts]
 
     def __len__(self) -> int:
         return len(self.days)
@@ -109,11 +111,19 @@ class Span:
         before them, and their number for one after them."""
         return bisect_right(self._starts, stored) - 1
 
+    def made_on(self, id_: str) -> int:
+        """Which of the days the thing with this id was made on, told as `day_of` tells it."""
+        return bisect_right(self._ids, id_) - 1
+
     def counted(self, stored: Iterable[str]) -> list[int]:
         """How many of `stored`, a catalog's times, fall on each day."""
+        return self.count(self.day_of(one) for one in stored)
+
+    def count(self, days: Iterable[int]) -> list[int]:
+        """How many of `days`, each as `day_of` tells it, are each day."""
         found = [0] * len(self)
-        for one in stored:
-            if 0 <= (day := self.day_of(one)) < len(self):
+        for day in days:
+            if 0 <= day < len(self):
                 found[day] += 1
         return found
 

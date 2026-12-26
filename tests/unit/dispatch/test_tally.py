@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime
 import pytest
 
 from toft.core.config import ModuleConfig
+from toft.core.ids import first_id
 from toft.dispatch import (
     Daily,
     Dispatcher,
@@ -44,6 +45,11 @@ def test_a_day_begins_at_midnight_here_however_a_catalog_writes_it(timespec):
     assert SPAN.day_of(stored(at(23, 23, 59, 59), timespec)) == -1
     assert SPAN.day_of(stored(at(27, 0), timespec)) == len(SPAN) == 3
     assert SPAN.begins <= stored(at(24, 0), timespec) < SPAN.ends
+
+
+def test_an_id_tells_the_day_its_thing_was_made_on():
+    moments = [at(23, 23, 59, 59), at(24, 0), at(25, 0), at(26, 23, 59, 59), at(27, 0)]
+    assert [SPAN.made_on(first_id(moment)) for moment in moments] == [-1, 0, 1, 2, 3]
 
 
 def test_what_falls_before_or_after_the_days_is_counted_on_none():
