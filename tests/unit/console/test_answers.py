@@ -890,6 +890,12 @@ def scratch_of(folder: Path) -> dict[str, Any]:
 
             return until(lambda: found if (found := now())["state"] == "ended" else None)
 
+        def opened(begun: Any) -> Any:
+            """`begun`, once its rows are open: its run then began before that of the next call."""
+            look = f"cursors/{begun['started']}?have=0"
+            until(lambda: begun if get(look)["state"] == "open" else None)
+            return begun
+
         count = "select count(*) as n\nfrom orders"
         closed(rows("select 'x' as a -- password=" + PLANTED, "erp"))
         asks = rows(count, "erp-prod")
@@ -904,7 +910,7 @@ def scratch_of(folder: Path) -> dict[str, Any]:
             ).json(),
             "asks": asks,
             "open": open_,
-            "begun": rows("select id from orders", "erp"),
+            "begun": opened(rows("select id from orders", "erp")),
             "change": rows("select 1;\ndelete from orders", "erp-prod"),
             "lakes_change": closed(rows("delete from sales.orders", None)),
             "ran": get("scratch/ran"),
