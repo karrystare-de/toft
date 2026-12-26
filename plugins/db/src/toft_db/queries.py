@@ -120,14 +120,15 @@ def _change(parts: _Parts) -> int | None:
     """The word of a WITH that changes data: DELETE FROM and UPDATE ... SET where a statement
     begins, as both words may be names; INSERT, MERGE and REPLACE wherever INTO follows, as that
     is never one."""
-    depth, begun = 0, parts[0] != "WITH"  # the statement after the WITH's parts
+    # of the text and of each open bracket: whether its statement, after a WITH's parts, has begun
+    begun = [parts[0] != "WITH"]
     for i, part in enumerate(parts):
         after = parts[i + 1] if i + 1 < len(parts) else None
-        starts = parts[i - 1] == "(" if depth else not begun
+        starts = parts[i - 1] == "(" or not begun[-1]
         if part == "(":
-            depth += 1
-        elif part == ")":
-            depth -= 1
+            begun.append(after != "WITH")
+        elif part == ")" and len(begun) > 1:
+            begun.pop()
         elif part in ("INSERT", "MERGE", "REPLACE"):
             if after == "INTO" or (part == "INSERT" and after == "OR"):
                 return i
@@ -137,8 +138,8 @@ def _change(parts: _Parts) -> int | None:
         elif part == "UPDATE":
             if starts and after not in ("AS", "(") and _sets(parts, i):
                 return i
-        elif not depth and part in ("SELECT", "VALUES", "TABLE") and after != "AS":
-            begun = True
+        elif part in ("SELECT", "VALUES", "TABLE") and after != "AS":
+            begun[-1] = True
     return None
 
 
@@ -160,19 +161,23 @@ def _into(parts: _Parts) -> int | None:
 
 
 _LOCKS = (("UPDATE",), ("SHARE",), ("NO", "KEY", "UPDATE"), ("KEY", "SHARE"))
+_QUERY = ("SELECT", "WITH", "VALUES", "TABLE", "(")  # what a query in brackets begins with
 
 
 def _lock(parts: _Parts) -> int | None:
-    found = (i for i, part in enumerate(parts) if part == "FOR" and i)
-    return next(
-        (
-            i
-            for i in found
-            if parts[i - 1] not in _NAMED_SO
-            and any(tuple(parts[i + 1 : i + 1 + len(lock)]) == lock for lock in _LOCKS)
-        ),
-        None,
-    )
+    """The FOR that locks what a query reads. Another one stands in brackets that hold no query:
+    `substring(name FOR share)`, `PIVOT (sum(a) FOR share IN (1, 2))`."""
+    begins = [0]  # of the text and of each open bracket: its first word
+    for i, part in enumerate(parts):
+        if part == "(":
+            begins.append(i + 1)
+        elif part == ")" and len(begins) > 1:
+            begins.pop()
+        elif part == "FOR" and parts[i - 1] not in _NAMED_SO and parts[begins[-1]] in _QUERY:
+            words = tuple(parts[i + 1 : i + 4])
+            if words[:1] in _LOCKS or words[:2] in _LOCKS or words in _LOCKS:
+                return i
+    return None
 
 
 def validate_binds(binds: Mapping[str, Any], *, sql: str | None, platform: str) -> None:
