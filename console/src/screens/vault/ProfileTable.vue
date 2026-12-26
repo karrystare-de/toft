@@ -25,7 +25,7 @@ const emit = defineEmits<{ test: [Profile]; copy: [Profile]; give: [Profile]; ag
         </tr>
       </thead>
       <tbody>
-        <tr v-for="one in group.profiles" :key="one.id" :data-profile="one.id">
+        <tr v-for="one in group.profiles" :key="one.id" :data-row="one.id">
           <td>
             <RouterLink class="mono strong" :to="pageOf(level, one)">{{ visible(one.name) }}</RouterLink>
             <div class="muted under">{{ visible(aboutOf(one)) }}</div>

@@ -4,7 +4,8 @@
 // the server nothing, but for a text, a priority or an initiative: those look at every task there
 // ever was.
 import { computed, ref, shallowRef, useTemplateRef } from 'vue'
-import { get, inLevel, post } from '../../api'
+import { type Failure, get, inLevel, post } from '../../api'
+import { useAsked } from '../../behind'
 import { useChanges } from '../../changes'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import DraftLine from '../../components/DraftLine.vue'
@@ -59,11 +60,13 @@ const everClosed = computed(() => !!(whole.value.some((status) => isClosed({ sta
 const found = shallowRef<Found | null>(null)
 useKept('tasks', found)
 const today = ref(midnight())
-const { now } = usePoll<Found>({
+const hasClosed = ref(false) // whether they were asked for with what is there
+const { now, failure } = usePoll<Found>({
   ask: (signal) => get(inLevel(props.level, 'tasks'), { closed: everClosed.value ? 'all' : null }, signal),
   got: (answer) => {
     today.value = midnight()
     found.value = answer
+    hasClosed.value = everClosed.value
   },
   every: () => 10_000,
   key: () => everClosed.value,
@@ -81,6 +84,7 @@ const some = computed(() => {
 /** A subtask that belongs to the initiative itself shows with it. */
 const takes = (task: Task, by: string) => (!by && !!initiative.value) || isDue(task, by, today.value)
 const seen = computed(() => some.value.filter((task) => takes(task, due.value)))
+useAsked({ behind: () => !seen.value.length && everClosed.value && !hasClosed.value, failure: () => failure.value }) // one that was closed may match
 /** The initiatives that the tasks belong to; the one that is picked stays while none does. */
 const initiatives = computed(() => {
   const all = new Map(tasks.value.flatMap(initiativesOf))
@@ -120,6 +124,9 @@ const later = (task: Task) => {
   const asked = { due: plus(today.value, 1) }
   return change<Updated>(['tasks', task.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value))
 }
+/** A day that was typed waits its turn, and says itself why it was refused. */
+const giveDay = (task: Task, day: string, refused: (failure: Failure) => void) =>
+  inTurn<Updated>(['tasks', task.id, 'update'], { due: day }, (answer) => saidOfUpdate({ due: day }, answer, today.value), refused)
 const move = (task: Task, to: Status) => inTurn(['tasks', 'status'], { status: to, tasks: [task.id] }, said)
 const waitFor = (task: Task, whom: string) => {
   const asked = { waiting_for: whom }
@@ -163,7 +170,7 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
         <span>A task needs only a title. Add one here, or with <TypedCommand :command="`--tenant ${level} work create &quot;Reply to the DBA&quot; --due fri`" />.</span>
       </EmptyState>
       <template v-else>
-        <NextTasks :level="level" :tasks="tasks" :today="today" :fixed="fixed" :making="making" @done="finish" @later="later" @all="moveAll" />
+        <NextTasks :level="level" :tasks="tasks" :today="today" :fixed="fixed" :making="making" :give="giveDay" @done="finish" @later="later" @all="moveAll" />
         <div class="row">
           <div class="segments" role="group" aria-label="Show as">
             <KeyButton alike look="segment" :current="!asList" @press="show('board')">Board</KeyButton>

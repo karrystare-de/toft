@@ -3,6 +3,7 @@
 // (`looking.ts`).
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useAsked } from './behind'
 import { typedOn } from './looking'
 
 const PAUSE = 300 // ms without typing, before typed text is asked for
@@ -47,6 +48,14 @@ export function useFilters<Picked extends string, Typed extends string = never>(
   function typing(name: Typed) {
     const typed = ref(filters.value[name])
     let timer: number | undefined
+    const ask = () => pick({ [name]: typed.value.trim() } as Partial<Filters>, filters.value[name] ? 'replace' : 'push')
+    useAsked({
+      behind: () => typed.value.trim() !== filters.value[name],
+      now: () => {
+        clearTimeout(timer)
+        void ask()
+      },
+    })
     function show(text: string) {
       clearTimeout(timer)
       typed.value = text
@@ -58,9 +67,7 @@ export function useFilters<Picked extends string, Typed extends string = never>(
       get: () => typed.value,
       set: (text: string) => {
         show(text)
-        timer = window.setTimeout(() => {
-          void pick({ [name]: text.trim() } as Partial<Filters>, filters.value[name] ? 'replace' : 'push')
-        }, PAUSE)
+        timer = window.setTimeout(() => void ask(), PAUSE)
       },
     })
   }

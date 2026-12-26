@@ -39,7 +39,10 @@ export function watching(real: typeof Keys): typeof Keys {
   }
   return {
     ...real, useKey,
-    useFilterKey: (box, when = () => true) => useKey(() => (when() ? 'filter' : undefined), () => box()?.focus(), { does: () => 'To the filter' }),
+    useFilterKey: (box, when = () => true) => {
+      real.useFilterKey(box, () => false) // the rows know it; its key is this one's
+      useKey(() => (when() ? 'filter' : undefined), () => box()?.focus(), { does: () => 'To the filter' })
+    },
     usePartKeys: (part) => {
       const one = { ...part, file: fileOf(getCurrentInstance() as unknown as Me) }
       real.usePartKeys(part)

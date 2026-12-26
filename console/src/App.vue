@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, provide, ref, useTemplateRef, watch, watchEffect } from 'vue'
+import { computed, nextTick, onUnmounted, provide, ref, useTemplateRef, watch, watchEffect, watchPostEffect } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import EmptyState from './components/EmptyState.vue'
 import NoticeBar from './components/NoticeBar.vue'
 import TypedCommand from './components/TypedCommand.vue'
 import { guardDrops } from './drops'
-import { followFocus } from './focus'
+import { followFocus, followLost } from './focus'
 import { goingOn, useFollowing } from './following'
 import { firstLevel, labelOf, levelNamed, loadStart, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
 import { show } from './notices'
 import { useOtherTabs } from './othertabs'
 import { usePoll } from './poll'
+import { ELSEWHERE } from './rows'
 import { FIRST } from './screens'
 import { labs } from './screens/notebooks/frames'
 import { LabFrames } from './screens/notebooks/load'
@@ -35,6 +36,7 @@ import { present } from './visits'
 const route = useRoute()
 const router = useRouter()
 const main = useTemplateRef('main')
+const mainRows = useTemplateRef('mainRows')
 const side = useTemplateRef('side')
 const help = useTemplateRef('help')
 provide(LEFT, new Map())
@@ -70,18 +72,33 @@ watchEffect(() => {
     .filter((part) => typeof part === 'string').map((part) => visible(part)).join(' · ')
 })
 watchEffect(() => showIcon(inGlobal.value ? null : levelNamed(level.value ?? '')))
+// the header stays, as high as its buttons need: the page beside is in sight under it, and so is a row
+// that is walked to
+const sized = new ResizeObserver(([header]) => {
+  document.documentElement.style.setProperty('--header', `${Math.ceil(header?.borderBoxSize[0]?.blockSize ?? 0)}px`)
+})
+watchPostEffect(() => {
+  const header = start.value && document.querySelector('header')
+  if (header) sized.observe(header)
+})
+onUnmounted(() => sized.disconnect())
 onUnmounted(forgetTabs)
 onUnmounted(followFocus(router, () => main.value, () => present.value))
 
 // two pages side by side
 const inSide = () => !!side.value?.here()
 async function openBeside(place: Place): Promise<void> {
+  const isThere = inSide() // its page is left by the link that has the focus, and gives it on by itself
   beside.value = { level: level.value, place }
   await nextTick()
-  toOther(true)
+  if (!isThere) side.value?.focus({ preventScroll: true })
 }
-/** Go to the page, or to the one beside it, and scroll neither. */
-const toOther = (aside: boolean) => (aside ? side.value : main.value)?.focus({ preventScroll: true })
+/** Go to the page, or to the one beside it: to the row it was left at, which it scrolls to when that is
+ * out of sight, else to its start, where it scrolls nothing. */
+function toOther(aside: boolean): void {
+  if (!(aside ? side : mainRows).value?.toLast()) (aside ? side : main).value?.focus({ preventScroll: true })
+}
+followLost(beside, () => ({ focus: () => toOther(false) })) // the side was closed by its own button
 function toggleBeside(): void {
   if (!beside.value) return void openBeside(placeOf(route, router))
   if (inSide()) toOther(false)
@@ -106,11 +123,12 @@ async function showKeys(): Promise<void> {
 async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promise<void> {
   searching.value = false
   if (where === 'beside' || (where === 'here' && fromSide)) return openBeside(place)
-  if (where === 'tab') openTab(router, place)
+  if (where === 'tab') await openTab(router, place)
   else await router.push(place)
   await nextTick()
-  toOther(false)
+  main.value?.focus({ preventScroll: true })
 }
+provide(ELSEWHERE, (place, where) => void openPicked(place, where))
 </script>
 
 <template>
@@ -129,7 +147,7 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promi
       <LeftOut />
       <template v-if="start">
         <!-- made anew for each tab, level and page, so nothing of one stays for another -->
-        <PageKeys v-if="known" :here="() => !inSide()"><RouterView :key="`${current?.id} ${route.path}`" /></PageKeys>
+        <PageKeys v-if="known" ref="mainRows" :here="() => !inSide()" :pane="() => main"><RouterView :key="`${current?.id} ${route.path}`" /></PageKeys>
         <section v-else class="page">
           <EmptyState :title="`There is no level ${visible(level ?? '')}`">
             <span>It may have been removed. Make a tenant with <TypedCommand command="tenant create NAME" />, or open one of these:</span>

@@ -9,9 +9,9 @@ import ShapeIcon from '../../components/ShapeIcon.vue'
 import { useKey, usePartKeys } from '../../keys'
 import { pageIn } from '../../levels'
 import { tell } from '../../notices'
+import { toRow } from '../../rows'
 import { visible } from '../../text'
 import DuePill from './DuePill.vue'
-import { useTaskFocus } from './focus'
 import { closedDay, dueText, inInitiatives, inOrder, isClosed, isLately, isPersonals, lower, NAMES, partOf, type Status, STATUSES, type Task, titleOf } from './tasks'
 
 const props = defineProps<{
@@ -29,7 +29,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ older: [status: Status] }>()
 const box = useTemplateRef('box')
-const { focusOn } = useTaskFocus(() => box.value)
 const cardsBox = useTemplateRef('cardsBox')
 const how = useId()
 
@@ -93,7 +92,7 @@ async function setDown(to: Status): Promise<void> {
 /** What a task waits for is asked once it is there, of a reader who is still at it. */
 async function ask(id: string): Promise<void> {
   const at = document.activeElement
-  const here = at === document.body || (at instanceof HTMLElement && at.dataset.task === id)
+  const here = at === document.body || (at instanceof HTMLElement && at.dataset.row === id)
   keepTyped()
   whom.value = ''
   asking.value = id
@@ -110,7 +109,7 @@ async function answer(keep: boolean): Promise<void> {
   const text = whom.value.trim()
   if (task && keep && text && !await props.waitFor(task, text)) return // the notice says why; the text stays
   asking.value = null
-  if (task) await focusOn(task.id)
+  if (task) await toRow(box.value, task.id)
 }
 
 const STEPS: Record<string, [number, number]> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }
@@ -120,9 +119,11 @@ function pressed(event: KeyboardEvent, task: Task): void {
   const mine = byKeys.value?.id === task.id ? byKeys.value : null
   const step = STEPS[key]
   if (!step && key !== ' ' && !(mine && ['Enter', 'Escape', 'Tab'].includes(key))) return
+  const to = step && !mine ? cardFrom(task, step) : undefined
+  if (key === 'ArrowUp' && !mine && !to) return // out of the board (`rows.ts`)
   event.preventDefault()
   event.stopPropagation()
-  if (step) return mine ? moveHeld(mine, step[0]) : goTo(task, step)
+  if (step) return mine ? moveHeld(mine, step[0]) : void (to && toRow(box.value, to.id))
   if (event.repeat) return
   if (!mine) pickUp(task, false)
   else if (key === 'Escape') putBack()
@@ -132,7 +133,7 @@ function moveHeld(mine: Held, by: number): void {
   const to = STATUSES[STATUSES.indexOf(mine.to) + by]
   if (to) held.value = { ...mine, to }
 }
-function goTo(task: Task, [across, down]: [number, number]): void {
+function cardFrom(task: Task, [across, down]: [number, number]): Task | undefined {
   const cards = columns.value.map((column) => column.cards)
   const from = cards.findIndex((column) => column.includes(task))
   const row = cards[from]?.indexOf(task) ?? 0
@@ -142,13 +143,13 @@ function goTo(task: Task, [across, down]: [number, number]): void {
     while (cards[at] && !cards[at]?.length) at += across // an empty column is passed over
     to = cards[at]?.[Math.min(row, (cards[at]?.length ?? 1) - 1)]
   }
-  if (to) void focusOn(to.id)
+  return to
 }
 usePartKeys({
-  name: 'On the board', at: () => (props.stopped ? null : cardsBox.value), later: 'Tab goes to the cards. F1 there shows their keys.',
+  name: 'On the board', at: () => (props.stopped ? null : cardsBox.value), later: '↓ in the filter goes to the first card, or Tab to any. F1 there shows their keys.',
   lines: () => (byKeys.value
     ? [['Move it to another column', 'ArrowLeft | ArrowRight'], ['Set it down', 'Space | Enter']]
-    : [['Walk the cards', 'ArrowUp | ArrowDown | ArrowLeft | ArrowRight'], ['Pick the card up', 'Space'], ['Open the task', 'Enter']]),
+    : [['Walk the cards', 'ArrowUp | ArrowDown | ArrowLeft | ArrowRight'], ['Pick the card up', 'Space'], ['Open the task', 'Enter'], ['Open it in a tab', 'Ctrl+Enter'], ['Open it beside', 'Alt+Enter']]),
 })
 useKey(() => (byKeys.value ? 'cancel' : undefined), putBack, { does: () => 'Put the card back' }) // also when the focus went elsewhere
 // a press of the mouse anywhere puts a card that the keys hold back
@@ -192,7 +193,7 @@ const line = computed(() => {
 </script>
 
 <template>
-  <div ref="box" class="stack" tabindex="-1" role="group" aria-label="Board">
+  <div ref="box" class="stack" tabindex="-1" role="group" aria-label="Board" data-rows="board" data-walks>
     <div v-if="!stopped" :id="how" class="row small muted">
       <span>Drag a card to change its status. By keyboard:</span>
       <span class="row tight"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> between cards</span>
@@ -207,7 +208,7 @@ const line = computed(() => {
         <div class="row tight"><b>{{ NAMES[column.status] }}</b><span class="muted small">{{ column.count.toLocaleString('en') }}</span></div>
         <template v-for="task in column.cards" :key="task.id">
           <RouterLink
-            class="task-card" :class="{ 'is-fixed': fixed(task), held: byKeys?.id === task.id, ended: ended(task) }" :to="pageIn(level, 'tasks', task.id)" :data-task="task.id"
+            class="task-card" :class="{ 'is-fixed': fixed(task), held: byKeys?.id === task.id, ended: ended(task) }" :to="pageIn(level, 'tasks', task.id)" :data-row="task.id"
             :aria-label="said(task)" :aria-describedby="stopped ? undefined : how" :draggable="!fixed(task)" @keydown="pressed($event, task)" @dragstart="start($event, task)" @dragend="putBack"
           >
             <span class="row tight top"><span class="grow strong">{{ titleOf(task) }}</span><span v-if="isPersonals(task)" class="lock" title="Personal: read-only in a tenant"><ShapeIcon shape="lock" /></span></span>

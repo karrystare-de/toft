@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The page beside the page: any page of the same level, with a history, a title and keys of its
 // own. The page's address is the other one's, so a reload leaves this one out.
-import { computed, onBeforeUnmount, onMounted, provide, ref, shallowReactive, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, provide, ref, shallowReactive, shallowRef, useTemplateRef, watch } from 'vue'
 import {
   routeLocationKey, type RouteLocationNormalizedLoaded, type RouteLocationRaw, routerKey, RouterView, routerViewLocationKey, useRouter,
 } from 'vue-router'
@@ -74,16 +74,6 @@ watch(() => props.to, async ({ place }) => {
 }, { immediate: true })
 onBeforeUnmount(() => history.destroy())
 
-// it stays in sight under the header, which is as high as its buttons need
-const sized = new ResizeObserver(([header]) => {
-  document.documentElement.style.setProperty('--header', `${Math.ceil(header?.borderBoxSize[0]?.blockSize ?? 0)}px`)
-})
-onMounted(() => {
-  const header = document.querySelector('header')
-  if (header) sized.observe(header)
-})
-onBeforeUnmount(() => sized.disconnect())
-
 const name = computed(() => visible(title.value ?? String(route.value.meta.title ?? '')))
 function swap(): void {
   const there = placeOf(main.currentRoute.value, main)
@@ -91,7 +81,8 @@ function swap(): void {
   void main.push(mine)
   void router.push(there)
 }
-defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), here, name })
+const page = useTemplateRef('page')
+defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), toLast: () => !!page.value?.toLast(), here, name })
 </script>
 
 <template>
@@ -106,6 +97,6 @@ defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), here, name 
         <KeyButton alike look="icon" small label="Close this side" @press="beside = null"><ShapeIcon shape="close" /></KeyButton>
       </div>
     </PageKeys>
-    <PageKeys :here="here"><RouterView v-if="ready" :key="route.path" /></PageKeys>
+    <PageKeys ref="page" :here="here" :pane="() => box"><RouterView v-if="ready" :key="route.path" /></PageKeys>
   </section>
 </template>

@@ -2,14 +2,17 @@
 // The one button of the console. It names its act, and has the act's key (`acts.ts`), which it shows
 // and which presses it from anywhere on the page; one of many `alike` (a button in each row of a
 // table), or one whose act has no key, is reached with Tab and pressed with Enter, which it shows
-// while it has the focus.
+// while it has the focus; one in each row (`in-row`) has its act's key while its row has the focus.
 import { computed, useTemplateRef } from 'vue'
 import { type Act, ACTS } from '../acts'
 import { ariaKeys, useKey } from '../keys'
 import { useRead } from '../moment'
 import KeyHint from './KeyHint.vue'
 
-type Keyed = { act: Act; alike?: never } | { alike: true; act?: never }
+type Keyed = { act: Act; alike?: never; inRow?: never } | { alike: true; act?: never; inRow?: never }
+  /** One in each row of a list: the key of this act presses that of the row with the focus (`inRow` in
+   * `rows.ts`), where it shows. */
+  | { inRow: Act; act?: never; alike?: never }
 const props = withDefaults(defineProps<
   Keyed & {
     look?: 'plain' | 'main' | 'danger' | 'danger-main' | 'icon' | 'link' | 'segment' | 'search' | 'chip' | 'head' | 'bare'
@@ -38,6 +41,7 @@ const emit = defineEmits<{ press: [] }>()
 
 const button = useTemplateRef('button')
 const keys = computed(() => props.act && ACTS[props.act])
+const rowKeys = computed(() => props.inRow && ACTS[props.inRow])
 const keyInTip = computed(() => props.tip || !!props.label)
 const isRead = useRead(() => props.act, () => !props.unavailable)
 const press = () => {
@@ -52,10 +56,11 @@ defineExpose({ focus: () => button.value?.focus() })
     ref="button" type="button" class="button" :class="[look, { small }]"
     :aria-label="label" :aria-disabled="unavailable ? 'true' : undefined"
     :aria-pressed="on" :aria-current="current || undefined"
-    :aria-keyshortcuts="keys ? ariaKeys(keys) : undefined" @click="press"
+    :data-act="inRow" :aria-keyshortcuts="keys || rowKeys ? ariaKeys(keys ?? rowKeys ?? '') : undefined" @click="press"
   >
     <slot />
     <KeyHint v-if="alike" class="focused" keys="Enter" />
+    <KeyHint v-else-if="rowKeys" class="focused in-row" :keys="rowKeys" />
     <KeyHint v-else-if="keys && !keyInTip" :keys="keys" />
     <span v-if="keyInTip || unavailable" class="tip">{{ unavailable || label }} <KeyHint v-if="keys && keyInTip" :keys="keys" /></span>
   </button>
