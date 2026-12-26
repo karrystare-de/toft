@@ -242,6 +242,8 @@ describe('a text that was typed elsewhere', () => {
     await later(10_000)
     expect(field(page).value).toBe('Theirs')
     expect(notice.value?.text).toBe('Another text was typed elsewhere for the description of Call the bank, and shows now')
+    expect(notice.value?.hint).toBe('Undo has back what was here, for as long as this shows.')
+    await later(60_000) // no other press comes to it, so it waits for its reader
     await page.press('Alt+Z')
     expect(field(page).value).toBe('Mine')
   })

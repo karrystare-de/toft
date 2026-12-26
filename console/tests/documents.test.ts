@@ -273,6 +273,33 @@ it('keeps one version for one press, however long its key is held', async () => 
   expect(posted(page, 'save')).toHaveLength(1)
 })
 
+it('keeps what was typed since with a Ctrl+S that comes while a save is on its way, once, after that', async () => {
+  const page = await show()
+  const answered: (() => void)[] = []
+  const real = page.answers[`POST ${AT}/${ID}/save`]
+  page.answers[`POST ${AT}/${ID}/save`] = async (asked: Asked) => {
+    await new Promise<void>((done) => { answered.push(done) })
+    return typeof real === 'function' ? (real as (asked: Asked) => unknown)(asked) : real
+  }
+  const end = async () => { answered.shift()?.(); await settled() }
+  await type(page, '!')
+  await save(page)
+  await type(page, ' More.')
+  await save(page)
+  await save(page)
+  expect(posted(page, 'save')).toHaveLength(1) // that one is on its way
+  await end()
+  expect(posted(page, 'save').map((body) => (body as { text: string }).text)).toEqual([`${TEXT}!`, `${TEXT}! More.`])
+  await end()
+  expect(posted(page, 'save')).toHaveLength(2)
+  await type(page, ' Last.')
+  await save(page)
+  await save(page) // with nothing new in it, as of two quick presses
+  await end()
+  expect(posted(page, 'save')).toHaveLength(3)
+  expect(page.the('.notice', '').textContent).toContain('Kept version')
+})
+
 it('keeps a version in the middle of a word that an input method makes, but for its own keys', async () => {
   const page = await show()
   await type(page, '!')

@@ -8500,7 +8500,8 @@ criteria of the tickets that were still open.
   again. The undo that would take away a thing that was just made is refused while something is typed
   for it.
 - **Two tabs** are as with SQL: the one that comes second shows both, and its reader picks. A tab in
-  which nothing waits takes over the newer text, says so and has Undo.
+  which nothing waits takes over the newer text and says so. Undo has the one of before, and as no later
+  press comes to that, the notice stays until it is hidden.
 - **Somebody changed the text meanwhile** (another tab saved, a terminal): the form shows what it says
   now above what is typed, and saves over it on a press of its own. The save says which text it was made
   from (`was`), and the server refuses it when that is no longer there, so it holds between two looks of
@@ -8512,6 +8513,9 @@ criteria of the tickets that were still open.
 - **Ctrl+Z after a discard** *(with ticket 118)*. Something new that is typed in that place holds the
   undo of the discard back, as it would replace it. A press then names that, and the next one goes on to
   the change before it. Once the new text is saved or thrown away, the discard has its turn again.
+- **Undo of a save while something else is typed there** (a task was made, and the next one is being
+  typed): there is one draft for a new task, so the text of the first would be kept nowhere. The press
+  says so and changes nothing; the next one undoes the save all the same.
 - **One keeper, two homes.** `keepTyped` serves queries and these. The keeper of documents stays by
   itself: it cuts versions, keeps a second text aside and takes toft's own changes into a text that is
   being typed, and the common part would be the sending alone.

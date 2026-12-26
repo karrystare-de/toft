@@ -26,13 +26,24 @@ function close(): void {
 }
 
 let going = false // one at a time, also for a key that is pressed again at once
+let sent: string | undefined // the text of the one before
+let wanted: Keeper | null = null // whose key was pressed while one was on its way
 async function cut(name?: string): Promise<Saved | undefined> {
   if (going) return undefined
   going = true
   let saved: Saved | undefined
+  sent = props.keeper?.text()
   await attempt(async () => (saved = await props.keeper?.keepVersion(name)))
-  going = false
+  over()
   return saved
+}
+/** Nothing is on its way: what was typed since is kept now, when the key asked for that. */
+function over(): void {
+  going = false
+  const { keeper } = props
+  const isNew = wanted !== null && wanted === keeper && keeper.text() !== sent
+  wanted = null
+  if (isNew) void nextTick(keepNow) // after what is said of the one before
 }
 const nothingNew = (version: number) => `Nothing changed since version ${version}.`
 
@@ -40,6 +51,10 @@ const nothingNew = (version: number) => `Nothing changed since version ${version
 let offer: Notice['act']
 const letGo = () => { withdraw(offer); offer = undefined }
 async function keepNow(): Promise<void> {
+  if (going) {
+    wanted = props.keeper
+    return
+  }
   const at = focusedNow()
   const [from, id] = [at instanceof HTMLElement && at !== document.body ? at : null, props.keeper?.id]
   const saved = await cut()
@@ -71,7 +86,7 @@ async function name(version: number, called: string): Promise<void> {
   if (!keeper || going) return
   going = true
   const isDone = await attempt(() => post(inLevel(keeper.level, 'documents', keeper.id, 'name_version'), { of_version: version, name: called }))
-  going = false
+  over()
   if (!isDone) return // the form has it still
   close()
   tell(`Version ${version} is called “${called}” now (docs.name_version).`)

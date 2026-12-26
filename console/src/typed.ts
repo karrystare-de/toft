@@ -116,6 +116,9 @@ export interface Keeper<T, Its = never> extends Closing {
   still: (now: T | null) => void
   /** The same, and have `text` as the draft again. */
   back: (text: T, now: T | null) => Promise<void>
+  /** Before a save is taken back: refuse when something else is typed by now, here or elsewhere, as the
+   * text that was saved could be no draft then. */
+  free: () => Promise<void>
   /** A save was taken back: have the `text` it saved as the draft again. False when something was
    * typed since, here or elsewhere: that is what the draft is. */
   reopen: (text: T) => Promise<boolean>
@@ -423,10 +426,21 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
       me.typed(text)
       await send()
     },
-    async reopen(text) {
+    async free() {
       const now = state.text ? null : await inTurn(draftNow).catch(() => null)
       if (now) me.seen(now)
-      if (state.text) return false
+      if (!state.text) return
+      throw new Failure({
+        code: 'TYPED_SINCE', message: `something else is typed for ${name} by now, so the text that was saved would be kept nowhere`,
+        hint: 'Copy it first, or save or discard what is typed.',
+      })
+    },
+    async reopen(text) {
+      try {
+        await me.free()
+      } catch {
+        return false
+      }
       await me.back(text, null).catch(() => {}) // its page says why it is not kept
       return true
     },

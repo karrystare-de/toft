@@ -145,6 +145,10 @@ address for good, stop the console and delete `console.json`.
   - *Somebody else changed the text meanwhile:* the form says what it is now, and saves over it only
     when you press **Save mine over it** (`Alt`+`Y`), or **Go on with mine** for a goal.
   - *Typed in two tabs at once:* the one that comes second shows both, as for a query.
+  - *Undo of a save while something else is typed there,* as the next new task: the first text would be
+    kept nowhere, so the first press says that and does nothing, and the next one undoes it.
+  - *Another text takes the place of yours,* typed in another tab or brought back by a restore: the
+    notice says so and stays until you hide it. Its **Undo** has yours again, for as long as it shows.
   - *A line with a password or a token* is not kept: the form says which one.
   - *What it was typed for is gone,* as after the restore of a backup that is older: its page has **Copy
     what you typed** (`Alt`+`Y`), and any other page says that the text is on this page only, with
@@ -384,11 +388,13 @@ address for good, stop the console and delete `console.json`.
   when you leave the page or close the browser, and at once with `Ctrl`+`S`. The cursor stays where it
   is then, also in the middle of a word that an input method makes; the notice says which version it
   is, or that nothing is new, and **Name it** (`Alt`+`D`) gives that version a name, whatever you typed
-  since. The button **Save version** (`Ctrl`+`S`) asks for the name first. When the document was changed elsewhere meanwhile (another tab, `toft docs edit`,
-  a notebook), neither text is lost or replaced: yours is a version named `Kept aside`, and the page
-  asks which one goes on. When the document can't take your text, it stays in the editor, with the
-  reason, and is sent again: so it is when its tenant is archived meanwhile, until the tenant is
-  back. The browser asks before it closes a page whose text is not kept yet.
+  since. Pressed while a version is on its way, it keeps what you typed since once that one is there.
+  The button **Save version** (`Ctrl`+`S`) asks for the name first. When the document was changed
+  elsewhere meanwhile (another tab, `toft docs edit`, a notebook), neither text is lost or replaced:
+  yours is a version named `Kept aside`, and the page asks which one goes on. When the document can't
+  take your text, it stays in the editor, with the reason, and is sent again: so it is when its tenant
+  is archived meanwhile, until the tenant is back. The browser asks before it closes a page whose text
+  is not kept yet.
 
   An error in the page can keep a letter out of the text, though you see it. The line then says "The
   editor did not take what you typed last: copy it, and reload the page", and never "Saved". The

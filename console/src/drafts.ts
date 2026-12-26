@@ -57,12 +57,18 @@ export function settle(keeper: Keeper): void {
   keeper.hurry()
 }
 /** The Undo of a save of what was `typed`, by its answer: that is not saved any more, so it is the
- * draft again. `then` shows what there is, which is first: a draft that says what is saved is none. */
-export const savedUndo = (keeper: Keeper, typed: Typing, saved: Told, then: () => unknown): Undo => takenBack(saved, undefined, async (undo) => {
-  await undo().finally(then)
-  await nextTick()
-  return await keeper.reopen(typed) ? undefined : 'What was typed since is still the draft, so the text that was saved is not back as one.'
-})
+ * draft again. When something else is typed there by now, it says so and does nothing at first, and
+ * the next press undoes it all the same. `then` shows what there is, which is first: a draft that says
+ * what is saved is none. */
+export function savedUndo(keeper: Keeper, typed: Typing, saved: Told, then: () => unknown): Undo {
+  let isTold = false
+  return takenBack(saved, undefined, async (undo) => {
+    if (!isTold) await keeper.free().catch((why: unknown) => { isTold = true; throw why })
+    await undo().finally(then)
+    await nextTick()
+    return await keeper.reopen(typed) ? undefined : 'What was typed since is still the draft, so the text that was saved is not back as one.'
+  })
+}
 
 /** A save of what is typed, and the draft that it is of, for the console. */
 export type Saving = Omit<Save<Typing>, 'draft'> & { draft: Writing & Typing & { of: string } }
