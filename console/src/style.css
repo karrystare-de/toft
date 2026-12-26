@@ -1515,6 +1515,11 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
 .day-row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 7px 0; border-top: 1px solid var(--line-soft); overflow-wrap: anywhere; }
 .day-row > input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--accent); }
 .day-row > .grow { flex-basis: 150px; }
+.day-row > .day-when { flex: none; width: 82px; margin-top: 1px; font-family: var(--mono); color: var(--muted); }
+.day-row.is-over a { color: var(--muted); font-weight: 400; }
+.day-row .pill.is-on { background: #e5f4ea; color: #1b6e3d; }
+.day-now { display: flex; align-items: center; gap: 6px; color: var(--bad); font-weight: 600; }
+.day-now > hr { flex: 1; margin: 0; border: 0; border-top: 1.5px solid var(--bad); }
 .day-row > .pill { flex: none; margin-top: 1px; }
 .day-row.is-run { flex-direction: column; align-items: stretch; gap: 4px; }
 .day-row .row.tight { gap: 4px 8px; }

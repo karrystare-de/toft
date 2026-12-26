@@ -295,6 +295,7 @@ export const FURTHER: State[] = [
   { name: 'a day that can’t be read', address: '/l/acme/today', answers: Object.fromEntries(Object.keys(DAYS.empty).map((part) => [`${AT}/today/${part}`, refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.')])), go: () => undefined },
   { name: 'the day of an archived tenant', address: '/l/acme/today', answers: { ...A_DAY, '/api/start': { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived', archived_at: '2026-12-01T00:00:00+00:00' } : one)) } }, go: () => undefined },
   { name: 'a task of today that has the focus', address: '/l/acme/today', answers: A_DAY, go: (page) => page.press('Alt+F') },
+  { name: 'an entry of today that has the focus', address: '/l/acme/today', answers: A_DAY, go: (page) => { page.all('[data-rows=schedule] a')[3]?.focus() } },
   { name: 'a job of today that has the focus', address: '/l/acme/today', answers: A_DAY, go: (page) => { page.all('[data-rows=running] a')[0]?.focus() } },
   { name: 'a job of today that is to be cancelled', address: '/l/acme/today', answers: A_DAY, go: (page) => click(page, 'Cancel…') },
   { name: 'a preset that a task of today is about', address: '/l/acme/today', answers: RUNS_ONE, go: (page) => click(page, 'Run…: preset scopes') },

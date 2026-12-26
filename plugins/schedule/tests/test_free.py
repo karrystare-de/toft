@@ -114,6 +114,13 @@ def test_open_tasks_with_a_due_date_show_and_move_with_it(full):
     assert due(full) == []
 
 
+def test_a_list_without_the_tasks_asks_nothing_of_them(full, monkeypatch):
+    """Today has them in a part of their own."""
+    task(full, "Load the grants", "24 Dec")
+    monkeypatch.setattr("toft_work.listing.List.on_handle", None)
+    assert due(full, tasks=False) == []
+
+
 def test_a_toft_without_tasks_lists_the_entries_alone(s):
     new(s)
     assert ok(s.dispatch("schedule.list"))["tasks"] == []

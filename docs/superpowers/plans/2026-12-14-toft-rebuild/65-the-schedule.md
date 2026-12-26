@@ -30,13 +30,13 @@ plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "S
       task's due date moves it there.
 - [x] Importing an `.ics` file adds its entries; `dry_run=True` lists the entries it would add
       and adds nothing. There is no sync, and the schedule never runs anything.
-- [ ] Today (screen 1) shows today's schedule entries.
+- [x] Today (screen 1) shows today's schedule entries.
 - [x] From a tenant session, personal's entries can be read and changing one is refused with
       `PERSONAL_READ_ONLY`; on an archived tenant every change is refused with
       `TENANT_ARCHIVED`.
 - [x] Every schedule operation takes `--json`, missing params are asked for in a terminal,
       every expected error has a hint, and loading the screen records no run.
-- [ ] An entry has Join, in the week, in the editor and on Today, when its text holds a web
+- [x] An entry has Join, in the week, in the editor and on Today, when its text holds a web
       address: it opens the first one, shown whole, `http` and `https` only. Notes makes that
       day's meeting notes, titled, dated and linked to the entry, or opens them when they are
       there.
@@ -80,9 +80,8 @@ plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "S
     ends it; `docs` finishes what it finds.
 - 2026-12-25, from the screen review: point 54 is a criterion now. What an `.ics` import brings
   is somebody else's text: an address in it is shown before it is opened.
-- 2026-12-26, when the schedule was built: all of it is there but what stands on Today, which waits
-  for ticket 60: the card of the day's entries (with Join, the one part of that criterion still open),
-  the lines of `toft today`, and moving to core what `docs`, `work` and the schedule share (the
-  changes that Undo takes back, and finding a thing by its name or id). What was settled is in the
+- 2026-12-27, when the schedule was built: all of it is there but one thing, a change of its own that
+  comes next: moving to core what `docs`, `work` and the schedule share (the changes that Undo takes
+  back, and finding a thing by its name or id). What was settled is in the
   design under "Settled when the schedule was built". No package reads the `.ics` file: the design
   says why.

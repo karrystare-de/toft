@@ -267,3 +267,6 @@ class ListParams(Params):
     level: Literal["tenant", "personal"] | None = _given(
         "Only this level's (default: from a tenant, personal's too)."
     )
+    tasks: bool = field(
+        default=True, metadata={"help": "Also the open tasks that are due on those days."}
+    )

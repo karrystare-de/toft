@@ -74,6 +74,7 @@ export const TODAY = {
 const A_DAY = { day: '2026-12-22', week: 52, at: '2026-12-22T15:00:00.000+00:00', warnings: [] }
 /** A part of a day that holds nothing. */
 const FREE = {
+  schedule: { entries: [], total: 0, now: '2026-12-22T15:00+01:00' },
   tasks: { due: [], total: 0, late: 0 },
   log: { id: null, title: null, status: null, restore_by: null, read_only: false, edit: null, has_plan: false, plan: [], plan_after: 0, plan_says_more: false, unticked: 0, unticked_elsewhere: 0, entries: [], log_before: 0, offer: null },
   running: { runs: [], total: 0 },

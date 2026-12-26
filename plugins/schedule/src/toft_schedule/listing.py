@@ -67,7 +67,7 @@ class List(ScheduleRead):
         lines = [line for line in lines if p.kind in (None, line["kind"])
                  and holds_words(line["title"], words)]  # fmt: skip
         lines.sort(key=order)
-        tasks, left_out = ([], []) if p.kind else self.due(start, end, p)
+        tasks, left_out = self.due(start, end, p) if p.tasks and not p.kind else ([], [])
         report = {
             "from": str(start), "to": str(end), "zone": here.key,
             "now": clock.now().astimezone(here).isoformat(timespec="minutes"), "entries": lines,

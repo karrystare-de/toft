@@ -1,5 +1,5 @@
-"""Screen 1, Today: the tasks that are due or carried over, today's log, what runs, what failed and
-was not seen, and what else needs a look (`day.show`).
+"""Screen 1, Today: today's schedule, the tasks due or carried over, today's log, what runs, what
+failed and was not seen, and what else needs a look (`day.show`).
 
 Each part is asked for by itself, and answered beside the level's session (`Route.apart`): a slow
 one, or one whose catalog another program holds, is waited for alone. One that can't be read says so

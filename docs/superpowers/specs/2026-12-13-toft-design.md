@@ -9994,7 +9994,12 @@ starts that time again *(owner, ticket 56)*.
     with Join and Notes.
   - **Its own keys:** Alt+S imports a file, Alt+C joins the meeting that is next, Alt+E opens its notes;
     the week has them for the entry that has the focus. Not Alt+I, which Edge keeps.
-  - **Today** gets its card of the day's entries, with Join, in a change of its own after ticket 60.
+  - **Today** has a card of the day's entries, by the hour, with what is over, on now and next, as the
+    server says it, and Join on each: its key is that of the entry with the focus, as `Alt+C` cancels the
+    running job that has it. `toft today` prints the same, with the address of what is on now and of what
+    is next in full. The tasks that are due stand in their own part, and when they can't be read the
+    schedule is whole without them. A day of which an entry could not be read says so, and never that
+    nothing is on. Of a long day the card leaves out what is over first.
 
 ### Capture, the inbox and the day
 
@@ -10090,7 +10095,7 @@ starts that time again *(owner, ticket 56)*.
   made when there is none. A log whose Log section was renamed or taken out gets a new one at its end.
   Whoever types in the log meanwhile goes on, as with carried lines, and Undo takes out that line
   alone, or says that it was changed since. Two lines of one minute stand in the order they came.
-- **Today:** today's schedule *(ticket 65)*, tasks due or carried over, today's daily log, running
+- **Today:** today's schedule, tasks due or carried over, today's daily log, running
   jobs and recent failures. Beside them stand what waits in the Inbox, the pipelines whose inputs are
   newer, and the last backup once it is over seven days old. `toft today` prints the same. Settled
   when Today was built *(calls, ticket 60)*:
@@ -10147,9 +10152,9 @@ starts that time again *(owner, ticket 56)*.
   - **One part waits for no other.** Each is answered beside the level's session, by a reader of its own
     (8 ms more), so a catalog that is locked is waited for by the parts that read it alone. What could not
     be read, or not all of it, is asked for again after 15 seconds.
-  - **How often it asks:** running jobs every 10 seconds, and every 5 while one runs; tasks, log and
-    failures every 30; the Inbox every minute; the pipelines every 5 and the backup every 10 minutes, so
-    those two may be that old. Nothing is asked while nobody looks at the page.
+  - **How often it asks:** running jobs every 10 seconds, and every 5 while one runs; the schedule, tasks,
+    log and failures every 30; the Inbox every minute; the pipelines every 5 and the backup every 10
+    minutes, so those two may be that old. Nothing is asked while nobody looks at the page.
   - **The console opens on Today.** An address that is typed, a reload and Back stay as they are. Global
     has how many of each every level has, its own tasks alone, and none of their text.
 - **Weekly review:** what got done, what is still open, what was written and what failed.

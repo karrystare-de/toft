@@ -1873,6 +1873,8 @@ def schedule_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, 
         }
         made = post("schedule/create", title="Lunch", day="2027-01-05", at="12:00")
         edit = get(f"schedule/{made['id']}")["edit"]
+        with Session("personal", opened_by="script") as mine:  # it is in no other tenant's day
+            mine.dispatch("schedule.remove", entry="Dentist").raise_for_error()
         lunch = f"schedule/{made['id']}"
         moved = post(f"{lunch}/update", at="12:30", seen=edit)
         return said | {
@@ -1891,9 +1893,9 @@ def schedule_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, 
 
 def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """What is said of a day, 22 December 2026 at noon, in a tenant of its own: before there is
-    anything, and with tasks of each kind, a log whose plan links to some, a job, failures from
-    before a week away, captures, and what a tick and "Seen" answer. The pipelines that are behind
-    are `pipelines_of`'s."""
+    anything, and with entries of the schedule, tasks of each kind, a log whose plan links to
+    some, a job, failures from before a week away, captures, and what a tick and "Seen" answer.
+    The pipelines that are behind are `pipelines_of`'s."""
     at, noon = "/api/levels/depot", datetime(2026, 12, 22, 12).astimezone(UTC)
     parts = tuple(PARTS)  # each has its card: `today.test.ts` holds the page's to these
 
@@ -1908,13 +1910,15 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
             return {name: moment(one, name) for name, one in value.items()}
         if isinstance(value, list):
             return [moment(one) for one in value]
+        if key in {"start", "end", "now"} and "T" in str(value):  # noon is `at` everywhere
+            return f"{value[:16]}-02:00"
         when = {"ended_at", "last_at", "since", "back_to"}
         return SAME["started_at"] if key in when and value else value
 
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="depot").raise_for_error()
     with monkeypatch.context() as patch, Session("depot", "prod", opened_by="script") as s:
-        for module in ("day", "docs", "inbox"):
+        for module in ("day", "docs", "inbox", "schedule"):
             patch.setattr(f"toft_{module}.clock.now", lambda: noon)
         patch.setattr("toft_work.clock.now", lambda: noon.astimezone())
         empty = day()
@@ -1925,6 +1929,17 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
         def task(title: str, due: str, **more: Any) -> str:
             return do("work.create", title=title, due=due, **more)["id"]
 
+        def entry(title: str, at: str | None, **more: Any) -> None:
+            do("schedule.create", title=title, day=more.pop("day", "today"), at=at, **more)
+
+        entry("Stand-up", "09:15", day="2026-12-15", length="15 min", repeat="weekly")
+        call = "Bring <i>the</i> figures. https://meet.example/j/845?pwd=a1"
+        entry("DBA <b>review</b>", "11:45", length="45 min", description=call)
+        entry("Call the bank", "14:00", length="1 h", description="https://meet.example/j/9")
+        entry("Focus", "15:30", length="2 h", kind="time_block")
+        entry("Close the quarter", "17:00", kind="deadline")
+        entry("Fair", None, all_day=True)
+        entry("Load window", "22:00", length="9 h", kind="time_block")
         do("runs.preset_save", name="scopes", operation="storage.list", params={})
         do("runs.preset_run", name="scopes")
         load = [{"id": "s1", "op": "lake", "inputs": [], "args": {"table": "sales.orders"}}]

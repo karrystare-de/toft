@@ -46,7 +46,7 @@ def test_a_part_that_waits_holds_up_no_other_part_and_no_other_call(start):
     waits.start()
     try:
         until(lambda: any(one[1] == "day.show" for one in up.calls))
-        for part in list(PARTS)[1:]:
+        for part in PARTS.keys() - {"tasks"}:
             ask(f"today/{part}")
         line = up.browser.post(ACME + "today/line", {"text": "Restarted the slot"})
         assert "today/tasks" not in answers

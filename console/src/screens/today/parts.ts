@@ -8,14 +8,14 @@ import { useKept } from '../../visits'
 import type { Answer, Name, Parts } from './shapes'
 
 /** Milliseconds until each is asked again. What reads every pipeline or backup may be minutes old. */
-const EVERY: Record<Name, number> = { tasks: 30_000, log: 30_000, running: 10_000, failures: 30_000, inbox: 60_000, pipelines: 300_000, backup: 600_000 }
+const EVERY: Record<Name, number> = { schedule: 30_000, tasks: 30_000, log: 30_000, running: 10_000, failures: 30_000, inbox: 60_000, pipelines: 300_000, backup: 600_000 }
 const WHILE_RUNNING = 5000
 const NOT_KNOWN = 15_000 // of a part that failed, or that lacks something: what kept it may be over
 const SLOW = 1000 // ms: before that, what it said the last time needs no word
 const TOO_OLD = 2 // times that it was to be asked: what stands is then no longer what is
 /** What each is called inside a sentence. */
 export const WORDS: Record<Name, string> = {
-  tasks: 'tasks', log: 'daily log', running: 'running jobs', failures: 'failures', inbox: 'Inbox', pipelines: 'pipelines', backup: 'last backup',
+  schedule: 'schedule', tasks: 'tasks', log: 'daily log', running: 'running jobs', failures: 'failures', inbox: 'Inbox', pipelines: 'pipelines', backup: 'last backup',
 }
 
 export interface Part<N extends Name> {
@@ -92,6 +92,7 @@ export const DAY: InjectionKey<OfDay> = Symbol('the day that the cards are of')
 export function useDay(level: string) {
   const running = shallowRef<string[]>([])
   const parts = {
+    schedule: usePart(level, 'schedule'),
     tasks: usePart(level, 'tasks'),
     log: usePart(level, 'log'),
     running: usePart(level, 'running', ({ running: now }) => {

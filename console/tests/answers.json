@@ -24423,6 +24423,18 @@
   },
   "today": {
     "empty": {
+      "schedule": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "schedule": {
+          "entries": [],
+          "now": "2026-12-22T12:00-02:00",
+          "total": 0,
+          "hint": "Nothing is on today. Add something: toft schedule create 'DBA review' --day today --at 14:30"
+        },
+        "warnings": []
+      },
       "tasks": {
         "day": "2026-12-22",
         "week": 52,
@@ -24528,6 +24540,214 @@
       }
     },
     "whole": {
+      "schedule": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "schedule": {
+          "entries": [
+            {
+              "day": "2026-12-22",
+              "at": null,
+              "until": null,
+              "title": "Fair",
+              "kind": "meeting",
+              "length": "1 day",
+              "repeats": null,
+              "changed": false,
+              "on": "2026-12-22",
+              "last_day": "2026-12-22",
+              "all_day": true,
+              "minutes": null,
+              "start": "2026-12-22",
+              "end": "2026-12-22",
+              "clock": null,
+              "clock_at": null,
+              "notes": [],
+              "join": null,
+              "edit": "01K00000000000000000000373",
+              "id": "01K00000000000000000000374",
+              "series": false,
+              "level": "tenant",
+              "read_only": false,
+              "document": null,
+              "when": "all day",
+              "state": null
+            },
+            {
+              "day": "2026-12-22",
+              "at": "09:15",
+              "until": "09:30",
+              "title": "Stand-up",
+              "kind": "meeting",
+              "length": "15 min",
+              "repeats": "every Tue",
+              "changed": false,
+              "on": "2026-12-22T09:15",
+              "last_day": "2026-12-22",
+              "all_day": false,
+              "minutes": 15,
+              "start": "2026-12-22T09:15-02:00",
+              "end": "2026-12-22T09:30-02:00",
+              "clock": null,
+              "clock_at": null,
+              "notes": [],
+              "join": null,
+              "edit": "01K00000000000000000000363",
+              "id": "01K00000000000000000000364",
+              "series": true,
+              "level": "tenant",
+              "read_only": false,
+              "document": null,
+              "when": "09:15-09:30",
+              "state": "over"
+            },
+            {
+              "day": "2026-12-22",
+              "at": "11:45",
+              "until": "12:30",
+              "title": "DBA <b>review</b>",
+              "kind": "meeting",
+              "length": "45 min",
+              "repeats": null,
+              "changed": false,
+              "on": "2026-12-22T11:45",
+              "last_day": "2026-12-22",
+              "all_day": false,
+              "minutes": 45,
+              "start": "2026-12-22T11:45-02:00",
+              "end": "2026-12-22T12:30-02:00",
+              "clock": null,
+              "clock_at": null,
+              "notes": [],
+              "join": "https://meet.example/j/845?pwd=a1",
+              "edit": "01K00000000000000000000365",
+              "id": "01K00000000000000000000366",
+              "series": false,
+              "level": "tenant",
+              "read_only": false,
+              "document": null,
+              "when": "11:45-12:30",
+              "state": "on now"
+            },
+            {
+              "day": "2026-12-22",
+              "at": "14:00",
+              "until": "15:00",
+              "title": "Call the bank",
+              "kind": "meeting",
+              "length": "1 h",
+              "repeats": null,
+              "changed": false,
+              "on": "2026-12-22T14:00",
+              "last_day": "2026-12-22",
+              "all_day": false,
+              "minutes": 60,
+              "start": "2026-12-22T14:00-02:00",
+              "end": "2026-12-22T15:00-02:00",
+              "clock": null,
+              "clock_at": null,
+              "notes": [],
+              "join": "https://meet.example/j/9",
+              "edit": "01K00000000000000000000367",
+              "id": "01K00000000000000000000368",
+              "series": false,
+              "level": "tenant",
+              "read_only": false,
+              "document": null,
+              "when": "14:00-15:00",
+              "state": "next"
+            },
+            {
+              "day": "2026-12-22",
+              "at": "15:30",
+              "until": "17:30",
+              "title": "Focus",
+              "kind": "time_block",
+              "length": "2 h",
+              "repeats": null,
+              "changed": false,
+              "on": "2026-12-22T15:30",
+              "last_day": "2026-12-22",
+              "all_day": false,
+              "minutes": 120,
+              "start": "2026-12-22T15:30-02:00",
+              "end": "2026-12-22T17:30-02:00",
+              "clock": null,
+              "clock_at": null,
+              "notes": [],
+              "join": null,
+              "edit": "01K00000000000000000000369",
+              "id": "01K00000000000000000000370",
+              "series": false,
+              "level": "tenant",
+              "read_only": false,
+              "document": null,
+              "when": "15:30-17:30",
+              "state": null
+            },
+            {
+              "day": "2026-12-22",
+              "at": "17:00",
+              "until": null,
+              "title": "Close the quarter",
+              "kind": "deadline",
+              "length": null,
+              "repeats": null,
+              "changed": false,
+              "on": "2026-12-22T17:00",
+              "last_day": "2026-12-22",
+              "all_day": false,
+              "minutes": 0,
+              "start": "2026-12-22T17:00-02:00",
+              "end": "2026-12-22T17:00-02:00",
+              "clock": null,
+              "clock_at": null,
+              "notes": [],
+              "join": null,
+              "edit": "01K00000000000000000000371",
+              "id": "01K00000000000000000000372",
+              "series": false,
+              "level": "tenant",
+              "read_only": false,
+              "document": null,
+              "when": "17:00",
+              "state": null
+            },
+            {
+              "day": "2026-12-22",
+              "at": "22:00",
+              "until": "07:00",
+              "title": "Load window",
+              "kind": "time_block",
+              "length": "9 h",
+              "repeats": null,
+              "changed": false,
+              "on": "2026-12-22T22:00",
+              "last_day": "2026-12-23",
+              "all_day": false,
+              "minutes": 540,
+              "start": "2026-12-22T22:00-02:00",
+              "end": "2026-12-23T07:00-02:00",
+              "clock": null,
+              "clock_at": null,
+              "notes": [],
+              "join": null,
+              "edit": "01K00000000000000000000375",
+              "id": "01K00000000000000000000376",
+              "series": false,
+              "level": "tenant",
+              "read_only": false,
+              "document": null,
+              "when": "from 22:00",
+              "state": null
+            }
+          ],
+          "now": "2026-12-22T12:00-02:00",
+          "total": 7
+        },
+        "warnings": []
+      },
       "tasks": {
         "day": "2026-12-22",
         "week": 52,
@@ -24551,14 +24771,14 @@
               "tags": [],
               "closed_at": null,
               "edit": 1,
-              "id": "01K00000000000000000000366",
+              "id": "01K00000000000000000000380",
               "level": "tenant",
               "read_only": false,
               "note": null,
               "runs": [
                 {
                   "type": "pipeline",
-                  "id": "01K00000000000000000000365",
+                  "id": "01K00000000000000000000379",
                   "name": "load",
                   "known": true,
                   "last_status": null,
@@ -24584,7 +24804,7 @@
               "tags": [],
               "closed_at": null,
               "edit": 1,
-              "id": "01K00000000000000000000367",
+              "id": "01K00000000000000000000381",
               "level": "tenant",
               "read_only": false,
               "note": null,
@@ -24607,7 +24827,7 @@
               "tags": [],
               "closed_at": null,
               "edit": 2,
-              "id": "01K00000000000000000000368",
+              "id": "01K00000000000000000000382",
               "level": "tenant",
               "read_only": false,
               "note": "Chase: the <i>DBA</i> team",
@@ -24630,18 +24850,18 @@
               "tags": [],
               "closed_at": null,
               "edit": 1,
-              "id": "01K00000000000000000000369",
+              "id": "01K00000000000000000000383",
               "level": "tenant",
               "read_only": false,
               "note": null,
               "runs": [
                 {
                   "type": "preset",
-                  "id": "01K00000000000000000000363",
+                  "id": "01K00000000000000000000377",
                   "name": "scopes",
                   "known": true,
                   "last_status": "success",
-                  "last_run": "01K00000000000000000000364",
+                  "last_run": "01K00000000000000000000378",
                   "last_at": "2026-12-22T14:00:00.000+00:00"
                 }
               ]
@@ -24658,7 +24878,7 @@
         "week": 52,
         "at": "2026-12-22T14:00:00.000+00:00",
         "log": {
-          "id": "01K00000000000000000000371",
+          "id": "01K00000000000000000000385",
           "title": "Daily log 2026-12-22",
           "status": "active",
           "restore_by": null,
@@ -24675,7 +24895,7 @@
                 {
                   "text": "Load the <b>ledger</b>",
                   "to": {
-                    "id": "01K00000000000000000000366",
+                    "id": "01K00000000000000000000380",
                     "type": "task",
                     "kind": null,
                     "name": "Load the <b>ledger</b>",
@@ -24707,13 +24927,13 @@
                   "tags": [],
                   "closed_at": null,
                   "edit": 1,
-                  "id": "01K00000000000000000000366",
+                  "id": "01K00000000000000000000380",
                   "level": "tenant",
                   "read_only": false
                 }
               ],
               "alike": 0,
-              "closes": "01K00000000000000000000366"
+              "closes": "01K00000000000000000000380"
             },
             {
               "line": 4,
@@ -24724,7 +24944,7 @@
                 {
                   "text": "Send the figures",
                   "to": {
-                    "id": "01K00000000000000000000367",
+                    "id": "01K00000000000000000000381",
                     "type": "task",
                     "kind": null,
                     "name": "Send the figures",
@@ -24738,7 +24958,7 @@
                 {
                   "text": "Later",
                   "to": {
-                    "id": "01K00000000000000000000370",
+                    "id": "01K00000000000000000000384",
                     "type": "task",
                     "kind": null,
                     "name": "Later",
@@ -24766,7 +24986,7 @@
                   "tags": [],
                   "closed_at": null,
                   "edit": 1,
-                  "id": "01K00000000000000000000367",
+                  "id": "01K00000000000000000000381",
                   "level": "tenant",
                   "read_only": false
                 },
@@ -24787,7 +25007,7 @@
                   "tags": [],
                   "closed_at": null,
                   "edit": 1,
-                  "id": "01K00000000000000000000370",
+                  "id": "01K00000000000000000000384",
                   "level": "tenant",
                   "read_only": false
                 }
@@ -24876,7 +25096,7 @@
                 {
                   "text": "See the scopes",
                   "to": {
-                    "id": "01K00000000000000000000369",
+                    "id": "01K00000000000000000000383",
                     "type": "task",
                     "kind": null,
                     "name": "See the scopes",
@@ -24898,7 +25118,7 @@
         "running": {
           "runs": [
             {
-              "run_id": "01K00000000000000000000378",
+              "run_id": "01K00000000000000000000392",
               "operation": "echo.register",
               "level": "tenant",
               "status": "running",
@@ -24933,7 +25153,7 @@
         "failures": {
           "runs": [
             {
-              "run_id": "01K00000000000000000000374",
+              "run_id": "01K00000000000000000000388",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -24953,7 +25173,7 @@
               "older": false
             },
             {
-              "run_id": "01K00000000000000000000373",
+              "run_id": "01K00000000000000000000387",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -24970,13 +25190,13 @@
               "error": "no scope 'raw'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
               "ran_well": {
-                "run_id": "01K00000000000000000000375",
+                "run_id": "01K00000000000000000000389",
                 "at": "2026-12-22T14:00:00.000+00:00"
               },
               "older": false
             },
             {
-              "run_id": "01K00000000000000000000372",
+              "run_id": "01K00000000000000000000386",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -25022,7 +25242,7 @@
               "suggested": "idea",
               "initiative": null,
               "why": "it was captured as one",
-              "id": "01K00000000000000000000377",
+              "id": "01K00000000000000000000391",
               "type": "document",
               "initiative_id": null
             },
@@ -25036,7 +25256,7 @@
               "suggested": "task",
               "initiative": null,
               "why": "it is a task",
-              "id": "01K00000000000000000000376",
+              "id": "01K00000000000000000000390",
               "type": "task",
               "initiative_id": null
             }
@@ -25084,19 +25304,19 @@
       "warnings": []
     },
     "ticked": {
-      "id": "01K00000000000000000000371",
+      "id": "01K00000000000000000000385",
       "day": "2026-12-22",
       "line": 3,
       "text": "Load the <b>ledger</b> before ten",
-      "task": "01K00000000000000000000366",
+      "task": "01K00000000000000000000380",
       "title": "Load the <b>ledger</b>",
       "next_due": null,
       "subtasks_open": 0,
       "already": false,
-      "undo": "01K00000000000000000000379",
+      "undo": "01K00000000000000000000393",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000379",
+          "run_id": "01K00000000000000000000393",
           "level": "depot",
           "operation": "day.tick",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -25113,7 +25333,7 @@
       }
     },
     "line": {
-      "id": "01K00000000000000000000371",
+      "id": "01K00000000000000000000385",
       "title": "Daily log 2026-12-22",
       "day": "2026-12-22",
       "at": "2026-12-22T14:00:00.000+00:00",
@@ -25121,10 +25341,10 @@
       "made": false,
       "version": 4,
       "edit": 4,
-      "undo": "01K00000000000000000000380",
+      "undo": "01K00000000000000000000394",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000380",
+          "run_id": "01K00000000000000000000394",
           "level": "depot",
           "operation": "docs.daily_line",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -25137,10 +25357,10 @@
       "seen": 1,
       "left": 0,
       "since": "2026-12-22T14:00:00.000+00:00",
-      "undo": "01K00000000000000000000381",
+      "undo": "01K00000000000000000000395",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000381",
+          "run_id": "01K00000000000000000000395",
           "level": "depot",
           "operation": "day.seen",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -25156,7 +25376,7 @@
       "failures": {
         "runs": [
           {
-            "run_id": "01K00000000000000000000374",
+            "run_id": "01K00000000000000000000388",
             "operation": "storage.show",
             "level": "tenant",
             "status": "failed",
@@ -25176,7 +25396,7 @@
             "older": false
           },
           {
-            "run_id": "01K00000000000000000000373",
+            "run_id": "01K00000000000000000000387",
             "operation": "storage.show",
             "level": "tenant",
             "status": "failed",
@@ -25193,7 +25413,7 @@
             "error": "no scope 'raw'",
             "ended_at": "2026-12-22T14:00:07.000+00:00",
             "ran_well": {
-              "run_id": "01K00000000000000000000375",
+              "run_id": "01K00000000000000000000389",
               "at": "2026-12-22T14:00:00.000+00:00"
             },
             "older": false

@@ -166,14 +166,17 @@ address for good, stop the console and delete `console.json`.
   is in the trash the page says so, and until when it is kept, and leads to where it is restored: the
   level's Trash, with its name looked for, or the document's own page. **Unarchive** and the stage wait
   until it is back, as they would bring nothing back.
-- **Today** (screen 1) is where the console opens: the tasks that are due or carried over, today's log,
-  what runs and what failed, and beside them the Inbox, the pipelines to run again and the last backup.
-  `toft today` prints the same.
+- **Today** (screen 1) is where the console opens: today's schedule, the tasks that are due or carried
+  over, today's log, what runs and what failed, and beside them the Inbox, the pipelines to run again and
+  the last backup. `toft today` prints the same.
   - *A part that is not known says so* in its own place, and the line under the title names the tasks,
     failures or jobs that are not known. "Nothing" is said only when that was the answer. What stood there
     before stays, with the time it was so. A part of which only some could be read says that there may be
     more. One that comes back from the background, or whose answers stopped coming, says **As it was at**
     until the new answer is there.
+  - *The schedule* has the day's entries by the hour, with what is over, **on now** and **next**, and a line
+    at the time it is. **Join** opens the address of one, which its tip shows whole; `Alt`+`C` does it for
+    the entry with the focus. Of a long day what is over is left out first, behind **Show more**.
   - `Alt`+`F` goes to the first task. On one, `Space` marks it done, `Alt`+`O` moves it to tomorrow and
     `Enter` opens it. **Chase** in front of a task: it waits for somebody, and the day to ask them has
     come. It is counted as one to chase and never as late, here and in Tasks. Each change has an **Undo**.
@@ -191,7 +194,7 @@ address for good, stop the console and delete `console.json`.
   - *Failures* are those of the last three days. When you were away for longer, they go back to your last
     visit, until you press **Seen**: that is for the older ones that stand there, and no other.
     `Alt`+`R` runs one again, and **Note in log** begins a line about it.
-  - *What it shows may be a little old:* a task 30 seconds, the pipelines 5 minutes, the backup 10. A part
+  - *What it shows may be a little old:* a task or an entry 30 seconds, the pipelines 5 minutes, the backup 10. A part
     that could not be read, or not all of it, is asked for again after 15 seconds. What
     you change yourself shows at once. Global shows how many of each every level has.
 - **Quick capture** (screen 3): `Ctrl`+`Shift`+`Space`, on any page and also over a form or from a text,
