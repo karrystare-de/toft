@@ -20,7 +20,7 @@ useAbout(() => props.about)
 async function press(): Promise<void> {
   const { level, about, text } = props
   await props.before?.()
-  await makeTask(level, about, text)
+  makeTask(level, about, text)
 }
 </script>
 

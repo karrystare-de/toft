@@ -58,6 +58,19 @@ describe('its key', () => {
     await page.press('Escape')
     expect([box(page), document.activeElement === under]).toEqual([[], true])
   })
+  it('takes the caret with it as it closes, or Edge gives the field below the focus and nothing that is typed', async () => {
+    const page = await begin()
+    const selection = getSelection()
+    selection?.selectAllChildren(page.the('dialog.capture-box h2', ''))
+    expect(selection?.rangeCount).toBe(1)
+    await page.press('Escape')
+    expect(selection?.rangeCount).toBe(0)
+    // what is marked on the page itself is still marked after a box that has no field
+    selection?.selectAllChildren(page.the('h1', ''))
+    await page.press('F1')
+    await page.press('Escape')
+    expect([box(page), selection?.rangeCount]).toEqual([[], 1])
+  })
   it('has all that is typed right after it, also before the server said anything', async () => {
     const page = await show({ [`POST ${at('line')}`]: () => new Promise(() => {}) })
     void page.press(KEY)

@@ -9609,6 +9609,8 @@ starts that time again *(owner, ticket 56)*.
     so no thought is mixed into it. Files are in the page's memory alone, so the browser asks before a
     tab that has some is closed. After an Undo the text is in the box again. It is not kept as a line
     that is typed and not sent yet, in the page's memory: that is gone with a reload or a closed tab.
+    The box opens before the server says what was left in it, so every letter is in it; when another
+    text was left there, both show. After it closes, typing goes on where the cursor was.
   - **The kind follows the text until one is picked:** an address alone is a link, a picture or a file
     that is pasted is a file, all else a note. The box says what it took it for, and one key takes
     that back. A picture that was pasted is named after its time (`2026-12-26 14.32.png`). One file at

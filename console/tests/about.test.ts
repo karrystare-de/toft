@@ -7,6 +7,7 @@ import { SAMPLES } from './addresses'
 import { REAL } from './answers'
 import { type Answers, type Asked, later, level, open, settled, type ShownPage, START, undoneBy } from './page'
 import { leave } from './states'
+import { DraftServer } from './typing'
 
 afterEach(leave)
 const AT = '/api/levels/acme'
@@ -128,20 +129,35 @@ describe('“Make a task”', () => {
     await page.press('Alt+F')
     expect(text(page)).toBe('See why orders failed in step s3')
   })
-  it('gives no letter to the page while the server says what was typed before', async () => {
-    let answer: (typed: object) => void = () => undefined
-    const page = await go('/l/acme/runs/R2', { [`${AT}/drafts/inbox.capture%3Aabout%3Arun%3AR2/typed`]: () => new Promise((give) => { answer = give }) })
+  /** A run's page whose server takes its time to say what was left in the box: `say` lets it. */
+  const slow = async (drafts = new DraftServer()) => {
+    let say = (): void => undefined
+    const said = new Promise<void>((is) => { say = is })
+    const at = 'inbox.capture:about:run:R2'
+    const page = await go('/l/acme/runs/R2', { [`${AT}/drafts/${encodeURIComponent(at)}/typed`]: () => said.then(() => ({ typed: drafts.typed(at) })) }, drafts)
+    return { page, say, kept: () => drafts.texts(at)?.text }
+  }
+  it('is open at once, and has each letter that is typed before the server said what was left there', async () => {
+    const { page, say, kept } = await slow()
     await page.press('Alt+F')
-    await page.press('G') // of a word, and not of "go to a screen"
-    await page.press('Q')
-    expect([boxes(page), location.pathname]).toEqual([0, '/l/acme/runs/R2'])
-    answer({ typed: page.drafts.typed('inbox.capture:about:run:R2') })
-    await settled()
     expect([boxes(page), document.activeElement === page.the('textarea', 'What to capture')]).toEqual([1, true])
-    await page.press('Escape')
-    await page.press('G')
-    await page.press('Q')
-    expect(location.pathname).toBe('/l/acme/scratch') // the page's again
+    await page.fill('What to capture', 'Go')
+    say()
+    await settled()
+    await page.fill('What to capture', 'Go and see')
+    await later(3000)
+    expect([text(page), kept()]).toEqual(['Go and see', 'Go and see'])
+  })
+  it('shows both when a text was left there, and another was typed before that came', async () => {
+    const drafts = new DraftServer()
+    drafts.other({ text: 'Ask Bo', kind: 'task' }, 'inbox.capture:about:run:R2')
+    const { page, say, kept } = await slow(drafts)
+    await page.press('Alt+F')
+    await page.fill('What to capture', 'Go')
+    say()
+    await later(3000)
+    expect([text(page), kept()]).toEqual(['Go', 'Ask Bo'])
+    expect(page.the('dialog.capture-box', '').textContent).toContain('Ask Bo')
   })
   it('on one that did not fail begins with nothing', async () => {
     const page = await go('/l/acme/runs/R2')
