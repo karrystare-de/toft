@@ -50,6 +50,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.recent": {},
     "artifacts.related": {"id": "{artifact}", "depth": 2},
     "artifacts.saved": {"counted": True},
+    "artifacts.screen": {"screen": "runs"},
     "artifacts.search": {"text": "raw", "part": True, "wide": True},
     "artifacts.typed": {"save": "artifacts.describe", "of": "{artifact}"},
     "artifacts.types": {},
@@ -377,6 +378,7 @@ def test_a_look_at_a_runtime_changes_nothing():
     [
         ("artifacts.doctor", {"repair": True}),
         ("artifacts.doctor", {}),
+        ("artifacts.keep_screen", {"screen": "runs", "changed": {}}),
         ("artifacts.views", {}),
         ("artifacts.visit", {"id": "x"}),
         ("notebook.stop", {}),

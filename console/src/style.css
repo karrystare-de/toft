@@ -159,6 +159,9 @@ header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; 
 main { flex: 1; }
 .page { padding: 20px 24px 40px; display: flex; flex-direction: column; gap: 12px; }
 .not-answered { padding-bottom: 0; }
+/* a screen that opened as it was left may hide what nobody thinks of any more: no quiet line */
+.as-left { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 16px 24px 0; padding: 8px 12px; border: 1px solid #ecd3a4; border-radius: 8px; background: #fcf6ea; color: #6b3a00; overflow-wrap: anywhere; }
+.as-left > .grow { flex-basis: 260px; }
 .middle { padding: 48px 24px; display: flex; justify-content: center; }
 .card { padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .card > :is(p, span), .crumbs span { min-width: 0; overflow-wrap: anywhere; }

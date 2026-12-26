@@ -2,8 +2,9 @@
 between artifacts (and from an artifact to a run or a personal artifact), the saved views,
 pins and recent artifacts of the level it belongs to, the owner's last changes with what they
 replaced (`artifacts.undo`), the names an artifact had before (a text may say one still), what was
-typed and is not saved (`toft.artifacts.drafts`), and the search index over the artifacts' names,
-descriptions and tags. Every statement on its tables is a method here.
+typed and is not saved (`toft.artifacts.drafts`), how each screen of the console was left
+(`toft.artifacts.screens`), and the search index over the artifacts' names, descriptions and tags.
+Every statement on its tables is a method here.
 
 A name is kept in NFC, and compared by `name_key` (its NFC form, casefolded): `Report` and
 `report` are one name, unique per type among active artifacts, but for a type whose module lets
@@ -265,6 +266,14 @@ MIGRATIONS = (
     # 8: a search index that finds a word without its marks (`index_text`):
     # `IndexedCatalog.migrated` makes it from the rows
     "",
+    # 9: how each screen of the console was left: its filters, sort and view, by their names
+    """
+    CREATE TABLE screens (
+        screen TEXT PRIMARY KEY,
+        kept TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    ) STRICT
+    """,
 )
 type Texts = dict[str, str | list[str]]  # what was typed for an operation's params, by their names
 
@@ -1026,6 +1035,22 @@ class ArtifactCatalog(IndexedCatalog):
     def has_draft(self, artifact_id: str) -> bool:
         sql = "SELECT 1 FROM drafts WHERE of = ? AND texts IS NOT NULL"
         return self.one(sql, (artifact_id,)) is not None
+
+    # -- how the console's screens were left ----------------------------------------------------
+
+    def screen(self, name: str) -> dict[str, str]:
+        """What a screen was left with, by the names of its filters; nothing: at its default."""
+        found = self.one("SELECT kept FROM screens WHERE screen = ?", (name,))
+        return {} if found is None else json.loads(found["kept"])
+
+    def put_screen(self, name: str, kept: Mapping[str, str]) -> None:
+        if not kept:
+            self.execute("DELETE FROM screens WHERE screen = ?", (name,))
+            return
+        self.execute(
+            "INSERT OR REPLACE INTO screens (screen, kept, updated_at) VALUES (?, ?, ?)",
+            (name, json.dumps(kept, ensure_ascii=False), now()),
+        )
 
     # -- the owner's last changes, for undo -----------------------------------------------------
 

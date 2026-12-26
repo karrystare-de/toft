@@ -102,7 +102,8 @@ describe('the level switcher', () => {
   it('says so for a level that does not exist, with the ones that do', async () => {
     const page = await open('/l/nowhere/runs')
     expect(page.the('main', '').textContent).toContain('There is no level nowhere')
-    expect(page.asked.map((a) => a.path)).toEqual(['/api/start'])
+    // how its screen was left is asked for before anybody knows which levels there are, and nothing else is
+    expect(page.asked.map((a) => a.path)).toEqual(['/api/levels/nowhere/screens/runs', '/api/start'])
     await page.click(page.the('main a', 'borealis'))
     expect(at()).toBe('/l/borealis/runs')
   })

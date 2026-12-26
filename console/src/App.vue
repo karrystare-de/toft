@@ -4,6 +4,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import EmptyState from './components/EmptyState.vue'
 import NoticeBar from './components/NoticeBar.vue'
 import TypedCommand from './components/TypedCommand.vue'
+import { useKeeping } from './asleft'
 import { guardDrops } from './drops'
 import { followFocus, followLost } from './focus'
 import { goingOn, useFollowing } from './following'
@@ -18,6 +19,7 @@ import { FIRST } from './screens'
 import { labs } from './screens/notebooks/frames'
 import { LabFrames } from './screens/notebooks/load'
 import { LEFT } from './screens/search/left'
+import AsLeft from './shell/AsLeft.vue'
 import GoTo from './shell/GoTo.vue'
 import KeysHelp from './shell/KeysHelp.vue'
 import LeftOut from './shell/LeftOut.vue'
@@ -43,6 +45,7 @@ const side = useTemplateRef('side')
 const help = useTemplateRef('help')
 provide(LEFT, new Map())
 guardDrops()
+useKeeping()
 const inGlobal = computed(() => route.path.startsWith('/global'))
 /** The level this page is in; null in Global. */
 const level = computed(() => {
@@ -148,6 +151,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
       <OlderPage />
       <NotAnswered />
       <LeftOut />
+      <AsLeft v-if="start && known" />
       <template v-if="start">
         <!-- made anew for each tab, level and page, so nothing of one stays for another -->
         <PageKeys v-if="known" ref="mainRows" :here="() => !inSide()" :pane="() => main"><RouterView :key="`${current?.id} ${route.path}`" /></PageKeys>
