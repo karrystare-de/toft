@@ -9851,7 +9851,11 @@ starts that time again *(owner, ticket 56)*.
     3,000 events took 67 s one after another, and take 2 s.
   - **What can't be read is never put at a time that may be wrong.** A damaged rule, or a zone that this
     computer has not got: the entry is left out of the lists with a warning, and the doctor names it. A
-    computer that says no time zone gets `ZONE_UNKNOWN`, and no guess.
+    computer that says no time zone gets `ZONE_UNKNOWN`, and no guess. The zone is read anew at each
+    call, as a console stays open while its owner travels. Linux and macOS read their own once for each
+    program, so toft asks for it again (`time.tzset`). When the name there is no zone of IANA's, or not
+    the one the clock goes by, toft takes a zone with the clock's time: always the same one, and one
+    that many people live in first.
   - **Joining a meeting.** The first web address in an entry's text is the one it is joined at, `http`
     and `https` alone. It is shown whole, its host in the letters that a browser asks for, so none looks
     like another, and the browser opens it when it is pressed: toft asks no address for anything. A
