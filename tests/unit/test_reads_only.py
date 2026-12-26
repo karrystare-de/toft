@@ -96,6 +96,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "pipeline.load": {"name": "daily"},
     "pipeline.named": {"document": {"steps": [{"op": "lake", "args": {"table": "raw.a"}}]}},
     "pipeline.names_profile": {"profile": "app"},
+    "pipeline.new_look": {"name": "daily_2", "table": "raw.b"},
     "pipeline.overview": {},
     "pipeline.runs": {"name": "daily"},
     "pipeline.show": {"name": "daily"},

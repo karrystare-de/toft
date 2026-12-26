@@ -19,6 +19,8 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, with why it can't run if so. |
 | `pipeline.named` | main | S0 | Say what a pipeline's document names, and write it with a level's own names (hidden). |
 | `pipeline.names_profile` | main | S0 | Tell the pipelines whose latest revision connects with a vault profile. |
+| `pipeline.new` | main | S1 | Make the notebook of a new pipeline: its source, a place for steps, a rule and a table. |
+| `pipeline.new_look` | main | S0 | Say what `pipeline.new` would refuse of some answers, and what is known of them. |
 | `pipeline.overview` | main | S0 | Tell of each pipeline what a page that lists them shows. |
 | `pipeline.prepare` | main | S1 | Make the runtime a run of a pipeline needs, or bring it up to date, and run nothing. |
 | `pipeline.record_run` | main | S0 | Write in the run index that a run began, or how it ended, once. |
@@ -654,6 +656,41 @@ In a pipeline it stands between two steps, and the second takes the same rows:
 - **A rule that can't be tested on the rows** fails the run too, whatever its level: a `sql` rule
   that names no such column, a value no cast takes. The message keeps back what repeats the rule's
   own text, which may hold a value: `pl.check(table, rules)` says it.
+
+**A new pipeline.** `toft pipeline new` asks for a name, a source and a table, and writes a notebook
+to make the pipeline in. So does **New pipeline** on the Pipelines screen of `toft console`, which
+then opens it. The source is a saved query with a profile, or a file of a scope:
+
+```sh
+toft pipeline new orders_month --query orders_by_day --profile erp --table sales.orders_month
+toft pipeline new rates --scope raw --file 2026/rates.csv --table sales.rates
+```
+
+The notebook is `NAME.ipynb` in the level's notebooks folder. It has a cell each for the session, the
+source, the steps, the rules with the table, a dry run and `p.save()`, with text between them, and it
+runs from the top as it is. The dry run reads the first rows and writes nothing; `p.run()` is named
+in the text alone, so **Run all writes to no table**. `pipeline new` itself saves no pipeline, starts
+nothing and reads no row.
+
+- **All that is wrong is told at once,** each at its param, before anything is written: a name that a
+  pipeline has (`PIPELINE_EXISTS`) or a notebook, in any case of its letters (`FILE_EXISTS`), a query,
+  a profile, a scope, a file or a lake that is not there, a query for another platform than the
+  profile's (`ENGINE_MISMATCH`), and a lake that may not hold what the source gives
+  (`CLASSIFICATION_BLOCKED`), which the dry run would refuse.
+- **The name** is a pipeline's and a file's, so it is none that Windows keeps for itself (`con`).
+- **The table** may be there: the notebook adds rows to it, `mode="append"`. The first run makes one
+  that is not.
+- **A profile of an environment** opens a session of that environment: `toft.init(environment=
+  "prod")`. For `prod` the notebook's first text says that its dry run reads production.
+- **A query that asks for values** gets `None` for each, in the source's cell and the dry run's, so
+  the cells run and find no rows until you give them.
+- **The rule** warns when there are no rows, and stops nothing until you take its level out.
+- **A file** is read by its name alone: CSV, Excel, JSON, JSON Lines or Parquet. A pattern, or an XML
+  file, which is read by the elements that are its rows, goes into a notebook by hand.
+- **Personal's** queries, profiles, scopes and lakes are refused in a tenant (`PERSONAL_NOT_COPIED`):
+  take a copy first.
+- **Without JupyterLab** the notebook is made all the same, with a `NOT_INSTALLED` warning. VS Code
+  opens it: `toft notebook open --vscode`.
 
 **Building a pipeline.** There are three ways, and they make the same document:
 

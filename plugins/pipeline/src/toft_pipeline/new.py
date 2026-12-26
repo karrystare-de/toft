@@ -1,0 +1,464 @@
+"""A new pipeline, from a form to a notebook: `pipeline.new` is given a name, a source and a table,
+and writes the notebook the pipeline is made in (`toft_pipeline.laid_out`). It saves no pipeline,
+starts nothing and reads no row.
+
+Everything that is wrong with the answers is told at once, each at its param, before anything is
+written (`_Look`). `pipeline.new_look` is the same look for a form that is being filled in: it takes
+the answers there are, and says what a person wants to know of them, such as the table that follows
+from the name, what a table that is there holds, and names that would do. It leaves no run.
+
+The file is the notebook module's, asked for by child dispatch (`notebook.write`), which never
+writes over one: of two calls for one name at one moment, the second is refused."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field, fields
+from typing import Any
+
+from toft.contracts import Issue, Status
+from toft.core.classification import LEVELS, Classification, check_classification, strictest
+from toft.core.errors import ErrorCategory, HandlerError, about, close_names
+from toft.core.names import free_names, slug, validate_segment
+from toft.core.params import Params
+from toft.core.personal import LevelName, from_tenant, personal_part
+from toft.core.sql_text import refuse_other_platform
+from toft.dispatch import Handler, HandlerContext, Outcome, Request
+from toft.dispatch.fetch import LAKE_TABLE
+from toft.dispatch.files import format_of, is_pattern
+from toft_pipeline._common import bad_args
+from toft_pipeline.laid_out import FileSource, QuerySource, Source, cells
+from toft_pipeline.saved import SavedPipelines, exists
+from toft_pipeline.steps.sources import FileArgs
+
+NOTEBOOKS = "notebooks"  # the scope of a level's notebooks, which the notebook module owns
+SUFFIX = ".ipynb"
+_LEVEL = "classification"
+LONGEST = 100  # of a pipeline's name, and of a table's
+NEAR = 4  # names offered for one that is not there
+_FROM_QUERY, _FROM_FILE = ("query", "profile"), ("scope", "file")
+_NEEDS = {
+    "query": "a saved query, to ask the profile's database for",
+    "profile": "a profile, which connects to the query's database",
+    "scope": "the scope that the file is in",
+    "file": "a file of the scope",
+}
+
+
+def _asked(help: str, complete: str, **more: Any) -> dict[str, Any]:
+    return {"help": help, "complete": complete, **more}
+
+
+_NAME = {
+    "help": "What the pipeline is called, and its notebook with it, e.g. orders_month.",
+    "positional": True,
+}
+_QUERY = _asked("The saved query it reads with.", "query", ask=True, ask_unless=_FROM_FILE)
+_PROFILE = _asked(
+    "The profile that connects to the query's database.",
+    "profile",
+    ask=True,
+    ask_unless=_FROM_FILE,
+)
+_SCOPE = _asked(
+    "Or, for a file: the scope the file is in.", "scope", ask=True, ask_unless=_FROM_QUERY
+)
+_FILE = _asked(
+    "The file, by its path in the scope: 2026/rates.csv.",
+    "file",
+    ask=True,
+    ask_unless=_FROM_QUERY,
+)
+_TABLE = _asked(
+    "The lake table it writes, e.g. sales.orders_month: a new one, or one that is there, which "
+    "gets more rows.",
+    LAKE_TABLE,
+)
+
+
+@dataclass(frozen=True, kw_only=True)
+class NewParams(Params):
+    name: str = field(metadata=_NAME)
+    query: str | None = field(default=None, metadata=_QUERY)
+    profile: str | None = field(default=None, metadata=_PROFILE)
+    scope: str | None = field(default=None, metadata=_SCOPE)
+    file: str | None = field(default=None, metadata=_FILE)
+    table: str = field(metadata=_TABLE)
+
+
+@dataclass(frozen=True, kw_only=True)
+class NewLookParams(NewParams):
+    """The answers there are so far, each of them one that need not be given."""
+
+    name: str | None = field(default=None, metadata=_NAME)  # type: ignore[assignment]
+    table: str | None = field(default=None, metadata=_TABLE)  # type: ignore[assignment]
+
+
+@dataclass(frozen=True)
+class Problem:
+    """Why an answer won't do, and names that would, for a form's button to put in its place."""
+
+    error: HandlerError
+    use: tuple[str, ...] = ()
+
+    def said(self) -> dict[str, Any]:
+        said = Issue.from_error(self.error).to_dict()
+        return {**said, "use": list(self.use)}
+
+
+@dataclass(kw_only=True)
+class Known:
+    """What is known of the answers, None for what is not given or won't do: the source, its level,
+    a file's size, the table that follows from the name, and the lake table: whether it is there,
+    how many rows it has and which pipelines write it."""
+
+    source: Source | None = None
+    level: Classification | None = None
+    bytes: int | None = None
+    follows: str | None = None
+    there: bool | None = None
+    rows: int | None = None
+    written_by: tuple[str, ...] = ()
+
+
+class _Look:
+    """The answers looked at, one by one: `known` of them, and the `problems`."""
+
+    def __init__(self, context: HandlerContext, p: NewParams, *, whole: bool) -> None:
+        self.context = context
+        self.p = p
+        self.whole = whole  # every answer is given: what is missing is wrong
+        self.known = Known()
+        self.problems: list[Problem] = []
+        self.lakes = self._lakes()
+        for param, look in (("name", self._name), ("table", self._table)):
+            if param == "table":
+                self._from()  # before the table: its lake must hold what the source gives
+                self.known.follows = self._following()
+            given = getattr(p, param)
+            if given is not None:
+                with self._at(param):
+                    look(given)
+
+    @contextmanager
+    def _at(self, param: str) -> Iterator[None]:
+        """What is refused within is a problem of this param, whatever param the operation that
+        refused it says it of: its own."""
+        try:
+            yield
+        except _Instead as instead:
+            self._problem(param, instead.error, instead.use)
+        except HandlerError as error:
+            self._problem(param, error)
+
+    def _problem(self, param: str, error: HandlerError, use: Sequence[str] = ()) -> None:
+        error.param = param
+        self.problems.append(Problem(error, tuple(use)))
+
+    # -- the name ------------------------------------------------------------------------------
+
+    def _name(self, name: str) -> None:
+        try:
+            validate_segment(name, "pipeline name")
+        except HandlerError as error:
+            closest = slug(name.replace("đ", "d").replace("Đ", "D")).replace("-", "_")
+            raise _Instead(error, [closest] if closest else []) from None
+        saved = SavedPipelines(self.context)
+        named = LevelName(name)
+        if saved.named.active(named) is not None:
+            raise _Instead(exists(named), self._free(name, saved))
+        if self._notebooks(f"{name}{SUFFIX}"):
+            free = self._free(name, saved)
+            error = HandlerError(
+                ErrorCategory.CONFLICT,
+                "FILE_EXISTS",
+                f"{NOTEBOOKS}/{name}{SUFFIX} is there already",
+                f"Open that one: {_opens(self.context, f'{name}{SUFFIX}')}. Or take another name"
+                f"{f', such as `{free[0]}`' if free else ''}.",
+            )
+            raise _Instead(error, free)
+
+    def _notebooks(self, name: str) -> list[str]:
+        """The notebooks whose name is `name`, a glob, in any case of its letters: a file system
+        may hold two of them as one, and so do the artifacts."""
+        found = self.context.read("storage.browse", check=False, scope=NOTEBOOKS, name=name)
+        if not found.ok and found.errors[0].code != "SCOPE_NOT_FOUND":  # the first makes it
+            raise found.errors[0].to_error()
+        return [one["name"].casefold() for one in found.report.get("entries", ())]
+
+    def _free(self, name: str, saved: SavedPipelines) -> list[str]:
+        """A name like `name` that neither a pipeline nor a notebook has."""
+        pipelines = {one.name.name for one in saved.named.every(personal=False)[0]}
+        notebooks = {*self._notebooks(f"{name[: LONGEST - 4]}*{SUFFIX}")}
+
+        def taken(one: str) -> bool:
+            return one in pipelines or f"{one}{SUFFIX}" in notebooks
+
+        return free_names(name, taken, 1, between="_", longest=LONGEST)
+
+    # -- the source ----------------------------------------------------------------------------
+
+    def _from(self) -> None:
+        query = [one for one in _FROM_QUERY if getattr(self.p, one) is not None]
+        file = [one for one in _FROM_FILE if getattr(self.p, one) is not None]
+        if query and file:
+            self._problem(file[0], bad_args(*_ONE_SOURCE))
+            return
+        if self.whole:
+            asked = _FROM_FILE if file else _FROM_QUERY
+            if not query and not file:
+                self._problem("query", _missing(*_NO_SOURCE))
+                return
+            for one in asked:
+                if getattr(self.p, one) is None:
+                    self._problem(one, _missing(f"it needs {_NEEDS[one]}", f"Give `{one}`."))
+        if query:
+            self._query(self.p.query, self.p.profile)
+        elif file:
+            self._file(self.p.scope, self.p.file)
+
+    def _query(self, query: str | None, profile: str | None) -> None:
+        asked: Mapping[str, Any] | None = None
+        if query is not None:
+            with self._at("query"):
+                asked = self.context.read("query.show", name=query, limit=1).report
+        if profile is None:
+            return
+        with self._at("profile"):
+            row = self._profile(profile)
+            self.known.level = strictest(row["classification"])
+            if query is None or asked is None:
+                return
+            refuse_other_platform(query, asked["engine"], profile, row["platform"])
+            self.known.source = QuerySource(
+                query=query,
+                profile=profile,
+                binds=tuple(asked["binds"]),
+                environment=row["environment"],
+            )
+
+    def _profile(self, name: str) -> Mapping[str, Any]:
+        rows = self.context.read("vault.list").report["profiles"]
+        found = next((row for row in rows if row["name"] == name), None)
+        if found is None:
+            self.context.read("vault.resolve", name=name)  # it says why, and the closest one
+            raise bad_args("it is no profile of this level", "List them: toft vault list")
+        return found
+
+    def _file(self, scope: str | None, file: str | None) -> None:
+        if scope is None:
+            return
+        level = None
+        with self._at("scope"):
+            if from_tenant(self.context.tenant) and personal_part(scope) is not None:
+                raise HandlerError(ErrorCategory.PERMISSION, "PERSONAL_NOT_COPIED", *_THEIRS)
+            level = strictest(self.context.read("storage.show", scope=scope).report[_LEVEL])
+        if level is None or file is None:
+            return
+        with self._at("file"):
+            self.known.bytes = self._size(scope, file)
+            self.known.source = FileSource(scope=scope, file=file)
+            self.known.level = level
+
+    def _size(self, scope: str, file: str) -> int:
+        """The size of a file that a pipeline reads by its path alone."""
+        args = FileArgs(scope=scope, path=file)
+        name = file.rpartition("/")[2]
+        if is_pattern(name):
+            raise bad_args(
+                "it is a pattern, or a file whose name reads as one: `*`, `?` and `[` stand for "
+                "other characters",
+                f"Name one file. The notebook takes a pattern: p.file({scope!r}, '2026/*.csv').",
+            )
+        if format_of(name) == "xml":
+            raise bad_args(
+                "an XML file is read by the elements that are its rows, and none is asked for here",
+                "Make the notebook with another file, and name the elements in it: "
+                "p.file(SCOPE, FILE, xml={'records': 'order'}).",
+            )
+        held = self.context.read("storage.contents", check=False, scope=scope, path=args.path)
+        if not held.ok:
+            raise _Instead(held.errors[0].to_error(), self._files_near(scope, file))
+        if held.report["kind"] != "file":
+            raise bad_args("it is a folder", "Name a file in it: 2026/rates.csv.")
+        return held.report["held"][""][1]
+
+    def _files_near(self, scope: str, file: str) -> list[str]:
+        folder, slash, name = file.rpartition("/")
+        found = self.context.read("storage.browse", check=False, scope=scope, dir=folder)
+        names = [one["name"] for one in found.report.get("entries", ()) if one["kind"] == "file"]
+        return [f"{folder}{slash}{one}" for one in close_names(name, names, most=NEAR)]
+
+    # -- the table -----------------------------------------------------------------------------
+
+    def _table(self, table: str) -> None:
+        lake, _, own = table.partition(".")
+        (fact,) = self.context.read("dataset.facts", tables=[table]).report["tables"]
+        wrong = fact["problem"] or {}
+        if wrong and wrong["code"] != "TABLE_NOT_FOUND":
+            error = HandlerError(
+                ErrorCategory.INVALID_INPUT, wrong["code"], wrong["message"], wrong["hint"]
+            )
+            would = self._in_lake(table_name(own or lake))
+            raise _Instead(error, [would] if would else [])
+        self._fits(lake)
+        self.known.there, self.known.rows = not wrong, fact.get("rows")
+        if self.known.there:
+            using = self.context.read("pipeline.uses", table=table).report["pipelines"]
+            self.known.written_by = tuple(one["name"] for one in using if one["writes"])
+
+    def _fits(self, lake: str) -> None:
+        """Refuse a lake that may not hold what the source gives, as the dry run would."""
+        level, held = self.known.level, self.lakes.get(lake)
+        if level is None or held is None:
+            return
+        try:
+            check_classification(level, held.level, None, scope=held.scope)
+        except HandlerError as error:
+            fit = [one for one, of in self.lakes.items() if _holds(of.level, level)]
+            error.hint = (
+                f"A lake that holds it: {', '.join(fit)}."
+                if fit
+                else f"No lake here holds {level} data. Raise this one's level: toft storage mark "
+                f"{held.scope} --classification {level}"
+            )
+            own = self.p.table.partition(".")[2] if self.p.table else ""
+            raise _Instead(error, [f"{one}.{own}" for one in fit[:1]]) from None
+
+    def _following(self) -> str | None:
+        """The table that follows from the name: in the first lake that holds what the source
+        gives, called as the pipeline is."""
+        return self._in_lake(table_name(self.p.name or ""))
+
+    def _in_lake(self, own: str) -> str | None:
+        level = self.known.level or Classification.PUBLIC
+        fit = (one for one, of in self.lakes.items() if _holds(of.level, level))
+        lake = next(fit, next(iter(self.lakes), None))
+        return f"{lake}.{own}" if own and lake else None
+
+    def _lakes(self) -> dict[str, _Lake]:
+        """The level's own lakes, by the name a table begins with, the least strict first: rows
+        go to the first that may hold them, and not among stricter ones for no reason."""
+        rows = self.context.read("storage.list", kind="lake").report["scopes"]
+        found = {
+            row["alias"]: _Lake(row["name"], strictest(row["classification"]))
+            for row in rows
+            if row["alias"]
+        }
+        return dict(sorted(found.items(), key=lambda one: (LEVELS.index(one[1].level), one[0])))
+
+
+@dataclass(frozen=True)
+class _Lake:
+    scope: str
+    level: Classification
+
+
+_ONE_SOURCE = (
+    "a pipeline that begins here reads one source, and this is a second one",
+    "Give a query and a profile, or a scope and a file. The notebook takes more sources.",
+)
+_THEIRS = (
+    "a tenant's pipelines read only its own files, and that scope is personal's",
+    "Copy the file into a scope of this tenant's first, and name it there.",
+)
+_NO_SOURCE = (
+    "it needs a source",
+    "Give a saved query and a profile, or a scope and a file.",
+)
+
+
+def _missing(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "VALUE_REQUIRED", message, hint)
+
+
+class _Instead(Exception):
+    """A refusal, with names that would do."""
+
+    def __init__(self, error: HandlerError, use: Sequence[str]) -> None:
+        super().__init__(str(error))
+        self.error, self.use = error, tuple(use)
+
+
+def _opens(context: HandlerContext, notebook: str) -> str:
+    """The command that opens a notebook of this level."""
+    return f"toft --tenant {context.tenant.name} notebook open {notebook}"
+
+
+def _holds(lake: Classification, level: Classification) -> bool:
+    return LEVELS.index(level) <= LEVELS.index(lake)
+
+
+def table_name(name: str) -> str:
+    """What a pipeline called `name` calls its table: a table's name has no dot."""
+    return re.sub(r"[^a-z0-9_-]+", "_", slug(name)).strip("_-")[:LONGEST]
+
+
+class New(Handler):
+    """Make the notebook of a new pipeline: its source, a place for steps, a rule and a table.
+
+    It is laid out and runs as it is, up to a dry run that writes nothing. No pipeline is saved
+    and nothing is started: the notebook's last cell saves it, `p.save()`. A notebook that is
+    there is never written over."""
+
+    name = "pipeline.new"
+    module = "pipeline"
+    params_cls = NewParams
+    safety_tier = "S1"
+    history_keys = ("name", "notebook")
+
+    def on_handle(self, request: Request[NewParams]) -> Outcome:
+        p = request.params
+        look = _Look(self.context, p, whole=True)
+        if look.problems or look.known.source is None:
+            return Outcome(
+                status=Status.FAILED,
+                errors=tuple(Issue.from_error(one.error) for one in look.problems),
+            )
+        known, source = look.known, look.known.source
+        laid_out = cells(p.name, source, p.table, there=bool(known.there))
+        with about("name"):  # another call may have made it since the look
+            made = self.context.dispatch("notebook.write", path=f"{p.name}{SUFFIX}", cells=laid_out)
+        notebook = made.report["notebook"]
+        return Outcome(
+            report={
+                "name": p.name,
+                "notebook": notebook,
+                "path": made.report["path"],
+                "table": p.table,
+                "new_table": not known.there,
+                "open": _opens(self.context, notebook),
+            },
+            warnings=made.warnings,
+            artifacts=made.artifacts,
+        )
+
+
+class NewLook(Handler):
+    """Say what `pipeline.new` would refuse of some answers, and what is known of them."""
+
+    name = "pipeline.new_look"
+    module = "pipeline"
+    params_cls = NewLookParams
+    safety_tier = "S0"
+    reads_only = True
+    hidden = True
+
+    def on_handle(self, request: Request[NewLookParams]) -> Outcome:
+        look = _Look(self.context, request.params, whole=False)
+        known, source = look.known, look.known.source
+        said = {f.name: getattr(known, f.name) for f in fields(known)}
+        del said["source"]
+        return Outcome(
+            report={
+                "problems": [one.said() for one in look.problems],
+                **said,
+                "level": None if known.level is None else str(known.level),
+                "written_by": list(known.written_by),
+                "environment": source.environment if source else None,
+                "production": source.production if source else False,
+                "binds": list(source.binds) if source else [],
+            }
+        )

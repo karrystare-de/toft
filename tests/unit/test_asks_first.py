@@ -77,6 +77,7 @@ NEEDS_NO_QUESTION = {
     "mail.download": MAKES,
     "notebook.open": MAKES,
     "notebook.start": MAKES,
+    "pipeline.new": MAKES,
     "pipeline.prepare": "it changes the pipeline's own runtime alone, as its next run would",
     "pipeline.rename": PUT_BACK,
     "pipeline.run": "it does what its owner wrote and saved, a dry run shows it first, and every "
