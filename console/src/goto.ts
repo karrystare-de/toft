@@ -3,7 +3,7 @@ import { ACTS, LEVELS } from './acts'
 import { shownKeys } from './keys'
 import { labelOf, pageIn, start } from './levels'
 import type { Place } from './looking'
-import { marked, type Piece } from './marks'
+import { holds, marked, type Piece } from './marks'
 import { FIRST, GLOBAL, GROUPS } from './screens'
 
 export interface Way { key: string; label: Piece[]; hint: string; to: Place }
@@ -12,7 +12,7 @@ export interface Way { key: string; label: Piece[]; hint: string; to: Place }
 export function screensLike(words: readonly string[], level: string | null): Way[] {
   if (!words.length) return []
   return [...GROUPS.flatMap((group) => group.screens), GLOBAL]
-    .filter((screen) => words.every((word) => screen.label.toLowerCase().includes(word)))
+    .filter((screen) => holds(screen.label, words))
     .map((screen) => ({
       key: `screen ${screen.path}`, label: marked(`Go to ${screen.label}`, words),
       hint: screen.pages || screen === GLOBAL ? `screen ${screen.number}` : 'not built yet',
@@ -25,7 +25,7 @@ export function screensLike(words: readonly string[], level: string | null): Way
 export function levelsLike(words: readonly string[], here: string | null): Way[] {
   if (!words.length) return []
   return (start.value?.levels ?? [])
-    .filter(({ name, display_name }) => name !== here && words.every((word) => `${labelOf(name)} ${display_name ?? ''}`.toLowerCase().includes(word)))
+    .filter(({ name, display_name }) => name !== here && holds(`${labelOf(name)} ${display_name ?? ''}`, words))
     .map(({ name, number, status }) => {
       const act = LEVELS[number - 1]
       return {

@@ -27,8 +27,8 @@ TEXT = "rowid, name, description, tags, name_key"
 
 
 def in_step(path: Path) -> bool:
-    """Whether the index holds each artifact's text as its row holds it, no more, and its
-    words are those of that text (FTS5's integrity check)."""
+    """Whether the index holds each artifact's text as its row holds it, but for the letters that
+    its tokenizer keeps, no more, and its words are those of that text (FTS5's integrity check)."""
     con = sqlite3.connect(path, autocommit=True)
     try:
         held = con.execute(f"SELECT {TEXT} FROM artifacts_search ORDER BY rowid").fetchall()
@@ -40,7 +40,9 @@ def in_step(path: Path) -> bool:
         con.execute("INSERT INTO artifacts_search (artifacts_search) VALUES ('integrity-check')")
     finally:
         con.close()
-    return held == rows and bool(rows)
+    letters = str.maketrans({"đ": "d", "Đ": "D", "ß": "ss", "ẞ": "ss"})
+    said = [(row[0], *(v and v.translate(letters) for v in row[1:])) for row in rows]
+    return held == said and bool(rows)
 
 
 class Ticket13(ArtifactCatalog):

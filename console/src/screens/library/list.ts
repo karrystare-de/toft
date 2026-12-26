@@ -2,6 +2,7 @@
 // and its order are the page's own, and each is there at once.
 import type { Choice } from '../../components/ChoiceRow.vue'
 import { tagsOf } from '../artifacts/filters'
+import { holds, wordsOf } from '../../marks'
 import { type Group, GROUPS, groupOf } from './kinds'
 import { bareOf, type Line, type Use } from './shapes'
 
@@ -10,10 +11,8 @@ export type Filter = Exclude<keyof Filters, 'sort'>
 export const STATUSES = [['', 'In use'], ['archived', 'Archived'], ['superseded', 'Superseded'], ['all', 'All of these'], ['trashed', 'In the trash']] as const
 
 const has = {
-  text: ({ title, name, source, tags }: Line, text: string) => {
-    const all = [bareOf(title), name, source, ...tags.map((tag) => `#${tag}`)].join('\n').toLocaleLowerCase()
-    return text.toLocaleLowerCase().split(/\s+/).every((word) => all.includes(word))
-  },
+  text: ({ title, name, source, tags }: Line, text: string) =>
+    holds([bareOf(title), name, source, ...tags.map((tag) => `#${tag}`)].join('\n'), wordsOf(text)),
   type: (line: Line, type: string) => !type || groupOf(line.name, line.kind) === type,
   level: ({ level }: Line, of: string) => !of || (level === 'personal') === (of === 'personal'),
   status: ({ status }: Line, of: string) => (of === 'all' ? status !== 'trashed' : status === (of || 'active')),

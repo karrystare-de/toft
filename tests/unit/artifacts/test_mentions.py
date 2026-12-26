@@ -456,10 +456,11 @@ def test_many_names_and_many_texts_are_quick(s):
     assert time.perf_counter() - began < 10  # 0.7 s
 
 
-@pytest.mark.parametrize("version", [3, 4, 5])
+@pytest.mark.parametrize("version", [3, 4, 5, 6])
 def test_a_catalog_made_before_takes_its_links_and_names_along(home, version):
     """3: before artifacts could share a name; 4: before the names they had were kept; 5: before
-    a link said which revision of its target it means."""
+    a link said which revision of its target it means; 6: before the search index found a word
+    without its marks."""
 
     class Before(ArtifactCatalog):
         MIGRATIONS = MIGRATIONS[:version]
@@ -478,4 +479,4 @@ def test_a_catalog_made_before_takes_its_links_and_names_along(home, version):
         err(
             as_(s, "writer", "artifacts.register", type="document", name="sales"), "ARTIFACT_EXISTS"
         )
-    assert len(MIGRATIONS) == 6
+    assert len(MIGRATIONS) == 7

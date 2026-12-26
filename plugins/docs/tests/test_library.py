@@ -18,7 +18,7 @@ from toft.testing import act_before, inline_session, tenant_command
 from toft_docs import clock
 from toft_docs.catalog import LIBRARY_IN, DocsCatalog
 
-from .conftest import MODULES, catalog_file, new, ok, refused, runs, show
+from .conftest import MODULES, catalog_file, index_before, new, ok, refused, runs, show
 from .library import PDF, PNG, SLIDES, files, put, stored
 
 WRITES = [
@@ -205,15 +205,17 @@ def test_an_older_level_gets_its_library_and_keeps_all_it_had(s):
     assert [one["text"] for one in was["checklist"] if one["own"]] == ["Ask Ana"]
     s.close()
     tables = "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
+    index = DocsCatalog.INDEX.tables | {"documents_search_content"}  # made again from the texts
 
     def kept() -> dict[str, list]:
         with closing(sqlite3.connect(catalog_file())) as con:
             return {name: con.execute(f"SELECT * FROM {name}").fetchall()
-                    for (name,) in con.execute(tables).fetchall()}  # fmt: skip
+                    for (name,) in con.execute(tables).fetchall() if name not in index}  # fmt: skip
 
     with closing(sqlite3.connect(catalog_file())) as con, con:
         con.execute("DROP TABLE library_files")
         con.execute("DROP TABLE starts")
+        index_before(con)
         con.execute(f"PRAGMA user_version = {LIBRARY_IN - 1}")
     before = kept()
     has = {"documents", "versions", "mentions", "daily_logs"}
@@ -234,6 +236,7 @@ def test_what_documents_of_an_older_home_show_is_told_from_what_they_name(s):
     with closing(sqlite3.connect(catalog_file())) as con, con:  # as it was before the library
         con.execute("DROP TABLE library_files")
         con.execute("DROP TABLE starts")
+        index_before(con)
         con.execute("UPDATE mentions SET target = 'paper.pdf' WHERE target LIKE '!%'")
         con.execute(f"PRAGMA user_version = {LIBRARY_IN - 1}")
     with inline_session("t", modules=MODULES) as later:

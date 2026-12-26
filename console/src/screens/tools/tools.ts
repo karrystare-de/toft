@@ -2,6 +2,7 @@
 // name, and every kit, which is one too.
 import { shallowRef } from 'vue'
 import { get, inLevel } from '../../api'
+import { folded } from '../../marks'
 import { usePoll } from '../../poll'
 import { useKept } from '../../visits'
 import { type Does, type Place, safetyOf } from '../search/form'
@@ -41,13 +42,13 @@ export const DOES_IT: Record<string, (tool: Tool) => boolean> = {
   changes: (tool) => !isAlone(tool) && !!safetyOf(tool).mark,
 }
 
-const plain = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `
+const plain = (text: string) => ` ${folded(text).replace(/[^\p{L}\p{N}]+/gu, ' ')} `
 /** The tools each of `words` is in: in the short name before the rest of the name or a kit's
  * subjects, those before what its module is about, and that before its help. A kit without a form
  * comes after all that have one. */
 export function matching(tools: readonly Tool[], words: readonly string[]): Tool[] {
   const rank = (tool: Tool): number | null => {
-    const [low, short] = [tool.name.toLowerCase(), shortOf(tool).toLowerCase()]
+    const [low, short] = [folded(tool.name), folded(shortOf(tool))]
     const [subjects, about, help] = [plain([tool.kit?.title, ...tool.kit?.tags ?? []].join(' ')), plain(wordsFor(tool)), plain(tool.help)]
     const places = words.map((word) => {
       const places = [short.startsWith(word), low.includes(word) || subjects.includes(` ${word}`), about.includes(` ${word}`), help.includes(` ${word}`)]

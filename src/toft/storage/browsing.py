@@ -59,7 +59,9 @@ class BrowseParams(Params):
     )
     name: str | None = field(
         default=None,
-        metadata={"help": "Only entries with this part of a name, any case, or a glob (*.csv)."},
+        metadata={
+            "help": "Only entries with these words in the name, or a glob (*.csv); any case."
+        },
     )
     limit: int = field(
         default=SHOWN, metadata={"help": f"At most this many entries, up to {MOST:,}."}

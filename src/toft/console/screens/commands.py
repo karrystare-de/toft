@@ -29,6 +29,7 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.kept import given_again
 from toft.core.params import FieldInfo, Wrong, describe, parse, parse_part, problems_in
 from toft.core.redact import redact
+from toft.core.search import folded, folded_words, holds_words
 from toft.dispatch import Handler, OperationInfo, Returns, asked_first
 
 NAMES_SHOWN = 50  # names in one answer
@@ -166,7 +167,8 @@ def _about(operation: str) -> str:
 
 
 def names(asked: Asked) -> Report:
-    """The names a field takes: those that start with what is typed, then those that hold it."""
+    """The names a field takes: those that start with what is typed, then those that hold its
+    words."""
     info = offered(asked, asked.path["operation"])
     wanted = asked.given.get("field")
     f = next((f for f in describe(info.params_cls) if f.name == wanted and not f.secret), None)
@@ -176,9 +178,9 @@ def names(asked: Asked) -> Report:
     if f.complete == ARTIFACT:
         return _artifacts(asked, typed)
     found = asked.names(f, _object(asked.given.get("given", "{}")), typed)
-    key = typed.casefold()
-    left = [name for name in found if key in name.casefold()]
-    left.sort(key=lambda name: not name.casefold().startswith(key))  # else by name, as they came
+    key, words = folded(typed), folded_words(typed)
+    left = [name for name in found if holds_words(name, words)]
+    left.sort(key=lambda name: not folded(name).startswith(key))  # else by name, as they came
     return {"names": left[:NAMES_SHOWN], "more": len(left) > NAMES_SHOWN}
 
 

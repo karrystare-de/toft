@@ -293,6 +293,19 @@ def test_an_open_that_waited_for_a_migration_in_vain_says_how_long(path, quick_b
         Probe(path).open()
     assert 0.2 <= time.monotonic() - began < 5
     assert caught.value.code == "CATALOG_BUSY" and "after 0.2 s" in caught.value.message
+    assert "another toft is bringing it up to date" in (caught.value.hint or "")
+
+
+def test_a_terminal_is_told_once_what_an_open_waits_for(path, quick_busy, monkeypatch, capsys):
+    monkeypatch.setattr(catalog_module, "MIGRATE_WAIT_S", 0.4)
+    with with_migrations(*Probe.MIGRATIONS[:1])(path):
+        pass
+    for tty in (True, False):
+        monkeypatch.setattr(sys.stderr, "isatty", lambda tty=tty: tty)
+        with holding_the_write_lock(path), pytest.raises(HandlerError):
+            Probe(path).open()
+        told = capsys.readouterr().err
+        assert told.count("waiting for probe.sqlite: another toft is bringing it up to date") == tty
 
 
 def test_a_new_file_another_connection_holds_is_busy_and_gets_nothing(path, quick_busy):

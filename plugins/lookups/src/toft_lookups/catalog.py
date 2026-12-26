@@ -5,7 +5,8 @@ personal's, where it came from (`derived_from`).
 The search index that `lookups.search` reads (`lookups_search`, FTS5) holds each lookup's
 name, description, tags and value, under the lookup's rowid. Triggers keep it in step, so
 every write to a row writes the index in the same statement and no crash can fall between
-the two; `lookups.doctor` finds it out of step and makes it again from the rows.
+the two; `lookups.doctor` finds it out of step and makes it again from the rows. It holds the
+text as `index_text` writes it; what a search shows is the row's.
 
 Ported from debox dc3289409f21, `debox.registry.db` (migration 1) and
 `debox.registry.lookups.LookupStore`, where a lookup was a namespace and a key."""
@@ -13,44 +14,56 @@ Ported from debox dc3289409f21, `debox.registry.db` (migration 1) and
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from toft.core.search import HIGHLIGHT, IndexedCatalog, SearchIndex, bounded_snippet
+from toft.core.search import IndexedCatalog, SearchIndex, Typed, index_text
 
 SEARCH = "lookups_search"
 # what the index holds of a row (`new`, `old` or the table), in the index's column order:
 # the tags as words (`fx iso`)
-_TAGS = "(SELECT group_concat(value, ' ') FROM json_each({0}.tags))"
+_VALUES = (
+    "{0}.name",
+    "{0}.description",
+    "(SELECT group_concat(value, ' ') FROM json_each({0}.tags))",
+    "{0}.value",
+)
 _INDEXED = "name, description, tags, value"
 
 
 def _indexed(row: str) -> str:
-    return f"{row}.name, {row}.description, {_TAGS.format(row)}, {row}.value"
+    return ", ".join(index_text(value.format(row)) for value in _VALUES)
+
+
+def _indexed_before(row: str) -> str:
+    """The same as migration 1 has it."""
+    return ", ".join(value.format(row) for value in _VALUES)
 
 
 TRIGGERS = ("lookups_search_add", "lookups_search_drop", "lookups_search_change")
-# The search index and what keeps it in step, filled from the rows: migration 1 makes it, and
-# `rebuild_index` makes it again.
-SEARCH_INDEX = (
-    f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(
+
+
+def _index(indexed: Callable[[str], str]) -> tuple[str, ...]:
+    """The search index and what keeps it in step, with what `indexed` has of a row."""
+    return (
+        f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(
         {_INDEXED}, tokenize = 'unicode61 remove_diacritics 2'
     )""",
-    f"""CREATE TRIGGER {TRIGGERS[0]} AFTER INSERT ON lookups BEGIN
-        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
+        f"""CREATE TRIGGER {TRIGGERS[0]} AFTER INSERT ON lookups BEGIN
+        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {indexed("new")});
     END""",
-    f"""CREATE TRIGGER {TRIGGERS[1]} AFTER DELETE ON lookups BEGIN
+        f"""CREATE TRIGGER {TRIGGERS[1]} AFTER DELETE ON lookups BEGIN
         DELETE FROM {SEARCH} WHERE rowid = old.rowid;
     END""",
-    f"""CREATE TRIGGER {TRIGGERS[2]} AFTER UPDATE ON lookups BEGIN
+        f"""CREATE TRIGGER {TRIGGERS[2]} AFTER UPDATE ON lookups BEGIN
         DELETE FROM {SEARCH} WHERE rowid = old.rowid;
-        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
+        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {indexed("new")});
     END""",
-    f"""INSERT INTO {SEARCH} (rowid, {_INDEXED})
-        SELECT rowid, {_indexed("lookups")} FROM lookups""",
-)
+    )
+
+
 # how a person rebuilds the index of their level, and of personal from a tenant
 REPAIR = "toft lookups doctor --repair"
 PERSONAL_REPAIR = "toft --tenant personal lookups doctor --repair"
@@ -63,7 +76,7 @@ INDEX = SearchIndex(
     columns=tuple(_INDEXED.split(", ")),
     values=_indexed,
     triggers=TRIGGERS,
-    statements=SEARCH_INDEX,
+    statements=_index(_indexed),
     repair=REPAIR,
     personal_repair=PERSONAL_REPAIR,
 )
@@ -79,12 +92,16 @@ MIGRATIONS = (
         updated_at TEXT NOT NULL,
         derived_from TEXT
     )""",
-            *SEARCH_INDEX,
+            *_index(_indexed_before),
+            f"""INSERT INTO {SEARCH} (rowid, {_INDEXED})
+        SELECT rowid, {_indexed_before("lookups")} FROM lookups""",
         )
     ),
+    # 2: a search index that finds a word without its marks (`index_text`):
+    # `LookupCatalog.migrated` makes it again from the rows
+    "",
 )
-# a snippet's words around the match, at most (each cut by `bounded_snippet` too)
-SNIPPET_WORDS = 12
+WITHOUT_MARKS = 2  # that migration
 # How much a match counts in each indexed column (bm25), in the index's order: the name most,
 # then a tag, then the description and the value, so a lookup named by the words comes first.
 WEIGHTS = {"name": 8.0, "description": 1.0, "tags": 2.0, "value": 1.0}
@@ -135,11 +152,10 @@ class LookupRow:
 
 @dataclass(frozen=True, kw_only=True)
 class SearchHit:
-    """A lookup `lookups.search` found, and its snippet: a few words around the matched ones,
-    each between `HIGHLIGHT`s."""
+    """A lookup `lookups.search` found, and whether it has the marks that were typed."""
 
     row: LookupRow
-    snippet: str
+    as_typed: bool
 
 
 def now() -> str:
@@ -151,6 +167,10 @@ class LookupCatalog(IndexedCatalog):
     NAME = "lookups"
     MIGRATIONS = MIGRATIONS
     INDEX = INDEX
+
+    def migrated(self, version: int) -> None:
+        if version == WITHOUT_MARKS:
+            self.make_index_again()
 
     def entry(self, name: str) -> LookupRow | None:
         return self.one(f"SELECT {_ROW} FROM lookups WHERE name = ?", (name,), row=LookupRow.read)
@@ -192,22 +212,15 @@ class LookupCatalog(IndexedCatalog):
     def drop(self, name: str) -> None:
         self.execute("DELETE FROM lookups WHERE name = ?", (name,))
 
-    def matching(self, query: str, limit: int) -> list[SearchHit]:
-        """The lookups an FTS5 `query` matches, the best first, up to `limit`."""
+    def matching(self, query: str, typed: Typed, limit: int) -> list[SearchHit]:
+        """The lookups an FTS5 `query` matches, up to `limit`: those with the marks that were
+        `typed` first, then the best."""
+        said = " || char(10) || ".join(f"coalesce({v.format('l')}, '')" for v in _VALUES)
+        marks, asked = (f"has_marks({said}, ?)", (typed.asked,)) if typed else ("1", ())
         found = self.query(
-            f"SELECT {_row('l.')}, snippet({SEARCH}, -1, ?, ?, '…', {SNIPPET_WORDS}) AS snippet"
-            f" FROM {SEARCH} JOIN lookups l ON l.rowid = {SEARCH}.rowid"
-            f" WHERE {SEARCH} MATCH ? ORDER BY {_RANK}, l.name LIMIT ?",
-            (HIGHLIGHT, HIGHLIGHT, query, limit),
+            f"SELECT {_row('l.')}, {marks} AS as_typed FROM {SEARCH}"
+            f" JOIN lookups l ON l.rowid = {SEARCH}.rowid"
+            f" WHERE {SEARCH} MATCH ? ORDER BY as_typed DESC, {_RANK}, l.name LIMIT ?",
+            (*asked, query, limit),
         )
-        return [
-            SearchHit(
-                row=LookupRow.read(**_without(r, "snippet")),
-                snippet=bounded_snippet(r["snippet"]),
-            )
-            for r in found
-        ]
-
-
-def _without(row: dict[str, Any], key: str) -> dict[str, Any]:
-    return {k: v for k, v in row.items() if k != key}
+        return [SearchHit(as_typed=bool(r.pop("as_typed")), row=LookupRow.read(**r)) for r in found]

@@ -26,7 +26,8 @@ def sql(module: str, statement: str, *args: object, checks: bool = True) -> None
 def without_text(id_: str, table: str = "documents", column: str = "id") -> None:
     """Leave the document as one that never got its text: nor has the search index its words."""
     sql("docs", f"DELETE FROM {table} WHERE {column} = ?", id_)
-    sql("docs", "INSERT INTO documents_search (documents_search) VALUES ('rebuild')")
+    for index in ("documents_search", "documents_marks"):
+        sql("docs", f"INSERT INTO {index} ({index}) VALUES ('rebuild')")
 
 
 @pytest.fixture

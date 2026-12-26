@@ -133,8 +133,16 @@ def test_a_catalog_from_before_has_its_queries_and_says_nothing_of_their_changes
         db.execute("DROP TABLE remembered")
         for column in ("added", "removed", "changed") if version == 1 else ():
             db.execute(f"ALTER TABLE revisions DROP COLUMN {column}")
+        db.execute("CREATE TEMP TABLE texts AS SELECT rowid AS num, sql FROM query_search")
+        db.execute("DROP TABLE query_search")
+        db.execute(
+            "CREATE VIRTUAL TABLE query_search USING fts5(sql, tokenize = "
+            "'unicode61 remove_diacritics 2')"
+        )
+        db.execute("INSERT INTO query_search (rowid, sql) SELECT num, sql FROM texts")
         db.execute(f"PRAGMA user_version = {version}")
-    assert len(MIGRATIONS) == 3
+    assert len(MIGRATIONS) == 4
+    assert ok(s.dispatch("query.search", text="orders"))["queries"][0]["snippet"]
     (line,) = ok(s.dispatch("query.list", wide=True))["queries"]
     assert ok(s.dispatch("query.typed", of=made["id"]))["sql"] is None
     assert (line["rev"], line["changed"]) == (1, None)

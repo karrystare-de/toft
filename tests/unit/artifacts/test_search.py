@@ -128,8 +128,8 @@ def test_a_run_of_cjk_is_one_word_and_an_emoji_is_no_word_as_the_readme_says(s):
 
 
 def test_a_name_matches_casefolded_both_ways_as_find_compares_names(s):
-    """`STRASSE` and `Straße` are one name to `find`, so each finds the other in a name; in
-    a description or a tag, case folds letter by letter, and ß and ss stay apart."""
+    """`STRASSE` and `Straße` are one name to `find`, so each finds the other in a name, and so it
+    is in a description or a tag."""
     reg(s, "Straße one", description="the Straße figures", tags=["Straße"])
     reg(s, "STRASSE two", description="the STRASSE figures", tags=["STRASSE"])
     for word in ("Straße", "STRASSE", "strasse", "STRAẞE"):
@@ -140,9 +140,8 @@ def test_a_name_matches_casefolded_both_ways_as_find_compares_names(s):
     reg(s, "ledger", description="Straße figures", tags=["Straße"])
     reg(s, "sheet", description="STRASSE figures", tags=["STRASSE"])
     assert names(s, "ledger Straße") == ["ledger"]
-    assert names(s, "ledger STRASSE") == []  # a description keeps ß, its own letter
-    assert names(s, "sheet Straße") == []  # and ss its own two
-    assert names(s, "sheet STRASSE") == ["sheet"]
+    for word in ("ledger", "sheet"):
+        assert names(s, f"{word} STRASSE") == names(s, f"{word} Straße") == [word]
 
 
 @pytest.mark.parametrize("text", ["", "   ", "\n\t", "\x00", "\u200b \u200b"])

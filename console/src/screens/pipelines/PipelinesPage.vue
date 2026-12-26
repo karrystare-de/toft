@@ -14,6 +14,7 @@ import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, pageIn } from '../../levels'
+import { holds, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { statusLabel } from '../../status'
 import { visible } from '../../text'
@@ -50,12 +51,12 @@ const SHOWS = [['', 'All'], ['failed', 'Failed'], ['running', 'Running'], ['succ
 const count = (group: string) => (group ? lines.value.filter((line) => groupOf(line) === group).length : lines.value.length)
 /** What a stop is counted as shows once there is one: most levels have none. */
 const shows = computed(() => SHOWS.filter(([group]) => group !== 'stopped' || count(group) || filters.value.show === group))
-const word = computed(() => filters.value.text.toLowerCase())
-const has = (names: readonly string[]) => names.some((one) => one.toLowerCase().includes(word.value))
+const words = computed(() => wordsOf(filters.value.text))
+const others = (line: Line) => [line.name, line.description ?? '', ...line.writes].join('\n')
 const rows = computed(() => lines.value.filter((line) =>
-  (!filters.value.show || groupOf(line) === filters.value.show) && (!word.value || has([line.name, line.description ?? '', ...line.reads, ...line.writes]))))
+  (!filters.value.show || groupOf(line) === filters.value.show) && holds([others(line), ...line.reads].join('\n'), words.value)))
 /** The tables and queries it reads that a word was found in, when nothing else that shows has it. */
-const readsIt = (line: Line) => (word.value && !has([line.name, line.description ?? '', ...line.writes]) ? line.reads.filter((one) => has([one])) : [])
+const readsIt = (line: Line) => line.reads.filter((one) => words.value.some((word) => holds(one, [word]) && !holds(others(line), [word])))
 
 /** The first of the level's own that failed: what is wrong stands above the list. */
 const bad = computed(() => (filtered.value ? undefined : own.value.find(({ last }) => last?.status === 'failed')))

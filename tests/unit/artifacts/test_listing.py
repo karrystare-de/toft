@@ -223,7 +223,7 @@ def test_a_module_lists_only_the_artifacts_it_names(s):
     [
         ("_folded", {"kind": "design"}),
         ("_holds_tags", {"tags": ["ops"]}),
-        ("_holds_text", {"text": "strasse"}),
+        ("_holds_words", {"text": "strasse"}),
     ],
 )
 def test_ctrl_c_in_a_function_that_sqlite_calls_cancels_the_find(s, callback, asked):

@@ -13,6 +13,7 @@ import { useFilters } from '../../filters'
 import { followLost } from '../../focus'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
+import { holds, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
@@ -22,7 +23,7 @@ import ProfileTable from './ProfileTable.vue'
 import type { Changed, Listed, Profile } from './shapes'
 import TestBox from './TestBox.vue'
 import { inVault, useActs, useClipboard, useForms } from './vault'
-import { groupsOf, holds, isArchived, isBeingTested, isLive, lineOf, needsALook } from './words'
+import { groupsOf, isArchived, isBeingTested, isLive, lineOf, needsALook, saidOf } from './words'
 
 const props = defineProps<{ level: string }>()
 const router = useRouter()
@@ -50,10 +51,10 @@ useFilterKey(() => textBox.value, () => !!all.value.length)
 const CHIPS = [['', 'All', isLive], ['look', 'Need a look', needsALook], ['archived', 'Archived', isArchived]] as const
 const chosen = computed(() => CHIPS.find(([which]) => which === filters.value.show) ?? CHIPS[0])
 const among = computed(() => all.value.filter(chosen.value[2]))
-const word = computed(() => filters.value.text.toLowerCase())
-const rows = computed(() => (word.value ? among.value.filter((one) => holds(one, word.value)) : among.value))
+const words = computed(() => wordsOf(filters.value.text))
+const rows = computed(() => among.value.filter((one) => holds(saidOf(one), words.value)))
 const groups = computed(() => groupsOf(rows.value, chosen.value[0] === 'archived' ? 'gone' : fixed.value ? 'tenant' : 'live'))
-const none = computed(() => (word.value
+const none = computed(() => (words.value.length
   ? `No profile matches “${visible(filters.value.text)}”${chosen.value[0] ? ` in ${chosen.value[1]}` : ''}`
   : { '': 'Every profile here was archived', look: 'Nothing needs a look: every profile has what it needs and answered its last test', archived: 'No profile here was archived' }[chosen.value[0]]))
 
