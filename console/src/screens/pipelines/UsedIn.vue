@@ -7,6 +7,7 @@ import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
+import { openNamed } from '../artifacts/address'
 import { number } from '../lakes/words'
 import type { UsedBy, Uses } from './uses'
 
@@ -47,7 +48,7 @@ function showAll(): void {
   <p v-if="!lines.length" class="muted small">{{ uses ? none : failed ? 'Which pipelines use it is not known: the console could not look.' : 'Looking for the pipelines that use it…' }}</p>
   <ul v-if="contracts.length" class="linked-to" :aria-label="`Tables whose contract looks at this ${what}`">
     <li v-for="line in contracts" :key="line.table">
-      <RouterLink class="mono" :to="pageIn(level, 'lakes', line.table)">{{ visible(line.table) }}</RouterLink>
+      <RouterLink class="mono" :to="openNamed(level, 'lake_table', line.table)">{{ visible(line.table) }}</RouterLink>
       <span class="muted small">{{ ` ${line.how}` }}</span>
     </li>
   </ul>

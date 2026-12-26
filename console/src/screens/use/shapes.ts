@@ -1,10 +1,8 @@
-// What the server says of Use here (`toft.console.screens.use`), and where its things open.
+// What the server says of Use here (`toft.console.screens.use`).
 import type { Issue } from '../../api'
-import { pageIn } from '../../levels'
 import { inWords } from '../../text'
 import { startedAt } from '../../time'
 import type { Told } from '../../undos'
-import { openIn, type Opened } from '../artifacts/address'
 
 /** The types of what a tenant takes a copy of; a design is a document. */
 const USED = ['document', 'query', 'pipeline', 'preset']
@@ -12,7 +10,7 @@ export const isUsed = (type: string | null): boolean => !!type && USED.includes(
 
 /** Something of personal's, as a tenant sees it: `id` and `name` have `personal:` before them.
  * `kind`: a document's. */
-export interface Theirs { id: string; type: string; name: string; status?: string; kind?: string | null }
+export interface Theirs { id: string; type: string; name: string; status: string; kind: string | null }
 /** What a copy would be. */
 export interface Look {
   type: string
@@ -42,6 +40,7 @@ export interface Copied extends Told { id: string; type: string; name: string; w
 export interface Original {
   id: string
   type: string | null
+  kind: string | null
   name: string | null
   status: string
   revision: string
@@ -51,14 +50,6 @@ export interface Original {
 }
 
 export const bare = (name: string): string => name.replace(/^personal:/, '')
-
-const BY_NAME: Record<string, string> = { query: 'queries', preset: 'presets' }
-/** The page that shows it: a design has its own, and a query and a preset while they are active. */
-export function showing(level: string, of: Opened & { kind?: string | null }): string {
-  if (of.type === 'document' && of.kind === 'design') return pageIn(level, 'design', of.id)
-  const screen = (of.status ?? 'active') === 'active' ? BY_NAME[of.type ?? ''] : undefined
-  return screen && of.name ? pageIn(level, screen, of.name) : openIn(level, of)
-}
 
 /** One of its revisions, in words: `rev 2`, `version 3`; a preset has only when it was saved. */
 export function revisionOf(type: string | null, revision: string): string {

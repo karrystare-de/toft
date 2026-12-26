@@ -11,6 +11,7 @@ import { hide } from '../src/notices'
 import { forgetPresses } from '../src/undoing'
 import { forgetChanges, type Run } from '../src/undos'
 import { type Call, forgetCalls, pace } from '../src/following'
+import { meant } from '../src/letters'
 import { type Level, start } from '../src/levels'
 import { forgetConsole } from '../src/recognise'
 import { newRouter } from '../src/router'
@@ -28,6 +29,7 @@ import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
 import { forgetHeld } from '../src/screens/vault/clipboard'
 import { foundIn } from '../src/shell/findings'
+import { forgetUnsent } from '../src/unsent'
 import { DraftServer } from './typing'
 
 export interface Asked {
@@ -321,7 +323,7 @@ export class ShownPage {
     const key = parts.pop() ?? ''
     const code = /^[A-Z]$/.test(key) ? `Key${key}` : /^\d$/.test(key) ? `Digit${key}` : key
     on.dispatchEvent(new KeyboardEvent('keydown', {
-      key: key.length === 1 ? key.toLowerCase() : key, code, bubbles: true, cancelable: true,
+      key: key.length === 1 ? key.toLowerCase() : key, code, bubbles: true, cancelable: true, composed: true,
       altKey: parts.includes('Alt'), ctrlKey: parts.includes('Ctrl'), shiftKey: parts.includes('Shift'),
     }))
     await settled()
@@ -444,6 +446,8 @@ export function close(): void {
   forgetSent()
   forgetToft()
   backs.clear()
+  forgetUnsent()
+  meant()
   forgetCalls()
   document.body.replaceChildren()
   vi.useRealTimers()

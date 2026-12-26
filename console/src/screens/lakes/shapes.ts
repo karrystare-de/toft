@@ -111,7 +111,7 @@ export interface Maker { opened_by: string | null; notebook: string | null; pare
 /** `maker`: null when the level's history has no such run. */
 export interface Version { version: number; at: string | null; operation: string | null; rows: number | null; run_id: string | null; maker: Maker | null }
 export interface Versions { versions: Version[]; more: boolean }
-export interface Link { id: string; type: string; name: string; status: string; link: string; out: boolean }
+export interface Link { id: string; type: string; kind: string | null; name: string; status: string; link: string; out: boolean }
 
 /** A column in a summary: values as text, a long one cut. */
 export interface Summary {

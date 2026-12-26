@@ -209,17 +209,22 @@ def test_at_last_in_a_lake_table_field_names_the_last_lake_table(home, monkeypat
 
 
 def test_the_artifacts_a_run_touched_are_named_with_personals_read_only(personal_orders, s):
-    """What a screen shows of a run: runs.show gives ids only. The one that is gone keeps its
-    id, and a read that names them is no run."""
-    mine = reg(s, "Sales Report")
+    """What a screen shows of a run, and opens: runs.show gives ids only. The one that is gone keeps
+    its id, and a read that names them is no run."""
+    mine = reg(s, "Sales Report", kind="monthly")
+    ok(
+        s.dispatch("artifacts.set_status", id=mine, status="archived")
+    )  # nothing opens by its name any more
     gone = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
     before = len(ok(s.read("runs.list"))["runs"])
     named = ok(s.dispatch("artifacts.named", ids=[mine, personal_orders, gone]))["artifacts"]
     assert named == [
-        {"id": mine, "type": "report", "name": "Sales Report", "read_only": False},
+        {"id": mine, "type": "report", "name": "Sales Report", "status": "archived",
+         "kind": "monthly", "read_only": False},
         {"id": f"personal:{personal_orders}", "type": "note", "name": "personal:orders",
-         "read_only": True},
-        {"id": gone, "type": None, "name": None, "read_only": None},
+         "status": "active", "kind": None, "read_only": True},
+        {"id": gone, "type": None, "name": None, "status": "missing", "kind": None,
+         "read_only": None},
     ]  # fmt: skip
     assert len(ok(s.read("runs.list"))["runs"]) == before
     err(s.dispatch("artifacts.named", ids=[mine] * 1001), "INVALID_PARAMS")

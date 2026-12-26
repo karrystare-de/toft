@@ -110,6 +110,7 @@ def test_each_profile_is_told_with_its_settings_and_never_its_secret(s):
     ok(s.dispatch("vault.add", name="erp", platform="echo", secret=SECRET, **given))
     one = overview(s)["erp"]
     assert one.pop("id") and one.pop("created_at") == one.pop("updated_at")
+    assert one.pop("artifact_id") == ok(s.dispatch("artifacts.get", id="erp"))["id"]
     assert one == {
         "name": "erp",
         "platform": "echo",

@@ -61,6 +61,7 @@ class LibraryUses(LibraryRead):
                 use = {
                     "id": one["id"],
                     "title": one["name"],
+                    "kind": one["kind"],
                     "status": one["status"],
                     "shows": any(map(shows, links)),
                 }

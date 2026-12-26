@@ -539,6 +539,7 @@ def original_of(context: HandlerContext, id_: str) -> dict[str, Any] | None:
     return {
         "id": link["id"],
         "type": None if gone else link["end_type"],
+        "kind": link["kind"],
         "name": link["name"] or None,
         "status": link["status"],
         "revision": link["revision"],

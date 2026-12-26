@@ -11,7 +11,8 @@ import KeyButton from '../../components/KeyButton.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { labelOf } from '../../levels'
 import { inWords, visible } from '../../text'
-import { bare, type Look, revisionOf, showing, theOne, type Theirs } from './shapes'
+import { openIn, openNamed } from '../artifacts/address'
+import { bare, type Look, revisionOf, theOne, type Theirs } from './shapes'
 
 const props = defineProps<{
   level: string
@@ -75,7 +76,7 @@ const missing = computed(() => look.value?.names.filter((one) => one.here !== tr
 const there = computed(() => look.value?.names.filter((one) => one.here === true) ?? [])
 /** The page of one of personal's that a copy can be taken of too. */
 const theirPage = ({ type, name, get }: Look['names'][number]) =>
-  (get?.startsWith('toft use ') && ['query', 'pipeline', 'preset'].includes(type) ? showing(props.level, { id: '', type, name: `personal:${name}` }) : null)
+  (get?.startsWith('toft use ') && (type === 'query' || type === 'pipeline' || type === 'preset') ? openNamed(props.level, type, `personal:${bare(name)}`) : null)
 </script>
 
 <template>
@@ -117,7 +118,7 @@ const theirPage = ({ type, name, get }: Look['names'][number]) =>
       <p v-for="{ note } in look.notes" :key="note" class="small">{{ visible(note) }}</p>
       <p v-if="look.earlier.length" class="small">
         {{ here }} has {{ look.earlier.length === 1 ? 'a copy' : `${look.earlier.length} copies` }} of it already, which this one does not change:
-        <template v-for="(one, at) in look.earlier" :key="one.id">{{ at ? ', ' : '' }}<RouterLink :to="showing(level, { ...one, type: look.type })">{{ visible(one.name) }}</RouterLink> ({{ visible(revisionOf(look.type, one.revision)) }}{{ one.status === 'active' ? '' : `, ${one.status}` }})</template>.
+        <template v-for="(one, at) in look.earlier" :key="one.id">{{ at ? ', ' : '' }}<RouterLink :to="openIn(level, { ...one, type: look.type, kind: of.kind })">{{ visible(one.name) }}</RouterLink> ({{ visible(revisionOf(look.type, one.revision)) }}{{ one.status === 'active' ? '' : `, ${one.status}` }})</template>.
       </p>
       <ErrorBox v-if="problem" :issue="problem" />
     </template>

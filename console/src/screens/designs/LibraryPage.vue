@@ -23,6 +23,7 @@ import { usePoll } from '../../poll'
 import { inWords, visible } from '../../text'
 import { ago, midnight, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
+import { openIn } from '../artifacts/address'
 import { titleOf } from '../documents/shapes'
 import { nameOf } from '../initiatives/initiatives'
 import ChecklistBar from './ChecklistBar.vue'
@@ -180,7 +181,7 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
               </td>
               <td><StagePill :stage="line.stage" /></td>
               <td>
-                <template v-for="(each, at) in line.initiatives ?? []" :key="each.id">{{ at ? ', ' : '' }}<template v-if="inTenant && each.id.startsWith('personal:')"><LevelDot personal />{{ ' ' }}</template><RouterLink :to="pageIn(level, 'initiatives', each.id)">{{ nameOf(each) }}</RouterLink></template>
+                <template v-for="(each, at) in line.initiatives ?? []" :key="each.id">{{ at ? ', ' : '' }}<template v-if="inTenant && each.id.startsWith('personal:')"><LevelDot personal />{{ ' ' }}</template><RouterLink :to="openIn(level, { id: each.id, type: 'initiative' })">{{ nameOf(each) }}</RouterLink></template>
                 <span v-if="!line.initiatives?.length" class="muted">{{ line.initiatives ? 'none' : 'not known' }}</span>
               </td>
               <td><span v-if="line.projects.length">{{ visible(line.projects.join(', ')) }}</span><span v-else class="muted">none yet</span></td>

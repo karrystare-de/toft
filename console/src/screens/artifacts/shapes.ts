@@ -40,7 +40,7 @@ export interface Hit {
 }
 export interface Hits { artifacts: Hit[]; more: boolean }
 
-export interface Kept { id: string; type: string; name: string; at: string }
+export interface Kept { id: string; type: string; name: string; status: string; kind: string | null; at: string }
 export interface View {
   name: string
   filter: Record<string, unknown>
@@ -93,6 +93,6 @@ export interface ArtifactPage {
   /** What is still open of it, as a move to a later stage warns of it. */
   unfinished: Issue[]
   artifact: Artifact
-  superseded_by: { id: string; name: string | null; type: string | null } | null
+  superseded_by: { id: string; name: string | null; type: string | null; kind: string | null; status: string } | null
   links: Link[]
 }

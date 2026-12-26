@@ -15,6 +15,8 @@ export interface LastTest {
 }
 export interface Profile {
   id: string
+  /** The artifact that it is, by which links and Ctrl+K know it. */
+  artifact_id: string | null
   name: string
   platform: string
   /** `prod`, `dev`, another tag, or none: every session can use it. */

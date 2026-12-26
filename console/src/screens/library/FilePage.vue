@@ -20,6 +20,7 @@ import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import LinksCard from '../artifacts/LinksCard.vue'
 import type { ArtifactPage } from '../artifacts/shapes'
+import { useVisit } from '../artifacts/visit'
 import { useWords } from '../artifacts/words'
 import { showing, useActs } from './acts'
 import AddPlace from './AddPlace.vue'
@@ -61,6 +62,7 @@ const now = () => Promise.all([askFile(), askArtifact()])
 const gone = computed(() => (failure.value && failure.value.code === 'LIBRARY_FILE_NOT_FOUND' ? failure.value : null))
 const title = computed(() => bareOf(file.value?.title ?? ''))
 useTitle(() => file.value && title.value)
+useVisit(props.level, () => file.value?.id)
 
 const trashed = computed(() => file.value?.status === 'trashed')
 /** Why nothing of it can be changed here. */
