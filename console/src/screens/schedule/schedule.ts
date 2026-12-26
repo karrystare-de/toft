@@ -102,13 +102,13 @@ export function hoursShown(parts: readonly Part[]): [first: number, last: number
   ]
 }
 
-// -- whole days: a bar over those it lasts
+// -- what lasts several days: a bar over those
 
 export interface Bar { one: Entry; first: number; last: number; row: number; more: boolean; goesOn: boolean }
-/** The bars of whole days from `from` on, `days` of them, each on a line that it has alone. */
+/** The bars of `entries` from `from` on, over the `days` that show, each on a line that it has alone. */
 export function barsOf(entries: readonly Entry[], from: string, days = 7): Bar[] {
   const to = plus(from, days - 1)
-  const bars = entries.filter((one) => one.all_day && one.day <= to && one.last_day >= from).map((one): Bar => ({
+  const bars = entries.filter((one) => one.day <= to && one.last_day >= from).map((one): Bar => ({
     one, first: Math.max(0, daysTo(from, one.day)), last: Math.min(days - 1, daysTo(from, one.last_day)), row: 0, more: one.day < from, goesOn: one.last_day > to,
   })).sort((a, b) => a.first - b.first || (b.last - b.first) - (a.last - a.first))
   for (const [at, bar] of bars.entries()) {

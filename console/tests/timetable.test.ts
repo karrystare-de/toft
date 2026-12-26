@@ -95,6 +95,10 @@ describe('whole days', () => {
     expect(bars(whole('2026-12-22', '2026-12-24'), whole('2026-12-24', '2026-12-24'), whole('2026-12-25', '2026-12-25'))).toEqual([[1, 3, 0, false, false], [3, 3, 1, false, false], [4, 4, 0, false, false]])
   })
 
+  it('and what has a time and lasts into other days is one too, for a month', () => {
+    expect(bars(entry('17:00', '08:00', { day: '2026-12-25', last_day: '2026-12-28' }), whole('2026-12-26', '2026-12-26'))).toEqual([[4, 6, 0, false, true], [5, 5, 1, false, false]])
+  })
+
   it('go on from the week before and into the next', () => {
     expect(bars(whole('2026-12-18', '2026-12-21'), whole('2026-12-27', '2027-01-03'), whole('2026-12-28', '2026-12-28'))).toEqual([[0, 0, 0, true, false], [6, 6, 0, false, true]])
   })

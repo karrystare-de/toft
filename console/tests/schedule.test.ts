@@ -153,6 +153,20 @@ describe('to a day', () => {
 })
 
 describe('the month', () => {
+  it('shows an entry with a time on each of its days, as the week does', async () => {
+    const [one] = weekOf('month').entries.filter(({ all_day }) => !all_day)
+    const lasting = (title: string, day: string, at: string, last_day: string, until: string) => ({ ...one, id: title, on: `${day}T${at}`, title, day, at, last_day, until, series: false, repeats: null })
+    const page = await open('/l/acme/schedule?when=2027-02', { ...SCHEDULED, [AT]: (asked: Asked) => ({
+      ...daysAsked(asked), entries: [lasting('On call', '2027-01-29', '17:00', '2027-02-02', '08:00'), lasting('Load', '2027-02-10', '22:00', '2027-02-11', '06:00'), lasting('Late', '2027-02-12', '22:00', '2027-02-12', '00:00')],
+    }) })
+    // begun in the month before, it is on the first two days of this one
+    expect(page.all('.month-week').map((week) => [...week.querySelectorAll<HTMLElement>('.entry-bar')].map((bar) => [bar.style.gridColumn, bar.textContent])).filter((bars) => bars.length)).toEqual([
+      [['2 / 4', '‹ On call, until 08:00']], [['4 / 6', '22:00 Load']],
+    ])
+    expect(page.all('.month-day').filter((day) => day.textContent?.includes('Late'))).toHaveLength(1)
+    expect(page.the('.entry-bar a', 'On call').getAttribute('aria-label')).toContain('Fri 29 Jan 2027 17:00–08:00 on Tue 2 Feb 2027')
+  })
+
   it('has four of a day, says how many more, and goes to a day’s week', async () => {
     const more = week.entries.filter((one) => one.day === '2026-12-23')
     const page = await open('/l/acme/schedule?when=2026-12', { ...SCHEDULED, [AT]: (asked: Asked) => ({ ...daysAsked(asked), entries: [...weekOf('month').entries, ...more.map((one) => ({ ...one, id: `${one.id}B` }))] }) })
@@ -168,9 +182,10 @@ describe('the month', () => {
     const now = () => document.activeElement?.textContent?.trim()
     entry(page, 'Thu 17 Dec').focus()
     await page.press('ArrowRight')
+    expect(now()).toBe('22:00 Night watch') // it lasts into the next day, so it is above what is on this one
+    await page.press('ArrowDown')
     expect(now()).toBe('Hold the totals against last month')
-    await keys(page, 'ArrowDown', 'ArrowDown')
-    expect(now()).toBe('22:00 Night watch')
+    await page.press('ArrowDown')
     await page.press('ArrowRight')
     expect(now()).toBe('17:00 Close the quarter')
     entry(page, 'Thu 24 Dec').focus()
