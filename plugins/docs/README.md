@@ -321,9 +321,11 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     end. Of several lines the others go under the first. The day and the time are of one moment, so
     at midnight they agree. An undo takes out that line alone, while it is as it was put there.
   - **A tick** (`docs.daily_tick`) is a version of its own too, and an undo takes it off, while the
-    line is as it was ticked. A page or a script that shows the lines (`docs.daily_lines`) says which
-    line it meant by its `key`: a log that changed meanwhile has that line ticked wherever it stands
-    by now, and `LINE_CHANGED` refuses when no line, or more than one, is that.
+    line is as it was ticked. Of several that say the same it takes off its own; when one of those
+    came or went since, nobody can say which that is, and `CHANGED_SINCE` refuses. A page or a script
+    that shows the lines (`docs.daily_lines`) says which line it meant by its `key`, which no tick
+    changes: a log that changed meanwhile has that line ticked wherever it stands by now, and
+    `LINE_CHANGED` refuses when no line, or more than one, is that.
   - **Carrying over.** When today's log is made, the lines of the last one that start with an empty
     box (`- [ ] Ask Ana`) are offered, and nothing is carried over until you say so. The last one is
     the nearest earlier day's that is not in the trash, with its draft. The lines go to the end of
