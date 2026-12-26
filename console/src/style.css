@@ -111,10 +111,10 @@ header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; 
 .notice .button.link { color: #9db8ff; } /* that is dark */
 .button.link:hover { text-decoration: underline; }
 .button[aria-disabled=true] { color: #6f7177; background: var(--soft); cursor: default; }
-.button .focused { display: none; position: absolute; right: 0; bottom: calc(100% - 5px); z-index: 30; pointer-events: none; } /* over it: the row stays as it is when a press takes the focus */
+.button .focused, .button .in-row { display: none; position: absolute; right: 0; bottom: calc(100% - 5px); z-index: 30; pointer-events: none; } /* over it: the row stays as it is when a press takes the focus */
 .button:is(.bare, .link) .focused { bottom: calc(100% + 1px); }
 .button.head .focused { top: calc(100% + 1px); bottom: auto; } /* a table's box would cut it off above */
-.button:focus-visible .focused { display: inline-flex; }
+.button:focus-visible .focused, [data-row]:has(:focus-visible) .in-row { display: inline-flex; }
 .tip { display: none; position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px; background: var(--ink); color: #fff; font-size: 11.5px; font-weight: 400; }
 .button:hover .tip, .button:focus-visible .tip { display: flex; }
 .page .row > .button .tip, td .tip, .log-head .tip { left: auto; right: 0; }
@@ -1260,3 +1260,11 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
 .param.vault-field .param-value input.no-ink { width: 0; }
 .vault-fix { color: var(--ink-2); }
 @media (max-width: 720px) { .vault-fields { grid-template-columns: minmax(0, 1fr); } }
+
+/* the row that has the focus */
+/* clear of the header, of its list's own head where that stays (`--list-head`), and of a notice; so is
+   the filter over it */
+:where([data-row], main input[type=search]) { scroll-margin: calc(var(--header, 53px) + var(--list-head, 0px) + 10px) 0 90px; }
+.beside-page :where([data-row]:not(.task-card), input[type=search]) { scroll-margin-top: calc(var(--list-head, 0px) + 54px); }
+tr[data-row]:is(:focus-visible, :has(:focus-visible)) > *, [data-row]:not(tr):is(:focus-visible, :has(:focus-visible)) { background: #eef3ff; }
+:root:has(main [data-row]:focus-within), .beside-page:has([data-row]:focus-within) { overflow-anchor: none; } /* `rows.ts` keeps it in its place */

@@ -4,6 +4,7 @@
 import { computed, onMounted, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
+import { useAsked } from '../../behind'
 import ChoiceRow, { type Choice } from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -84,6 +85,7 @@ usePoll<Shown>({ // only for a page that opens with a filter: else it was asked 
   key: () => [wanted.value],
 })
 const waiting = computed(() => found.value.of !== wanted.value)
+useAsked({ behind: () => waiting.value, failure: () => failure.value })
 const results = computed(() => {
   const hits = [...found.value.artifacts]
   return filters.value.sort === 'newest' ? hits.sort((a, b) => b.updated_at.localeCompare(a.updated_at)) : hits
@@ -113,6 +115,7 @@ const CHANGED: Choice[] = [
 const SORTS: Choice[] = [{ value: '', label: 'Best match' }, { value: 'newest', label: 'Newest' }]
 
 const operations = shallowRef<Operation[]>([])
+useKept('operations', operations, true)
 usePoll<Operation[]>({
   ask: (signal) => askOperations(props.level, signal),
   got: (answer) => { operations.value = answer },
@@ -164,7 +167,7 @@ const under = (hit: Hit) => {
             <h2 class="grow">Results</h2>
             <ChoiceRow v-model="sort" name="Sort" act="sort" :choices="SORTS" chips />
           </div>
-          <article v-for="hit in results" :key="hit.id" class="card result" :class="{ stale: waiting }">
+          <article v-for="hit in results" :key="hit.id" :data-row="hit.id" class="card result" :class="{ stale: waiting }">
             <div class="row tight">
               <RouterLink class="result-name" :to="openIn(props.level, hit)"><MarkedText :pieces="marked(hit.name, words)" /></RouterLink>
               <span class="pill is-quiet">{{ visible(hit.kind ?? hit.type) }}</span>
@@ -179,18 +182,18 @@ const under = (hit: Hit) => {
           <EmptyState v-if="!waiting && !failure && !results.length" :title="filtered && all.artifacts.length ? 'Nothing matches with these filters' : `Nothing at ${name} contains “${visible(looked)}”`">
             <span>{{ filtered && all.artifacts.length ? 'Clear them to see what matches without.' : 'Try part of a name, a tag, a word of a document, or another level.' }}</span>
           </EmptyState>
-          <p v-if="found.more && !waiting" class="muted">The best {{ results.length }} are shown: another word, or a filter, narrows them.</p>
+          <p v-if="found.more && !waiting" class="muted" data-rest>The best {{ results.length }} are shown: another word, or a filter, narrows them.</p>
         </template>
         <EmptyState v-else title="Search what this level keeps">
           <span>Names, descriptions, tags and the text of documents are searched, by the start of a word or any part of a name. Every operation is beside it: pick one to open its form.</span>
         </EmptyState>
       </div>
-      <aside class="card commands" aria-label="Operations">
+      <aside class="card commands" aria-label="Operations" data-rows="operations">
         <div class="row"><h2 class="grow">Operations</h2><span class="muted small">{{ looked || only ? (commands.length ? `${commands.length} match` : 'none match') : operations.length }}</span></div>
-        <RouterLink v-for="command in (looked || only ? commands : operations).slice(0, only ? undefined : 12)" :key="command.name" class="palette-pick" :to="pageIn(props.level, 'commands', command.name)">
+        <RouterLink v-for="command in (looked || only ? commands : operations).slice(0, only ? undefined : 12)" :key="command.name" :data-row="command.name" class="palette-pick" :to="pageIn(props.level, 'commands', command.name)">
           <span class="palette-label"><MarkedText :pieces="marked(command.name, words)" /><span class="palette-under"><MarkedText :pieces="marked(command.help, words)" /></span></span>
         </RouterLink>
-        <RouterLink v-for="screen in screens" :key="screen.key" class="palette-pick" :to="screen.to">
+        <RouterLink v-for="screen in screens" :key="screen.key" :data-row="screen.key" class="palette-pick" :to="screen.to">
           <span class="palette-label"><MarkedText :pieces="screen.label" /></span><span class="palette-hint">{{ screen.hint }}</span>
         </RouterLink>
         <p class="muted small">Ctrl+K opens the short version of this anywhere. Start with &gt; to see operations only.</p>

@@ -123,7 +123,7 @@ const making = ref(false)
         <table class="projects-list" aria-label="Projects">
           <thead><tr><th v-for="head in ['Project', 'Kind', 'Stage', 'Last lint', 'Last test', 'Git', 'Python']" :key="head" scope="col">{{ head }}</th></tr></thead>
           <tbody>
-            <tr v-for="line in rows" :key="line.id">
+            <tr v-for="line in rows" :key="line.id" :data-row="line.id">
               <td>
                 <RouterLink class="mono strong" :to="pageIn(level, 'projects', line.scope)">{{ visible(line.scope) }}</RouterLink>
                 <div v-if="line.purpose" class="muted small clamped">{{ visible(line.purpose) }}</div>

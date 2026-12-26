@@ -26,7 +26,7 @@ const said = useAcross((...asked) => props.count(...asked), () => props.asked ??
       <h1>{{ title }}</h1>
       <slot />
       <div class="levels">
-        <RouterLink v-for="level in levels" :key="level.name" class="button level" :to="to(level.name)">
+        <RouterLink v-for="level in levels" :key="level.name" :data-row="level.name" class="button level" :to="to(level.name)">
           <b>{{ visible(labelOf(level.name)) }}</b><span class="muted">{{ visible(said[level.name] ?? '…') }}</span>
         </RouterLink>
       </div>
