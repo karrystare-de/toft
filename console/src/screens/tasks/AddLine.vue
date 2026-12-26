@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // A line that adds a task. A day, a priority and tags at its end are read by the server while one
 // types (`reading.ts`), and show as chips.
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { inLevel, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import { focusedNow } from '../../keys'
+import { useUnsent } from '../../unsent'
 import ReadChips from './ReadChips.vue'
 import { useReading } from './reading'
 import { type LineRead, type Read, saidOfRead, type Typed } from './tasks'
@@ -15,7 +16,7 @@ const props = defineProps<{
 }>()
 const MOST = 400 // characters: a title takes 200, and its words at the end come on top
 
-const typed = ref('')
+const { text: typed, refused } = useUnsent(props.label, () => changed())
 const keep = ref<string[]>([])
 const { said: answer, read, changed, putBack: put, forget } = useReading(() => typed.value, keep, (line, kept) =>
   post<LineRead>(inLevel(props.level, 'tasks', 'line'), { line, keep: kept }))
@@ -35,10 +36,10 @@ async function send(): Promise<void> {
   typed.value = ''
   keep.value = []
   if (await props.add({ line, keep: kept, read_on: on })) return
-  typed.value = [line, typed.value].filter(Boolean).join(' ')
   keep.value = [...kept, ...keep.value]
-  changed()
+  refused(line)
 }
+onMounted(() => { if (typed.value) changed() })
 defineExpose({ field })
 </script>
 

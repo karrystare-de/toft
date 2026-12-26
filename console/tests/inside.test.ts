@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { type Act, ACTS } from '../src/acts'
 import type * as Keys from '../src/keys'
 import { focusedNow, keysNow } from '../src/keys'
+import { meant } from '../src/letters'
 import { onTop } from '../src/modal'
 import { addresses } from './addresses'
 import { BROWSERS, partsWritten, saysOf } from './buttons'
@@ -57,6 +58,7 @@ it.each(STATES)('$name: Del is the page’s only where the page’s own thing ha
   if (!its || onTop.value) return
   const wrong: string[] = []
   const press = () => {
+    meant() // who gets there with Tab did it on purpose
     const works = pressing(DEL).acts.length > 0
     const [said, waits] = [keysNow().some(({ lines }) => lines.some(({ keys }) => keys === 'Delete')), keysNow().some(({ later: how }) => how?.includes('Del, '))]
     if (said !== works || waits === works) wrong.push(`the sheet says it ${said ? 'works' : waits ? 'waits' : 'is not there'}`)

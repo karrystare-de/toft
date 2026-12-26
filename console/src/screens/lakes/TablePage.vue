@@ -19,6 +19,7 @@ import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import MakeTask from '../inbox/MakeTask.vue'
+import { useVisit } from '../artifacts/visit'
 import ColumnsTab from './ColumnsTab.vue'
 import ContractTab from './ContractTab.vue'
 import { useLast } from './facts'
@@ -53,9 +54,10 @@ const { failure, now } = usePoll<Table | { same: true }>({
 const PASSES = ['CONSOLE_STOPPED', 'NOT_THE_CONSOLE', 'NO_TOKEN', 'CONSOLE_STOPPING', 'UNREADABLE_ANSWER', 'LEVEL_BUSY', 'PAGE_FAILED']
 const gone = computed(() => !!failure.value && !PASSES.includes(failure.value.code))
 const table = computed(() => (gone.value ? null : page.value))
-/** Its id among the artifacts, as this level names it. */
-const artifact = computed(() => page.value?.artifact_id && (theirs.value ? `personal:${bare(page.value.artifact_id)}` : page.value.artifact_id))
 useTitle(() => props.name)
+/** The artifact that it is, as this level says it. */
+const artifactId = computed(() => page.value?.artifact_id && (theirs.value ? `personal:${bare(page.value.artifact_id)}` : page.value.artifact_id))
+useVisit(props.level, () => artifactId.value)
 
 const { last, now: askLast } = useLast(props.level, () => (judged.value?.trust === 'writing' ? 3000 : 15_000))
 const judged = computed(() => table.value && trustOf(table.value, last.value, Date.now(), theirs.value))
@@ -133,7 +135,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
       <ErrorBox :issue="failure" />
       <div v-if="gone" class="row">
         <RouterLink class="button" :to="pageIn(level, 'lakes')">See the lakes of {{ levelName }}</RouterLink>
-        <RouterLink v-if="artifact" class="button" :to="pageIn(level, 'artifacts', artifact)">Its artifact page</RouterLink>
+        <RouterLink v-if="artifactId" class="button" :to="pageIn(level, 'artifacts', artifactId)">Its artifact page</RouterLink>
       </div>
       <OtherNote v-if="gone" :level="level" :name="name" />
     </div>
@@ -155,7 +157,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
           <OtherNote :id="table.delta_id" :level="level" :name="name" />
         </div>
         <KeyButton act="copyCall" @press="copyName">{{ theirs ? 'Copy the call that reads it' : 'Copy name' }}</KeyButton>
-        <MakeTask v-if="artifact" :level="level" :about="{ id: artifact, what: 'table', name }" />
+        <MakeTask v-if="artifactId" :level="level" :about="{ id: artifactId, what: 'table', name }" />
       </div>
       <TrustCard :level="level" :table="table" :judged="judged" :keyed="tab !== 'rows'">
         <KeyButton

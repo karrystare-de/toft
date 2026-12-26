@@ -5,6 +5,7 @@ import { shallowReactive, shallowRef } from 'vue'
 import type { About } from '../../about'
 import { get, inLevel } from '../../api'
 import { draftOf, type NowTyped, type Place } from '../../drafts'
+import { toText } from '../../letters'
 import { labelOf } from '../../levels'
 import { visible } from '../../text'
 import { askBeforeLosing } from '../../unsaved'
@@ -58,6 +59,7 @@ export async function readTyped(to: Capturing): Promise<void> {
 /** Open the box for a task about a thing, which says `text` to begin with. */
 export async function makeTask(level: string, about: About, text = ''): Promise<void> {
   const to = { level, about, task: text }
+  toText() // which the server is asked for first: no letter is the page's meanwhile
   await readTyped(to)
   capturing.value ??= to
 }

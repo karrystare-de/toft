@@ -210,7 +210,7 @@ const line = computed(() => {
               <input type="checkbox" :checked="ticked.has(each.id)" :aria-label="`Select ${visible(each.name)}`" @change="tick([each.id], !ticked.has(each.id))">
               <span class="pill">{{ visible(each.kind) }}</span>
               <div class="stack">
-                <RouterLink class="strong" :to="openIn(level, each)">{{ visible(each.name) }}</RouterLink>
+                <RouterLink class="strong" :to="openIn(level, { ...each, status: 'active' })">{{ visible(each.name) }}</RouterLink>
                 <div class="row small">
                   <span class="muted"><span :title="wholeMoment(each.captured)">{{ ago(each.captured) }}</span>{{ meta(each) ? ` · ${meta(each)}` : '' }}</span>
                   <div v-if="each.suggested" class="suggested">

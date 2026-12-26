@@ -26,6 +26,9 @@ def test_a_list_says_which_documents_show_or_name_each_file(s):
     assert sorted((one["id"], one["title"], one["shows"]) for one in said[paper]) == sorted(
         [(first, "First", True), (second, "Second", False)]
     )
+    drawn = new(s, "Third", kind="design", text="![[photo.png]]")
+    kinds = {one["id"]: one["kind"] for rows in uses(s, paper, photo).values() for one in rows}
+    assert kinds == {first: "note", second: "note", drawn: "design"}  # each opens on its own page
     assert "places" not in said[paper][0]
 
 

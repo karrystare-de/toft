@@ -82,7 +82,7 @@ const inRow = (page: ShownPage, name: string, button: string) => {
 const notice = (page: ShownPage) => page.all('.notice').map((one) => (one.textContent ?? '').replace(/\s+/g, ' ')).join('')
 /** What the dialog on top says. */
 const dialog = (page: ShownPage) => (page.all('dialog').at(-1)?.textContent ?? '').replace(/\s+/g, ' ')
-const sent = (page: ShownPage) => page.asked.filter(({ method }) => method === 'POST')
+const sent = (page: ShownPage) => page.asked.filter(({ method, path }) => method === 'POST' && !path.endsWith('/visit'))
 const secretField = (page: ShownPage) => page.the('input[type=password]', '') as HTMLInputElement
 /** Press a button as a hand does: it has the focus then. */
 async function hand(page: ShownPage, button: HTMLElement): Promise<void> {
@@ -134,7 +134,7 @@ describe('the list', () => {
     await page.click(page.button('Archived1'))
     expect(page.the('.vault-group', '').textContent).toContain('Were live systems; no call can use them any more')
     expect(rowOf(page, 'old-dwh').textContent).toContain('archived')
-    expect(page.the('[data-row] a', 'old-dwh').getAttribute('href')).toBe(`/l/acme/vault/${of('old-dwh').id}`)
+    expect(page.the('[data-row] a', 'old-dwh').getAttribute('href')).toBe(`/l/acme/vault/${of('old-dwh').artifact_id}`)
     await page.click(inRow(page, 'old-dwh', 'Add it again'))
     expect((page.the('dialog input[placeholder*=erp-prod]', '') as HTMLInputElement).value).toBe('old-dwh')
     expect((page.the('dialog input[placeholder*=ORCL]', '') as HTMLInputElement).value).toBe('dwh-scan.lantern.example:1521/DWH')

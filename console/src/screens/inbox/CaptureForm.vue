@@ -27,6 +27,7 @@ import { humanSize } from '../../size'
 import { visible } from '../../text'
 import { startedAt } from '../../time'
 import { takenBack, type Told } from '../../undos'
+import { openIn } from '../artifacts/address'
 import { sendFile } from '../library/sending'
 import { useReading } from '../tasks/reading'
 import ReadChips from '../tasks/ReadChips.vue'
@@ -257,7 +258,7 @@ function isThere({ id, name, warnings = [] }: Captured & { warnings?: Issue[] },
   void saves?.over(false)
   goOn(words)
   tell(`Nothing was captured: ${visible(name)} is in the Library already.${words ? ' What you typed is still in the box.' : ''}`, {
-    warnings, act: { label: 'Open it', run: () => { capturing.value = null; void router.push(pageIn(level, 'library', id)) } },
+    warnings, act: { label: 'Open it', run: () => { capturing.value = null; void router.push(openIn(level, { id, type: 'library_file' })) } },
   })
   if (!words && !isGone) emit('close')
 }

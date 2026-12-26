@@ -57,7 +57,7 @@ const drawnAs = (level: string, link: string, shown: Shown | null, open: Open): 
 })
 function showing(level: string, shown: Shown, open: Open): HTMLElement {
   const { id, title, is, kind, type, size, status } = shown
-  const to = openIn(level, { id, type: is, name: title, status })
+  const to = openIn(level, { id, type: is, kind, name: title, status })
   const page = link(to, open, '', 'Open it')
   if (is !== 'library_file') return line(`${briefly(visible(title))} is no file of the library, so nothing of it shows here. `, page)
   const out = inPlaceOf(shown)

@@ -128,6 +128,21 @@ describe('“Make a task”', () => {
     await page.press('Alt+F')
     expect(text(page)).toBe('See why orders failed in step s3')
   })
+  it('gives no letter to the page while the server says what was typed before', async () => {
+    let answer: (typed: object) => void = () => undefined
+    const page = await go('/l/acme/runs/R2', { [`${AT}/drafts/inbox.capture%3Aabout%3Arun%3AR2/typed`]: () => new Promise((give) => { answer = give }) })
+    await page.press('Alt+F')
+    await page.press('G') // of a word, and not of "go to a screen"
+    await page.press('Q')
+    expect([boxes(page), location.pathname]).toEqual([0, '/l/acme/runs/R2'])
+    answer({ typed: page.drafts.typed('inbox.capture:about:run:R2') })
+    await settled()
+    expect([boxes(page), document.activeElement === page.the('textarea', 'What to capture')]).toEqual([1, true])
+    await page.press('Escape')
+    await page.press('G')
+    await page.press('Q')
+    expect(location.pathname).toBe('/l/acme/scratch') // the page's again
+  })
   it('on one that did not fail begins with nothing', async () => {
     const page = await go('/l/acme/runs/R2')
     await page.press('Alt+F')
@@ -172,13 +187,13 @@ describe('“Make a task”', () => {
     await old.press('Alt+F')
     expect([boxes(old), old.button('Make a task…').getAttribute('aria-disabled')]).toEqual([0, 'true'])
   })
-  const { document } = REAL.documents
+  const { document: paper } = REAL.documents
   const { orders: { query } } = REAL.queries.query
   const DESIGN = REAL.designs.design
   it.each([
     ['a table', 'lakes/:name', 'About: this table sales.returns'],
     ['a query', 'queries/:name', `About: this query ${query.name}`],
-    ['a document', 'documents/:id', `About: this document ${document.title}`],
+    ['a document', 'documents/:id', `About: this document ${paper.title}`],
     ['a design', 'design/:id', `About: this design ${DESIGN.title}`],
   ])('is on the page of %s, whose captures are about it', async (_what, path, about) => {
     const { at, answers } = SAMPLES[path] ?? { at: '', answers: {} }

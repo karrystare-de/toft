@@ -4,7 +4,7 @@
 import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { type Failure, get, inLevel } from '../../api'
-import { useChanges } from '../../changes'
+import { notAdded, useChanges } from '../../changes'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -25,6 +25,7 @@ import LinksCard from '../artifacts/LinksCard.vue'
 import NameForm from '../artifacts/NameForm.vue'
 import TagsRow from '../artifacts/TagsRow.vue'
 import TouchedBy from '../artifacts/TouchedBy.vue'
+import { useVisit } from '../artifacts/visit'
 import { useWords } from '../artifacts/words'
 import UnsortedLine from '../inbox/UnsortedLine.vue'
 import { InitiativeField } from '../initiatives/load'
@@ -53,6 +54,7 @@ const gone = computed(() => (GONE.includes(failure.value?.code ?? '') ? failure.
 const task = computed(() => (gone.value ? null : found.value))
 const title = computed(() => (task.value ? titleOf(task.value) : ''))
 useTitle(() => title.value || undefined)
+useVisit(props.level, () => task.value?.id)
 const words = useWords(props.level)
 
 const personal = computed(() => !!task.value && isPersonals(task.value))
@@ -73,7 +75,7 @@ const update = (asked: Record<string, string>, refused?: (failure: Failure) => v
     ['tasks', task.value?.id ?? props.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value), refused,
   )
 const addSubtask = (typed: Typed) =>
-  inTurn<Added>(['tasks', 'add'], { ...typed, parent: task.value?.id }, (answer) => saidOfAdded(answer, today.value))
+  inTurn<Added>(['tasks', 'add'], { ...typed, parent: task.value?.id }, (answer) => saidOfAdded(answer, today.value), notAdded(typed.line))
 
 const renaming = ref(false)
 const writing = ref(false)

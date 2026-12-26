@@ -61,6 +61,7 @@ class ProfileLine:
     """A profile as a page lists it. `changed`: since its last test began."""
 
     id: str
+    artifact_id: str | None
     name: str
     platform: str
     environment: str | None
@@ -117,6 +118,7 @@ def _line(row: ProfileRow, test: LastTest | None, none_needed: set[str]) -> Prof
         secret = SecretState.GONE if lost else SecretState.SET
     return ProfileLine(
         id=row.id,
+        artifact_id=row.artifact_id,
         name=row.name,
         platform=row.platform,
         environment=row.environment,

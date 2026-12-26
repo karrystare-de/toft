@@ -116,7 +116,7 @@ export interface Profile {
 }
 export interface QueryAnswer {
   query: Query
-  links: { id: string; type: string; end_type: string; name: string; status: string }[]
+  links: { id: string; type: string; end_type: string; kind: string | null; name: string; status: string }[]
   profiles: Profile[]
   /** None of personal's in a tenant. */
   typed: Typed | null

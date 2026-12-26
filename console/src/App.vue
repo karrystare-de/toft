@@ -9,6 +9,7 @@ import { guardDrops } from './drops'
 import { followFocus, followLost } from './focus'
 import { goingOn, useFollowing } from './following'
 import { firstLevel, labelOf, levelNamed, loadStart, notActive, pageIn, start } from './levels'
+import { meant } from './letters'
 import { type Place, placeOf } from './looking'
 import { show, tell } from './notices'
 import { useOtherTabs } from './othertabs'
@@ -20,6 +21,7 @@ import { boxOf, capturing, readTyped } from './screens/inbox/capturing'
 import { labs } from './screens/notebooks/frames'
 import { LabFrames } from './screens/notebooks/load'
 import { LEFT } from './screens/search/left'
+import GoTo from './shell/GoTo.vue'
 import KeysHelp from './shell/KeysHelp.vue'
 import LeftOut from './shell/LeftOut.vue'
 import NotAnswered from './shell/NotAnswered.vue'
@@ -125,11 +127,12 @@ async function showKeys(): Promise<void> {
 /** Open what was picked: where the reader is, in a new tab, or beside. The focus goes with it. */
 async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promise<void> {
   searching.value = false
+  meant() // Enter in the list picked it
   if (where === 'beside' || (where === 'here' && fromSide)) return openBeside(place)
   if (where === 'tab') await openTab(router, place)
   else await router.push(place)
   await nextTick()
-  main.value?.focus({ preventScroll: true })
+  if (!main.value?.contains(document.activeElement)) main.value?.focus({ preventScroll: true }) // a page may take the focus itself
 }
 
 // Ctrl+Shift+Space, whatever is open: it goes to the level of the page with the focus, and Global
@@ -181,7 +184,8 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
   </div>
   <LabFrames v-if="labs.size" />
   <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @keys="showKeys" @open="openPicked" />
-  <KeysHelp ref="help" :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
+  <GoTo v-if="start" :level="level" @open="(place) => { fromSide = inSide(); void openPicked(place, 'here') }" />
+  <KeysHelp ref="help" :level="level" :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
   <CaptureBox v-if="capturing" :key="boxOf(capturing)" :to="capturing" />
   <NoticeBar :level="known ? level : null" />
   <!-- of which every field is, so that the browser keeps nothing typed in one: tests/fields.test.ts -->

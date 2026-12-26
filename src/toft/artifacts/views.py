@@ -237,9 +237,9 @@ def listed(levels: Levels) -> Report:
     def artifact(row: ViewRow) -> Report:
         assert row.artifact is not None
         found = levels.find(row.artifact)
-        name = found.name if found is not None else "(gone)"
-        kind = found.row.type if found is not None else "-"
-        return {"id": row.artifact, "type": kind, "name": name, "at": row.updated_at}
+        gone = {"type": "-", "name": "(gone)", "status": "missing", "kind": None}
+        shown = gone if found is None else found.shown()
+        return {**shown, "id": row.artifact, "at": row.updated_at}
 
     return {
         "views": [

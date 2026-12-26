@@ -4,7 +4,7 @@
 import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
-import { useChanges } from '../../changes'
+import { notAdded, useChanges } from '../../changes'
 import DraftLine from '../../components/DraftLine.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -15,13 +15,14 @@ import { monthDay } from '../../days'
 import { useDraft } from '../../drafts'
 import { followLost } from '../../focus'
 import { labelOf, pageIn } from '../../levels'
-import { attempt, tell, tellFailure } from '../../notices'
+import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { midnight, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import TagsRow from '../artifacts/TagsRow.vue'
+import { useVisit } from '../artifacts/visit'
 import CallBox from '../search/CallBox.vue'
 import { type Added, isClosed, isPersonals, saidOfAdded, saidOfStatus as saidOfTasks, type StatusSet as TasksSet, type Typed } from '../tasks/tasks'
 import {
@@ -50,6 +51,7 @@ const gone = computed(() => (GONE.includes(failure.value?.code ?? '') ? failure.
 const one = computed(() => (gone.value ? null : found.value))
 const title = computed(() => (one.value ? nameOf(one.value) : ''))
 useTitle(() => title.value || undefined)
+useVisit(props.level, () => one.value?.id)
 
 const personal = computed(() => !!one.value && isPersonals(one.value))
 const bare = computed(() => one.value?.id.replace(/^personal:/, '') ?? '')
@@ -65,7 +67,7 @@ const toggle = (task: TaskLine) =>
 /** One that is refused is named: its reader may have left the field it would come back to. */
 const add = (typed: Typed) => inTurn<Added>(
   ['tasks', 'add'], { ...typed, initiative: one.value?.id }, (answer) => saidOfAdded(answer, today.value),
-  (failure) => tellFailure({ ...failure, message: `${quoted(typed.line)} was not added: ${failure.message}` }),
+  notAdded(typed.line),
 )
 const link = (thing: { id: string }) => change<Linked>(at('link'), { things: [thing.id] }, saidOfLink)
 const unlink = (thing: { id: string }) => change<Linked>(at('unlink'), { things: [thing.id] }, saidOfUnlink)

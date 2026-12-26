@@ -5,6 +5,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import { focusedNow } from '../../keys'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
+import { useUnsent } from '../../unsent'
 import type { DesignActs } from './design'
 import { aOf, byTopic, type ChecklistLine } from './shapes'
 
@@ -14,7 +15,7 @@ const design = computed(() => props.acts.design.value)
 const topics = computed(() => byTopic(design.value?.checklist ?? []))
 const done = (lines: ChecklistLine[]) => lines.filter((one) => props.acts.isTicked(one)).length
 
-const text = ref('')
+const { text, refused } = useUnsent('a line of the checklist')
 const topic = ref('')
 const field = useTemplateRef('field')
 const heads = useTemplateRef('heads')
@@ -25,7 +26,7 @@ async function add(): Promise<void> {
   const said = text.value.trim()
   if (!said) return
   text.value = ''
-  if (!await props.acts.add(said, topic.value || null)) text.value = [said, text.value].filter(Boolean).join(' ')
+  if (!await props.acts.add(said, topic.value || null)) refused(said)
 }
 async function remove(one: ChecklistLine): Promise<void> {
   if (await props.acts.remove(one)) (field.value ?? heads.value)?.focus()

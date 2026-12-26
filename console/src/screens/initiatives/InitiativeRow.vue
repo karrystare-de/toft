@@ -7,6 +7,7 @@ import { near } from '../../days'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
 import { midnight, wholeMoment } from '../../time'
+import { openIn } from '../artifacts/address'
 import DuePill from '../tasks/DuePill.vue'
 import { isPersonals, titleOf } from '../tasks/tasks'
 import { days, isEnded, type Line, movedWhen, nameOf, NAMES, tally } from './initiatives'
@@ -50,7 +51,7 @@ const closed = computed(() => (props.one.closed_at ? near(midnight(new Date(prop
     <div class="next-of">
       <div class="choices-name bare">{{ waits ? 'Waiting' : 'Next' }}</div>
       <template v-if="next">
-        <RouterLink class="plain strong" :to="pageIn(level, 'tasks', next.id)">{{ titleOf(next) }}</RouterLink>
+        <RouterLink class="plain strong" :to="openIn(level, { id: next.id, type: 'task' })">{{ titleOf(next) }}</RouterLink>
         <div class="muted small">
           <template v-if="waits">{{ one.waiting_for ? `for ${visible(one.waiting_for)}` : 'It does not say for whom yet.' }}</template>
           <template v-else><DuePill :task="next" :today="today" /> {{ tally(one) }}<template v-if="one.tasks_late > 1">, <b class="high">{{ one.tasks_late }} late</b></template></template>

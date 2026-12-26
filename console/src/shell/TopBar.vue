@@ -3,7 +3,8 @@ import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import KeyButton from '../components/KeyButton.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
-import { type Level, levelNamed, pageIn, start } from '../levels'
+import { screenIn } from '../goto'
+import { type Level, levelNamed, start } from '../levels'
 import { FIRST, screenAt } from '../screens'
 import { capturing } from '../screens/inbox/capturing'
 import { placeOf } from '../looking'
@@ -36,8 +37,7 @@ const archived = computed(() => levels.value.filter(isArchived))
 /** The same screen in another level: its first page, as a run or a filter is of its own level. */
 function go(level: string | null): void {
   const path = route.path.split('/').slice(level === null || route.path.startsWith('/l/') ? 3 : 2)
-  const screen = screenAt(path.join('/'))
-  void router.push(pageIn(level, (screen ?? FIRST).path))
+  void router.push(screenIn(level, screenAt(path.join('/')) ?? FIRST))
 }
 </script>
 

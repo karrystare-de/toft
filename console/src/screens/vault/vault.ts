@@ -11,6 +11,7 @@ import { attempt, changed, tell, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
+import { openIn } from '../artifacts/address'
 import type { Begun, Started } from '../search/form'
 import { failureIn, follow } from '../search/started'
 import { resume, took, unsure } from './clipboard'
@@ -19,9 +20,10 @@ import { isProd } from './words'
 
 /** The address of something in a level's vault: `inVault('acme', 'profile', 'erp', 'copy')`. */
 export const inVault = (level: string, ...path: string[]): string => inLevel(level, 'vault', ...path)
-/** The page of a profile: an archived one's has its id, as its name may be another one's now. */
-export const pageOf = (level: string, one: Pick<Profile, 'id' | 'name' | 'archived_at'>): string =>
-  pageIn(level, 'vault', one.archived_at ? one.id : one.name)
+/** The page of a profile, as every link to it has it: an archived one's has its id, as its name may be
+ * another one's now. */
+export const pageOf = (level: string, one: Pick<Profile, 'id' | 'artifact_id' | 'name' | 'archived_at'>): string =>
+  openIn(level, { type: 'profile', id: one.artifact_id ?? one.id, name: one.name, status: one.archived_at ? 'archived' : 'active' })
 const openRun = (router: Router, level: string, run: string) =>
   ({ label: 'Open the run', run: () => router.push(pageIn(level, 'runs', run)) })
 

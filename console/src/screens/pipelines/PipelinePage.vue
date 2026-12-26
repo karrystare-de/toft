@@ -15,6 +15,7 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
+import { useVisit } from '../artifacts/visit'
 import { number } from '../lakes/words'
 import type { Run as InHistory } from '../runs/shapes'
 import { useUsual } from '../runs/usual'
@@ -145,6 +146,7 @@ const gone = computed(() => (failure.value?.code === 'PIPELINE_NOT_FOUND' ? fail
 const drawn = computed(() => !!page.value && String(page.value.rev) === (wanted.value || String(page.value.latest)))
 const settled = computed(() => !!listed.value || !!noRuns.value) // so that the first drawing is not of another revision
 useTitle(() => page.value?.name)
+useVisit(props.level, () => page.value?.id)
 
 const failedIn = computed(() => answer.value?.failed ?? run.value?.steps?.find(({ error }) => error)?.id ?? failedInHistory.value)
 const errors = computed(() => answer.value?.errors ?? (run.value?.error ? [run.value.error] : inHistory.value?.result?.errors ?? []))
@@ -223,7 +225,7 @@ const openRun = () => run.value && router.push(pageIn(runsIn.value, 'runs', run.
       <div v-if="personal" class="personal-note">
         <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> It is changed and run at the Personal level. To run it here, take a copy: its steps then read and write the tables that {{ levelName }} has by those names.</span>
         <RouterLink class="button" :to="pageIn('personal', 'pipelines', bare)">Open in Personal</RouterLink>
-        <UseHere :level="level" :of="{ ...page, type: 'pipeline' }" />
+        <UseHere :level="level" :of="{ ...page, type: 'pipeline', kind: null, status: 'active' }" />
       </div>
       <div class="row">
         <div class="stack grow query-head">

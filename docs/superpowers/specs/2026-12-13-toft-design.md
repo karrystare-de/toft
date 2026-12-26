@@ -8261,7 +8261,8 @@ criteria come from this text and its mockup.
 
 - **Ctrl+K** opens search and commands from anywhere: any artifact by part of its name, any
   operation, recent and pinned items. An operation whose params or answer are rows for code
-  is not offered *(call, ticket 47)*: a notebook runs it.
+  is not offered *(call, ticket 47)*: a notebook runs it. A screen that what is typed begins comes
+  first, and a thing opens on the screen of its type (see "One set of keys") *(owner, ticket 115)*.
 - **A card is moved without a mouse** *(owner, ticket 56)*: Space picks it up, the arrows move it,
   Space sets it down, Esc puts it back. Nothing changes until it is set down.
 - **What is typed in a run form and not run** is there for who comes back to the form, by level and
@@ -8370,6 +8371,68 @@ that opens a third of a second after G. Quick capture has none, as it has a key 
 | Operations | Runs and jobs **R**, Artifacts **A** |
 | Safety and admin | Vault **S V**, Promote **S P**, Tenants and settings **S T**, Storage, Doctor and backups **S D** |
 | Global | Global schedule and metrics **0** |
+
+**What a letter does, and what it never does** *(calls, ticket 115)*. A letter that a person types into
+a field, an editor, a grid or a box is never the way to another screen, and a jump loses nothing typed.
+
+- G is heard where no letter could be meant for anything else. In a field, a choice from a list, an
+  editor, the rows of a result, an open menu, a form, a question and Ctrl+K it is a letter, and so is what
+  comes after it. A choice of several (a radio button, a tick) takes no letters, so there it is heard.
+- Nor is a letter heard that is typed to nobody, G or any other of a page. Three things tell. **The
+  cursor is on its way:** to a document or a design that was just made, to the text that Alt+E asked for
+  before it was there. **Its field is gone,** and its reader did nothing to leave it: the task was archived
+  elsewhere. **It follows another letter within a second,** and that one did nothing: "gold" is dropped as
+  a whole, not from its second letter on. What is typed within a second after a text was sent or saved
+  (Enter, Ctrl+Enter, Ctrl+S) and its field or form closed counts too, as the next tag does; later than
+  that G is heard again. All of it is over once the cursor is in a text, or with something done on
+  purpose: Esc, Tab, an arrow, a click, a key with Ctrl or Alt. So G Q and then G L is as quick as one likes,
+  and who presses a letter of no use waits a second, or presses Esc, before G.
+- The wait after G has no end of its own: who reads the list may take their time. It ends with Esc, a
+  click, another page and another window, and with any key that is no letter, which then does what it
+  does. A letter of no screen ends it and does nothing. A second G is the Knowledge graph. G held down is
+  one G, and what is still held after the jump writes nothing on the page that opened.
+- The list comes a third of a second after G, and at once after D and S, which wait for a second letter.
+  It names each screen with its letters, and the ones that are not built yet too. A letter of those opens
+  the page that says so, as the menu does. With two pages side by side, the one with the focus changes.
+- A letter opens what its line in the menu opens, which shows the letter: of a screen with tabs the first
+  one. So G Q is the Scratch page, with the saved queries one tab on, as a click on Queries has it.
+- The letter is the one typed, so it follows the keyboard's layout; on a keyboard with no Latin letters
+  it is the key at that place, also where that types a sign, as Q does in Greek and Q and W in Hebrew.
+- G leaves a page as a click in the menu does: what is a draft is kept as one, and what is typed in a
+  line that is not sent yet (a task's step, an initiative's next task, a line of a checklist, the title
+  of a new design) is there again on return, in the page's memory only. So is a line that is refused once
+  its reader has gone, and the notice says which it was; one that was taken is not, nor the title of a design
+  that was made. With the same page on both sides each has its own line, and neither takes the other's away.
+
+**Ctrl+K** *(calls, ticket 115)*.
+
+- A screen comes first, marked, as soon as what is typed begins its name, its number, one of its tabs
+  (Trash, Presets, Doctor) or another word for it: sql for Queries, password for Vault, log for Runs. One or
+  many is the same word, so "query" and "job" are Queries and Runs and jobs, also where a scope has that very
+  name; and so is what a screen shows one of, table for Lakes. "go to" before it changes nothing. The one
+  with the shortest first word is on top, so "run" is Runs and jobs and not Runtimes. A screen that is not
+  built yet is found but never first, or Enter would open a page that only says so.
+- With nothing typed, what is pinned and what was used last come first, as before. What was used last is what
+  was opened, by whatever way: its page says so once, which is no run and asks for nothing. A runtime and a
+  scope count when Ctrl+K opens them, as their pages don't know which artifact they show.
+- **Each type has one place where it opens,** and one table says it for Ctrl+K, a link in a document, what
+  a run touched, a graph, a list and every other link. A test goes through the types that toft knows, so a
+  new one can't be left out, and another through the console's sources, so no page makes
+  an address of its own for a thing of another screen.
+
+| It is a | It opens in |
+|---|---|
+| query, pipeline, preset, project, runtime, profile | the page of its name in Queries, Pipelines, Presets, Projects, Runtimes, Vault |
+| scope, lake | its scope's page |
+| lake table | its page in Lakes |
+| design; document, task, initiative, library file | Design page; its own page |
+| notebook, and what a type that has no screen makes | its artifact page, as nothing in the console shows one notebook by an address |
+
+- A name that is archived or superseded may be another thing's by now, so such a thing opens on its
+  artifact page, which says what became of it. An archived profile keeps its page in Vault, by its id: its
+  settings are read there, and one like it is made from them. One that is gone has a page that says so, never a blank one.
+- What is personal's opens in the tenant where it can be read there, and the page says whose it is. A project, a
+  runtime and a profile have no page in another level: theirs opens in Personal, and Ctrl+K says so before.
 
 No page takes Alt+I while a text of several lines has the cursor: Edge keeps it for itself there, and
 the page hears no key at all after it *(tried in Edge on 2026-12-25)*.
@@ -9544,7 +9607,8 @@ starts that time again *(owner, ticket 56)*.
     click beside it, a refused save, a reload, another page and a console that ended keep it, and the
     box begins with it the next time and says so. "Make a task" has a draft of its own for each thing,
     so no thought is mixed into it. Files are in the page's memory alone, so the browser asks before a
-    tab that has some is closed. After an Undo the text is in the box again.
+    tab that has some is closed. After an Undo the text is in the box again. It is not kept as a line
+    that is typed and not sent yet, in the page's memory: that is gone with a reload or a closed tab.
   - **The kind follows the text until one is picked:** an address alone is a link, a picture or a file
     that is pasted is a file, all else a note. The box says what it took it for, and one key takes
     that back. A picture that was pasted is named after its time (`2026-12-26 14.32.png`). One file at

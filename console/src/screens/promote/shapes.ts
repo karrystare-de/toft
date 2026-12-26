@@ -22,6 +22,8 @@ export interface Past {
   id: string
   type: string | null
   name: string | null
+  status: string
+  kind: string | null
   made_at: string
   run_id: string
 }

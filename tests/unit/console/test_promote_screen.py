@@ -271,6 +271,10 @@ def test_the_copies_are_made_once_nothing_is_open_and_listed_from_then_on(browse
         ("query", "personal:orders", call["run_id"]),
         ("document", "personal:Rules", call["run_id"]),
     ]
+    # its page is picked by these: a query that is archived opens by its name no more
+    assert [(c["status"], c["kind"]) for c in listed["copies"]] == [
+        ("active", None), ("active", "design"),
+    ]  # fmt: skip
     assert [c["id"] for c in listed["copies"]] == [one["copy"] for one in call["made"]][::-1]
     assert listed["more"] is False
     # the page's links to them open
@@ -286,6 +290,7 @@ def run(operation: str, by: str | None) -> dict[str, Any]:
 
 
 def test_only_what_a_promote_made_is_listed_with_no_name_once_it_is_gone(start, monkeypatch):
+    gone = {"type": None, "name": None, "status": "missing", "kind": None}
     setup = start(
         {
             "runs.list": {
@@ -301,7 +306,7 @@ def test_only_what_a_promote_made_is_listed_with_no_name_once_it_is_gone(start, 
             "tenant.promote_kinds": {"kinds": [{"makes": "query.save"}, {"makes": "docs.new"}]},
             "runs.show": lambda _, run_id: {"artifacts": ["A"] if "query" in run_id else []},
             "artifacts.named": lambda _, ids: {
-                "artifacts": [{"id": i, "type": None, "name": None, "read_only": None} for i in ids]
+                "artifacts": [{"id": i, **gone, "read_only": None} for i in ids]
             },
         }
     )
@@ -312,8 +317,7 @@ def test_only_what_a_promote_made_is_listed_with_no_name_once_it_is_gone(start, 
         == [
             {
                 "id": "personal:A",
-                "type": None,
-                "name": None,
+                **gone,
                 "made_at": "2026-12-20T09:00:00+00:00",
                 "run_id": "run of tenant.promote",
             }

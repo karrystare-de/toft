@@ -482,7 +482,7 @@ describe('screen 13', () => {
     drawing().opening.pressed(SALES)
     drawing().opening.opened(SALES)
     await later(300)
-    expect(location.pathname).toBe(`/l/acme/artifacts/${SALES}`)
+    expect(location.pathname).toBe('/l/acme/storage/scopes/sales') // a scope
     expect(drawings[0]?.closed).toBe(true)
     window.history.back()
     await later(100)
@@ -520,7 +520,7 @@ describe('screen 13', () => {
     await page.press('Home')
     await page.press('Enter')
     await later(300)
-    expect(location.pathname).toBe(`/l/acme/artifacts/${OLD}`)
+    expect(location.pathname).toBe('/l/acme/storage/scopes/old')
   })
   it('an arrow follows a link or stays and says so, and Shift with it goes to the nearest', async () => {
     const [a, b, c] = [node('A'), node('B'), node('C')]
@@ -886,7 +886,7 @@ describe('screen 13', () => {
     expect(card(page).querySelector('.lock')).not.toBeNull()
     drawing().opening.opened(SNIPPETS)
     await later(300)
-    expect(location.pathname).toBe(`/l/acme/artifacts/${encodeURIComponent(SNIPPETS)}`)
+    expect(location.pathname).toBe('/l/acme/storage/scopes/personal%3Asnippets')
   })
   it('a name from the server is text everywhere on it', async () => {
     const name = `<b>x</b>${'long '.repeat(40)}`
@@ -929,7 +929,7 @@ describe('an artifact’s own graph', () => {
     expect(location.pathname).toBe(`/l/acme/artifacts/${linked.artifact.id}`)
     drawing().opening.opened(OLD)
     await settled()
-    expect(location.pathname).toBe(`/l/acme/artifacts/${OLD}`)
+    expect(location.pathname).toBe('/l/acme/storage/scopes/old')
   })
   it('is asked for again as soon as the page has other links, and not before its time else', async () => {
     const page = await artifact()
