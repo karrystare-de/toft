@@ -177,7 +177,7 @@ address for good, stop the console and delete `console.json`.
     `Enter` opens it. **Chase** in front of a task: it waits for somebody, and the day to ask them has
     come. It is counted as one to chase and never as late, here and in Tasks. Each change has an **Undo**.
   - *A task about a pipeline or a preset* shows how that ran last; `Alt`+`R` opens the form to run it.
-    Once that run ended well, its notice asks whether the task is done: `Alt`+`D` says yes.
+    Once that run ended well, its notice asks whether the task is done, if it is still to do: `Alt`+`D` says yes.
   - *A tick in the plan* marks the task that the line links to done as well, and one Undo takes both
     back. The focus goes on to the next line. Ticks are made one after the other, in the order they were
     pressed; until then a row says that it is being ticked. A line that links to two tasks is ticked by itself, and says so. So is one with a title that two

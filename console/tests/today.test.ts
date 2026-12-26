@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pageActs } from '../src/keys'
 import { WORDS } from '../src/screens/today/parts'
 import type { Failed, Going, PlanLine } from '../src/screens/today/shapes'
-import { type DayTold, DAYS, madeOf, REAL } from './answers'
+import { type DayTold, DAYS, madeOf, REAL, taskOf } from './answers'
 import { type Answers, type Asked, callOf, close, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 const AT = '/api/levels/acme'
@@ -879,6 +879,59 @@ describe('a task about something that runs', () => {
     expect(page.text).toContain('Is “See the scopes” done?')
     await page.press('Alt+D')
     expect(posted(page, '/tasks/status')).toHaveLength(1)
+  })
+  /** The page is left while it runs; `meanwhile` something happens, and then it ends. */
+  async function leftBehind(more: Answers, meanwhile: () => void): Promise<ShownPage> {
+    let over = false
+    const answers = runs({})
+    const ended = answers[`${AT}/started/C1`] as object
+    const page = await show({
+      ...answers, '/api/calls': () => ({ calls: over ? [] : [callOf('C1', { operation: 'storage.list' })] }), ...more,
+      [`${AT}/started/C1`]: () => (over ? ended : { operation: 'storage.list', run_id: 'RUN9', ended: false, progress: null, can_cancel: false, warnings: [] }),
+    })
+    await start(page)
+    await page.click(page.the('nav a', 'Tasks'))
+    meanwhile()
+    over = true
+    await later(3000)
+    return page
+  }
+  const ID = nth(WHOLE.tasks.tasks.due, 3).id
+  const ITS = `${AT}/tasks/${ID}`
+  it('ticks the line of the plan as that is by then, and has the page that shows ask again', async () => {
+    const line = { ...nth(day.log.log.plan), says: [{ text: ABOUT, to: { id: ID, type: 'task', kind: null, name: ABOUT, status: 'active' } }], more: false, closes: ID, links: 1, alike: 0, ticked: false }
+    day.log.log.plan = [{ ...line, line: 5, key: 'before' }]
+    const page = await leftBehind({}, () => { day.log.log.plan = [{ ...line, line: 8, key: 'by then' }] })
+    expect(page.text).toContain('Is “See the scopes” done?')
+    const before = page.of(`${AT}/tasks`).length
+    await page.press('Alt+D')
+    expect(posted(page, '/today/tick')).toEqual([{ line: 8, day: '2026-12-22', key: 'by then', closes: ID }])
+    expect(posted(page, '/tasks/status')).toEqual([])
+    expect(page.of(`${AT}/tasks`).length).toBeGreaterThan(before)
+  })
+  it.each([
+    ['done', { ...taskOf('waiting'), status: 'done' }], ['dropped', { ...taskOf('waiting'), status: 'dropped' }], ['archived', { ...taskOf('waiting'), status: 'open', archived: true }],
+    ['gone', () => refused(404, 'ARTIFACT_NOT_FOUND', 'there is no such task', 'See them.')],
+  ])('offers nothing for a task that is %s by then', async (_, answer) => {
+    const page = await leftBehind({ [ITS]: answer }, () => undefined)
+    expect(page.text).toContain('The preset scopes ran well.')
+    expect(page.text).not.toContain('done?')
+  })
+  it('offers it when nobody can say what the task is at', async () => {
+    expect((await leftBehind({ [ITS]: gone }, () => undefined)).text).toContain('Is “See the scopes” done?')
+  })
+  it('offers it again when it was refused, with why', async () => {
+    const page = await show(runs({}))
+    const answer = page.answers[`POST ${AT}/tasks/status`]
+    page.answers[`POST ${AT}/tasks/status`] = () => refused(409, 'CATALOG_BUSY', 'another program holds the tasks', 'Try again.')
+    await start(page)
+    await page.press('Alt+D')
+    expect(page.text).toContain('“See the scopes” is not marked done: another program holds the tasks')
+    if (answer) page.answers[`POST ${AT}/tasks/status`] = answer
+    await later(60_000)
+    await page.press('Alt+D')
+    expect(posted(page, '/tasks/status')).toHaveLength(2)
+    expect(rows(page, TASKS)).toHaveLength(3)
   })
   it.each([
     ['failed', { status: 'failed', errors: [{ code: 'NO_SUCH_THING', message: 'it is gone', hint: 'Look.' }] }, 'The preset scopes failed: it is gone'],

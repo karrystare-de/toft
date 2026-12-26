@@ -9937,7 +9937,8 @@ starts that time again *(owner, ticket 56)*.
     a line that changed, was told as it was pressed, so it is none.
   - **A task about a pipeline or a preset** shows how that ran last, and Run opens its form. When the run
     ended well, its notice asks whether the task is done, also after the page was left. Nothing is
-    ticked by that alone.
+    ticked by that alone. It goes by what is then: a task that was closed meanwhile is not asked about,
+    the plan is read anew as the answer is yes, and when that is refused the notice says why and asks again.
   - **One part waits for no other.** Each is answered beside the level's session, by a reader of its own
     (8 ms more), so a catalog that is locked is waited for by the parts that read it alone. What could not
     be read, or not all of it, is asked for again after 15 seconds.
