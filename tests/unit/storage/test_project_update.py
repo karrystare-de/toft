@@ -373,4 +373,6 @@ def test_toft_doctor_shows_the_gaps_and_one_vs_code_note_and_exits_5(
     assert len(vs_code) == 1 and "VSCODE_NOT_INSTALLED" in vs_code[0], out  # never counted
     assert main(["storage", "project-update", "p"]) == 0
     capsys.readouterr()
-    assert main(["doctor"]) == 0, capsys.readouterr().out  # a note alone finds nothing
+    main(["doctor"])
+    found = [ln for ln in capsys.readouterr().out.splitlines() if ln.endswith(": found")]
+    assert found == ["backup.doctor: found"]  # of a level never backed up; a note alone is none

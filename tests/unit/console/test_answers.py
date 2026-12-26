@@ -20,7 +20,7 @@ import subprocess
 import sys
 import threading
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -91,6 +91,7 @@ SAME = {
     "added_at": "2026-12-22T14:00:00.000+00:00",
     "typed_at": "2026-12-22T14:00:00.000+00:00",
     "mark": "1.2.3",
+    "deleted_at": "2026-12-22T14:00:00+00:00",
     "restore_by": "2027-01-21T14:00:00.000+00:00",
     "asked_at": "2026-12-22T14:00:00+00:00",
     "sized_at": "2026-12-22T14:00:00.000+00:00",
@@ -1506,6 +1507,40 @@ def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
         }
 
 
+def trash_of(browser: Browser) -> dict[str, Any]:
+    """What is said of a level's trash, in a tenant of its own: a scope that is past its days, a
+    file that is not and whose name is taken again, and a lake table."""
+    at = "/api/levels/attic/storage/trash"
+    with TenantCommands() as commands:
+        commands.dispatch("tenant.create", name="attic").raise_for_error()
+    context = TenantContext.at(toft_home(), "attic")
+    folder = toft_home() / "tenants/attic/files/raw"
+    file = folder / "later <b>.csv".translate(ON_WINDOWS)
+
+    def put(**what: str) -> str:
+        return s.dispatch("storage.trash", **what).raise_for_error().report["trash_id"]
+
+    with inline_session("attic") as s:
+        for scope in ("old", "raw"):
+            s.dispatch("storage.create", scope=scope, kind="folder").raise_for_error()
+        s.dispatch("storage.create", scope="sales", kind="lake", alias="sales").raise_for_error()
+        s.dispatch("dataset.write", pa.table({"id": [1]}), table="sales.orders").raise_for_error()
+        put(scope="old")
+        file.write_bytes(b"id\n")
+        later = put(scope="raw", path=file.name)
+        file.write_bytes(b"id\n1\n")
+        s.dispatch("dataset.drop", table="sales.orders").raise_for_error()
+    long_ago = (datetime.now(UTC) - timedelta(days=9)).isoformat(timespec="seconds")
+    with StorageCatalog.for_tenant(context) as catalog:
+        catalog.execute("UPDATE trash SET deleted_at = ? WHERE scope = 'old'", (long_ago,))
+        catalog.execute("UPDATE trash SET bytes = 1234 WHERE lake_table = 1")  # another each time
+    return {
+        "list": browser.get(at).json(),
+        "emptying": browser.get(f"{at}/emptying").json(),
+        "place": browser.get(f"{at}/{later}/place").json(),
+    }
+
+
 def notebooks_of(browser: Browser, start_job, machine, monkeypatch) -> dict[str, Any]:
     """What is said of a level's JupyterLab: none runs, one does, one gives no answer now, one was
     stopped, and none can; and beside a notebook that is open there: no session, and one with a
@@ -1627,6 +1662,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "use": used_here(browser),
                 "projects": projects_of(monkeypatch),
                 "runtimes": runtimes_of(monkeypatch) | {"resetting": resetting(monkeypatch)},
+                "trash": trash_of(browser),
                 # the last two, so the other ids stay as they were
                 "changes": numbered(get("levels/acme/changes")["changes"]),
                 "calls": numbered(get("calls")["calls"]),

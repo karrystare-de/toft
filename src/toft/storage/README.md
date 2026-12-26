@@ -499,30 +499,46 @@ toft storage restore 01J9ZK3M7TQ8V5R2X4N6B1C0DE
 toft storage restore 01J9ZK3M7TQ8V5R2X4N6B1C0DE --as a-old.csv
 toft storage gc --dry-run              # what is older than 7 days, with sizes
 toft storage gc --older-than 0s        # empty all of it
-toft storage trash-list                # every item, oldest first
+toft storage trash                     # what is in it, oldest first (or: toft storage trash-list)
+toft storage gc --only ID --older-than 0s   # empty that entry alone
 ```
 
-`trash_list` lists every item in the trash, oldest first, as `gc` lists one (its id, scope,
-path, kind, size and age), with `scope_id`, the id of the scope it is or came from (a name can
-be used again, an id never is), and `lake_table`: true for a lake's table, which only the
-dataset module restores (`toft dataset restore ID`, whose completion offers just those).
+`toft storage trash` with nothing after it is `trash_list`: every entry of the trash, oldest first,
+as `gc` lists one (its id, scope, path, kind, size and age), and `trash_days`, how long the trash keeps
+one. Each has
 
-`restore TRASH_ID` puts the item back where it was: a whole scope with its row, id,
+- `days_left`: the days it is still kept, a day that has begun among them. 0 is an entry that a plain
+  `toft storage gc` would take now, by the same rule. toft empties nothing by itself, so it stays, and
+  can be restored, until somebody runs that;
+- `scope_id`, the id of the scope it is or came from (a name can be used again, an id never is);
+- `lake_table`: true for a lake's table, and `lake`, the alias of its lake;
+- `restored_by`, the module whose `restore` brings it back: `storage`, `dataset` for a lake's table
+  (`toft dataset restore ID`, whose completion offers just those), or nothing for what is a module's
+  own, a runtime too, which only that module brings back.
+
+Looking leaves no run in run history. The console's page Trash (Storage, Doctor and backups) shows the
+same, with Restore on each entry.
+
+`restore TRASH_ID` puts the entry back where it was: a whole scope with its row, id,
 classification and purpose (its artifact is made active again), a file or folder into its
 scope, making the folders above it. A place that is taken again (a scope, a file, a folder
-or a link at that name) is `RESTORE_CONFLICT`, whose hint has a free name to give as
-`--as NAME`, which keeps the item in its group or folder and changes only its last name.
+or a link at that name) is `RESTORE_CONFLICT`, which says what is there now (a file with its size, and
+when it was changed; a scope, and when it was made). Its hint has a free name to give as
+`--as NAME`, which keeps the entry in its group or folder and changes only its last name. A restore
+never writes over anything: of two at once to one place, one comes back and the other stays in the
+trash (`RESTORE_CONFLICT`), and so does one whose place another program took a moment ago.
 An id the trash does not hold is `TRASH_NOT_FOUND`, with the closest id. A path whose scope
-went is `SCOPE_NOT_FOUND`, and a lake's table whose lake went is `LAKE_NOT_FOUND`; both say to
-restore the scope first. A lake comes back with its alias, or a free one (`sales-2`, and a
-`note` says so) when another lake took it meanwhile.
+went is `SCOPE_NOT_FOUND`, and a lake's table whose lake went is `LAKE_NOT_FOUND`; when that is in the
+trash too, the hint has the command that restores it first, and when it is there under another name by
+now (renamed, or restored with `--as`), the refusal names that one. A lake comes back with its alias, or a
+free one (`sales-2`, and a `note` says so) when another lake took it meanwhile.
 
 A restore takes the gates and the level rule a write there takes: a path comes back into your
 scope for you or any module, into a module's scope for that module alone (`SCOPE_OWNED`); data
 stricter than its scope is now (its level is the scope's when it went to the trash) is
 `CLASSIFICATION_BLOCKED`, and `--allow-classification LEVEL` lets it back once; a lake's
-table comes back for the dataset module alone (`LAKE_READ_ONLY`); a whole runtime or the store for the runtimes module alone, at its own
-shape (`runtimes/NAME`, `runtimes/store`), and a path in one never (`RUNTIME_MANAGED`). A
+table comes back for the dataset module alone (`LAKE_READ_ONLY`); a whole runtime or the store for the
+runtimes module alone, at its own shape (`runtimes/NAME`, `runtimes/store`), and a path in one never (`RUNTIME_MANAGED`). A
 scope restored under a new name takes the placement rules `create` takes (no scope goes into
 `runtimes/`: `SCOPE_RESERVED`). The move out of the trash is one rename, through a scoped
 path: a link out of the scope is `PATH_OUTSIDE_SCOPE`. The trash is read through its guarded
@@ -531,10 +547,16 @@ or its `origin.json` that is a link toft did not put there (only a trashed link'
 one) is `TRASH_LINKED`; nothing is moved through it.
 
 `gc` empties what went to the trash `StorageConfig.trash_days` (7) days ago or before, or
-`--older-than AGE` (`12h`, `30m`, `0s`); `--dry-run` lists each item with its size and age,
-and the total (run history keeps the total and `dry_run`). It deletes through the guarded delete (`tree.py`), never following a link. An
-item is first renamed `<id>.deleting`, so one that can't be removed all at once (a file
-another program holds open) is never restored half: it stays with a `TRASH_NOT_EMPTIED`
+`--older-than AGE` (`12h`, `30m`, `0s`); `--dry-run` lists each entry with its size and age,
+and the total (run history keeps the total and `dry_run`). `--only ID` (repeat it for more) takes only
+the entries with these trash ids, of those that are old enough: so the console's question takes what it
+named, and never what went to the trash while it stood there. `emptied` lists what this call deleted,
+and `skipped` counts what it left out: an id that is not old enough (a `TRASH_KEPT` warning), one that
+the trash does not hold (`TRASH_NOT_FOUND`, with the closest id when it is that with a slip), and an
+entry that was restored, or emptied by another gc, before its turn came. `Tab` offers the ids, after
+`restore` too. It deletes through the guarded delete (`tree.py`), never
+following a link. An entry is first renamed `<id>.deleting`, so one that can't be removed all at once (a
+file another program holds open) is never restored half: it stays with a `TRASH_NOT_EMPTIED`
 warning, and the next gc finishes it.
 
 The move is one rename, so it all goes or nothing does: a file another program holds open on

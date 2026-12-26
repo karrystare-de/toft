@@ -195,10 +195,11 @@ it.each(LONGER)('back in %s has the row again that showed once more were asked f
 }, 20_000) // 205 rows
 
 /** The filters that no row stands under: of a picture, of what opens nothing, and of a sample that holds
- * nothing (its lists are above). */
-const NO_ROWS = ['graph', 'lakes/:name', 'promote']
-/** The tables of a page beside its list, or without one: nobody walks through sizes. */
-const NO_LIST = ['storage/usage']
+ * nothing (its lists are above). The trash is not walked yet: after a Restore the page itself gives the
+ * focus to the next Restore button, and with rows that are walked the row would have it. */
+const NO_ROWS = ['graph', 'lakes/:name', 'promote', 'storage/trash']
+/** The tables of a page beside its list, or without one: nobody walks through sizes. And the trash. */
+const NO_LIST = ['storage/usage', 'storage/trash']
 /** Where the things that a page lists have their pages, as in `runs` and `runs/:runId`: what the page's
  * data holds is linked there, whatever the page looks like and whether or not it marks its rows. */
 const ELSE: Record<string, string> = {

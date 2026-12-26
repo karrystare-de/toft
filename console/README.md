@@ -251,7 +251,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   - A table whose head stays in sight says how high that is with `--list-head`, in `style.css`, so
     that a row stops under it.
   - `tests/lists.test.ts` walks every list, and has a line for each. It also opens every page, and fails
-    where a thing that the page lists has no row, be it a card or in a table.
+    where a thing that the page lists has no row, be it a card or in a table. The pages left out are
+    named there with the reason: the trash of Storage is one.
 - **What opens gives the focus back** to what opened it when it closes, as `ConfirmBox` does;
   `focused()` in a test says which button has it. The focus is never nowhere: a page that a link opened
   has it, Back puts it on that link again (`followFocus`), and a button that goes with what it removed
