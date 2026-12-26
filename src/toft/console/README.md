@@ -1227,7 +1227,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/storage/doctor`, `POST` the same | none: what the last look found; every `<module>.doctor`, once |
 | `GET …/queries`, `…/queries/count` | `query.list` and `query.search`, with `query.drafts`; how many, for Global |
 | `GET …/queries/last` | `runs.latest`: when each query last ran, asked as its page opens or is shown again |
-| `GET …/queries/ready` | `runtimes.explain`: whether an archived tenant has the runtime that a run with this profile needs |
+| `GET …/queries/ready` | `runtimes.explain`: whether an archived tenant has the runtime that a run with this profile needs, asked in the profile's own environment, as the run is made there |
 | `GET …/notebooks` | `notebook.reach`: the JupyterLab that runs, without its token, and whether it answers; when none runs `runs.list`, for whether it was stopped since the console began |
 | `GET …/notebooks/beside` | `sessions.list`, `sessions.jobs` and `runs.named`: the session of the open `notebook`, its newest 20 jobs, and the level's other open sessions |
 | `GET /lab/LEVEL` | `notebook.reach`: the page around that JupyterLab's own address |

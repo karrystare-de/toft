@@ -8835,7 +8835,10 @@ once the owner has turned to something else.
   also run, each to its end, as a fetch only reads *(call)*. They need a runtime with the driver of
   the profile's database, and an archived tenant makes none. So there the page asks first
   (`runtimes.explain`, which refuses with `TENANT_ARCHIVED` what such a tenant refuses), and Run
-  says why it can't.
+  says why it can't. It asks in the environment of the picked profile, as the run is made there
+  *(call, 2026-12-26)*: the vault gives a profile with an environment to no session of another, so
+  a look from the level's own session refused every such profile, and only untagged ones ran. The look
+  is a session that keeps no record, so nothing of the archived tenant changes by it.
 - **Cancel** stops a batch that is on its way, the first one too, as Ctrl-C in a terminal does:
   `Session.interrupt()` makes the wait for the worker end in another thread, the worker is
   killed, and the run is recorded as cancelled. It is for a session that has no other use, as
