@@ -18,7 +18,7 @@
 import { inject, type InjectionKey, nextTick, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { type Act, ACTS } from './acts'
 import { type Asked, provideAsked } from './behind'
-import { give } from './focus'
+import { type Focusable, give, isNobodys } from './focus'
 import { filterIn, focusedNow, matches, type PartKeys, usePartKeys } from './keys'
 import { MOMENT } from './moment'
 import { tell } from './notices'
@@ -241,6 +241,16 @@ export async function toRow(box: Element | null | undefined, id?: string): Promi
   const rows = box ? rowsOf(box) : []
   const row = id === undefined ? rows[0] : rows.find((one) => idOf(one) === id)
   if (row) go(mainOf(row))
+}
+
+/** For a page that knows better than its neighbour what has the focus once a row went by a change of the
+ * page's own: `to` has it, unless the reader took it elsewhere meanwhile. Nobody could see that yet, so it
+ * takes no key of an act for half a second, as a row does. */
+export function goOn(to: Focusable | null | undefined): void {
+  if (!to || !isNobodys()) return
+  const was = moved?.to === document.activeElement ? moved : null
+  to.focus()
+  itWent(was && rowOf(was.to) === rowOf(document.activeElement) ? was.by : null)
 }
 
 // -- the keys

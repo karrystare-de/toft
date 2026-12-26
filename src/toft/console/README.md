@@ -628,7 +628,8 @@ time to close them: they show as open until they expire, or until **Finish now**
   files and folders toft can't tell, and says at once that the restore can't be undone.) When its name is
   taken meanwhile, the row says by what, with a free name to bring it back under; when its scope is in
   the trash too, it offers to restore that first, and when its scope has another name by now, it says
-  which. A lake table comes back with its note and contract, under its own name only. A lake whose alias
+  which. The next **Restore** has the focus then, and takes no press for half a second. A lake table
+  comes back with its note and contract, under its own name only. A lake whose alias
   is taken comes back under another, which the message says.
   **Empty the trash…** asks first how much goes, and names it: what is past its 7 days, or
   everything. Nothing takes that back, so its yes is `Alt`+`Y`. It deletes what the question counted,
@@ -710,8 +711,7 @@ time to close them: they show as open until they expire, or until **Finish now**
     it where rows can be ticked (tasks, subtasks, Promote); elsewhere it scrolls. A list that is read again
     leaves the focus on the same row, at the same place on the screen; when that row is gone, the next one
     has it. When so much is new that your row is no longer among the first 500, the filter has the focus,
-    and a notice says so. The **Trash** of Storage is not walked yet: `Tab` goes from one **Restore** to
-    the next.
+    and a notice says so.
   - `Del` asks first or leaves an **Undo**. It takes what the page is about, and only while nothing or that
     thing's own title and buttons have the focus: in a list, a card, a panel or a text it does nothing, so
     it never takes the whole for a part. F1 says there that it waits. The yes to a question is

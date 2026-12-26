@@ -5,7 +5,7 @@ import { type Router, START_LOCATION } from 'vue-router'
 import type { Visit } from './visits'
 
 const lost = (): boolean => !document.activeElement?.isConnected || document.activeElement === document.body
-type Focusable = Pick<HTMLElement, 'focus'>
+export type Focusable = Pick<HTMLElement, 'focus'>
 /** Give the focus to `to`, when nothing has it, without scrolling to it. */
 export function focusIfLost(to: Focusable | null | undefined): void {
   if (lost()) to?.focus({ preventScroll: true })
@@ -35,6 +35,8 @@ export function give(to: HTMLElement): void {
   given = new WeakRef(to)
   to.focus({ preventScroll: true })
 }
+/** Whether the reader is not where the focus is: nothing has it, or a list gave it on. */
+export const isNobodys = (): boolean => lost() || document.activeElement === given?.deref()
 
 const LEFT_BY = 'the link it was left by'
 interface LeftBy { address: string | null; at: number } // the which-th of those to that address
