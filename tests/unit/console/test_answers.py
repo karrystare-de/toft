@@ -1227,6 +1227,15 @@ def pipelines_of() -> dict[str, Any]:
         s.dispatch(
             "dataset.write", rows, table="sales.orders", mode="overwrite"
         ).raise_for_error()  # so an input is newer than the last run that read it
+        s.dispatch(
+            "query.save", name="orders", sql="SELECT 1", engine="sqlite",
+            description="The orders of each <b>day</b>.",
+        ).raise_for_error()  # fmt: skip
+        add_profile(s, "erp", "sqlite", settings={"path": "erp.db"}, environment="prod",
+                    classification="internal")  # fmt: skip
+        s.dispatch("storage.create", scope="raw").raise_for_error()
+        (rates := toft_home() / "tenants/quarry/files/raw/2026/rates.csv").parent.mkdir()
+        rates.write_bytes(b"id\n1\n")
     catalog = TenantContext.at(toft_home(), "quarry").catalog_path("pipeline")
     with closing(sqlite3.connect(catalog)) as con, con:  # as a newer toft would have saved it
         [text] = con.execute("SELECT document FROM revisions WHERE document LIKE '%sales.new2%'")
@@ -1271,6 +1280,17 @@ def pipelines_of() -> dict[str, Any]:
             "ran": ran("by_region", vars=["since=2026-12-01"]),
             "refused": ran("by_region"),
             "forgotten": get(f"/answer/{new_id()}"),
+            "new": {  # what is known of the answers for a new one
+                "nothing": get("/new"),
+                "query": get("/new?name=orders_month&query=orders&profile=erp"),
+                "file": get(
+                    "/new?reads=file&name=rates&scope=raw&file=2026/rates.csv&table=sales.by_region"
+                ),
+                "wrong": get(
+                    "/new?reads=file&name=nightly&scope=raw&file=rates.csv&table=nowhere.rates"
+                ),
+                "missing": get("/new?whole=yes"),
+            },
         }
 
 

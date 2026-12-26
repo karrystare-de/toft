@@ -5,7 +5,8 @@ starts nothing and reads no row.
 Everything that is wrong with the answers is told at once, each at its param, before anything is
 written (`_Look`). `pipeline.new_look` is the same look for a form that is being filled in: it takes
 the answers there are, and says what a person wants to know of them, such as the table that follows
-from the name, what a table that is there holds, and names that would do. It leaves no run.
+from the name, what a table that is there holds, and names that would do. It looks at the table that
+follows while none is given. It leaves no run.
 
 The file is the notebook module's, asked for by child dispatch (`notebook.write`), which never
 writes over one: of two calls for one name at one moment, the second is refused."""
@@ -13,7 +14,7 @@ writes over one: of two calls for one name at one moment, the second is refused.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, fields
 from typing import Any
@@ -29,7 +30,7 @@ from toft.dispatch import Handler, HandlerContext, Outcome, Request
 from toft.dispatch.fetch import LAKE_TABLE
 from toft.dispatch.files import format_of, is_pattern
 from toft_pipeline._common import bad_args
-from toft_pipeline.laid_out import FileSource, QuerySource, Source, cells
+from toft_pipeline.laid_out import PRODUCTION, FileSource, QuerySource, Source, cells
 from toft_pipeline.saved import SavedPipelines, exists
 from toft_pipeline.steps.sources import FileArgs
 
@@ -40,6 +41,8 @@ LONGEST = 100  # of a pipeline's name, and of a table's
 NEAR = 4  # names offered for one that is not there
 _FROM_QUERY, _FROM_FILE = ("query", "profile"), ("scope", "file")
 _NEEDS = {
+    "name": "a name",
+    "table": "a table to write to",
     "query": "a saved query, to ask the profile's database for",
     "profile": "a profile, which connects to the query's database",
     "scope": "the scope that the file is in",
@@ -93,7 +96,12 @@ class NewLookParams(NewParams):
     """The answers there are so far, each of them one that need not be given."""
 
     name: str | None = field(default=None, metadata=_NAME)  # type: ignore[assignment]
-    table: str | None = field(default=None, metadata=_TABLE)  # type: ignore[assignment]
+    table: str | None = field(  # type: ignore[assignment]
+        default=None, metadata={**_TABLE, "help": "Left out: the one that follows from the name."}
+    )
+    whole: bool = field(
+        default=False, metadata={"help": "Say what is missing too: every answer is given."}
+    )
 
 
 @dataclass(frozen=True)
@@ -110,12 +118,16 @@ class Problem:
 
 @dataclass(kw_only=True)
 class Known:
-    """What is known of the answers, None for what is not given or won't do: the source, its level,
-    a file's size, the table that follows from the name, and the lake table: whether it is there,
-    how many rows it has and which pipelines write it."""
+    """What is known of the answers, None for what is not given or won't do: the source and its
+    level, what the query answers, the profile's platform and environment, a file's size, the
+    table that follows from the name, and the lake table: whether it is there, how many rows it has
+    and which pipelines write it."""
 
     source: Source | None = None
     level: Classification | None = None
+    about: str | None = None
+    platform: str | None = None
+    environment: str | None = None
     bytes: int | None = None
     follows: str | None = None
     there: bool | None = None
@@ -133,14 +145,18 @@ class _Look:
         self.known = Known()
         self.problems: list[Problem] = []
         self.lakes = self._lakes()
-        for param, look in (("name", self._name), ("table", self._table)):
-            if param == "table":
-                self._from()  # before the table: its lake must hold what the source gives
-                self.known.follows = self._following()
-            given = getattr(p, param)
+        self._answer("name", p.name, self._name)
+        self._from()  # before the table: its lake must hold what the source gives
+        self.known.follows = self._in_lake(table_name(p.name or ""))
+        table = self.known.follows if p.table is None else p.table
+        self._answer("table", table, self._table)
+
+    def _answer(self, param: str, given: str | None, look: Callable[[str], None]) -> None:
+        with self._at(param):
             if given is not None:
-                with self._at(param):
-                    look(given)
+                look(given)
+            elif self.whole:
+                raise _missing(f"it needs {_NEEDS[param]}", f"Give `{param}`.")
 
     @contextmanager
     def _at(self, param: str) -> Iterator[None]:
@@ -224,11 +240,13 @@ class _Look:
         if query is not None:
             with self._at("query"):
                 asked = self.context.read("query.show", name=query, limit=1).report
+                self.known.about = asked["description"]
         if profile is None:
             return
         with self._at("profile"):
             row = self._profile(profile)
             self.known.level = strictest(row["classification"])
+            self.known.platform, self.known.environment = row["platform"], row["environment"]
             if query is None or asked is None:
                 return
             refuse_other_platform(query, asked["engine"], profile, row["platform"])
@@ -306,13 +324,13 @@ class _Look:
             )
             would = self._in_lake(table_name(own or lake))
             raise _Instead(error, [would] if would else [])
-        self._fits(lake)
+        self._fits(lake, own)
         self.known.there, self.known.rows = not wrong, fact.get("rows")
         if self.known.there:
             using = self.context.read("pipeline.uses", table=table).report["pipelines"]
             self.known.written_by = tuple(one["name"] for one in using if one["writes"])
 
-    def _fits(self, lake: str) -> None:
+    def _fits(self, lake: str, own: str) -> None:
         """Refuse a lake that may not hold what the source gives, as the dry run would."""
         level, held = self.known.level, self.lakes.get(lake)
         if level is None or held is None:
@@ -327,15 +345,10 @@ class _Look:
                 else f"No lake here holds {level} data. Raise this one's level: toft storage mark "
                 f"{held.scope} --classification {level}"
             )
-            own = self.p.table.partition(".")[2] if self.p.table else ""
             raise _Instead(error, [f"{one}.{own}" for one in fit[:1]]) from None
 
-    def _following(self) -> str | None:
-        """The table that follows from the name: in the first lake that holds what the source
-        gives, called as the pipeline is."""
-        return self._in_lake(table_name(self.p.name or ""))
-
     def _in_lake(self, own: str) -> str | None:
+        """The table called `own` in the first lake that holds what the source gives."""
         level = self.known.level or Classification.PUBLIC
         fit = (one for one, of in self.lakes.items() if _holds(of.level, level))
         lake = next(fit, next(iter(self.lakes), None))
@@ -450,7 +463,7 @@ class NewLook(Handler):
     hidden = True
 
     def on_handle(self, request: Request[NewLookParams]) -> Outcome:
-        look = _Look(self.context, request.params, whole=False)
+        look = _Look(self.context, request.params, whole=request.params.whole)
         known, source = look.known, look.known.source
         said = {f.name: getattr(known, f.name) for f in fields(known)}
         del said["source"]
@@ -460,8 +473,7 @@ class NewLook(Handler):
                 **said,
                 "level": None if known.level is None else str(known.level),
                 "written_by": list(known.written_by),
-                "environment": source.environment if source else None,
-                "production": source.production if source else False,
+                "production": known.environment == PRODUCTION,
                 "binds": list(source.binds) if source else [],
             }
         )

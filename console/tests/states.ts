@@ -196,6 +196,13 @@ export const FURTHER: State[] = [
   } },
   { name: 'JupyterLab that does not run', address: '/l/acme/notebooks', answers: { [`${AT}/notebooks`]: REAL.notebooks.none, [`${AT}/notebooks/beside`]: REAL.notebooks.alone }, go: () => undefined },
   { name: 'no pipeline yet', address: '/l/acme/pipelines', answers: { [`${AT}/pipelines`]: { pipelines: [], more: 0 } }, go: () => undefined },
+  { name: 'a new pipeline of a file, with an answer that is wrong', address: '/l/acme/pipelines', answers: { ...SAMPLES.pipelines?.answers, [`${AT}/pipelines/new`]: REAL.pipelines.new.wrong }, go: async (page) => {
+    for (const keys of ['Alt+N', 'Alt+F']) await page.press(keys)
+    const [name] = page.all<HTMLInputElement>('dialog input')
+    if (name) name.value = 'nightly'
+    name?.dispatchEvent(new Event('input', { bubbles: true }))
+    await later(500)
+  } },
   { name: 'a run of a pipeline that was saved again meanwhile', address: '/l/acme/pipelines/nightly', answers: SAMPLES['pipelines/:name']?.answers ?? {}, go: async (page) => {
     await page.press('Alt+R')
     page.answers[PIPE] = { ...NIGHTLY, rev: 2, latest: 2, count: 41 }

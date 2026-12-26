@@ -1,6 +1,6 @@
-"""Screen 22, Pipelines: a level's pipelines with how the last run of each went, and one: the
-steps of a revision for the page to draw, its runs with what every step made, took and found, its
-revisions, and what changed between two.
+"""Screen 22, Pipelines: a level's pipelines with how the last run of each went, a new one, which is
+made as a notebook (`pipeline.new`), and one: the steps of a revision for the page to draw, its runs
+with what every step made, took and found, its revisions, and what changed between two.
 
 The page looks at all of it `apart` from the level's session, and looking records no run. A run
 starts as every command does (`commands/pipeline.run/start`), which asks about production first.
@@ -17,8 +17,11 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from toft.cli import spell
+from toft.console.screens.again import started_by
 from toft.console.screens.base import (
     MOST,
+    Action,
     Asked,
     Report,
     Route,
@@ -26,6 +29,7 @@ from toft.console.screens.base import (
     reached,
 )
 from toft.console.screens.commands import started as how_it_goes
+from toft.console.screens.drafts import DRAFT, saved
 from toft.console.screens.uses import uses
 from toft.console.screens.verdicts import COLUMNS, rows_shown, verdict_shown
 from toft.core.errors import ErrorCategory, HandlerError
@@ -56,6 +60,47 @@ def count(asked: Asked) -> Report:
     asked.warnings.clear()  # they may name a pipeline
     own = [line["last_status"] for line in listed if not line["name"].startswith(PREFIX)]
     return {"pipelines": len(own), "failed": own.count("failed")}
+
+
+# -- a new one -------------------------------------------------------------------------------------
+
+NEW = "pipeline.new"
+ANSWERS = ("name", "query", "profile", "scope", "file", "table")
+
+
+def look(asked: Asked) -> Report:
+    """What is wrong with the answers of a form for a new pipeline that there are so far, each at
+    its field, and what is known of them; with `whole`, what is missing too. And the command that
+    does the same: a placeholder stands for what is not given yet. `reads`: which of the two
+    sources the form asks for, `file` or a query, also while neither has an answer."""
+    given = {name: text for name in ANSWERS if (text := asked.given.get(name))}
+    whole = "whole" in asked.given
+    known = asked.read("pipeline.new_look", from_cli=False, whole=whole, **given)
+    source = ("scope", "file") if asked.given.get("reads") == "file" else ("query", "profile")
+    problems = [
+        {**one, "param": source[0]} if one["param"] == "query" else one for one in known["problems"]
+    ]
+    table = {"table": known["follows"]} if known["follows"] else {}
+    command = _command(asked, table | given, source)
+    return {**known, "problems": problems, "command": command}
+
+
+def _command(asked: Asked, given: Mapping[str, str], source: tuple[str, str]) -> str | None:
+    """None when no words of a terminal are what is typed."""
+    info = next(info for info in asked.operations() if info.name == NEW)
+    missing = [name for name in ("name", *source, "table") if name not in given]
+    start, hard = started_by()
+    try:
+        return f"{start} {spell.command(info, given, missing, tenant=asked.level, hard=hard)}"
+    except HandlerError:
+        return None
+
+
+def new(asked: Action) -> Report:
+    """Make its notebook, and drop the draft of the form that asked for it."""
+    given = {name: text for name in ANSWERS if (text := asked.given.get(name))}
+    made = saved(asked, NEW, from_cli=False, **given, **{DRAFT: asked.given.get(DRAFT)})
+    return {name: made[name] for name in ("name", "notebook", "table")}
 
 
 # -- one pipeline ----------------------------------------------------------------------------------
@@ -276,6 +321,8 @@ PIPELINE = "pipelines/pipeline/{name}"
 ROUTES: Sequence[Route] = (
     Route("GET", "pipelines", pipelines, apart=True),
     Route("GET", "pipelines/count", count, apart=True),
+    Route("GET", "pipelines/new", look, takes=(*ANSWERS, "reads", "whole"), apart=True),
+    Route("POST", "pipelines/new", new, takes=(*ANSWERS, DRAFT)),
     Route("GET", "pipelines/uses", uses, takes=("table", "query"), apart=True),
     # apart: a call that the level makes, such as a run's own cancel, holds nothing back
     Route("GET", "pipelines/answer/{started_id}", answer, apart=True),

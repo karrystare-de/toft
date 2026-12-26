@@ -468,6 +468,15 @@ def _to_trash(did: Did) -> list[Call]:
     return [("storage.trash", {"scope": scope} | ({"path": path} if path else {}))]
 
 
+def _notebook_at(report: Mapping[str, Any]) -> str:
+    """Where `pipeline.new` made a notebook: the notebook module's own scope."""
+    return f"notebooks{IN}{report['notebook']}"
+
+
+def _notebook_to_trash(did: Did) -> list[Call]:
+    return [("notebook.trash", {"notebook": did.after().at.partition(IN)[2]})]
+
+
 def _undropped(did: Did) -> list[Call]:
     return [("dataset.restore", {"trash_id": did.report["trash_id"]})]
 
@@ -504,6 +513,9 @@ BACKS: dict[str, Back] = {
     "docs.library_delete": Back(_file, _by("docs.library_restore", "file"), "file", "id"),
     "docs.library_restore": Back(
         _file, _by("docs.library_delete", "file"), "file", "id", whole=True
+    ),
+    "pipeline.new": Back(
+        _stored, _notebook_to_trash, says=_notebook_at, whole=True, since=_stored_since
     ),
     "query.rename": Back(_query, _name_back, "name", "name"),
     "query.save": Back(_query, _query_back, "name", "name"),

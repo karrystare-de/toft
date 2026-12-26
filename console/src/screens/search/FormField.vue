@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // One param of a run form: its name, what it is for, what it takes, and what is wrong with it.
-import { computed, onBeforeUnmount, ref, shallowRef, useId, useTemplateRef } from 'vue'
-import { get, inLevel } from '../../api'
+import { computed, ref, useId, useTemplateRef } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
 import NameOptions from '../../components/NameOptions.vue'
 import { visible } from '../../text'
 import { type Dropped, type Field, isMany, type Problem, type Value } from './form'
 import HiddenInput from './HiddenInput.vue'
+import { useNames } from './names'
 
 const props = defineProps<{
   level: string; operation: string; field: Field; problem?: Problem; given: () => Record<string, unknown>
@@ -55,27 +55,10 @@ function put(input: HTMLInputElement, at: number, text: string): void {
   })
 }
 
-// the names it takes, as the CLI's completion has them; asked for once the reader is at it
-const names = shallowRef<string[]>([])
-let asking: AbortController | undefined
-let pause: number | undefined
-function suggest(text: string, wait = 0): void {
-  if (!props.field.names) return
-  clearTimeout(pause)
-  pause = window.setTimeout(async () => {
-    asking?.abort()
-    const mine = (asking = new AbortController())
-    const needed = Object.fromEntries(Object.entries(props.given()).filter(([name]) => props.field.names_need.includes(name)))
-    const found = await get<{ names: string[] }>(
-      inLevel(props.level, 'commands', props.operation, 'names'),
-      { field: props.field.name, typed: text, given: JSON.stringify(needed) }, mine.signal,
-    ).catch(() => null) // a suggestion that can't be had is none: the field takes any text
-    if (found && !mine.signal.aborted) names.value = found.names
-  }, wait)
-}
-onBeforeUnmount(() => {
-  clearTimeout(pause)
-  asking?.abort()
+const { names, suggest } = useNames(() => {
+  const { level, operation, field, given } = props
+  const needed = Object.fromEntries(Object.entries(given()).filter(([name]) => field.names_need.includes(name)))
+  return field.names ? { level, operation, field: field.name, given: needed } : null
 })
 const typing = (event: Event, at: number) => {
   const text = (event.target as HTMLInputElement).value
@@ -121,7 +104,7 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
           >
           <KeyButton v-if="isMany(field) && texts.length > 1" alike small :label="`Remove value ${at + 1} of ${called}`" @press="drop(at)">×</KeyButton>
         </div>
-        <NameOptions v-if="field.names" :id="`${id}-names`" :names="names" />
+        <NameOptions v-if="field.names" :id="`${id}-names`" :names="names ?? []" />
         <p v-if="isEmpty" class="muted small">An empty text: two quote marks stand for it.</p>
         <KeyButton v-if="isMany(field)" alike small @press="add">Another {{ field.kind === 'pairs' ? 'KEY=VALUE' : 'value' }}</KeyButton>
         <label v-if="field.confirm" class="row tight">

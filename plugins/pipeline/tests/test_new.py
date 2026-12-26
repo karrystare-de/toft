@@ -377,11 +377,24 @@ def test_a_form_that_is_being_filled_in_is_told_what_is_known_so_far(jobs, order
     assert look(jobs, name="orders_month")["follows"] == "sales.orders_month"
     assert look(jobs, name="2026-q1.orders")["follows"] == "sales.2026-q1_orders"
     assert look(jobs, query="all_orders")["problems"] == []  # its profile may come yet
+    known = look(jobs, name="orders")  # the table that follows is looked at as one that is given
+    assert (known["follows"], known["there"], known["rows"]) == ("sales.orders", True, 6)
     known = look(jobs, **RATES, table="sales.orders")
     assert (known["bytes"], known["there"], known["rows"]) == (len(CSV), True, 6)
     assert known["written_by"] == [] and known["production"] is False
     assert look(jobs, table="sales.none")["there"] is False
     assert look(jobs, query="of_region", profile="local")["binds"] == ["region"]
+    add_profile(jobs, "live", "sqlite", settings={"path": "D:/x.db"}, environment="prod")
+    known = look(jobs, profile="live")  # it is said before the query is picked
+    assert (known["platform"], known["environment"]) == ("sqlite", "prod")
+    assert known["production"] is True
+
+
+def test_what_is_missing_is_told_once_a_form_is_sent(jobs):
+    problems = look(jobs, whole=True)["problems"]
+    assert [(p["param"], p["code"]) for p in problems] == [
+        (param, "VALUE_REQUIRED") for param in ("name", "query", "table")
+    ]
 
 
 @pytest.mark.parametrize(

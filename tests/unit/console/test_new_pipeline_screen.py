@@ -1,0 +1,140 @@
+"""New pipeline on screen 22, as its form asks for it (ticket 141): a look at what is typed is no
+run and says all that is wrong, making it writes one notebook and drops the draft, and Undo puts
+that notebook into the trash while it is as it was made."""
+
+from __future__ import annotations
+
+import json
+import shlex
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from toft.core.tenant import toft_home
+from toft.testing import add_profile, inline_session, ok
+
+from .conftest import Browser
+
+ACME = "/api/levels/acme/"
+NEW = f"{ACME}pipelines/new"
+TYPED = {"name": "orders_month", "query": "orders_by_day", "profile": "erp",
+         "table": "sales.orders_month"}  # fmt: skip
+
+
+@pytest.fixture
+def made(real) -> Browser:
+    """A console whose tenant acme has a saved query, a profile, a lake and a scope with a file."""
+    with inline_session("acme") as s:
+        ok(s.dispatch("query.save", name="orders_by_day", sql="SELECT 1", engine="sqlite",
+                      description="The orders of each day."))  # fmt: skip
+        add_profile(s, "erp", "sqlite", settings={"path": "D:/none.db"}, environment="prod",
+                    classification="internal")  # fmt: skip
+        ok(s.dispatch("storage.create", scope="sales", kind="lake"))
+        ok(s.dispatch("storage.create", scope="raw"))
+    path = toft_home() / "tenants/acme/files/raw/it's 1.csv"
+    path.write_bytes(b"id\n1\n")
+    return real
+
+
+def look(page: Browser, **typed: str) -> dict[str, Any]:
+    from urllib.parse import urlencode
+
+    reply = page.get(f"{NEW}?{urlencode(typed)}")
+    assert reply.status == 200, reply.json()
+    return reply.json()
+
+
+def notebooks() -> Path:
+    return toft_home() / "tenants/acme/files/notebooks"
+
+
+def runs(page: Browser) -> list[str]:
+    with inline_session("acme") as s:
+        listed = ok(s.read("runs.list", limit=200)).report["runs"]
+    return [run["operation"] for run in listed]
+
+
+def test_a_look_says_what_is_known_and_the_command_and_is_no_run(made):
+    before = runs(made)
+    said = look(made, **TYPED)
+    assert said["problems"] == [] and said["there"] is False and said["production"] is True
+    assert said["about"] == "The orders of each day."
+    assert said["command"] == (
+        "toft --tenant acme pipeline new --query orders_by_day --profile erp "
+        "--table sales.orders_month orders_month"
+    )
+    assert look(made)["command"] == (
+        "toft --tenant acme pipeline new --query <query> --profile <profile> --table <table> <name>"
+    )
+    assert runs(made) == before and not notebooks().exists()
+
+
+def test_the_command_of_a_file_is_quoted_for_a_terminal(made):
+    said = look(made, name="rates", reads="file", scope="raw", file="it's 1.csv")
+    assert said["bytes"] == 5 and said["follows"] == "sales.rates"
+    words = shlex.split(said["command"])
+    assert words[words.index("--file") + 1] == "it's 1.csv"
+    assert words[words.index("--table") + 1] == "sales.rates"  # the one that follows
+
+
+def test_what_is_wrong_is_said_at_its_field_and_what_is_missing_once_it_is_sent(made):
+    said = look(made, name="Orders 1", table="nope.x")["problems"]
+    assert [(p["param"], p["code"], p["use"]) for p in said] == [
+        ("name", "INVALID_NAME", ["orders_1"]), ("table", "LAKE_NOT_FOUND", ["sales.x"]),
+    ]  # fmt: skip
+    said = look(made, query="orders_by_day", whole="yes")["problems"]
+    assert [p["param"] for p in said] == ["name", "profile", "table"]
+    said = look(made, name="rates", reads="file", whole="yes")
+    assert [p["param"] for p in said["problems"]] == ["scope"]  # the first field of that source
+    assert "--scope <scope> --file <file>" in said["command"]
+
+
+def typed_as(page: Browser, name: str) -> dict[str, Any]:
+    """The draft of the form, as its page has it saved."""
+    writing = {"writer": "w1", "base": None, "number": 1}
+    texts = {"texts": {"name": name}, "was": {}}
+    path = f"{ACME}drafts/pipeline.new/draft"
+    assert page.post(path, {**writing, **texts}).status == 200
+    return {"of": "", **writing, **texts}
+
+
+def draft(page: Browser) -> Any:
+    return page.get(f"{ACME}drafts/pipeline.new/typed").json()["typed"]["texts"]
+
+
+def test_it_makes_one_notebook_and_drops_the_draft(made):
+    kept = typed_as(made, "orders_month")
+    assert draft(made) == {"name": "orders_month"}
+    reply = made.post(NEW, {**TYPED, "draft": kept})
+    assert reply.status == 200, reply.json()
+    said = reply.json()
+    assert (said["name"], said["notebook"]) == ("orders_month", "orders_month.ipynb")
+    assert [p.name for p in notebooks().iterdir()] == ["orders_month.ipynb"]
+    assert draft(made) is None
+    assert made.get(f"{ACME}pipelines").json()["pipelines"] == []
+    again = made.post(NEW, TYPED)
+    assert (again.status, again.json()["error"]["code"]) == (409, "FILE_EXISTS")
+
+
+def undo(page: Browser, reply: Any) -> Any:
+    (run,) = reply.json()["runs_made"]
+    assert run["undoable"] is True
+    return page.post(f"{ACME}changes/{run['run_id']}/undo", {})
+
+
+def test_undo_puts_it_into_the_trash(made):
+    back = undo(made, made.post(NEW, TYPED))
+    assert back.status == 200, back.json()
+    assert not (notebooks() / "orders_month.ipynb").exists()
+    assert made.post(NEW, TYPED).status == 200  # its name is free again
+
+
+def test_undo_leaves_one_that_was_changed_since(made):
+    reply = made.post(NEW, TYPED)
+    path = notebooks() / "orders_month.ipynb"
+    book = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps(book | {"more": 1}), encoding="utf-8")
+    back = undo(made, reply)
+    assert (back.status, back.json()["error"]["code"]) == (409, "CHANGED_SINCE")
+    assert path.exists()

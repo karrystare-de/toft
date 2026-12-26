@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // Screen 22: a level's pipelines with how the last run of each went and what is newer than it read,
 // what needs a look first, and personal's read-only beside them.
-import { computed, shallowRef, useTemplateRef } from 'vue'
+import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel } from '../../api'
+import DraftLine from '../../components/DraftLine.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
@@ -11,9 +12,10 @@ import LevelDot from '../../components/LevelDot.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
+import { useDraft } from '../../drafts'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
-import { labelOf, pageIn } from '../../levels'
+import { labelOf, notActive, pageIn } from '../../levels'
 import { holds, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { statusLabel } from '../../status'
@@ -21,6 +23,8 @@ import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { many, number } from '../lakes/words'
+import { isToOpen } from './newone'
+import NewPipeline from './NewPipeline.vue'
 import type { LastRun, Line, Listed } from './shapes'
 import { besidesNewer, inOrder, inputsOf, isIn, isRunning, NEVER, NEWER, noteOf, tookOf, versionOf, whereOf } from './words'
 
@@ -66,20 +70,35 @@ const bad = computed(() => (filtered.value ? undefined : own.value.find(({ last 
 const at = (line: Line) => pageIn(props.level, 'pipelines', line.name)
 const when = (last: LastRun) => [startedAt(last.started_at), isRunning(last) ? 'now' : tookOf(last)].filter(Boolean).join(' · ')
 const before = (line: Line) => [...line.before].reverse()
+
+const stopped = computed(() => notActive(props.level))
+const adding = ref(isToOpen(props.level))
+const addButton = useTemplateRef('addButton')
+const draft = useDraft(() => ({ level: props.level, save: 'pipeline.new', name: 'a new pipeline' }))
+/** Its notebook is where the work goes on: unless its reader went elsewhere meanwhile. */
+async function opened(): Promise<void> {
+  adding.value = false
+  if (router.currentRoute.value.path === pageIn(props.level, 'pipelines')) await router.push(pageIn(props.level, 'notebooks'))
+}
+
 const barsSaid = (line: Line) => before(line).map(({ started_at: moment, status }) => `${startedAt(moment)} ${statusLabel(status)}`).join(', ')
 </script>
 
 <template>
   <section class="page">
-    <div>
-      <h1>Pipelines</h1>
-      <div class="muted">{{ says }}</div>
+    <div class="row">
+      <div class="grow">
+        <h1>Pipelines</h1>
+        <div class="muted">{{ says }}</div>
+      </div>
+      <KeyButton ref="addButton" act="add" look="main" :unavailable="stopped" @press="adding = true">New pipeline…</KeyButton>
     </div>
+    <div v-if="stopped" class="personal-note">{{ stopped }}</div>
+    <DraftLine v-if="!adding" :draft="draft" opens="New pipeline" :fixed="stopped" @gone="addButton?.focus()" />
+    <NewPipeline v-else-if="draft.isKnown" :level="level" :draft="draft" @cancel="adding = false" @made="opened" />
     <EmptyState v-if="found && !own.length" :title="`No pipelines in ${name} yet`">
-      <span>A pipeline reads a source, reshapes its rows and writes them to a lake table, as one run you can repeat. Write one in a notebook, look at it with a dry run, then keep it:</span>
-      <pre class="told-how">p.run(dry_run=True)   # reads the first rows of each source, writes nothing
-p.save()              # revision 1, listed here</pre>
-      <KeyButton act="add" look="main" @press="router.push(pageIn(level, 'notebooks'))">Open Notebooks</KeyButton>
+      <span>A pipeline reads a source, reshapes its rows and writes them to a lake table, as one run you can repeat. Say what it reads and where it writes, and toft makes a notebook with those steps.</span>
+      <KeyButton alike look="main" :unavailable="stopped" @press="adding = true">New pipeline…</KeyButton>
     </EmptyState>
     <template v-if="lines.length">
       <section v-if="bad?.last" class="card run-told is-failed" aria-label="What needs a look">

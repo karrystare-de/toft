@@ -142,13 +142,11 @@ describe('the list', () => {
     await later(3100)
     expect(rowsOf(page, 'Pipelines')).toHaveLength(5)
   })
-  it('without any, says what one is and how to write it, and goes to Notebooks', async () => {
+  it('without any, says what one is and what makes one', async () => {
     const page = await open('/l/acme/pipelines', listOf(lineOf('personal:year')))
     expect(page.text).toContain('No pipelines in acme yet')
-    expect(page.text).toContain('p.run(dry_run=True)')
+    expect(page.text).toContain('toft makes a notebook with those steps.') // tests/newpipeline.test.ts goes on with it
     expect(rowsOf(page, 'Pipelines')).toHaveLength(1) // personal's stay
-    await page.press('Alt+N')
-    expect(location.pathname).toBe('/l/acme/notebooks')
   })
   it('of very many, says how many are left out and what lists them all', async () => {
     const page = await open('/l/acme/pipelines', { [`${AT}/pipelines`]: { ...said.list, more: 1200 } })
