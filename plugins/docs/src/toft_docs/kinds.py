@@ -35,6 +35,12 @@ class KindField:
     help: str
     choices: tuple[str, ...]
     default: str
+    own: bool = False  # the level's own template added it (`toft_docs.own_fields`)
+
+    def taken(self, given: str) -> str | None:
+        """The choice that `given` is, in any case, with a `-` or a `_` for a blank; None: none."""
+        plain = as_word(given)
+        return next((one for one in self.choices if as_word(one) == plain), None)
 
     def line(self) -> dict[str, Any]:
         return {
@@ -42,6 +48,7 @@ class KindField:
             "help": self.help,
             "choices": list(self.choices),
             "default": self.default,
+            "own": self.own,
         }
 
     @property
@@ -81,23 +88,34 @@ class Kind:
                 else "That kind has no fields of its own; a decision has a status, an idea "
                 "and a design a stage (toft docs kinds).",
             )
-        plain = given.strip().casefold().replace(" ", "_").replace("-", "_")
-        if plain not in field.choices:
-            raise _refused(f"`{field.name}` does not take that value", f"Pass {field.usage}.")
-        return plain
+        if field.own and not given.strip():
+            return ""  # not set, as in a document from before the field
+        taken = field.taken(given)
+        if taken is None:
+            what = "that field" if field.own else f"`{field.name}`"  # its name is the owner's word
+            unset = f", or {field.name}= for none" if field.own else ""
+            raise _refused(f"{what} does not take that value", f"Pass {field.usage}{unset}.")
+        return taken
 
     @property
     def kept(self) -> tuple[KindField, ...]:
         """The fields the docs catalog keeps: all but the stage."""
         return tuple(f for f in self.fields if f.name != STAGE)
 
+    @property
+    def own(self) -> dict[str, str]:
+        """What a new document has of the fields that the level's own template added."""
+        return {f.name: f.default for f in self.fields if f.own}
+
     def values(self, kept: Mapping[str, str], stage: str | None) -> dict[str, str]:
-        """Its fields' values: those `kept` in the docs catalog and the artifact's `stage`, each
-        its default where there is none, or one an older toft took and this one doesn't."""
+        """Its built-in fields' values: those `kept` in the docs catalog and the artifact's
+        `stage`, each its default where there is none, or one an older toft took and this one
+        doesn't."""
         found = {**kept, STAGE: stage}
         return {
             f.name: value if (value := found.get(f.name)) in f.choices else f.default
             for f in self.fields
+            if not f.own
         }
 
 

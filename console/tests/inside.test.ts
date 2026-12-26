@@ -56,6 +56,14 @@ it.each(STATES)('$name: Del is the page’s only where the page’s own thing ha
   const page = await there(state)
   const its = [...live].find(({ act, can }) => act === 'remove' && can())
   if (!its || onTop.value) return
+  if (its.button?.()?.matches('[data-act]')) { // each row has its own: no other place has the key
+    for (const one of page.all(FOCUSABLE)) {
+      one.focus()
+      meant()
+      expect(pressing(DEL).acts.length > 0, nameOf(one)).toBe(!!document.activeElement?.closest('[data-del=row]'))
+    }
+    return
+  }
   const wrong: string[] = []
   const press = () => {
     meant() // who gets there with Tab did it on purpose

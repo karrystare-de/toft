@@ -21,7 +21,7 @@ import { openIn } from '../artifacts/address'
 import { unmake } from '../documents/changes'
 import { madeNow } from '../documents/fresh'
 import { type Document, type Found, type Line, titleOf } from '../documents/shapes'
-import { saidOf as saidOfInitiative, useInitiatives } from './initiatives'
+import { saidOf as saidOfInitiative, useTaking } from './initiatives'
 import { aOf, byTopic, many, ofDesigns, type Template, type Templates } from './shapes'
 
 const props = defineProps<{ level: string }>()
@@ -66,9 +66,7 @@ const offered = computed(() => {
 const start = computed(() => offered.value.find(({ id }) => id === from.value))
 const saidOf = (one: Start) => `${visible(titleOf(one))} · ${visible(one.kind)}${one.level === 'personal' && props.level !== 'personal' ? ' · Personal' : ''}`
 
-const offers = useInitiatives(() => props.level, () => null)
-/** Those of the level that go on: one of personal's takes nothing of a tenant's. */
-const initiatives = computed(() => (offers.value ?? []).filter(({ level, status }) => (props.level === 'personal' || level !== 'personal') && ['active', 'paused'].includes(status)))
+const initiatives = useTaking(() => props.level)
 const initiative = ref('')
 
 const { text: title, taken: isMade } = useUnsent('its title')
@@ -94,20 +92,16 @@ async function make(): Promise<void> {
   const { level } = props
   const notMade = toText()
   const into = initiatives.value.find(({ id }) => id === initiative.value)
-  const asked = { title: title.value.trim(), template: template.value.name, ...(start.value ? { derived_from: start.value.id } : {}) }
+  const asked = { title: title.value.trim(), template: template.value.name, ...(start.value ? { derived_from: start.value.id } : {}), ...(into ? { initiative: into.id } : {}) }
   try {
     const made = await post<{ id: string; title: string } & Told>(inLevel(level, 'documents', 'new'), asked)
     isMade(asked.title)
-    // what goes wrong from here is said beside that
-    let runs = made.runs_made ?? []
-    const notIn = into && await post<Told>(inLevel(level, 'initiatives', into.id, 'link'), { things: [made.id] }).then(({ runs_made }) => { runs = [...runs, ...runs_made ?? []]; return null }, failureOf)
-    const besides = notIn ? [{ ...notIn, message: `It is not in “${into.name}”: ${notIn.message}` }] : []
     const open = () => { madeNow(made.id); return router.push(pageIn(level, 'design', made.id)) }
-    const undo = unmake({ runs_made: runs }, level, made.id)
+    const undo = unmake(made, level, made.id)
     const act = left ? { label: 'Open it', run: open } : undefined // nobody is taken away from where they went
     if (!act) await open()
-    const where = into && !notIn ? `, in “${into.name}” (docs.new, work.initiative_link).` : ' (docs.new).'
-    changed(`Made “${made.title}”, ${aOf(asked.template)} design${where}`, undo, { act, warnings: [...warningsIn(made), ...besides] })
+    const where = into ? `, in “${into.name}”` : ''
+    changed(`Made “${made.title}”, ${aOf(asked.template)} design${where} (docs.new).`, undo, { act, warnings: warningsIn(made) })
   } catch (error) {
     notMade()
     const failure = failureOf(error)
