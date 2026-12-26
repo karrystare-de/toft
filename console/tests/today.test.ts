@@ -105,6 +105,11 @@ describe('what the day holds', () => {
     expect(said(page, 'Running jobs')).toContain('Nothing is running.')
     expect(said(page, 'Recent failures')).toContain('Nothing failed in the last 3 days.')
     expect(said(page, 'Inbox')).toContain('Nothing waits to be sorted. Capture a thought')
+    expect(said(page, 'Pipelines to run again')).toContain('No table is known to be newer')
+  })
+  it('says where the first pipeline is made', async () => {
+    day.pipelines.pipelines = { ...copy(EMPTY).pipelines.pipelines, total: 0 }
+    expect(said(await show(), 'Pipelines to run again')).toContain('There are no pipelines here. Make the first in Pipelines.')
   })
   it('draws what a person wrote as text', async () => {
     const page = await show()

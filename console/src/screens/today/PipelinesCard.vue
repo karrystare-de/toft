@@ -40,7 +40,8 @@ const cannot = (one: Behind) => notActive(props.level) ?? (one.last_status === '
       <p class="muted small">{{ [newer(one), first(one)].filter(Boolean).join(' ') }}</p>
     </div>
     <div v-if="behind.length > FIRST" :data-rest="all ? undefined : ''"><KeyButton alike small @press="all = !all">{{ all ? 'Show fewer' : `Show ${behind.length - FIRST} more` }}</KeyButton></div>
-    <p v-if="!behind.length" class="muted">{{ is?.total ? 'No table is known to be newer than what a pipeline read of it last.' : 'There are no pipelines here.' }}</p>
+    <p v-if="!behind.length && is?.total" class="muted">No table is known to be newer than what a pipeline read of it last.</p>
+    <p v-else-if="!behind.length" class="muted">There are no pipelines here.<template v-if="!notActive(level)"> Make the first in <RouterLink :to="pageIn(level, 'pipelines')">Pipelines</RouterLink>.</template></p>
     <p v-if="is?.not_known" class="small">Of <RouterLink :to="pageIn(level, 'pipelines')">{{ many(is.not_known, 'pipeline') }}</RouterLink> nobody can say.</p>
   </PartCard>
 </template>
