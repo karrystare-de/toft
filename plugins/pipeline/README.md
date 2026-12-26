@@ -15,7 +15,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
 | `pipeline.diff` | main | S0 | Compare two revisions of a pipeline: what changed in its document from A to B. |
-| `pipeline.list` | main | S0 | List the pipelines by name, each with its latest revision and its last run. |
+| `pipeline.list` | main | S0 | List the pipelines by name, each with its last run and whether what it reads is newer. |
 | `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, with why it can't run if so. |
 | `pipeline.named` | main | S0 | Say what a pipeline's document names, and write it with a level's own names (hidden). |
 | `pipeline.names_profile` | main | S0 | Tell the pipelines whose latest revision connects with a vault profile. |
@@ -27,6 +27,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | `pipeline.runs` | main | S0 | List a pipeline's real runs, the newest first, each with what its steps did and wrote. |
 | `pipeline.save` | main | S1 | Keep a pipeline's document: a new pipeline, or a new revision of the one of its name. |
 | `pipeline.show` | main | S0 | Show a pipeline: its steps, what each takes and does, its variables and its revisions. |
+| `pipeline.uses` | main | S0 | Tell which pipelines use a lake table, a table of a lake, or a saved query. |
 
 ## Features
 
@@ -685,10 +686,10 @@ print(report.samples["s2"][0])
 ```
 
 ```text
-id  op      rows  columns                                   first_rows  seconds  findings  error
-s1  lake    6     {"id":"BIGINT","amount":"DOUBLE","day":…  -           0.542    []        -
-s2  filter  3     {"id":"BIGINT","amount":"DOUBLE","day":…  -           0.202    []        -
-s3  write   3     {"id":"BIGINT","amount":"DOUBLE","day":…  -           0.299    []        -
+id  op      rows  columns                                   first_rows  seconds  findings  error  read
+s1  lake    6     {"id":"BIGINT","amount":"DOUBLE","day":…  -           0.542    []        -      {"table":"sales.orders","version":0,"ve…
+s2  filter  3     {"id":"BIGINT","amount":"DOUBLE","day":…  -           0.202    []        -      -
+s3  write   3     {"id":"BIGINT","amount":"DOUBLE","day":…  -           0.299    []        -      -
 {'id': 4, 'amount': 3.0, 'day': '2026-03-04', 'status': None}
 ```
 
@@ -882,7 +883,7 @@ skip     list    [3]          1
 **From the command line,** and as `toft.pipeline.<name>(...)` in Python:
 
 ```sh
-toft pipeline list                                  # each with its last run
+toft pipeline list                                  # each with its last run, and what is newer
 toft pipeline show big_orders                       # its steps, their args, its variables
 toft pipeline run big_orders --dry-run --rows 100   # what each step gives; writes nothing
 toft pipeline run big_orders --var since=2026-03-01
@@ -978,10 +979,10 @@ artifact of type `pipeline`, with no folder and no file.
 - **What is lost is said.** When the latest revision, all of them, or the record of which is
   the latest is gone from the catalog, loading by name is `PIPELINE_CORRUPT` and says which.
   The revisions there are still load by their numbers.
-- **A listing reads no document.** It says why a pipeline can't be loaded, with the code
-  loading it would give and a hint, when that shows without one (another schema version, an op
+- **A listing tests no document.** It says why a pipeline can't be loaded, with the code
+  loading it would give and a hint, when that shows without a test (another schema version, an op
   this toft does not have, no revision), and lists the rest as usual. Changed text shows once
-  the pipeline is shown or loaded. `show` reads its newest 20 revisions, or `limit`, and
+  the pipeline is shown or loaded; in a listing, its inputs are not known then. `show` reads its newest 20 revisions, or `limit`, and
   always the latest, which is an older one when an earlier document was saved again.
 - **A diff** goes step by step, by the steps' ids: `args.expr` of step `big`, before and
   after. A step nobody named is called by its place, so putting one in front of it changes
@@ -1101,6 +1102,55 @@ pipeline's last run. In `toft console`, Pipelines draws the steps of each run an
   `RUN_NOT_LINKED`, `END_NOT_RECORDED`), and the run goes on. For a run that was a job, the
   session's next call writes the rest of its end.
 
+**Which pipelines are behind.** `toft pipeline list` says in `inputs` whether what a pipeline reads
+is newer than what its last good run read. The Pipelines list of `toft console` says the same, and
+**Inputs newer** shows those alone. It only looks: no table is opened, and nothing is started.
+
+| It says | When |
+|---|---|
+| `Inputs newer: sales.orders, 09:02` | the table has another version than the run read, committed at 09:02 today; another day has its date |
+| `Run first: load_orders` | the pipeline that writes an input has to run before this one: an input of its own is newer, its latest revision has not run well yet, or its last run did not end well |
+| `Its last good run was of revision 1` | the latest revision has not run well yet, or an older one ran after it (`run --rev 1`) |
+| `Not known: database erp` | it reads something that toft has no version of |
+| `Not known: the contract of sales.a, which can't be tested` | it writes `sales.a`, whose contract looks at a table that is gone: its next run would be refused |
+| `Never ran`, `No run ended well` | there is no good run to compare with |
+| `Shown in Personal` | it is one of personal's, whose tables a tenant can't look at |
+| `No input is newer` | every input is a lake table, and none has another version |
+
+- **No line says that a pipeline is up to date.** What is not known is said beside the rest:
+  `Inputs newer: sales.orders, 09:02. Not known: database erp`. Not known are a database, an address
+  (`api`), a file, a lookup, a lake table whose log can't be read, and a step with an argument or an
+  expression that this toft can't read: it may read anything.
+- **The latest revision counts,** as a run of the name runs that one, and the last real run that ended
+  with `success`. A dry run never counts, nor one that failed after it wrote something.
+- **It compares versions, not clocks.** A run keeps which version it read of each lake table (`read`
+  in its `steps`). So a table that is put back or made anew counts as newer too. The versions that the
+  run wrote itself do not. A run of an older toft kept none: then a table is newer when its version
+  was committed after that run began, and else it is `Not known: what the last run read of
+  sales.orders`. One more run settles that.
+- **The last run** is the one that began last by this computer's clock. When that clock ran ahead and
+  was put right, a run from before stays the last one until its time has come, as if the later ones
+  had not been. So an input may be called newer though a later run read it.
+- **A pipeline that nobody ever ran is a draft.** It is never named after `Run first`, though it says
+  that it writes an input.
+- **A table read as `sales.orders@3`** is only newer when version 3 itself is another one now.
+- **A slice that was given its value** (`p.run(late=[2, 3])`) read no table: `Not known: what the last
+  run read of ref.late`.
+- **For a program,** `--json` has all of it by name in `inputs_detail`: the `state`, the `newer` tables
+  with the moment (`at`, in UTC), what is `not_known`, the pipelines it runs `after`, and the last good
+  run (`last_good_at`, `last_good_rev`).
+- **`--no-inputs`** leaves all of that out: the list then looks at no table.
+
+**Which pipelines use a table or a query.** In `toft console`, a table's page says under **What uses
+it** which pipelines read or write it, and in which steps, and a query's page which ones run it. So
+does the question before a table is dropped, before a lake goes to the trash or gets another alias,
+and before a query is renamed, archived or superseded. It goes by the latest revisions. A pipeline
+that this toft can't read is named as one that may use it.
+
+A table is used through a contract too. When the contract of `sales.facts` looks at `sales.customers`
+(a `relationship` rule), a write to `sales.facts` is refused once `sales.customers` is gone. So the
+page of `sales.customers` names that contract, and each pipeline that writes `sales.facts`.
+
 This document reads `sales.orders`, keeps its big orders since a day, and replaces `sales.big`
 with them:
 
@@ -1133,13 +1183,14 @@ of which three are kept, its run gives this report:
   "steps": [
     {"id": "orders", "op": "lake", "rows": 6,
      "columns": {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE"},
-     "first_rows": null, "seconds": 0.139, "findings": [], "error": null},
+     "first_rows": null, "seconds": 0.139, "findings": [], "error": null,
+     "read": {"table": "sales.orders", "version": 1, "version_id": "5c1b0f9e77d2a486"}},
     {"id": "big", "op": "filter", "rows": 3,
      "columns": {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE"},
-     "first_rows": null, "seconds": 0.021, "findings": [], "error": null},
+     "first_rows": null, "seconds": 0.021, "findings": [], "error": null, "read": null},
     {"id": "store", "op": "write", "rows": 3,
      "columns": {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE"},
-     "first_rows": null, "seconds": 0.264, "findings": [], "error": null}
+     "first_rows": null, "seconds": 0.264, "findings": [], "error": null, "read": null}
   ],
   "failed": null,
   "variables": [{"name": "since", "kind": "scalar"}],
@@ -1157,7 +1208,7 @@ of which three are kept, its run gives this report:
   | Key | What it holds |
   |---|---|
   | `id`, `rev`, `sha256` | The pipeline and the revision that ran; null for a document that was never saved. |
-  | `steps` | Each step that ran: how many rows it made (a write: how many it wrote), their columns with their DuckDB types, its seconds, its error, and as `findings` the rules its rows break, a check's own, those of a write's contract, or those of a step that reads JSON or XML: each rule's place there, type, level and number of violations. |
+  | `steps` | Each step that ran: how many rows it made (a write: how many it wrote), their columns with their DuckDB types, its seconds, its error, and as `findings` the rules its rows break, a check's own, those of a write's contract, or those of a step that reads JSON or XML: each rule's place there, type, level and number of violations. `read` is the version of the lake table it read, with the `version_id` that no other version has, not even one that gets its number later. |
   | `failed` | The id of the first step that failed. |
   | `writes` | Each committed write: its step, table, version and rows. In a dry run, those it would have made. |
   | `variable_values` | In a dry run, each variable's name and kind with its `value`; a list's first 20, and its `count`. One cut by a step the run did not get to is not there. |

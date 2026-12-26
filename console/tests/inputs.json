@@ -1,0 +1,17 @@
+{"now": "2026-12-26T12:00:00", "cases": [
+{"said": "Shown in Personal", "inputs": {"state": "in_personal"}},
+{"said": "Never ran", "inputs": {"state": "never_ran"}},
+{"said": "No run ended well", "inputs": {"state": "no_good_run"}},
+{"said": "No input is newer", "inputs": {"state": "none_newer", "last_good_at": "2026-12-26T08:00:00", "last_good_rev": 2}},
+{"said": "Its last good run was of revision 1", "inputs": {"state": "other_revision", "last_good_rev": 1}},
+{"said": "Its last good run was of revision 12. Run first: load. Not known: database erp", "inputs": {"state": "other_revision", "last_good_rev": 12, "after": ["load"], "not_known": [{"kind": "database", "name": "erp", "version": null}]}},
+{"said": "Run first: a; b; c; and 1 more", "inputs": {"state": "after", "after": ["a", "b", "c", "d"]}},
+{"said": "Inputs newer: sales.orders, 09:02", "inputs": {"state": "newer", "newer": [{"table": "sales.orders", "at": "2026-12-26T09:02:33"}]}},
+{"said": "Inputs newer: sales.orders, 00:00", "inputs": {"state": "newer", "newer": [{"table": "sales.orders", "at": "2026-12-26T00:00:00"}]}},
+{"said": "Inputs newer: sales.orders, 25 Dec 23:59; hr.people, 4 Mar 05:06; sales.old, 31 Dec 2025", "inputs": {"state": "newer", "newer": [{"table": "sales.orders", "at": "2026-12-25T23:59:59"}, {"table": "hr.people", "at": "2026-03-04T05:06:07"}, {"table": "sales.old", "at": "2025-12-31T23:59:59"}]}},
+{"said": "Inputs newer: s.a, at a time not known; s.b, 1 Jan 2027; s.c, 23:59; and 2 more. Run first: load. Not known: files in raw", "inputs": {"state": "newer", "newer": [{"table": "s.a", "at": null}, {"table": "s.b", "at": "2027-01-01T00:00:00"}, {"table": "s.c", "at": "2026-12-26T23:59:00"}, {"table": "s.d", "at": null}, {"table": "s.e", "at": null}], "after": ["load"], "not_known": [{"kind": "files", "name": "raw", "version": null}]}},
+{"said": "Not known: table sales.orders, which can't be read; what the last run read of hr.people; database erp; and 1 more", "inputs": {"state": "not_known", "not_known": [{"kind": "table", "name": "sales.orders", "version": null}, {"kind": "not_kept", "name": "hr.people", "version": null}, {"kind": "database", "name": "erp", "version": null}, {"kind": "files", "name": "raw", "version": null}]}},
+{"said": "Not known: address crm; files in work/raw; lookup rates", "inputs": {"state": "not_known", "not_known": [{"kind": "address", "name": "crm", "version": null}, {"kind": "files", "name": "work/raw", "version": null}, {"kind": "lookup", "name": "rates", "version": null}]}},
+{"said": "Not known: the contract of sales.a, which can't be tested; step s1; step s2, which this toft can't read", "inputs": {"state": "not_known", "not_known": [{"kind": "contract", "name": "sales.a", "version": null}, {"kind": "other", "name": "s1", "version": null}, {"kind": "step", "name": "s2", "version": null}]}},
+{"said": "Not known: its steps can't be read", "inputs": {"state": "not_known", "not_known": [{"kind": "steps", "name": "", "version": null}]}}
+]}

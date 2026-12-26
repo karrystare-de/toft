@@ -83,6 +83,9 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   name is no file: the files are named by the query's id, so `aux` and `orders.` are names
   too. An unknown one is `QUERY_NOT_FOUND`, with the closest name. Names complete on Tab, and
   `@last` is the query saved or renamed last.
+- **A pipeline finds a query by its name,** so its next run is `QUERY_NOT_FOUND` once the query is
+  renamed, archived or superseded. In `toft console`, a query's page says which pipelines run it, in
+  which steps, and each of the three asks first when one does.
 - **`toft query save ... --dry-run`** keeps nothing: it says whether the query would be saved, with
   the bind variables it has, or why not.
 - **Revisions.** Another text is a new revision; the same text again is not. A text the query

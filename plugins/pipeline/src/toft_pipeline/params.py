@@ -34,6 +34,17 @@ def _rev() -> Any:
 
 
 @dataclass(frozen=True, kw_only=True)
+class ListParams(Params):
+    inputs: bool = field(
+        default=True,
+        metadata={
+            "help": "Look at the tables each reads, to say whether they are newer than its last "
+            "good run."
+        },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class SaveParams(Params):
     document: Mapping[str, Any] = field(
         metadata={

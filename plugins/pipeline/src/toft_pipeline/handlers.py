@@ -39,6 +39,7 @@ from toft_pipeline.overview import NamesProfileOfPipelines, Overview
 from toft_pipeline.own_runtime import made_for, needs_runtime, plan_runtime
 from toft_pipeline.params import (
     DiffParams,
+    ListParams,
     LoadParams,
     NamedParams,
     PrepareParams,
@@ -62,6 +63,7 @@ from toft_pipeline.plan import (
 from toft_pipeline.runner import run_pipeline
 from toft_pipeline.saved import SavedPipelines
 from toft_pipeline.touches import as_own, named_in
+from toft_pipeline.uses import Uses
 
 RECORD_RUN = "pipeline.record_run"
 LINE = {
@@ -74,6 +76,8 @@ LINE = {
     "last_run": str,
     "last_status": str,
     "last_started": str,
+    "inputs": str,
+    "inputs_detail": dict,
 }
 STEP = {
     "id": str,
@@ -176,16 +180,19 @@ class NamedIn(PipelineHandler):
 
 
 class List(PipelineHandler):
-    """List the pipelines by name, each with its latest revision and its last run.
+    """List the pipelines by name, each with its last run and whether what it reads is newer.
 
-    From a tenant, personal's come after its own, as personal:NAME."""
+    `inputs` says which tables a pipeline reads that are newer than its last good run, or that
+    this is not known, as of a database. With --json, `inputs_detail` has all of it for a program:
+    the state, and each name. From a tenant, personal's come after its own, as personal:NAME."""
 
     name = "pipeline.list"
+    params_cls = ListParams
     reads_only = True
     tables = {"pipelines": LINE}
 
-    def on_handle(self, request: Request) -> Outcome:
-        found = self.saved.listing()
+    def on_handle(self, request: Request[ListParams]) -> Outcome:
+        found = self.saved.listing(inputs=request.params.inputs)
         lines = [dataclasses.asdict(line) for line in found.pipelines]
         return Outcome(
             report={"pipelines": lines},
@@ -575,6 +582,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     NamedIn,
     List,
     Overview,
+    Uses,
     NamesProfileOfPipelines,
     Show,
     Runs,
