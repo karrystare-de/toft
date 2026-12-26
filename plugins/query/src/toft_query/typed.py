@@ -115,11 +115,10 @@ class Draft(Change):
 
 
 class Remember(Change):
-    """Keep what the runs of a query, or of Scratch, were given, for the page to have it again: all
-    of it, each time.
+    """Keep what the runs of a query, or of Scratch, were given last, for its page to have again.
 
-    The profile, the rows at a time and how each value was typed are the query's, and no revision
-    of it. A value is in none of them."""
+    Each time it is given all of it: the profile, the rows at a time and how each value was typed.
+    They are the query's, and no revision of it. A value is in none of them."""
 
     name = "query.remember"
     params_cls = RememberParams
