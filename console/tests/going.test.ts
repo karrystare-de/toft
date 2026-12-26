@@ -22,9 +22,10 @@ async function key(name: string, { on = document.activeElement ?? document.body,
   return event.defaultPrevented
 }
 const keys = async (...all: string[]) => { for (const one of all) await key(one) }
+const click = () => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
 /** Leave what has the focus, as a click beside it does. */
 function away(): void {
-  document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+  click()
   ;(document.activeElement as HTMLElement).blur()
 }
 /** Where the focus can be typed in: its own tree too, as an editor's text is. */
@@ -233,6 +234,7 @@ describe('a letter that is typed stays where it is typed', () => {
     const page = await there(state)
     const was = location.href
     for (const field of fields(page)) {
+      click() // or what was typed in the one before would keep G from being heard, and not this one
       field.focus()
       const name = `${field.tagName} ${field.className} ${field.getAttribute('aria-label')}`
       expect(await key('g', { on: field }), name).toBe(false)
@@ -250,6 +252,13 @@ describe('a letter that is typed stays where it is typed', () => {
     await key('g')
     const field = page.all('main input[type=search]')[0] as HTMLInputElement
     expect(await key('q', { on: field })).toBe(false) // the focus came without a word
+    expect([at(), going.value]).toEqual([RUNS, null])
+    click()
+    await key('g')
+    const rows = document.body.appendChild(document.createElement('div'))
+    rows.setAttribute('role', 'grid')
+    expect(await key('q', { on: rows })).toBe(false)
+    rows.remove()
     expect([at(), going.value]).toEqual([RUNS, null])
   })
   it('and a menu’s letters are its own', async () => {
