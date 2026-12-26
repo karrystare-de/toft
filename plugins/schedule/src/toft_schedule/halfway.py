@@ -165,17 +165,21 @@ def settle(its: Entries, run_id: str, left: Left, *, all_: bool = True) -> tuple
 
 @dataclass(frozen=True)
 class Stopped:
-    """A change that stopped halfway, and the artifacts it made that have no row."""
+    """A change that stopped halfway, and the artifacts it made that have no row. `all_`: there is
+    no other that may be its own, or may be one that another call is just making: once that has its
+    row, or is as old as these, the next repair can tell."""
 
     row: BegunRow
     ids: tuple[str, ...]
+    all_: bool
 
     def put_right(self, its: Entries) -> None:
         with its.to_write() as catalog, catalog.transaction():
             row = catalog.take_back(self.row.run_id)
         if row is None:  # it was slow, not killed: its rows are written by now
             return
-        left = settle(its, row.run_id, replace(row.left, gone=[*row.left.gone, *self.ids]))
+        gone = [*row.left.gone, *self.ids]
+        left = settle(its, row.run_id, replace(row.left, gone=gone), all_=self.all_)
         for issue in left:
             if issue.code not in OVER:
                 raise HandlerError(
@@ -194,6 +198,7 @@ def stopped(
     for row in begun:
         if left_halfway(row.begun_at):
             making = set(row.left.making)
-            its = (one["id"] for one in without_row
-                   if one["name"] in making and one["created_at"] >= row.begun_at)  # fmt: skip
-            yield Stopped(row, tuple(its))
+            made = [one for one in without_row
+                    if one["name"] in making and one["created_at"] >= row.begun_at]  # fmt: skip
+            its = tuple(one["id"] for one in made if left_halfway(one["created_at"]))
+            yield Stopped(row, its, all_=len(its) == len(made))

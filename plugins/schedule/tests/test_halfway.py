@@ -20,8 +20,9 @@ from toft.session import Session
 from toft.testing import act_before, inline_session
 from toft_schedule.catalog import ScheduleCatalog
 from toft_schedule.entries import Entries
+from toft_schedule.halfway import Making
 
-from .conftest import MODULES, listed, new, ok, refused, remove, show, update
+from .conftest import MODULES, listed, new, ok, refused, remove, rows, show, update
 from .files import calendar, event, saved
 
 ALL = "2026-12-01..2027-03-31"
@@ -243,3 +244,64 @@ def test_an_entry_that_was_changed_in_between_is_not_written_over(s, monkeypatch
             "ENTRY_CHANGED")  # fmt: skip
     assert [(one["title"], one["at"]) for one in listed(s)] == [("Review", "10:00")]
     assert ok(s.dispatch("schedule.doctor"))["findings"] == []
+
+
+def killed(s: Session, monkeypatch: pytest.MonkeyPatch, title: str) -> None:
+    """What a kill leaves of a create: its artifact and its record, and no row."""
+
+    def pressed(*_: Any) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Entries, "marks", pressed)
+        patch.setattr(Making, "take_back", lambda _: None)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("schedule.create", title=title, day="fri", at="9")
+
+
+def titles(s: Session) -> list[str]:
+    found = ok(s.dispatch("artifacts.find", type="schedule_entry", status="all"))["artifacts"]
+    return sorted(one["name"] for one in found)
+
+
+def test_repair_spares_an_entry_of_the_same_title_that_is_just_being_made(s, monkeypatch, clock):
+    """It has its artifact and no row yet, as what a kill left of the other one has."""
+    clock.at = datetime.now(UTC) - timedelta(minutes=2)
+    killed(s, monkeypatch, "Talk")
+    clock.at = datetime.now(UTC) + timedelta(seconds=50)  # the killed one's artifact is as young
+
+    def meanwhile() -> None:
+        with inline_session(modules=MODULES) as other:
+            ok(other.dispatch("schedule.doctor", repair=True))
+
+    act_before(monkeypatch, Entries, "marks", meanwhile)
+    id_ = new(s, "Talk", "fri", at="11")
+    assert show(s, id_)["title"] == "Talk" and titles(s) == ["Talk", "Talk"]
+    clock.at = datetime.now(UTC) + timedelta(minutes=2)  # now the other one can be told apart
+    ok(s.dispatch("schedule.doctor", repair=True))
+    assert titles(s) == ["Talk"] and show(s, id_)["at"] == "11:00"
+    assert ok(s.dispatch("schedule.doctor"))["findings"] == []
+
+
+def test_repair_spares_a_change_that_just_began(s, monkeypatch, clock):
+    clock.at = datetime.now(UTC)
+
+    def meanwhile() -> None:
+        with inline_session(modules=MODULES) as other:
+            assert ok(other.dispatch("schedule.doctor", repair=True))["findings"] == []
+
+    act_before(monkeypatch, Entries, "marks", meanwhile)
+    assert show(s, new(s, "Talk", "fri", at="9"))["title"] == "Talk"
+
+
+def test_repair_spares_what_lost_its_row_before_the_killed_call_began(s, monkeypatch, clock):
+    """Nothing knows when that one was, so its owner says what becomes of it."""
+    clock.at = datetime.now(UTC)
+    lost = new(s, "Talk", "fri", at="9")
+    rows("DELETE FROM entries")
+    clock.at = datetime.now(UTC)
+    killed(s, monkeypatch, "Talk")
+    clock.at = datetime.now(UTC) + timedelta(minutes=2)
+    s.dispatch("schedule.doctor", repair=True)
+    (left,) = s.dispatch("schedule.doctor").report["findings"]
+    assert lost in left["fix"] and titles(s) == ["Talk"]
