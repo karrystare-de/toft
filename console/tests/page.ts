@@ -270,6 +270,10 @@ export class ShownPage {
     return said instanceof Response ? said.clone() : new Response(JSON.stringify(said))
   }
 
+  /** The drafts that were asked for or written: not that of quick capture, which every page asks for once. */
+  get draftsAsked(): Asked[] {
+    return this.asked.filter(({ path }) => path.includes('/drafts/') && !path.endsWith('/drafts/inbox.capture/typed'))
+  }
   /** What was asked of `path` (its end), in order. */
   of(path: string, method = 'GET'): Asked[] {
     return this.asked.filter((a) => a.method === method && a.path.endsWith(path))

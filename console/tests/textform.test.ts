@@ -134,7 +134,7 @@ describe('a text that is typed', () => {
     const theirs = { ...task, id: `personal:${task.id}`, level: 'personal', read_only: true }
     const page = await open(`/l/acme/tasks/${encodeURIComponent(theirs.id)}`, { [`/api/levels/acme/tasks/${encodeURIComponent(theirs.id)}`]: theirs })
     expect(page.text).toContain('read-only in acme')
-    expect(page.asked.filter(({ path }) => path.includes('/drafts/'))).toEqual([])
+    expect(page.draftsAsked).toEqual([])
   })
 })
 

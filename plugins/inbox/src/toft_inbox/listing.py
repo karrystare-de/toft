@@ -21,8 +21,9 @@ OPEN = 2_000  # tasks that are asked for their day
 
 
 class List(InboxRead):
-    """List what waits in the Inbox to be sorted, the last captured first, with a suggestion
-    each."""
+    """List what waits in the Inbox to be sorted, the last captured first.
+
+    Each comes with what it may be filed as."""
 
     name = "inbox.list"
     params_cls = ListParams

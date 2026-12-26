@@ -68,8 +68,9 @@ class Reading(InboxHandler):
 
 
 class ReadText(Reading, InboxRead):
-    """Read a text that is being typed, as `toft capture` does: its title, and what the end of its
-    line says (screens only)."""
+    """Read a text that is being typed, as `toft capture` does (screens only).
+
+    It says its title, and the day, the priority and the tags at the end of its first line."""
 
     name = "inbox.read"
     params_cls = ReadParams

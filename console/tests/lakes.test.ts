@@ -1148,7 +1148,7 @@ describe('personal’s, from a tenant', () => {
     expect(textOf(page.button('Write one'))).toContain('Personal’s is read-only in acme')
     await page.press('Alt+E')
     expect(page.all('textarea')).toHaveLength(0)
-    expect(page.asked.filter(({ path }) => path.includes('/drafts/'))).toEqual([]) // nor is there a draft of it here
+    expect(page.draftsAsked).toEqual([]) // nor is there a draft of it here
     close()
     const contract = await show(BUDGET, {}, '?tab=contract')
     await contract.press('Alt+S')

@@ -359,7 +359,7 @@ describe('personal’s, in a tenant', () => {
     expect(page.all('main .tag button')).toEqual([])
     expect((page.the('main select', '') as HTMLSelectElement).disabled).toBe(true)
     expect(did(page)).toEqual([])
-    expect(page.asked.filter(({ path }) => path.includes('/drafts/'))).toEqual([]) // nor is there a draft of it here
+    expect(page.draftsAsked).toEqual([]) // nor is there a draft of it here
     expect(page.link('Open in Personal').getAttribute('href')).toBe(`/l/personal/artifacts/${ID}`)
   })
 })

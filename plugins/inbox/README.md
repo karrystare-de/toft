@@ -17,8 +17,8 @@ Plugin `toft-inbox` (import `toft_inbox`), module `inbox`.
 | `inbox.capture` | main | S1 | Keep a thought, a task, an idea, a link or a file in the Inbox, to be sorted later. |
 | `inbox.capture_file` | main | S1 | Keep a file that a page sends, a picture that was pasted say, under the name it gives. |
 | `inbox.delete` | main | S1 | Delete what waits in the Inbox: a note or a file goes to the trash, a task is dropped. |
-| `inbox.list` | main | S0 | List what waits in the Inbox to be sorted, the last captured first, with a suggestion |
-| `inbox.read` | main | S0 | Read a text that is being typed, as `toft capture` does: its title, and what the end of its |
+| `inbox.list` | main | S0 | List what waits in the Inbox to be sorted, the last captured first. |
+| `inbox.read` | main | S0 | Read a text that is being typed, as `toft capture` does (screens only). |
 | `inbox.sort` | main | S1 | File what waits in the Inbox: as another kind, as a task, in an initiative, or as it is. |
 | `inbox.undo` | main | S1 | Undo a capture, or a sorting or deleting in the Inbox, once and for an hour. |
 | `inbox.undoable` | main | S0 | The changes that `inbox.undo` can still take back, the newest first (screens only). |
