@@ -270,12 +270,14 @@ async function begin(now: Pressed, said = false): Promise<void> {
       },
     })
     if (!here) return
-    if (!lakes) yeses.takes(now.on, begun.yes)
     problems.value = begun.problems
+    if (!lakes && !begun.problems.length) yeses.takes(now.on, begun.yes) // a wrong value is told before any yes
     if (begun.asks.length) asks.value = { on: now.on, said: begun.asks.join(' '), holds: begun.yes?.holds_s ?? 0, again: () => void alone(() => begin(now, true)) }
     else if (!begun.problems.length) running.value = now
   } catch (error) {
     failed.value = placed(failureOf(error))
+    // the console may have taken the yes before that: the band would say that the next run asks
+    if (said) void yeses.end(now.on).catch(() => undefined)
   }
 }
 /** The question is answered with no: it can't be said yes to any more. */

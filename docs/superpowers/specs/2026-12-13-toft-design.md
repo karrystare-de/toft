@@ -8574,6 +8574,7 @@ kept with it, never a value.
   - the page is left (the menu, a tab, another level, a reload, a closed browser tab) or its reader
     presses "Ask again from now on". The page says so to the server, as a cursor's page does. When that
     word is lost, nobody has the id any more, and the 30 minutes end it;
+  - the run that it was said with could not begin (eight cursors are open, say): the next one asks;
   - anything of the profile's row in the vault is another: it was edited, archived, or is of another
     environment. A test of it changes nothing of it *(call)*;
   - the console stops, as it is in memory only.

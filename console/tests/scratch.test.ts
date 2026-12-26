@@ -351,6 +351,42 @@ describe('production', () => {
     await yes(page)
     expect(runs(page).map(({ sql }) => sql)).toEqual(['select 1', 'select 1'])
   })
+  it('a value that is none of its kind ends no yes', async () => {
+    const server = onProd()
+    const rows = server.answers[`POST ${AT}/scratch/rows`] as (asked: Asked) => unknown
+    let wrong = false
+    server.answers[`POST ${AT}/scratch/rows`] = (asked: Asked) => (wrong
+      ? { ...said.begun, started: null, yes: null, problems: [{ field: 'n', message: 'x is no number', hint: 'Type digits.' }] } : rows(asked))
+    const page = await show(server)
+    await run(page)
+    await yes(page)
+    wrong = true
+    await run(page)
+    expect(runs(page)).toHaveLength(3)
+    expect(band(page)).toContain('open until')
+    wrong = false
+    await run(page)
+    expect([questions(page), runs(page).at(-1)?.yes]).toEqual([[], 'Y1'])
+  })
+  it('a yes whose run could not begin holds no longer: what the band says is what the next run does', async () => {
+    const server = onProd()
+    const rows = server.answers[`POST ${AT}/scratch/rows`] as (asked: Asked) => unknown
+    let full = true
+    server.answers[`POST ${AT}/scratch/rows`] = (asked: Asked) => { // the console takes the yes, and then has no place
+      const answer = rows(asked)
+      return full && (asked.body as { said: boolean }).said ? refused(409, 'TOO_MANY_CURSORS', 'eight are open', 'Close one.') : answer
+    }
+    const page = await show(server)
+    await run(page)
+    await yes(page)
+    expect(page.the('.error', 'TOO_MANY_CURSORS')).toBeTruthy()
+    expect([band(page), ends(page)]).toEqual([expect.stringContaining('The next run asks first'), ['Y1']])
+    full = false
+    await run(page)
+    expect(questions(page)).toHaveLength(1)
+    await yes(page)
+    expect(band(page)).toContain('open until')
+  })
   it('thirty minutes after the yes it asks again, however late the last run was', async () => {
     const page = await show(onProd())
     await run(page)
