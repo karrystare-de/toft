@@ -270,11 +270,15 @@ const KIND_BUTTONS: [kind: Kind, act: Act, label: string][] = [
 const notNow = (as: Kind) => (saving.value ? 'It is being kept' : file.value && as !== 'file' ? 'There is a file: take it out first' : null)
 onMounted(() => {
   root.value?.closest('dialog')?.addEventListener('paste', pasted) // wherever in it the focus is
-  box.value?.focus()
-  const end = text.value.length
-  box.value?.setSelectionRange(end, end)
   void reading.again()
 })
+/** The dialog is open now: the cursor goes to the end of what is there. */
+function begin(): void {
+  here()
+  const end = text.value.length
+  box.value?.setSelectionRange(end, end)
+}
+defineExpose({ begin })
 </script>
 
 <template>

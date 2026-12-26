@@ -68,6 +68,14 @@ describe('its key', () => {
     await later(5000)
     expect(field(page).value).toBe('x y')
   })
+  it('has the cursor in the text whatever it was left as: no letter goes to a button', async () => {
+    const page = await begin()
+    await page.press('Alt+F')
+    await type(page, 'What the file is')
+    await page.press('Escape')
+    await page.press(KEY)
+    expect([kind(page), document.activeElement === field(page)]).toEqual(['File', true])
+  })
   it('in Global goes to Personal, and says so', async () => {
     const page = await begin({}, '/global')
     expect(page.text).toContain('Quick capture to Personal’s Inbox')
