@@ -2,27 +2,33 @@
 
 from __future__ import annotations
 
+from time import perf_counter
 from typing import Any
 
 import pytest
 
-from .conftest import everything, listed, new, ok, refused, remove, rows, seen, show, undo, update
+from toft.core.scoped_paths import OutsidePath
+from toft.testing import act_before, inline_session
+from toft_schedule.configs import ScheduleConfig
+from toft_schedule.entries import Entries
+
+from .conftest import (
+    MODULES,
+    everything,
+    listed,
+    new,
+    ok,
+    refused,
+    remove,
+    rows,
+    seen,
+    show,
+    undo,
+    update,
+)
 from .files import CUSTOM, OSLO, calendar, event, saved
 
 DAY = "DTSTART;TZID=Europe/Oslo:20261224T143000\nDTEND;TZID=Europe/Oslo:20261224T151500"
-
-
-@pytest.fixture
-def bring(s, tmp_path):
-    """Import a file of these events; its report."""
-
-    def bring(*events: str, head: str = "", **given: Any) -> dict[str, Any]:
-        file = saved(tmp_path, calendar(OSLO, CUSTOM, *events, head=head))
-        result = s.dispatch("schedule.import", file=file, **given)
-        assert result.ok, result.errors
-        return dict(result.report)
-
-    return bring
 
 
 def one(bring, lines: str, **given: Any) -> dict[str, Any]:
@@ -132,6 +138,11 @@ def test_when_an_event_is(bring, lines, when, kind):
         ("DTSTART:20261224T100000", "X-WR-TIMEZONE:America/New_York", "Thu 24 Dec 16:00",
          "that of its calendar, America/New_York"),
         ("DTSTART:20261224T100000", "X-WR-TIMEZONE:Nowhere", "Thu 24 Dec 10:00", "this computer's"),
+        # a day is until the same time, and 24 hours are not, where the clocks change
+        ("DTSTART;TZID=Europe/Oslo:20270327T120000\nDURATION:P1D", "",
+         "Sat 27 Mar 2027 12:00 to Sun 28 Mar 2027 12:00", "ends at 12:00"),
+        ("DTSTART;TZID=Europe/Oslo:20270327T120000\nDURATION:PT24H", "",
+         "Sat 27 Mar 2027 12:00 to Sun 28 Mar 2027 13:00", "ends at 13:00"),
         ("DTSTART;TZID=Europe/Oslo:20270328T023000\nDURATION:PT1H", "",
          "Sun 28 Mar 2027 03:30-04:30", "go forward"),
         ("DTSTART;TZID=Europe/Oslo:20271031T023000\nDURATION:PT15M", "",
@@ -165,6 +176,7 @@ def test_a_clock_that_the_file_turns_on_other_days_than_the_zone_is_told(s, tmp_
         ("DTSTART:tomorrow", "can't be read"),
         ("DTSTART:20261224T100000Z\nDTEND:20261224T090000Z", "ends before it begins"),
         ("DTSTART:20261224T100000Z\nDURATION:-PT1H", "ends before it begins"),
+        ("DTSTART:20261224T100000Z\nDTSTART:20261225T100000Z", "starts"),
         ("DTSTART:20261224T100000Z\nDURATION:1 hour", "length that can't be read"),
         ("DTSTART:20261224T100000Z\nDTEND;VALUE=DATE:20261225", "without one"),
         ("DTSTART;TZID=Moon Base:20261224T100000", "“Moon Base”"),
@@ -173,7 +185,7 @@ def test_a_clock_that_the_file_turns_on_other_days_than_the_zone_is_told(s, tmp_
         (f"{DAY}\nRDATE:20261231T133000Z", "single days"),
         (f"{DAY}\nEXRULE:FREQ=WEEKLY", "doesn't fall on"),
         (f"{DAY}\nRRULE:FREQ=DAILY\nRRULE:FREQ=WEEKLY", "several"),
-        (f"{DAY}\nSTATUS:CANCELLED", "cancelled in the file"),
+        (f"{DAY}\nSTATUS:CANCELLED", "is cancelled in the file"),
         ("DTSTART:18261224T100000Z", "outside the years 1900 to 2999"),
         (f"{DAY}\nRRULE:FREQ=WEEKLY\nEXDATE:99991231T235959Z", "outside the years 1900 to 2999"),
         ("DTSTART;VALUE=DATE:20261224\nDTEND;VALUE=DATE:20290101", "longer than 366 days"),
@@ -326,6 +338,12 @@ def test_a_series_by_utc_moves_here_when_the_clocks_change_and_says_so(s, bring)
     assert [one["at"] for one in listed(s, "2027-03-22..2027-03-30")] == ["10:00", "11:00"]
 
 
+def test_a_series_by_utc_says_nothing_of_the_clocks_where_they_never_change(bring, clock):
+    clock.travel("Asia/Bangkok")
+    line = one(bring, "DTSTART:20270322T090000Z\nDURATION:PT1H\nRRULE:FREQ=WEEKLY")
+    assert (line["at"], line["clock"], line["notes"]) == ("16:00", "UTC", [])
+
+
 def test_a_series_by_a_clock_only_the_file_describes(s, bring, tmp_path):
     text = "DTSTART;TZID=Customized Time Zone:20270301T100000\nDURATION:PT1H\nRRULE:FREQ=WEEKLY"
     line = one(bring, text)
@@ -338,6 +356,67 @@ def test_a_series_by_a_clock_only_the_file_describes(s, bring, tmp_path):
     file = saved(tmp_path, calendar(odd, event(text, uid="odd")))
     (left,) = s.dispatch("schedule.import", file=file).report["left_out"]
     assert "no time zone this computer knows has the same time" in left["why"]
+
+
+BUSY = "X-MICROSOFT-CDO-BUSYSTATUS"
+
+
+@pytest.mark.parametrize(
+    ("lines", "free"),
+    [
+        ("", False),
+        ("TRANSP:OPAQUE", False),
+        ("TRANSP:TRANSPARENT", True),  # Google's whole days
+        ("transp:transparent", True),
+        (f"TRANSP:TRANSPARENT\n{BUSY}:FREE", True),  # Outlook's
+        (f"{BUSY}:FREE", True),
+        (f"TRANSP:TRANSPARENT\n{BUSY}:WORKINGELSEWHERE", True),  # one works there
+        (f"TRANSP:OPAQUE\n{BUSY}:OOF", False),
+        (f"TRANSP:TRANSPARENT\n{BUSY}:BUSY", False),  # Outlook goes by its own word
+        (f"TRANSP:TRANSPARENT\n{BUSY}:SOMETHING", True),
+    ],
+)
+def test_what_the_file_marks_as_free_takes_no_time(s, bring, lines, free):
+    line = one(bring, f"DTSTART;VALUE=DATE:20261224\n{lines}")
+    assert (line["free"], show(s, line["id"])["free"]) == (free, free)
+    days = ok(s.dispatch("schedule.free", when="24 Dec"))
+    assert bool(days["free"]) == free
+
+
+def test_how_many_take_no_time_is_told_in_one_line(bring):
+    """A line each would hide what there is to say of the others."""
+    birthday = "DTSTART;VALUE=DATE:20261224\nTRANSP:TRANSPARENT"
+    report = bring(
+        event(birthday),
+        event(birthday, uid="two"),
+        event(DAY, uid="three"),
+        event("DTSTART:20261224T090000Z\nTRANSP:TRANSPARENT", uid="four"),
+        dry_run=True,
+    )
+    assert report["notes"] == (
+        "2 of them take no time, as the file marks them as free: the free hours pass over them"
+    )
+    assert [line["free"] for line in report["added"]] == [True, True, False, False]
+    assert (
+        "1 of them takes no time, as the file marks it as free" in bring(event(birthday))["notes"]
+    )
+
+
+def test_one_day_of_a_series_takes_no_time_in_the_file(s, bring):
+    series = f"{DAY}\nRRULE:FREQ=WEEKLY"
+    of_day = "RECURRENCE-ID;TZID=Europe/Oslo:20261231T143000\n{}\nTRANSP:{}"
+    late = DAY.replace("20261224", "20261231")
+    file = event(series), event(of_day.format(late, "TRANSPARENT"))
+    bring(*file)
+    assert rows("SELECT day, free, start FROM days") == [("2026-12-31", 1, None)]
+    assert bring(*file)["here"][0]["file"] is None
+    bring(
+        event(f"{series}\nTRANSP:TRANSPARENT", uid="two"),
+        event(of_day.format(late, "OPAQUE"), uid="two"),
+    )
+    assert [one["free"] for one in listed(s, "2026-12-24..2026-12-31", title="Grants")] == [
+        False, True, True, False,
+    ]  # fmt: skip
 
 
 def test_the_days_of_a_series_that_are_not_as_the_others(s, bring):
@@ -423,6 +502,16 @@ def test_one_day_of_a_series_that_the_file_has_not_got(s, bring):
     assert bring(event(of_day), event(other))["already"] == 2
 
 
+def test_a_very_long_text_is_cut_before_it_is_looked_through(s, bring):
+    """An invitation of 100 KB took 27 seconds, and each list after it 13."""
+    began = perf_counter()
+    lines = f"\nDESCRIPTION:https://a.example/{')' * 3_000_000}"
+    line = one(bring, f"{DAY}{lines}\nLOCATION:{'x ' * 1_000_000}")
+    assert line["join"] == "https://a.example/" and "its text was cut" in line["notes"]
+    assert len(show(s, line["id"])["description"]) == 100_000
+    assert perf_counter() - began < 20
+
+
 # -- what is here already ------------------------------------------------------------------------
 
 
@@ -490,6 +579,15 @@ def test_a_series_of_whole_days_that_ends_at_a_time_keeps_its_last_day(
     assert len(says) == noted and all(
         f"{last} 2027 is taken as its last one" in one for one in says
     )
+
+
+def test_an_event_that_takes_no_time_in_the_file_and_does_here_is_told(s, bring):
+    (line,) = bring(event(DAY))["added"]
+    free = event(f"{DAY}\nTRANSP:TRANSPARENT")
+    assert bring(free)["here"][0]["file"] == "it takes no time in the file"
+    update(s, line["id"], free=True)
+    assert bring(free)["here"][0]["file"] is None
+    assert bring(event(DAY))["here"][0]["file"] == "it takes its time in the file"
 
 
 def test_an_event_that_is_called_off_and_still_here_is_told(s, bring, tmp_path):
@@ -599,6 +697,37 @@ def test_a_file_that_is_none_or_too_large(s, tmp_path):
     folder = tmp_path / "folder"
     folder.mkdir()
     refused(s.dispatch("schedule.import", file=str(folder)), "FILE_NOT_FOUND")
+    whole = calendar(event(DAY)).replace("\n", "\r\n").encode()
+    file = saved(tmp_path, whole)
+    for most, code in ((len(whole), None), (len(whole) - 1, "FILE_TOO_LARGE")):
+        with inline_session(modules=MODULES, schedule=ScheduleConfig(max_file_bytes=most)) as small:
+            result = small.dispatch("schedule.import", file=file)
+            assert [error.code for error in result.errors] == ([code] if code else [])
+
+
+def test_a_file_that_can_t_be_read_is_not_named_in_the_answer_or_the_run(s, tmp_path, monkeypatch):
+    """Where it is may be nobody else's business, and the system's own words say it."""
+    file = saved(tmp_path, calendar(event(DAY)), "Distinctive.ics")
+
+    def refuse(*_: Any, **__: Any) -> None:
+        raise PermissionError(13, "Permission denied", file)
+
+    monkeypatch.setattr(OutsidePath, "open", refuse)
+    error = refused(s.dispatch("schedule.import", file=file), "FILE_NOT_READ")
+    assert "PermissionError" in error.message
+    assert "Distinctive" not in f"{error}{rows('SELECT * FROM runs', module='runs')}"
+
+
+def test_one_file_in_two_windows_at_once_comes_once(s, bring, tmp_path, monkeypatch):
+    file = saved(tmp_path, calendar(event(DAY), event(DAY, uid="two")))
+
+    def meanwhile() -> None:
+        with inline_session(modules=MODULES) as other:
+            assert ok(other.dispatch("schedule.import", file=file))["new"] == 2
+
+    act_before(monkeypatch, Entries, "marks", meanwhile)
+    refused(s.dispatch("schedule.import", file=file), "ENTRY_BUSY")
+    assert len(listed(s)) == 2 == len(ok(s.dispatch("artifacts.find"))["artifacts"])
 
 
 def test_a_calendar_without_events_adds_nothing(s, bring):
@@ -620,7 +749,7 @@ def test_a_terminal_shows_every_reason_whole(cli, tmp_path):
     )  # fmt: skip
     code, out, _ = cli("--tenant", "acme", "schedule", "import", saved(tmp_path, text), "--dry-run")
     assert code == 0
-    assert "Board (Thu 24 Dec 14:30-15:15) is left out: repeats on the 4th Thu of the month; " \
+    assert "Board (Thu 24 Dec 14:30-15:15) is left out: it repeats on the 4th Thu of the month; " \
            "toft repeats a month by its date" in out  # fmt: skip
     assert "Call (Thu 24 Dec 10:00): the file names no time zone for it: its time is taken as " \
            "this computer's" in out  # fmt: skip

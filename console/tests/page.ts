@@ -24,8 +24,10 @@ import '../src/screens/notebooks/pages'
 import '../src/screens/pipelines/pages'
 import '../src/screens/projects/pages'
 import '../src/screens/queries/pages'
+import '../src/screens/review/pages'
 import '../src/screens/runtimes/pages'
 import '../src/screens/schedule/pages'
+import '../src/screens/templates/pages'
 import '../src/screens/today/pages'
 import { forgetCalls as forgetStarted } from '../src/screens/calls/calls'
 import '../src/screens/vault/pages'
@@ -72,6 +74,7 @@ export const TODAY = {
 const A_DAY = { day: '2026-12-22', week: 52, at: '2026-12-22T15:00:00.000+00:00', warnings: [] }
 /** A part of a day that holds nothing. */
 const FREE = {
+  schedule: { entries: [], total: 0, now: '2026-12-22T15:00+01:00' },
   tasks: { due: [], total: 0, late: 0 },
   log: { id: null, title: null, status: null, restore_by: null, read_only: false, edit: null, has_plan: false, plan: [], plan_after: 0, plan_says_more: false, unticked: 0, unticked_elsewhere: 0, entries: [], log_before: 0, offer: null },
   running: { runs: [], total: 0 },
@@ -112,6 +115,10 @@ const NOTHING: Record<string, object> = {
   '/designs': { designs: [], found: 0, open: 0, counts: [], projects: [] },
   '/designs/counts': { found: 0, open: 0, counts: [] },
   '/designs/templates': { templates: [] },
+  '/templates': { templates: [], personal: [] },
+  '/templates/counts': { own: 0 },
+  '/review-queue': { unsorted: [], questions: [], stale: [], counts: { unsorted: 0, questions: 0, stale: 0 }, days: 90, kinds: [] },
+  '/review-queue/counts': { waiting: 0 },
   '/lakes': { lakes: [], more: 0 },
   '/lakes/last': { writes: {}, named: {}, checks: {} },
   '/lakes/count': { lakes: 0, tables: 0 },

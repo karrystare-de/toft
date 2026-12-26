@@ -3,10 +3,19 @@
 from __future__ import annotations
 
 import random
+import sqlite3
+from contextlib import closing
 
 import pytest
 
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
+from toft.core.tenant import toft_home
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft.testing import inline_session
+
 from .conftest import (
+    MODULES,
     everything,
     listed,
     new,
@@ -24,6 +33,22 @@ RULES = ("daily", "FREQ=WEEKLY;BYDAY=MO,TH", "FREQ=MONTHLY;BYMONTHDAY=-1", "FREQ
          "FREQ=WEEKLY;BYDAY=TU;UNTIL=20270601", "none")  # fmt: skip
 
 
+class Plan(Handler):
+    """Another module's operation, which makes an entry."""
+
+    name = "other.plan"
+    module = "other"
+    params_cls = Params
+    safety_tier = "S1"
+
+    def on_handle(self, request: Request[Params]) -> Outcome:
+        made = self.context.dispatch("schedule.create", title="Talk", day="fri", at="9")
+        return Outcome(report=dict(made.report))
+
+
+OTHER = ModuleSpec("other", ModuleConfig, (Plan,))
+
+
 @pytest.fixture
 def daily(s) -> str:
     return new(s, "Stand-up", "21 Dec", at="9:30", length="15 min", repeat="daily")
@@ -35,7 +60,7 @@ def test_each_change_is_taken_back_whole_one_after_the_other(s, clock):
     chance = random.Random(65)
     entry = new(s, "It", "21 Dec", repeat="daily")
     before, made = [], []
-    for step in range(36):
+    for step in range(44):
         clock.later(seconds=2)
         line = [one for one in listed(s, "2026-12-14..2027-02-28") if one["id"] == entry]
         which = {"every": True}
@@ -44,7 +69,8 @@ def test_each_change_is_taken_back_whole_one_after_the_other(s, clock):
         change = chance.choice(
             [{"title": f"Title {step}"}, {"at": f"{chance.randrange(24)}:15"}, {"day": "26 Dec"},
              {"length": f"{chance.randrange(1, 9)} h"}, {"kind": "time_block"}, {"all_day": True},
-             {"description": f"Text {step}"}, {"repeat": chance.choice(RULES)}, "remove"]
+             {"description": f"Text {step}"}, {"repeat": chance.choice(RULES)},
+             {"free": chance.random() < 0.5}, "remove"]
         )  # fmt: skip
         held = everything()
         if change == "remove":
@@ -70,6 +96,17 @@ def test_a_change_of_something_else_stays(s):
     undo(s, moved)
     shown = show(s, id_)
     assert (shown["title"], shown["at"], shown["description"]) == ("Grants", "14:30", "Room 4")
+
+
+def test_what_takes_no_time_takes_it_again(s, daily):
+    before = everything()
+    free = update(s, daily, every=True, free=True)
+    again = update(s, daily, every=True, free=False)
+    error = refused(s.dispatch("schedule.undo", run_id=free["undo"]), "CHANGED_SINCE")
+    assert "whether it takes time was changed again" in error.message
+    undo(s, again)
+    undo(s, free)
+    assert everything() == before
 
 
 def test_a_later_change_of_the_same_thing_is_not_taken_back(s, daily):
@@ -145,6 +182,13 @@ def test_links_that_are_gone_since_are_told(s):
     assert rows("SELECT * FROM begun") == []
 
 
+def on_the_disk() -> bytes:
+    """All that the schedule's catalog has in its files, the write-ahead log too."""
+    folder = toft_home() / "tenants" / "t" / "catalogs"
+    return b"".join(file.read_bytes() for file in sorted(folder.glob("schedule.sqlite*"))
+                    if not file.name.endswith("-shm"))  # fmt: skip
+
+
 def test_a_change_can_be_undone_for_an_hour(s, clock):
     id_ = new(s, description="Distinctive secret by mistake")
     changed = update(s, id_, description="Nothing")
@@ -152,8 +196,20 @@ def test_a_change_can_be_undone_for_an_hour(s, clock):
     clock.later(minutes=61)
     refused(s.dispatch("schedule.undo", run_id=changed["undo"]), "CHANGE_NOT_FOUND")
     assert ok(s.dispatch("schedule.undoable"))["changes"] == []
-    update(s, id_, at="16:00")
+    file = toft_home() / "tenants" / "t" / "catalogs" / "schedule.sqlite"
+    with closing(sqlite3.connect(file)) as other:  # as a console has: so SQLite keeps its log
+        other.execute("SELECT * FROM entries").fetchall()
+        assert b"Distinctive" in on_the_disk()
+        update(s, id_, at="16:00")
+        assert b"Distinctive" not in on_the_disk()  # nor in what SQLite writes beside the file
     assert "Distinctive" not in str(rows("SELECT * FROM changes"))
+
+
+def test_what_another_module_asked_for_is_that_module_s_to_undo(s):
+    with inline_session(modules=(*MODULES, OTHER)) as other:
+        made = ok(other.dispatch("other.plan"))
+    assert "undo" not in made and len(listed(s)) == 1
+    assert ok(s.dispatch("schedule.undoable"))["changes"] == []
 
 
 def test_what_can_be_undone_names_its_entry(s, daily):

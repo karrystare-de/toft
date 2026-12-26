@@ -10,6 +10,8 @@ export const NAMES: Record<Kind, string> = { meeting: 'meeting', time_block: 'ti
 export const MEANS: Record<Kind, string> = {
   meeting: 'with other people', time_block: 'time kept for something', deadline: 'a day or a moment, with no length',
 }
+/** What there is to say of one that takes no time, though it lasts. A deadline never takes any. */
+export const noTime = ({ kind, free }: Pick<Entry, 'kind' | 'free'>): string | null => (free && kind !== 'deadline' ? 'takes no time' : null)
 export const DAY = 1440 // minutes
 export const STEP = 15 // minutes that a key moves an entry by
 const LOW = 25 // minutes: what is shorter is drawn as high as this, for its title
@@ -47,7 +49,7 @@ export function hoursOf({ at, until, day, last_day: last }: Pick<Entry, 'at' | '
 /** An entry in words, for who can't see where it stands. */
 export function saidOf(one: Entry, today: string, how: readonly (string | null)[] = []): string {
   const whole = one.all_day && one.last_day !== one.day ? `${shortDay(one.day, today)} to ${shortDay(one.last_day, today)}` : `${shortDay(one.day, today)} ${hoursOf(one, today)}`
-  return [titleOf(one), NAMES[one.kind], whole, one.repeats, one.changed ? 'this day was changed by itself' : null, isPersonals(one) ? 'Personal’s, read-only' : null, ...how].filter(Boolean).join(', ')
+  return [titleOf(one), NAMES[one.kind], whole, noTime(one), one.repeats, one.changed ? 'this day was changed by itself' : null, isPersonals(one) ? 'Personal’s, read-only' : null, ...how].filter(Boolean).join(', ')
 }
 
 // -- a day of the week: which hours, and side by side what is on at once

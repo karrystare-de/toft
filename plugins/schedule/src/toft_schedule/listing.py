@@ -17,7 +17,7 @@ from toft.core.personal import from_tenant
 from toft.core.search import folded, folded_words, holds_words
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft_schedule import clock
-from toft_schedule.addresses import addresses
+from toft_schedule.addresses import join_in
 from toft_schedule.base import ScheduleRead
 from toft_schedule.changes import found_on
 from toft_schedule.entries import Entries, Entry
@@ -32,7 +32,7 @@ NAMES = 1_000  # the titles shell completion takes
 COMING = 5  # of the days a series is on next, how many its page shows
 LINE = {
     "day": str, "at": str, "until": str, "title": str, "kind": str, "length": str, "repeats": str,
-    "changed": bool, "level": str, "on": str, "id": str,
+    "free": bool, "changed": bool, "level": str, "on": str, "id": str,
 }  # fmt: skip
 DUE = {"due": str, "title": str, "status": str, "priority": str, "level": str, "id": str}
 
@@ -67,7 +67,7 @@ class List(ScheduleRead):
         lines = [line for line in lines if p.kind in (None, line["kind"])
                  and holds_words(line["title"], words)]  # fmt: skip
         lines.sort(key=order)
-        tasks, left_out = ([], []) if p.kind else self.due(start, end, p)
+        tasks, left_out = self.due(start, end, p) if p.tasks and not p.kind else ([], [])
         report = {
             "from": str(start), "to": str(end), "zone": here.key,
             "now": clock.now().astimezone(here).isoformat(timespec="minutes"), "entries": lines,
@@ -148,11 +148,11 @@ class Show(ScheduleRead):
         coming = next_ones(row, entry.days, today, here, COMING)
         ahead = {"on": coming[0].ref, "day": str(coming[0].span.first)} if coming else None
         linked = self.context.dispatch("artifacts.related", id=entry.ref)
-        found = addresses(text)
         report = {
             "id": entry.ref,
             "title": (is_one and first.change and first.change.title) or entry.title,
             "kind": first.kind if is_one else row.kind,
+            "free": first.free if is_one else bool(row.free),
             "on": first.ref if is_one else None,
             "changed": is_one and first.change is not None,
             "when": when_said(first.span, today),
@@ -164,7 +164,7 @@ class Show(ScheduleRead):
             "coming": [when_said(one.span, today) for one in coming],
             "next": ahead if row.repeat else None,
             "days": changed_days(row, entry.days, here, today),
-            "join": found[0] if found else None,
+            "join": join_in(text),
             "document": self.notes_of(entry, first),
             "links": linked.report["links"],
             "tags": list(entry.about["tags"]),

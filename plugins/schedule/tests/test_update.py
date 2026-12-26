@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
-from .conftest import listed, new, ok, refused, remove, rows, seen, show, undo, update
+from .conftest import everything, listed, new, ok, refused, remove, rows, seen, show, undo, update
 
 NEXT = "2026-12-28..2027-01-10"
 NEW_YORK, KOLKATA = "America/New_York", "Asia/Kolkata"
@@ -126,6 +128,33 @@ def test_a_day_that_is_like_the_others_again_is_none_of_its_own(s, weekly):
     update(s, weekly, on="24 Dec", at="16:00", title="Late")
     update(s, weekly, on="24 Dec", at="14:30", title="Grants review")
     assert rows("SELECT * FROM days") == []
+
+
+def test_a_day_s_own_time_that_it_takes_stays_when_every_one_takes_none(s, weekly):
+    """`free` of a day is its own only where it isn't the series': also when that is the other
+    way round."""
+    update(s, weekly, on="24 Dec", free=False)
+    assert rows("SELECT * FROM days") == []
+    update(s, weekly, every=True, free=True)
+    update(s, weekly, on="24 Dec", free=False)
+    assert rows("SELECT day, free FROM days") == [("2026-12-24", 0)]
+    held = everything()
+    late = update(s, weekly, on="24 Dec", at="16:00")
+    assert rows("SELECT free, start FROM days") == [(0, "2026-12-24T16:00")]
+    undo(s, late)
+    assert everything() == held
+    put_back = ok(s.dispatch("schedule.put_back", entry=weekly, on="24 Dec"))
+    assert rows("SELECT * FROM days") == [] and show(s, weekly, on="24 Dec")["free"]
+    undo(s, put_back)
+    assert everything() == held
+
+
+def test_a_day_that_was_taken_out_keeps_nothing_of_its_own(s, weekly):
+    """By the catalog itself: such a row would come back otherwise than its series."""
+    remove(s, weekly, on="24 Dec")
+    for column, value in (("free", 0), ("title", "Late"), ("description", "")):
+        with pytest.raises(sqlite3.IntegrityError):
+            rows(f"UPDATE days SET {column} = ?", value)
 
 
 def test_only_the_whole_has_a_rule_and_links(s, weekly):

@@ -10,6 +10,7 @@ import type { Counts as DesignCounts, Design, Library as Designs, ProjectMade, T
 import type { Aside, Diff, Document, Drafted, Found as Documents, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Counts as InitiativeCounts, Found as Initiatives, In, Linked, StatusSet as InitiativeSet, Whole as Initiative } from '../src/screens/initiatives/initiatives'
 import type { Captured, Found as Waiting, Sorted } from '../src/screens/inbox/shapes'
+import type { Found as Queue, SaidRight, Ticked as QuestionTicked } from '../src/screens/review/shapes'
 import type { Call, Listed, Past } from '../src/screens/promote/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Deep, From } from '../src/screens/search/deeper'
@@ -27,6 +28,7 @@ import type { Brought, Changed as EntryChanged, Free, Entry, Found as Schedule, 
 import type { Backups, Emptying, Folder, Help, Look, OneScope, Scopes, TrashFound, Used } from '../src/screens/storage/shapes'
 import type { Added as AddedTask, Counts as TaskCounts, DueSet, Found as Tasks, LineRead, PrioritySet, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { MyFree, Numbers, Week } from '../src/screens/global/shapes'
+import type { Saved as TemplateSaved, Template, Templates as OwnTemplates, Version } from '../src/screens/templates/shapes'
 import type { Changed as TenantChanged, Coloured, Coming, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Answer as DayAnswer, Counts as DayCounts, Name as DayPart, Parts as DayParts, Ticked } from '../src/screens/today/shapes'
 import type { Tool } from '../src/screens/tools/tools'
@@ -343,6 +345,38 @@ interface Real {
     refused: { error: Issue }
     counts: { waiting: number } & Warned
   }
+  review: {
+    empty: Queue & Warned
+    found: Queue & Warned
+    counts: { waiting: number } & Warned
+    right: Told<SaidRight> & Warned
+    ticked: Told<QuestionTicked> & Warned
+    refused: { error: Issue }
+  }
+  templates: {
+    builtin: { list: OwnTemplates & Warned; page: Told<Template> & Warned }
+    first: TemplateSaved & Warned
+    saved: TemplateSaved & Warned
+    /** A save of what is there already, which is no change and has no Undo. */
+    same: TemplateSaved & { warnings: Issue[] }
+    list: OwnTemplates & Warned
+    personal: OwnTemplates & Warned
+    counts: { own: number } & Warned
+    page: Told<Template> & Warned
+    earlier: Told<Template> & Warned
+    /** Personal's, in a tenant: before and after it is copied, and the copy. */
+    theirs: Told<Template> & Warned
+    copied_from: Told<Template> & Warned
+    copied: Told<Template> & Warned
+    copy: UsedHere & Warned
+    versions: { versions: Version[] } & Warned
+    unknown: { error: Issue }
+    unnamed: { error: Issue }
+    changed: { error: Issue }
+    /** A save that leaves out sections that toft itself reads. */
+    warned: TemplateSaved & { warnings: Issue[] }
+    reset: Omit<TemplateSaved, 'version'> & Warned
+  }
   today: {
     empty: { [part in DayPart]: Told<DayAnswer<part>> & Warned }
     whole: { [part in DayPart]: Told<DayAnswer<part>> & Warned }
@@ -352,6 +386,8 @@ interface Real {
     line: Told<{ id: string; at: string; added: boolean }> & Warned
     seen: Told<{ seen: number; left: number }> & Warned
     after: Told<DayAnswer<'failures'>> & Warned
+    /** The log once the line that is under another one is ticked, after the first. */
+    nested: Told<DayTold['log']> & Warned
   }
   notebooks: {
     none: NotebooksState & Warned
@@ -426,6 +462,7 @@ export const entryOf = (name: keyof typeof answers.schedule.entry): WholeEntry =
 /** A day as each of its parts is told: of a level that holds nothing, and of one with some of everything. */
 export type DayTold = { [part in DayPart]: DayAnswer<part> & { [one in part]: DayParts[one] } }
 export const DAYS = { empty: REAL.today.empty as DayTold, whole: REAL.today.whole as DayTold }
+export const NESTED = REAL.today.nested as DayTold['log']
 export const LOOK = REAL.storage.doctor.look as Look
 export const artifactOf = (name: keyof typeof answers.artifact): ArtifactPage => REAL.artifact[name] as ArtifactPage
 const { vault: V } = REAL

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Screen 1, which the day starts on: the tasks that are due or carried over, today's log, what runs and
-// what failed, and what else needs a look. Looking at it makes nothing and is no run. Each part is asked
+// Screen 1, which the day starts on: today's schedule, the tasks that are due or carried over, today's
+// log, what runs and what failed, and what else needs a look. Looking at it makes nothing and is no run. Each part is asked
 // for by itself (`parts.ts`).
 //
 // Another part is a line in `parts.ts` and a card here: see plugins/day/README.md.
@@ -32,6 +32,7 @@ import PipelinesCard from './PipelinesCard.vue'
 import { lineOf, standing, wordsOf } from './plan'
 import RunAbout from './RunAbout.vue'
 import RunningCard from './RunningCard.vue'
+import ScheduleCard from './ScheduleCard.vue'
 import type { About, Answer, Log, PlanLine, Ticked } from './shapes'
 import { sayEnd } from './started'
 import TasksCard from './TasksCard.vue'
@@ -175,6 +176,7 @@ const backup = computed(() => !parts.backup.is || !!parts.backup.failure || part
         <PipelinesCard :level="level" :part="parts.pipelines" @run="about = { type: 'pipeline', name: $event }" />
       </div>
       <div class="day-side">
+        <ScheduleCard :level="level" :part="parts.schedule" />
         <InboxCard :level="level" :part="parts.inbox" />
         <BackupCard v-if="backup" :level="level" :part="parts.backup" />
       </div>

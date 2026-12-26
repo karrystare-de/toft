@@ -3,8 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pageActs } from '../src/keys'
 import { WORDS } from '../src/screens/today/parts'
-import type { Failed, Going, PlanLine } from '../src/screens/today/shapes'
-import { type DayTold, DAYS, madeOf, REAL, taskOf } from './answers'
+import type { Failed, Going, PlanLine, Scheduled } from '../src/screens/today/shapes'
+import { type DayTold, DAYS, madeOf, NESTED, REAL, taskOf } from './answers'
 import { type Answers, type Asked, callOf, close, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 const AT = '/api/levels/acme'
@@ -80,6 +80,7 @@ const rows = (page: ShownPage, title: string) => [...card(page, title).querySele
 const headline = (page: ShownPage) => page.all('main .page .muted')[0]?.textContent
 const TASKS = 'Tasks due or carried over'
 const LOG = 'Today’s daily log'
+const SCHEDULE = 'Schedule'
 const gone = () => refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.')
 
 describe('what the day holds', () => {
@@ -87,6 +88,7 @@ describe('what the day holds', () => {
     const page = await show()
     expect(page.all('h1')[0]?.textContent).toBe('Today')
     expect(headline(page)).toBe('Tuesday 22 December 2026 · week 52 · 1 task late · 1 to chase · 2 failures to look at · 1 job running')
+    expect(rows(page, SCHEDULE)).toHaveLength(7)
     expect(rows(page, TASKS)).toHaveLength(4)
     expect(said(page, TASKS)).toContain('1 late, 2 due today, 1 to chase')
     expect(rows(page, TASKS)[0]).toContain('Load the <b>ledger</b>')
@@ -102,6 +104,7 @@ describe('what the day holds', () => {
     day = copy(EMPTY)
     const page = await show()
     expect(headline(page)).toBe('Tuesday 22 December 2026 · week 52 · nothing late, failed or running')
+    expect(said(page, SCHEDULE)).toContain('Nothing is on today. Plan something in Schedule.')
     expect(said(page, TASKS)).toContain('Nothing is late or due today. Give a task a day in Tasks')
     expect(said(page, LOG)).toContain('No log for today yet. It starts from the daily log template.')
     expect(said(page, 'Running jobs')).toContain('Nothing is running.')
@@ -366,6 +369,104 @@ describe('the day', () => {
   })
 })
 
+describe('the schedule', () => {
+  const entries = () => day.schedule.schedule.entries
+  const named = (title: string): Scheduled => nth(entries().filter((one) => one.title === title))
+  const link = (page: ShownPage, title: string) => nth([...card(page, SCHEDULE).querySelectorAll('a')].filter((one) => one.textContent === title))
+
+  it('stands by the hour, with what is over, on now and next', async () => {
+    const page = await show()
+    const told = [...card(page, SCHEDULE).querySelectorAll('.day-row')].map((row) => [...row.querySelectorAll('.day-when, a, .pill, .muted')].map((one) => one.textContent))
+    expect(told).toEqual([
+      ['all day', 'Fair', 'takes no time'], ['09:15–09:30', 'Stand-up', 'over', '15 min · every Tue'], ['11:45–12:30', 'DBA <b>review</b>', 'on now', '45 min'], ['14:00–15:00', 'Call the bank', 'next', '1 h'],
+      ['15:30–17:30', 'Focus', 'time block · 2 h'], ['17:00', 'Close the quarter', 'deadline'], ['from 22:00', 'Load window', 'time block · 9 h'],
+    ])
+    expect(said(page, SCHEDULE)).toContain('7 entries')
+    const [line] = card(page, SCHEDULE).querySelectorAll('.day-now')
+    expect(line?.textContent).toContain('12:00')
+    expect(line?.previousElementSibling?.textContent).toContain('DBA') // that began before now
+    expect(line?.nextElementSibling?.textContent).toContain('Call the bank')
+    expect(decodeURIComponent(link(page, 'Stand-up').getAttribute('href') ?? '')).toBe(`/l/acme/schedule/${named('Stand-up').id}?on=2026-12-22T09:15`)
+  })
+  it('is joined from its row, by its key too, at the whole address, which is seen before', async () => {
+    const page = await show()
+    const [tip] = [...card(page, SCHEDULE).querySelectorAll('.tip')].filter((one) => one.textContent?.includes('DBA <b>review</b>'))
+    expect(tip?.textContent).toContain('https://meet.example/j/845?pwd=a1')
+    await page.press('Alt+C') // no row has the focus
+    expect(page.tabs).toEqual([])
+    link(page, 'Call the bank').focus()
+    await page.press('Alt+C')
+    expect(page.tabs).toEqual(['https://meet.example/j/9'])
+    const opens = vi.fn()
+    vi.stubGlobal('open', opens)
+    link(page, 'DBA <b>review</b>').focus()
+    await page.press('Alt+C')
+    expect(opens).toHaveBeenCalledExactlyOnceWith('https://meet.example/j/845?pwd=a1', '_blank', 'noopener,noreferrer')
+    link(page, 'Close the quarter').focus() // it has no address
+    await page.press('Alt+C')
+    expect(opens).toHaveBeenCalledOnce()
+  })
+  it('leaves its key to a running job that has the focus, which is asked about', async () => {
+    const page = await show()
+    nth(page.all('[data-rows=running] a')).focus()
+    await page.press('Alt+C')
+    expect(page.tabs).toEqual([])
+    expect(page.button('Cancel job')).toBeTruthy()
+  })
+  it('opens nothing but an address of the web', async () => {
+    named('DBA <b>review</b>').join = 'file:///C:/Windows/notepad.exe'
+    const page = await show()
+    link(page, 'DBA <b>review</b>').focus()
+    await page.press('Alt+C')
+    expect(page.tabs).toEqual([])
+    expect(page.text).toContain('There is no web address to open.')
+  })
+  it('of which something could not be read never says that nothing is on', async () => {
+    day = copy(EMPTY)
+    Object.assign(day.schedule, { not_whole: ['schedule'], warnings: [{ code: 'ENTRY_DAMAGED', message: '1 entry(s) are left out: toft can’t read their repeat rule', hint: 'See which.', category: 'conflict' }] })
+    const page = await show()
+    expect(said(page, SCHEDULE)).toContain('1 entry(s) are left out')
+    expect(said(page, SCHEDULE)).toContain('there may be more')
+    expect(said(page, SCHEDULE)).not.toContain('Nothing is on')
+  })
+  it('that is long leaves out what is over first, and says how many there are', async () => {
+    const over = named('Stand-up')
+    entries().splice(1, 0, ...Array.from({ length: 6 }, (_, at) => ({ ...over, id: `early${at}`, title: `Early ${at}`, series: false })))
+    const page = await show()
+    const seen = rows(page, SCHEDULE).join(' ')
+    expect(rows(page, SCHEDULE)).toHaveLength(8)
+    expect(seen).toContain('Fair')
+    expect(seen).toContain('Load window')
+    expect(seen).not.toContain('Early 4')
+    expect(said(page, SCHEDULE)).toContain('13 entries')
+    await page.click(page.button('Show 5 more'))
+    expect(rows(page, SCHEDULE)).toHaveLength(13)
+  })
+  it('has what time it is after the last one, when nothing comes any more', async () => {
+    day.schedule.schedule.entries = entries().filter((one) => one.state === 'over' || one.state === 'on now')
+    const page = await show()
+    const [line, ...others] = card(page, SCHEDULE).querySelectorAll('.day-now')
+    expect(others).toEqual([])
+    expect(line?.previousElementSibling?.textContent).toContain('DBA')
+    expect(line?.nextElementSibling?.textContent).toBe('Open the schedule')
+  })
+  it('has Personal’s beside a tenant’s, read-only, and says what the clocks do', async () => {
+    Object.assign(named('Focus'), { title: 'personal:Focus', id: 'personal:F1', level: 'personal', read_only: true, clock: 'America/New_York', clock_at: '08:30', notes: ['the clocks go back while it lasts: it ends at 17:30'] })
+    const page = await show()
+    const [row] = rows(page, SCHEDULE).filter((one) => one.includes('Focus'))
+    expect(row).toContain('Personal')
+    expect(row).toContain('08:30 in America/New_York')
+    expect(row).toContain('The clocks go back while it lasts: it ends at 17:30.')
+    expect(row).not.toContain('personal:')
+  })
+  it('of an archived tenant is joined all the same', async () => {
+    const page = await show({ '/api/start': { ...START, levels: [nth(START.levels), level('acme', 2, 'blue', { status: 'archived', archived_at: '2026-12-01T00:00:00+00:00' })] } })
+    link(page, 'Call the bank').focus()
+    await page.press('Alt+C')
+    expect(page.tabs).toHaveLength(1)
+  })
+})
+
 describe('a tick', () => {
   const FIGURES = 'Send the figures'
   const ID = nth(WHOLE.tasks.tasks.due.filter(({ title }) => title === FIGURES)).id
@@ -554,6 +655,19 @@ describe('a tick', () => {
     await go()
     expect(posted(page, '/today/tick').map((body) => (body as { line: number }).line)).toEqual([3, 4])
     expect(boxes().map(({ checked }) => checked)).toEqual([true, true])
+  })
+  it('of a line, and of the one that it is under before the log is read again, is of each that was pressed', async () => {
+    const { held, go } = slowly(`POST ${AT}/today/tick`)
+    const page = await show(held)
+    await page.click(boxOf(page, 'Tick it: and answer Ana'))
+    await page.click(boxOf(page, 'Tick it: Read <i>the</i> mail'))
+    await go()
+    day.log = copy(NESTED) // what the server's own log is after the first
+    await go()
+    expect(posted(page, '/today/tick').map((body) => (body as { line: number }).line)).toEqual([7, 6])
+    expect(day.log.log.plan.filter(({ ticked }) => ticked).map(({ line }) => line)).toEqual([3, 5, 6, 7])
+    expect(page.text).not.toContain('was changed since it was listed')
+    expect(rows(page, LOG).join()).not.toContain('being ticked…')
   })
   it('leaves the focus in the plan: on the next line that can be ticked, else on the one before, else on the line', async () => {
     const line = nth(day.log.log.plan)
@@ -1019,7 +1133,7 @@ describe('the last backup', () => {
     close()
     day.backup = copy(EMPTY.backup)
     day.backup.backup = { newest: '2026-12-21T15:00:00.000+00:00', old: false, problems: [] }
-    expect((await show()).all('.day-side h2').map((one) => one.textContent)).toEqual(['Inbox'])
+    expect((await show()).all('.day-side h2').map((one) => one.textContent)).toEqual(['Schedule', 'Inbox'])
     close()
     const failing = await show({ [`${AT}/today/backup`]: gone })
     expect(said(failing, 'Last backup')).toContain('its catalog can’t be read')

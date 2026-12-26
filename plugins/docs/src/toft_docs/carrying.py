@@ -213,10 +213,15 @@ def take_back(
         out = taken_out(catalog, row, now.text)
         removed, stay = out.gone, out.stay
         if not removed:
+            why = "the lines were changed since, or are gone"
+            if not out.is_sure:
+                why = (
+                    "a line that says the same came or went since, so which was ticked isn't known"
+                )
             raise HandlerError(
                 ErrorCategory.CONFLICT,
                 "CHANGED_SINCE",
-                "it can't be undone any more: the lines were changed since, or are gone",
+                f"it can't be undone any more: {why}",
                 f"Change the log as you want it now: toft docs edit {row.document_id}",
             )
         return out.text

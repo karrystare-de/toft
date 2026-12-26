@@ -82,6 +82,7 @@ SAME = {
     "created_at": "2026-12-22T14:00:00.000+00:00",
     "last_good_at": "2026-12-22T14:00:00.000+00:00",
     "updated_at": "2026-12-22T14:00:00.000+00:00",
+    "said_at": "2026-12-22T14:00:00.000+00:00",
     "closed_at": "2026-12-22T14:00:00.000+00:00",
     "saved_at": "2026-12-22T14:00:00.000+00:00",
     "baseline_saved_at": "2026-12-22T14:00:00.000+00:00",
@@ -1252,6 +1253,84 @@ def inbox_of(browser: Browser) -> dict[str, Any]:
     }
 
 
+def templates_of(browser: Browser) -> dict[str, Any]:
+    """What is said of templates: the built-in ones, one of the tenant's own with a field and two
+    versions, two of personal's own (one that the tenant has another in place of, and one that is
+    copied), and what a save, the way back and each refusal say."""
+
+    def ask(path: str, body: dict[str, Any] | None = None, level: str = "acme") -> Any:
+        at = f"/api/levels/{level}/templates{path}"
+        return (browser.get(at) if body is None else browser.post(at, body)).json()
+
+    builtin = {"list": ask(""), "page": ask("/decision")}
+    why = "# {{title}}\n\n<b>{{date}}</b>, for {{initiative}}\n\n## Why\n\n## What then\n"
+    for name in ("decision", "runbook"):
+        ask(f"/{name}/save", {"text": f"# {{{{title}}}}\n\n## Of {name}\n"}, "personal")
+    fields = {"fields": {"outcome": "kept|dropped"}, "field_help": {"outcome": "How it ended"}}
+    first = ask("/decision/save", {"text": why, "after": 0, **fields})
+    saved = ask("/decision/save", {"text": f"{why}\n## Later\n", "after": 1})
+    theirs = ask("/personal%3Arunbook")
+    copy = browser.post("/api/levels/acme/use", {"of": theirs["id"]}).json()
+    said = {
+        "builtin": builtin,
+        "first": first,
+        "saved": saved,
+        "same": ask("/decision/save", {"after": 2}),
+        "list": ask(""),
+        "personal": ask("", level="personal"),
+        "counts": ask("/counts"),
+        "page": ask("/decision"),
+        "earlier": ask("/decision?from_version=1"),
+        "theirs": theirs,
+        "copied": ask("/runbook"),
+        "copied_from": ask("/personal%3Arunbook"),
+        "copy": copy,
+        "versions": ask("/decision/versions"),
+        "unknown": ask("/decision/save", {"text": "# {{titel}}\n"}),
+        "unnamed": ask("/decision/save", {"text": "## Why\n\n##\n"}),
+        "changed": ask("/decision/save", {"text": "## Mine\n", "after": 1}),
+        "warned": ask("/daily-log/save", {"text": "## Plan\n"}),
+    }
+    return said | {"reset": ask("/decision/reset", {"after": 2})}
+
+
+def review_of() -> dict[str, Any]:
+    """What is said of a Review queue that has something in each of its lists, and of one that has
+    nothing; and what each of its changes and a refusal say."""
+    make_tenants("queue")
+    at = "/api/levels/queue"
+    with over_own_sessions(selected="queue") as browser:
+
+        def post(path: str, **body: Any) -> Any:
+            return browser.post(f"{at}/{path}", body).json()
+
+        empty = browser.get(f"{at}/review-queue").json()
+        post("inbox/capture", text="Sales load <b>failed</b> with ORA-01555")
+        who = "- [ ] Who <b>owns</b> it?\n  Ask Bo.\n"
+        text = f"# Lake\n\n## Open questions\n\n{who}- [ ] Until when?\n- [x] Where?\n"
+        asks = post("documents/new", title="Lake", kind="decision", text=text)
+        ages = {"How rates are loaded": 99, "Lanes": 200}
+        old = [post("documents/new", title=title, kind="runbook")["id"] for title in ages]
+        path = toft_home() / "tenants/queue/catalogs/artifacts.sqlite"
+        post(f"artifacts/{asks['id']}/link", type="relates_to", target=old[0])
+        with closing(sqlite3.connect(path)) as con, con:
+            for id_, days in zip(old, ages.values(), strict=True):
+                then = (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="milliseconds")
+                con.execute("UPDATE artifacts SET updated_at = ? WHERE id = ?", (then, id_))
+        found = browser.get(f"{at}/review-queue").json()
+        (one,) = found["questions"]
+        key = one["questions"][0]["key"]
+        right = post("review-queue/still-right", thing=old[0])
+        return {
+            "empty": empty,
+            "found": found,
+            "counts": browser.get(f"{at}/review-queue/counts").json(),
+            "right": right | {"again": "2027-03-22"},
+            "ticked": post("review-queue/tick", doc=asks["id"], key=key),
+            "refused": post("review-queue/tick", doc=asks["id"], key=key),
+        }
+
+
 def initiatives_of(browser: Browser) -> dict[str, Any]:
     """What is said of initiatives: one with a task, a document, a project, a query and a run, one
     that is paused, one that is archived and one of personal's, and each change of one."""
@@ -1763,6 +1842,7 @@ END:VEVENT\r
 BEGIN:VEVENT\r
 UID:day\r
 DTSTART;VALUE=DATE:20270112\r
+TRANSP:TRANSPARENT\r
 SUMMARY:Office closed\r
 END:VEVENT\r
 %sBEGIN:VEVENT\r
@@ -1860,6 +1940,8 @@ def schedule_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, 
         }
         made = post("schedule/create", title="Lunch", day="2027-01-05", at="12:00")
         edit = get(f"schedule/{made['id']}")["edit"]
+        with Session("personal", opened_by="script") as mine:  # it is in no other tenant's day
+            mine.dispatch("schedule.remove", entry="Dentist").raise_for_error()
         lunch = f"schedule/{made['id']}"
         moved = post(f"{lunch}/update", at="12:30", seen=edit)
         return said | {
@@ -1878,9 +1960,9 @@ def schedule_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, 
 
 def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """What is said of a day, 22 December 2026 at noon, in a tenant of its own: before there is
-    anything, and with tasks of each kind, a log whose plan links to some, a job, failures from
-    before a week away, captures, and what a tick and "Seen" answer. The pipelines that are behind
-    are `pipelines_of`'s."""
+    anything, and with entries of the schedule, tasks of each kind, a log whose plan links to
+    some, a job, failures from before a week away, captures, and what a tick and "Seen" answer.
+    The pipelines that are behind are `pipelines_of`'s."""
     at, noon = "/api/levels/depot", datetime(2026, 12, 22, 12).astimezone(UTC)
     parts = tuple(PARTS)  # each has its card: `today.test.ts` holds the page's to these
 
@@ -1895,13 +1977,15 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
             return {name: moment(one, name) for name, one in value.items()}
         if isinstance(value, list):
             return [moment(one) for one in value]
+        if key in {"start", "end", "now"} and "T" in str(value):  # noon is `at` everywhere
+            return f"{value[:16]}-02:00"
         when = {"ended_at", "last_at", "since", "back_to"}
         return SAME["started_at"] if key in when and value else value
 
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="depot").raise_for_error()
     with monkeypatch.context() as patch, Session("depot", "prod", opened_by="script") as s:
-        for module in ("day", "docs", "inbox"):
+        for module in ("day", "docs", "inbox", "schedule"):
             patch.setattr(f"toft_{module}.clock.now", lambda: noon)
         patch.setattr("toft_work.clock.now", lambda: noon.astimezone())
         empty = day()
@@ -1912,6 +1996,17 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
         def task(title: str, due: str, **more: Any) -> str:
             return do("work.create", title=title, due=due, **more)["id"]
 
+        def entry(title: str, at: str | None, **more: Any) -> None:
+            do("schedule.create", title=title, day=more.pop("day", "today"), at=at, **more)
+
+        entry("Stand-up", "09:15", day="2026-12-15", length="15 min", repeat="weekly")
+        call = "Bring <i>the</i> figures. https://meet.example/j/845?pwd=a1"
+        entry("DBA <b>review</b>", "11:45", length="45 min", description=call)
+        entry("Call the bank", "14:00", length="1 h", description="https://meet.example/j/9")
+        entry("Focus", "15:30", length="2 h", kind="time_block")
+        entry("Close the quarter", "17:00", kind="deadline")
+        entry("Fair", None, all_day=True, free=True)
+        entry("Load window", "22:00", length="9 h", kind="time_block")
         do("runs.preset_save", name="scopes", operation="storage.list", params={})
         do("runs.preset_run", name="scopes")
         load = [{"id": "s1", "op": "lake", "inputs": [], "args": {"table": "sales.orders"}}]
@@ -1969,6 +2064,9 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
             "seen": post("today/seen", runs=[missed]),
             "after": browser.get(f"{at}/today/failures").json(),
         }
+        nested = next(one for one in whole["log"]["log"]["plan"] if one["deep"])
+        post("today/tick", **asked | {"line": nested["line"], "key": nested["key"], "closes": ""})
+        said["nested"] = browser.get(f"{at}/today/log").json()
     return moment(said)
 
 
@@ -2149,6 +2247,8 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "calls": numbered(get("calls")["calls"]),
                 "inbox": inbox_of(browser),
                 "schedule": schedule_of(browser, monkeypatch),
+                "templates": templates_of(browser),
+                "review": review_of(),
                 "today": today_of(browser, start_job, monkeypatch),
             }
         )

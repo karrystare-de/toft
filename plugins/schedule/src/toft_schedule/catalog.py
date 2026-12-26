@@ -3,12 +3,12 @@ tool.
 
 An entry is kept under its artifact's id. Its title, tags and links are the artifact's and are not
 repeated here. What is here: what it is (`kind`), when (`start`, `zone`, `fold`, `length`:
-`toft_schedule.times`), how it repeats and the last day it does (`last`), its description, and the
-event of a calendar file it was read from (`uid`).
+`toft_schedule.times`), whether it takes no time (`free`), how it repeats and the last day it does
+(`last`), its description, and the event of a calendar file it was read from (`uid`).
 
 `days` holds what is different on one day of a series, under the day's date in the series: that it
-is `gone`, or its own title, kind, time and description, each NULL where it is as the series says.
-`notes` says which document has the meeting notes of a day, by the same date.
+is `gone`, or its own title, kind, time, `free` and description, each NULL where it is as the series
+says. `notes` says which document has the meeting notes of a day, by the same date.
 
 `edit` is the run that last changed an entry or one of its days, so a change that was worked out
 from what it held a moment ago is made only while it still holds that. An undo gives it back with
@@ -50,6 +50,7 @@ MIGRATIONS = (
         zone TEXT,
         fold INTEGER NOT NULL DEFAULT 0 CHECK (fold IN (0, 1)),
         length INTEGER NOT NULL,
+        free INTEGER NOT NULL DEFAULT 0 CHECK (free IN (0, 1)),
         repeat TEXT,
         last TEXT CHECK (last IS date(last)),
         description TEXT NOT NULL DEFAULT '',
@@ -69,9 +70,10 @@ MIGRATIONS = (
         zone TEXT,
         fold INTEGER NOT NULL DEFAULT 0 CHECK (fold IN (0, 1)),
         length INTEGER,
+        free INTEGER CHECK (free IN (0, 1)),
         description TEXT,
         PRIMARY KEY (entry, day),
-        CHECK (gone = 0 OR ifnull(title, ifnull(kind, ifnull(start, description))) IS NULL),
+        CHECK (gone = 0 OR coalesce(title, kind, start, free, description) IS NULL),
         CHECK ((start IS NULL) = (length IS NULL) AND (start IS NOT NULL OR zone IS NULL)),
         CHECK (start IS NULL OR
             CASE WHEN zone IS NULL THEN start IS date(start) AND length > 0 AND fold = 0
@@ -111,6 +113,7 @@ class EntryRow:
     kind: str = "meeting"
     zone: str | None = None
     fold: int = 0
+    free: int = 0
     repeat: str | None = None
     last: str | None = None
     description: str = ""
@@ -135,6 +138,7 @@ class DayRow:
     zone: str | None = None
     fold: int = 0
     length: int | None = None
+    free: int | None = None
     description: str | None = None
 
     @property
@@ -147,8 +151,8 @@ class DayRow:
     def own(self) -> dict[str, Any]:
         """What it has of its own, as `changes` keeps it."""
         return {name: value for name, value in asdict(self).items()
-                if name not in ("entry", "day") and value not in (None, 0)
-                or name == "length" and value is not None}  # fmt: skip
+                if name not in ("entry", "day") and value is not None
+                and (value != 0 or name in ("length", "free"))}  # fmt: skip
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -281,6 +285,14 @@ class ScheduleCatalog(Catalog):
         sql = f"SELECT * FROM entries WHERE uid IN {_AMONG}"
         found = self.query(sql, (json.dumps(list(uids)),), row=EntryRow)
         return {row.uid: row for row in found if row.uid is not None}
+
+    def days_alone(self) -> list[tuple[str, str, EntryRow]]:
+        """The entries that a file had as one day of a series and no more: each with the series and
+        the day, as the file names them."""
+        found = self.query("SELECT * FROM entries WHERE instr(uid, char(10)) ORDER BY uid", (),
+                           row=EntryRow)  # fmt: skip
+        parts = [((row.uid or "").partition("\n"), row) for row in found]
+        return [(series, day, row) for (series, _, day), row in parts]
 
     def between(self, start: date, end: date) -> list[EntryRow]:
         """The entries that may be on a day from `start` to `end`, by any clock: a changed day of

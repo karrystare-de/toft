@@ -52,6 +52,11 @@ describe('the week', () => {
     expect(page.asked.filter(({ method, path }) => method !== 'GET' && path.startsWith('/api/levels'))).toEqual([]) // to look records no run
   })
 
+  it('draws what takes no time without a colour, and says so in its name', async () => {
+    const entries = week.entries.map((one) => ({ ...one, free: one.title === 'Year-end freeze' || one.kind === 'deadline' }))
+    const page = await open(WEEK, { ...SCHEDULED, [AT]: { ...week, entries } })
+    expect(page.all('.entry-link.is-free').map((one) => one.getAttribute('aria-label'))).toEqual(['Year-end freeze, time block, Fri 25 Dec to Sun 27 Dec, takes no time'])
+  })
   it('is this week at the screen’s own address, and the days are walked by the week', async () => {
     const page = await open('/l/acme/schedule', SCHEDULED)
     expect(page.button('This week').getAttribute('aria-current')).toBe('true')
@@ -164,6 +169,9 @@ describe('the month', () => {
       [['2 / 4', '‹ On call, until 08:00']], [['4 / 6', '22:00 Load']],
     ])
     expect(page.all('.month-day').filter((day) => day.textContent?.includes('Late'))).toHaveLength(1)
+    // and what is a bar is in no day's own list too
+    expect(page.all('.month-day').filter((day) => /On call|Load/.test(day.textContent ?? ''))).toEqual([])
+    expect(page.all('.entry-link')).toHaveLength(3)
     expect(page.the('.entry-bar a', 'On call').getAttribute('aria-label')).toContain('Fri 29 Jan 2027 17:00–08:00 on Tue 2 Feb 2027')
   })
 
@@ -203,6 +211,22 @@ describe('what is on now, and next', () => {
     expect(page.tabs).toEqual([])
     await page.press('Alt+C')
     expect(page.tabs).toEqual(['https://meet.example/j/845?pwd=a1'])
+    const opens = vi.fn()
+    vi.stubGlobal('open', opens)
+    await page.press('Alt+C')
+    // the page there gets neither a hold of the console nor its address
+    expect(opens).toHaveBeenCalledExactlyOnceWith('https://meet.example/j/845?pwd=a1', '_blank', 'noopener,noreferrer')
+    expect(page.the('.entry-box', 'Grants review').querySelector('.entry-acts button')?.textContent).toContain('https://meet.example/j/845?pwd=a1')
+  })
+  it('is asked for again after a change', async () => {
+    const page = await open(WEEK, { ...SCHEDULED, ...takes(idOf('Stand-up')) })
+    entry(page, 'Stand-up').focus()
+    await keys(page, ' ', 'ArrowDown')
+    const today = () => weeksAsked(page).filter((when) => when === 'today').length
+    const before = today()
+    page.answers[AT] = (asked: Asked) => ({ ...daysAsked(asked), ...(asked.query.when === 'today' && { entries: [{ ...week.entries.find((one) => one.id === REVIEW), title: 'Moved to now', at: '10:00', until: '10:30', start: '2026-12-24T10:00+01:00', end: '2026-12-24T10:30+01:00' }] }) })
+    await page.press(' ')
+    expect([today(), page.the('.next-up', '').textContent]).toEqual([before + 1, expect.stringContaining('next is Moved to now')])
   })
   it('opens nothing but an address of the web', async () => {
     const page = await open(WEEK, { ...SCHEDULED, [AT]: (asked: Asked) => {
@@ -264,6 +288,32 @@ describe('an entry that is moved', () => {
     await page.press(' ')
     expect(bodies(page, '/update')).toEqual([{ day: '2026-12-24', at: '10:45', length: '30 min', seen: editOf('Stand-up') }])
     expect(page.the('.notice', '').textContent).toContain('(schedule.update).')
+  })
+  it('says what the change makes of it, and which days stay as they were', async () => {
+    const page = await open(WEEK, { ...SCHEDULED, ...takes(idOf('Stand-up'), () => ({ ...REAL.schedule.moved, notes: ['its first day is there too'], stays: ['Thu 31 Dec stays at 10:00'], ...undoneBy() })) })
+    entry(page, 'Stand-up').focus()
+    await keys(page, ' ', 'ArrowDown', ' ')
+    expect(page.the('.notice', '').textContent).toContain('(schedule.update). Its first day is there too. Thu 31 Dec stays at 10:00.')
+  })
+  it('is never left in the air: Tab goes nowhere while one is, and a press of the mouse puts it back', async () => {
+    const page = await open(WEEK, SCHEDULED)
+    entry(page, 'Stand-up').focus()
+    await keys(page, ' ', 'ArrowRight')
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    entry(page, 'Stand-up').dispatchEvent(tab)
+    await settled()
+    expect([tab.defaultPrevented, page.the('.moving', '').textContent?.includes('Thu 24 Dec')]).toEqual([true, true])
+    page.the('h1', '').dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await settled()
+    expect([entry(page, 'Stand-up').getAttribute('aria-label')?.includes('Wed 23 Dec 10:15'), page.all('.moving')]).toEqual([true, []])
+    expect(bodies(page, '/update')).toEqual([])
+  })
+  it('stays picked up while Space is held', async () => {
+    const page = await open(WEEK, SCHEDULED)
+    entry(page, 'Stand-up').focus()
+    await page.press(' ')
+    await page.press(' ', undefined, true)
+    expect(page.the('.moving', '').textContent).toContain('“Stand-up”')
   })
   it('stands where it was after Esc, or when it is set down there', async () => {
     const page = await open(WEEK, SCHEDULED)
@@ -360,6 +410,7 @@ describe('an entry that is moved', () => {
     entry(page, 'Dentist').focus()
     await page.press(' ')
     expect(page.the('.notice', '').textContent).toContain('Personal’s is read-only in acme: open it in Personal.')
+    expect(page.the('.entry-box', 'Dentist').textContent).not.toContain('Notes') // they would be the tenant's
     page.link('Hold the totals against last month, a task').focus()
     await page.press(' ')
     expect(page.the('.notice', '').textContent).toContain('Its due date is changed on its own page')
@@ -379,6 +430,23 @@ describe('an entry that is moved', () => {
     hand('drop', page.the('.timetable-day', 'Fri 25 Dec'), data)
     await settled()
     expect(bodies(page, '/update')).toEqual([{ day: '2026-12-25', at: '14:15', seen: editOf('Stand-up') }])
+  })
+  it('stays under the mouse where that has it: in its middle, or on the last of its days', async () => {
+    const page = await open(WEEK, { ...SCHEDULED, ...takes(idOf('Stand-up')), ...takes(idOf('Year-end')) })
+    const drag = async (one: Element, from: object, onto: Element, to: object) => {
+      const dataTransfer = { types: ['text/plain'], items: [], getData: () => '', setData: () => undefined }
+      one.dispatchEvent(Object.assign(new Event('dragstart', { bubbles: true }), { clientX: 0, clientY: 0, ...from, dataTransfer }))
+      onto.dispatchEvent(Object.assign(new Event('dragover', { bubbles: true, cancelable: true }), { clientX: 0, clientY: 0, ...to, dataTransfer }))
+      hand('drop', onto, dataTransfer as unknown as DataTransfer)
+      await settled()
+    }
+    // half an hour (25 px) into it, over 14:45 of the other day: it begins at 14:15
+    await drag(entry(page, 'Stand-up'), { clientY: 25 }, page.the('.timetable-day', 'Fri 25 Dec'), { clientY: 14.75 * 50 })
+    // a bar of three days that is held on its last one, over the Thursday
+    const bar = entry(page, 'Year-end freeze')
+    bar.getBoundingClientRect = () => new DOMRect(300, 0, 300, 25)
+    await drag(bar, { clientX: 550 }, page.the('.timetable-cell', 'Thu 24 Dec'), {})
+    expect(bodies(page, '/update')).toEqual([{ day: '2026-12-25', at: '14:15', seen: editOf('Stand-up') }, { day: '2026-12-22', seen: editOf('Year-end') }])
   })
   it('is walked to by the arrows, by days and within one', async () => {
     const page = await open(WEEK, SCHEDULED)
@@ -426,6 +494,29 @@ describe('the form of an entry', () => {
     await page.press('Ctrl+Enter')
     expect(bodies(page, '/update')).toEqual([])
     expect((document.activeElement as HTMLInputElement).value).toBe('25:00')
+  })
+  it('that was saved, and only the answer was lost, says so and closes', async () => {
+    const page = await open(ENTRY, { ...SCHEDULED, [`POST ${AT}/${REVIEW}/update`]: ({ body }: Asked) => {
+      page.drafts.saved('schedule.update', (body as { draft: object }).draft)
+      throw new TypeError('Failed to fetch')
+    } })
+    await page.fill('At', '15:00')
+    await later(200)
+    await page.press('Ctrl+Enter')
+    await later(3000)
+    expect([page.all('.entry-form'), page.the('.notice', '').textContent]).toEqual([[], expect.stringContaining('It was saved after all.')])
+  })
+  it('that is closed before the answer says all the same that it was not saved', async () => {
+    const page = await open(ENTRY, { ...SCHEDULED, [`POST ${AT}/${REVIEW}/update`]: async () => {
+      await new Promise((done) => setTimeout(done, 1000))
+      return refused(409, 'ENTRY_BUSY', 'something else keeps changing the same entries', 'Try it again in a moment.')
+    } })
+    await page.fill('At', '15:00')
+    await later(200)
+    await page.press('Ctrl+Enter')
+    await page.press('Escape')
+    await later(1500)
+    expect(page.the('.notice', '').textContent).toContain('The entry was not saved: something else keeps changing the same entries')
   })
   it('sends a field that was emptied as it is, so that nobody takes it for unchanged', async () => {
     const page = await open(ENTRY, { ...SCHEDULED, [`POST ${AT}/${REVIEW}/update`]: refused(400, 'INVALID_PARAMS', '`at` is empty', 'Say when it begins.') })
@@ -521,6 +612,40 @@ describe('the form of an entry', () => {
     await page.press('Ctrl+Enter')
     expect(bodies(page, '/create')).toEqual([{ title: 'Tax return', kind: 'deadline', day: '2027-03-28', all_day: true }]) // the day that was read
   })
+  it('says that an entry takes no time, and asks what is on beside it then', async () => {
+    const page = await open(WEEK, SCHEDULED)
+    await page.click(page.button('New entry…'))
+    await page.fill('What', 'Lunch is served')
+    await page.click(page.the('.entry-free input', ''))
+    await later(200)
+    expect(bodies(page, '/read').at(-1)).toMatchObject({ free: true })
+    expect(page.the('.entry-command code', '').textContent).toContain('--free')
+    await page.press('Ctrl+Enter')
+    expect(bodies(page, '/create')).toEqual([expect.objectContaining({ title: 'Lunch is served', free: true })])
+    // a deadline takes none anyway: there is nothing to tick, and nothing is sent of it
+    await page.click(page.button('New entry…'))
+    await page.fill('What', 'Tax return')
+    await page.click(page.the('.entry-free input', ''))
+    await page.click(page.the('.entry-form button', 'deadline'))
+    expect(page.all('.entry-free')).toEqual([])
+    await later(200)
+    await page.press('Ctrl+Enter')
+    expect(bodies(page, '/create')[1]).not.toHaveProperty('free')
+  })
+  const ticked = (page: ShownPage) => (page.the('.entry-free input', '') as HTMLInputElement).checked
+  it('gives one day of a series its time again', async () => {
+    const free = { ...entryOf('day'), free: true }
+    const page = await open(ENTRY, { ...SCHEDULED, [`${AT}/${REVIEW}`]: free })
+    expect(ticked(page)).toBe(true)
+    await page.click(page.the('.entry-free input', ''))
+    await later(2000)
+    await page.press('Escape')
+    await page.click(entry(page, 'Grants review')) // what was typed is there again, a tick too
+    expect(ticked(page)).toBe(false)
+    await later(600) // a box takes no yes before it could be read
+    await page.press('Ctrl+Enter')
+    expect(bodies(page, '/update')).toEqual([{ free: false, on: '2026-12-24T14:30', seen: free.edit }])
+  })
   it('keeps what was typed after Esc, and has it again', async () => {
     const page = await open(WEEK, SCHEDULED)
     await page.click(page.button('New entry…'))
@@ -590,9 +715,11 @@ describe('the form of an entry', () => {
   })
   it('of Personal’s is there to read, and leads to where it is changed', async () => {
     const id = idOf('Dentist')
-    const page = await open(`/l/acme/schedule/${encodeURIComponent(id)}`, SCHEDULED)
+    const address = `schedule/${encodeURIComponent(id)}`
+    const page = await open(`/l/acme/${address}`, { ...SCHEDULED, [`/api/levels/acme/${address}`]: { ...REAL.schedule.entry.personals, free: true } })
     const box = page.the('dialog', '')
     expect(box.textContent).toContain('Personal’s is read-only in acme')
+    expect(box.textContent).toContain('12:00-13:00, takes no time')
     expect(box.querySelectorAll('input, textarea')).toHaveLength(0)
     expect(page.link('Open in Personal').getAttribute('href')).toBe(`/l/personal/schedule/${id.slice(9)}`)
   })
@@ -642,6 +769,9 @@ describe('time for a task', () => {
     expect(page.button('Set it aside').getAttribute('aria-disabled')).toBe('true')
     await page.click(page.button('30 min'))
     expect(page.the('.set-aside', '').textContent).toContain('It is due tomorrow. That is 3 days after it is due.')
+    page.answers[`${AT}/free`] = () => new Promise(() => undefined)
+    await page.click(page.button('2 h'))
+    expect(page.the('.set-aside', '').textContent).not.toMatch(/Mon 28 Dec|Nothing of/) // that was said of half an hour
   })
   it('is offered in no month, no week that is over, and not where nothing can be changed', async () => {
     const page = await open('/l/acme/schedule?when=2026-12-07', SCHEDULED)
@@ -668,6 +798,7 @@ describe('a calendar file', () => {
     expect(box).toContain('Would be added · 2')
     expect(box).toContain('Kick-off with <b>Contoso</b> meetinghttps://meet.example/kick-off')
     expect(box).toContain('Mon 11 Jan 2027 09:00-09:30 (08:00 in UTC, which it goes by), every Mon, 3 times')
+    expect(box).toContain('Tue 12 Jan 2027, all day, takes no time')
     expect(box).toContain('Here already, left as they are · 1Audit')
     expect(box).toContain('The file says Thu 14 Jan 2027 10:00-11:00.')
     expect(box).toContain('Left out · 1')

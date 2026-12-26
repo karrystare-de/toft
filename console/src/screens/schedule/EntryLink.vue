@@ -3,6 +3,7 @@
 import { computed } from 'vue'
 import { pageIn, withQuery } from '../../levels'
 import { isPersonals } from '../tasks/tasks'
+import { noTime } from './schedule'
 import type { Entry } from './shapes'
 
 const props = defineProps<{ level: string; one: Entry; said: string; how?: string; held?: boolean; gone?: boolean; fixed?: boolean }>()
@@ -12,7 +13,7 @@ const address = computed(() => withQuery(pageIn(props.level, 'schedule', props.o
 
 <template>
   <a
-    class="entry-link" :class="[isPersonals(one) && level !== 'personal' ? 'is-personals' : `is-${one.kind}`, { 'is-fixed': fixed, 'is-held': held, 'is-gone': gone }]" :href="address"
+    class="entry-link" :class="[isPersonals(one) && level !== 'personal' ? 'is-personals' : `is-${one.kind}`, { 'is-free': noTime(one), 'is-fixed': fixed, 'is-held': held, 'is-gone': gone }]" :href="address"
     :aria-label="said" :aria-describedby="how" :title="said" :draggable="!fixed" @click.exact.prevent="emit('open')"
   ><slot /></a>
 </template>

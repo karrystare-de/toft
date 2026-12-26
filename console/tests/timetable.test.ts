@@ -5,7 +5,7 @@ import type { Entry } from '../src/screens/schedule/shapes'
 
 const TODAY = '2026-12-24'
 const entry = (at: string | null, until: string | null, more: Partial<Entry> = {}): Entry => ({
-  id: 'A', on: 'x', title: 'Review', kind: 'meeting', day: TODAY, at, until, last_day: more.day ?? TODAY, all_day: at === null, minutes: 60, length: '1 h',
+  id: 'A', on: 'x', title: 'Review', kind: 'meeting', free: false, day: TODAY, at, until, last_day: more.day ?? TODAY, all_day: at === null, minutes: 60, length: '1 h',
   start: more.start ?? `${more.day ?? TODAY}T${at ?? ''}`, end: more.end ?? `${more.last_day ?? more.day ?? TODAY}T${until ?? at ?? ''}`, repeats: null, series: false, changed: false, clock: null, clock_at: null, notes: [], join: null, document: null, edit: 'R', level: 'tenant', read_only: false, ...more,
 })
 const drawn = (entries: Entry[], day = TODAY) => partsOf(entries, day).map(({ from, to, column, columns }) => [timeOf(from), timeOf(to), `${column + 1} of ${columns}`])
@@ -124,6 +124,8 @@ describe('in words', () => {
   it('an entry, whole, for who can’t see where it stands', () => {
     expect(saidOf(entry('14:30', '15:15', { repeats: 'every Thu', changed: true }), TODAY, ['picked up'])).toBe('Review, meeting, Thu 24 Dec 14:30–15:15, every Thu, this day was changed by itself, picked up')
     expect(saidOf(entry(null, null, { id: 'personal:A', title: 'personal:Trip', kind: 'time_block', last_day: '2026-12-26' }), TODAY)).toBe('Trip, time block, Thu 24 Dec to Sat 26 Dec, Personal’s, read-only')
+    expect(saidOf(entry(null, null, { title: 'Birthday', kind: 'time_block', free: true }), TODAY)).toBe('Birthday, time block, Thu 24 Dec all day, takes no time')
+    expect(saidOf(entry('17:00', null, { kind: 'deadline', free: true }), TODAY)).toBe('Review, deadline, Thu 24 Dec 17:00')
   })
 })
 

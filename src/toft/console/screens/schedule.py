@@ -15,7 +15,7 @@ from toft.console.screens.drafts import DRAFT, saved
 from toft.console.screens.fields import invalid
 from toft.core.personal import PERSONAL
 
-WHEN = ("kind", "day", "at", "length", "all_day", "repeat")
+WHEN = ("kind", "day", "at", "length", "all_day", "free", "repeat")
 WHICH = ("on", "every")
 LOOKED = ("dry_run", "since", "leave_out", "seen")  # what an import takes besides its file
 

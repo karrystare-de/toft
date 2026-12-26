@@ -41,7 +41,7 @@ from toft_schedule.catalog import (
     ScheduleCatalog,
 )
 from toft_schedule.entries import Entries, refuse_removed
-from toft_schedule.halfway import Making, settle
+from toft_schedule.halfway import Making, end_undo
 from toft_schedule.params import UndoParams
 
 
@@ -107,7 +107,7 @@ class Undo(ScheduleChange):
                 if left:
                     catalog.begin(request.run_id, stamp(clock.now()), left, back=True)
         # someone may have renamed one just now: theirs stays, which is said
-        warnings = settle(its, request.run_id, left) if left else ()
+        warnings = end_undo(its, request.run_id, left) if left else ()
         told = [id_ for id_ in what.changed if id_ not in what.stages]
         warnings += its.tell(told, request.run_id, what.at)
         report = {"undone": kept.operation, "run_id": kept.run_id, "entries": what.changed,
@@ -190,13 +190,14 @@ def as_left(
         for column, (_, after) in columns.items():
             if getattr(rows[id_], column) != after:
                 said = {
-                    "start": "time",
-                    "zone": "time",
-                    "fold": "time",
-                    "last": "rule",
-                    "repeat": "rule",
+                    "start": "its time",
+                    "zone": "its time",
+                    "fold": "its time",
+                    "free": "whether it takes time",
+                    "last": "its rule",
+                    "repeat": "its rule",
                 }
-                raise changed_since(f"its {said.get(column, column)} was changed again")
+                raise changed_since(f"{said.get(column, f'its {column}')} was changed again")
     for id_, each in what.days.items():
         now = {day.day: day.own for day in days[id_]}
         left = {day: after for day, (_, after) in each.items()}

@@ -28,6 +28,7 @@ REPEAT_HELP = (
     "How it repeats: daily, weekly, monthly, yearly, or a rule such as FREQ=WEEKLY;BYDAY=MO,TH or "
     "FREQ=MONTHLY;BYMONTHDAY=-1;UNTIL=20270331 (in quotes)."
 )
+FREE_HELP = "Whether it takes no time, as a birthday: the free hours pass over it then."
 CLOCK_HELP = (
     "The clock it goes by, by which its time is read: America/New_York, or here. It keeps its time "
     "there when the clocks change here."
@@ -82,6 +83,10 @@ class CreateParams(Params):
     length: str | None = _given(LENGTH_HELP)
     all_day: bool = field(default=False, metadata={"help": "It lasts whole days, with no time."})
     kind: Kind = field(default="meeting", metadata={"help": KIND_HELP})
+    free: bool = field(
+        default=False,
+        metadata={"help": "It takes no time, as a birthday: the free hours pass over it."},
+    )
     repeat: str | None = _given(REPEAT_HELP)
     clock: str | None = _given(f"{CLOCK_HELP} Default: here.")
     about: list[str] | None = _words(f"{ABOUT_HELP} Comma-separated, or repeated.")
@@ -111,6 +116,7 @@ class UpdateParams(EntryParams):
     at: str | None = _given(AT_HELP)
     length: str | None = _given(LENGTH_HELP)
     all_day: bool | None = _given("Whether it lasts whole days, with no time.")
+    free: bool | None = _given(FREE_HELP)
     repeat: str | None = _given(f"{REPEAT_HELP} none makes it repeat no more.")
     clock: str | None = _given(CLOCK_HELP)
     about: list[str] | None = _words(
@@ -136,6 +142,7 @@ class ReadParams(Params):
     at: str | None = _given(AT_HELP)
     length: str | None = _given(LENGTH_HELP)
     all_day: bool | None = _given("Whether it lasts whole days, with no time.")
+    free: bool | None = _given(FREE_HELP)
     repeat: str | None = _given(REPEAT_HELP)
     clock: str | None = _given(CLOCK_HELP)
 
@@ -266,4 +273,7 @@ class ListParams(Params):
     title: str | None = _words("Only those with these words in their title, in any order and case.")
     level: Literal["tenant", "personal"] | None = _given(
         "Only this level's (default: from a tenant, personal's too)."
+    )
+    tasks: bool = field(
+        default=True, metadata={"help": "Also the open tasks that are due on those days."}
     )

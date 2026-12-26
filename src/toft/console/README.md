@@ -166,14 +166,17 @@ address for good, stop the console and delete `console.json`.
   is in the trash the page says so, and until when it is kept, and leads to where it is restored: the
   level's Trash, with its name looked for, or the document's own page. **Unarchive** and the stage wait
   until it is back, as they would bring nothing back.
-- **Today** (screen 1) is where the console opens: the tasks that are due or carried over, today's log,
-  what runs and what failed, and beside them the Inbox, the pipelines to run again and the last backup.
-  `toft today` prints the same.
+- **Today** (screen 1) is where the console opens: today's schedule, the tasks that are due or carried
+  over, today's log, what runs and what failed, and beside them the Inbox, the pipelines to run again and
+  the last backup. `toft today` prints the same.
   - *A part that is not known says so* in its own place, and the line under the title names the tasks,
     failures or jobs that are not known. "Nothing" is said only when that was the answer. What stood there
     before stays, with the time it was so. A part of which only some could be read says that there may be
     more. One that comes back from the background, or whose answers stopped coming, says **As it was at**
     until the new answer is there.
+  - *The schedule* has the day's entries by the hour, with what is over, **on now** and **next**, and a line
+    at the time it is. **Join** opens the address of one, which its tip shows whole; `Alt`+`C` does it for
+    the entry with the focus. Of a long day what is over is left out first, behind **Show more**.
   - `Alt`+`F` goes to the first task. On one, `Space` marks it done, `Alt`+`O` moves it to tomorrow and
     `Enter` opens it. **Chase** in front of a task: it waits for somebody, and the day to ask them has
     come. It is counted as one to chase and never as late, here and in Tasks. Each change has an **Undo**.
@@ -191,7 +194,7 @@ address for good, stop the console and delete `console.json`.
   - *Failures* are those of the last three days. When you were away for longer, they go back to your last
     visit, until you press **Seen**: that is for the older ones that stand there, and no other.
     `Alt`+`R` runs one again, and **Note in log** begins a line about it.
-  - *What it shows may be a little old:* a task 30 seconds, the pipelines 5 minutes, the backup 10. A part
+  - *What it shows may be a little old:* a task or an entry 30 seconds, the pipelines 5 minutes, the backup 10. A part
     that could not be read, or not all of it, is asked for again after 15 seconds. What
     you change yourself shows at once. Global shows how many of each every level has.
 - **Quick capture** (screen 3): `Ctrl`+`Shift`+`Space`, on any page and also over a form or from a text,
@@ -465,10 +468,37 @@ address for good, stop the console and delete `console.json`.
   [tenants](../tenants/README.md#use-here-take-a-copy-of-what-personal-has).
 - **Knowledge home** (screen 9) lists the level's documents, and personal's beside them, read-only
   in a tenant. Filter by kind, stage, level, status, tag or part of the title, and sort by either
-  heading; **New document** (`Alt`+`N`) makes one from its kind's template and opens it. **In the
+  heading; **New document** (`Alt`+`N`) makes one from its kind's template and opens it, for an
+  initiative of the level if you pick one. **In the
   trash** shows until when each can be restored. The console deletes for good what is over its 30
   days (`toft docs gc`) each time it starts, in personal and every tenant that is not archived. A
   level where that fails stops nothing: the terminal says so, and so does its trash.
+- **Templates** (screen 14, `G` then `M`) lists what a new document of each kind starts with, and whether that
+  is toft's built-in one or the level's own. Open one to change its text, its sections and its fields.
+  What you type is kept as a draft and is no template before **Save** (`Ctrl`+`S`). A document that is
+  there never changes with its template. In the text, `{{date}}`, `{{title}}` and `{{initiative}}` are
+  filled in when a document is made: the buttons above it put one at the cursor, and **A new one, made now**
+  shows what comes of it. A save with another word in double braces is refused, with its line and the
+  nearest word that there is. `Alt`+`↑` and `Alt`+`↓` on a heading move its whole section, `Alt`+`S` adds one
+  and `Alt`+`F` adds a field, whose word each document of the kind then has beside its text. **Back to the
+  built-in one** (`Alt`+`W`) has an Undo, and every version that was saved stays under **Versions**:
+  **Put it in** has its text back in the editor, for you to save. When another window saved the template
+  meanwhile, yours goes over it only after you say so. In a tenant, personal's own templates show
+  under the tenant's, read-only: **Use here** copies one, which works as long as the tenant has none of its
+  own of that name. Global says how many each level has of its own, and never which.
+- **Review queue** (screen 15, `G` then `X`) lists what of this level waits to be put in order: what you captured
+  and did not sort, documents with a question open, and what nobody changed for 90 days, the
+  longest first. Each is there once. In a tenant a line says how many Personal has of its own.
+  - `↑` and `↓` walk all of it. `Space` does what puts the row in order: it opens the form that files a
+    capture (`Alt`+`S` files it), or says that an old one is **Still right**, which is asked again in 90 days,
+    or goes to the first question. There `Space` ticks it and goes to the next one, and `Esc` goes back to
+    the row. `Del` archives the row, whatever it is.
+  - `Alt`+`Enter` shows the row's page beside the list, and you stay in the list: `↑` and `↓` then show the next
+    one there, and every key is for the row that you are at.
+  - What is in order leaves the list, and the next row has the focus. Each act has an **Undo**, which brings the
+    row back and you to it. Nothing asks first, but the archiving of a query that something still runs.
+  - It shows 50 of each sort, with how many there are. In an archived tenant all of it shows and nothing can
+    be changed. Global says how many wait in each level, and never which.
 - **Knowledge graph** (screen 13) draws every artifact of the level and the links between them:
   documents as circles, the others as squares, and in a tenant personal's too, with a double edge and
   the word `personal`. Tick kinds, tags and types of link to narrow it, or hide what has no link; the
@@ -1434,6 +1464,11 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `name_version`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |
 | `POST …/documents/ID/aside` | `docs.save` with `aside`: a text that another one came before, as a version before the document's own |
 | `POST …/documents/ID/follow` | `artifacts.mentioned`, with recording off: what a `[[link]]` names, by its `target`, as it is written |
+| `GET …/templates`, `…/templates/counts` | `docs.templates`, with what is typed and not saved (`draft`), and in a tenant personal's own beside them; for Global only how many of its own each level has |
+| `GET …/templates/NAME`, `…/versions` | `docs.template_show` (`from_version=N`; `builtin=true`: toft's own), `docs.template_versions` |
+| `POST …/templates/NAME/save`, `…/reset` | `docs.template_save`, `docs.template_reset`: `after=N`, the version that it was typed over, is refused with 409 when another came meanwhile |
+| `GET …/review-queue`, `…/review-queue/counts` | `inbox.list` and `docs.review`, 50 of each reason with how many there are; how many wait, for a level's own line and for Global. No run |
+| `POST …/review-queue/still-right`, `…/review-queue/tick` | `docs.still_right` of a `thing`; `docs.tick_question` of a `doc`, by the question's `key`: refused with 409 when it was changed since |
 | `GET …/designs`, `…/designs/counts` | `docs.design_list`: the designs, with their projects, baseline and checklist, and `work.initiatives_of` those it shows (`initiative=ID`, or `none`: only its designs, by `work.initiative_things`); for Global only how many at each stage |
 | `GET …/designs/templates`, `…/designs/ID` | `docs.templates`; `docs.design_show`: what a design has beside its text |
 | `POST …/designs/ID/start` | `docs.start_project` |

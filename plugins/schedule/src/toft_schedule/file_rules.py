@@ -33,7 +33,7 @@ def rule_in(text: str, first: datetime | date) -> tuple[Repeat, str | None]:
     until = parts.pop("UNTIL", None)
     count = _count(parts.pop("COUNT", None))
     if until is not None and count is not None:
-        raise NotKept("its repeat rule ends twice, by a day and by a number of times")
+        raise NotKept("has a repeat rule that ends twice, by a day and by a number of times")
     frequency = parts.pop("FREQ", "")
     if frequency not in EACH:
         raise NotKept(

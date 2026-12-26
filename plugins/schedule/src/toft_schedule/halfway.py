@@ -137,6 +137,8 @@ def put_links_back(its: Entries, links: Mapping[str, Any]) -> tuple[Issue, ...]:
     )
     if done.ok and added.keys() <= set(there):
         return ()
+    if done.errors and done.errors[0].category is ErrorCategory.RESOURCE:
+        return done.errors[:1]  # nobody changed them: the catalog is busy, and may not be later
     message = "its links were changed since, so not all are as they were"
     return (Issue("LINKS_CHANGED", message, "See them on its page, and link what is missing.",
                   ErrorCategory.CONFLICT),)  # fmt: skip
@@ -163,19 +165,41 @@ def settle(its: Entries, run_id: str, left: Left, *, all_: bool = True) -> tuple
     return tuple(issue for issue in issues if issue.code != "ARTIFACT_NOT_FOUND")
 
 
+def end_undo(its: Entries, run_id: str, left: Left) -> tuple[Issue, ...]:
+    """Do what an undo leaves to do with artifacts. Its rows are written, so it is made: what can't
+    be done now is a warning, and repair does it."""
+    try:
+        issues = settle(its, run_id, left)
+    except HandlerError as exc:
+        issues = (Issue.from_error(exc),)
+    return tuple(
+        issue if issue.code in OVER else Issue(
+            issue.code,
+            f"it is undone, but for its title, its links or what was removed: {issue.message}",
+            f"End it: {REPAIR}",
+            issue.category,
+        )
+        for issue in issues
+    )  # fmt: skip
+
+
 @dataclass(frozen=True)
 class Stopped:
-    """A change that stopped halfway, and the artifacts it made that have no row."""
+    """A change that stopped halfway, and the artifacts it made that have no row. `all_`: there is
+    no other that may be its own, or may be one that another call is just making: once that has its
+    row, or is as old as these, the next repair can tell."""
 
     row: BegunRow
     ids: tuple[str, ...]
+    all_: bool
 
     def put_right(self, its: Entries) -> None:
         with its.to_write() as catalog, catalog.transaction():
             row = catalog.take_back(self.row.run_id)
         if row is None:  # it was slow, not killed: its rows are written by now
             return
-        left = settle(its, row.run_id, replace(row.left, gone=[*row.left.gone, *self.ids]))
+        gone = [*row.left.gone, *self.ids]
+        left = settle(its, row.run_id, replace(row.left, gone=gone), all_=self.all_)
         for issue in left:
             if issue.code not in OVER:
                 raise HandlerError(
@@ -194,6 +218,7 @@ def stopped(
     for row in begun:
         if left_halfway(row.begun_at):
             making = set(row.left.making)
-            its = (one["id"] for one in without_row
-                   if one["name"] in making and one["created_at"] >= row.begun_at)  # fmt: skip
-            yield Stopped(row, tuple(its))
+            made = [one for one in without_row
+                    if one["name"] in making and one["created_at"] >= row.begun_at]  # fmt: skip
+            its = tuple(one["id"] for one in made if left_halfway(one["created_at"]))
+            yield Stopped(row, its, all_=len(its) == len(made))

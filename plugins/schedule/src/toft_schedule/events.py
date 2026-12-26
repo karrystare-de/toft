@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import count
@@ -32,10 +32,13 @@ from toft_schedule.file_rules import NotKept, rule_in
 from toft_schedule.ics import Block, Line
 from toft_schedule.occurring import last_of, rule_of
 from toft_schedule.times import DAY, FIRST, LAST, LONGEST, Time, zone_of
+from toft_schedule.zones import steady
 
 NO_TITLE = "No title"
+AND_THOSE_AFTER = "was changed from one of its days on, and not that day alone"
 A_DAY = timedelta(days=1)
 TEXT_MAX = 100_000  # characters of a description
+PLACE_MAX = 2000  # of a place, which comes first: its text is still there after a long one
 UID_MAX = 200  # of an event's own name; a longer one is known by its digest
 _DATE = re.compile(r"\d{8}", re.ASCII)
 _FOREVER = re.compile(r"[3-9]\d{7}(T\d{6}Z?)?", re.ASCII)  # how some write a rule without an end
@@ -45,6 +48,7 @@ _LASTS = re.compile(
 )
 # where an address to join by is written, by those that keep it apart from the text
 _JOIN = ("CONFERENCE", "X-GOOGLE-CONFERENCE", "X-MICROSOFT-SKYPETEAMSMEETINGURL")
+_OUTLOOKS = ("FREE", "WORKINGELSEWHERE", "TENTATIVE", "BUSY", "OOF")  # what one shows a time as
 _NOT_AN_INVITATION = {
     "REPLY": "is a guest's answer to an invitation, and no invitation",
     "COUNTER": "proposes another time, and changes none",
@@ -63,6 +67,7 @@ class ChangedDay:
     title: str | None = None
     kind: str | None = None
     time: Time | None = None
+    free: bool | None = None
     description: str | None = None
 
 
@@ -74,10 +79,13 @@ class Found:
     title: str
     kind: str
     time: Time
+    free: bool = False  # it takes no time, by the file
     repeat: str | None = None
     description: str = ""
     days: tuple[ChangedDay, ...] = ()
     notes: tuple[str, ...] = ()
+    series: str = ""  # of one day of a series that the file has not got: what names that series
+    day: str = ""  # and which day of it: a date, or its moment by UTC, as iCalendar writes them
 
     @property
     def last(self) -> str | None:
@@ -87,14 +95,16 @@ class Found:
 
 @dataclass(frozen=True, kw_only=True)
 class LeftOut:
-    """An event that is none, or can't be one, and why. `time`: when it was to be, if that is read;
-    `cancelled`: the file calls it off."""
+    """An event that is none, or can't be one, and `why`, in words that go on from "it". `time`:
+    when it was to be, if that is read; `cancelled`: the file calls it off."""
 
     uid: str
     title: str
     why: str
     time: Time | None = None
     cancelled: bool = False
+    series: str = ""
+    day: str = ""
 
 
 @dataclass
@@ -180,11 +190,10 @@ def _digest(block: Block) -> str:
 
 def _known_by(uid: str, day: str = "") -> str:
     """What the catalog keeps for the event `uid`, or for the one `day` of a series the file has not
-    got."""
-    said = f"{uid}\n{day}" if day else uid
-    if len(said) <= UID_MAX and uid.isprintable():
-        return said
-    return "digest:" + hashlib.sha256(said.encode("utf-8", "surrogatepass")).hexdigest()
+    got: that begins with what it keeps for the series."""
+    if len(uid) > UID_MAX or not uid.isprintable():
+        uid = "digest:" + hashlib.sha256(uid.encode("utf-8", "surrogatepass")).hexdigest()
+    return f"{uid}\n{day}" if day else uid
 
 
 # -- the events of one name -----------------------------------------------------------------------
@@ -200,11 +209,20 @@ def _of_one(uid: str, events: list[_Event], found: Read) -> None:
         return
     of_day: dict[str, _Event] = {}
     for event in sorted(of_days, key=lambda one: one.version):
-        line = event.block.one("RECURRENCE-ID")
-        assert line is not None
-        of_day[line.value.strip()] = event
+        of_day[_day_name(event)] = event
     for day, event in of_day.items():
         _one(uid, event, [], found, day)
+
+
+def _day_name(event: _Event) -> str:
+    """Which day of its series an event is: the same name, whatever clock the file writes it by."""
+    line = event.block.one("RECURRENCE-ID")
+    assert line is not None
+    try:
+        at = _moment(event, line, "a changed day")
+    except NotKept:  # it says itself what is wrong with it, or is known by what it says
+        return hashlib.sha256(line.value.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+    return f"{at.wall:%Y%m%d}" if at.day else f"{_to_utc(event, at):%Y%m%dT%H%M%SZ}"
 
 
 def _former(now: _Event, others: list[_Event]) -> Iterator[LeftOut]:
@@ -227,6 +245,7 @@ def _former(now: _Event, others: list[_Event]) -> Iterator[LeftOut]:
 
 def _one(uid: str, event: _Event, of_days: list[_Event], found: Read, day: str = "") -> None:
     known, (title, _) = _known_by(uid, day), _title(event.block)
+    of = {"series": _known_by(uid) if day else "", "day": day}
     time = None
     try:
         if event.method in _NOT_AN_INVITATION:
@@ -236,12 +255,14 @@ def _one(uid: str, event: _Event, of_days: list[_Event], found: Read, day: str =
         timed = _time(event, start, series)
         time = timed.time
         if event.cancelled:
-            found.out.append(LeftOut(uid=known, title=title, why="cancelled in the file",
-                                     time=time, cancelled=True))  # fmt: skip
+            found.out.append(LeftOut(uid=known, title=title, why="is cancelled in the file",
+                                     time=time, cancelled=True, **of))  # fmt: skip
             return
+        if day and any("RANGE" in line.params for line in event.block.all("RECURRENCE-ID")):
+            raise NotKept(AND_THOSE_AFTER)
         entry = _entry(known, event, start, timed, of_days)
         if day:
-            entry = replace(entry, notes=(
+            entry = replace(entry, **of, notes=(
                 "it is one day of a series, and the file has only this day", *entry.notes,
             ))  # fmt: skip
         found.events.append(entry)
@@ -249,7 +270,7 @@ def _one(uid: str, event: _Event, of_days: list[_Event], found: Read, day: str =
         changed = len(of_days)
         also = f" ({changed} of its days were changed by themselves)" if changed else ""
         found.out.append(LeftOut(uid=known, title=title, why=exc.why + also, time=time,
-                                 cancelled=event.cancelled))  # fmt: skip
+                                 cancelled=event.cancelled, **of))  # fmt: skip
 
 
 # -- when it is -----------------------------------------------------------------------------------
@@ -367,7 +388,8 @@ def _time(event: _Event, start: _Moment, series: bool, by: ZoneInfo | None = Non
             )
         notes.append(f"the file's own clock “{start.clock[:60]}” keeps the time of {zone.key}: it "
                      "goes by that")  # fmt: skip
-    if series and zone is not None and zone.key == "UTC" and event.clocks.here.key != "UTC":
+    year = max(start.wall.year, clock.today().year)
+    if series and zone and zone.key == "UTC" and not steady(event.clocks.here, year):
         notes.append(
             "the file repeats it by UTC, so here it moves by an hour when the clocks change"
         )
@@ -478,8 +500,8 @@ def _entry(uid: str, event: _Event, start: _Moment, timed: _Timed, of_days: list
     if line is not None:
         rule, more = _rule(event, line, start, time)
         repeat, notes = rule.text, [*notes, *more]
-    found = Found(uid=uid, title=title, kind=kind, time=time, repeat=repeat, description=text,
-                  notes=tuple(notes))  # fmt: skip
+    found = Found(uid=uid, title=title, kind=kind, time=time, free=_free(block, time),
+                  repeat=repeat, description=text, notes=tuple(notes))  # fmt: skip
     taken = any(line.value.strip() for line in block.all("EXDATE"))
     if (of_days or taken) and repeat is None:
         raise NotKept("has days that are changed or taken out, and doesn't repeat")
@@ -586,7 +608,7 @@ def _changed_days(
         line = one.block.one("RECURRENCE-ID")
         assert line is not None
         if "RANGE" in line.params:
-            raise NotKept("was changed from one of its days on, and not that day alone")
+            raise NotKept(AND_THOSE_AFTER)
         changed[_key(one, line, line.value, found.time)[0]] = one
     for day, one in changed.items():
         try:
@@ -596,12 +618,19 @@ def _changed_days(
             raise NotKept(f"has {day_text(day)} changed by itself, which {exc.why}") from None
     assert found.repeat is not None
     rule = rule_of(found.repeat)
-    gone = {day for day, one in days.items() if one.gone}
-    if len(gone) == len(days) and all(day in gone for day in rule.dates(found.time.day)):
+    if no_day_left(found.repeat, found.time.day, days.values()):
         raise NotKept("has every one of its days taken out")
+    gone = {day for day, one in days.items() if one.gone}
     off = [day for day in days.keys() - gone if not rule.between(found.time.day, day, day)]
     notes += [f"{day_text(day)} is none of its rule's days: it is there too" for day in sorted(off)]
     return tuple(days[day] for day in sorted(days)), notes
+
+
+def no_day_left(repeat: str | None, first: date, days: Collection[ChangedDay]) -> bool:
+    """Whether a series has no day but those that are taken out of it."""
+    gone = {one.day for one in days if one.gone}
+    dates = [first] if repeat is None else rule_of(repeat).dates(first)
+    return len(gone) == len(days) and all(day in gone for day in dates)
 
 
 def _key(event: _Event, line: Line, text: str, time: Time) -> tuple[date, bool]:
@@ -630,14 +659,26 @@ def _changed_day(found: Found, event: _Event, day: date) -> tuple[ChangedDay, li
         timed.time, _title(event.block), _description(event.block),
     )  # fmt: skip
     kind = "time_block" if time.all_day else "meeting" if time.length else "deadline"
+    free = _free(event.block, time)
     changed = ChangedDay(
         day=day,
         title=None if title == found.title else title,
         kind=None if kind == found.kind else kind,
         time=None if time == found.time.on(day) else time,
+        free=None if free == found.free else free,
         description=None if text == found.description else text,
     )
     return changed, [*timed.notes, *of_title, *of_text]
+
+
+def _free(block: Block, time: Time) -> bool:
+    """Whether it takes no time, as a birthday, a holiday and most whole days: a mark of the file's.
+    Outlook has a word of its own, which says more than the standard's; who works elsewhere that day
+    works. One with no length takes none, marked or not."""
+    said = block.word("X-MICROSOFT-CDO-BUSYSTATUS")
+    if said not in _OUTLOOKS:
+        said = "FREE" if block.word("TRANSP") == "TRANSPARENT" else "BUSY"
+    return bool(time.length) and said in ("FREE", "WORKINGELSEWHERE")
 
 
 # -- what it says ---------------------------------------------------------------------------------
@@ -646,6 +687,7 @@ def _changed_day(found: Found, event: _Event, day: date) -> tuple[ChangedDay, li
 def _title(block: Block) -> tuple[str, list[str]]:
     line = block.one("SUMMARY")
     title = " ".join("".join(c if c.isprintable() else " " for c in _text(line)).split())
+    title = title[: 10 * TITLE_MAX]  # more than is kept of any
     while title.startswith((PREFIX, "@")):  # it would name something else in toft
         title = title.removeprefix(PREFIX).removeprefix("@").lstrip()
     if not title:
@@ -660,18 +702,22 @@ def _title(block: Block) -> tuple[str, list[str]]:
 
 
 def _text(line: Line | None) -> str:
-    return "" if line is None else unicodedata.normalize("NFC", line.text).replace("\x00", "")
+    """What a line says, no longer than a description may be: it is cut before anything looks
+    through it, as a file may have megabytes in one line."""
+    if line is None:
+        return ""
+    return unicodedata.normalize("NFC", line.text[:TEXT_MAX]).replace("\x00", "")
 
 
 def _description(block: Block) -> tuple[str, list[str]]:
     """Its text: the address it is joined at first, where it is, and what it says."""
     said = _text(block.one("DESCRIPTION")).replace("\r", "\n").strip()
     where = " ".join(_text(block.one("LOCATION")).split())
-    parts = [f"Where: {where}"] if where else []
+    parts = [f"Where: {where[:PLACE_MAX]}"] if where else []
     parts += [said] if said else []
     known = addresses("\n".join(parts))
     joins = [address for name in _JOIN for line in block.all(name) for address in
-             addresses(line.value)]  # fmt: skip
+             addresses(line.value[:TEXT_MAX])]  # fmt: skip
     if joins and joins[0] not in known[:1]:
         parts.insert(0, joins[0])
     page = addresses(_text(block.one("URL")))
@@ -680,7 +726,8 @@ def _description(block: Block) -> tuple[str, list[str]]:
     text, notes = "\n\n".join(parts), []
     if block.unread:
         notes.append("a part of its text can't be read, and isn't kept")
-    if len(text) > TEXT_MAX:
+    line = block.one("DESCRIPTION")
+    if len(text) > TEXT_MAX or len(where) > PLACE_MAX or line and len(line.text) > TEXT_MAX:
         text, notes = text[:TEXT_MAX], [*notes, "its text was cut"]
     try:
         refuse_secrets(text, "description")

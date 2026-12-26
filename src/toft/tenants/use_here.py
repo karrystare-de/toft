@@ -33,7 +33,7 @@ class UseHereParams(Params):
             "unrecorded": True,
         },
     )
-    type: Literal["document", "query", "pipeline", "preset"] | None = field(
+    type: Literal["document", "query", "pipeline", "preset", "template"] | None = field(
         default=None,
         metadata={
             "help": "Which one, when personal has several things of that name.",
@@ -52,9 +52,9 @@ class UseHereParams(Params):
 class UseHere(Handler):
     """Take a copy of something of personal's into this tenant, to run or to change it here.
 
-    A tenant runs only what is its own: a query, a pipeline, a preset or a document of personal's is
-    copied first, and the copy says which it was made of. Neither changes the other after that. The
-    short way to type it is toft use personal:NAME."""
+    A tenant runs only what is its own: a query, a pipeline, a preset, a document or a document's
+    template of personal's is copied first, and the copy says which it was made of. Neither changes
+    the other after that. The short way to type it is toft use personal:NAME."""
 
     name = "tenant.use_here"
     module = "tenant"

@@ -387,13 +387,19 @@ class Entries:
         told = self.context.dispatch(
             "artifacts.touch", check=False, ids=list(ids), takes_back=dict(takes_back or {})
         )
+        said = "made, but a list by the last change has it where it was"
+        failed = [(said, error) for error in told.errors]
         if takes_back is None and told.report.get("times"):
-            with self.to_write() as catalog, catalog.transaction():
-                catalog.keep_times(run_id, told.report["times"])
+            try:
+                with self.to_write() as catalog, catalog.transaction():
+                    catalog.keep_times(run_id, told.report["times"])
+            except HandlerError as exc:
+                said = "made, but a list by the last change has it first after an undo too"
+                failed.append((said, Issue.from_error(exc)))
         return tuple(
-            Issue(e.code, f"it is changed, but lists show its old time: {e.message}", e.hint,
+            Issue(e.code, f"the change is {said}: {e.message}", "Nothing else is missing.",
                   e.category)
-            for e in told.errors
+            for said, e in failed
         )  # fmt: skip
 
     def put_away(self, *, personal: bool = False) -> set[str]:

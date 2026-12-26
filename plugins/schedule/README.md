@@ -113,7 +113,10 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
   ```
 
   An event that is here already stays as it is here, also when the file says another time: the answer
-  names both. An event goes by its own time zone, or, when only the file describes its clock, by a
+  names both. So does a mail about one day of a series that is here, moved or cancelled that once: it
+  adds nothing, and says how that day is in the file and here, with the call that makes it so
+  (`toft schedule update ... --on ... --at 13:00`). When such a day came first, its series is added
+  later without it. An event goes by its own time zone, or, when only the file describes its clock, by a
   zone that keeps the same time. An event that can't be kept as it is, is left out with the reason:
   one every second week, one on the second Tuesday of a month, one that was cancelled. Whatever had to
   be read one way or another is in `notes`. Alarms and guests aren't kept, and no address is opened.
@@ -123,13 +126,14 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
   | an event with a time and an end | a meeting |
   | one with a time and no end | a deadline |
   | one of whole days | a time block |
+  | one it marks as free, as most birthdays, holidays and whole days are | the same, and it takes no time |
   | a day of a series that was moved, changed or taken out | the same, for that day alone |
   | a time with no time zone | this computer's, or its calendar's, with a note |
   | a title or text with a password in it | left out of the entry, with a note |
 
 - **A meeting's address.** The first web address in a description is the one it is joined at (`join`).
-  toft opens none by itself. A password for the meeting in it (`?pwd=`) may stay; any other secret is
-  refused, as everywhere in toft.
+  toft opens none by itself. A password for the meeting in it (`?pwd=`) may stay; any other secret,
+  such as a token in an address, is refused, as everywhere in toft.
 - **Meeting notes.** `toft schedule notes "Grants review" --on 2026-12-24` makes that day's: a document
   of the kind *meeting notes*, titled with the entry and its day, and linked to the entry. The next
   time it says which document that is and makes nothing. Each day of a series has its own, and they
@@ -137,9 +141,11 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
 - **Tasks that are due** show in the list on their day, under the entries. They are no entries: move
   one with `toft work set-due`. Needs `toft-work`.
 - **Free hours and time for tasks.** What is free between the meetings and the time blocks, your own
-  and Personal's; a deadline takes no time, and an entry of whole days takes the whole day:
+  and Personal's; a deadline takes no time, and an entry of whole days takes the whole day, unless it
+  is marked as one that takes none (`--free`), as a birthday:
 
   ```sh
+  toft schedule create "Anna's birthday" --day 2027-02-03 --all-day --free --repeat yearly
   toft schedule free                             # an hour or more, this week from now on
   toft schedule free "next week" --length "2 h"
   toft schedule unplanned                        # tasks due this week, or late, with no time set aside

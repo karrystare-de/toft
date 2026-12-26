@@ -19,6 +19,8 @@ from toft.core.tenant import toft_home
 from toft.session import Session
 from toft.testing import TenantCli, inline_session, tenant_cli
 
+from .files import CUSTOM, OSLO, calendar, saved
+
 MODULES = (toft_schedule.MODULE,)
 
 
@@ -81,6 +83,19 @@ def personal(s) -> Iterator[Session]:
 def cli(capsys, monkeypatch) -> TenantCli:
     """`cli(*argv, tty=False)` runs a command in tenant acme."""
     return tenant_cli(capsys, monkeypatch, *MODULES)
+
+
+@pytest.fixture
+def bring(s, tmp_path):
+    """Import a file of these events; its report."""
+
+    def bring(*events: str, head: str = "", **given: Any) -> dict[str, Any]:
+        file = saved(tmp_path, calendar(OSLO, CUSTOM, *events, head=head))
+        result = s.dispatch("schedule.import", file=file, **given)
+        assert result.ok, result.errors
+        return dict(result.report)
+
+    return bring
 
 
 def ok(result: ExecutionResult) -> dict[str, Any]:

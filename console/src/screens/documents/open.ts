@@ -51,7 +51,7 @@ export function useDocument({ level, id, isMine, hasCarried = () => false }: Ope
 
   watch(() => keeper.value?.state.carries, (now) => {
     if (!now || isMine() || hasCarried(keeper.value?.state.carriesSince ?? 0)) return
-    tell('Lines were carried over into this log, or taken out of it, elsewhere: what you typed has that too.', { hint: 'Its versions show what changed.' })
+    tell('A line was carried over into this text, taken out of it or ticked, elsewhere: what you typed has that too.', { hint: 'Its versions show what changed.' })
   }, { flush: 'sync' })
 
   useVisit(level, () => document.value?.id)

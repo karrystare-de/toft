@@ -9,6 +9,7 @@ Outlook writes in calendar files too: `WINDOWS` gives the zone of each, as Unico
 from __future__ import annotations
 
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from functools import cache, lru_cache
 from zoneinfo import ZoneInfo, available_timezones
@@ -16,20 +17,32 @@ from zoneinfo import ZoneInfo, available_timezones
 from toft.core.ages import zone_names
 from toft.core.errors import ErrorCategory, HandlerError
 
+type Offsets = tuple[timedelta | None, ...]
+
 _KEY = r"SYSTEM\CurrentControlSet\Control\TimeZoneInformation"
+# of the zones that have one time, the one that most people live in
+LIKELY = (
+    "Etc/UTC", "Europe/Berlin", "Europe/Kyiv", "Europe/Moscow", "Africa/Johannesburg", "Asia/Dubai",
+    "Asia/Karachi", "Asia/Kolkata", "Asia/Dhaka", "Asia/Bangkok", "Asia/Shanghai", "Asia/Tokyo",
+    "Australia/Brisbane", "Australia/Sydney", "America/Sao_Paulo", "America/Caracas",
+    "America/New_York", "America/Bogota", "America/Mexico_City", "America/Phoenix",
+    "America/Los_Angeles",
+)  # fmt: skip
 
 
 def this_zone() -> ZoneInfo:
     """This computer's zone, read anew at each call: a console stays open while its owner travels.
     ZONE_UNKNOWN when the computer doesn't say one that toft knows: a time in a wrong zone would
     look right."""
+    if sys.platform != "win32":
+        time.tzset()  # else a program's clock keeps for good the zone it had when it was first read
     name, fixed = _said()
     if fixed is not None:
         return _always(fixed)
     zone = None if name is None else named(name)
     year = datetime.now(UTC).year
-    if zone is None or (sys.platform != "win32" and not _as_the_clock(zone, year)):
-        zone = _like_the_clock(year)
+    if zone is None or (sys.platform != "win32" and _offsets(zone, year) != _clock(year)):
+        zone = _like(_clock(year), year)
     if zone is None:
         raise HandlerError(
             ErrorCategory.RESOURCE,
@@ -101,32 +114,46 @@ def _moments(year: int) -> list[datetime]:
             for d in (1, 15)]  # fmt: skip
 
 
-@lru_cache(maxsize=32)
-def _as_the_clock(zone: ZoneInfo, year: int) -> bool:
-    """Whether `zone` has the time that the computer's clock has, through this year and the next."""
-    return all(
-        at.astimezone(zone).utcoffset() == at.astimezone().utcoffset() for at in _moments(year)
-    )
+def _clock(year: int) -> Offsets:
+    """How far the computer's clock is from UTC, through that year and the next: what it is now,
+    so nothing keeps it."""
+    return tuple(at.astimezone().utcoffset() for at in _moments(year))
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=1024)
+def _offsets(zone: ZoneInfo, year: int) -> Offsets:
+    return tuple(at.astimezone(zone).utcoffset() for at in _moments(year))
+
+
 def alike(one: ZoneInfo, other: ZoneInfo, year: int) -> bool:
     """Whether two zones have one time all through a year, whatever they are called."""
-    return one.key == other.key or all(
-        at.astimezone(one).utcoffset() == at.astimezone(other).utcoffset() for at in _moments(year)
+    return one.key == other.key or _offsets(one, year) == _offsets(other, year)
+
+
+def steady(zone: ZoneInfo, year: int) -> bool:
+    """Whether the clocks of a zone stay as they are, through that year and the next."""
+    return len(set(_offsets(zone, year))) == 1
+
+
+@lru_cache(maxsize=32)
+def _like(offsets: Offsets, year: int) -> ZoneInfo | None:
+    """A zone with that time, for a computer whose name for its own says none: always the same, as
+    an entry keeps it, and one that many people live in before one that few do."""
+    known = set(_known().values())
+    names = (*LIKELY, *sorted({*WINDOWS.values()}), *sorted(known, key=lambda n: ("/" not in n, n)))
+    return next(
+        (
+            zone
+            for name in names
+            if name in known and _offsets(zone := _zone(name), year) == offsets
+        ),
+        None,
     )
-
-
-@lru_cache(maxsize=2)
-def _like_the_clock(year: int) -> ZoneInfo | None:
-    """A zone with the time that the computer's clock has, when its name says none."""
-    names = sorted(_known().values(), key=lambda name: ("/" not in name, name.startswith("Etc/")))
-    return next((zone for name in names if _as_the_clock(zone := _zone(name), year)), None)
 
 
 def _always(offset: timedelta) -> ZoneInfo:
     """The zone that is always so far from UTC."""
-    for name in sorted(_known().values(), key=lambda name: not name.startswith("Etc/")):
+    for name in sorted(_known().values(), key=lambda name: (not name.startswith("Etc/"), name)):
         zone = _zone(name)
         if all(at.astimezone(zone).utcoffset() == offset for at in _moments(2020)) and all(
             at.astimezone(zone).utcoffset() == offset for at in _moments(datetime.now(UTC).year)

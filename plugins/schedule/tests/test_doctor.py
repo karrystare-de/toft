@@ -7,8 +7,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.testing import act_before, inline_session
+from toft_schedule.entries import Entries
 
-from .conftest import findings, listed, new, ok, refused, rows, seen, show, update
+from .conftest import MODULES, findings, listed, new, ok, refused, rows, seen, show, update
 
 
 def codes(s) -> list[str]:
@@ -56,6 +58,20 @@ def test_a_wrong_last_day_that_hides_an_entry_is_found(s, day, repeat, many):
     assert listed(s) == []
     mended(s, "ENTRY_DAMAGED")
     assert len(listed(s)) == many
+
+
+def test_repair_leaves_an_entry_that_was_changed_as_it_looked(s, monkeypatch):
+    id_ = new(s, repeat="weekly;COUNT=3")
+    rows("UPDATE entries SET last = '2026-12-31'")
+
+    def meanwhile() -> None:
+        with inline_session(modules=MODULES) as other:
+            update(other, id_, every=True, repeat="daily;COUNT=3")
+
+    act_before(monkeypatch, Entries, "to_write", meanwhile)
+    s.dispatch("schedule.doctor", repair=True)
+    assert (codes(s), len(listed(s))) == ([], 3)
+    assert show(s, id_)["repeats"] == "every day, 3 times"
 
 
 def test_an_entry_whose_row_is_lost_is_the_owners_to_remove(s, clock):

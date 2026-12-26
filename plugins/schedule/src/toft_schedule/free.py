@@ -3,8 +3,9 @@ days and in the hours that the config names, and `schedule.unplanned` the tasks 
 have no time set aside.
 
 Meetings and time blocks take their time, personal's too; one of whole days takes its days. A
-deadline takes none. What toft could not read may be on in an hour that looks free, so each warning
-of the lists is one here too. An hour that is over is not free any more."""
+deadline takes none, nor does what is marked so (`free`), as a birthday is. What toft could not read
+may be on in an hour that looks free, so each warning of the lists is one here too. An hour that is
+over is not free any more."""
 
 from __future__ import annotations
 
@@ -113,7 +114,7 @@ class Free(ScheduleRead):
                 warnings.append(Issue(exc.code, message, exc.hint, exc.category))
                 continue
             for one, title, _ in found:
-                if one.kind == "deadline":
+                if one.kind == "deadline" or one.free:
                     continue
                 own = None if one.change is None else one.change.title
                 if not one.span.all_day:

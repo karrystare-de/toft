@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import itertools
 import shutil
+import sqlite3
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -20,8 +21,9 @@ from toft.session import Session
 from toft.testing import act_before, inline_session
 from toft_schedule.catalog import ScheduleCatalog
 from toft_schedule.entries import Entries
+from toft_schedule.halfway import Making
 
-from .conftest import MODULES, listed, new, ok, refused, remove, show, update
+from .conftest import MODULES, listed, new, ok, refused, remove, rows, show, update
 from .files import calendar, event, saved
 
 ALL = "2026-12-01..2027-03-31"
@@ -72,8 +74,7 @@ class Homes:
 
     def keep(self) -> None:
         """Another one, when what the level's two catalogs hold is no longer as in the last."""
-        folder = toft_home() / "tenants" / "t" / "catalogs"
-        files = [folder / f"{name}.sqlite{end}" for name in ("schedule", "artifacts")
+        files = [catalogs() / f"{name}.sqlite{end}" for name in ("schedule", "artifacts")
                  for end in ("", "-wal")]  # fmt: skip
         held = b"|".join(file.read_bytes() if file.exists() else b"" for file in files)
         if held not in self.seen:
@@ -117,6 +118,10 @@ def a_renaming(s: Session) -> tuple[str, dict[str, Any]]:
     return "schedule.update", {"entry": series(s), "every": True, **given}
 
 
+def a_link(s: Session) -> tuple[str, dict[str, Any]]:
+    return "schedule.update", {"entry": series(s), "every": True, "about": ["The notes"]}
+
+
 def a_day(s: Session) -> tuple[str, dict[str, Any]]:
     return "schedule.update", {"entry": series(s), "on": "7 Jan", "title": "New", "at": "16:00"}
 
@@ -133,8 +138,8 @@ def an_import(s: Session) -> tuple[str, dict[str, Any]]:
 
 
 CHANGES = {
-    "a create": a_create, "a renaming": a_renaming, "a day": a_day, "a removal": a_removal,
-    "an import": an_import,
+    "a create": a_create, "a renaming": a_renaming, "a link": a_link, "a day": a_day,
+    "a removal": a_removal, "an import": an_import,
 }  # fmt: skip
 UNDONE = [(name, undone) for name in CHANGES for undone in (False, True)]
 NAMES = [f"{'the undo of ' if undone else ''}{name}" for name, undone in UNDONE]
@@ -205,8 +210,14 @@ def test_ctrl_c_at_any_step_leaves_the_change_made_or_not(s, monkeypatch, tmp_pa
     assert all(lines in (before[0], after[0]) for lines in whole)
 
 
-@pytest.mark.parametrize("whole", [True, False], ids=["at its end", "still at it"])
-def test_a_call_that_repair_took_for_a_killed_one_changes_nothing(s, monkeypatch, clock, whole):
+@pytest.mark.parametrize(
+    ("whole", "step"),
+    [(True, "marks"), (False, "marks"), (True, "register")],
+    ids=["at its end", "still at it", "before it made any"],
+)
+def test_a_call_that_repair_took_for_a_killed_one_changes_nothing(
+    s, monkeypatch, clock, whole, step
+):
     """It took minutes, and repair ran in another window meanwhile, or runs still: what the call
     makes would have no title any more."""
     new(s, "Review")
@@ -225,7 +236,7 @@ def test_a_call_that_repair_took_for_a_killed_one_changes_nothing(s, monkeypatch
                 repaired(other, clock)
         clock.on("2026-12-21")
 
-    act_before(monkeypatch, Entries, "marks", meanwhile)
+    act_before(monkeypatch, Entries, step, meanwhile)
     refused(s.dispatch("schedule.create", title="Talk", day="fri", at="9"), "ENTRY_BUSY")
     assert state(s) == before == repaired(s, clock)
 
@@ -243,3 +254,109 @@ def test_an_entry_that_was_changed_in_between_is_not_written_over(s, monkeypatch
             "ENTRY_CHANGED")  # fmt: skip
     assert [(one["title"], one["at"]) for one in listed(s)] == [("Review", "10:00")]
     assert ok(s.dispatch("schedule.doctor"))["findings"] == []
+
+
+def killed(s: Session, monkeypatch: pytest.MonkeyPatch, title: str) -> None:
+    """What a kill leaves of a create: its artifact and its record, and no row."""
+
+    def pressed(*_: Any) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Entries, "marks", pressed)
+        patch.setattr(Making, "take_back", lambda _: None)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("schedule.create", title=title, day="fri", at="9")
+
+
+def titles(s: Session) -> list[str]:
+    found = ok(s.dispatch("artifacts.find", type="schedule_entry", status="all"))["artifacts"]
+    return sorted(one["name"] for one in found)
+
+
+def test_repair_spares_an_entry_of_the_same_title_that_is_just_being_made(s, monkeypatch, clock):
+    """It has its artifact and no row yet, as what a kill left of the other one has."""
+    clock.at = datetime.now(UTC) - timedelta(minutes=2)
+    killed(s, monkeypatch, "Talk")
+    clock.at = datetime.now(UTC) + timedelta(seconds=50)  # the killed one's artifact is as young
+
+    def meanwhile() -> None:
+        with inline_session(modules=MODULES) as other:
+            ok(other.dispatch("schedule.doctor", repair=True))
+
+    act_before(monkeypatch, Entries, "marks", meanwhile)
+    id_ = new(s, "Talk", "fri", at="11")
+    assert show(s, id_)["title"] == "Talk" and titles(s) == ["Talk", "Talk"]
+    clock.at = datetime.now(UTC) + timedelta(minutes=2)  # now the other one can be told apart
+    ok(s.dispatch("schedule.doctor", repair=True))
+    assert titles(s) == ["Talk"] and show(s, id_)["at"] == "11:00"
+    assert ok(s.dispatch("schedule.doctor"))["findings"] == []
+
+
+def test_repair_spares_a_change_that_just_began(s, monkeypatch, clock):
+    clock.at = datetime.now(UTC)
+
+    def meanwhile() -> None:
+        with inline_session(modules=MODULES) as other:
+            assert ok(other.dispatch("schedule.doctor", repair=True))["findings"] == []
+
+    act_before(monkeypatch, Entries, "marks", meanwhile)
+    assert show(s, new(s, "Talk", "fri", at="9"))["title"] == "Talk"
+
+
+def test_repair_spares_what_lost_its_row_before_the_killed_call_began(s, monkeypatch, clock):
+    """Nothing knows when that one was, so its owner says what becomes of it."""
+    clock.at = datetime.now(UTC)
+    lost = new(s, "Talk", "fri", at="9")
+    rows("DELETE FROM entries")
+    clock.at = datetime.now(UTC)
+    killed(s, monkeypatch, "Talk")
+    clock.at = datetime.now(UTC) + timedelta(minutes=2)
+    s.dispatch("schedule.doctor", repair=True)
+    (left,) = s.dispatch("schedule.doctor").report["findings"]
+    assert lost in left["fix"] and titles(s) == ["Talk"]
+
+
+def catalogs() -> Path:
+    return toft_home() / "tenants" / "t" / "catalogs"
+
+
+def written() -> list[Any]:
+    """The rows of the entries and their days, as another program reads them."""
+    with closing(sqlite3.connect(catalogs() / "schedule.sqlite")) as other:
+        return [other.execute(f"SELECT * FROM {table}").fetchall() for table in ("entries", "days")]
+
+
+@pytest.mark.parametrize("name", ["schedule", "artifacts"])
+@pytest.mark.parametrize("change", UNDONE, indirect=True, ids=NAMES)
+def test_a_change_is_made_once_its_rows_are_written(s, monkeypatch, tmp_path, clock, change, name):
+    """Another program holds a catalog from then on for longer than a call waits: what is left to
+    do is a warning, and repair does it. An answer that says it failed would have the change made
+    twice."""
+    operation, params = change
+    copy, before, rows_before = Homes(tmp_path / "copy"), state(s), written()
+    copy.keep()
+    monkeypatch.setattr("toft.core.catalog.BUSY_TIMEOUT_MS", 50)
+    real, held = ScheduleCatalog.transaction, list[sqlite3.Connection]()
+
+    @contextmanager
+    def transaction(catalog: ScheduleCatalog) -> Iterator[None]:
+        with real(catalog):
+            yield
+        if not held and written() != rows_before:
+            held.append(sqlite3.connect(catalogs() / f"{name}.sqlite", isolation_level=None))
+            held[0].execute("BEGIN IMMEDIATE")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ScheduleCatalog, "transaction", transaction)
+        result = s.dispatch(operation, **params)
+    held[0].execute("ROLLBACK")
+    held[0].close()
+    assert result.ok, result.errors
+    assert all("is made" in one.message or "is undone" in one.message for one in result.warnings)
+    assert all(one.hint for one in result.warnings)
+    after = repaired(s, clock)
+    s.close()
+    with session_in(monkeypatch, copy.kept[0]) as other:
+        ok(other.dispatch(operation, **params))
+        assert after == state(other) != before

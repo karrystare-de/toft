@@ -8,7 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from toft.core.days import WEEKDAYS, day_text, month_day
-from toft_schedule.addresses import addresses
+from toft_schedule.addresses import join_in
 from toft_schedule.catalog import DayRow, EntryRow
 from toft_schedule.occurring import Occurrence, falls_on, occurrence, rule_of
 from toft_schedule.times import Span, Time, length_text, zone_of
@@ -100,10 +100,11 @@ def line_of(one: Occurrence, title: str, here: ZoneInfo) -> Line:
         "kind": one.kind,
         "length": when.pop("length"),
         "repeats": words_of(one.row.repeat),
+        "free": one.free,
         "changed": one.change is not None,
         "on": one.ref,
         **when,
-        "join": next(iter(addresses(one.description)), None),
+        "join": join_in(one.description),
         "edit": one.row.edit,
     }
 

@@ -151,9 +151,10 @@ def _document(read: Read, at: str) -> Thing:
     now = read("docs.show", doc=at)
     facts = {key: now[key] for key in ("id", "title", "kind", "status", "restore_by")}
     facts |= {key: now[key] for key in ("tags", "description")}
-    facts |= {f"field {name}": value for name, value in now["fields"].items()}
+    held = {**now["fields"], **now["own_fields"]}
+    facts |= {f"field {name}": value for name, value in held.items()}
     facts["text"] = _digest(now["text"] or "")
-    return Thing(now["id"], facts)
+    return Thing(now["id"], facts, {"own": tuple(now["own_fields"])})
 
 
 def _file(read: Read, at: str) -> Thing:
@@ -307,7 +308,15 @@ def _pipeline(read: Read, at: str) -> Thing:
     return Thing(now["name"], {key: now[key] for key in ("id", "name", "latest")})
 
 
-COPIED = {"query": _query, "pipeline": _pipeline, "preset": _preset}  # each found by its name
+def _template(read: Read, at: str) -> Thing:
+    """A template of the level's own, by its artifact's name: `decision template`."""
+    now = read("docs.template_show", template=at.rpartition(" ")[0])
+    return Thing(at, {key: now[key] for key in ("id", "version")})
+
+
+COPIED = {
+    "query": _query, "pipeline": _pipeline, "preset": _preset, "template": _template,
+}  # fmt: skip  # each found by its name
 
 
 def _copy(read: Read, at: str) -> Thing:
@@ -350,10 +359,12 @@ def _fields_of(thing: Thing) -> dict[str, str]:
 
 
 def _kind_back(did: Did) -> list[Call]:
-    """The kind it had, then what its fields were that went with that."""
+    """The kind it had, then what its fields were that went with that. Those of the level's own
+    template are kept by the kind, and are there again with it."""
     was = did.before()
     calls: list[Call] = [("docs.set_kind", {"doc": was.at, "kind": was.facts["kind"]})]
-    if lost := {name: v for name, v in _fields_of(was).items() if f"field {name}" in did.changed}:
+    held = {name: v for name, v in _fields_of(was).items() if name not in was.more["own"]}
+    if lost := {name: v for name, v in held.items() if f"field {name}" in did.changed}:
         calls.append(("docs.set_fields", {"doc": was.at, "fields": lost}))
     return calls
 
@@ -362,7 +373,7 @@ def _fields_back(did: Did) -> list[Call]:
     names = [name.removeprefix("field ") for name in did.changed if name.startswith("field ")]
     was = _fields_of(did.before())
     fields = {name: was.get(name) or "" for name in names}
-    return [("docs.set_fields", {"doc": did.after().at, "fields": fields})]
+    return [("docs.set_fields", {"doc": did.after().at, "fields": fields, "earlier": True})]
 
 
 def _version_back(did: Did) -> list[Call] | None:

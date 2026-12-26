@@ -347,7 +347,7 @@ describe('a change of the lines elsewhere, that comes into what is typed here', 
     await type(page, 'Typed\n')
     await later(3000)
     expect(textOf(page)).toContain('Ask Ana')
-    expect(page.the('.notice', 'elsewhere').textContent).toMatch(/Lines were carried over into this log, or taken out of it, elsewhere/)
+    expect(page.the('.notice', 'elsewhere').textContent).toContain('A line was carried over into this text, taken out of it or ticked, elsewhere')
   })
   it('is told after lines were carried over here too', async () => {
     const page = await show()
@@ -355,7 +355,7 @@ describe('a change of the lines elsewhere, that comes into what is typed here', 
     brings(page, 4)
     await type(page, 'Typed\n')
     await later(3000)
-    expect(page.the('.notice', 'elsewhere').textContent).toMatch(/Lines were carried over/)
+    expect(page.the('.notice', 'elsewhere').textContent).toContain('A line was carried over')
   })
   it('and one made here is not: its notice, with Undo or of it, stays', async () => {
     const page = await show(undefined, { [`POST ${AT}/changes/${CARRIED}/undo`]: () => { log = { ...log, edit: 3 }; return { ...DAILY.undone, edit: 3 } } })

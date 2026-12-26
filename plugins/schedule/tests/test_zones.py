@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, available_timezones
 
@@ -19,21 +20,11 @@ def says(monkeypatch):
     """`says(name, fixed=None, clock="Europe/Oslo")`: what the computer calls its zone, and the
     zone its clock really keeps."""
 
-    search = zones._like_the_clock
-
     def set_(name: str | None, fixed: timedelta | None = None, clock: str = "Europe/Oslo") -> None:
-        real = ZoneInfo(clock)
-
-        def as_the_clock(zone: ZoneInfo, year: int) -> bool:
-            at = zones._moments(year)
-            return all(a.astimezone(zone).utcoffset() == a.astimezone(real).utcoffset() for a in at)
-
-        search.cache_clear()
         monkeypatch.setattr(zones, "_said", lambda: (name, fixed))
-        monkeypatch.setattr(zones, "_as_the_clock", as_the_clock)
+        monkeypatch.setattr(zones, "_clock", lambda year: zones._offsets(ZoneInfo(clock), year))
 
-    yield set_
-    search.cache_clear()
+    return set_
 
 
 def test_every_name_of_windows_is_a_zone_there_is():
@@ -58,9 +49,54 @@ def test_a_computer_that_names_no_zone_has_one_like_its_clock(says, name):
     assert {at.astimezone(zone).utcoffset() for at in (SUMMER, WINTER)} == {timedelta(hours=7)}
 
 
-def test_a_name_that_is_not_what_the_clock_keeps_is_not_believed(says, monkeypatch):
-    # a container is told TZ=UTC by its image, and its clock is Oslo's
+@pytest.mark.parametrize(
+    ("clock", "zone"),
+    [
+        ("Asia/Pontianak", "Asia/Bangkok"),
+        ("Europe/Oslo", "Europe/Berlin"),
+        ("Atlantic/Reykjavik", "Etc/UTC"),
+        ("Asia/Kathmandu", "Asia/Kathmandu"),
+        ("Asia/Riyadh", "Europe/Moscow"),
+        ("Etc/GMT+12", "Etc/GMT+12"),
+        ("Antarctica/Troll", "Antarctica/Troll"),
+    ],
+)
+def test_it_is_always_the_same_one_and_a_likely_one(says, clock, zone):
+    """An entry keeps its name for good. It was any of a dozen, another one in each process."""
+    says(None, clock=clock)
+    assert zones.this_zone().key == zone
+
+
+@pytest.fixture
+def another_system(monkeypatch) -> list[None]:
+    """The code runs as on Linux; each time it has its clock read the zone anew."""
+    read: list[None] = []
     monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(time, "tzset", lambda: read.append(None), raising=False)
+    return read
+
+
+def test_a_computer_that_travels_is_in_the_other_zone_at_the_next_call(says, another_system):
+    for at, city in enumerate(("Europe/Oslo", "America/New_York", "Europe/Oslo"), start=1):
+        says(city, clock=city)
+        assert zones.this_zone().key == city and len(another_system) == at
+        says(None, clock=city)
+        assert zones.alike(zones.this_zone(), ZoneInfo(city), 2027)
+        another_system.pop()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has its zone in the registry")
+def test_a_change_of_the_computers_zone_is_seen_at_the_next_call(monkeypatch):
+    with monkeypatch.context() as patch:
+        for city in ("America/New_York", "Asia/Tokyo", "America/New_York"):
+            patch.setenv("TZ", city)
+            assert zones.this_zone().key == city
+            assert SUMMER.astimezone().utcoffset() == SUMMER.astimezone(ZoneInfo(city)).utcoffset()
+    zones.this_zone()  # the clock of the other tests is this computer's again
+
+
+def test_a_name_that_is_not_what_the_clock_keeps_is_not_believed(says, another_system):
+    # a container is told TZ=UTC by its image, and its clock is Oslo's
     says("UTC", clock="Europe/Oslo")
     zone = zones.this_zone()
     assert SUMMER.astimezone(zone).utcoffset() == timedelta(hours=2)
@@ -77,7 +113,7 @@ def test_a_clock_whose_summer_time_is_switched_off_has_one_offset_all_year(says)
 
 def test_a_computer_in_no_zone_toft_knows_is_told_so_and_never_guessed(says, monkeypatch):
     says(None)
-    monkeypatch.setattr(zones, "_like_the_clock", lambda year: None)
+    monkeypatch.setattr(zones, "_like", lambda offsets, year: None)
     with pytest.raises(HandlerError) as e:
         zones.this_zone()
     assert e.value.code == "ZONE_UNKNOWN" and "TZ=" in e.value.hint

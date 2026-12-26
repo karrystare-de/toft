@@ -10,7 +10,8 @@ from __future__ import annotations
 import hashlib
 import io
 from abc import abstractmethod
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import replace
 from datetime import date
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -21,25 +22,31 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import OutsidePath
 from toft.dispatch import Outcome, Request
 from toft_schedule import clock
-from toft_schedule.addresses import addresses
+from toft_schedule.addresses import join_in
+from toft_schedule.already import (
+    Known,
+    day_of_series,
+    days_of,
+    here_already,
+    without_those_here,
+)
 from toft_schedule.base import ScheduleChange
-from toft_schedule.catalog import DayRow, EntryRow, timed
+from toft_schedule.catalog import EntryRow, timed
 from toft_schedule.configs import ScheduleConfig
-from toft_schedule.events import ChangedDay, Found, LeftOut, Read, read
+from toft_schedule.events import Found, LeftOut, Read, read
 from toft_schedule.halfway import Making, busy
 from toft_schedule.ics import calendars
 from toft_schedule.occurring import is_over
 from toft_schedule.params import ImportParams, ImportSentParams, invalid
-from toft_schedule.telling import day_said, when_of, when_said, words_of
+from toft_schedule.telling import when_of, when_said, words_of
 from toft_schedule.undo import changing, undo_id
 
 type Line = dict[str, Any]
 
 CHUNK = 1024 * 1024  # of a file that is sent
-SAYS = 3  # of the days a file has otherwise, how many are named
 ADDED = {
-    "title": str, "kind": str, "when": str, "repeats": str, "changed_days": int, "notes": list,
-    "join": str, "key": str, "id": str,
+    "title": str, "kind": str, "when": str, "repeats": str, "free": bool, "changed_days": int,
+    "notes": list, "join": str, "key": str, "id": str,
 }  # fmt: skip
 
 
@@ -50,16 +57,9 @@ def key_of(uid: str) -> str:
 
 
 def row_of(one: Found, id_: str, edit: str) -> EntryRow:
-    return EntryRow(id=id_, kind=one.kind, repeat=one.repeat, last=one.last, edit=edit,
-                    description=one.description, uid=one.uid, **timed(one.time))  # fmt: skip
-
-
-def days_of(entry: str, days: Iterable[ChangedDay]) -> list[DayRow]:
-    return [
-        DayRow(entry=entry, day=str(one.day), gone=int(one.gone), title=one.title, kind=one.kind,
-               description=one.description, **({} if one.time is None else timed(one.time)))
-        for one in days
-    ]  # fmt: skip
+    return EntryRow(id=id_, kind=one.kind, free=int(one.free), repeat=one.repeat, last=one.last,
+                    edit=edit, description=one.description, uid=one.uid,
+                    **timed(one.time))  # fmt: skip
 
 
 class Importing(ScheduleChange):
@@ -106,7 +106,7 @@ class Importing(ScheduleChange):
         found = read(calendars(data), here)
         # none of these words belongs into the run history
         its.unsaid(*(one.title for one in (*found.events, *found.out)))
-        known = self.known(found)
+        found, known = self.beside_those_here(found, here, today)
         new = [one for one in found.events if one.uid not in known]
         news = [one for one in new if since is None or still_on(one, since, here)]
         keys = {key_of(one.uid) for one in news}
@@ -138,17 +138,41 @@ class Importing(ScheduleChange):
         }
         return Outcome(report=report, artifacts=tuple(ids.values()), warnings=told(same, out))
 
-    def known(self, found: Read) -> dict[str, Known]:
-        """Of the file's events, those that are here, by their `UID`."""
+    def beside_those_here(
+        self, found: Read, here: ZoneInfo, today: date
+    ) -> tuple[Read, dict[str, Known]]:
+        """The file's events, but for the days that are here by themselves or whose series is; and
+        those that are here, by their `UID`."""
         its = self.entries
         catalog = its.catalog()
         if catalog is None:
-            return {}
+            return found, {}
+        events = (*found.events, *found.out)
         with catalog:
-            rows = catalog.of_events([one.uid for one in (*found.events, *found.out) if one.uid])
-            days = catalog.days([row.id for row in rows.values()])
-        about = its.about([row.id for row in rows.values()])
-        return {uid: Known(row, days[row.id], about.get(row.id)) for uid, row in rows.items()}
+            uids = {one.uid for one in events} | {one.series for one in events}
+            rows = catalog.of_events(uids - {""})
+            alone = [each for each in catalog.days_alone() if each[0] in uids]
+            ids = {row.id for row in (*rows.values(), *(row for _, _, row in alone))}
+            days = catalog.days(list(ids))
+        about = its.about(list(ids))
+        known = {uid: Known(row, days[row.id], about.get(row.id)) for uid, row in rows.items()}
+        singles: dict[str, list[tuple[str, Known]]] = {}
+        for series, day, row in alone:
+            if row.id in about:
+                single = Known(row, days[row.id], about[row.id])
+                singles.setdefault(series, []).append((day, single))
+        read = replace(found, events=[], out=[])
+        for one in events:
+            if one.uid not in known and (series_here := known.get(one.series)) is not None:
+                one = day_of_series(one, series_here, here, today)
+            elif isinstance(one, Found) and one.uid in singles:
+                of_it = singles[one.uid]
+                one = without_those_here(one, of_it, known.get(one.uid), here, today)
+            if isinstance(one, Found):
+                read.events.append(one)
+            else:
+                read.out.append(one)
+        return read, known
 
     def add(
         self, request: Request[ImportParams], found: Sequence[Found]
@@ -213,23 +237,6 @@ def still_on(one: Found, since: date, here: ZoneInfo) -> bool:
     return not is_over(row_of(one, "", ""), days_of("", one.days), since, here)
 
 
-class Known:
-    """An event of the file that is here: its row, its changed days, and its artifact."""
-
-    def __init__(
-        self, row: EntryRow, days: Collection[DayRow], about: Mapping[str, Any] | None
-    ) -> None:
-        self.row, self.days, self.about = row, days, about
-
-    @property
-    def title(self) -> str:
-        return "" if self.about is None else str(self.about["name"])
-
-    @property
-    def removed(self) -> bool:
-        return self.about is not None and self.about["status"] != "active"
-
-
 def line_of(one: Found, id_: str | None, here: ZoneInfo, today: date) -> Line:
     span = one.time.span(here)
     when = when_of(one.time, span, here)
@@ -238,68 +245,14 @@ def line_of(one: Found, id_: str | None, here: ZoneInfo, today: date) -> Line:
         "kind": one.kind,
         "when": when_said(span, today),
         "repeats": words_of(one.repeat),
+        "free": one.free,
         "changed_days": len(one.days),
         "notes": [*when.pop("notes"), *one.notes],
-        "join": next(iter(addresses(one.description)), None),
+        "join": join_in(one.description),
         "key": key_of(one.uid),
         "id": id_,
         **when,
     }
-
-
-def here_already(
-    found: Read, known: Mapping[str, Known], here: ZoneInfo, today: date
-) -> list[Line]:
-    """Those that are here, each with what the file has otherwise."""
-    said = []
-    for one in (*found.events, *found.out):
-        if (its := known.get(one.uid)) is None:
-            continue
-        says = other_in_file(one, its, here, today)
-        if its.removed:
-            back = f"toft artifacts set-status {its.row.id} active brings it back"
-            says = [f"you removed it here, so it stays away: {back}", *says]
-        said.append(
-            {
-                "title": its.title,
-                "when": when_said(its.row.time.span(here), today),
-                "repeats": words_of(its.row.repeat),
-                "file": "; ".join(says) or None,
-                "id": its.row.id,
-                "removed": its.removed,
-                "differs": bool(says),
-            }
-        )
-    return said
-
-
-def other_in_file(one: Found | LeftOut, its: Known, here: ZoneInfo, today: date) -> list[str]:
-    """What the file has otherwise than the entry that is here."""
-    if isinstance(one, LeftOut):
-        if one.cancelled:
-            remove = "" if its.removed else f": toft schedule remove {its.row.id} takes it away"
-            return [f"it is cancelled in the file, and still here{remove}" if not its.removed
-                    else "it is cancelled in the file"]  # fmt: skip
-        return [f"the file has it otherwise, which toft can't keep: it {one.why}"]
-    says = []
-    if (one.time, one.repeat) != (its.row.time, its.row.repeat):
-        when = when_said(one.time.span(here), today)
-        words = words_of(one.repeat) or ("once" if its.row.repeat else None)
-        says.append(f"the file says {when}" + (f", {words}" if words else ""))
-    theirs = {day.day: day for day in days_of(its.row.id, one.days)}
-    ours = {day.day: day for day in its.days}
-    other = [day for day in sorted({*theirs, *ours}) if theirs.get(day) != ours.get(day)]
-    if other:
-        named = ", ".join(day_said(date.fromisoformat(day), today) for day in other[:SAYS])
-        more = f" and {len(other) - SAYS} more" if len(other) > SAYS else ""
-        says.append(f"the file has {named}{more} otherwise")
-    if one.title != its.title:
-        says.append(f"the file calls it “{one.title}”")
-    if one.description != its.row.description:
-        there, here_at = (addresses(text)[:1] for text in (one.description, its.row.description))
-        is_moved = there and there != here_at
-        says.append(f"the file has another {'address to join it at' if is_moved else 'text'}")
-    return says
 
 
 def out_of(one: LeftOut, here: ZoneInfo, today: date) -> Line:
@@ -314,7 +267,7 @@ def not_kept(found: Read) -> str | None:
     return " and ".join(said) or None
 
 
-def noted(added: Iterable[Line], same: Iterable[Line], out: Iterable[Line]) -> Iterator[str]:
+def noted(added: Sequence[Line], same: Iterable[Line], out: Iterable[Line]) -> Iterator[str]:
     """All there is to know of one event or another, a line each: a table in a terminal cuts what
     is longer than its column."""
     for line in added:
@@ -325,7 +278,11 @@ def noted(added: Iterable[Line], same: Iterable[Line], out: Iterable[Line]) -> I
             yield f"{line['title']} ({line['when']}) is here already, and {line['file']}"
     for line in out:
         when = f" ({line['when']})" if line["when"] else ""
-        yield f"{line['title']}{when} is left out: {line['why']}"
+        yield f"{line['title']}{when} is left out: it {line['why']}"
+    if free := sum(line["free"] for line in added):  # one line for all: a year has many birthdays
+        takes, them = ("takes", "it") if free == 1 else ("take", "them")
+        yield (f"{free:,} of them {takes} no time, as the file marks {them} as free: the free "
+               f"hours pass over {them}")  # fmt: skip
 
 
 def told(same: Sequence[Line], out: Sequence[Line]) -> tuple[Issue, ...]:
@@ -342,8 +299,8 @@ def told(same: Sequence[Line], out: Sequence[Line]) -> tuple[Issue, ...]:
         said.append(Issue(
             "EVENTS_LEFT_OUT",
             f"{len(out)} event(s) of the file are left out",
-            "See `notes` for why. Add what you need by hand: toft schedule create TITLE --day "
-            "DAY --at TIME.",
+            "See `notes` for why, and what to do. Add what you need by hand: toft schedule create "
+            "TITLE --day DAY --at TIME.",
             ErrorCategory.UNSUPPORTED,
         ))  # fmt: skip
     return tuple(said)

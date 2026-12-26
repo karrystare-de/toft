@@ -3,7 +3,7 @@
 import { shortDay } from '../../days'
 import { labelOf } from '../../levels'
 import { visible } from '../../text'
-import { DAY, hoursOf, lengthOf, minutesOf, timeOf } from '../schedule/schedule'
+import { DAY, hoursOf, lengthOf, minutesOf, noTime, timeOf } from '../schedule/schedule'
 import type { Entry, Slot } from '../schedule/shapes'
 import { titleOf } from '../tasks/tasks'
 import type { Busy } from './shapes'
@@ -19,7 +19,7 @@ export const whatOf = (one: Entry): string => (isMine(one) ? titleOf(one) : 'bus
 /** A tenant's, laid out as the schedule's own pages lay out an entry: what is not known of it is empty. */
 export const entryOf = (one: Busy, at: number): Entry => ({
   ...one, id: `${one.level} ${at}`, on: one.start, title: '', kind: 'meeting', length: one.minutes === null ? null : lengthOf(one.minutes),
-  repeats: null, series: false, changed: false, clock: null, clock_at: null, notes: [], join: null, document: null, edit: '', read_only: true,
+  free: false, repeats: null, series: false, changed: false, clock: null, clock_at: null, notes: [], join: null, document: null, edit: '', read_only: true,
 })
 
 /** `Tue 22 Dec 23:00–01:00 on Wed 23 Dec` to who looks at that Wednesday; `10:00–11:00` on its own day. */
@@ -29,12 +29,13 @@ export function whenOf(one: Entry, day: string, today: string): string {
 }
 /** An entry in words, for a tip and for who can't see where it stands. */
 export const tipOf = (one: Entry, today: string): string =>
-  [`${nameOf(one.level)}: ${whatOf(one)}`, whenOf(one, one.day, today), ...(one.length && !one.all_day ? [one.length] : [])].join(', ')
+  [`${nameOf(one.level)}: ${whatOf(one)}`, whenOf(one, one.day, today), ...(one.length && !one.all_day ? [one.length] : []), noTime(one)].filter(Boolean).join(', ')
 
 const begins = (one: Entry): number => Date.parse(one.start)
 const ends = (one: Entry): number => Date.parse(one.end)
-/** A deadline is a moment, and a whole day has no hours. */
-const takesTime = (one: Entry): boolean => !one.all_day && begins(one) < ends(one)
+/** Whether it has hours that another can overlap with. A deadline is a moment, a whole day has no hours,
+ * and of some their owner says that they take no time. */
+export const takesTime = (one: Entry): boolean => !one.all_day && !one.free && begins(one) < ends(one)
 
 /** Two that are on at once: `one` began first. `minutes`: how long both are. */
 export interface Overlap { one: Entry; other: Entry; day: string; at: string; until: string; minutes: number }
