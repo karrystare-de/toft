@@ -9,7 +9,6 @@ import KeyButton from '../../components/KeyButton.vue'
 import KeysWhile from '../../components/KeysWhile.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import { copyText } from '../../copy'
-import { useDraft } from '../../drafts'
 import { useFilters } from '../../filters'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { attempt, tell } from '../../notices'
@@ -25,7 +24,7 @@ import { useLast } from './facts'
 import HistoryTab from './HistoryTab.vue'
 import { endOf, useJob } from './jobs'
 import NoteBox from './NoteBox.vue'
-import { noteOf } from './notes'
+import OtherNote from './OtherNote.vue'
 import RowsTab from './RowsTab.vue'
 import type { Table } from './shapes'
 import TableSide from './TableSide.vue'
@@ -119,11 +118,6 @@ async function copyName(): Promise<void> {
   const [text, what] = theirs.value ? [readInTenant(bare(props.name)), 'the call'] : [props.name, 'the name']
   if (await attempt(() => copyText(text, what))) tell(`Copied ${visible(text)}.`)
 }
-/** What was typed for the note of a table that is gone: there is no form of it to go on in. */
-const typed = useDraft(() => (gone.value ? noteOf(props.level, props.name) : null))
-async function copyNote(): Promise<void> {
-  if (await attempt(() => copyText(String(typed.text?.texts.note ?? ''), 'the note'))) tell('Copied the note you typed.')
-}
 const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), computed(() => bare(props.name).split('.').slice(1).join('.'))]
 </script>
 
@@ -137,8 +131,8 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
       <div v-if="gone" class="row">
         <RouterLink class="button" :to="pageIn(level, 'lakes')">See the lakes of {{ levelName }}</RouterLink>
         <RouterLink v-if="page?.artifact_id" class="button" :to="pageIn(level, 'artifacts', theirs ? `personal:${bare(page.artifact_id)}` : page.artifact_id)">Its artifact page</RouterLink>
-        <KeyButton v-if="typed.text" act="copyText" @press="copyNote">Copy the note you typed</KeyButton>
       </div>
+      <OtherNote v-if="gone" :level="level" :name="name" />
     </div>
     <p class="hidden" role="status">{{ heard }}</p>
     <template v-if="table && judged">
@@ -154,7 +148,8 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
             <span class="pill is-quiet">lake table</span>
             <span class="pill" :class="`class-${table.classification}`">{{ table.classification }}</span>
           </div>
-          <NoteBox :level="level" :table="name" :note="table.note" :fixed="fixed" :then="noted" />
+          <NoteBox :level="level" :table="table" :fixed="fixed" :then="noted" />
+          <OtherNote :id="table.delta_id" :level="level" :name="name" />
         </div>
         <KeyButton act="copyCall" @press="copyName">{{ theirs ? 'Copy the call that reads it' : 'Copy name' }}</KeyButton>
       </div>

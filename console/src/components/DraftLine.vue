@@ -10,8 +10,8 @@ import KeyButton from './KeyButton.vue'
 
 const props = defineProps<{
   draft: Draft
-  /** The button that opens its form, as that says: `Edit`. */
-  opens: string
+  /** The button that opens its form, as that says: `Edit`. None where no form takes it any more. */
+  opens?: string
   /** Its form is open, and has the rest. */
   open?: boolean
   /** That form is a dialog, so the page has none of the keys. */
@@ -21,6 +21,8 @@ const props = defineProps<{
 }>()
 /** It was thrown away with the button of this line, which is gone with it; `back`: an Undo has it again. */
 const emit = defineEmits<{ gone: []; back: [] }>()
+/** Why no form takes it; and the buttons for what can be done with it. */
+defineSlots<{ default?: () => unknown; does?: () => unknown }>()
 const LONGEST = 80 // characters of it that show
 const wordsOf = ({ texts }: Typing) => Object.values(texts).flat().map((text) => text.trim()).filter(Boolean)
 const begins = computed(() => {
@@ -39,8 +41,9 @@ async function discard(): Promise<void> {
   </KeptBox>
   <div v-if="draft.keeper && draft.text && !open" class="row draft-line">
     <span class="grow">
-      <b>What you typed for {{ draft.called() }} is not saved{{ begins ? ':' : '.' }}</b> <span v-if="begins">“{{ visible(begins) }}”</span> <span class="muted small"><KeptLine :state="draft.keeper.state" /> {{ fixed ? '' : `“${opens}” has it.` }}</span>
+      <b>What you typed for {{ draft.called() }} is not saved{{ begins ? ':' : '.' }}</b> <span v-if="begins">“{{ visible(begins) }}”</span> <span class="muted small"><KeptLine :state="draft.keeper.state" /> {{ fixed || !opens ? '' : `“${opens}” has it.` }}<slot /></span>
     </span>
+    <slot name="does" />
     <KeyButton alike small :unavailable="fixed" @press="discard">Discard</KeyButton>
   </div>
 </template>

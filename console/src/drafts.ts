@@ -16,15 +16,21 @@ const LONGEST = 2000 // ms
 export type Texts = Readonly<Record<string, string | string[]>>
 /** What was typed, and what each of it said when that was begun. */
 export interface Typing { texts: Texts; was: Texts }
+/** The text as its writer takes it elsewhere: each with its param's name, when there are more. */
+export function plain({ texts }: Typing): string {
+  const all = Object.entries(texts).map(([name, text]) => [name, Array.isArray(text) ? text.join(', ') : text] as const)
+  return all.length === 1 ? all[0]?.[1] ?? '' : all.map(([name, text]) => `${name}: ${text}`).join('\n')
+}
 /** What the server says of it. */
 export interface NowTyped extends Now { save: string; of: string; texts: Texts | null; was: Texts | null }
 interface LeftOut { lines: Record<string, number[]>; texts: string[]; rest: Texts }
 export type Keeper = KeeperOf<Typing, NowTyped>
 
 /** Where something is typed: the operation that saves it, what it is of (none: what that operation
- * makes), and how a notice calls it (`a new task`). */
-export interface Place { level: string; save: string; of?: string; name: string }
-type Where = Omit<Place, 'name'>
+ * makes), and how a notice calls it (`a new task`). `named`: the param that names a thing which is no
+ * artifact, and that name; its draft is found by it once the thing is gone. */
+export interface Place { level: string; save: string; of?: string; name: string; named?: Texts }
+type Where = Omit<Place, 'name' | 'named'>
 
 const pathOf = ({ save, of }: Where) => ['drafts', of ? `${save}:${of}` : save]
 const keyOf = (place: Where) => JSON.stringify([place.level, ...pathOf(place)])
@@ -36,6 +42,7 @@ export function draftOf(place: Where): Keeper {
     isIts: (now) => now.save === save && now.of === of,
     read: ({ texts, was }) => texts && { texts, was: was ?? {} },
     without: ({ was }, { rest }) => ({ texts: rest, was }),
+    plain,
     words: ({ texts }) => JSON.stringify(Object.entries(texts).sort(([a], [b]) => (a < b ? -1 : 1))),
   })
   all.set(keyOf(place), found)

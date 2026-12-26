@@ -66,6 +66,19 @@ def test_a_thing_that_is_no_artifact_is_called_by_its_name(s):
     assert typed(s, "raw.others")["texts"] is None
 
 
+def test_a_thing_that_is_gone_is_found_by_what_it_was_called(s):
+    """A lake table's draft is of the table's own id; who opens its page after a drop has only its
+    name, which `was` has."""
+    of = "1e72355f-8e3a-420a-b7c9-d6220e89e91a"
+    draft(s, of, texts={"text": "One row an order"}, was={"text": "", "id": "raw.orders"})
+    found = typed(s, "raw.orders")
+    assert (found["of"], found["texts"]) == (of, {"text": "One row an order"})
+    assert typed(s, "raw.others")["texts"] is None
+    assert typed(s)["texts"] is None
+    draft(s, "raw.orders", texts={"text": "Its own"})
+    assert typed(s, "raw.orders")["texts"] == {"text": "Its own"}
+
+
 def test_a_draft_that_is_dropped_is_gone_and_a_late_text_does_not_bring_it_back(s, a):
     draft(s, a, texts={"text": "now"}, writer="p", number=1)
     said = draft(s, a, writer="p", number=3)

@@ -146,6 +146,11 @@ address for good, stop the console and delete `console.json`.
     when you press **Save mine over it** (`Alt`+`Y`), or **Go on with mine** for a goal.
   - *Typed in two tabs at once:* the one that comes second shows both, as for a query.
   - *A line with a password or a token* is not kept: the form says which one.
+  - *What it was typed for is gone,* as after the restore of a backup that is older: its page has **Copy
+    what you typed** (`Alt`+`Y`), and any other page says that the text is on this page only, with
+    **Copy it** and **Let it go**. A table's note stays a draft without its table, and belongs to that
+    table alone: it moves along when the lake gets another alias. A page of the table's name of then,
+    gone or another table by now, shows it with **Copy it** and never puts it in its own form.
   - *The browser is killed:* what you typed in the last two seconds is lost. A tab that is closed
     sends them as it goes.
 - **A line that adds a task,** on a task's page and an initiative's, reads a day (`fri`, `24 Dec`),
@@ -1034,7 +1039,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
 | `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
-| `GET …/drafts/SAVE:OF/typed` | `artifacts.typed`: what is typed and not saved for the operation SAVE (`work.update`) on the artifact or table OF; without `:OF`, for what SAVE would make. `is_saved`: the run that was to save it did, so there is none |
+| `GET …/drafts/SAVE:OF/typed` | `artifacts.typed`: what is typed and not saved for the operation SAVE (`work.update`) on the artifact or table OF (a table by its `delta_id`; by its name of then, the last one typed for such a table); without `:OF`, for what SAVE would make. `is_saved`: the run that was to save it did, so there is none |
 | `POST …/drafts/SAVE:OF/draft`, `…/drafts/SAVE:OF/left` | `artifacts.draft`: the `texts` by param, and what they said before (`was`), or without them a discard; what a closing page had. No run |
 | `GET …/changes` | `runs.ended`: what the console changed in the last hour, the newest first. Whether each can still be undone (`undoable`): `undoable` of each module that has an `undo`, `tenant.settings`, `storage.trash_list` with `runs.latest`, and what the console remembers; `runs.named` and `artifacts.named` for what each was |
 | `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`, `docs.undo`), `tenant.undo_settings` for promote words, `storage.restore` for what went to the trash, and else the calls that its row in `BACKS` names. `with`: other runs that go back with it, or none of them does |

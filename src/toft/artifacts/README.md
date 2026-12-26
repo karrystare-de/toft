@@ -393,8 +393,12 @@ backup, the text in your shell's history) are not toft's to clean: change the pa
 `artifacts.draft` and `artifacts.typed` (hidden: for a page) keep what was typed for the params of an
 operation: a task's description, the goal of an initiative, a table's note, or the whole form of a
 task that is not made yet. A draft is of that operation (`save`) and of the thing it changes (`of`: an
-artifact's id, a lake table's name, or nothing for one that it would make). One each: whoever types
-later goes on from it.
+artifact's id, a lake table's own `delta_id`, or nothing for one that it would make). One each: whoever
+types later goes on from it.
+
+A table goes by its own id, as another lake may have its name tomorrow. `was` has that name, so
+`artifacts.typed` with a name finds the last draft of a table which was called so, and says in `of`
+which one that is.
 
 - **`texts`** has what was typed, by param, and **`was`** what each said when it was begun. A text that
   is what it was is none, and a draft of none is gone; so is one that is sent without `texts`.

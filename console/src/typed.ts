@@ -56,6 +56,8 @@ export interface Place<T, Its extends Now, Out> {
   without: (text: T, out: Out) => T
   /** What the text says, apart from what it was made from. */
   words: (text: T) => string
+  /** The text as its writer copies it. */
+  plain: (text: T) => string
   /** ms from the first letter until it is sent, while the typing goes on. */
   longest: number
   /** What is sent to throw the draft away. */
@@ -129,7 +131,7 @@ export interface Keeper<T, Its = never> extends Closing {
 /** The draft has the text, but for what this says of it. */
 class KeptPartly extends Failure {}
 
-export function keepTyped<T extends object, Its extends Now, Out>({ level, path, isIts, read, without, words, longest, none }: Place<T, Its, Out>): Keeper<T, Its> {
+export function keepTyped<T extends object, Its extends Now, Out>({ level, path, isIts, read, without, words, plain, longest, none }: Place<T, Its, Out>): Keeper<T, Its> {
   const isSame = (a: T | null, b: T | null) => a === b || (!!a && !!b && words(a) === words(b))
   const writer = crypto.randomUUID()
   const state = shallowReactive<State<T>>({ text: null, phase: 'kept', failure: null, stuck: false, isPartly: false, keptAt: null, other: null })
@@ -288,6 +290,13 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
     }
   })
 
+  /** The text of here goes, as its writer has no use for it: what the draft has stays. */
+  function letGo(): () => Promise<void> {
+    const had = state.text
+    becomes(known.text)
+    if (!turns) rest()
+    return async () => { if (had) await me.back(had, known.text).catch(() => {}) } // it is said why it is not kept
+  }
   /** Nothing is on its way: say how things stand, and when the text is due. */
   function rest() {
     clearTimeout(timer)
@@ -302,7 +311,10 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
     atClose(me, isChanged() || !!state.other)
     const why = state.other ? ELSEWHERE : state.failure
     const what = state.isPartly && !state.other ? `not all you typed for ${name} is kept` : `what you typed for ${name} is not kept`
-    if (!pages && why) failing.set(me, { failure: new Failure({ code: why.code, message: `${what}: ${why.message}`, hint: why.hint }), now: me.again })
+    if (pages || !why) return
+    const { text } = state
+    const failure = new Failure({ code: why.code, message: `${what}: ${why.message}`, hint: why.hint })
+    failing.set(me, { failure, now: me.again, typed: text ? { level, name, text: () => plain(text), letGo } : undefined })
   }
 
   const me: Keeper<T, Its> = {

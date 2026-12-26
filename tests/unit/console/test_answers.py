@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+from uuid import UUID
 
 import pyarrow as pa
 import pytest
@@ -110,6 +111,7 @@ CHECKOUT = Path(__file__).parents[3].as_posix()
 OF_A_KIT = re.compile(rf'(?:\\")?{re.escape(CHECKOUT)}(/[\w/.-]+)(?:\\")?')
 BACKUP = re.compile(r"personal-\d{4}-\d\d-\d\dT\d{4}")  # its name has when it was made
 VERSION_ID = re.compile(r'"version_id": "([0-9a-f]{16})"')  # of a lake table's version
+DELTA_ID = re.compile(r'(?<="delta_id": ")[0-9a-f-]{36}')  # of a lake table
 TYPED_AT = re.compile(r"(?<=typed meanwhile \(at )[^)]+")  # in the refusal of a draft
 STATE = re.compile(r'(?<="state": ")[0-9a-f]{64}')  # of a graph; a word anywhere else
 SQLITE = re.compile(r"(?<=\bSQLite )\d+(?:\.\d+)+")  # what a test of an sqlite profile says it met
@@ -136,6 +138,8 @@ def settled(value: Any) -> Any:
     text = BACKUP.sub("personal-2026-12-22T1400", text)
     for at, found in enumerate(dict.fromkeys(VERSION_ID.findall(text)), 1):
         text = text.replace(found, f"{at:016x}")  # in what a check was of too
+    tables = {found: str(UUID(int=at)) for at, found in enumerate(DELTA_ID.findall(text), 1)}
+    text = DELTA_ID.sub(lambda m: tables[m[0]], text)
     text = STATE.sub("0" * 64, text)
     text = TYPED_AT.sub("2026-12-22T14:00:00.000+00:00", text)
     text = SQLITE.sub("3.53.1", text)

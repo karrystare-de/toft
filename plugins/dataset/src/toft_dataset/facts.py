@@ -118,13 +118,16 @@ def _told(beside: _Beside, table: str, mark: str, compare: bool) -> dict[str, An
     return {"table": table, "mark": "", "problem": Issue.from_error(error).to_dict()}
 
 
+_WHOLE = ("columns", "tested_by", "delta_id")  # what only `dataset.show` says, or no page needs
+
+
 def _facts(facts: Mapping[str, Any], entry: Entry) -> dict[str, Any]:
     names = [str(column["name"])[:NAME_CHARS] for column in facts["columns"]]
     note = entry.note
     if note is not None and len(note) > NOTE_CHARS:
         note = note[: NOTE_CHARS - 1] + "…"
     return {
-        **{key: value for key, value in facts.items() if key not in ("columns", "tested_by")},
+        **{key: value for key, value in facts.items() if key not in _WHOLE},
         "columns": names[:COLUMNS],
         "more_columns": max(0, len(names) - COLUMNS),
         "note": note,

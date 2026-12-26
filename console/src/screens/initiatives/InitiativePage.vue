@@ -9,6 +9,7 @@ import DraftLine from '../../components/DraftLine.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TypedForGone from '../../components/TypedForGone.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import { monthDay } from '../../days'
 import { useDraft } from '../../drafts'
@@ -83,7 +84,9 @@ const filled = computed(() => {
 })
 const editButton = useTemplateRef('editButton')
 /** Personal's is typed on in Personal alone. */
-const draft = useDraft(() => (one.value && !personal.value ? { level: props.level, save: 'work.initiative_update', of: one.value.id, name: `the edit of ${title.value}` } : null))
+const editOf = (of: string) => (props.level !== 'personal' && of.startsWith('personal:')
+  ? null : { level: props.level, save: 'work.initiative_update', of, name: `the edit of ${found.value ? nameOf(found.value) : 'this initiative'}` })
+const draft = useDraft(() => (one.value ? editOf(one.value.id) : null))
 /** The goal that what is typed began from: a save takes the place of that one, and of no other unseen. */
 const began = computed(() => String(draft.text?.was.goal ?? filled.value.goal))
 const meanwhile = computed(() => draft.text?.texts.goal !== undefined && began.value !== filled.value.goal)
@@ -110,6 +113,7 @@ const facts = computed(() => {
     <EmptyState v-if="gone" title="This initiative is not here any more">
       <span>{{ gone.code === 'NOT_AN_INITIATIVE' ? 'What has this id is no initiative.' : 'Its making was undone, or it is of another level.' }} {{ visible(gone.hint ?? '') }}</span>
       <span class="row">
+        <TypedForGone :place="editOf(id)" />
         <RouterLink class="button" :to="pageIn(level, 'initiatives')">See the initiatives of {{ name }}</RouterLink>
         <RouterLink v-if="gone.code === 'NOT_AN_INITIATIVE'" class="button" :to="pageIn(level, 'artifacts', id)">See what it is</RouterLink>
       </span>

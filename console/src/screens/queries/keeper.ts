@@ -32,7 +32,7 @@ function without<T extends { sql: string }>(text: T, { lines, texts }: LeftOut):
 }
 export type Keeper<T> = KeeperOf<T, Typed>
 const keep = <T extends { sql: string }>(level: string, of: string, read: (typed: Typed) => T | null): Keeper<T> => keepTyped<T, Typed, LeftOut>({
-  level, path: ['queries', of], isIts: (now) => now.of === of, read, without, longest: LONGEST, none: { discard: true },
+  level, path: ['queries', of], isIts: (now) => now.of === of, read, without, longest: LONGEST, none: { discard: true }, plain: ({ sql }) => sql,
   words: (text) => JSON.stringify({ ...text, after: 0, rev: 0 }), // which revision it was made from is no word of it
 })
 

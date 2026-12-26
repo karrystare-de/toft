@@ -472,7 +472,8 @@ def describe(found: Located) -> dict[str, Any]:
     """Version, rows, files, bytes and columns, from the Delta log (no data file is read), and
     what the version's commit says of itself (`_commit`). `rows` is None when a file's rows are
     not in the log, as another tool may leave them out. The add actions also hold each file's min
-    and max values: never report those."""
+    and max values: never report those. `delta_id` is the table's own: it stays with another alias,
+    in the trash and back, and one that is dropped and made anew has another."""
     import pyarrow as pa
     import pyarrow.compute as pc
 
@@ -483,6 +484,7 @@ def describe(found: Located) -> dict[str, Any]:
     known = files.num_rows == 0 or (counts is not None and not counts.null_count)
     return {
         "version": table.version(),
+        "delta_id": str(table.metadata().id),
         **_commit(found, table),
         "rows": (int(pc.sum(counts).as_py() or 0) if files.num_rows else 0) if known else None,
         "files": files.num_rows,

@@ -1,6 +1,6 @@
 // A text that is typed for something (`TextForm.vue`), as a task's page has it: nothing of it is
 // lost, whatever becomes of the page, and it goes over no other text unseen.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { notice } from '../src/notices'
 import type { Whole } from '../src/screens/tasks/tasks'
 import { REAL, taskOf } from './answers'
@@ -106,6 +106,29 @@ describe('a text that is typed', () => {
     expect(page.drafts.texts(PLACE)).toEqual({ description: 'Ask Ana' })
     expect(page.text).toContain('a line holds a password')
     expect(field(page).value).toBe('Ask Ana\npassword=x')
+  })
+  it('whose thing is gone is copied: on its page, and on any other once its reader left', async () => {
+    const copied: string[] = []
+    vi.stubGlobal('navigator', { clipboard: { writeText: (text: string) => { copied.push(text); return Promise.resolve() } } })
+    const page = await show(kept())
+    await write(page, 'Ask Ana twice')
+    page.drafts.fail = 'ARTIFACT_NOT_FOUND' // a backup that is older than the task was restored
+    page.answers[AT] = refused(404, 'TASK_NOT_FOUND', 'no task has that title or id', 'See: toft work list')
+    await later(12_000)
+    expect(page.text).toContain('This task is not here any more')
+    await page.press('Alt+Y')
+    expect(notice.value?.text).toBe('Copied what you typed for the description of Call the bank.')
+    await page.click(page.link('See the tasks of'))
+    await later(100)
+    expect(page.text).toContain('What you typed for the description of Call the bank is on this page only.')
+    await page.click(page.button('Copy it'))
+    expect(copied).toEqual(['Ask Ana twice', 'Ask Ana twice'])
+    await page.click(page.button('Let it go'))
+    expect([page.text.includes('is on this page only'), page.all('.not-answered')]).toEqual([false, []])
+    await page.press('Alt+Z')
+    await later(100)
+    expect(page.text).toContain('What you typed for the description of Call the bank is on this page only.')
+    await page.click(page.button('Let it go'))
   })
   it('is not asked for where nothing can be typed', async () => {
     const theirs = { ...task, id: `personal:${task.id}`, level: 'personal', read_only: true }

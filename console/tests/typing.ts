@@ -25,8 +25,10 @@ export class DraftServer {
     this.rows.set(at, { texts, was: texts && (was ?? {}), edit: edit + Number(!(before && texts) || JSON.stringify(before) !== JSON.stringify(texts)), writer, number })
   }
   typed(at: string): NowTyped {
+    let [save = '', of = ''] = at.split(/:(.*)/s)
+    const named = [...this.rows].find(([key, row]) => key.startsWith(`${save}:`) && row.texts && Object.values(row.was ?? {}).includes(of))
+    if (of && named && !this.row(at).texts) [save = '', of = ''] = (at = named[0]).split(/:(.*)/s)
     const { texts, was, edit, writer = null, number } = this.row(at)
-    const [save = '', of = ''] = at.split(/:(.*)/s)
     return { save, of, texts, was, edit, typed_at: texts && AT, writer, number, is_saved: false }
   }
   /** A save that says which draft it is of ended well: that draft goes, but for one typed since. */

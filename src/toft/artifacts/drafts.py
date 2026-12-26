@@ -55,15 +55,18 @@ A_SECRET = "what looks like a password or a token"
 
 _SAVE: dict[str, Any] = {"help": "The operation that would save it (work.update)."}
 _OF: dict[str, Any] = {
-    "help": "What it is of: an artifact's whole id, a lake table's name, or nothing for what "
-    "`save` would make."
+    "help": "What it is of: an artifact's whole id, a lake table's own id or its name, or nothing "
+    "for what `save` would make."
 }
 
 
 @dataclass(frozen=True, kw_only=True)
 class TypedParams(Params):
     save: str = field(metadata=_SAVE)
-    of: str = field(default="", metadata=_OF)
+    of: str = field(
+        default="",
+        metadata={"help": f"{_OF['help']} One without a draft is found by a name that `was` has."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -185,6 +188,8 @@ class TypedTexts(Read):
         # one of personal's is typed on in personal alone
         if levels.own is not None and not (personal is not None and levels.from_tenant):
             row = levels.own.draft(p.save, of)
+            if of and row.texts is None and not is_id(of):  # by its name: it may be gone by now
+                row = levels.own.draft_named(p.save, of) or row
             if levels.own.log_is_due:  # another was reading as a password went from the drafts
                 levels.own.empty_log(waits=False)
         row = row or DraftRow(save=p.save, of=of)

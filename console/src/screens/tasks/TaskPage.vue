@@ -10,6 +10,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import TextForm from '../../components/TextForm.vue'
+import TypedForGone from '../../components/TypedForGone.vue'
 import { near } from '../../days'
 import { focusIfLost } from '../../focus'
 import GraphCard from '../../graph/GraphCard.vue'
@@ -89,8 +90,9 @@ async function rename(to: string): Promise<void> {
   if (to === title.value || await update({ title: to })) await close('rename')
 }
 /** Where its description is typed; personal's in Personal alone. */
-const place = computed(() => (task.value && !personal.value
-  ? { level: props.level, save: 'work.update', of: task.value.id, name: `the description of ${title.value}` } : null))
+const describing = (of: string) => (props.level !== 'personal' && of.startsWith('personal:')
+  ? null : { level: props.level, save: 'work.update', of, name: `the description of ${found.value ? titleOf(found.value) : 'this task'}` })
+const place = computed(() => (task.value ? describing(task.value.id) : null))
 async function copyLink(): Promise<void> {
   const address = window.location.origin + pageIn(props.level, 'tasks', task.value?.id ?? props.id)
   if (await attempt(() => navigator.clipboard.writeText(address))) tell('Copied the link to it.')
@@ -115,6 +117,7 @@ const facts = computed(() => {
     <EmptyState v-if="gone" title="This task is not here any more">
       <span>{{ gone.code === 'NOT_A_TASK' ? 'What has this id is no task.' : 'Its making was undone, or it is of another level.' }} {{ visible(gone.hint ?? '') }}</span>
       <span class="row">
+        <TypedForGone :place="describing(id)" />
         <RouterLink class="button" :to="pageIn(level, 'tasks')">See the tasks of {{ name }}</RouterLink>
         <RouterLink v-if="gone.code === 'NOT_A_TASK'" class="button" :to="pageIn(level, 'artifacts', id)">See what it is</RouterLink>
       </span>

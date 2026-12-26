@@ -22,6 +22,7 @@ from typing import Any, Literal, NamedTuple, Self, get_args
 
 from toft.artifacts.fields import has_tags
 from toft.core.ages import stamp
+from toft.core.catalog import Row
 from toft.core.search import INDEX_STALE, IndexedCatalog, SearchIndex
 
 ArtifactStatus = Literal["active", "archived", "superseded"]
@@ -973,8 +974,18 @@ class ArtifactCatalog(IndexedCatalog):
         """The draft for `save` of an artifact, or of none yet; one that was never typed is as one
         that was dropped."""
         found = self.one("SELECT * FROM drafts WHERE save = ? AND of = ?", (save, of))
-        if found is None:
-            return DraftRow(save=save, of=of)
+        return DraftRow(save=save, of=of) if found is None else self._draft(found)
+
+    def draft_named(self, save: str, name: str) -> DraftRow | None:
+        """The last draft for `save` whose `was` says `name`: what its thing was called then."""
+        found = self.one(
+            "SELECT * FROM drafts WHERE save = ? AND texts IS NOT NULL "
+            "AND EXISTS (SELECT 1 FROM json_each(was) WHERE value = ?) ORDER BY typed_at DESC",
+            (save, name),
+        )
+        return None if found is None else self._draft(found)
+
+    def _draft(self, found: Row) -> DraftRow:
         texts, was = (None if found[k] is None else json.loads(found[k]) for k in ("texts", "was"))
         return DraftRow(**{**found, "texts": texts, "was": was})
 

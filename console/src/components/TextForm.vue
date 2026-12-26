@@ -61,7 +61,8 @@ function type(now: string): void {
   refused.value = null
   const { param, now: saved } = props
   const isSaved = now === saved // typed back to what there is: no draft
-  draft.keeper?.typed({ texts: { [param]: now }, was: { [param]: isSaved || typed.value === undefined ? saved : was.value } }, isSaved)
+  const before = isSaved || typed.value === undefined ? saved : was.value
+  draft.keeper?.typed({ texts: { [param]: now }, was: { ...props.place?.named, [param]: before } }, isSaved)
 }
 // one that says what is saved by now is none: it was saved from another page, say
 watch(() => typed.value !== undefined && typed.value.trim() === props.now.trim() && !open.value, (is) => {
@@ -99,7 +100,7 @@ const save = (over: string) => alone(async () => {
     if (!since) open.value = false
     else if (since.was[param] === sent.was[param]) { // typed while it was saved: an edit of what is saved now
       const now = String(sent.texts[param]).trim()
-      keeper.typed({ ...since, was: { [param]: props.now.trim() === now ? props.now : now } })
+      keeper.typed({ ...since, was: { ...since.was, [param]: props.now.trim() === now ? props.now : now } })
     }
   } catch (error) {
     const why = failureOf(error)

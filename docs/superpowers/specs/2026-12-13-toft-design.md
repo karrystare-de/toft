@@ -8419,6 +8419,12 @@ criteria of the tickets that were still open.
   whatever page or tab it is typed in. `artifacts.draft` keeps it, beside the thing it is of, so no module
   needs a table for one more text. A document and a query keep their own, which a save there takes along
   in one change.
+- **A lake table goes by Delta's own id** (`delta_id`), not by its name, which another lake may have
+  tomorrow, nor by its artifact, which stays behind with the old alias. The id is the same with
+  another alias, in the trash and back, and after an overwrite; a table that is made anew has another.
+  The draft says what the table was called, so the page of that name finds it and has it copied.
+- **A text whose thing is gone** (undone elsewhere, or a restore of an older backup) can't be a draft,
+  so the page that has it says so on every screen, with a button to copy it and one to let it go.
 - **When it goes there:** two seconds after the *first* letter that the server doesn't have, not after
   the last. Such a text is short and is sent whole, so whoever types without a pause has at most two
   seconds on the page alone. SQL waits for a pause, 15 seconds at most, as it may be long.

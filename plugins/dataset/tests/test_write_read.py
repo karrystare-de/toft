@@ -397,6 +397,7 @@ def test_show_reports_the_table_the_lake_level_and_the_artifact(s):
     history = ok(s.dispatch("dataset.history", table="sales.orders")).report["versions"]
     made = {key: history[0][key] for key in ("at", "operation", "run_id")}
     assert report.pop("bytes") > 0 and report.pop("mark") and report.pop("version_id")
+    assert report.pop("delta_id")
     assert report == {
         "table": "sales.orders",
         "table_id": f"{lake_id(s)}/orders",
@@ -419,6 +420,31 @@ def test_show_reports_the_table_the_lake_level_and_the_artifact(s):
         "contract": {"count": 0, "rules": []},
     }
     assert ok(read(s, "sales.orders")).classification == "confidential"
+
+
+def test_a_table_keeps_its_own_id_until_it_is_made_anew(s):
+    """What is typed for its note is kept by it: neither its name nor its artifact stays."""
+
+    def of(table: str) -> str:
+        return str(ok(s.dispatch("dataset.show", table=table)).report["delta_id"])
+
+    ok(write(s, "sales.orders", orders(3)))
+    first = of("sales.orders")
+    ok(write(s, "sales.orders", pa.table({"other": ["x"]}), mode="overwrite"))
+    ok(s.dispatch("storage.mark", scope="work/sales", alias="shop"))
+    assert of("shop.orders") == first
+    ok(s.dispatch("storage.create", scope="work/more", kind="lake", alias="sales"))
+    ok(write(s, "sales.orders", orders(3)))  # another lake has the name now
+    assert of("sales.orders") != first
+    away = ok(s.dispatch("storage.trash", scope="work/sales")).report["trash_id"]
+    ok(s.dispatch("storage.restore", trash_id=away))
+    assert of("shop.orders") == first
+    gone = ok(s.dispatch("dataset.drop", table="shop.orders")).report["trash_id"]
+    ok(write(s, "shop.orders", orders(3)))
+    assert of("shop.orders") != first
+    ok(s.dispatch("dataset.drop", table="shop.orders"))
+    ok(s.dispatch("dataset.restore", trash_id=gone))
+    assert of("shop.orders") == first
 
 
 def test_a_public_lake_needs_allow_classification_for_internal_rows(s):

@@ -6,17 +6,14 @@ import TextForm from '../../components/TextForm.vue'
 import type { Change } from '../../changes'
 import { focusIfLost } from '../../focus'
 import { visible } from '../../text'
+import { describing } from './describing'
 import type { Artifact } from './shapes'
 import TagsRow from './TagsRow.vue'
 
 const props = defineProps<{ level: string; artifact: Artifact; fixed: string | null; change: Change; then: () => unknown }>()
 const editing = ref(false)
 const editButton = useTemplateRef('editButton')
-/** One of personal's is typed on in Personal alone. */
-const place = computed(() => {
-  const { level, artifact: { id, name } } = props
-  return level !== 'personal' && id.startsWith('personal:') ? null : { level, save: 'artifacts.describe', of: id, name: `the description of ${name}` }
-})
+const place = computed(() => describing(props.level, props.artifact.id, props.artifact.name))
 </script>
 
 <template>
