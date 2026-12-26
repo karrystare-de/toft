@@ -142,8 +142,14 @@ def test_undo_leaves_one_that_was_changed_since(made):
 
 
 def test_personal_has_its_own_and_an_archived_tenant_none(made):
-    said = made.get("/api/levels/personal/pipelines/new?name=mine").json()
-    assert said["problems"] == [] and " personal pipeline new " in said["command"]
+    personal = "/api/levels/personal/pipelines/new?name=mine"
+    (lakeless,) = made.get(personal).json()["problems"]
+    assert (lakeless["param"], lakeless["code"]) == ("table", "LAKE_NOT_FOUND")
+    with inline_session("personal") as s:
+        ok(s.dispatch("storage.create", scope="own", kind="lake"))
+    said = made.get(personal).json()
+    assert (said["problems"], said["follows"]) == ([], "own.mine")
+    assert " personal pipeline new " in said["command"]
     with TenantCommands() as tenants:
         tenants.dispatch("tenant.archive", name="acme").raise_for_error()
     reply = made.post(NEW, TYPED)
