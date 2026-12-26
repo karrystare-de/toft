@@ -8,7 +8,7 @@ finished only once every open task is planned or dropped.
 **Blocked by:** 64 Initiatives, 65 The schedule, 136 Tasks: words at a line's end, and many at
 once
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Capture, the inbox and the day" (weekly review), "Screens", "Console QoL"
 
