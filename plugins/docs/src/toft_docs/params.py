@@ -20,6 +20,7 @@ DOCUMENT = "document"  # the `complete` type of a document: `artifacts.names` li
 KIND = "document_kind"  # and of a kind: `docs.kinds` lists them
 TEMPLATE = "document_template"  # and of a template: `docs.templates` does
 LISTED = 100
+PLACE_MAX = 1_000_000_000  # lines, or letters of one: more than any text has
 
 DOC: dict[str, Any] = {
     "help": "A document: its title in any case, its id, or @last. From a tenant, personal:TITLE "
@@ -365,6 +366,22 @@ class DraftParams(Writing):
     )
     text: str = field(metadata={"help": TEXT_HELP, "unrecorded": True, "piped": True})
     base: int = field(metadata={"help": BASE_HELP})
+
+
+@dataclass(frozen=True, kw_only=True)
+class PlaceParams(Params):
+    id: str = field(
+        metadata={"help": "The document's id, as list and show give it.", "positional": True}
+    )
+    line: int = field(metadata={"help": "The line its cursor is in, from 1."})
+    letter: int = field(metadata={"help": "How many letters of that line are before it."})
+
+    def __post_init__(self) -> None:
+        if not (1 <= self.line <= PLACE_MAX and 0 <= self.letter <= PLACE_MAX):
+            raise invalid(
+                "a text has no such place",
+                f"`line` counts from 1 and `letter` from 0, both up to {PLACE_MAX}.",
+            )
 
 
 @dataclass(frozen=True, kw_only=True)

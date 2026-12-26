@@ -1,5 +1,5 @@
-// What was sent from quick capture (screen 3) and is not captured yet. It left the box at once, as it was,
-// so that the next thought has the box to itself: they go to the server one after the other, each a
+// What was sent from quick capture (screen 3) and is not captured yet. The box has given it away, as it
+// was, so that the next thought has the box to itself: they go to the server one after the other, each a
 // draft of its own until it is captured, and outlive the box.
 //
 // Each has a word of its own (`once`), by which the console finds the capture of a request whose answer
@@ -36,8 +36,9 @@ export interface Sent {
   readonly open: (path: string) => unknown
   file: Taken | null
   /** `waits`: for the one before it. `again`: it is not known to be captured, for the reason that `why`
-   * says, and is sent again by itself. `left`: from a page that is gone. `over`: it is none of these. */
-  state: 'waits' | 'sent' | 'again' | 'refused' | 'left' | 'over'
+   * says, and is sent again by itself. `aside`: it was never sent, and left the box to another text.
+   * `left`: from a page that is gone. `over`: it is none of these. */
+  state: 'waits' | 'sent' | 'again' | 'refused' | 'aside' | 'left' | 'over'
   why: Issue | null
   /** Bytes of its file that were sent. */
   gone: number
@@ -72,12 +73,11 @@ function end(one: Sent): void {
   forgetDraft(placeIn(one.level, one.id))
 }
 
-type What = Pick<Sent, 'from' | 'typing' | 'body' | 'file' | 'open'>
-/** Send it, after those that were sent before it. `confirm`: a file that is large, all the same. */
-export function send(what: What, confirm = false): Sent {
+export type What = Pick<Sent, 'from' | 'typing' | 'body' | 'file' | 'open'>
+/** Take it from its box, to be a draft of its own; `soon`: it stays that for longer than a moment. */
+function hold(what: What, state: Sent['state'], soon: boolean): Sent {
   const { from, typing, body: { text, kind, read_on }, file } = what
-  const isBehind = sentIn(from.level).some(isUnderWay)
-  const one = begin({ id: crypto.randomUUID(), level: from.level, ...what }, 'waits')
+  const one = begin({ id: crypto.randomUUID(), level: from.level, ...what }, state)
   const keeper = keeperOf(one)
   keeper.shows('a capture')
   if (text) {
@@ -85,11 +85,18 @@ export function send(what: What, confirm = false): Sent {
     const { keep, about } = typing.texts
     const more = { keep, about, kind: file ? undefined : kind, read_on }
     keeper.typed({ texts: { text, ...Object.fromEntries(Object.entries(more).filter((one): one is [string, string | string[]] => !!one[1])) }, was: {} })
-    if (isBehind) keeper.hurry()
+    if (soon) keeper.hurry()
   }
+  return one
+}
+/** Send it, after those that were sent before it. `confirm`: a file that is large, all the same. */
+export function send(what: What, confirm = false): Sent {
+  const one = hold(what, 'waits', sentIn(what.from.level).some(isUnderWay))
   void go(one, confirm)
   return one
 }
+/** Have it wait below its box, where another text begins. */
+export const setAside = (what: What): void => void hold(what, 'aside', true)
 
 const turns = new Map<string, ReturnType<typeof useInTurn>>()
 function inTurn(level: string, work: () => Promise<void>): Promise<void> {

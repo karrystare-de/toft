@@ -2926,6 +2926,7 @@
       "draft_at": null,
       "edit": 3,
       "renamed": false,
+      "place": null,
       "text": "# Keep\r\n\nFor seven years.",
       "warnings": []
     },
@@ -2953,6 +2954,7 @@
       "draft_at": null,
       "edit": 3,
       "renamed": false,
+      "place": null,
       "text": null,
       "warnings": []
     },
@@ -2978,6 +2980,7 @@
       "draft_at": null,
       "edit": 2,
       "renamed": false,
+      "place": null,
       "text": "## Problem\n\n## Approach\n\n## Next steps\n",
       "warnings": []
     },
@@ -9044,6 +9047,7 @@
       "draft_at": null,
       "edit": 4,
       "renamed": false,
+      "place": null,
       "text": "## Plan\n\nMine\n",
       "warnings": []
     }
@@ -11042,6 +11046,7 @@
       "draft_at": null,
       "edit": 3,
       "renamed": false,
+      "place": null,
       "text": "## Context\n\nReload <b>less</b>.\n\n## Goals and non-goals\n\n## Sources and targets\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Diagrams\n\n### Context\n\n```mermaid\nflowchart LR\n  source[Source system] --> this[This system]\n  this --> reader[Who uses it]\n```\n\n### Data flow\n\n```mermaid\nflowchart LR\n  source[(Source)] --> stage[Staging]\n  stage --> target[(Target)]\n```\n\n### Sequence\n\n```mermaid\nsequenceDiagram\n  participant A as Caller\n  participant B as This system\n  A->>B: asks\n  B-->>A: answers\n```\n\n### ER\n\n```mermaid\nerDiagram\n  PARENT ||--o{ CHILD : has\n  PARENT {\n    int id PK\n  }\n  CHILD {\n    int id PK\n    int parent_id FK\n  }\n```\n\n### State\n\n```mermaid\nstateDiagram-v2\n  [*] --> waiting\n  waiting --> running\n  running --> done\n  running --> failed\n  done --> [*]\n```\n\n## Schedule and backfill\n\n## Risks and failure modes\n\n## Open questions\n\nTwo\n",
       "warnings": []
     },
@@ -15544,6 +15549,7 @@
       "draft_at": null,
       "edit": 1,
       "renamed": false,
+      "place": null,
       "text": "## Open questions\n\n- [ ] Which <b>schema</b>?\n- [x] Who owns it\n- [ ] UTC?\n",
       "warnings": []
     },

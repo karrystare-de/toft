@@ -14,14 +14,25 @@ import {
   EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, type KeyBinding, keymap, lineNumbers,
 } from '@codemirror/view'
 import { type At, box as sqlBox, type Chosen, chosenNow, markWrong, type Part, partOf, send } from './box'
+import { type Copies, copyBlock } from './code'
 import { diagrams } from './diagrams'
+import { tabs } from './cells'
 import { type Known, draws, embeds } from './embeds'
 import { exact, opening, showing, textOf } from './exact'
-import { files, type Takes } from './files'
+import { bold, italic } from './emphasis'
+import { type Asks, files, type Takes } from './files'
 import { links } from './links'
+import { arrive, held } from './held'
+import { goOn } from './lists'
 import { look, marked } from './look'
+import { slash } from './menu'
+import { picked } from './picked'
+import { preview } from './preview'
 import { sectionAt } from './sections'
+import { sheets } from './sheets'
 import { sql, writtenFor } from './sql'
+import { type Spot, spotAt, type Start, startOf } from './starts'
+import { tick } from './ticks'
 import { untaken } from './untaken'
 
 /** Where the reader was in a text: the cursor, and the first line in sight. */
@@ -36,6 +47,10 @@ export interface Editor {
   show: (text: string) => void
   fix: (readOnly: boolean) => void
   focus: () => void
+  /** Take the focus as the page opens: the Enter that opened it writes nothing here (`held.ts`). */
+  arrive: () => void
+  /** Where the cursor is, as the server keeps it. */
+  spot: () => Spot
   /** What it leaves out for this text, as the page says it; null when nothing. */
   leftOut: () => string | null
   place: () => Place
@@ -69,6 +84,10 @@ export interface Opening {
   chooses?: (now: Chosen | null | undefined) => void
   readOnly: boolean
   place?: Place
+  /** Where it opens without that (`starts.ts`). */
+  start?: Start
+  /** Called as the reader moves the cursor, or types. */
+  moved?: () => void
   /** Called after each change the reader makes. */
   typed: () => void
   /** Called when something the reader typed is not in the text, as an exception stopped the editor;
@@ -80,6 +99,10 @@ export interface Opening {
   sees?: (links: string[]) => void
   /** Takes the files that are pasted or dropped into it (`files.ts`). */
   takes?: Takes
+  /** Asks for files for a place in it, as the `/` menu offers. */
+  asks?: Asks
+  /** Copies a block of code; hears null when the cursor is in none. Without it none has a button. */
+  copies?: Copies
 }
 
 // Markdown is read a paragraph at a time (a table is one, too): all of it, again at each letter
@@ -90,7 +113,7 @@ function tooLong(doc: Text): string | null {
   let letters = 0
   for (const line of doc.iterLines()) {
     letters = /\S/.test(line) ? letters + line.length : 0
-    if (letters > LONG) return 'One of its paragraphs is very long, so its Markdown is not coloured here. It is kept as it is.'
+    if (letters > LONG) return 'One of its paragraphs is very long, so its Markdown is neither shown formatted nor helped with here. It is kept as it is.'
   }
   return null
 }
@@ -100,23 +123,30 @@ const leftOut = StateField.define<string | null>({
   update: (was, { effects }) => effects.reduce((said, effect) => (effect.is(says) ? effect.value : said), was),
 })
 const marks = new Compartment()
-const marksFor = (without: string | null) => (without === null ? marked() : [])
-/** Colours the Markdown, or not: from the change on that makes a paragraph too long, not after. */
-const colours = (doc: Text): Extension => [leftOut, marks.of(marksFor(tooLong(doc))), EditorState.transactionExtender.of(({ changes, newDoc, startState }) => {
-  let much = false
-  changes.iterChanges((from, to, start, end) => { much ||= to - from + end - start > MUCH })
-  const without = much ? tooLong(newDoc) : startState.field(leftOut)
-  return without === startState.field(leftOut) ? null : { effects: [says.of(without), marks.reconfigure(marksFor(without))] }
-})]
+/** What helps with Markdown. Shift+Enter is a new line and nothing more, wherever it is pressed. */
+const helpers = keymap.of([{ key: 'Enter', run: goOn, shift: insertNewline }, { key: 'Mod-.', run: tick }, { key: 'Mod-b', run: bold }, { key: 'Mod-i', run: italic }])
+/** Shows the Markdown formatted and helps with it, or not: from the change on that makes a paragraph too
+ * long, not after. `asks` and `copies`: what the page does for it. */
+const colours = (doc: Text, { asks, copies }: Pick<Opening, 'asks' | 'copies'>): Extension => {
+  const marksFor = (without: string | null) => (without === null ? [
+    marked(), preview(copies), slash(!!asks), helpers, tabs, sheets, copies ? keymap.of([{ key: 'Mod-Shift-h', run: copyBlock(copies) }]) : [],
+  ] : [])
+  return [leftOut, marks.of(marksFor(tooLong(doc))), EditorState.transactionExtender.of(({ changes, newDoc, startState }) => {
+    let much = false
+    changes.iterChanges((from, to, start, end) => { much ||= to - from + end - start > MUCH })
+    const without = much ? tooLong(newDoc) : startState.field(leftOut)
+    return without === startState.field(leftOut) ? null : { effects: [says.of(without), marks.reconfigure(marksFor(without))] }
+  })]
+}
 
 /** Those of CodeMirror's own that the page or the browser has an act for: Alt+U and Ctrl+U take a selection
  * back and forth, and Ctrl+K on a Mac cuts a line's end. */
 const NOT_OURS = ['Alt-u', 'Mod-u', 'Ctrl-k']
 const ours = (all: readonly KeyBinding[]) => all.filter(({ key, mac }) => !NOT_OURS.includes(key ?? mac ?? ''))
-// Tab leaves the editor, as it does any other field. Alt with an arrow to the side is the
+// Tab leaves the editor, as it does any other field, but in a table (`cells.ts`). Alt with an arrow to the side is the
 // browser's way back, so the editor doesn't take it.
 const keys = keymap.of([
-  { key: 'Enter', run: insertNewline, shift: insertNewline }, // and not a letter more
+  { key: 'Enter', run: insertNewline, shift: insertNewline }, // and not a letter more, but for `helpers`
   { key: 'Mod-]', run: indentMore },
   { key: 'Mod-[', run: indentLess },
   { key: 'Alt-ArrowUp', run: moveLineUp, shift: copyLineUp },
@@ -132,7 +162,7 @@ const forNobody = EditorView.updateListener.of(({ view }) => {
   for (const field of view.dom.querySelectorAll('.cm-panels input')) field.setAttribute('autocomplete', 'one-time-code')
 })
 
-export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, typed, untaken: missed, follow, sees, takes }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, start, moved, typed, untaken: missed, follow, sees, takes, asks, copies }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -140,20 +170,22 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
   let own = true // whether a change is the reader's
   const { doc, own: ends } = opening(text)
   const within = (at: number) => Math.min(at, doc.length)
+  const cursor = place ? within(place.cursor) : start ? startOf(doc, start) : 0
   const view = new EditorView({
     root,
     parent: root,
     state: EditorState.create({
       doc,
-      selection: { anchor: within(place?.cursor ?? 0) },
+      selection: { anchor: cursor },
       extensions: [
-        exact(ends), history(), language === 'sql' ? [sql(engine), sqlBox(!!chooses)] : [follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc), diagrams(), EditorView.lineWrapping],
-        takes ? files(takes) : [], keys, look,
+        exact(ends), history(), language === 'sql' ? [sql(engine), sqlBox(!!chooses)] : [picked, follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
+        takes ? files(takes, asks) : [], keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
-        EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': 'Tab leaves the text' }),
+        EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': language === 'sql' ? 'Tab leaves the text' : 'Tab leaves the text. In a table it goes to the next cell: there press Esc, then Tab' }),
         EditorView.updateListener.of(({ docChanged, selectionSet, startState, state }) => {
           if (docChanged && own) typed()
+          if ((docChanged || selectionSet) && own) moved?.()
           const now = chosenNow(state)
           if (chosenNow(startState) !== now) chooses?.(now)
           else if (!now && selectionSet && !docChanged) chooses?.(undefined)
@@ -161,7 +193,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
         fixed.of(fixedBy(readOnly)), untaken(missed),
       ],
     }),
-    scrollTo: place && EditorView.scrollIntoView(within(place.top), { y: 'start', yMargin: 0 }),
+    scrollTo: place ? EditorView.scrollIntoView(within(place.top), { y: 'start', yMargin: 0 }) : cursor ? EditorView.scrollIntoView(cursor, { y: 'center' }) : undefined,
   })
   chooses?.(chosenNow(view.state))
   return {
@@ -176,6 +208,8 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
     },
     fix: (on) => { view.dispatch({ effects: fixed.reconfigure(fixedBy(on)) }) },
     focus: () => { view.focus() },
+    arrive: () => { arrive(view) },
+    spot: () => spotAt(view.state.doc, view.state.selection.main.head),
     leftOut: () => view.state.field(leftOut, false) ?? null,
     place: () => ({
       cursor: view.state.selection.main.head,

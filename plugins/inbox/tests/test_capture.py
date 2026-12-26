@@ -3,6 +3,9 @@ refusal makes nothing."""
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+from itertools import count
+
 import pytest
 
 from toft.dispatch import HandlerContext
@@ -365,3 +368,11 @@ def test_only_the_last_words_are_known(s, monkeypatch):
     for word in ("a", "b", "c"):
         capture(s, f"Thought {word}", once=word)
     assert [row[0] for row in rows("inbox", "SELECT word FROM once ORDER BY rowid")] == ["b", "c"]
+
+
+def test_a_day_that_ends_while_it_is_captured_is_the_day_it_was_read_on(s, monkeypatch):
+    """Each look at the clock is an hour later than the last, from 23:30 on."""
+    hours = count()
+    at = datetime(2026, 12, 21, 23, 30).astimezone()
+    monkeypatch.setattr("toft_work.clock.now", lambda: at + timedelta(hours=next(hours)))
+    assert capture(s, "Call Anna tomorrow", kind="task")["due"] == "2026-12-22"
