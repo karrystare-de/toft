@@ -111,10 +111,9 @@ export function useOwnKeys(modal = false, here: () => boolean = () => true): voi
 /** This component's keys, and those of what is in it, work whatever is open over the page: the
  * notice's, which is on top of that. Nothing else has any of them. */
 export function useKeysAnywhere(): void {
-  const view = { above: Infinity, anywhere: true }
-  provide(VIEW, view)
+  provide(VIEW, ANYWHERE)
   const me = getCurrentInstance()
-  if (me) own.set(me, view)
+  if (me) own.set(me, ANYWHERE)
 }
 
 /** What is in this component has its keys while `here` says so, before the shell. A page takes
@@ -133,6 +132,8 @@ export function useKeysWhile(here: () => boolean): void {
   provide(VIEW, { ...view, here: () => here() && (view.here?.() ?? true) })
 }
 
+/** Where the keys are that work whatever is open over the page. */
+const ANYWHERE: View = { above: Infinity, anywhere: true }
 /** What a key presses, or what it does where no button shows it. */
 type Told = { button: NonNullable<Bound['button']>; does?: never } | { does: () => string; button?: never }
 function useView(): View {
@@ -141,9 +142,10 @@ function useView(): View {
 }
 
 /** `onKey` for as long as a component is on the page; it does something while `enabled` says so. `spare`:
- * another part of the page may have the key too, while this one leaves it. */
-export function useKey(act: () => Act | undefined, run: Run, { enabled = () => true, button, does, inWord, spare }: Told & Pick<Bound, 'enabled' | 'inWord'> & { spare?: boolean }): void {
-  const its = useView()
+ * another part of the page may have the key too, while this one leaves it. `anywhere`: it works
+ * whatever is open over the page. */
+export function useKey(act: () => Act | undefined, run: Run, { enabled = () => true, button, does, inWord, spare, anywhere }: Told & Pick<Bound, 'enabled' | 'inWord'> & { spare?: boolean; anywhere?: boolean }): void {
+  const its = anywhere ? ANYWHERE : useView()
   const view = spare ? { ...its } : its // a view of its own: in one, a key is for one thing
   let off: (() => void) | undefined
   watch(

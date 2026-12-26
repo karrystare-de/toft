@@ -25,6 +25,7 @@ import { forgetCalls as forgetStarted } from '../src/screens/calls/calls'
 import '../src/screens/vault/pages'
 import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
+import { forgetCapture } from '../src/screens/inbox/capturing'
 import { forgetHeld } from '../src/screens/vault/clipboard'
 import { foundIn } from '../src/shell/findings'
 import { DraftServer } from './typing'
@@ -433,6 +434,7 @@ export function close(): void {
   forgetPromotes()
   forgetStarted()
   forgetHeld()
+  forgetCapture()
   awaited.clear()
   hide()
   forgetChanges()

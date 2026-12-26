@@ -15,6 +15,7 @@ export interface Written {
 const BY_NAME: Record<string, readonly Act[]> = {
   'screens/artifacts/ArtifactsPage.vue: act': ['type', 'kind', 'stage', 'level', 'status'],
   'screens/documents/DocumentPage.vue: one.act': ['checklist', 'backlinks', 'versions', 'links', 'graphPanel'],
+  'screens/inbox/CaptureForm.vue: act': ['asNote', 'asTask', 'asIdea', 'asLink', 'asFile', 'asLog'],
   'screens/projects/MoreMenu.vue: entry.act': Object.keys(MENU) as (keyof typeof MENU)[],
   'screens/runs/RunsPage.vue: act': ['status', 'runsIn', 'module', 'environment', 'startedFrom'],
   'screens/search/SearchPage.vue: facet.act': ['type', 'kind', 'level', 'stage'],

@@ -33,7 +33,7 @@ onBeforeUnmount(() => {
 
 <template>
   <dialog ref="box" class="form-box" :aria-label="title" tabindex="-1" @cancel.prevent="emit('cancel')">
-    <h2>{{ title }}</h2>
+    <h2><slot name="title">{{ title }}</slot></h2>
     <slot />
   </dialog>
 </template>

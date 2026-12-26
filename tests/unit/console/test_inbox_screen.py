@@ -123,6 +123,22 @@ def test_a_picture_is_kept_under_its_name_with_what_was_typed():
         assert "The slot's plan" in json.dumps(about, ensure_ascii=False)
 
 
+def test_what_was_typed_for_a_file_that_is_there_already_is_still_the_draft():
+    make_tenants("acme")
+    with over_own_sessions() as browser:
+
+        def send(number: int, text: str) -> dict[str, Any]:
+            head = {"name": "plan.png", "text": text, "draft": {**writing(text, number), "of": ""}}
+            body = json.dumps(head).encode() + b"\n" + PNG
+            return browser.ask("POST", ACME + "inbox/file", body, content_type=SENT).json()
+
+        assert send(1, "The slot's plan")["added"] is True
+        browser.post(ACME + DRAFTS + "draft", writing("Seen by Anna", 5))
+        assert send(6, "Seen by Anna")["added"] is False
+        now = browser.get(ACME + DRAFTS + "typed").json()["typed"]
+        assert now["texts"] == {"text": "Seen by Anna"}
+
+
 def test_each_level_has_its_own_box_and_inbox():
     make_tenants("acme")
     with over_own_sessions() as browser:

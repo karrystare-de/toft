@@ -47,12 +47,13 @@ def capture(asked: Action) -> Report:
 
 
 def capture_file(asked: Action) -> Report:
-    """Keep the file that the request brings; what was typed goes along as what it is."""
+    """Keep the file that the request brings; what was typed goes along as what it is. When the
+    Library has the file already, nothing took that text, so it stays a draft."""
     assert asked.file is not None  # the route brings one
     kept = saves(asked, CAPTURE)
     given: dict[str, Any] = {k: v for k, v in asked.given.items() if k != DRAFT}
     done = asked.do("inbox.capture_file", from_cli=False, bytes=asked.file.size, **given)
-    if kept is not None:
+    if kept is not None and done.get("added"):
         kept.saved(asked.session)
     return done
 

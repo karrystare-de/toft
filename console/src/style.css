@@ -1253,6 +1253,24 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
 .vault-fix { color: var(--ink-2); }
 @media (max-width: 720px) { .vault-fields { grid-template-columns: minmax(0, 1fr); } }
 
+/* the inbox */
+.form-box.capture-box { top: 80px; width: 600px; }
+.capture-to { font-weight: 400; color: var(--muted); }
+.capture-to b { color: var(--tone, var(--ink)); }
+.capture-kinds { gap: 4px; }
+.capture-kinds .button { gap: 4px; padding: 0 8px; }
+.capture-kinds .button > .keys > kbd:first-child { display: none; } /* “Alt +” stands before them all */
+.capture-text { min-height: 92px; padding: 9px 11px; font-size: 14px; line-height: 1.5; }
+.capture-text::placeholder { color: #6f7177; }
+.capture-drop { justify-content: center; padding: 14px; border: 2px dashed #b9c6ee; border-radius: 8px; background: #f8f9ff; color: var(--ink-2); }
+.capture-form:has(.capture-drop.over) .capture-drop { border-color: var(--accent); background: #e8eefc; }
+.capture-file { flex-wrap: nowrap; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+.capture-file .stack { gap: 4px; }
+.capture-sign { display: flex; flex: none; align-items: center; justify-content: center; width: 52px; height: 44px; border-radius: 6px; background: #ececea; color: var(--ink-2); font: 500 11px/1 var(--mono); }
+.capture-sign.is-picture { background: #dfe7fb; color: var(--accent-dark); }
+.capture-took { padding: 5px 5px 5px 10px; border-radius: 6px; background: #e8eefc; color: var(--accent-dark); font-size: 12.5px; }
+.capture-title { overflow-wrap: anywhere; }
+
 /* the row that has the focus */
 /* clear of the header, of its list's own head where that stays (`--list-head`), and of a notice; so is
    the filter over it */

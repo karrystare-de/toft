@@ -7,13 +7,15 @@ import TypedCommand from './components/TypedCommand.vue'
 import { guardDrops } from './drops'
 import { followFocus, followLost } from './focus'
 import { goingOn, useFollowing } from './following'
-import { firstLevel, labelOf, levelNamed, loadStart, pageIn, start } from './levels'
+import { firstLevel, labelOf, levelNamed, loadStart, notActive, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
-import { show } from './notices'
+import { show, tell } from './notices'
 import { useOtherTabs } from './othertabs'
 import { usePoll } from './poll'
 import { ELSEWHERE } from './rows'
 import { FIRST } from './screens'
+import CaptureBox from './screens/inbox/CaptureBox.vue'
+import { capturing, readTyped } from './screens/inbox/capturing'
 import { labs } from './screens/notebooks/frames'
 import { LabFrames } from './screens/notebooks/load'
 import { LEFT } from './screens/search/left'
@@ -128,6 +130,19 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promi
   await nextTick()
   main.value?.focus({ preventScroll: true })
 }
+
+// Ctrl+Shift+Space, whatever is open: it goes to the level of the page with the focus, and Global
+// holds nothing of its own
+function capture(): void {
+  const of = inSide() ? beside.value?.level ?? null : level.value
+  const to = of ?? 'personal'
+  const why = notActive(to)
+  if (why) return tell(`${why}.`, { hint: 'Open another level, and capture it there.' })
+  capturing.value = { level: to, fromGlobal: of === null }
+}
+watch(() => (known.value && start.value ? level.value ?? 'personal' : null), (of) => {
+  if (of && !notActive(of)) void readTyped(of)
+}, { immediate: true })
 provide(ELSEWHERE, (place, where) => void openPicked(place, where))
 </script>
 
@@ -136,7 +151,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
   <SideNav :level="level" />
   <div class="beside">
     <TopBar
-      v-if="start" :level="level" :known="known" @search="search" @beside="toggleBeside"
+      v-if="start" :level="level" :known="known" @search="search" @capture="capture" @beside="toggleBeside"
       @other="toOther(!inSide())"
     />
     <TabStrip />
@@ -166,6 +181,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
   <LabFrames v-if="labs.size" />
   <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @keys="showKeys" @open="openPicked" />
   <KeysHelp ref="help" :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
+  <CaptureBox v-if="capturing" :to="capturing" />
   <NoticeBar :level="known ? level : null" />
   <!-- of which every field is, so that the browser keeps nothing typed in one: tests/fields.test.ts -->
   <form id="nowhere" hidden novalidate autocomplete="off" @submit.prevent />

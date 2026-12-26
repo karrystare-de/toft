@@ -60,7 +60,9 @@ describe('the keys', () => {
   })
   it('of the table and of the shell do nothing else anywhere', () => {
     const theirs = new Set<string>([...Object.values(TABLE), ...Object.values(SHELL)])
-    expect(Object.entries({ ...SHARED, ...ALONE, ...MENU }).filter(([, keys]) => theirs.has(keys))).toEqual([['confirm', 'Enter']])
+    expect(Object.entries({ ...SHARED, ...ALONE, ...MENU }).filter(([, keys]) => theirs.has(keys))).toEqual([
+      ['confirm', 'Enter'], ['asTask', 'Alt+T'], // the owner's: in quick capture alone, where nothing is tried again
+    ])
     const [table, shell] = [Object.values(TABLE), Object.values(SHELL)]
     expect(shell.filter((keys, at) => shell.indexOf(keys) < at || (table as string[]).includes(keys))).toEqual([])
     // a row and a form are not on one view
@@ -139,6 +141,7 @@ describe('every button', () => {
 const HEARS: Record<string, string> = {
   'keys.ts': 'the one listener', 'rows.ts': 'the rows of every list (`usePartKeys`)',
   'public/lab.js': 'JupyterLab’s page hands over what HANDED names: tests/lab.test.ts', 'screens/notebooks/frames.ts': 'and this presses it here',
+  'screens/inbox/CaptureForm.vue': 'its text, which it is a part for (`usePartKeys`)',
   'editor/editor.ts': 'a text: tests/inside.test.ts reads its keymaps', 'editor/box.ts': 'a text', 'editor/links.ts': 'a text',
   'components/DataGrid.vue': 'a part (`usePartKeys`): tests/inside.test.ts presses every key in it', 'components/PopList.vue': 'a part', 'graph/GraphPicture.vue': 'a part', 'screens/pipelines/StepDiagram.vue': 'a part', 'screens/tasks/TaskBoard.vue': 'a part',
 }
