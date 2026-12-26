@@ -810,7 +810,7 @@ def _same_line(before: _Text, now: _Text, at: int) -> tuple[_Line | None, bool]:
     as many."""
     old, new, n = before.bare.lines, now.bare.lines, bisect_right(before.starts, at) - 1
     same, were, are = _same_lines(old, new), Counter(old), Counter(new)
-    stayed = [m for m in same if m != n and were[old[m]] == 1 == are[old[m]]]
+    stayed = [m for m in same if were[old[m]] == 1 == are[old[m]]]
     first = max((m for m in stayed if m < n), default=-1)
     last = min((m for m in stayed if m > n), default=len(old))
     alike = [m for m in range(first + 1, last) if old[m] == old[n]]
