@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import deltalake
+import pyarrow.parquet as pq
 import pytest
 
 from toft.testing import folder_link, ok, tally_of
@@ -153,6 +154,42 @@ def test_what_was_done_since_a_checkpoint_is_told_from_it(t, table):
     now = size_now(table)
     size = told(t)["lake_size"]
     assert size[0] == size[1] < size[2] == now
+
+
+def commit(table: Path, version: int, *actions: dict[str, Any]) -> None:
+    """A version that another program wrote, at noon on the 12th."""
+    lines = [{"commitInfo": {"timestamp": int(at(12).timestamp() * 1000)}}, *actions]
+    entry(table, version).write_text("".join(json.dumps(one) + "\n" for one in lines), "utf-8")
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_a_file_that_a_commit_names_again_counts_once(t, table, order):
+    """Each writes its lines in the order it likes: a file that is taken out and put in again, as
+    when rows of it are marked as deleted, is there."""
+    whole = size_now(table)
+    first = json.loads(entry(table, 0).read_text("utf-8").splitlines()[-1])["add"]
+    commit(table, 2, {"add": first})
+    assert told(t)["lake_size"] == [first["size"], whole, whole]
+    again = {"remove": {"path": first["path"]}}, {"add": {**first, "size": first["size"] + 5}}
+    commit(table, 2, *again[::order])
+    found = told(t)
+    assert found["lake_size"][2] == whole + 5 and found["lake_growth"][2] == 5
+
+
+def test_a_checkpoint_counts_when_all_its_parts_are_there(t, table):
+    whole = size_now(table)
+    deltalake.DeltaTable(table).create_checkpoint()
+    (kept,) = (table / "_delta_log").glob("*.checkpoint.parquet")
+    parts = [kept.with_name(f"{1:020}.checkpoint.{n:010}.{2:010}.parquet") for n in (1, 2)]
+    rows = pq.read_table(kept)
+    pq.write_table(rows.slice(0, 1), parts[0])
+    pq.write_table(rows.slice(1), parts[1])
+    kept.unlink()
+    entry(table, 0).unlink()
+    assert told(t)["lake_size"][1:] == [whole, whole]
+    parts[1].unlink()  # whoever wrote it was stopped halfway
+    found = tally_of(t, "dataset", *DAYS, sizes=True)
+    assert found["daily"]["lake_size"] == [None] * 3 and found["unread"] == "LAKE_UNREADABLE"
 
 
 @pytest.mark.parametrize("spoil", ["half an entry", "a gap", "something else"])

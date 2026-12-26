@@ -111,6 +111,19 @@ def test_what_nobody_can_say_when_it_is_makes_the_hours_not_known(s):
     assert (len(found["times"]), found["left_out"]) == (1, 1)
 
 
+def test_each_entry_that_nobody_can_say_the_time_of_is_told_as_left_out(s):
+    new(s, day="21 Dec")
+    lost, damaged = new(s, day="21 Dec"), new(s, day="21 Dec", repeat="FREQ=WEEKLY")
+    far = new(s, day="21 Dec")
+    rows("DELETE FROM artifacts WHERE id = ?", lost, module="artifacts")
+    assert busy_of(s, "schedule", *DAYS)["left_out"] == 1
+    rows("UPDATE entries SET repeat = 'zanzibar' WHERE id = ?", damaged)
+    assert busy_of(s, "schedule", *DAYS)["left_out"] == 2
+    rows("UPDATE entries SET zone = 'Mars/Olympus' WHERE id = ?", far)
+    found = busy_of(s, "schedule", *DAYS)
+    assert (len(found["times"]), found["left_out"]) == (1, 3)
+
+
 def test_the_session_s_level_alone_is_asked(s, personal: Session):
     new(personal, day="21 Dec")
     assert hours(s)[0] == [0] * 4 and hours(personal)[0] == [H * 3 / 4, 0, 0, 0]

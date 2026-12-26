@@ -19,14 +19,16 @@ GOOD = {
 }  # fmt: skip
 
 
-def told(report: dict[str, Any], *errors: Issue, tallied: Tallied = MODULE) -> Told:
+def told(
+    report: dict[str, Any], *errors: Issue, tallied: Tallied = MODULE, module: str = "docs"
+) -> Told:
     if errors:
         result = ExecutionResult.failed("01", "docs.tally", *errors)
     else:
         result = ExecutionResult(
             run_id="01", operation="docs.tally", status=Status.SUCCESS, report=report
         )
-    return Told("docs", tallied, result)
+    return Told(module, tallied, result)
 
 
 def passed(*answers: Told, sizes: bool = False) -> gate.Passed:
@@ -47,6 +49,18 @@ def test_what_a_module_could_not_read_is_not_known_with_the_code_that_says_why()
     for unread in (WORD.upper(), None):  # a code nobody knows, and no word of why at all
         out = passed(told({**GOOD, "held": {"documents": None}, "unread": unread}))
         assert out.unread == {"docs": gate.NOT_COUNTED}
+
+
+def test_a_level_was_last_active_when_the_last_of_its_modules_was():
+    early, late = "2026-12-01T10:00:00.000+00:00", "2026-12-02T09:00:00.000+00:00"
+    other = Tallied("work.tally", (Held.TASKS,), ())
+    of = {**GOOD, "held": {"tasks": 1}, "daily": {}}
+    for first, second in ((early, late), (late, early), (None, late), (late, None)):
+        out = passed(
+            told({**GOOD, "last_active": first}),
+            told({**of, "last_active": second}, tallied=other, module="work"),
+        )
+        assert out.last_active == late and out.held["tasks"] == 1
 
 
 def test_what_no_module_tells_is_not_known():

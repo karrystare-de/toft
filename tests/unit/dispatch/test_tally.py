@@ -91,6 +91,18 @@ class Open(Told):
     child_only = False
 
 
+class Seen(Told):
+    hidden = False
+
+
+class Kept(Told):
+    recorded = True
+
+
+class Writes(Told):
+    reads_only = False
+
+
 class Booked(Told):
     """It tells when its owner is busy, too."""
 
@@ -110,6 +122,9 @@ def spec(
         (spec(Told, "notes.taly"), "no such operation"),
         (spec(Plain), "TallyHandler"),
         (spec(Open), "child-only"),
+        (spec(Seen), "hidden"),
+        (spec(Kept), "unrecorded"),
+        (spec(Writes), "only read"),
         (spec(Told, busy=True), "never says when"),
     ],
 )

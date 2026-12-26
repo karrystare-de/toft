@@ -139,6 +139,15 @@ def test_the_week_is_the_one_a_day_is_in_and_this_one_when_none_is_named(levels)
     assert error.code == "INVALID_PARAMS" and WORD not in error.message
 
 
+def test_the_whole_days_of_a_day_come_first(levels):
+    enter("acme", {"day": day(1), "at": "00:00", "length": "1 h"}, {"day": day(0), "at": "08:00"})
+    enter("globex", {"day": day(1), "at": None, "all_day": True, "length": None})
+    found = week(levels).report["busy"]
+    assert [(one["level"], one["day"], one["all_day"]) for one in found] == [
+        ("acme", day(0), False), ("globex", day(1), True), ("acme", day(1), False),
+    ]  # fmt: skip
+
+
 def test_what_can_t_be_read_is_said_and_keeps_nothing_else_out(levels):
     enter("acme", {"day": day(0)}, {"day": day(1), "repeat": "FREQ=WEEKLY"})
     enter("globex", {"day": day(2)})

@@ -60,16 +60,14 @@ export function useNumbers(sizedOf: (numbers: Numbers | null) => string[] | null
   return { numbers, failure }
 }
 
-const keyOf = ({ level, module, code }: Unread) => `${level}/${module ?? ''}/${code}`
 const at = ({ level, by, begins }: Stretch) => `${level}/${by}/${begins}`
 /** The numbers with what the `sized` answers know besides, and what of that can't be read. */
 export function withSizes(numbers: Numbers, sized: Numbers[]): Numbers {
   const held = new Map(sized.flatMap(({ levels }) => levels).map((one) => [one.name, one]))
   const grown = new Map(sized.flatMap(({ trends }) => trends).map((one) => [at(one), one]))
-  const known = new Set(numbers.unread.map(keyOf))
   return {
     ...numbers,
-    unread: [...numbers.unread, ...sized.flatMap(({ unread }) => unread).filter((one) => !known.has(keyOf(one)))],
+    unread: [...numbers.unread, ...sized.flatMap(({ unread }) => unread)],
     levels: numbers.levels.map((one) => {
       const more = held.get(one.name)
       return more ? { ...one, bytes: more.bytes, size: more.size, lake_bytes: more.lake_bytes, unread_folders: more.unread_folders } : one

@@ -140,6 +140,21 @@ def test_it_counts_what_each_level_holds(levels):
     assert set(numbers(today)) == {*map(str, set(Daily) - by_itself)}
 
 
+def test_what_is_archived_is_not_counted(levels):
+    kinds = ("queries", "pipelines", "profiles", "documents")
+    before = by_name(levels.read("tenant.overview", name="acme").raise_for_error().report)["acme"]
+    with Session("acme", opened_by="script") as s:
+        for kind in ("query", "pipeline", "document"):
+            found = s.dispatch("artifacts.find", type=kind).raise_for_error().report["artifacts"]
+            for one in found:
+                done = s.dispatch("artifacts.set_status", id=one["id"], status="archived")
+                done.raise_for_error()
+        s.dispatch("vault.archive", name=WORD).raise_for_error()
+    after = by_name(levels.read("tenant.overview", name="acme").raise_for_error().report)["acme"]
+    assert min(before[kind] for kind in kinds) >= 1
+    assert [after[kind] for kind in kinds] == [0, 0, 0, 0]
+
+
 def test_what_takes_long_is_left_out_until_it_is_asked_for(levels):
     report = levels.read("tenant.overview", name="acme").raise_for_error().report
     ((acme,), (week,)) = (report["levels"], report["trends"])

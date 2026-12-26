@@ -213,6 +213,12 @@ describe('when a tenant was last active, and what it holds', () => {
     const other = await open('/l/personal/tenants/borealis', { ...server().answers, [ALL]: every })
     expect(fact(other, 'Last active')).toBe('not known')
     expect(fact(other, 'Holds')).toMatch(/^3 scopes, .*, and what can’t be read now$/)
+    await close()
+    const why = [{ level: 'acme', module: 'storage', code: 'SCOPE_FOLDER_MISSING' }] // which only who counts the files can say
+    const sized = told([some('acme', { bytes: null, size: null, lake_bytes: null, unread_folders: 3 })], why)
+    const files = await open('/l/personal/tenants/acme', { ...server().answers, [ALL]: every, [`${ALL}/levels/acme`]: sized })
+    await settled()
+    expect(fact(files, 'Holds')).toMatch(/^3 scopes, .*, and what can’t be read now$/)
   })
   it('says nothing on a tenant’s page of what can’t be read of another, and waits for no answer of them all', async () => {
     const about = (level: string) => ({ code: 'LEVEL_NOT_COUNTED', message: `not all of ${level} could be read: docs (CATALOG_OUTDATED)`, hint: null })

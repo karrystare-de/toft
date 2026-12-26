@@ -11,13 +11,13 @@ from __future__ import annotations
 import json
 import re
 from bisect import bisect_left
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from toft.core.scoped_paths import ReadOnlyPath
 
 _COMMIT = re.compile(r"(\d{20})\.json")
-_CHECKPOINT = re.compile(r"(\d{20})\.checkpoint(?:\.\d{10}\.\d{10})?\.parquet")
+_CHECKPOINT = re.compile(r"(\d{20})\.checkpoint(?:\.\d{10}\.(\d{10}))?\.parquet")
 
 
 def sizes_at(log: ReadOnlyPath, moments: Sequence[float]) -> list[int | None]:
@@ -29,10 +29,7 @@ def sizes_at(log: ReadOnlyPath, moments: Sequence[float]) -> list[int | None]:
     commits = {
         int(found[1]): entries[found[0]] for found in map(_COMMIT.fullmatch, entries) if found
     }
-    parts: dict[int, list[ReadOnlyPath]] = {}
-    for found in map(_CHECKPOINT.fullmatch, entries):
-        if found:
-            parts.setdefault(int(found[1]), []).append(entries[found[0]])
+    parts = _checkpoints(entries)
     newest = max((*commits, *parts), default=-1)
     base = None if newest < 0 else _base(commits, parts, newest, moments[0])
     if base is None:
@@ -48,6 +45,16 @@ def sizes_at(log: ReadOnlyPath, moments: Sequence[float]) -> list[int | None]:
         size.append(grew + (size[-1] if size else 0))
     before = 0 if base < 0 else None
     return [size[n - 1] if (n := bisect_left(since, one)) else before for one in moments]
+
+
+def _checkpoints(entries: Mapping[str, ReadOnlyPath]) -> dict[int, list[ReadOnlyPath]]:
+    """The files of each version's checkpoint. One of several files says in their names how many
+    there are, and is none while one of them is missing: who writes it may have been stopped."""
+    found: dict[tuple[int, int], list[ReadOnlyPath]] = {}
+    for name in map(_CHECKPOINT.fullmatch, entries):
+        if name:
+            found.setdefault((int(name[1]), int(name[2] or 1)), []).append(entries[name[0]])
+    return {version: files for (version, many), files in found.items() if len(files) == many}
 
 
 def _base(
@@ -87,8 +94,9 @@ def _checkpoint(parts: Sequence[ReadOnlyPath]) -> dict[str, int]:
 
 
 def _replay(entry: ReadOnlyPath, files: dict[str, int]) -> tuple[float, int]:
-    """Change `files` as this commit did: when it was made, and by how many bytes they grew."""
-    at, grew = None, 0
+    """Change `files` as this commit did: when it was made, and by how many bytes they grew. A path
+    that it both takes out and puts in is there after it, whichever line comes first."""
+    at, grew, adds = None, 0, []
     with entry.open("rb") as lines:
         for line in lines:
             if line.isspace():
@@ -97,10 +105,12 @@ def _replay(entry: ReadOnlyPath, files: dict[str, int]) -> tuple[float, int]:
             if not isinstance(said, dict):
                 raise ValueError("an entry of a table's log holds something else")
             if add := said.get("add"):
-                grew += int(add["size"]) - files.get(add["path"], 0)
-                files[add["path"]] = int(add["size"])
+                adds.append(add)
             elif remove := said.get("remove"):
                 grew -= files.pop(remove["path"], 0)
             elif info := said.get("commitInfo"):
                 at = info.get("timestamp")
+    for add in adds:
+        grew += int(add["size"]) - files.get(add["path"], 0)
+        files[add["path"]] = int(add["size"])
     return (at / 1000 if isinstance(at, int | float) else entry.stat().st_mtime), grew

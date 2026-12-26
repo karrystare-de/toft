@@ -20,7 +20,7 @@ from toft.contracts import ErrorCategory, ExecutionResult
 from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.params import Params
-from toft.core.tenant import TenantCatalog
+from toft.core.tenant import TenantCatalog, toft_home
 from toft.dispatch import Handler, HandlerContext, ModuleSpec, Outcome, Request
 from toft.dispatch.handler import AtLevel
 from toft.runs import MODULE as RUNS
@@ -88,6 +88,10 @@ class Across(Handler):
             thread = threading.Thread(target=ask)
             thread.start()
             thread.join()
+        elif p.how == "tally in a transaction":
+            catalog = NotesCatalog(toft_home() / "notes.sqlite")
+            with catalog, catalog.transaction():
+                ask()
         else:
             ask()
         return Outcome(report={"told": said})
@@ -404,6 +408,7 @@ def test_only_the_tenants_module_counts_what_a_level_holds(home) -> None:
             ("tenant.counts", "tally", ["storage", "runs"]),
             ("tenant.counts", "tally in a thread", ["GATEWAY_OWNED"]),
             ("other.counts", "tally", ["GATEWAY_OWNED"]),
+            ("tenant.counts", "tally in a transaction", ["DISPATCH_IN_TRANSACTION"]),
         ):
             done = commands.dispatch(operation, operation="", how=how, level="acme")
             assert set(told) <= set(ok(done).report["told"]), operation
@@ -417,6 +422,16 @@ def test_a_process_held_to_its_tenant_writes_nowhere_else(home, monkeypatch) -> 
         error = failed(s.dispatch("tenant.across", operation="probe.change"), "TENANT_LOCKED")
     assert "TOFT_TENANT" in error.message + (error.hint or "")
     assert rows(home, "personal") == []
+
+
+def test_a_process_held_to_its_tenant_counts_no_other_one(home, monkeypatch) -> None:
+    """The global view leaves the others out before it asks; the gateway refuses by itself."""
+    monkeypatch.setenv("TOFT_TENANT", "acme")
+    with TenantCommands() as commands:
+        for level, told in (("beta", ["TENANT_LOCKED"]), ("acme", ["runs"]), ("personal", [])):
+            done = commands.dispatch("tenant.counts", operation="", how="tally", level=level)
+            said = ok(done).report["told"]
+            assert set(told) <= set(said) and ("TENANT_LOCKED" in said) == (level == "beta")
 
 
 def test_a_notebooks_session_may_after_its_first_call(home) -> None:
