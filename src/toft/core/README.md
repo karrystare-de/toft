@@ -349,9 +349,10 @@ What keeps text for good refuses a credential in it instead. There are two rules
   like one (a profile's settings, a lookup). It takes `pass = 1` for a password.
 - `holds_unmistakable_credential(text)`: a URL with a password in its login, a connection
   string with a password written in it, the password that a statement of SQL sets, a token
-  known by its shape, a bearer or basic token that is no word, or a private key. For text that may be SQL, an expression or a sentence:
-  `where token = :t`, `Basic plan` and `raw/orders@2026.csv` are none. Neither is a table's
-  cell or an address's code: `redact` hides those, and this rule lets them be.
+  known by its shape, a bearer or basic token that is no word, or a private key. For text that
+  may be SQL, an expression or a sentence: `where token = :t`, `IDENTIFIED BY :pw`, `Basic plan`
+  and `raw/orders@2026.csv` are none. Neither is a table's cell or an address's code: `redact`
+  hides those, and this rule lets them be.
   `unmistakable_credentials(text)` says where each one stands, for what keeps the rest.
 
 ```python

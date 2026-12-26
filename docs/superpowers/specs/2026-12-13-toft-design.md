@@ -948,9 +948,10 @@ Promote copies something the owner wrote from a tenant to personal.
   scan leans to finding: a false finding costs a click, a miss a password. A type, a placeholder, a
   variable and an empty value are none.
 - **One set of shapes** *(call)*. A token, a private key, a connection string, the password that SQL
-  sets and an address's code are known by the patterns of `toft.core.redact` alone, for the scan as for what hides secrets in a
-  log. A new shape is one line there. The scan adds what leans to finding, and a key in PuTTY's own
-  format, which a log is not looked through for: it can be longer than one pattern may take there.
+  sets and an address's code are known by the patterns of `toft.core.redact` alone, for the scan as
+  for what hides secrets in a log. A new shape is one line there. The scan adds what leans to finding,
+  and a key in PuTTY's own format, which a log is not looked through for: it can be longer than one
+  pattern may take there.
 - **What it can't know** *(call, ticket 95)*: a person's name, a figure, a rule only that employer
   has. The README says so, and to read each copy once. What it can't read (a picture, a long text in
   base64, a letter that only looks like a Latin one) is a note on the thing that holds it.
@@ -4415,9 +4416,9 @@ through the secret scrubber (`toft.core.redact`): a token, a password or a conne
 in it is hidden, and so is the password that a statement sets (`ALTER USER a IDENTIFIED BY x`,
 `ALTER ROLE a PASSWORD 'x'`, the login of a database link), in a comment, a string or a statement
 that was refused too *(since 2026-12-26; what history held before stays as it is)*. The half of a
-statement (`identified by tiger` alone) reads as English, and stays. A value it quotes (`WHERE customer = 'ACME'`) is kept with it. What the run
-keeps of a refusal is toft's own: the line, the column and the name that is wrong, and none of
-DuckDB's words *(ticket 121)*.
+statement (`identified by tiger` alone) reads as English, and stays. A value it quotes
+(`WHERE customer = 'ACME'`) is kept with it. What the run keeps of a refusal is toft's own: the
+line, the column and the name that is wrong, and none of DuckDB's words *(ticket 121)*.
 
 ### Settled when it was built (Task 18a)
 
@@ -6751,9 +6752,10 @@ recorded run.
     - **A text that is a credential beyond doubt** is refused in args, `vars`, the name and
       the description (`toft.core.redact.holds_unmistakable_credential`): a URL with a
       password in its login, a connection string with its password, the password that a
-      statement of SQL sets, a token known by its shape, a real `Bearer` or `Basic` token, a private key. The scrubber's own rule
-      (`holds_credential`) is not used here: it takes `where pass = 1` for a password, which
-      does no harm in a log but would refuse an ordinary pipeline.
+      statement of SQL sets, a token known by its shape, a real `Bearer` or `Basic` token, a
+      private key. The scrubber's own rule (`holds_credential`) is not used here: it takes
+      `where pass = 1` for a password, which does no harm in a log but would refuse an ordinary
+      pipeline.
     - **By its name:** a variable whose name says password, passwd, pwd, secret, token or api
       key holds no text (null, given at run time, is fine). In a source step's mappings,
       `Authorization`, `Cookie` and `X-Api-Key` hold no value, and a name like those

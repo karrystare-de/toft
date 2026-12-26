@@ -664,10 +664,11 @@ PW = "tiger99x"  # made up, as every value here
         ("ALTER ROLE a PASSWORD '$ecret99'", "ALTER ROLE a PASSWORD '<redacted>'"),
         ('ALTER USER a IDENTIFIED BY "&ecret99"', 'ALTER USER a IDENTIFIED BY "<redacted>"'),
         ("alter user a identified by the;", "alter user a identified by <redacted>;"),
+        # no `x'...'`, as SQL writes bytes: the quote ends the string
         (
             "SELECT 'ALTER USER a IDENTIFIED BY x' FROM t",
             "SELECT 'ALTER USER a IDENTIFIED BY <redacted>' FROM t",
-        ),  # no `x'...'`
+        ),
         (
             "ALTER USER a IDENTIFIED BY HER ACCOUNT UNLOCK",
             "ALTER USER a IDENTIFIED BY <redacted> ACCOUNT UNLOCK",
