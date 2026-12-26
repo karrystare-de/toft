@@ -316,7 +316,7 @@ it('colours the signs of a text of any size, with paragraphs as people write the
 
 it.each([['line', 'word '.repeat(30_000)], ['paragraph', LINE.repeat(3000)], ['table', '| a | b |\n|---|---|\n' + '| 1 | 2 |\n'.repeat(12_000)]])('and none of a text with a very long %s, and says so', (_what, long) => {
   const view = opened(TITLED + long)
-  expect([editor?.leftOut(), coloured(view)]).toEqual([expect.stringMatching(/very long.*not coloured/), false])
+  expect([editor?.leftOut(), coloured(view)]).toEqual([expect.stringMatching(/very long.*neither shown formatted nor helped with/), false])
   expect(editor?.text()).toBe(TITLED + long)
 })
 

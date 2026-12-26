@@ -59,12 +59,17 @@ export async function putIn(view: EditorView, letters: string): Promise<void> {
   const { from, to } = view.state.selection.main
   if (from !== to) throw new Error('only behind a cursor')
   const { node, offset } = view.domAtPos(from)
+  let [at, end]: [Node, number] = [node, offset + letters.length]
+  const before = node.childNodes[offset - 1]
   if (node instanceof Text) node.insertData(offset, letters)
-  else {
-    const before = node.childNodes[offset - 1]
-    if (before instanceof Text) before.appendData(letters)
-    else node.insertBefore(document.createTextNode(letters), node.childNodes[offset] ?? null)
+  else if (before instanceof Text) {
+    before.appendData(letters)
+    ;[at, end] = [before, before.length]
+  } else {
+    at = node.insertBefore(document.createTextNode(letters), node.childNodes[offset] ?? null)
+    end = letters.length
   }
+  document.getSelection()?.collapse(at, end) // the cursor goes with them, in one change
   await turn()
   if (view.state.doc.sliceString(from, from + letters.length) !== letters) throw new Error(`“${letters}” did not come in at ${from} of ${JSON.stringify(view.state.doc.toString().slice(0, 300))}`)
   if (view.state.selection.main.head !== from + letters.length) view.dispatch({ selection: { anchor: from + letters.length } })

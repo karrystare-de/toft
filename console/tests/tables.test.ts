@@ -2,12 +2,18 @@
 // `¦` is the cursor.
 import type { EditorView } from '@codemirror/view'
 import { describe, expect, it } from 'vitest'
-import { columnAfter, columnBefore, rowAbove, rowBelow, rowsAndColumns, takeColumn, takeRow } from '../src/editor/cells'
+import { columnAfter, columnBefore, type Edit, edited, rowAbove, rowBelow, rowsAndColumns, takeColumn, takeRow } from '../src/editor/cells'
 import { rowsOf } from '../src/editor/sheets'
 import { clipOf } from '../src/gridcopy'
 import { editorNow, now, opened, pressIn, useEditors } from './hands'
 
 useEditors()
+/** Do it, as the `/` menu does; false when it changes nothing. */
+const does = (view: EditorView, edit: Edit): boolean => {
+  const now = edited(view.state, edit)
+  if (now) view.dispatch(now)
+  return !!now
+}
 const HEAD = '| a | bb |\n|:--|---|'
 
 describe('Tab', () => {
@@ -83,9 +89,9 @@ describe('a row or a column', () => {
     ['one in a table with no outer signs', columnAfter, 'a | b¦\n--|--\n1 | 2', 'a | b | ¦  |\n--|-- | --- |\n1 | 2 |   |'], ['before its first', columnBefore, 'a¦ | b\n--|--\n1 | 2', '| ¦  | a | b\n| --- | --|--\n|   | 1 | 2'],
     ['a row that goes', takeRow, ROWS.replace('1', '1¦'), '| a | b |\n|---|:-:|¦\n| 3 |'], ['a column that goes', takeColumn, ROWS.replace('1', '1¦'), '| b |\n|:-:|\n¦| 2 |\n|'], ['the last one', takeColumn, ROWS.replace('b', '¦b'), '| a ¦|\n|---|\n| 1 |\n| 3 |'],
     ['one with no outer signs', takeColumn, '¦a | b\n--|--\n1 | 2', '¦ b\n--\n 2'],
-  ])('%s: nothing else is written anew', (_what, does, before, after) => {
+  ])('%s: nothing else is written anew', (_what, edit, before, after) => {
     const view = opened(before)
-    expect(does(view)).toBe(true)
+    expect(does(view, edit)).toBe(true)
     expect(now(view)).toBe(after)
     pressIn(view, 'Ctrl+Z')
     expect(view.state.doc.toString()).toBe(before.replace('¦', ''))
@@ -95,11 +101,11 @@ describe('a row or a column', () => {
     for (const [text, want] of cases) {
       const view = opened(text)
       expect(rowsAndColumns(view.state)).toEqual(want)
-      if (!want) expect([rowBelow, rowAbove, columnAfter, columnBefore, takeRow, takeColumn].map((does) => does(view))).toEqual(Array(6).fill(false))
+      if (!want) expect([rowBelow, rowAbove, columnAfter, columnBefore, takeRow, takeColumn].map((edit) => does(view, edit))).toEqual(Array(6).fill(false))
       editorNow()?.close()
     }
     const head = opened(ROWS.replace('a', 'a¦'), { readOnly: true })
-    expect([rowBelow, columnAfter, takeColumn].map((does) => does(head))).toEqual([false, false, false])
+    expect([rowBelow, columnAfter, takeColumn].map((edit) => does(head, edit))).toEqual([false, false, false])
   })
 })
 

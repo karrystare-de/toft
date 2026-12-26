@@ -2,10 +2,11 @@
 // for those of the line that the cursor is in (`near.ts`). It is a look, and changes no letter: what is
 // copied, found and kept is the text with all its signs. Only the lines in sight are dressed.
 import { syntaxTree } from '@codemirror/language'
-import type { EditorState, Extension, Range } from '@codemirror/state'
+import { type EditorState, type Extension, Facet, type Range } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from '@codemirror/view'
 import type { SyntaxNodeRef } from '@lezer/common'
 import { visible } from '../text'
+import { type Copies, CopyButton, sqlIn } from './code'
 import { seenIn } from './links'
 import { barePartsOf, isBare, nearChanged, nearness, type Part } from './near'
 import { Box } from './ticks'
@@ -13,15 +14,17 @@ import { cellsOf, type Column, columnsOf, type Table, tableOf } from './tables'
 
 const hidden = Decoration.replace({ hides: true })
 const marks = new Map<string, Decoration>()
-const mark = (name: string): Decoration => {
+/** What is no word of a language: the browser's spelling has nothing to say of it. */
+const NO_WORDS = { spellcheck: 'false' }
+const mark = (name: string, attributes?: Record<string, string>): Decoration => {
   let one = marks.get(name)
-  if (!one) marks.set(name, one = Decoration.mark({ class: name }))
+  if (!one) marks.set(name, one = Decoration.mark({ class: name, attributes }))
   return one
 }
 const lines = new Map<string, Decoration>()
 const lineAs = (name: string): Decoration => {
   let one = lines.get(name)
-  if (!one) lines.set(name, one = Decoration.line({ class: name }))
+  if (!one) lines.set(name, one = Decoration.line({ class: name, attributes: name.startsWith('cm-code') ? NO_WORDS : undefined }))
   return one
 }
 
@@ -76,6 +79,9 @@ class Named extends WidgetType {
   override ignoreEvent(): boolean { return false } // a click on it is one in its line
 }
 
+/** Who copies a block of code, when the page does. */
+const copying = Facet.define<Copies, Copies | undefined>({ combine: ([one]) => one })
+
 interface Dressing {
   state: EditorState
   bare: readonly Part[]
@@ -117,12 +123,11 @@ function dress(node: SyntaxNodeRef, seen: Part, on: Dressing): boolean | undefin
     case 'EmphasisMark': case 'StrikethroughMark':
       return hide(from, to), undefined
     case 'InlineCode': {
-      add(mark('cm-code-word').range(from, to))
+      add(mark('cm-code-word', NO_WORDS).range(from, to))
       return
     }
     case 'CodeMark':
-      hide(from, to)
-      return
+      return hide(from, to), undefined
     case 'Escape':
       return hide(from, from + 1), undefined
     case 'Link': {
@@ -134,6 +139,9 @@ function dress(node: SyntaxNodeRef, seen: Part, on: Dressing): boolean | undefin
       if (open.to < close.from) add(Decoration.mark({ class: 'cm-address', attributes: { title: visible(doc.sliceString(url.from, url.to)) } }).range(open.to, close.from))
       return
     }
+    case 'URL':
+      add(mark('cm-url', NO_WORDS).range(from, to))
+      return
     case 'Autolink':
       for (const sign of node.node.getChildren('LinkMark')) hide(sign.from, sign.to)
       return
@@ -176,7 +184,13 @@ function dress(node: SyntaxNodeRef, seen: Part, on: Dressing): boolean | undefin
       for (const line of linesOf(state, node, seen)) {
         add(lineAs(`cm-code${line.from === first ? ' is-first' : ''}${line.from === last ? ' is-last' : ''}`).range(line.from))
       }
-      return
+      if (name === 'CodeBlock') return false
+      for (const sign of node.node.getChildren('CodeMark')) hide(sign.from, sign.to)
+      for (const sign of node.node.getChildren('QuoteMark')) hide(sign.from, past(state, sign.to))
+      for (const piece of sqlIn(state, node.node)) add(mark(`sql-${piece.kind}`).range(piece.from, piece.to))
+      const copies = state.facet(copying)
+      if (copies) add(Decoration.widget({ widget: new CopyButton(copies), side: 1, class: 'cm-copy' }).range(doc.lineAt(from).to))
+      return false // what is in it is code, and nothing of Markdown
     }
     case 'Table': {
       dressTable(node, seen, on)
@@ -258,4 +272,4 @@ export function hiddenTo(view: EditorView, at: number): number | null {
   return end
 }
 
-export const preview = (): Extension => [nearness(), shown]
+export const preview = (copies?: Copies): Extension => [nearness(), copies ? copying.of(copies) : [], shown]

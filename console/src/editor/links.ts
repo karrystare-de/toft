@@ -63,7 +63,7 @@ export function seenIn({ state, visibleRanges }: EditorView): Link[] {
   return [...found.values()].sort((a, b) => a.from - b.from)
 }
 
-const mark = Decoration.mark({ class: 'cm-mention', attributes: { title: 'Ctrl+Enter or Ctrl+click opens it' } })
+const mark = Decoration.mark({ class: 'cm-mention', attributes: { title: 'Ctrl+Enter or Ctrl+click opens it', spellcheck: 'false' } })
 const marksIn = (view: EditorView): DecorationSet => Decoration.set(seenIn(view).map(({ from, to }) => mark.range(from, to)), true)
 const shown = ViewPlugin.fromClass(class {
   marks: DecorationSet

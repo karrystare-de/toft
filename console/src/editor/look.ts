@@ -8,11 +8,12 @@ import type { Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { GFM, parser } from '@lezer/markdown'
+import { codeInText } from './code'
 
 const data = defineLanguageFacet()
-const markdown = parser.configure([GFM, { props: [languageDataProp.add((type) => (type.isTop ? data : undefined))] }])
+const markdown = parser.configure([GFM, codeInText, { props: [languageDataProp.add((type) => (type.isTop ? data : undefined))] }])
 
-const signs = HighlightStyle.define([
+export const signs = HighlightStyle.define([
   { tag: tags.heading1, fontSize: '19px', fontWeight: '700' },
   { tag: tags.heading2, fontSize: '17px', fontWeight: '700' },
   { tag: tags.heading3, fontSize: '15px', fontWeight: '700' },
@@ -24,6 +25,11 @@ const signs = HighlightStyle.define([
   { tag: tags.quote, color: 'var(--ink-2)' },
   { tag: [tags.processingInstruction, tags.contentSeparator, tags.labelName], color: 'var(--muted)', fontWeight: '400' },
   { tag: [tags.comment, tags.character, tags.escape], color: 'var(--muted)' },
+  // a block of code, in the colours that SQL has in a query (`sql.ts`)
+  { tag: [tags.keyword, tags.definitionKeyword, tags.moduleKeyword], color: '#234cb8' },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: '#1b6e3d' },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: '#8a4b00' },
+  { tag: [tags.propertyName, tags.definition(tags.variableName), tags.meta], color: '#5338b0' },
 ])
 
 /** Markdown with GitHub's tables, checklists and struck text. */
@@ -59,6 +65,19 @@ export const look = EditorView.theme({
   '.cm-rule:not(.is-bare), .cm-rule:not(.is-bare) *': { color: 'transparent' },
   '.cm-rule:not(.is-bare)': { background: 'linear-gradient(var(--line-strong), var(--line-strong)) no-repeat 0 50% / 100% 1px' },
   '.cm-code': { fontFamily: 'var(--mono)', fontSize: '12.5px', backgroundColor: 'var(--soft)' },
+  '.cm-code.is-first': { position: 'relative' },
+  '.cm-copy': { position: 'absolute', top: '1px', right: '8px', height: '18px', padding: '0 7px', border: '1px solid var(--line-strong)', borderRadius: '5px', backgroundColor: 'var(--white)', color: 'var(--ink-2)', font: '11px/1 Inter, system-ui, sans-serif', cursor: 'pointer' },
+  '.sql-word': { color: '#234cb8' },
+  '.sql-text': { color: '#1b6e3d' },
+  '.sql-number': { color: '#8a4b00' },
+  '.sql-bind': { color: '#5338b0' },
+  '.sql-comment': { color: '#6a6c72' },
+  '.cm-tooltip': { border: '1px solid var(--line-strong)', borderRadius: '8px', backgroundColor: 'var(--white)', boxShadow: '0 6px 20px rgb(0 0 0 / 12%)', zIndex: '40' },
+  '.cm-menu': { minWidth: '230px', maxHeight: '320px', overflowY: 'auto', padding: '4px', fontSize: '13px' },
+  '.cm-menu [role=option]': { display: 'flex', justifyContent: 'space-between', gap: '16px', padding: '4px 10px', borderRadius: '5px', cursor: 'pointer' },
+  '.cm-menu [role=option]:hover': { backgroundColor: 'var(--soft)' },
+  '.cm-menu [aria-selected=true]': { backgroundColor: '#e8edfb', color: 'var(--accent-dark)' },
+  '.cm-menu code': { color: 'var(--muted)', font: '12px/1.6 var(--mono)' },
   '.cm-line.cm-row': { display: 'table-row', position: 'relative', left: '10px' },
   '.cm-cell': { display: 'table-cell', padding: '3px 8px 3px 4px', borderRight: '1px solid var(--line)', borderBottom: '1px solid var(--line)', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', fontSize: '13px' },
   '.cm-cell:first-child': { borderLeft: '1px solid var(--line)' },

@@ -4,12 +4,14 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { type Failure, failureOf } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
+import { copyText } from '../../copy'
 import type { Editor, Place } from '../../editor/editor'
 import type { Known } from '../../editor/embeds'
+import type { Spot } from '../../editor/files'
 import { openWhenLoaded } from '../../editor/load'
 import { useKey, usePartKeys } from '../../keys'
 import { lazily } from '../../lazy'
-import { tell } from '../../notices'
+import { attempt, tell } from '../../notices'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
 import type { Bringing } from './bringing'
@@ -39,6 +41,21 @@ const sight = shallowRef<string[]>([])
 const given = shallowRef<readonly Bringing[]>([])
 const waiting = computed(() => given.value.flatMap(({ files }) => files.map(({ name }) => name)))
 
+/** The place that the `/` menu asked files for, and the browser's own question for them. */
+let askedFor: Spot | null = null
+const picker = useTemplateRef<HTMLInputElement>('picker')
+function picked(): void {
+  const files = [...picker.value?.files ?? []]
+  if (picker.value) picker.value.value = '' // the same file can be given again
+  if (askedFor && files.length) given.value = [...given.value, { files, folders: [], spot: askedFor, how: 'dropped' }]
+  askedFor = null
+  editor?.focus()
+}
+async function copies(code: string | null): Promise<void> {
+  if (code === null) return tell('The cursor is in no block of code: nothing was copied.')
+  if (await attempt(() => copyText(code, 'the code'))) tell('Copied the code.')
+}
+
 onMounted(async () => {
   try {
     editor = await openWhenLoaded(() => box.value && {
@@ -47,6 +64,8 @@ onMounted(async () => {
       untaken: props.keeper.missed, follow: (target) => emit('follow', target),
       sees: (links) => { sight.value = links },
       takes: (brought, spot, how) => { given.value = [...given.value, { ...brought, spot, how }] },
+      asks(spot) { askedFor = spot; picker.value?.click() },
+      copies,
     })
   } catch (error) {
     failure.value = failureOf(error)
@@ -80,11 +99,14 @@ usePartKeys({
     ['Open the [[link]] the cursor is in', 'Ctrl+Enter'], ['Find in it', 'Ctrl+F'],
     ...(props.readOnly ? [] : [
       ['Go on with a list, a checklist or a quote; on an empty line of it, end it', 'Enter'], ['A new line, and nothing more', 'Shift+Enter'],
+      ['Put in a heading, a table, a checklist, code, a diagram, a callout, a file or a link: at the start of a line or after a space', '/'],
       ['Tick the line, or take the tick off', 'Ctrl+.'], ['Bold, and not', 'Ctrl+B'], ['Italics, and not', 'Ctrl+I'],
       ['Move the line', 'Alt+ArrowUp | Alt+ArrowDown'], ['Copy the line', 'Shift+Alt+ArrowUp | Shift+Alt+ArrowDown'], ['Take the line out', 'Ctrl+Shift+K'],
       ['Line in, line out', 'Ctrl+] | Ctrl+['], ['Pick the next same word', 'Ctrl+D'], ['Undo what was typed', 'Ctrl+Z'], ['Type it again', 'Ctrl+Y'],
     ] as const),
-    ['Go to a line', 'Ctrl+Alt+G'], ['Leave it', 'Tab'],
+    ['Copy the code the cursor is in', 'Ctrl+Shift+H'],
+    ['To the next cell of a table, and behind the last to a new row; back', 'Tab | Shift+Tab'],
+    ['Go to a line', 'Ctrl+Alt+G'], ['Leave it; in a table press Esc first', 'Tab'],
   ],
 })
 defineExpose({ focus, goTo })
@@ -95,6 +117,7 @@ defineExpose({ focus, goTo })
     <ErrorBox v-if="failure" :issue="failure" />
     <p v-else-if="!open" class="muted">Opening the text…</p>
     <div v-show="open" ref="box" class="editor" />
+    <input ref="picker" type="file" multiple hidden tabindex="-1" aria-label="Files for the text" autocomplete="one-time-code" form="nowhere" @change="picked">
     <InText v-if="open" :id="keeper.id" :level="keeper.level" :fixed="readOnly ? fixed ?? 'It is read-only here' : null" :sight="sight" :given="given" :draw="(known: Known) => editor?.draw(known)" @took="given = []" />
     <p v-if="waiting.length" class="muted" role="status">{{ waiting.length === 1 ? '1 file waits' : `${waiting.length} files wait` }} for that, and then the text shows {{ waiting.length === 1 ? 'it' : 'them' }}.</p>
     <p v-if="open" class="muted small editor-foot">

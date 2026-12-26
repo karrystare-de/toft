@@ -1,7 +1,7 @@
 // What helps to write a table: Tab goes from cell to cell, and rows and columns come and go. Only what
 // was asked for is written, in the table that the cursor is in: no other cell is laid out again.
 import { isolateHistory } from '@codemirror/commands'
-import type { ChangeSpec, EditorState, Line } from '@codemirror/state'
+import type { ChangeSpec, EditorState, Line, TransactionSpec } from '@codemirror/state'
 import { type Command, EditorView, keymap } from '@codemirror/view'
 import { type Cell, cellsOf, type Table, tableAt } from './tables'
 
@@ -19,7 +19,7 @@ function here(state: EditorState): { table: Table; line: Line; at: number } | nu
   const table = tableAt(state, head)
   if (!table) return null
   const line = state.doc.lineAt(head)
-  const at = cellsIn(table, line).findLastIndex(({ start }) => line.from + start <= head)
+  const at = cellsIn(table, line).findLastIndex(({ start }) => line.from + start < head) // right before a `|` is behind the words of the cell it ends
   return { table, line, at: Math.max(at, 0) }
 }
 const ruleOf = ({ first }: Table) => first + 1
@@ -36,32 +36,32 @@ export const rowOf = (cells: readonly string[], width = cells.length): string =>
   return `| ${all.join(' | ')} |`
 }
 
-const change = (view: EditorView, changes: ChangeSpec, anchor?: number): true => {
-  view.dispatch({ changes, ...(anchor !== undefined && { selection: { anchor } }), scrollIntoView: true, annotations: isolateHistory.of('full'), userEvent: 'input.table' })
-  return true
+/** What changes a table, and where the cursor is then; null when there is nothing to change. */
+export type Edit = (state: EditorState) => { changes: ChangeSpec; cursor?: number } | null
+/** As one step to take back. */
+export function edited(state: EditorState, edit: Edit): TransactionSpec | null {
+  const now = edit(state)
+  return now && { changes: now.changes, ...(now.cursor !== undefined && { selection: { anchor: now.cursor } }), scrollIntoView: true, annotations: isolateHistory.of('full'), userEvent: 'input.table' }
 }
 /** An empty row under or over the cursor's; the first of all stands under the head. */
-const row = (under: boolean): Command => (view) => {
-  const { state } = view
+const row = (under: boolean): Edit => (state) => {
   const now = here(state)
-  if (state.readOnly || !now) return false
+  if (state.readOnly || !now) return null
   const { table, line } = now
   const quote = quoteOf(state, table)
   const after = state.doc.line(Math.max(under ? line.number : line.number - 1, ruleOf(table))).to
-  return change(view, { from: after, insert: state.toText(`\n${quote}${rowOf([], widthOf(state, table))}`) }, after + 1 + quote.length + 2)
+  return { changes: { from: after, insert: state.toText(`\n${quote}${rowOf([], widthOf(state, table))}`) }, cursor: after + 1 + quote.length + 2 }
 }
 export const rowBelow = row(true)
 export const rowAbove = row(false)
 
 /** An empty column after or before the cursor's: a cell in each row that has one there. */
-const column = (after: boolean): Command => (view) => {
-  const { state } = view
+const column = (after: boolean): Edit => (state) => {
   const now = here(state)
-  if (state.readOnly || !now) return false
+  if (state.readOnly || !now) return null
   const { table, at } = now
   const changes: { from: number; insert: string }[] = []
   let cursor = 0
-  let wrote = 0
   for (let no = table.first; no <= table.last; no += 1) {
     const line = state.doc.line(no)
     const cell = cellsIn(table, line)[at]
@@ -72,26 +72,23 @@ const column = (after: boolean): Command => (view) => {
       : [line.text[cell.start] === '|' ? cell.start : cell.from, line.text[cell.start] === '|' ? `| ${words} ` : `| ${words} | `]
     changes.push({ from: line.from + from, insert })
     if (no === table.first) cursor = line.from + from + insert.indexOf('|') + 2
-    wrote += 1
   }
-  return wrote > 0 && change(view, changes, cursor)
+  return changes.length ? { changes, cursor } : null
 }
 export const columnAfter = column(true)
 export const columnBefore = column(false)
 
 /** Take out the cursor's row; its head stays, as there is no table without one. */
-export const takeRow: Command = (view) => {
-  const { state } = view
+export const takeRow: Edit = (state) => {
   const now = here(state)
-  if (state.readOnly || !now || now.line.number <= ruleOf(now.table)) return false
+  if (state.readOnly || !now || now.line.number <= ruleOf(now.table)) return null
   const { from, to } = now.line
-  return change(view, { from: from - 1, to })
+  return { changes: { from: from - 1, to } }
 }
 /** Take out the cursor's column, unless it is the only one. */
-export const takeColumn: Command = (view) => {
-  const { state } = view
+export const takeColumn: Edit = (state) => {
   const now = here(state)
-  if (state.readOnly || !now || widthOf(state, now.table) < 2) return false
+  if (state.readOnly || !now || widthOf(state, now.table) < 2) return null
   const changes: ChangeSpec[] = []
   for (let no = now.table.first; no <= now.table.last; no += 1) {
     const line = state.doc.line(no)
@@ -100,7 +97,7 @@ export const takeColumn: Command = (view) => {
     const isBegun = line.text[cell.start] === '|'
     changes.push({ from: line.from + (isBegun ? cell.start : cell.from), to: line.from + cell.to + (isBegun ? 0 : 1) })
   }
-  return change(view, changes)
+  return { changes }
 }
 /** Which of these the cursor's place has a use for. */
 export function rowsAndColumns(state: EditorState): { row: boolean; column: boolean } | null {
@@ -128,7 +125,12 @@ const step = (by: 1 | -1): Command => (view) => {
     no += by
     if (no < table.first) return false
     // a key that is held makes no row after row
-    if (no > table.last) return state.readOnly ? false : repeats.has(view) || rowBelow(view)
+    if (no > table.last) {
+      if (state.readOnly) return false
+      const more = repeats.has(view) ? null : edited(state, rowBelow)
+      if (more) view.dispatch(more)
+      return true
+    }
     at = by > 0 ? 0 : (no === ruleOf(table) ? 0 : cellsIn(table, state.doc.line(no)).length - 1)
   }
 }

@@ -14,15 +14,18 @@ import {
   EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, type KeyBinding, keymap, lineNumbers,
 } from '@codemirror/view'
 import { type At, box as sqlBox, type Chosen, chosenNow, markWrong, type Part, partOf, send } from './box'
+import { type Copies, copyBlock } from './code'
 import { diagrams } from './diagrams'
 import { tabs } from './cells'
 import { type Known, draws, embeds } from './embeds'
 import { exact, opening, showing, textOf } from './exact'
 import { bold, italic } from './emphasis'
-import { files, type Takes } from './files'
+import { type Asks, files, type Takes } from './files'
 import { links } from './links'
+import { held } from './held'
 import { goOn } from './lists'
 import { look, marked } from './look'
+import { slash } from './menu'
 import { preview } from './preview'
 import { sectionAt } from './sections'
 import { sheets } from './sheets'
@@ -86,6 +89,10 @@ export interface Opening {
   sees?: (links: string[]) => void
   /** Takes the files that are pasted or dropped into it (`files.ts`). */
   takes?: Takes
+  /** Asks for files for a place in it, as the `/` menu offers. */
+  asks?: Asks
+  /** Copies a block of code; hears null when the cursor is in none. Without it none has a button. */
+  copies?: Copies
 }
 
 // Markdown is read a paragraph at a time (a table is one, too): all of it, again at each letter
@@ -108,14 +115,19 @@ const leftOut = StateField.define<string | null>({
 const marks = new Compartment()
 /** What helps with Markdown. Shift+Enter is a new line and nothing more, wherever it is pressed. */
 const helpers = keymap.of([{ key: 'Enter', run: goOn, shift: insertNewline }, { key: 'Mod-.', run: tick }, { key: 'Mod-b', run: bold }, { key: 'Mod-i', run: italic }])
-const marksFor = (without: string | null) => (without === null ? [marked(), preview(), helpers, tabs, sheets] : [])
-/** Colours the Markdown, or not: from the change on that makes a paragraph too long, not after. */
-const colours = (doc: Text): Extension => [leftOut, marks.of(marksFor(tooLong(doc))), EditorState.transactionExtender.of(({ changes, newDoc, startState }) => {
-  let much = false
-  changes.iterChanges((from, to, start, end) => { much ||= to - from + end - start > MUCH })
-  const without = much ? tooLong(newDoc) : startState.field(leftOut)
-  return without === startState.field(leftOut) ? null : { effects: [says.of(without), marks.reconfigure(marksFor(without))] }
-})]
+/** Shows the Markdown formatted and helps with it, or not: from the change on that makes a paragraph too
+ * long, not after. `asked`: the page's part in it. */
+const colours = (doc: Text, { asks, copies }: Pick<Opening, 'asks' | 'copies'>): Extension => {
+  const marksFor = (without: string | null) => (without === null ? [
+    marked(), preview(copies), slash(!!asks), helpers, tabs, sheets, copies ? keymap.of([{ key: 'Mod-Shift-h', run: copyBlock(copies) }]) : [],
+  ] : [])
+  return [leftOut, marks.of(marksFor(tooLong(doc))), EditorState.transactionExtender.of(({ changes, newDoc, startState }) => {
+    let much = false
+    changes.iterChanges((from, to, start, end) => { much ||= to - from + end - start > MUCH })
+    const without = much ? tooLong(newDoc) : startState.field(leftOut)
+    return without === startState.field(leftOut) ? null : { effects: [says.of(without), marks.reconfigure(marksFor(without))] }
+  })]
+}
 
 /** Those of CodeMirror's own that the page or the browser has an act for: Alt+U and Ctrl+U take a selection
  * back and forth, and Ctrl+K on a Mac cuts a line's end. */
@@ -140,7 +152,7 @@ const forNobody = EditorView.updateListener.of(({ view }) => {
   for (const field of view.dom.querySelectorAll('.cm-panels input')) field.setAttribute('autocomplete', 'one-time-code')
 })
 
-export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, typed, untaken: missed, follow, sees, takes }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, typed, untaken: missed, follow, sees, takes, asks, copies }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -155,8 +167,8 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       doc,
       selection: { anchor: within(place?.cursor ?? 0) },
       extensions: [
-        exact(ends), history(), language === 'sql' ? [sql(engine), sqlBox(!!chooses)] : [follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc), diagrams(), EditorView.lineWrapping],
-        takes ? files(takes) : [], keys, look,
+        exact(ends), history(), language === 'sql' ? [sql(engine), sqlBox(!!chooses)] : [follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
+        takes ? files(takes, asks) : [], keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
         EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': language === 'sql' ? 'Tab leaves the text' : 'Tab leaves the text. In a table it goes to the next cell: there press Esc, then Tab' }),
