@@ -11,6 +11,7 @@ from datetime import datetime
 
 import pytest
 
+from toft.artifacts.drafts import Draft, TypedTexts
 from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.locks import LockFolder, unlock
@@ -689,6 +690,7 @@ def test_notes_that_were_typed_since_stay_the_draft(s):
     result = undo(s, report["undo"])
     (warning,) = result.warnings
     assert result.ok and warning.code == "NOTES_NOT_TYPED" and report["id"] in warning.hint
+    assert "others are typed" in warning.message
     assert typed(s)["texts"] == {"notes": "typed since"}
     assert "saved" in show(s, report["id"])["text"]
 
@@ -697,6 +699,7 @@ def test_notes_with_a_password_are_told_not_to_be_typed_again(s):
     report = finish(s, notes="Ask Bo.\npassword: hunter2-Zx81-qqLm")
     result = undo(s, report["undo"])
     assert result.ok and [one.code for one in result.warnings] == ["NOTES_NOT_TYPED"]
+    assert "password" in result.warnings[0].message
     assert typed(s)["texts"] == {"notes": "Ask Bo."}
     assert "hunter2" in show(s, report["id"])["text"]
 
@@ -729,13 +732,83 @@ def test_an_undo_works_when_the_document_is_away_already(s, clock):
     assert finished(s) is None
 
 
-def test_an_undo_that_cant_open_the_week_brings_the_document_back(s, monkeypatch):
-    report = finish(s)
+@pytest.mark.parametrize("fails", ["the row", "the document"])
+def test_an_undo_that_fails_has_undone_nothing(s, monkeypatch, fails):
+    report = finish(s, notes="mine")
+    if fails == "the row":
+        refuses(monkeypatch, "open_week")
+        refused(undo(s, report["undo"]), "CATALOG_BUSY")
+    else:  # the delete stops halfway: the document says it is in the trash, its artifact does not
+
+        def busy(*given, **more):
+            raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "it is busy", "Try again.")
+
+        with monkeypatch.context() as patched:
+            patched.setattr("toft_docs.trash.put_away", busy)
+            refused(undo(s, report["undo"]), "CATALOG_BUSY")
+    assert finished(s)["state"] == "there" and documents() == [report["title"]]
+    assert "mine" in show(s, report["id"])["text"] and typed(s)["texts"] is None
+    ok(undo(s, report["undo"]))
+    assert finished(s) is None and documents() == [] and typed(s)["texts"] == {"notes": "mine"}
+
+
+def test_an_undo_that_fails_leaves_what_was_typed_since(s, monkeypatch):
+    report = finish(s, notes="mine")
+    type_(s, "typed since")
     refuses(monkeypatch, "open_week")
     refused(undo(s, report["undo"]), "CATALOG_BUSY")
-    assert finished(s)["state"] == "there" and documents() == [report["title"]]
-    ok(undo(s, report["undo"]))
-    assert finished(s) is None and documents() == []
+    assert typed(s)["texts"] == {"notes": "typed since"}
+
+
+def test_an_undo_that_fails_and_cant_bring_the_document_back_says_where_it_is(s, monkeypatch):
+    report = finish(s, notes="mine")
+    refuses(monkeypatch, "open_week")
+    with monkeypatch.context() as patched:
+        patched.setattr("toft_docs.trash.Restore.change", _broken)
+        error = refused(undo(s, report["undo"]), "CATALOG_BUSY")
+    assert "still finished" in error.message and "in the trash" in error.message
+    assert f"toft docs restore {report['id']}" in error.hint
+    assert finished(s)["state"] == "trash"
+
+
+def _broken(self, request):
+    raise HandlerError(ErrorCategory.RESOURCE, "BROKEN", "it can't be brought back", "Mend it.")
+
+
+@pytest.mark.parametrize("point", ["before", "after"])
+def test_an_undo_that_is_killed_as_the_week_opens_loses_no_notes(s, monkeypatch, point):
+    report = finish(s, notes="mine")
+    opens = finishing.DayCatalog.open_week
+
+    def stop(self, monday):
+        if point == "after":
+            opens(self, monday)
+            self._con.execute("COMMIT")
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched, pytest.raises(KeyboardInterrupt):
+        patched.setattr(finishing.DayCatalog, "open_week", stop)
+        undo(s, report["undo"])
+    assert typed(s)["texts"] == {"notes": "mine"}
+    if point == "before":
+        ok(undo(s, report["undo"]))
+    assert finished(s) is None and typed(s)["texts"] == {"notes": "mine"}
+
+
+@pytest.mark.parametrize("handler", [TypedTexts, Draft])
+def test_notes_that_cant_be_typed_are_told_and_the_undo_is_done(s, monkeypatch, handler):
+    report = finish(s, notes="mine")
+    with monkeypatch.context() as patched:
+        patched.setattr(handler, "run", _broken_run)
+        result = undo(s, report["undo"])
+    (warning,) = result.warnings
+    assert result.ok and warning.code == "NOTES_NOT_TYPED" and "it is busy" in warning.message
+    assert f"toft docs show {report['id']}" in warning.hint
+    assert finished(s) is None and "mine" in show(s, report["id"])["text"]
+
+
+def _broken_run(self, levels, params, request):
+    raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "it is busy", "Try again.")
 
 
 def test_an_undo_is_there_for_an_hour(s, clock):

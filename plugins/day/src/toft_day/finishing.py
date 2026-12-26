@@ -114,9 +114,7 @@ class FinishWeek(DayHandler):
             kept = self.keep(week, text, request.run_id, away)
         if draft["texts"] is not None and p.notes is None:
             # it is saved, so it is no draft any more; what was typed since then stays one
-            self.context.dispatch(
-                "artifacts.draft", check=False, save=self.name, of=week.name, base=draft["edit"]
-            )
+            _throw_away(self.context, week, draft["edit"])
         report: Report = {
             "week": week.name,
             "first": str(week.monday),
@@ -232,7 +230,7 @@ def _stays(one: Rest) -> Issue:
 
 def _draft(context: HandlerContext, week: Week) -> Mapping[str, Any]:
     """What is typed as the week's notes, and not saved."""
-    return context.read("artifacts.typed", save=FinishWeek.name, of=week.name).report
+    return context.read("artifacts.typed", save=FINISH, of=week.name).report
 
 
 def _notes_in(draft: Mapping[str, Any]) -> str:
@@ -269,7 +267,10 @@ def take_back(
     """Undo the finish that the run `run_id` was: the week is open again, its document is in the
     trash, and its notes are typed again, or a warning says where they are. None when that run
     finished no week, or too long ago. CHANGED_SINCE, before anything is, when somebody wrote in
-    the document since."""
+    the document since. When it fails, the week is finished as it was.
+
+    The notes are typed first: a call that is killed before the week is open has lost none, and the
+    week can still be undone; one that is killed after it has done all."""
     with alone(tenant):
         with DayCatalog.for_tenant(tenant) as catalog:
             row = catalog.week_by(run_id, clock.now())
@@ -282,38 +283,75 @@ def take_back(
             if state == Where.THERE and not _is_as_made(document):
                 raise _written_in(id_)
             notes = notes_of(document["text"])
-        if state == Where.THERE:
-            context.dispatch("docs.delete", doc=id_)
+        week = Week(date.fromisoformat(row.monday))
+        typed = _type_again(context, week, notes)
         try:
+            if state == Where.THERE:
+                context.dispatch("docs.delete", doc=id_)
             with DayCatalog.for_tenant(tenant) as catalog, catalog.transaction():
                 catalog.open_week(row.monday)
-        except HandlerError:
-            if state == Where.THERE:
-                context.dispatch("docs.restore", check=False, doc=id_)
+        except HandlerError as exc:
+            if typed.edit is not None:
+                _throw_away(context, week, typed.edit)
+            if state == Where.THERE and not _is_back(context, id_):
+                raise _half_undone(exc, id_) from exc
             raise
-        week = Week(date.fromisoformat(row.monday))
-        typed = not notes or _type_again(context, week, notes)
-    return {"week": week.name, "id": id_}, () if typed else (_not_typed(id_),)
+    warnings = () if typed.lacks is None else (_not_typed(id_, typed.lacks),)
+    return {"week": week.name, "id": id_}, warnings
 
 
-def _type_again(context: HandlerContext, week: Week, notes: str) -> bool:
-    """Have the notes as the draft again, unless others are typed by now: whether the draft has all
-    of them."""
-    now = _draft(context, week)
-    if now["texts"] is not None:
-        return _notes_in(now) == notes
-    kept = context.dispatch(
-        "artifacts.draft", check=False,
-        save=FinishWeek.name, of=week.name, texts={NOTES: notes}, base=now["edit"],
-    )  # fmt: skip
-    return kept.ok and bool(kept.report["kept"]) and kept.report["left_out"] is None
+@dataclass(frozen=True, kw_only=True)
+class Typed:
+    """What came of typing the notes again. `edit`: the draft that this made, to throw it away by;
+    None when it made none. `lacks`: why the draft hasn't all of them; None when it has."""
+
+    edit: int | None = None
+    lacks: str | None = None
 
 
-def _not_typed(id_: str) -> Issue:
+def _type_again(context: HandlerContext, week: Week, notes: str) -> Typed:
+    """Have the notes as the draft again, unless others are typed by now."""
+    if not notes:
+        return Typed()
+    try:
+        now = _draft(context, week)
+        if now["texts"] is not None:
+            is_same = _notes_in(now) == notes
+            return Typed(lacks=None if is_same else "others are typed there by now")
+        kept = context.dispatch(
+            "artifacts.draft",
+            save=FINISH, of=week.name, texts={NOTES: notes}, base=now["edit"],
+        ).report  # fmt: skip
+    except HandlerError as exc:
+        return Typed(lacks=exc.message)
+    if not kept["kept"]:
+        return Typed(lacks="others are typed there by now")
+    lacks = "they hold what looks like a password" if kept["left_out"] is not None else None
+    return Typed(edit=kept["edit"], lacks=lacks)
+
+
+def _throw_away(context: HandlerContext, week: Week, edit: int) -> None:
+    """Throw the draft of the notes away, unless it was typed on since."""
+    context.dispatch("artifacts.draft", check=False, save=FINISH, of=week.name, base=edit)
+
+
+def _is_back(context: HandlerContext, id_: str) -> bool:
+    """Bring the document back from the trash, when it is there: whether it is in none now."""
+    context.dispatch("docs.restore", check=False, doc=id_)
+    said = context.read("docs.whereabouts", check=False, id=id_)
+    return said.ok and said.report["state"] == Where.THERE
+
+
+def _half_undone(why: HandlerError, id_: str) -> HandlerError:
+    said = f"the week is still finished, but its document is in the trash now: {why.message}"
+    hint = f"Undo it again, or bring the document back: toft docs restore {id_}"
+    return HandlerError(why.category, why.code, said, hint)
+
+
+def _not_typed(id_: str, why: str) -> Issue:
     return Issue(
         "NOTES_NOT_TYPED",
-        "the review's notes are not all typed again: others are typed there by now, or they hold "
-        "what looks like a password",
+        f"the review's notes are not all typed again: {why}",
         f"They are in its document, which is in the trash: toft docs show {id_}",
     )
 

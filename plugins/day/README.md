@@ -125,8 +125,8 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 - **That it was finished is kept apart from its document.** A week whose review was moved to the trash, or
   deleted for good, stays finished, and `toft day week` says what became of it. Undo, within the hour, moves the
   document to the trash, opens the week and has the notes typed again; it does neither once somebody wrote in the
-  document. Notes that it can't type again, as others are typed by now, are in the document in the trash, and it
-  says so (`NOTES_NOT_TYPED`).
+  document, and when it fails the week is finished as before. Notes that it can't type again, as others are typed
+  by now, are in the document in the trash, and it says so (`NOTES_NOT_TYPED`).
 - **A finish that was killed halfway** has not finished the week, and may leave a document. Do it again: that
   document goes to the trash, and the answer names it (`REVIEW_PUT_AWAY`). It goes only when run history says that a
   finish which ended without success made it, and nothing but that changed it since; and never with notes that the
