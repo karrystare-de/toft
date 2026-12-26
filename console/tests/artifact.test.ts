@@ -47,7 +47,7 @@ describe('an artifact’s page', () => {
       `To this · ${linked.links.filter((link) => link.direction === '<-').length}`,
     ])
     const raw = page.the('.link', 'derived_from')
-    expect(raw.querySelector('a')?.getAttribute('href')).toBe(`/l/acme/artifacts/${linked.links.find((link) => link.name === 'raw')?.id}`)
+    expect(raw.querySelector('a')?.getAttribute('href')).toBe('/l/acme/storage/scopes/raw')
     const broken = page.the('.link', 'Broken:')
     expect(broken.querySelector('a')).toBeNull()
     expect(broken.textContent).toContain('Remove it')

@@ -213,10 +213,11 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   again), `Ctrl+Z` (undo), `Alt+D` and `Alt+H` (a notice), `F1` (the sheet of keys). `?` opens that sheet
   too, and `Alt+Z` undoes too, which the sheet says and no button: it switches a Vietnamese keyboard. While there are
   tabs it has `Alt+PgUp`, `Alt+PgDn` and `Alt+End` too, and `Alt+V` with a page beside. A letter alone is
-  `G`, which waits for the letters of a screen (`go` in `src/screens.ts`), `F`, which follows a log, and
-  those of a menu that is open. It does nothing in a field, an editor or the rows of a result (`isKept` in
-  `src/keys.ts`), and G does nothing either while there is something that Esc closes: a new part of a page
-  that takes letters needs `role="grid"` or a field in it, or its own keys (`useOwnKeys`).
+  `F`, which follows a log, and those of a menu that is open. `G`, on every page and on no button, waits for
+  the letters of a screen (`go` in `src/screens.ts`). A letter does nothing in a field, an editor or the
+  rows of a result (`isKept` in `src/keys.ts`), and G does nothing either while there is something that Esc
+  closes: a new part of a page that takes letters needs `role="grid"` or a field in it, or its own keys
+  (`useOwnKeys`).
   A key for two things in one view is an error the page shows, and `tests/everykey.test.ts` opens
   every address to find one, and any other letter alone. A form's keys, such as its Enter and Esc,
   are its own (`useOwnKeys()`), and a dialog over the page takes them all (`useOwnKeys(true)`;

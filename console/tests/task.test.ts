@@ -110,7 +110,7 @@ describe('a task’s page', () => {
     const [link] = parent.links
     if (!link) throw new Error('it has a link')
     const page = await show({ ...parent, links: [link, { ...link, link_id: 'L2', direction: '<-', id: 'T2', name: 'Other', end_type: 'task' }] })
-    expect(page.link('sales').getAttribute('href')).toBe(`/l/acme/artifacts/${link.id}`)
+    expect(page.link('sales').getAttribute('href')).toBe(`/l/acme/storage/scopes/${link.name}`)
     expect(page.link('Other').getAttribute('href')).toBe('/l/acme/tasks/T2')
   })
   it('of Personal’s is read-only in a tenant, and leads to the level it is in', async () => {

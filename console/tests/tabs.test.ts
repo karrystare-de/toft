@@ -5,11 +5,12 @@ import { type Answers, close, later, open, refused, settled } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
-const linked = artifactOf('linked')
+// the other end of its links is a notebook here: that opens on its artifact page, as it has no other
+const linked = { ...artifactOf('linked'), links: artifactOf('linked').links.map((link) => (link.name === 'old' ? { ...link, end_type: 'notebook' } : link)) }
 const superseded = artifactOf('superseded')
 const [SALES, OLD] = [linked.artifact.id, superseded.artifact.id]
 const ANSWERS: Answers = {
-  [`${LEVEL}/views`]: { views: [], pins: [], recent: [{ id: OLD, name: 'old', type: 'scope', at: '' }] },
+  [`${LEVEL}/views`]: { views: [], pins: [], recent: [{ id: OLD, name: 'old', type: 'notebook', status: 'superseded', kind: null, at: '' }] },
   [`${LEVEL}/artifacts`]: REAL.artifacts, [`${LEVEL}/artifacts/words`]: REAL.words,
   [`${LEVEL}/artifacts/${SALES}`]: linked, [`${LEVEL}/artifacts/${OLD}`]: superseded,
 }

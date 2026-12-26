@@ -290,6 +290,7 @@ def run(operation: str, by: str | None) -> dict[str, Any]:
 
 
 def test_only_what_a_promote_made_is_listed_with_no_name_once_it_is_gone(start, monkeypatch):
+    gone = {"type": None, "name": None, "status": "missing", "kind": None}
     setup = start(
         {
             "runs.list": {
@@ -305,7 +306,7 @@ def test_only_what_a_promote_made_is_listed_with_no_name_once_it_is_gone(start, 
             "tenant.promote_kinds": {"kinds": [{"makes": "query.save"}, {"makes": "docs.new"}]},
             "runs.show": lambda _, run_id: {"artifacts": ["A"] if "query" in run_id else []},
             "artifacts.named": lambda _, ids: {
-                "artifacts": [{"id": i, "type": None, "name": None, "read_only": None} for i in ids]
+                "artifacts": [{"id": i, **gone, "read_only": None} for i in ids]
             },
         }
     )
@@ -316,8 +317,7 @@ def test_only_what_a_promote_made_is_listed_with_no_name_once_it_is_gone(start, 
         == [
             {
                 "id": "personal:A",
-                "type": None,
-                "name": None,
+                **gone,
                 "made_at": "2026-12-20T09:00:00+00:00",
                 "run_id": "run of tenant.promote",
             }
