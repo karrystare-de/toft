@@ -4,11 +4,15 @@ meant."""
 
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
 from toft.contracts import Status
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.tenant import toft_home
 
-from .conftest import new, ok, refused, rows, runs, save_log, show
+from .conftest import damage, new, ok, refused, rows, runs, save_log, show
 
 
 def plan(s) -> list[dict]:
@@ -165,6 +169,74 @@ def test_neither_when_the_task_can_t_be_closed(s, one, breaks):
     assert ok(s.dispatch("day.undoable"))["changes"] == []
 
 
+def locked():
+    con = sqlite3.connect(toft_home() / "tenants/t/catalogs/day.sqlite", isolation_level=None)
+    con.execute("BEGIN IMMEDIATE")
+    return con
+
+
+@pytest.mark.parametrize("line_alone", [False, True])
+@pytest.mark.parametrize("why", ["CATALOG_BUSY", "CATALOG_CORRUPT"])
+def test_nothing_is_ticked_when_its_undo_can_t_be_kept(s, one, monkeypatch, why, line_alone):
+    line = plan(s)[0 if line_alone else 1]
+    ok(s.dispatch("day.tick", line=line["line"]))  # which makes the catalog
+    ok(s.dispatch("day.undo", run_id=s.dispatch("day.undoable").report["changes"][0]["run_id"]))
+    monkeypatch.setattr("toft.core.catalog.BUSY_TIMEOUT_MS", 50)
+    con = locked() if why == "CATALOG_BUSY" else damage("day")
+    asked = {"line": line["line"], "key": line["key"], "closes": line["closes"] or ""}
+    try:
+        said = refused(s.dispatch("day.tick", **asked), why)
+    finally:
+        if con is not None:
+            con.close()
+    assert said.message.startswith("nothing was ticked: ")
+    assert (ticked(s), state(s, one)) == ([False, False], "open")
+    if con is not None:
+        done = ok(s.dispatch("day.tick", **asked))
+        assert [one["run_id"] for one in ok(s.dispatch("day.undoable"))["changes"]] == [
+            done["undo"]
+        ]
+
+
+@pytest.mark.parametrize("stuck", [False, True])
+def test_what_did_not_get_its_undo_is_taken_back_at_once(s, one, monkeypatch, breaks, stuck):
+    """The catalog is locked after the tick began."""
+    line = plan(s)[1]
+
+    def busy(self, *of, **runs):
+        raise HandlerError(ErrorCategory.CONFLICT, "CATALOG_BUSY", "it is locked", "Wait.")
+
+    monkeypatch.setattr("toft_day.catalog.DayCatalog.tick_did", busy)
+    if stuck:
+        breaks("toft_docs.undoing.Undo", "CHANGED_SINCE", "the line was changed since")
+    asked = {"line": line["line"], "key": line["key"], "closes": one}
+    said = refused(s.dispatch("day.tick", **asked), "CATALOG_BUSY").message
+    if stuck:
+        assert said.startswith("it was ticked, and not all of it could be taken back: ")
+    else:
+        assert said.startswith("nothing was ticked: ")
+    assert (ticked(s), state(s, one)) == ([False, stuck], "open")
+    assert ok(s.dispatch("day.undoable"))["changes"] == []
+
+
+def test_a_tick_that_was_cut_off_before_it_did_anything_is_none_to_undo(s, one):
+    ok(s.dispatch("day.tick", line=plan(s)[1]["line"]))
+    rows("day", "UPDATE ticks SET line_run = NULL, task_run = NULL")
+    (run_id,) = rows("day", "SELECT run_id FROM ticks")[0]
+    assert ok(s.dispatch("day.undoable"))["changes"] == []
+    refused(s.dispatch("day.undo", run_id=run_id), "CHANGE_NOT_FOUND")
+
+
+def test_a_tick_that_came_to_nothing_leaves_none_to_undo(s, one, breaks):
+    line = plan(s)[1]
+    ok(s.dispatch("docs.daily_tick", line=line["line"], key=line["key"]))
+    ok(s.dispatch("work.set_status", status="done", tasks=[one]))
+    assert ok(s.dispatch("day.tick", line=line["line"]))["already"] is True
+    breaks("toft_docs.day_lines.DailyTick")
+    refused(s.dispatch("day.tick", line=plan(s)[0]["line"]), "BROKEN")
+    assert ok(s.dispatch("day.undoable"))["changes"] == []
+
+
 def test_a_line_that_stays_ticked_without_its_task_is_told(s, one, breaks):
     line = plan(s)[1]
     breaks("toft_work.changes.SetStatus")
@@ -236,7 +308,6 @@ def test_an_undo_that_stopped_halfway_says_so_and_the_next_does_the_rest(s, one,
     line = plan(s)[1]
     done = ok(s.dispatch("day.tick", line=line["line"], key=line["key"], closes=one))
     with monkeypatch.context() as broken:
-        from toft.core.errors import ErrorCategory, HandlerError
 
         def busy(self, request):
             raise HandlerError(ErrorCategory.CONFLICT, "CATALOG_BUSY", "it is busy", "Wait.")

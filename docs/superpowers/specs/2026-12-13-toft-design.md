@@ -9855,7 +9855,7 @@ starts that time again *(owner, ticket 56)*.
   - **A task that waits** stands here and in Next on the day it was given, as "Chase: the DBA team".
     The card of what waits is sorted by that day.
   - **A tick in the plan** marks the task that the line links to done, in one change with one Undo: both,
-    or neither. When the task can't be closed and somebody wrote in the line meanwhile, the line stays
+    or neither. What the Undo needs is kept first: when it can't be, nothing is ticked. When the task can't be closed and somebody wrote in the line meanwhile, the line stays
     ticked and that is told. It closes no other task than the one that the page showed: the page sends the
     line as it was and the task's id, and a line or a link that changed meanwhile ticks nothing and says so. A line
     that links to two tasks, or to one of Personal's, is ticked alone, and says so. One whose task's

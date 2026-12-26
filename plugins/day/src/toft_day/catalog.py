@@ -75,7 +75,8 @@ class ChangeRow:
 @dataclass(frozen=True, kw_only=True)
 class TickRow:
     """The runs that a `day.tick` was made of, for its undo: the one that ticked the line of the
-    log `document_id`, and the one that marked the task done. None of what it did not do."""
+    log `document_id`, and the one that marked the task done. None of what it did not do, and of
+    both until it is over."""
 
     run_id: str
     made_at: str
@@ -172,22 +173,28 @@ class DayCatalog(Catalog):
             back = [change.at]
         self.execute("UPDATE looked SET back_to = ?", (min(back, default=None),))
 
-    def keep_tick(self, run_id: str, now: datetime, document_id: str, **of: str | None) -> None:
-        """Keep what the run `run_id` did, for its undo (`TickRow`)."""
+    def keep_tick(self, run_id: str, now: datetime, document_id: str, task_id: str | None) -> None:
+        """Keep what the run `run_id` is about to do, for its undo (`TickRow`)."""
         self.execute("DELETE FROM ticks WHERE made_at <= ?", (_after(now),))
         self.execute(
-            "INSERT INTO ticks (run_id, made_at, document_id, line_run, task_id, task_run) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (run_id, stamp(now), document_id, of["line_run"], of["task_id"], of["task_run"]),
+            "INSERT INTO ticks (run_id, made_at, document_id, task_id) VALUES (?, ?, ?, ?)",
+            (run_id, stamp(now), document_id, task_id),
+        )
+
+    def tick_did(self, run_id: str, *, line_run: str | None, task_run: str | None) -> None:
+        """Keep which runs did it."""
+        self.execute(
+            "UPDATE ticks SET line_run = ?, task_run = ? WHERE run_id = ?",
+            (line_run, task_run, run_id),
         )
 
     def tick(self, run_id: str, now: datetime) -> TickRow | None:
-        sql = "SELECT * FROM ticks WHERE run_id = ? AND made_at > ?"
+        sql = f"SELECT * FROM ticks WHERE {_DID} AND run_id = ? AND made_at > ?"
         return self.one(sql, (run_id, _after(now)), row=TickRow)
 
     def ticks(self, now: datetime) -> list[TickRow]:
         """Those that can still be undone, the newest first."""
-        sql = "SELECT * FROM ticks WHERE made_at > ? ORDER BY run_id DESC"
+        sql = f"SELECT * FROM ticks WHERE {_DID} AND made_at > ? ORDER BY run_id DESC"
         return self.query(sql, (_after(now),), row=TickRow)
 
     def line_is_back(self, run_id: str) -> None:
@@ -195,6 +202,9 @@ class DayCatalog(Catalog):
 
     def drop_tick(self, run_id: str) -> None:
         self.execute("DELETE FROM ticks WHERE run_id = ?", (run_id,))
+
+
+_DID = "coalesce(line_run, task_run) IS NOT NULL"  # one that was cut off is none to undo
 
 
 def _after(now: datetime) -> str:
