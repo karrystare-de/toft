@@ -132,6 +132,9 @@ const NOTHING: Record<string, object> = {
   '/changes': { changes: [] },
   '/api/calls': { calls: [] },
   '/api/global': { at: '2026-12-22T14:00:00.000+00:00', levels: [], trends: [], unread: [] },
+  '/api/global/week': { from: '2026-12-21', to: '2026-12-27', now: '2026-12-22T16:00+01:00', busy: [], unread: [] },
+  '/week': { entries: [] },
+  '/week/free': { free: [], hours: '09:00-17:00', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] },
 }
 
 /** What an answer says of the run that changed something, for Ctrl+Z. */
@@ -279,7 +282,7 @@ export class ShownPage {
     if (answer === undefined && name.endsWith('/sessions')) answer = { sessions: [] }
     if (answer === undefined && name.includes('/made-from/')) answer = { original: null }
     if (answer === undefined && name.includes('/initiatives/of/')) answer = { initiatives: [] }
-    if (answer === undefined && name.startsWith('/api/global/')) answer = NOTHING['/api/global']
+    if (answer === undefined && name.startsWith('/api/global/levels/')) answer = NOTHING['/api/global']
     if (answer === undefined) answer = NOTHING[name.replace(/^\/api\/levels\/[^/]+/, '')]
     if (answer === undefined) answer = this.drafts.answer(asked.path, asked.body as object ?? {})
     if (answer === undefined) answer = takenBack(asked)

@@ -4,6 +4,7 @@ a tenant (the design, "The global view"), so nothing here trusts a module to hav
 - an answer has the fields that stand in `toft.dispatch.tally`, of those the ones the module said it
   tells, and each holds a whole number, or a moment as a catalog writes one. A module whose answer
   has anything else has given no answer;
+- when a level's owner is busy is told in moments, to the minute, and in days;
 - of a failure only its code goes on, and only one of those named here. An error's message and hint
   name files, scopes and tables, and a code that nobody here knows could be made of such a name;
 - a warning, a value and a log are not looked at: they stay where they are."""
@@ -11,9 +12,9 @@ a tenant (the design, "The global view"), so nothing here trusts a module to hav
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from toft.core.ages import stamp
@@ -22,12 +23,15 @@ from toft.dispatch.tally import SIZES, Daily, Held, Told
 # why a level, or one module's part of it, could not be read, as far as anybody is told
 CODES = frozenset({
     "CATALOG_BUSY", "CATALOG_CORRUPT", "CATALOG_OUTDATED", "CATALOG_TOO_NEW", "CATALOG_UNAVAILABLE",
-    "FOLDER_UNREADABLE", "LEVEL_BEING_RESTORED", "LEVEL_MISSING",
+    "ENTRY_DAMAGED", "ENTRY_UNREGISTERED", "FOLDER_UNREADABLE", "LEVEL_BEING_RESTORED",
+    "LEVEL_MISSING", "ZONE_UNKNOWN",
 })  # fmt: skip
 NOT_COUNTED = "NOT_COUNTED"  # any other
 _MOST = 2**63  # no count is larger; a text can be written as a number
 _MOMENT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?\+00:00", re.ASCII)
+_DAY = re.compile(r"\d{4}-\d\d-\d\d", re.ASCII)
 _KEYS = {"held", "daily", "last_active"}
+_BUSY = {"times", "days", "left_out"}
 
 
 @dataclass
@@ -69,6 +73,62 @@ def passed(told: Sequence[Told], days: int, *, sizes: bool) -> Passed:
     return out
 
 
+@dataclass
+class Taken:
+    """When a level's owner is busy, as far as is known: moments, the first and the last of the
+    whole days, and by module how many more there may be that nobody can say the time of. `unread`
+    as in `Passed`."""
+
+    times: list[tuple[datetime, datetime]] = field(default_factory=list)
+    days: list[tuple[date, date]] = field(default_factory=list)
+    left_out: dict[str, int] = field(default_factory=dict)
+    unread: dict[str | None, str] = field(default_factory=dict)
+
+
+def not_told(code: str) -> Taken:
+    """What is told of a level that could not be read at all, for `code`."""
+    return Taken(unread={None: code_of(code)})
+
+
+def busy(told: Sequence[Told]) -> Taken:
+    """What of `told`, the answers to when a level's owner is busy, may leave the level."""
+    out = Taken()
+    for module, _, result in told:
+        if not result.ok or not _is_busy(result.report):
+            out.unread[module] = code_of(result.errors[0].code if result.errors else "")
+            continue
+        out.times += [(_minute(a), _minute(b)) for a, b in result.report["times"]]
+        out.days += [
+            (date.fromisoformat(a), date.fromisoformat(b)) for a, b in result.report["days"]
+        ]
+        if result.report["left_out"]:
+            out.left_out[module] = result.report["left_out"]
+    return out
+
+
+def _minute(moment: str) -> datetime:
+    """The moment without the part of it that nobody reads."""
+    return datetime.fromisoformat(moment).replace(second=0, microsecond=0)
+
+
+def _is_busy(report: Mapping[str, Any]) -> bool:
+    return (
+        set(report) == _BUSY
+        and _is_count(report["left_out"])
+        and report["left_out"] >= 0
+        and _are_pairs(report["times"], _is_moment)
+        and _are_pairs(report["days"], _is_day)
+    )
+
+
+def _are_pairs(value: object, is_one: Callable[[object], bool]) -> bool:
+    """Whether it is a list of from and until, each of which `is_one`."""
+    return isinstance(value, list) and all(
+        isinstance(pair, list) and len(pair) == 2 and all(map(is_one, pair)) and pair[0] <= pair[1]
+        for pair in value
+    )
+
+
 def _nothing(days: int, sizes: bool) -> Passed:
     return Passed(
         dict.fromkeys(_wanted(Held, sizes)),
@@ -101,10 +161,18 @@ def _is_count(value: object) -> bool:
 
 
 def _is_moment(value: object) -> bool:
-    if not isinstance(value, str) or _MOMENT.fullmatch(value) is None:
+    return _reads_as(value, _MOMENT, datetime.fromisoformat)
+
+
+def _is_day(value: object) -> bool:
+    return _reads_as(value, _DAY, date.fromisoformat)
+
+
+def _reads_as(value: object, form: re.Pattern[str], read: Callable[[str], object]) -> bool:
+    if not isinstance(value, str) or form.fullmatch(value) is None:
         return False
     try:
-        datetime.fromisoformat(value)
+        read(value)
     except ValueError:
         return False
     return True

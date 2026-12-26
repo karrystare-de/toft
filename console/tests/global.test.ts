@@ -7,7 +7,7 @@ import { type Answers, close, later, level, open, settled, type ShownPage, START
 afterEach(close)
 const TODAY = '2026-12-22' // as `open` has it: a Tuesday
 
-const NONE = { runs: 0, failed: 0, job_seconds: 0, done: 0, open: 0, overdue: 0, created: 0, changed: 0 }
+const NONE = { runs: 0, failed: 0, job_seconds: 0, done: 0, open: 0, overdue: 0, created: 0, changed: 0, meeting_seconds: 0, block_seconds: 0 }
 const MIB = 2 ** 20
 const GIB = 2 ** 30
 const days = Array.from({ length: 15 }, (_, back) => plus(TODAY, back - 14))
@@ -23,7 +23,7 @@ function lines(name: string, { from = '2026-01-01', to = TODAY, ...told }: { fro
 }
 const held = (name: string, more: Partial<Held> = {}): Held => ({
   name, status: 'active', created_at: '2026-03-02T08:00:00Z', archived_at: null, last_active: `${TODAY}T09:41:00Z`,
-  documents: 0, tasks: 0, open_tasks: 0, projects: 0, lake_tables: 0, runtimes: 0, scopes: 0, profiles: 0, queries: 0, pipelines: 0, lookups: 0, ...more,
+  documents: 0, tasks: 0, open_tasks: 0, projects: 0, lake_tables: 0, runtimes: 0, scopes: 0, profiles: 0, queries: 0, pipelines: 0, lookups: 0, entries: 0, ...more,
 })
 const sizes = (bytes: number, lakes = 0, left = 0) => ({ bytes, lake_bytes: lakes, unread_folders: left, size: `${(bytes / GIB).toFixed(1)} GiB` })
 
@@ -38,11 +38,12 @@ function world() {
       held('dunmore', { created_at: `${TODAY}T08:00:00Z`, last_active: null }),
     ],
     trends: [
-      ...lines('personal'),
+      ...lines('personal', { 'month:2026-12-01': { block_seconds: 1800 }, 'month:2026-11-01': { meeting_seconds: 60 } }),
       ...lines('acme', {
         'week:2026-12-14': { runs: 40, failed: 2, job_seconds: 5400, done: 3, open: 14, overdue: 5, created: 20, changed: 1 },
         'week:2026-12-21': { runs: 1, job_seconds: 60, done: 1, open: 12, overdue: 4 },
         'day:2026-12-22': { runs: 1, job_seconds: 60, done: 1, open: 12, overdue: 4 },
+        'week:2026-12-07': { meeting_seconds: 3 * 3600, block_seconds: 5400 }, 'month:2026-12-01': { meeting_seconds: 3 * 3600, block_seconds: 5400 },
       }),
       ...lines('borealis', { to: '2026-11-30', 'week:2026-11-23': { runs: 10, open: 1 }, 'week:2026-11-30': { open: 1 } }),
       ...lines('dunmore', { from: TODAY }),
@@ -67,7 +68,7 @@ const LEVELS = [
 const answersOf = (of = world()): Answers => ({
   '/api/start': { ...START, levels: LEVELS },
   '/api/global': () => of.quick,
-  ...Object.fromEntries(of.quick.levels.map(({ name }) => [`/api/global/${name}`, () => of.one(name)])),
+  ...Object.fromEntries(of.quick.levels.map(({ name }) => [`/api/global/levels/${name}`, () => of.one(name)])),
 })
 async function show(address = '/global', of = world()) {
   return opened(address, answersOf(of))
@@ -108,7 +109,7 @@ describe('Global', () => {
 
   it('leads to a level by its name, and each goes by its own colour', async () => {
     const page = await show()
-    for (const table of ['.every-storage', '.every-facts']) {
+    for (const table of ['.every-storage', '.every-hours', '.every-facts']) {
       const links = page.all<HTMLAnchorElement>(`${table} a`)
       expect(links.map(said)).toEqual(['Personal', 'acme', 'borealis', 'dunmore'])
       expect(page.all(`${table} .level-square`).map((one) => [...one.classList].find((name) => name.startsWith('tone-')))).toEqual(['tone-personal', 'tone-blue', 'tone-brown', 'tone-teal'])
@@ -212,11 +213,37 @@ describe('Global', () => {
     expect(rows()[2]?.[1]).toBe('3.0 GiB lakes 2.0 GiB, 256.0 MiB more in November')
   })
 
+  it('says how many hours went into meetings and into time blocks, up to now', async () => {
+    const page = await show('/global?show=hours')
+    const hours = () => said(page.the('.every-hours', ''))
+    expect(hours()).toMatch(/^5\.0 h in meetings and time blocks, 1 to 22 Dec/)
+    expect(cells(page, '.every-hours')).toEqual([
+      ['Level', 'Hours in meetings and time blocks'], ['Personal', '0.5 h 0 h in meetings, 0.5 h in time blocks · 10 %'],
+      ['acme', '4.5 h 3.0 h in meetings, 1.5 h in time blocks · 90 %'], ['borealis', 'none archived 30 Nov'], ['dunmore', 'none nothing booked'],
+    ])
+    expect(trend(page, 'acme')).toEqual({ 'Meetings, h': ['0', '0', '0', '0', '0', '0', '3.0', '0', '0', '3.0'], 'Blocks, h': ['0', '0', '0', '0', '0', '0', '1.5', '0', '0', '1.5'] })
+    const [, acme] = page.all('.every-trends tbody')
+    expect(acme?.querySelectorAll('td')[6]?.title).toBe('acme, week 50, 7 Dec to 13 Dec: 3.0 h in meetings, 1.5 h in time blocks')
+    expect(page.text).toContain('the tallest bar is 4.5 h.')
+    await page.click(page.the('[role=radiogroup] label', 'November'))
+    await settled()
+    expect(hours()).toMatch(/^<0\.1 h in meetings and time blocks, 1 to 30 Nov/)
+    expect(cells(page, '.every-hours')[4]).toEqual(['dunmore', 'none not made yet in November'])
+  })
+
+  it('says what hours are not known, and shares out no whole that isn’t one', async () => {
+    const of = world()
+    of.quick.trends = of.quick.trends.map((one) => (one.level === 'acme' ? { ...one, meeting_seconds: null, block_seconds: null } : one))
+    const page = await show('/global', of)
+    expect(said(page.the('.every-hours', ''))).toMatch(/^at least 0\.5 h in meetings/)
+    expect(cells(page, '.every-hours').slice(1, 3)).toEqual([['Personal', '0.5 h 0 h in meetings, 0.5 h in time blocks'], ['acme', 'not known it can’t be read now']])
+  })
+
   it('shows what each level holds while its files are still being counted', async () => {
     const of = world()
     let tell: (() => void) | undefined
     const answers = answersOf(of)
-    const page = await opened('/global?show=lakes', { ...answers, '/api/global/acme': () => new Promise((told) => { tell = () => told(of.one('acme')) }) })
+    const page = await opened('/global?show=lakes', { ...answers, '/api/global/levels/acme': () => new Promise((told) => { tell = () => told(of.one('acme')) }) })
     expect(said(card(page))).toMatch(/^1\.0 GiB used now, as far as it is counted/)
     expect(cells(page, '.every-storage')[2]).toEqual(['acme', '… being counted'])
     expect(cells(page, '.every-facts')[4]).toEqual(['Storage used', '1.0 GiB', '…', '…', '…'])
@@ -246,9 +273,12 @@ describe('Global', () => {
   it('asks for numbers alone, and has nothing that changes a level', async () => {
     const page = await show()
     const asked = page.asked.map(({ method, path }) => `${method} ${path}`)
-    expect(asked).toEqual(expect.arrayContaining(['GET /api/global', ...LEVELS.map(({ name }) => `GET /api/global/${name}`)]))
-    expect(asked.filter((one) => !one.startsWith('GET ') || one.includes('/api/levels/'))).toEqual([expect.stringMatching(/inbox.capture\/typed$/)]) // the shell's own, of Personal
-    expect(page.all('main button, main form, main input:not([type=radio])')).toEqual([])
+    expect(asked).toEqual(expect.arrayContaining(['GET /api/global', ...LEVELS.map(({ name }) => `GET /api/global/levels/${name}`)]))
+    expect(asked.filter((one) => !one.startsWith('GET ') || one.includes('/api/levels/'))).toEqual([
+      expect.stringMatching(/inbox.capture\/typed$/), 'GET /api/levels/personal/week', // the shell's own, and Personal's entries
+    ])
+    expect(page.all('main form, main input:not([type=radio])')).toEqual([])
+    expect(page.all('main button').map((one) => one.closest('.group')?.getAttribute('aria-labelledby')).filter((of) => of !== 'every-schedule')).toEqual([])
   })
 
   it('is picked from by keys alone', async () => {

@@ -213,7 +213,8 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
 const { every } = REAL.global
 /** With the month before, to pick from. */
 const EVERY_LEVEL: Answers = {
-  '/api/global': { ...every, trends: [...every.trends, { ...every.trends[0], by: 'month', begins: '2026-11-01' }] }, '/api/global/acme': REAL.global.acme,
+  '/api/global': { ...every, trends: [...every.trends, { ...every.trends[0], by: 'month', begins: '2026-11-01' }] }, '/api/global/levels/acme': REAL.global.acme,
+  '/api/global/week': REAL.global.week, '/api/levels/personal/week': REAL.global.mine, '/api/levels/personal/week/free': REAL.global.free,
 }
 export const SCREENS = GROUPS.flatMap((group) => group.screens)
 export const addresses = [

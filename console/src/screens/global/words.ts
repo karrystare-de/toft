@@ -9,6 +9,7 @@ const PARTS: [kind: Kind, one: string, many: string][] = [
   ['profiles', 'profile', 'profiles'], ['documents', 'document', 'documents'], ['tasks', 'task', 'tasks'],
   ['projects', 'project', 'projects'], ['lake_tables', 'lake table', 'lake tables'], ['queries', 'query', 'queries'],
   ['pipelines', 'pipeline', 'pipelines'], ['lookups', 'dictionary', 'dictionaries'], ['runtimes', 'runtime', 'runtimes'],
+  ['entries', 'schedule entry', 'schedule entries'],
 ]
 const many = (n: number, one: string, more: string): string => `${number(n)} ${n === 1 ? one : more}`
 

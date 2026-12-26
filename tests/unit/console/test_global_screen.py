@@ -22,9 +22,12 @@ from .conftest import START_S, TENANTS, FakeSession
 from .test_levels import until
 
 ALL = "/api/global"
+WEEK = f"{ALL}/week"
+MINE = "/api/levels/personal/week"
+DAY = "2099-12-24"  # of the entry that acme has
 NUMBERS = {
     "documents", "tasks", "open_tasks", "projects", "lake_tables", "runtimes", "scopes", "profiles",
-    "queries", "pipelines", "lookups",
+    "queries", "pipelines", "lookups", "entries",
 }  # fmt: skip
 SIZES = {"bytes", "size", "lake_bytes", "unread_folders"}
 
@@ -56,24 +59,57 @@ def test_every_level_s_numbers_are_those_of_the_command(filled):
 
 
 def test_what_the_files_take_is_told_of_one_level_at_a_time(filled):
-    page = said(filled.get(f"{ALL}/acme"))
+    page = said(filled.get(f"{ALL}/levels/acme"))
     (acme,) = page["levels"]
     assert acme.keys() >= NUMBERS | SIZES and acme["bytes"] > acme["lake_bytes"] > 0
     assert {line["level"] for line in page["trends"]} == {"acme"}
     assert all(line["lake_size"] > 0 for line in page["trends"])
 
 
+def test_the_week_has_a_tenant_s_times_and_personal_s_entries_in_full(filled):
+    with Session("personal", opened_by="script") as s:
+        s.dispatch("schedule.create", title="Tax call", day=DAY, at="09:00").raise_for_error()
+        s.dispatch("work.create", title="File the taxes", due=DAY).raise_for_error()
+    week = said(filled.get(f"{WEEK}?day={DAY}"))
+    assert week.keys() == {"from", "to", "now", "busy", "unread", "warnings"}
+    (busy,) = week["busy"]  # personal's are with their titles in the other answer
+    assert (busy["level"], busy["day"], busy["at"], busy["minutes"]) == ("acme", DAY, "14:30", 60)
+    assert busy.keys() == {
+        "level", "day", "at", "until", "last_day", "all_day", "minutes", "start", "end",
+    }  # fmt: skip
+    mine = said(filled.get(f"{MINE}?when={week['from']}..{week['to']}"))
+    assert mine.keys() == {"entries", "warnings"}  # and no task that is due
+    assert [(one["title"], one["day"]) for one in mine["entries"]] == [("Tax call", DAY)]
+    free = said(filled.get(f"{MINE}/free?when={DAY}"))
+    assert [(one["at"], one["until"]) for one in free["free"]] == [("10:00", "17:00")]
+
+
+def test_no_tenant_s_entries_are_told_in_full(filled):
+    for what in ("week", "week/free"):  # free hours name the days that a tenant has taken
+        reply = filled.get(f"/api/levels/acme/{what}?when={DAY}..{DAY}")
+        assert (reply.status, reply.error["code"]) == (403, "ONLY_PERSONAL")
+        assert reply.error["hint"] and WORD not in reply.text
+
+
+def test_the_week_opens_no_session_in_a_level(filled):
+    for address in (f"{WEEK}?day={DAY}", f"{MINE}?when={DAY}", f"{MINE}/free?when={DAY}"):
+        said(filled.get(address))
+        assert not filled.console.levels._workers
+
+
 def test_nothing_else_is_answered_and_nothing_can_be_changed(real):
-    assert real.get(f"{ALL}/nope").status == 404
+    assert real.get(f"{ALL}/levels/nope").status == 404
     assert real.get(f"{ALL}?by=day").status == 400
-    for address in (ALL, f"{ALL}/acme"):
+    assert real.get(f"{WEEK}?day=2026-12-32").status == 400
+    for address in (ALL, f"{ALL}/levels/acme", WEEK, MINE, f"{MINE}/free"):
         assert real.post(address).status == 405
 
 
 def test_no_word_of_a_tenant_is_in_an_answer_its_headers_or_the_log(filled, caplog, capfd):
     caplog.set_level(logging.DEBUG)
     before = contents()
-    for address in (ALL, f"{ALL}/acme", f"{ALL}/beta", "/api/tenants", "/api/start"):
+    also = (f"{WEEK}?day={DAY}", f"{MINE}?when={DAY}..{DAY}", "/api/tenants", "/api/start")
+    for address in (ALL, f"{ALL}/levels/acme", f"{ALL}/levels/beta", *also):
         reply = filled.get(address)
         assert reply.status == 200 and WORD not in reply.text + str(reply.headers)
     shown = capfd.readouterr()
@@ -147,7 +183,7 @@ def test_such_reads_take_turns(start, asked):
         assert {one.result(START_S).status for one in all_} == {200}
 
 
-@pytest.mark.parametrize("address", [ALL, f"{ALL}/acme"])
+@pytest.mark.parametrize("address", [ALL, f"{ALL}/levels/acme"])
 def test_a_call_that_has_a_level_alone_waits_until_nobody_reads_it(start, asked, address):
     """A restore of acme moves its folder, which Windows refuses while a file in it is open."""
     up = start(open_commands=asked.open)
@@ -170,6 +206,6 @@ def test_the_numbers_of_a_level_that_a_call_has_alone_are_not_read(start, asked)
     up = start(open_commands=asked.open)
     assert up.browser.get("/api/levels/acme/runs").status == 200
     up.browser.console.levels.worker("acme").alone = "backup.restore"
-    reply = up.browser.get(f"{ALL}/acme")
+    reply = up.browser.get(f"{ALL}/levels/acme")
     assert (reply.status, reply.error["code"]) == (503, "LEVEL_BUSY")
     assert "backup.restore" in reply.error["message"] and asked.now == 0

@@ -69,6 +69,7 @@ const LISTS: Record<string, List> = {
   'What a search found': { at: 'search', typed: 'sales', answers: { ...of('search'), [`${AT}/search`]: { ...REAL.search, artifacts: ['H1', 'H2', 'H3'].map((id) => ({ ...REAL.search.artifacts[0], id })) } }, rows: '.result', filter: 'Search everything' },
   'The operations of a search': { at: 'search', typed: 'storage', answers: of('search'), rows: '.commands a', named: 'operations', under: true },
   'What each level takes': { at: '/global', answers: { '/api/global': REAL.global.every }, rows: '.every-storage tbody tr', levels: true },
+  'The hours of each level': { at: '/global', answers: { '/api/global': REAL.global.every }, rows: '.every-hours tbody tr', named: 'hours', under: true, levels: true },
   'The levels, in Global': { at: '/global/search', answers: {}, rows: '.levels a', filter: 'Search every level', levels: true },
 }
 const shown = async (list: List): Promise<ShownPage> => {

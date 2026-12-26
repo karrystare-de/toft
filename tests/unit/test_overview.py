@@ -31,7 +31,6 @@ TELL_NOTHING = {
     "artifacts": "each artifact is a thing of another module's, which counts it",
     "sessions": "what a session did is in its runs",
     "inbox": "what it captures are documents and tasks; its own rows are Undo's",
-    "schedule": "its hours come with the global week",
 }
 
 
@@ -59,7 +58,7 @@ def fill(s: Session, folder: Path) -> None:
     done = do("work.create", title=f"{WORD} done").artifacts[0]
     do("work.set_status", tasks=[done], status="done")
     do("work.initiative_create", name=WORD, goal=WORD)
-    do("schedule.create", title=WORD, day="2026-12-24", at="14:30")
+    do("schedule.create", title=WORD, day="2099-12-24", at="14:30", description=WORD)
     do("inbox.capture", text=WORD)
     kept = TenantContext.at(toft_home(), "acme").catalog_path("runtimes")
     with closing(sqlite3.connect(kept)) as db, db:
@@ -118,7 +117,7 @@ def test_it_counts_what_each_level_holds(levels):
     assert {name: n for name, n in held.items() if "bytes" not in name} == {
         "documents": 3, "tasks": 2, "open_tasks": 1, "projects": 1, "lake_tables": 1,
         "runtimes": 1, "scopes": held["scopes"], "profiles": 1, "queries": 1, "pipelines": 1,
-        "lookups": 1, "unread_folders": 0,
+        "lookups": 1, "entries": 1, "unread_folders": 0,
     }  # fmt: skip
     assert held["bytes"] > held["lake_bytes"] > 0 and held["scopes"] >= 3
     assert told["acme"]["size"].endswith("KiB")
@@ -127,6 +126,7 @@ def test_it_counts_what_each_level_holds(levels):
     assert today["runs"] > 10 and today["failed"] == 1 and today["job_seconds"] == 0
     assert (today["done"], today["open"], today["overdue"]) == (1, 1, 1)
     assert (today["created"], today["changed"]) == (3, 1)
+    assert today["meeting_seconds"] == today["block_seconds"] == 0  # it is not over yet
     assert today["lake_size"] == today["lake_growth"] > 0
     assert found.report["at"] >= told["acme"]["last_active"] > told["acme"]["created_at"]
     assert set(numbers(told["globex"]).values()) == {0} and told["globex"]["last_active"] is None

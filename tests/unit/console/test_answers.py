@@ -354,9 +354,12 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
 def every_level(folder: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """What is said of the levels side by side, in a home of their own: one with something of most
     things, one whose documents can't be read, and an archived one. They were made today, so each
-    has one line of each trend."""
+    has one line of each trend. And the week of 24 December 2026 in all of them: `week` has when the
+    tenants are busy, `mine` what personal has, `free` when personal has time."""
 
     def steady(value: Any, key: str = "", by: str = "") -> Any:  # what differs by day and computer
+        if key in ("start", "end", "now") and "T" in value:  # each computer has a zone of its own
+            return ("2026-12-22T16:00" if key == "now" else value[:16]) + "+01:00"
         if isinstance(value, dict):
             return {k: steady(v, k, value.get("by", "")) for k, v in value.items()}
         if isinstance(value, list):
@@ -383,11 +386,30 @@ def every_level(folder: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
             do("work.set_status", tasks=[asked], status="done")
             add_profile(s, "erp", "sqlite", settings={"path": str(folder / "erp.db")})
             assert not s.dispatch("storage.show", scope="nowhere").ok
+            for given in (
+                {"at": "10:00", "length": "1 h"},
+                {"at": "10:30", "length": "2 h"},
+                {"all_day": True},
+            ):
+                do("schedule.create", title="Audit", day="2026-12-23", **given)
+        with Session("personal", opened_by="script") as mine:
+            for title, given in {
+                "Tax call": {"at": "10:15", "length": "45 min"},
+                "Send the form": {"at": "12:00", "kind": "deadline"}, "Day off": {"all_day": True},
+            }.items():  # fmt: skip
+                mine.dispatch(
+                    "schedule.create", title=title, day="2026-12-23", **given
+                ).raise_for_error()
         with TenantCommands() as commands:
             commands.dispatch("tenant.archive", name="corvid").raise_for_error()
         with over_own_sessions() as browser:
             TenantContext.at(toft_home(), "borealis").catalog_path("docs").write_bytes(b"no" * 999)
-            asked = {"every": "/api/global", "acme": "/api/global/acme"}
+            mine, days = "/api/levels/personal/week", "when=2026-12-21..2026-12-27"
+            asked = {
+                "every": "/api/global", "acme": "/api/global/levels/acme",
+                "week": "/api/global/week?day=2026-12-24", "mine": f"{mine}?{days}",
+                "free": f"{mine}/free?{days}",
+            }  # fmt: skip
             return {name: steady(browser.get(path).json()) for name, path in asked.items()}
 
 

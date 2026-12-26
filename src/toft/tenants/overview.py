@@ -95,7 +95,7 @@ class Overview(TenantCommand):
                     {"level": level, "module": module, "code": code}
                     for module, code in told.unread.items()
                 ]
-                warnings.append(_not_counted(level, told.unread))
+                warnings.append(not_counted(level, told.unread))
         return Outcome(report=report, warnings=tuple(warnings))
 
     def _told(self, level: str, span: Span, *, sizes: bool) -> gate.Passed:
@@ -129,13 +129,18 @@ def _life(row: Mapping[str, Any], span: Span) -> Life:
     )
 
 
-def _not_counted(level: str, unread: Mapping[str | None, str]) -> Issue:
+def not_counted(level: str, unread: Mapping[str | None, str]) -> Issue:
     """What is said of a level that could not be read whole: which modules, and the codes."""
     if (code := unread.get(None)) is not None:
         what = f"{level} could not be read ({code})"
     else:
         parts = ", ".join(f"{module} ({code})" for module, code in unread.items())
         what = f"not all of {level} could be read: {parts}"
+    return left_out(level, what)
+
+
+def left_out(level: str, what: str) -> Issue:
+    """The warning that `what` of a level is not told, and where to see why."""
     return Issue(
         NOT_COUNTED,
         what,

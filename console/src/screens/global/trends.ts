@@ -74,6 +74,9 @@ export interface Measure {
   most: (n: number) => string
   note: string
 }
+const inHours = (seconds: number) => (seconds / 3600).toLocaleString('en', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+/** `1.5 h`. */
+export const hoursIn = (seconds: number): string => (seconds ? `${seconds < 180 ? '<0.1' : inHours(seconds)} h` : '0 h')
 const runs = (told: string, n: Told) => `${told} ${n === 1 ? 'run' : 'runs'}`
 /** The two parts of what are two numbers, when both are known. */
 const apart = (a: Told, b: Told, parts: (a: number, b: number) => [number, number]): [Told, Told] =>
@@ -97,6 +100,14 @@ export const MEASURES: readonly Measure[] = [
       { of: 'done', name: 'Done', say: (told) => `${told} done` },
       { of: 'open', name: 'Open', ends: true, say: (told) => `${told} open` },
       { of: 'overdue', name: 'Overdue', ends: true, bad: true, say: (told) => `${told} overdue` },
+    ],
+  },
+  {
+    value: 'hours', label: 'Hours', legend: [['solid', 'meetings'], ['hatched', 'time blocks']], parts: (one) => [one.meeting_seconds, one.block_seconds],
+    most: (n) => hoursIn(n), note: 'Hours up to now; what is still to come is in the schedule. A whole day has none.',
+    rows: [
+      { of: 'meeting_seconds', name: 'Meetings', as: 'hours', say: (told) => `${told} in meetings` },
+      { of: 'block_seconds', name: 'Blocks', as: 'hours', say: (told) => `${told} in time blocks` },
     ],
   },
   {

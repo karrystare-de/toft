@@ -26,6 +26,7 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
 | `schedule.read` | main | S0 | What is typed of when an entry is, as toft reads it (screens only). |
 | `schedule.remove` | main | S1 | Remove an entry, or one day of one that repeats. |
 | `schedule.show` | main | S0 | Show an entry: when it is, how it repeats, its text and its links both ways. |
+| `schedule.tally` | main | S0 | Count the level's entries and the hours of its meetings and its time blocks, and say when its |
 | `schedule.undo` | main | S1 | Undo one of your last changes to the schedule. |
 | `schedule.undoable` | main | S0 | The changes that `schedule.undo` can still take back, the newest first (screens only). |
 | `schedule.unplanned` | main | S0 | List the tasks due this week, or late, that no time is set aside for. |

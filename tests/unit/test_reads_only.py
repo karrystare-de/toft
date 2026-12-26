@@ -168,6 +168,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "storage.whereabouts": {"id": "{artifact}"},
     "tenant.list": {},
     "tenant.overview": "through a gateway, by itself: tests/unit/test_overview.py",
+    "tenant.week": "the same: tests/unit/test_week.py",
     "tenant.made_from": {"id": "{artifact}"},
     "tenant.personal_things": {"typed": "personal:"},
     "tenant.promote_kinds": {},

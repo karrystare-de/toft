@@ -4,8 +4,8 @@ import { computed } from 'vue'
 import { monthsOf } from '../../days'
 import { humanSize } from '../../size'
 import { heldBy, isUnread } from './numbers'
-import LevelName from './LevelName.vue'
 import type { Held, Numbers } from './shapes'
+import SharesCard, { type Share } from './SharesCard.vue'
 import { sizeOf } from './words'
 
 const props = defineProps<{
@@ -15,11 +15,9 @@ const props = defineProps<{
   hatched: string
 }>()
 
-const most = computed(() => Math.max(...props.numbers.levels.map(({ bytes }) => bytes ?? 0)))
-const rows = computed(() => props.numbers.levels.map((one) => {
+const rows = computed(() => props.numbers.levels.map((one): Share => {
   const lakes = Math.min(one.lake_bytes ?? 0, one.bytes ?? 0)
-  const share = (bytes: number) => (most.value ? (100 * bytes) / most.value : 0)
-  return { name: one.name, lakes: share(lakes), rest: share((one.bytes ?? 0) - lakes), ...saidOf(one) }
+  return { name: one.name, parts: [lakes, (one.bytes ?? 0) - lakes], ...saidOf(one) }
 }))
 const all = computed(() => {
   const { levels } = props.numbers
@@ -30,11 +28,11 @@ const all = computed(() => {
   return { total: whole ? total : `at least ${total}`, what: 'used now by all levels' }
 })
 
-function saidOf(one: Held): { total: string; under: string } {
-  if (one.bytes === undefined) return { total: '…', under: 'being counted' }
-  if (one.bytes === null) return { total: 'not known', under: 'it can’t be read now' }
-  if (!one.bytes && !one.unread_folders) return { total: 'none', under: 'nothing stored' }
-  return { total: sizeOf(one), under: [lakesOf(one), grewOf(one.name)].filter(Boolean).join(', ') }
+function saidOf(one: Held): Pick<Share, 'said' | 'under'> {
+  if (one.bytes === undefined) return { said: '…', under: 'being counted' }
+  if (one.bytes === null) return { said: 'not known', under: 'it can’t be read now' }
+  if (!one.bytes && !one.unread_folders) return { said: 'none', under: 'nothing stored' }
+  return { said: sizeOf(one), under: [lakesOf(one), grewOf(one.name)].filter(Boolean).join(', ') }
 }
 function lakesOf(one: Held): string {
   if (typeof one.lake_bytes !== 'number') return ''
@@ -50,29 +48,8 @@ function grewOf(level: string): string {
 </script>
 
 <template>
-  <section class="card every-storage" aria-label="Storage used by each level">
-    <div class="row"><b class="total">{{ all.total }}</b> <span class="muted">{{ all.what }}</span></div>
-    <div class="every-legend">
-      <span><svg viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" class="every-solid" /></svg>lakes</span>
-      <span><svg viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" :fill="hatched" /></svg>everything else</span>
-    </div>
-    <table>
-      <thead class="hidden"><tr><th scope="col">Level</th><th scope="col">What its files take</th></tr></thead>
-      <tbody>
-        <tr v-for="row in rows" :key="row.name" :data-row="row.name">
-          <th scope="row"><LevelName :of="row.name" /></th>
-          <td>
-            <span class="every-share">
-              <svg aria-hidden="true">
-                <rect v-if="row.lakes" :width="`${row.lakes}%`" height="14" class="every-solid" />
-                <rect v-if="row.rest" :x="`${row.lakes}%`" :width="`${row.rest}%`" height="14" :fill="hatched" />
-              </svg>
-              <b>{{ row.total }}</b>
-            </span>{{ ' ' }}
-            <span class="muted small">{{ row.under }}</span>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-  </section>
+  <SharesCard
+    class="every-storage" name="Storage used by each level" :total="all.total" :what="all.what" :legend="['lakes', 'everything else']"
+    column="What its files take" :rows="rows" :hatched="hatched"
+  />
 </template>

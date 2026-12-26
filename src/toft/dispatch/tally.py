@@ -1,6 +1,7 @@
 """What a module tells the global view of a level: how many of its things the level holds now
-(`Held`), how much was done on each day (`Daily`), and when something was last done there. Numbers,
-lengths of time and moments, and nothing else, under the names that stand here.
+(`Held`), how much was done on each day (`Daily`), when something was last done there, and when its
+owner is busy (`Busy`). Numbers, lengths of time and moments, and nothing else, under the names that
+stand here.
 
 A module that keeps records says in its `ModuleSpec.tally` which of these it tells, and by which
 operation: one of this base (`TallyHandler`), hidden and child-only. The tenants module asks every
@@ -18,6 +19,7 @@ from enum import StrEnum
 from typing import Any, NamedTuple
 
 from toft.contracts import ExecutionResult
+from toft.core.ages import stamp
 from toft.core.ids import first_id
 from toft.core.params import Params
 from toft.dispatch.handler import Handler, Outcome, Request
@@ -37,6 +39,7 @@ class Held(StrEnum):
     QUERIES = "queries"
     PIPELINES = "pipelines"
     LOOKUPS = "lookups"
+    ENTRIES = "entries"  # of its schedule
     BYTES = "bytes"  # of every scope
     LAKE_BYTES = "lake_bytes"  # of those the lakes'
     UNREAD = "unread_folders"  # folders that could not be read, so that their bytes are in neither
@@ -53,6 +56,8 @@ class Daily(StrEnum):
     OVERDUE = "overdue"
     CREATED = "created"
     CHANGED = "changed"
+    MEETING_SECONDS = "meeting_seconds"  # up to now
+    BLOCK_SECONDS = "block_seconds"  # of time blocks, up to now
     LAKE_SIZE = "lake_size"  # bytes, as the day ended
     LAKE_GROWTH = "lake_growth"  # bytes, less than nothing where more went than came
 
@@ -63,19 +68,25 @@ SIZES = frozenset((Held.BYTES, Held.LAKE_BYTES, Held.UNREAD, Daily.LAKE_SIZE, Da
 
 @dataclass(frozen=True)
 class Tallied:
-    """`ModuleSpec.tally`: the module's operation that tells, and what it tells."""
+    """`ModuleSpec.tally`: the module's operation that tells, and what it tells; `busy`: it says
+    when the level's owner is busy, too."""
 
     operation: str
     held: tuple[Held, ...] = ()
     daily: tuple[Daily, ...] = ()
+    busy: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
 class TallyParams(Params):
     since: str = field(metadata={"help": "The first day, as 2026-12-01."})
-    until: str = field(metadata={"help": "The last day: today."})
+    until: str = field(metadata={"help": "The last day: today, but for `busy`."})
     sizes: bool = field(
         default=False, metadata={"help": "Tell what the files take too, which may take long."}
+    )
+    busy: bool = field(
+        default=False,
+        metadata={"help": "Tell when the level's owner is busy on those days, and nothing else."},
     )
 
 
@@ -161,6 +172,24 @@ class Tally:
         }
 
 
+@dataclass(frozen=True)
+class Busy:
+    """When the level's owner is busy: from when until when, and nothing of what it is. `times` are
+    moments, `days` whole days, the first and the last; `left_out`: how many more there may be, as
+    nobody can say when they are."""
+
+    times: Sequence[tuple[datetime, datetime]] = ()
+    days: Sequence[tuple[date, date]] = ()
+    left_out: int = 0
+
+    def report(self) -> dict[str, Any]:
+        return {
+            "times": [[stamp(at) for at in one] for one in self.times],
+            "days": [[day.isoformat() for day in one] for one in self.days],
+            "left_out": self.left_out,
+        }
+
+
 class TallyHandler(Handler):
     """Tell the global view how much the module keeps here, in numbers and moments alone.
 
@@ -176,6 +205,8 @@ class TallyHandler(Handler):
     def on_handle(self, request: Request[TallyParams]) -> Outcome:
         p = request.params
         span = Span(date.fromisoformat(p.since), date.fromisoformat(p.until))
+        if p.busy:
+            return Outcome(report=self.busy(span).report())
         return Outcome(report=self.tally(span, sizes=p.sizes).report())
 
     def away(self, type_: str) -> set[str]:
@@ -186,6 +217,11 @@ class TallyHandler(Handler):
     @abstractmethod
     def tally(self, span: Span, *, sizes: bool) -> Tally:
         """What its `ModuleSpec.tally` says it tells; without `sizes`, nothing of `SIZES`."""
+
+    def busy(self, span: Span) -> Busy:
+        """When the level's owner is busy on these days: of a module whose `ModuleSpec.tally` says
+        that it tells it, which is asked and no other."""
+        raise NotImplementedError
 
 
 class Told(NamedTuple):

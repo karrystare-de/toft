@@ -40,6 +40,7 @@ def test_the_top_level_offers_groups_commands_and_global_flags(complete):
 def test_a_group_offers_its_operations_and_their_dashed_names_once_a_dash_is_typed(complete):
     offered = ["archive", "create", "list", "overview", "promote", "set_colour"]
     more = ["set_promote_words", "settings", "show", "unarchive", "undo_settings", "use_here"]
+    more += ["week"]
     assert complete("tenant", "") == [*offered, *more]
     assert complete("tenant", "set-") == ["set-colour", "set-promote-words"]
 
@@ -171,7 +172,7 @@ def cli_output(*argv: str) -> bytes:
 def test_completion_prints_unix_line_ends_on_every_os():
     assert cli_output("_complete", "tenant", "") == (
         b"archive\ncreate\nlist\noverview\npromote\nset_colour\nset_promote_words\nsettings\nshow\n"
-        b"unarchive\nundo_settings\nuse_here\n"
+        b"unarchive\nundo_settings\nuse_here\nweek\n"
     )
     for shell in ("bash", "zsh"):
         assert b"\r" not in cli_output("completion", shell)

@@ -1230,7 +1230,8 @@ class Dispatcher:
 
     def tallies(self, params: Mapping[str, Any]) -> list[Told]:
         """What each module here tells the global view (`ModuleSpec.tally`), as the tenants module
-        asks it, which alone does: with recording off. For the gateway."""
+        asks it, which alone does: with recording off. For the gateway. With `busy` in `params`
+        those alone are asked that say when the level's owner is busy."""
         return [
             Told(
                 spec.name,
@@ -1246,7 +1247,7 @@ class Dispatcher:
                 ),
             )
             for spec in self.modules()
-            if spec.tally is not None
+            if spec.tally is not None and (spec.tally.busy or not params.get("busy"))
         ]
 
     def _reaching(self) -> _Frame | None:
@@ -2786,6 +2787,8 @@ def _check_tally(spec: ModuleSpec, others: Iterable[ModuleSpec]) -> None:
         wrong = "It must be a `TallyHandler`, which tells numbers and moments alone."
     elif not (found.reads_only and found.child_only and found.hidden) or found.recorded:
         wrong = "It must stay hidden, child-only and unrecorded, and only read, as its base is."
+    elif spec.tally.busy and found.busy is TallyHandler.busy:
+        wrong = "It never says when the level's owner is busy: give it a `busy`."
     elif twice:
         wrong = f"{', '.join(twice)}: each number has one module that tells it."
     else:

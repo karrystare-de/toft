@@ -6,7 +6,8 @@ import { usePoll } from '../../poll'
 import { useKept } from '../../visits'
 import type { Held, Numbers, Stretch, Unread } from './shapes'
 
-const ofGlobal = (...path: string[]): string => ['/api/global', ...path.map(encodeURIComponent)].join('/')
+/** Where the server answers of all levels. */
+export const ofGlobal = (...path: string[]): string => ['/api/global', ...path.map(encodeURIComponent)].join('/')
 const EVERY = 60_000 // ms: they change by the day, and asking reads every level
 const SIZES_EVERY = 10 * 60_000 // it reads every folder
 const SOON = 15_000 // when one could not be told, such as a level that is being restored
@@ -32,7 +33,7 @@ export function useNumbers(sizedOf: (numbers: Numbers | null) => string[] | null
       for (const name of sized() ?? []) {
         if (Date.now() - (sizes.value[name]?.asked ?? 0) < SIZES_EVERY - EVERY) continue // it is there from before
         try {
-          const told = await get<Numbers>(ofGlobal(name), {}, signal)
+          const told = await get<Numbers>(ofGlobal('levels', name), {}, signal)
           sizes.value = { ...sizes.value, [name]: { told, asked: Date.now() } }
         } catch (error) {
           if (signal.aborted) return

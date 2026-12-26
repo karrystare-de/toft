@@ -164,7 +164,7 @@ describe('the tenants', () => {
 describe('when a tenant was last active, and what it holds', () => {
   const ALL = '/api/global'
   const some = (name: string, more: Partial<Held> = {}): Held => ({ ...REAL.global.every.levels.find((one) => one.name === 'acme') as Held, name, ...more })
-  const NONE = { scopes: 0, profiles: 0, documents: 0, tasks: 0, projects: 0, lake_tables: 0, queries: 0, pipelines: 0, lookups: 0, runtimes: 0 }
+  const NONE = { scopes: 0, profiles: 0, documents: 0, tasks: 0, projects: 0, lake_tables: 0, queries: 0, pipelines: 0, lookups: 0, runtimes: 0, entries: 0 }
   const told = (levels: Held[], unread: Numbers['unread'] = []): Numbers => ({ at: '2026-12-22T14:00:00Z', levels, trends: [], unread })
   const cells = (page: ShownPage, name: string) => [...rowOf(page, name).querySelectorAll('td')].map((one) => (one.textContent ?? '').trim())
   const heads = (page: ShownPage, group: string) => [...groupOf(page, group).querySelectorAll('th')].map((one) => one.textContent)
@@ -182,7 +182,7 @@ describe('when a tenant was last active, and what it holds', () => {
     expect(cells(page, 'borealis')[4]).toBe('not known')
     expect(cells(page, 'personal')[4]).toBe('not yet')
     expect(cells(page, 'dunmore')[4]).toMatch(/^30 Nov.*last active: 29 Nov/)
-    expect(page.of(`${ALL}/acme`)).toEqual([]) // what the files take is not on this page
+    expect(page.of(`${ALL}/levels/acme`)).toEqual([]) // what the files take is not on this page
   })
   it('comes after the list, which waits for none of it', async () => {
     let answer: (now: Numbers) => void = () => undefined
@@ -195,16 +195,16 @@ describe('when a tenant was last active, and what it holds', () => {
   it('stands on the tenant’s own page, with what its files take as soon as that is known', async () => {
     let answer: (now: Numbers) => void = () => undefined
     const page = await open('/l/personal/tenants/acme', {
-      ...server().answers, [ALL]: every, [`${ALL}/acme`]: () => new Promise<Numbers>((done) => { answer = done }),
+      ...server().answers, [ALL]: every, [`${ALL}/levels/acme`]: () => new Promise<Numbers>((done) => { answer = done }),
     })
     expect(fact(page, 'Last active')).toBe(startedAt('2026-12-22T09:04:00Z'))
-    expect(fact(page, 'Holds')).toBe('3 scopes, 1 profile, 1 document, 2 tasks, 1 project, 1 lake table')
+    expect(fact(page, 'Holds')).toBe('3 scopes, 1 profile, 1 document, 2 tasks, 1 project, 1 lake table, 3 schedule entries')
     answer(told([some('acme', { bytes: 3_145_728, size: '3.0 MiB' })]))
     await settled()
-    expect(fact(page, 'Holds')).toBe('3.0 MiB in 3 scopes, 1 profile, 1 document, 2 tasks, 1 project, 1 lake table')
+    expect(fact(page, 'Holds')).toBe('3.0 MiB in 3 scopes, 1 profile, 1 document, 2 tasks, 1 project, 1 lake table, 3 schedule entries')
     answer(told([some('acme', { bytes: 3_145_728, size: '3.0 MiB', unread_folders: 2 })]))
     await later(120_000)
-    expect([page.of(ALL).length, page.of(`${ALL}/acme`).length]).toEqual([expect.toSatisfy((n: number) => n > 1 && n < 4), 1])
+    expect([page.of(ALL).length, page.of(`${ALL}/levels/acme`).length]).toEqual([expect.toSatisfy((n: number) => n > 1 && n < 4), 1])
   })
   it('says so where there is nothing, and where something can’t be read', async () => {
     const page = await open('/l/personal/tenants/personal', { ...server().answers, [ALL]: every })
@@ -221,12 +221,12 @@ describe('when a tenant was last active, and what it holds', () => {
     const list = await open('/l/personal/tenants', { ...server().answers, [ALL]: all })
     expect(list.text).toContain('not all of borealis')
     await close()
-    const page = await open('/l/personal/tenants/acme', { ...server().answers, [ALL]: all, [`${ALL}/acme`]: mine })
+    const page = await open('/l/personal/tenants/acme', { ...server().answers, [ALL]: all, [`${ALL}/levels/acme`]: mine })
     await settled()
     expect(page.text).not.toContain('not all of borealis')
     expect(page.text).toContain('not all of acme')
     await close()
-    const alone = await open('/l/personal/tenants/acme', { ...server().answers, [ALL]: () => refused(500, 'X', 'no', 'Look.'), [`${ALL}/acme`]: mine })
+    const alone = await open('/l/personal/tenants/acme', { ...server().answers, [ALL]: () => refused(500, 'X', 'no', 'Look.'), [`${ALL}/levels/acme`]: mine })
     await settled()
     expect(fact(alone, 'Holds')).toMatch(/^9.0 MiB in 3 scopes/)
   })
@@ -234,7 +234,7 @@ describe('when a tenant was last active, and what it holds', () => {
     let gone = true
     const page = await open('/l/personal/tenants/acme', {
       ...server().answers, [ALL]: every,
-      [`${ALL}/acme`]: () => (gone ? refused(503, 'LEVEL_BUSY', 'backup.restore has this level to itself', 'Try again when it has ended.') : told([some('acme', { size: '9.0 MiB' })])),
+      [`${ALL}/levels/acme`]: () => (gone ? refused(503, 'LEVEL_BUSY', 'backup.restore has this level to itself', 'Try again when it has ended.') : told([some('acme', { size: '9.0 MiB' })])),
     })
     expect(page.text).toContain('backup.restore has this level to itself')
     gone = false

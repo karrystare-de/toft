@@ -14,16 +14,18 @@ from toft_schedule.importing import HANDLERS as IMPORTING
 from toft_schedule.listing import HANDLERS as READS
 from toft_schedule.params import ENTRY
 from toft_schedule.saying import HANDLERS as SAYING
+from toft_schedule.tally import TALLIED, TallySchedule
 from toft_schedule.undo import HANDLERS as UNDOING
 from toft_schedule.written import HANDLERS as WRITTEN
 
 MODULE = ModuleSpec(
     "schedule",
     ScheduleConfig,
-    (*READS, *FREE, *SAYING, *CHANGES, *WRITTEN, *IMPORTING, *UNDOING, Doctor),
+    (*READS, *FREE, *SAYING, *CHANGES, *WRITTEN, *IMPORTING, *UNDOING, Doctor, TallySchedule),
     artifact_types=(ENTRY,),
     shared_names=(ENTRY,),  # two meetings may have one title
     catalog=ScheduleCatalog,
+    tally=TALLIED,
     names={
         # the titles of the entries, those that are not over first: the tenant's, then
         # personal:TITLE

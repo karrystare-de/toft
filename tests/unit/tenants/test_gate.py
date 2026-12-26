@@ -104,3 +104,57 @@ def test_what_takes_long_is_there_only_when_it_was_asked_for():
     assert "bytes" not in out.held and "lake_size" not in out.daily and not out.unread
     # and one that was not asked for them, and tells them, says more than it may
     assert passed(told(answer, tallied=lakes)).unread == {"docs": "NOT_COUNTED"}
+
+
+HOUR = ["2026-12-24T13:30:00.000+00:00", "2026-12-24T14:15:00.000+00:00"]
+BUSY = {"times": [HOUR], "days": [["2026-12-24", "2026-12-26"]], "left_out": 0}
+
+
+def test_from_when_until_when_a_level_is_busy_passes():
+    busy = gate.busy([told(BUSY)])
+    (one,), (whole,) = busy.times, busy.days
+    assert [f"{at:%H:%M}" for at in one] == ["13:30", "14:15"]
+    assert [str(day) for day in whole] == ["2026-12-24", "2026-12-26"]
+    assert busy.left_out == {} and busy.unread == {}
+    assert gate.busy([told({**BUSY, "left_out": 2})]).left_out == {"docs": 2}
+    assert gate.busy([]).times == []
+
+
+def test_a_time_passes_to_the_minute():
+    """Nothing is told in the part of it that no one reads."""
+    odd = [at.replace(":00.000", ":59.123") for at in HOUR]
+    assert gate.busy([told({**BUSY, "times": [odd]})]).times == gate.busy([told(BUSY)]).times
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"times": [[*HOUR, WORD]]},
+        {"times": [[HOUR[0], WORD]]},
+        {"times": [[HOUR[0], None]]},
+        {"times": [HOUR[::-1]]},
+        {"times": [{"from": HOUR[0], "title": WORD}]},
+        {"times": {WORD: HOUR}},
+        {"times": [HOUR[0]]},
+        {"days": [["2026-12-24", WORD]]},
+        {"days": [["2026-12-24", "2026-12-32"]]},
+        {"days": [["2026-12-24", "2026-12-23"]]},
+        {"days": [HOUR]},
+        {"days": ["2026-12-24"]},
+        {"left_out": WORD},
+        {"left_out": -1},
+        {"left_out": True},
+        {"title": WORD},
+    ],
+)
+def test_a_time_with_anything_else_is_no_answer(bad):
+    out = gate.busy([told({**BUSY, **bad})])
+    assert (out.times, out.days, out.left_out) == ([], [], {})
+    assert out.unread == {"docs": "NOT_COUNTED"} and WORD not in str(out)
+
+
+def test_of_a_module_that_fails_no_time_is_known():
+    out = gate.busy([told({}, Issue("CATALOG_CORRUPT", WORD, WORD))])
+    assert out.unread == {"docs": "CATALOG_CORRUPT"} and WORD not in str(out)
+    assert gate.not_told("LEVEL_MISSING").unread == {None: "LEVEL_MISSING"}
+    assert gate.not_told(WORD).unread == {None: "NOT_COUNTED"}

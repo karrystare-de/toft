@@ -10,6 +10,7 @@ import pytest
 from toft.core.config import ModuleConfig
 from toft.core.ids import first_id
 from toft.dispatch import (
+    Busy,
     Daily,
     Dispatcher,
     Handler,
@@ -90,8 +91,17 @@ class Open(Told):
     child_only = False
 
 
-def spec(handler: type[Handler], operation: str = "notes.tally") -> ModuleSpec:
-    return ModuleSpec("notes", ModuleConfig, (handler,), tally=Tallied(operation))
+class Booked(Told):
+    """It tells when its owner is busy, too."""
+
+    def busy(self, span: Span) -> Busy:
+        return Busy([(at(24, 9), at(24, 10))], [(span.since, span.until)], left_out=1)
+
+
+def spec(
+    handler: type[Handler], operation: str = "notes.tally", *, busy: bool = False
+) -> ModuleSpec:
+    return ModuleSpec("notes", ModuleConfig, (handler,), tally=Tallied(operation, busy=busy))
 
 
 @pytest.mark.parametrize(
@@ -100,6 +110,7 @@ def spec(handler: type[Handler], operation: str = "notes.tally") -> ModuleSpec:
         (spec(Told, "notes.taly"), "no such operation"),
         (spec(Plain), "TallyHandler"),
         (spec(Open), "child-only"),
+        (spec(Told, busy=True), "never says when"),
     ],
 )
 def test_only_an_operation_made_for_it_tells(module, says):
@@ -146,6 +157,25 @@ def test_a_number_has_one_module_that_tells_it():
             d.register(ModuleSpec("more", ModuleConfig, (More,), tally=mine))
     assert refused.value.code == "INVALID_TALLY"
     assert "notes tells `created`, notes tells `documents`" in str(refused.value.hint)
+
+
+def test_when_its_owner_is_busy_is_asked_of_the_modules_that_tell_it_and_of_them_alone(tenant):
+    days = {"since": "2026-10-24", "until": "2026-10-26"}
+
+    class More(Told):
+        name = "more.tally"
+        module = "more"
+
+    with Dispatcher(tenant, {}, NullRunStore()) as d:
+        d.register(spec(Booked, busy=True))
+        d.register(ModuleSpec("more", ModuleConfig, (More,), tally=Tallied("more.tally")))
+        assert [told.module for told in d.tallies(days)] == ["notes", "more"]
+        (told,) = d.tallies({**days, "busy": True})
+    assert told.module == "notes" and told.result.raise_for_error().report == {
+        "times": [[stored(at(24, 9), "milliseconds"), stored(at(24, 10), "milliseconds")]],
+        "days": [["2026-10-24", "2026-10-26"]],
+        "left_out": 1,
+    }
 
 
 def test_without_a_gateway_no_level_is_asked():
