@@ -77,7 +77,7 @@ const fixed = (task: Task) => fixedAt(level, task)
 const tick = (one: PlanLine) => {
   const { line, key, closes } = one
   const task = one.tasks?.find(({ id }) => id === closes)
-  return change<Ticked>(['today', 'tick'], { line, day: parts.log.day, key, closes }, ({ next_due: next, subtasks_open: open, already }) => {
+  return change<Ticked>(['today', 'tick'], { line, day: parts.log.day, key, closes: closes ?? '' }, ({ next_due: next, subtasks_open: open, already }) => {
     if (already) return ''
     if (!task) return `Ticked “${visible(wordsOf(one).trim())}” in the plan (day.tick).`
     const more = [next && `The next one is due ${near(next, today.value)}.`, open && `${many(open, 'subtask is', 'subtasks are')} still open.`].filter(Boolean).join(' ')
@@ -114,7 +114,11 @@ const openLog = () => alone(async () => {
 const { inTurn } = useChanges(() => level, () => ask('log'))
 const addLine = (text: string) => inTurn<{ at: string }>(['today', 'line'], { text }, 'Added the line to today’s log (docs.daily_line).')
 const logCard = useTemplateRef('logCard')
-const noLog = computed(() => stopped.value ?? (parts.log.is?.id && parts.log.is.status === 'active' && !parts.log.is.read_only ? null : 'There is no log for today to write in yet'))
+const noLog = computed(() => {
+  const log = parts.log.is
+  if (stopped.value || !log) return stopped.value ?? 'Whether today has a log is not known now'
+  return log.id && log.status === 'active' && !log.read_only ? null : 'There is no log for today to write in yet'
+})
 
 // -- what runs, and what failed -----------------------------------------------------------------------
 

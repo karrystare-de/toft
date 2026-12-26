@@ -121,13 +121,27 @@ def test_a_very_long_line_is_cut_and_says_so(s, on):
 
 def test_the_lines_of_the_last_log_are_offered(s, on):
     on(FRIDAY)
-    save(s, "## Plan\n\n- [ ] Ask Bo\n- [ ] Ask Anna\n")
+    save(s, "## Plan\n\n- [ ] Ask Bo\n- [ ] Ask Anna\n- [x] Ask Ana\n")
     on(MONDAY)
-    assert lines(s)["offer"] is None  # today's is not there yet: it is offered once it is
+    # today's is not there yet, and they wait for it: a day with no log is not one with no work
+    assert (lines(s)["id"], lines(s)["offer"]) == (None, {"day": "2026-12-11", "lines": 2})
+    assert lines(s, day="2026-12-12")["offer"] is None  # no other day gets any
     daily(s)
     assert lines(s)["offer"] == {"day": "2026-12-11", "lines": 2}
     ok(s.dispatch("docs.daily_carry", leave=True))
     assert lines(s)["offer"] is None
+
+
+def test_a_last_log_that_was_done_with_or_can_t_be_read_is_told_apart(s, on, monkeypatch):
+    on(FRIDAY)
+    save(s, "## Plan\n\n- [x] Ask Bo\n")
+    on(MONDAY)
+    result = s.dispatch("docs.daily_lines")
+    assert (ok(result)["offer"], result.warnings) == (None, ())
+    monkeypatch.setattr("toft_docs.catalog.DocsCatalog.current", lambda *_: None)
+    result = s.dispatch("docs.daily_lines")
+    assert result.report["offer"] is None
+    assert [one.code for one in result.warnings] == ["DAILY_LOG_UNREADABLE"]
 
 
 def test_another_day_s_is_asked_for_by_its_day(s, on):

@@ -31,7 +31,7 @@ function served(more: Answers = {}): Answers {
     ...Object.fromEntries((Object.keys(day) as Part[]).map((part) => [`${AT}/today/${part}`, () => day[part]])),
     [`POST ${AT}/today/visit`]: {},
     [`POST ${AT}/today/tick`]: ({ body }: Asked) => {
-      const { line, key, closes } = body as { line: number; key: string; closes: string | null }
+      const { line, key, closes } = body as { line: number; key: string; closes: string }
       const its = day.log.log.plan.find((one) => one.line === line && one.key === key)
       if (!its) return refused(409, 'LINE_CHANGED', REAL.today.changed.error.message, REAL.today.changed.error.hint ?? '')
       const before = copy(day)
@@ -126,6 +126,12 @@ describe('a part that has no answer', () => {
     expect(headline(page)).toContain('asking…')
     expect(rows(page, 'Recent failures').length).toBe(3) // it holds up no other
   })
+  it.each(['tasks', 'failures', 'running'])('that is still asked for (%s) is no reason to say that all is well', async (name) => {
+    day = copy(EMPTY)
+    const page = await show({ [`${AT}/today/${name}`]: () => new Promise(() => undefined) })
+    expect(headline(page)).toContain('asking…')
+    expect(headline(page)).not.toContain('nothing')
+  })
   it('says why it can’t be read in its own place, once for one reason', async () => {
     const page = await show({ [`${AT}/today/tasks`]: gone, [`${AT}/today/failures`]: gone })
     expect(card(page, TASKS).querySelectorAll('.error')).toHaveLength(1)
@@ -137,8 +143,10 @@ describe('a part that has no answer', () => {
   })
   it('keeps what it said before, with when that was so', async () => {
     const page = await show()
+    expect(headline(page)).toMatch(/\d tasks? late/)
     page.answers[`${AT}/today/tasks`] = gone
     await later(30_000)
+    expect(headline(page)).not.toMatch(/ late/) // that count is not of now
     expect(rows(page, TASKS)).toHaveLength(4)
     expect(said(page, TASKS)).toContain('As it was at')
     expect(card(page, TASKS).querySelectorAll('.error')).toHaveLength(1)
@@ -269,17 +277,22 @@ describe('a tick', () => {
     expect(posted(again, '/today/tick')).toHaveLength(1)
     expect(posted(again, '/tasks/status')).toEqual([])
   })
-  it('of a line that links to two tasks, or whose tasks are not known, is for the line alone, and says so', async () => {
-    nth(day.log.log.plan, 3).tasks = null
+  it('of a line that links to two tasks is for the line alone, and says so', async () => {
     const page = await show()
-    const [, two, coffee, unknown] = rows(page, LOG)
+    const [, two, coffee] = rows(page, LOG)
     expect(two).toContain('It links to 2 tasks: the tick is for the line alone.')
     expect(coffee).not.toContain('alone')
-    expect(unknown).toContain('What its tasks are at is not known now')
     await page.click(boxOf(page, 'Tick it: Send the figures, then Later'))
-    expect(posted(page, '/today/tick')).toEqual([expect.objectContaining({ closes: null })])
+    expect(posted(page, '/today/tick')).toEqual([expect.objectContaining({ closes: '' })] /* none: a null would be "not said" */)
     expect(rows(page, TASKS)).toHaveLength(4)
     expect(page.text).toContain('Ticked “Send the figures, then Later” in the plan (day.tick).')
+  })
+  it('of a line whose task is not known now can’t be made here, and says why', async () => {
+    Object.assign(nth(day.log.log.plan), { tasks: null, closes: null })
+    const page = await show()
+    expect(rows(page, LOG)[0]).toContain('What its task is at is not known now, so it can’t be ticked here.')
+    const box = nth(page.all('[data-rows=plan] input')) as HTMLInputElement
+    expect(box.disabled).toBe(true)
   })
   it('of a line that was changed meanwhile ticks nothing, and shows the plan as it is', async () => {
     const page = await show()
@@ -374,6 +387,14 @@ describe('what runs', () => {
     expect(page.text).toContain('Cancelled echo.register.')
     expect(said(page, 'Running jobs')).toContain('Nothing is running.')
   })
+  it('goes on in the line of its log that was not ended yet', async () => {
+    const part = { note: null, live: true }
+    const page = await show({
+      [`${AT}/runs/${RUN.run_id}/log`]: ({ query }: Asked) => (query.after ? { ...part, log: '% done\n', start: 2, end: 9, size: 9 } : { ...part, log: '42', start: 0, end: 2, size: 2 }),
+    })
+    await later(2000)
+    expect(page.all('.day-tail')[0]?.textContent).toBe('42% done')
+  })
   it('whose log can’t be read any more says so beside the lines that it has', async () => {
     let broken = false
     const log = { log: 'reading page 1\n', live: true, note: null, start: 0, end: 15, size: 15 }
@@ -454,6 +475,17 @@ describe('what failed', () => {
     await settled()
     expect(visits()).toEqual([WHOLE.failures.at, '2026-12-22T15:01:00.000+00:00'])
   })
+  it('is no visit while nobody sees the page, and one as its reader is back', async () => {
+    let hidden = true
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
+    const page = await show()
+    expect(posted(page, '/today/visit')).toEqual([])
+    hidden = false
+    day.failures = { ...day.failures, at: '2026-12-22T15:01:00.000+00:00' }
+    document.dispatchEvent(new Event('visibilitychange'))
+    await later(60_000)
+    expect(posted(page, '/today/visit')).toEqual([{ at: '2026-12-22T15:01:00.000+00:00' }])
+  })
   it('is no visit when it could not be read', async () => {
     const page = await show({ [`${AT}/today/failures`]: gone })
     expect(posted(page, '/today/visit')).toEqual([])
@@ -466,6 +498,14 @@ describe('what failed', () => {
     await page.click(nth(page.all('.day-card button').filter((one) => one.textContent?.includes('Note in log'))))
     expect((page.all('.day-add input')[0] as HTMLInputElement).value).toBe('storage.show nowhere failed: ')
     expect(posted(page, '/today/line')).toEqual([])
+  })
+  it.each([
+    ['is not known', { [`${AT}/today/log`]: gone }, 'Whether today has a log is not known now'],
+    ['is not there', { [`${AT}/today/log`]: () => ({ ...day.log, log: { ...day.log.log, id: null } }) }, 'There is no log for today to write in yet'],
+  ])('can’t be noted in a log that %s, and says which of the two it is', async (_, log, why) => {
+    const page = await show(log)
+    const note = nth([...card(page, 'Recent failures').querySelectorAll('button')].filter((one) => one.textContent?.includes('Note in log')))
+    expect(note.textContent).toContain(why)
   })
 })
 

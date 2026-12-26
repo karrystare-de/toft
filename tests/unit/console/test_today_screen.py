@@ -57,6 +57,8 @@ def test_a_tick_that_names_no_line_as_it_was_or_no_task_is_refused(start):
     for left_out in whole:
         body = {key: value for key, value in whole.items() if key != left_out}
         assert up.browser.post(ACME + "today/tick", body).status == 400, left_out
+    # a null is "not said" to the operation, which would then close what it finds
+    assert up.browser.post(ACME + "today/tick", whole | {"closes": None}).status == 400
     assert up.calls == []
 
 

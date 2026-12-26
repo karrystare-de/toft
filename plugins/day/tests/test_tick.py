@@ -153,6 +153,16 @@ def test_neither_when_the_task_can_t_be_closed(s, one, breaks):
     assert ok(s.dispatch("day.undoable"))["changes"] == []
 
 
+def test_a_line_that_stays_ticked_without_its_task_is_told(s, one, breaks):
+    line = plan(s)[1]
+    breaks("toft_work.changes.SetStatus")
+    breaks("toft_docs.undoing.Undo", "CHANGED_SINCE", "the line was changed since")
+    asked = {"line": line["line"], "key": line["key"], "closes": one}
+    said = refused(s.dispatch("day.tick", **asked), "BROKEN")
+    assert said.message.startswith("the line is ticked, and its task is not done: ")
+    assert ticked(s) == [False, True]
+
+
 def test_neither_when_it_is_not_known_what_the_task_is_now(s, one, breaks):
     line = plan(s)[1]
     breaks("toft_work.listing.List")

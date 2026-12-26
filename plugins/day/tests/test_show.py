@@ -120,6 +120,11 @@ def test_with_no_log_yet_none_is_made(s):
 def test_what_the_last_log_left_is_said(s, clock):
     save_log(s, "## Plan\n\n- [ ] Ask Ana\n- [ ] Ask Bo\n")
     clock.later(days=1)
+    before = show(s, "log")["log"]
+    assert before["id"] is None and before["offer"] == {"day": "2026-12-21", "lines": 2}
+    assert before["hint"].startswith(
+        "There is no log of today yet, and the last one, of 2026-12-21,"
+    )
     ok(s.dispatch("docs.daily"))
     said = show(s, "log")["log"]
     assert said["offer"] == {"day": "2026-12-21", "lines": 2}

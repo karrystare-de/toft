@@ -141,15 +141,16 @@ address for good, stop the console and delete `console.json`.
 - **Today** (screen 1) is where the console opens: the tasks that are due or carried over, today's log,
   what runs and what failed, and beside them the Inbox, the pipelines to run again and the last backup.
   `toft today` prints the same.
-  - *A part that is not known says so* in its own place, and the line under the title names it. "Nothing"
-    is said only when that was the answer. What stood there before stays, with the time it was so.
+  - *A part that is not known says so* in its own place, and the line under the title names the tasks,
+    failures or jobs that are not known. "Nothing" is said only when that was the answer. What stood there before stays, with the time it was so.
   - `Alt`+`F` goes to the first task. On one, `Space` marks it done, `Alt`+`O` moves it to tomorrow and
     `Enter` opens it. **Chase** in front of a task: it waits for somebody, and the day to ask them has
     come. Each change has an **Undo**.
   - *A task about a pipeline or a preset* shows how that ran last; `Alt`+`R` opens the form to run it.
     Once that run ended well, its notice asks whether the task is done: `Alt`+`D` says yes.
   - *A tick in the plan* marks the task that the line links to done as well, and one Undo takes both
-    back. A line that links to two tasks is ticked by itself, and says so.
+    back. A line that links to two tasks is ticked by itself, and says so. One whose task's state is not
+    known can't be ticked until it is.
   - `Alt`+`N` adds a line to the log, with its time. When there is no log yet, it starts today's and opens
     it. The log is edited on its own page.
   - *A running job* shows the end of its log as it is written; `Alt`+`C` cancels it, after a question.

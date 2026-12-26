@@ -14,7 +14,7 @@ import { isClosed, many, titleOf } from '../tasks/tasks'
 import AddToLog from './AddToLog.vue'
 import PartCard from './PartCard.vue'
 import type { Part } from './parts'
-import { alone, known, wordsOf } from './plan'
+import { alone, known, unknown, wordsOf } from './plan'
 import SaidLine from './SaidLine.vue'
 import type { PlanLine } from './shapes'
 
@@ -28,7 +28,7 @@ const plan = computed(() => known(log.value?.plan ?? []))
 const page = computed(() => pageIn(props.level, 'daily'))
 const fixed = computed(() => notActive(props.level) ?? (log.value?.read_only ? 'The log is read-only' : null))
 /** Why the box of a line can't be pressed. */
-const cannot = (line: PlanLine) => (line.ticked ? 'It is ticked: take that back in the log' : fixed.value)
+const cannot = (line: PlanLine) => (line.ticked ? 'It is ticked: take that back in the log' : fixed.value ?? unknown(line))
 const does = (line: PlanLine) => (line.closes ? 'Tick it, and mark its task done' : 'Tick it')
 /** What of the plan is not here. */
 const rest = computed(() => {
@@ -60,7 +60,7 @@ defineExpose({ note: (text: string) => adding.value?.start(text) })
             <template v-for="task in line.tasks ?? []" :key="task.id">
               {{ ' ' }}<TaskPill :status="task.status" :title="titleOf(task)" /><span v-if="task.due && !isClosed(task)" class="muted small"> due {{ near(task.due, today) }}</span>
             </template>
-            <div v-if="alone(line)" class="muted small">{{ alone(line) }}</div>
+            <div v-if="unknown(line) ?? alone(line)" class="muted small">{{ unknown(line) ?? alone(line) }}</div>
           </div>
         </div>
         <p v-if="!plan.length" class="muted">Nothing is planned. Write the plan in <RouterLink :to="page">the log</RouterLink>, a line of “- [ ]” for each thing.</p>

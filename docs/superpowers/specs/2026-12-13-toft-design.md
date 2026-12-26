@@ -9838,8 +9838,8 @@ starts that time again *(owner, ticket 56)*.
   - **The day never looks clear when it isn't.** Each part is read by itself. One that is slow says that
     it is asked for, and one that can't be read says why in its place; the other parts stand. "Nothing is
     due" is said only when that was the answer. What a part said before stays, with the time it was so,
-    and is in no count. The line under the title names what is not known. A list that is cut says how
-    many there are and where the rest is.
+    and is in no count. The line under the title names the tasks, failures or jobs
+    that are not known. A list that is cut says how many there are and where the rest is.
   - **`day` is a plugin of its own,** as what it shows is six other modules'. It asks them by child
     dispatch and imports none. `day.show` reads and leaves no run; a terminal asks for all parts in
     one call, the console for each by itself. A part of a plugin that is not there is named as that.
@@ -9851,10 +9851,12 @@ starts that time again *(owner, ticket 56)*.
   - **A task that waits** stands here and in Next on the day it was given, as "Chase: the DBA team".
     The card of what waits is sorted by that day.
   - **A tick in the plan** marks the task that the line links to done, in one change with one Undo: both,
-    or neither. It closes no other task than the one that the page showed: the page sends the line as it
+    or neither. When the task can't be closed and somebody wrote in the line meanwhile, the line stays
+    ticked and that is told. It closes no other task than the one that the page showed: the page sends the line as it
     was and the task's id, and a line or a link that changed meanwhile ticks nothing and says so. A line
-    that links to two tasks, to one of Personal's or to one whose state is not known ticks the line
-    alone, and says that. A line that is ticked already is taken back by its Undo, or in the log.
+    that links to two tasks, or to one of Personal's, is ticked alone, and says so. One whose task's
+    state is not known can't be ticked here. A line that is ticked already is taken back by its Undo, or
+    in the log.
   - **A task that repeats** goes to its next day, as anywhere, and its line in the plan stays ticked.
   - **Failures** are those of the last three days, always: also one that was run again well since, which
     says so. After a longer time away they go back to the last visit, and the card says since when. Those
