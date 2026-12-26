@@ -621,12 +621,12 @@ def test_a_newer_schema_version_is_listed_with_why_and_refused_when_loaded(s):
     save(s, "newer")
 
     def newer(data: dict[str, Any]) -> None:
-        data["schema_version"] = 2
+        data["schema_version"] = 3
 
-    as_another_toft(newer, schema_version=2)
+    as_another_toft(newer, schema_version=3)
     save(s, "orders")
     lines = listed(s)
-    assert "version 2" in problem(lines["newer"], "UNSUPPORTED_SCHEMA_VERSION")
+    assert "version 3" in problem(lines["newer"], "UNSUPPORTED_SCHEMA_VERSION")
     assert "upgrade toft" in lines["newer"]["problem"]["hint"]
     assert lines["orders"]["problem"] is None and lines["orders"]["rev"] == 1
     error = refused(load(s, "newer"), "UNSUPPORTED_SCHEMA_VERSION")

@@ -180,6 +180,8 @@ def _of(text: str, sight: Sight, code: bool) -> Iterator[Credential]:
         case Shape.PAIRS:
             if _connects(here, code):
                 yield Credential(sight.first, sight.last, Kind.CONNECTION)
+        case Shape.SQL:
+            yield Credential(sight.first, sight.last, Kind.PASSWORD)
         case Shape.NAMED:
             pass  # `named_secrets` finds more of them
 

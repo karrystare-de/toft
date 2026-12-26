@@ -169,7 +169,8 @@ def _args(args: Mapping[str, Any] | None) -> list[Report] | None:
 
 def _variable(line: Mapping[str, Any]) -> Report:
     """A variable with the value the document holds, as a person would type it. One that is text
-    stays text, whatever is typed in its place (`is_text`)."""
+    stays text, whatever is typed in its place (`is_text`). One that is a day, or a list of them,
+    takes a day or a date word (`is_date`)."""
     value = line["value"]
     return {
         "name": line["name"],
@@ -177,6 +178,7 @@ def _variable(line: Mapping[str, Any]) -> Report:
         "required": line["required"],
         "value": None if value is None else _text(value),
         "is_text": isinstance(value, str),
+        "is_date": line["is_date"],
     }
 
 

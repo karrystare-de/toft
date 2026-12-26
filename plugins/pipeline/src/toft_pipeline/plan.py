@@ -29,16 +29,19 @@ import dataclasses
 import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 from toft.contracts import Issue
 from toft.core.classification import Classification, strictest
 from toft.core.dsl import VariableKind, lookup_parameter, parse
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import about as about_param
 from toft.dispatch import Planner
 from toft.dispatch.fetch import LAKE_TABLE
 from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
+from toft_pipeline.dates import Dated, file_days, given_days, on_day, own_days, own_text, run_day
 from toft_pipeline.document import PipelineDocument, Step
 from toft_pipeline.names import Names, expressions
 from toft_pipeline.ops import (
@@ -71,6 +74,8 @@ class Asked:
     A slice's variable has a value here only when this run is given one, and its step does not run.
     `binds` has the values given for binds of the document's sources; the document's own are in
     the steps' args.
+    `today` is the day of the run, which every date in it counts from, and `dates` what each date
+    word of it is on that day.
     `cap` is a dry run's rows of each source, None in a real run, and `allow` the level this run
     may write into a lake that holds less strict rows. `is_latest`: no later revision was saved.
     `unfit`: why the document may not run, in a plan for the features alone."""
@@ -79,7 +84,9 @@ class Asked:
     kinds: Mapping[str, VariableKind]
     values: Mapping[str, Any] = field(repr=False)
     binds: Mapping[str, Any] = field(repr=False)
+    today: date
     cap: int | None
+    dates: tuple[Dated, ...] = ()
     allow: Classification | None = None
     id: str | None = None
     rev: int | None = None
@@ -95,8 +102,8 @@ class Asked:
 
 @dataclass(frozen=True)
 class Runnable:
-    """A step with its op and its args, read. `known` is what main worked out of its call: its
-    binds' values in this run, and a saved query's SQL."""
+    """A step with its op and its args, read, with the day in the path of a file. `known` is what
+    main worked out of its call: its binds' values in this run, and a saved query's SQL."""
 
     step: Step
     op: Op
@@ -189,9 +196,11 @@ class Ready:
 
     @property
     def constants(self) -> list[Any]:
-        """The values the document itself holds for the binds of its sources."""
+        """The values the document itself holds for the binds of its sources, and the day of each
+        date word."""
         held = source_binds(self.asked.document.steps)
-        return [value for values in held.values() for value in values]
+        days = [dated.day for dated in self.asked.dates]
+        return [*(each for values in held.values() for each in own_text(values)), *days]
 
     @property
     def is_job(self) -> bool:
@@ -207,10 +216,16 @@ class Ready:
 # -- what was asked for ----------------------------------------------------------------------
 
 
-def asked(p: RunParams, ask: Ask, config: PipelineConfig, *, features_only: bool = False) -> Asked:
+def asked(
+    p: RunParams,
+    ask: Ask,
+    config: PipelineConfig,
+    *,
+    features_only: bool = False,
+) -> Asked:
     """What the call asks for: the saved revision (`pipeline.load`) or the document given, with
-    the values given for its variables. With `features_only` (`Planner.features_only`) one that
-    has no value has one that stands in for it (`_stood_in`), and a saved document that does not
+    the values given for its variables. With `features_only` (`Planner.features_only`) one that has
+    no value has one that stands in for it (`_stood_in`), and a saved document that does not
     validate any more is `Asked.unfit`, where a run of it is refused."""
     cap = None
     if p.dry_run:
@@ -234,18 +249,24 @@ def asked(p: RunParams, ask: Ask, config: PipelineConfig, *, features_only: bool
     with refused_as(unfit):
         kinds = document.names.kinds
         given = _stood_in(document, p.vars) if features_only else p.vars
-        values, binds, warnings = _values(document, given, p.dry_run)
+        today = run_day(p.today)
+        values = _values(document, given, today, p.dry_run)
     unread = saved.get("ignored")
     return Asked(
         document=document,
         kinds=kinds,
-        values=values,
-        binds=binds,
+        values=values.variables,
+        binds=values.binds,
+        today=today,
         cap=cap,
+        dates=values.dates,
         allow=p.allow_classification,
         **{name: saved.get(name) for name in ("id", "rev", "sha256")},
         is_latest=bool(saved) and saved["rev"] == saved["latest"],
-        warnings=(*(ignored(saved["name"], saved["rev"], unread) if unread else ()), *warnings),
+        warnings=(
+            *(ignored(saved["name"], saved["rev"], unread) if unread else ()),
+            *values.warnings,
+        ),
         unfit=unfit,
     )
 
@@ -295,28 +316,38 @@ def _renamed(name: str) -> HandlerError:
     )
 
 
+@dataclass(frozen=True)
+class _Values:
+    """The values of a run: of its `variables`, and those given for `binds` of its sources, with
+    the day of each date word (see `Asked`)."""
+
+    variables: dict[str, Any]
+    binds: dict[str, Any]
+    dates: tuple[Dated, ...]
+    warnings: list[Issue]
+
+
 def _values(
-    document: PipelineDocument, given: Mapping[str, Any], dry_run: bool
-) -> tuple[dict[str, Any], dict[str, Any], list[Issue]]:
+    document: PipelineDocument, given: Mapping[str, Any], today: date, dry_run: bool
+) -> _Values:
     """Each variable's value, the one given, else the document's own, and the values given for
     binds of the document's sources. A variable or a bind that has neither is refused, as a
     comparison with null is never true: the run would keep no rows, and say nothing. A slice's
     variable that is not given has its value once its step has run."""
     names, held = document.names, source_binds(document.steps)
     kinds = names.kinds
-    given = dict(given)
     for place, name in enumerate(given, 1):
-        if name in kinds:
-            given[name] = _said(name, given[name], names.constants.get(name))
-            _refuse_kind(name, given[name], kinds[name])
-        elif name in held:
-            given[name] = _said(name, given[name], None, held[name])
-            _refuse_unbound(name, given[name])
-        elif name in names.tables:
+        if name in names.tables:
             raise _no_table_given(name)
-        else:
+        if name not in kinds and name not in held:
             raise _unknown(place, name, sorted(kinds), sorted(held))
-    known = {**names.constants, **{name: value for name, value in given.items() if name in kinds}}
+    constants, given, dates = _with_days(document, given, today)
+    for name, value in given.items():
+        if name in kinds:
+            _refuse_kind(name, value, kinds[name])
+        else:
+            _refuse_unbound(name, value)
+    known = {**constants, **{name: value for name, value in given.items() if name in kinds}}
     variables = {name: known[name] for name in kinds if name in known}
     missing = [name for name, value in variables.items() if value is None and name not in given]
     unbound = [name for name in held if None in held[name] and name not in given]
@@ -325,7 +356,57 @@ def _values(
     warnings = [_null(name) for name in kinds if name in given and given[name] is None]
     warnings += [_null_in(name) for name, v in variables.items() if _has_null(kinds[name], v)]
     warnings += [_null_bind(name) for name in held if name in given and given[name] is None]
-    return variables, {name: given[name] for name in held if name in given}, warnings
+    binds = {name: given[name] for name in held if name in given}
+    return _Values(variables, binds, dates, warnings)
+
+
+def dates_of(
+    document: PipelineDocument, given: Mapping[str, Any], today: date
+) -> tuple[list[Dated], dict[str, HandlerError]]:
+    """What each date word is in a run of `document` on the day `today`, `given` these values: what
+    the run has (`Asked.dates`), for who asks before it. And the refusal of each value of `given`
+    that can't be read, by the name of its variable or its bind. What else is wrong, the run
+    refuses."""
+    wrong: dict[str, HandlerError] = {}
+    for name, value in given.items():
+        try:
+            _with_days(document, {name: value}, today)
+        except HandlerError as exc:
+            if exc.param is None:  # the document's own value is
+                raise
+            wrong[name] = exc
+    read = {name: value for name, value in given.items() if name not in wrong}
+    return [one for one in _with_days(document, read, today)[2] if one.name not in wrong], wrong
+
+
+def _with_days(
+    document: PipelineDocument, given: Mapping[str, Any], today: date
+) -> tuple[dict[str, Any], dict[str, Any], tuple[Dated, ...]]:
+    """The values of the document's constants, and those `given` for its variables and its sources'
+    binds, each as what its value in the document is, with the day of each date word; and what those
+    are. A bind's own value keeps its word: the step it is of has its day (`_resolved`)."""
+    constants, held = dict(document.names.constants), source_binds(document.steps)
+    kinds, out, own = document.names.kinds, dict(given), document.names.constants
+    dates: dict[str, list[Dated]] = {}
+    for name, value in own.items():
+        constants[name], dates[name] = own_days(name, value, today)
+    for name, values in held.items():
+        dates[name] = own_days(name, values, today)[1]
+    for name in given:
+        with about_param("vars"):
+            if name in kinds:
+                out[name] = value = _said(name, given[name], own.get(name))
+                dates[name] = []
+                if (kinds[name] is VariableKind.LIST) is isinstance(value, list | tuple):
+                    its = own.get(name)  # none for a slice's
+                    owns = its if isinstance(its, list | tuple) else (its,)
+                    cut = name not in own
+                    out[name], dates[name] = given_days(name, value, owns, today, cut=cut)
+            elif name in held:
+                value = _said(name, given[name], None, held[name])
+                out[name], dates[name] = given_days(name, value, held[name], today, "bind")
+    found = [dated for name in (*kinds, *held) for dated in dates.get(name, ())]
+    return constants, out, tuple(dict.fromkeys([*found, *file_days(document.steps, today)]))
 
 
 def _unknown(place: int, name: str, known: Sequence[str], binds: Sequence[str]) -> HandlerError:
@@ -512,9 +593,12 @@ def _resolved(step: Runnable, run: Asked, ask: Ask) -> Runnable:
     """The step with what main knows of its call: the values this run gives its binds, and what
     its op has to ask."""
     op, known = step.op, {}
+    step = dataclasses.replace(step, args=on_day(op, step.args, run.today))
     binds: dict[str, Any] = {}
     if op.binds is not None:
-        binds = {n: run.binds.get(n, value) for n, value in getattr(step.args, op.binds).items()}
+        held = getattr(step.args, op.binds)
+        own = {name: own_days(name, value, run.today)[0] for name, value in held.items()}
+        binds = {name: run.binds.get(name, value) for name, value in own.items()}
         known[op.binds] = binds
     if op.resolve is not None:
         saved = None if run.rev is None else SavedStep(run.document.name, step.id)

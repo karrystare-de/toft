@@ -83,7 +83,7 @@ def test_the_readme_s_commands_run(lakes, monkeypatch, capsys):
         assert main(["pipeline", "save", "--document", text]) == 0
     (commands,) = [block for block in blocks("sh") if "pipeline new" not in block]
     lines = [shlex.split(line, comments=True) for line in commands.splitlines()]
-    assert len(lines) == 10 and all(line[0] == "toft" for line in lines)
+    assert len(lines) == 11 and all(line[0] == "toft" for line in lines)
     for line in lines:
         code = main(line[1:])
         assert code == 0, (line, capsys.readouterr().err)

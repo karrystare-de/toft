@@ -75,7 +75,8 @@ def test_an_arg_and_a_variable_are_text_that_loses_no_digit(start):
              {"id": "s2", "op": "newer", "inputs": ["s1"], "args": None, **none}]  # fmt: skip
     given = {"since": "2026-03-01", "n": 98765432109876543210, "on": True, "none": None}
     shown = {**SHOWN, "steps": steps, "variables": [
-        {"name": name, "kind": "scalar", "value": value, "required": value is None}
+        {"name": name, "kind": "scalar", "value": value, "required": value is None,
+         "is_date": name == "since"}
         for name, value in given.items()
     ]}  # fmt: skip
     said = start({"pipeline.show": shown}).browser.get(DAILY).json()
@@ -368,9 +369,8 @@ def test_a_page_shows_the_steps_of_the_revision_it_asks_for(page):
     now, before = page.get(DAILY).json(), page.get(f"{DAILY}?rev=1").json()
     assert (now["rev"], now["latest"], len(now["steps"])) == (2, 2, 2)
     assert (before["rev"], before["latest"], len(before["steps"])) == (1, 2, 3)
-    assert before["variables"] == [
-        {"name": "low", "kind": "scalar", "required": False, "value": "2", "is_text": False}
-    ]
+    low = {"name": "low", "kind": "scalar", "required": False, "value": "2"}
+    assert before["variables"] == [{**low, "is_text": False, "is_date": False}]
     none = page.get(f"{DAILY}?rev=9").error
     assert none["code"] == "REVISION_NOT_FOUND" and none["hint"] == "Its revisions: 1-2."
     for rev in ("", "?rev=9"):

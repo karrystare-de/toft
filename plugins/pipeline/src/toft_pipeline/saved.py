@@ -33,7 +33,6 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 from toft.contracts import Issue, json_value
-from toft.contracts.schema import refuse_other_version
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import (
     PERSONAL,
@@ -49,7 +48,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
 from toft.dispatch.named import NamedArtifact, NamedArtifacts, ranges
 from toft_pipeline import report
-from toft_pipeline._common import WHERE, is_name, refused
+from toft_pipeline._common import is_name, refused
 from toft_pipeline.catalog import (
     INTERRUPTED,
     RUNNING,
@@ -58,13 +57,14 @@ from toft_pipeline.catalog import (
     RevisionRow,
     RunRow,
 )
+from toft_pipeline.dates import is_date, own_text
 from toft_pipeline.diff import Change, changes
 from toft_pipeline.document import (
-    PIPELINE_SCHEMA_VERSION,
     PipelineDocument,
     Step,
     digest,
     read_json,
+    refuse_version,
     unknown_fields,
 )
 from toft_pipeline.inputs import IN_PERSONAL, UNREAD, Inputs, in_words, inputs_of
@@ -187,12 +187,14 @@ class ShownStep(StepLine):
 class VariableLine:
     """A variable, or a bind of a source (`kind`), with its value in the document; `required`: it
     has none, so each run gives it one. A slice's has none either, and no run needs to give it one:
-    its rows do. A bind that two steps give other values has a line for each."""
+    its rows do. A bind that two steps give other values has a line for each. `is_date`: a run gives
+    it a day or a date word, and nothing else (`toft_pipeline.dates.is_date`)."""
 
     name: str
     kind: str
     value: Any
     required: bool
+    is_date: bool
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -641,7 +643,10 @@ def _read(
         )
     with about(pipeline.name.shown, row.rev):
         data = read_json(text)
-        return data, PipelineDocument.from_dict(data)
+        document = PipelineDocument.from_dict(data)
+        if document.schema_version != data["schema_version"]:  # an old one's texts, as they are now
+            data = {**data, **document.to_dict()}
+        return data, document
 
 
 def _with_ids(data: dict[str, Any], document: PipelineDocument) -> dict[str, Any]:
@@ -698,8 +703,7 @@ def _refuse_by_columns(row: RevisionRow, pipeline: NamedArtifact) -> None:
     """Refuse a revision this toft can't load, as far as its columns tell: one of another
     schema version, or with an op this toft does not have."""
     with about(pipeline.name.shown, row.rev):
-        version = {"schema_version": row.schema_version}
-        refuse_other_version(version, PIPELINE_SCHEMA_VERSION, WHERE)
+        refuse_version({"schema_version": row.schema_version})
         unknown = [op for op in row.ops if op not in OPS]
         if unknown:
             named = ", ".join(f"`{op}`" for op in unknown if is_name(op))
@@ -747,21 +751,31 @@ def _shown_step(step: Step) -> ShownStep:
 
 
 def _variables(document: PipelineDocument) -> tuple[VariableLine, ...]:
-    found = [
-        (name, "list" if isinstance(value, list) else "scalar", value, value is None)
+    lines = [
+        _variable(name, "list" if isinstance(value, list) else "scalar", value)
         for name, value in json_value(document.vars).items()
     ]
     for made in (step.made for step in document.steps):
         if made is not None and not made.is_table:
             value = json_value(made.value)
-            found.append((made.name, str(made.kind), value, made.constant and value is None))
+            lines.append(_variable(made.name, str(made.kind), value, cut=not made.constant))
     for name, values in json_value(source_binds(document.steps)).items():
         # by its type too, as 1 == True
         held = {(type(v), v): v for v in values}.values()
-        found += [(name, report.BIND, value, value is None) for value in held]
-    return tuple(
-        VariableLine(name=name, kind=kind, value=value, required=required)
-        for name, kind, value, required in found
+        date = is_date(values)
+        lines += [
+            dataclasses.replace(_variable(name, report.BIND, value), is_date=date) for value in held
+        ]
+    return tuple(lines)
+
+
+def _variable(name: str, kind: str, value: Any, *, cut: bool = False) -> VariableLine:
+    return VariableLine(
+        name=name,
+        kind=kind,
+        value=own_text(value),
+        required=value is None and not cut,
+        is_date=is_date(value),
     )
 
 

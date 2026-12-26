@@ -85,6 +85,12 @@ def covered(text: str, *, code: bool = False) -> str:
         ("Server=db01;Database=dwh;", "[connection string]"),
         (f"ALTER USER etl IDENTIFIED BY {PW}", "ALTER USER etl IDENTIFIED BY [password]"),
         (f'create user etl identified by "{PW}";', 'create user etl identified by "[password]";'),
+        # each that a run's history hides: the shapes are core's (`toft.core.redact`)
+        (f"ALTER ROLE etl PASSWORD '{PW}'", "ALTER ROLE etl PASSWORD '[password]'"),
+        ("ALTER ROLE etl PASSWORD $$sunshine$$", "ALTER ROLE etl PASSWORD [password]"),
+        ("ALTER USER etl\nIDENTIFIED BY\nsunshine", "ALTER USER etl\nIDENTIFIED BY\n[password]"),
+        (f"CREATE LOGIN x WITH PASSWORD = N'{PW}'", "CREATE LOGIN x WITH PASSWORD = N'[password]'"),
+        ("SET PASSWORD FOR etl = 'sunshine'", "SET PASSWORD FOR etl = '[password]'"),
         (f"a\n{KEY}\nb", "a\n[private key]\nb"),
         # two in one line, each with its own place
         (f"password={PW}, token={PW}!", "password=[password], token=[access token]"),
