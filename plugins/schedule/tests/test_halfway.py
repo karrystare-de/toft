@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import itertools
 import shutil
+import sqlite3
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -73,8 +74,7 @@ class Homes:
 
     def keep(self) -> None:
         """Another one, when what the level's two catalogs hold is no longer as in the last."""
-        folder = toft_home() / "tenants" / "t" / "catalogs"
-        files = [folder / f"{name}.sqlite{end}" for name in ("schedule", "artifacts")
+        files = [catalogs() / f"{name}.sqlite{end}" for name in ("schedule", "artifacts")
                  for end in ("", "-wal")]  # fmt: skip
         held = b"|".join(file.read_bytes() if file.exists() else b"" for file in files)
         if held not in self.seen:
@@ -118,6 +118,10 @@ def a_renaming(s: Session) -> tuple[str, dict[str, Any]]:
     return "schedule.update", {"entry": series(s), "every": True, **given}
 
 
+def a_link(s: Session) -> tuple[str, dict[str, Any]]:
+    return "schedule.update", {"entry": series(s), "every": True, "about": ["The notes"]}
+
+
 def a_day(s: Session) -> tuple[str, dict[str, Any]]:
     return "schedule.update", {"entry": series(s), "on": "7 Jan", "title": "New", "at": "16:00"}
 
@@ -134,8 +138,8 @@ def an_import(s: Session) -> tuple[str, dict[str, Any]]:
 
 
 CHANGES = {
-    "a create": a_create, "a renaming": a_renaming, "a day": a_day, "a removal": a_removal,
-    "an import": an_import,
+    "a create": a_create, "a renaming": a_renaming, "a link": a_link, "a day": a_day,
+    "a removal": a_removal, "an import": an_import,
 }  # fmt: skip
 UNDONE = [(name, undone) for name in CHANGES for undone in (False, True)]
 NAMES = [f"{'the undo of ' if undone else ''}{name}" for name, undone in UNDONE]
@@ -305,3 +309,48 @@ def test_repair_spares_what_lost_its_row_before_the_killed_call_began(s, monkeyp
     s.dispatch("schedule.doctor", repair=True)
     (left,) = s.dispatch("schedule.doctor").report["findings"]
     assert lost in left["fix"] and titles(s) == ["Talk"]
+
+
+def catalogs() -> Path:
+    return toft_home() / "tenants" / "t" / "catalogs"
+
+
+def written() -> list[Any]:
+    """The rows of the entries and their days, as another program reads them."""
+    with closing(sqlite3.connect(catalogs() / "schedule.sqlite")) as other:
+        return [other.execute(f"SELECT * FROM {table}").fetchall() for table in ("entries", "days")]
+
+
+@pytest.mark.parametrize("name", ["schedule", "artifacts"])
+@pytest.mark.parametrize("change", UNDONE, indirect=True, ids=NAMES)
+def test_a_change_is_made_once_its_rows_are_written(s, monkeypatch, tmp_path, clock, change, name):
+    """Another program holds a catalog from then on for longer than a call waits: what is left to
+    do is a warning, and repair does it. An answer that says it failed would have the change made
+    twice."""
+    operation, params = change
+    copy, before, rows_before = Homes(tmp_path / "copy"), state(s), written()
+    copy.keep()
+    monkeypatch.setattr("toft.core.catalog.BUSY_TIMEOUT_MS", 50)
+    real, held = ScheduleCatalog.transaction, list[sqlite3.Connection]()
+
+    @contextmanager
+    def transaction(catalog: ScheduleCatalog) -> Iterator[None]:
+        with real(catalog):
+            yield
+        if not held and written() != rows_before:
+            held.append(sqlite3.connect(catalogs() / f"{name}.sqlite", isolation_level=None))
+            held[0].execute("BEGIN IMMEDIATE")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ScheduleCatalog, "transaction", transaction)
+        result = s.dispatch(operation, **params)
+    held[0].execute("ROLLBACK")
+    held[0].close()
+    assert result.ok, result.errors
+    assert all("is made" in one.message or "is undone" in one.message for one in result.warnings)
+    assert all(one.hint for one in result.warnings)
+    after = repaired(s, clock)
+    s.close()
+    with session_in(monkeypatch, copy.kept[0]) as other:
+        ok(other.dispatch(operation, **params))
+        assert after == state(other) != before

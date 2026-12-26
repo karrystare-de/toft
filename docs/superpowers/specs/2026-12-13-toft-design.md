@@ -9844,7 +9844,10 @@ starts that time again *(owner, ticket 56)*.
   - **Two catalogs.** An entry's title and its being removed are its artifact's, all else is in
     `schedule.sqlite`. What a change is about to do in the first is written down in the second before it
     does it, so what a kill stopped halfway is known, and `schedule.doctor --repair` ends it or takes it
-    back. An import registers all its entries in one transaction (`artifacts.register_all`, hidden):
+    back. An entry of the same title that is just being made looks the same for a moment, so repair
+    leaves what is younger than a minute to the next one. A change is made once its rows are written:
+    what can't be done after that, as another program holds a catalog, is a warning, never a failure.
+    An import registers all its entries in one transaction (`artifacts.register_all`, hidden):
     3,000 events took 67 s one after another, and take 2 s.
   - **What can't be read is never put at a time that may be wrong.** A damaged rule, or a zone that this
     computer has not got: the entry is left out of the lists with a warning, and the doctor names it. A

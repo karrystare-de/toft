@@ -41,7 +41,7 @@ from toft_schedule.catalog import (
     ScheduleCatalog,
 )
 from toft_schedule.entries import Entries, refuse_removed
-from toft_schedule.halfway import Making, settle
+from toft_schedule.halfway import Making, end_undo
 from toft_schedule.params import UndoParams
 
 
@@ -107,7 +107,7 @@ class Undo(ScheduleChange):
                 if left:
                     catalog.begin(request.run_id, stamp(clock.now()), left, back=True)
         # someone may have renamed one just now: theirs stays, which is said
-        warnings = settle(its, request.run_id, left) if left else ()
+        warnings = end_undo(its, request.run_id, left) if left else ()
         told = [id_ for id_ in what.changed if id_ not in what.stages]
         warnings += its.tell(told, request.run_id, what.at)
         report = {"undone": kept.operation, "run_id": kept.run_id, "entries": what.changed,
