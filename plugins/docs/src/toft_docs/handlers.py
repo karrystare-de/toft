@@ -37,6 +37,7 @@ from toft_docs.level_templates import InUse, kinds_in, templates_in, version_in
 from toft_docs.listing import LINE, listed
 from toft_docs.making import NewDocument, look, make
 from toft_docs.own_fields import own_words
+from toft_docs.own_templates import begins_at
 from toft_docs.params import (
     AddParams,
     DiffParams,
@@ -147,6 +148,9 @@ class New(DocsChange):
         id_ = make(documents, new)
         if within is not None:
             put_in_initiative(documents, id_, within)
+        if new.begun is not None and used.version and (place := begins_at(new.text)):
+            with documents.to_write() as catalog:
+                catalog.set_place(id_, *place)
         warnings = () if start is None else link_to_start(documents, id_, start.document)
         return Outcome(report=made(documents, id_) | of, warnings=warnings, artifacts=(id_,))
 

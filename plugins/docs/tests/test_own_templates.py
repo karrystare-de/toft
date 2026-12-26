@@ -70,6 +70,36 @@ def test_a_saved_template_is_the_levels_own_and_a_new_document_starts_from_it(s)
     assert its(s, "idea")["own"] is False
 
 
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ("# {{title}}\n\n{{date}}, for {{initiative}}\n\n## Why\n\n## What\n", 6),
+        ("# {{title}}\n\n## Why\n\n## What\n", 4),  # not under the title, which has sections
+        ("Ask Bo first.\n\n## Why\n\nSay it in a line.\n\n## What next?\n\n## Then", 8),
+        ("```\n# no heading\n```\n## For whom\n\n- [ ] ask\n\nWhy\n---\n\n", 10),
+        ("## Why\n\n## What\n", None),  # under the first heading, as any document opens
+        ("## Why\n\nSay it.\n", None),
+        ("None has a heading.\n", None),
+    ],
+)
+def test_a_document_of_the_levels_own_template_opens_where_its_reader_begins_to_write(
+    s, text, line
+):
+    save(s, text=text)
+    made = ok(s.dispatch("docs.new", title="X", kind="decision"))["id"]
+    at = show(s, made)
+    assert at["place"] == (None if line is None else {"line": line, "letter": 0})
+    assert line is None or not at["text"].split("\n")[line - 1]
+    mine = ok(s.dispatch("docs.new", title="Y", kind="decision", text=text.replace("{{", "")))
+    assert show(s, mine["id"])["place"] is None  # it is no text of the template
+
+
+def test_it_opens_behind_a_heading_that_ends_the_text(s):
+    save(s, text="## Why\n\nSay it.\n\n## What 🎉")
+    made = ok(s.dispatch("docs.new", title="X", kind="decision"))["id"]
+    assert show(s, made)["place"] == {"line": 5, "letter": 10}  # as an editor counts them
+
+
 def test_each_save_is_a_version_and_an_earlier_one_comes_back(s):
     save(s)
     done = save(s, text="## Two\n")

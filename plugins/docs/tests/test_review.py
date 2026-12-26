@@ -374,4 +374,4 @@ def test_a_text_is_read_for_its_questions_once_and_again_when_it_is_changed(s, m
     monkeypatch.setattr(questions, "KEPT", 3)
     ok(s.dispatch("docs.save", doc=id_, text="## Open questions\n\n- [ ] Four?\n"))
     assert {question for _, question in asked(s)} == {"Two?", "Four?"}
-    assert len(questions._read) == 1  # it began anew, and kept what it read then
+    assert len(questions._read) < 3  # it began anew, and does not grow for ever

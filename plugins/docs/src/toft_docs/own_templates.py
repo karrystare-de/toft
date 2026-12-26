@@ -14,8 +14,10 @@ toft's own."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from itertools import zip_longest
 from typing import Any
 
 from toft.contracts import Issue
@@ -338,6 +340,24 @@ def checked(text: str) -> str:
                 "Type its name after the #, or take the line out.",
             )
     return text
+
+
+def begins_at(text: str) -> tuple[int, int] | None:
+    """The line, from 1, and the letter at which the reader of a new document begins to write: under
+    its first heading that has nothing under it yet, not even a smaller heading. None when that is
+    the first one of the text, where the page of any document opens."""
+    lines = re.split(r"\r\n|\r|\n", text)
+    headings = outline_of(text).headings
+    for heading, after in zip_longest(headings, headings[1:]):
+        if after is not None and after.level > heading.level:
+            continue
+        if not "".join(lines[heading.end : after and after.line]).strip():
+            if heading is headings[0]:
+                return None
+            if heading.end < len(lines):
+                return heading.end + 1, 0
+            return len(lines), len(lines[-1].encode("utf-16-le")) // 2  # as an editor counts them
+    return None
 
 
 def size_of(text: str) -> int:
