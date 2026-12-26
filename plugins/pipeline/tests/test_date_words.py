@@ -365,6 +365,20 @@ def test_a_document_with_a_date_as_a_word_is_one_that_an_older_toft_refuses(docu
     assert PipelineDocument.from_dict(made.to_dict()) == made
 
 
+def test_a_document_that_an_older_toft_saved_with_such_a_text_is_no_damaged_one(lakes, clock):
+    """It wrote version 1, with `@today` for a text. It loads, as this toft writes it, and is a
+    date from now on. Saved again it is a new revision."""
+    with pytest.MonkeyPatch.context() as older:
+        older.setattr("toft_pipeline.document.has_dates", lambda document: False)
+        saved(lakes, LAKE, OF_DAY, ("look", {}), vars={"day": "@today"})
+    loaded = ok(lakes.dispatch("pipeline.load", name="p"))
+    assert loaded["rev"] == 1 and loaded["document"]["schema_version"] == 2
+    ran = ok(lakes.dispatch("pipeline.run", name="p"))
+    assert seen() == [2] and ran["dates"][0]["day"] == "2026-03-03"
+    saved(lakes, LAKE, OF_DAY, ("look", {}), vars={"day": "@today"})
+    assert ok(lakes.dispatch("pipeline.load", name="p"))["rev"] == 2
+
+
 def test_any_other_document_stays_the_one_it_was():
     made = PipelineDocument.from_dict(chain(LAKE, vars={"day": "2026-03-01", "who": "@bob"}))
     assert made.to_dict()["schema_version"] == 1

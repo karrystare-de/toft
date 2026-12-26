@@ -78,6 +78,19 @@ describe('the days above Run', () => {
     expect(page.text).not.toContain('Nothing was started')
     expect(page.of('/started/S1')).not.toEqual([])
   })
+  it('make another call of a press on another day, also when the answer to the one before got lost', async () => {
+    let day = 25
+    const page = await show(once(() => on(day)), { [START]: refused(500, 'NO_ANSWER', 'It got lost.', '') })
+    await page.fill('scope', '@yesterday')
+    await typed()
+    await page.click(run(page))
+    await page.click(run(page)) // the same call, asked for again: it starts nothing twice
+    day = 26
+    await later(31_000)
+    await page.click(run(page))
+    const [first, second, third] = starts(page).map((sent) => sent.once)
+    expect([second === first, third === first]).toEqual([true, false])
+  })
   it('are asked for first at a press that follows the last letter at once', async () => {
     const page = await show(once(() => on(25)))
     await page.fill('scope', '@yesterday')

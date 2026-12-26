@@ -159,7 +159,7 @@ const resting = ref(false)
 let rest: number | undefined
 onBeforeUnmount(() => clearTimeout(rest))
 /** The key of the call that is asked for: a press after an answer that got lost asks for the same
- * one, and other params for another. */
+ * one, and other params, or other days of its date words, for another. */
 let asking = { of: '', once: '' }
 const refused = shallowRef<Failure | null>(null)
 /** `more`: it was said yes to once already, and is asked again. */
@@ -191,9 +191,11 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
   starting.value = true
   refused.value = null
   const of = JSON.stringify(what)
-  if (of !== asking.of) asking = { of, once: crypto.randomUUID() }
   try {
-    const begun = await postForm<Begun>(operation.value, inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed, saved_at: made.value?.saved_at ?? undefined, days: await settle(what) })
+    const said = await settle(what)
+    const key = JSON.stringify([what, said?.dates.length ? said : null])
+    if (key !== asking.of) asking = { of: key, once: crypto.randomUUID() }
+    const begun = await postForm<Begun>(operation.value, inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed, saved_at: made.value?.saved_at ?? undefined, days: said })
     if (begun.days) {
       change(what, begun.days)
       return pauseAfter() // the second click of two has not read them
