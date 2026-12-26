@@ -12,27 +12,25 @@ the series, which it may have moved.
 What an undo puts back has the `edit` it had before that change too, so the change before it finds
 the entry as it left it, and can be undone next: down to the one that made it.
 
-The last `CHANGES_KEPT` are kept, each once and for an hour: what one replaced may be a secret
-typed by mistake. The next change erases those whose hour is over. A change another module's
-operation asked for is that module's to take back, so none is kept of it.
+How long a change is kept, and how many, is the core's (`toft.core.undo_store`). A change another
+module's operation asked for is that module's to take back, so none is kept of it.
 `schedule.undoable` says which there are, for the page of a run and for Ctrl+Z in the console."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Iterable, Mapping
+from contextlib import AbstractContextManager
 from typing import Any
 
 from toft.core.ages import stamp
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import HandlerError
 from toft.core.params import Params
+from toft.core.undo_store import changed_since
 from toft.dispatch import Outcome, Request
 from toft_schedule import clock
 from toft_schedule.base import ScheduleChange, ScheduleRead
 from toft_schedule.catalog import (
-    CHANGES_KEPT,
     WHEN,
-    ChangeRow,
     DayRow,
     EntryRow,
     Journal,
@@ -50,27 +48,14 @@ def is_owners(request: Request[Any]) -> bool:
     return request.caller is None
 
 
-@contextmanager
 def changing(
     catalog: ScheduleCatalog, request: Request[Any], making: Making | None = None
-) -> Iterator[Journal]:
+) -> AbstractContextManager[Journal]:
     """One transaction of `request`'s, with what it replaces kept for undo when the owner made
     the call; what it was `making` is made with it. Dispatch nothing in it: it holds the catalog's
     lock."""
-    now = clock.now()
-    with catalog.transaction():
-        erased = catalog.forget_changes()
-        catalog.journal = journal = Journal()
-        try:
-            yield journal
-        finally:
-            catalog.journal = None
-        if making is not None:
-            making.end(catalog)
-        if journal and is_owners(request):
-            catalog.keep_change(request.run_id, request.operation, stamp(now), journal)
-    if erased:
-        catalog.empty_log()
+    run_id = request.run_id if is_owners(request) else None
+    return catalog.changing(run_id, request.operation, making)
 
 
 def undo_id(journal: Journal, request: Request[Any]) -> dict[str, str]:
@@ -92,10 +77,10 @@ class Undo(ScheduleChange):
     def on_handle(self, request: Request[UndoParams]) -> Outcome:
         its, run_id = self.entries, request.params.run_id.strip().upper()
         with its.to_write() as catalog:
-            before = kept_change(catalog, run_id).journal
+            before = catalog.change_to_undo(run_id).journal
             marks = seen_beside(its, catalog, before)
             with catalog.transaction():
-                kept = kept_change(catalog, run_id)
+                kept = catalog.change_to_undo(run_id)
                 what = kept.journal
                 take_back(catalog, what, marks, request.run_id)
                 catalog.drop_change(run_id)
@@ -130,17 +115,8 @@ class Undoable(ScheduleRead):
             return Outcome(report={"changes": []})
         with catalog:
             kept = catalog.kept_changes()
-        return Outcome(report={"changes": [_told(one) for one in kept]})
-
-
-def _told(kept: ChangeRow) -> dict[str, str | None]:
-    what = kept.journal
-    return {
-        "run_id": kept.run_id,
-        "operation": kept.operation,
-        "artifact": next(iter((*what.changed, *what.made)), None),
-        "made_at": kept.made_at,
-    }
+        lines = [one.told((*one.journal.changed, *one.journal.made)) for one in kept]
+        return Outcome(report={"changes": lines})
 
 
 def seen_beside(its: Entries, catalog: ScheduleCatalog, what: Journal) -> dict[str, dict[str, Any]]:
@@ -156,19 +132,6 @@ def seen_beside(its: Entries, catalog: ScheduleCatalog, what: Journal) -> dict[s
         if id_ in what.titles and one["name"] != what.titles[id_][1]:
             raise changed_since("its title was changed again")
     return its.marks(what.made)
-
-
-def kept_change(catalog: ScheduleCatalog, run_id: str) -> ChangeRow:
-    kept = catalog.kept_change(run_id)
-    if kept is None:
-        raise HandlerError(
-            ErrorCategory.NOT_FOUND,
-            "CHANGE_NOT_FOUND",
-            "no change to undo by that run here",
-            f"The last {CHANGES_KEPT} changes made to the schedule can be undone, each once and "
-            "for an hour. A link's or a tag's is undone with toft artifacts undo RUN_ID.",
-        )
-    return kept
 
 
 def as_left(
@@ -248,16 +211,6 @@ def _worked_on(id_: str) -> HandlerError:
         f"not to be there: toft schedule remove {id_} --every"
     )
     return exc
-
-
-def changed_since(why: str) -> HandlerError:
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "CHANGED_SINCE",
-        f"it can't be undone any more: {why}",
-        "Undo takes back one change and no later one, so nothing was changed. Change it as you "
-        "want it now.",
-    )
 
 
 HANDLERS = (Undo, Undoable)

@@ -22,8 +22,9 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.undo_store import BegunRow
 from toft_schedule import clock
-from toft_schedule.catalog import BegunRow, Left, ScheduleCatalog
+from toft_schedule.catalog import Left, ScheduleCatalog
 from toft_schedule.entries import REPAIR, Entries, left_halfway
 
 LinkRow = dict[str, str]  # as artifacts keeps it, and reports one that was taken away
@@ -189,7 +190,7 @@ class Stopped:
     no other that may be its own, or may be one that another call is just making: once that has its
     row, or is as old as these, the next repair can tell."""
 
-    row: BegunRow
+    row: BegunRow[Left]
     ids: tuple[str, ...]
     all_: bool
 
@@ -211,7 +212,7 @@ class Stopped:
 
 
 def stopped(
-    begun: Iterable[BegunRow], without_row: Collection[Mapping[str, Any]]
+    begun: Iterable[BegunRow[Left]], without_row: Collection[Mapping[str, Any]]
 ) -> Iterator[Stopped]:
     """The changes that stopped halfway, of those `begun`, each with its own of the artifacts that
     have no row: of a title it was making, and made since it began."""

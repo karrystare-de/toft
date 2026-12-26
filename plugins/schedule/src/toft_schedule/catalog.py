@@ -13,26 +13,23 @@ says. `notes` says which document has the meeting notes of a day, by the same da
 `edit` is the run that last changed an entry or one of its days, so a change that was worked out
 from what it held a moment ago is made only while it still holds that. An undo gives it back with
 the rest. `changes` keeps what the last changes replaced, for `schedule.undo`
-(`toft_schedule.undo`). `begun` says which are half done in artifacts' catalog
-(`toft_schedule.halfway`)."""
+(`toft_schedule.undo`), and `begun` which are half done in artifacts' catalog
+(`toft_schedule.halfway`): both as the core keeps them (`toft.core.undo_store`)."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import asdict, dataclass, field, fields
-from datetime import date, timedelta
-from typing import Any, Literal, Self, get_args
+from datetime import date, datetime, timedelta
+from typing import Any, Literal, get_args
 
-from toft.core.ages import stamp
-from toft.core.catalog import Catalog
+from toft.core.undo_store import TABLES, UndoStore
 from toft_schedule import clock
 from toft_schedule.times import DAY, Time
 
 Kind = Literal["meeting", "deadline", "time_block"]
 KINDS: tuple[str, ...] = get_args(Kind)
-CHANGES_KEPT = 100  # the last changes a level keeps, to undo
-UNDO_FOR = timedelta(hours=1)  # and for how long: what one replaced may be a secret by mistake
 # when a series is: its changed days are known by the dates these give it
 WHEN = frozenset({"start", "zone", "repeat"})
 
@@ -85,18 +82,7 @@ MIGRATIONS = (
         day TEXT NOT NULL CHECK (day IS date(day)),
         UNIQUE (entry, day)
     ) STRICT;
-    CREATE TABLE changes (
-        run_id TEXT NOT NULL PRIMARY KEY,
-        operation TEXT NOT NULL,
-        made_at TEXT NOT NULL,
-        what TEXT NOT NULL
-    ) STRICT;
-    CREATE TABLE begun (
-        run_id TEXT NOT NULL PRIMARY KEY,
-        begun_at TEXT NOT NULL,
-        back INTEGER NOT NULL CHECK (back IN (0, 1)),
-        what TEXT NOT NULL
-    ) STRICT;
+    {TABLES}
     """,
 )
 
@@ -202,20 +188,6 @@ class Journal:
 
 
 @dataclass(frozen=True)
-class ChangeRow:
-    """One of the last changes: the run that made it, and what it replaced (a `Journal`)."""
-
-    run_id: str
-    operation: str
-    made_at: str
-    what: str
-
-    @property
-    def journal(self) -> Journal:
-        return Journal(**json.loads(self.what))
-
-
-@dataclass(frozen=True)
 class Left:
     """What there is to do with artifacts for a change whose rows are not written, or are taken
     back (`toft_schedule.halfway`): the titles of what it was making, the artifacts that go, per
@@ -234,42 +206,17 @@ class Left:
         return bool(self.making or self.gone or self.titles or self.stages or self.links)
 
 
-@dataclass(frozen=True)
-class BegunRow:
-    """A change that is under way in artifacts' catalog, or stopped there. `back`: it is being
-    taken back, so its rows can't be written any more."""
-
-    run_id: str
-    begun_at: str
-    back: int
-    what: str
-
-    @property
-    def left(self) -> Left:
-        return Left(**json.loads(self.what))
-
-
 _AMONG = "(SELECT value FROM json_each(?))"
 _DAY_COLUMNS = tuple(f.name for f in fields(DayRow))
 
 
-def _undoable_after() -> str:
-    return stamp(clock.now() - UNDO_FOR)
-
-
-class ScheduleCatalog(Catalog):
+class ScheduleCatalog(UndoStore[Journal, Left]):
     NAME = "schedule"
     MIGRATIONS = MIGRATIONS
-    SECURE_DELETE = True  # a description that was replaced is gone from the file too
-    # what the call replaces, while one keeps it (`toft_schedule.undo`)
-    journal: Journal | None = None
+    JOURNAL, LEFT, OF = Journal, Left, "the schedule"
 
-    def carry_over(self, today: Self | None) -> None:
-        """No change made before a restore can be undone after it: what one replaced may be a
-        secret by mistake, which is kept for an hour and not for as long as a backup. A change that
-        the backup caught halfway (`begun`) stays for the doctor to end: its other half is in the
-        artifacts catalog of the same moment. Nothing is taken from `today`."""
-        self.execute("DELETE FROM changes")
+    def now(self) -> datetime:
+        return clock.now()
 
     # -- reads -------------------------------------------------------------------------------
 
@@ -415,76 +362,3 @@ class ScheduleCatalog(Catalog):
 
     def delete(self, ids: Collection[str]) -> None:
         self.execute(f"DELETE FROM entries WHERE id IN {_AMONG}", (json.dumps(list(ids)),))
-
-    # -- what is under way in artifacts' catalog too ---------------------------------------------
-
-    def begin(self, run_id: str, at: str, left: Left, *, back: bool = False) -> None:
-        self.execute(
-            "INSERT OR REPLACE INTO begun (run_id, begun_at, back, what) VALUES (?, ?, ?, ?)",
-            (run_id, at, int(back), json.dumps(asdict(left))),
-        )
-
-    def begun(self) -> list[BegunRow]:
-        return self.query("SELECT * FROM begun ORDER BY run_id", row=BegunRow)
-
-    def end(self, run_id: str) -> bool:
-        """End what `run_id` began, as its rows are written now. False: it was taken back."""
-        sql = "DELETE FROM begun WHERE run_id = ? AND back = 0 RETURNING run_id"
-        return bool(self.execute(sql, (run_id,)))
-
-    def take_back(self, run_id: str) -> BegunRow | None:
-        """What `run_id` began, whose rows can't be written from now on; None once they are."""
-        sql = "UPDATE begun SET back = 1 WHERE run_id = ? RETURNING *"
-        found = self.query(sql, (run_id,), row=BegunRow)
-        return found[0] if found else None
-
-    def forget_begun(self, run_id: str) -> None:
-        self.execute("DELETE FROM begun WHERE run_id = ?", (run_id,))
-
-    # -- the last changes, for undo --------------------------------------------------------------
-
-    def keep_change(self, run_id: str, operation: str, at: str, what: Journal) -> None:
-        """Keep what a change replaced, and drop the oldest past `CHANGES_KEPT`."""
-        self.execute(
-            "INSERT INTO changes (run_id, operation, made_at, what) VALUES (?, ?, ?, ?)",
-            (run_id, operation, at, json.dumps(asdict(what))),
-        )
-        self.execute(
-            "DELETE FROM changes WHERE run_id NOT IN "
-            "(SELECT run_id FROM changes ORDER BY run_id DESC LIMIT ?)",  # ids are in time's order
-            (CHANGES_KEPT,),
-        )
-
-    def forget_changes(self) -> bool:
-        """Erase the changes that can't be undone any more, as what they replaced is kept for
-        nothing else; whether there were any. A change does it: a read writes nothing, and so waits
-        for no writer."""
-        sql = "DELETE FROM changes WHERE made_at <= ? RETURNING run_id"
-        return bool(self.execute(sql, (_undoable_after(),)))
-
-    def kept_change(self, run_id: str) -> ChangeRow | None:
-        """What the run `run_id` replaced; None when it can't be undone any more, erased by now or
-        not."""
-        sql = "SELECT * FROM changes WHERE run_id = ? AND made_at > ?"
-        return self.one(sql, (run_id, _undoable_after()), row=ChangeRow)
-
-    def kept_changes(self) -> list[ChangeRow]:
-        """Those that can still be undone, the newest first."""
-        sql = "SELECT * FROM changes WHERE made_at > ? ORDER BY run_id DESC"
-        return self.query(sql, (_undoable_after(),), row=ChangeRow)
-
-    def keep_times(self, run_id: str, times: Mapping[str, list[str]]) -> None:
-        """Keep with a change when the artifacts of what it changed were last changed, before it
-        and by it: that is told once the change is made."""
-        kept = self.kept_change(run_id)
-        if kept is None:  # it changed nothing
-            return
-        what = kept.journal
-        for id_, (before, after) in times.items():
-            had = what.at.get(id_)  # it got another title first
-            what.at[id_] = [had[0] if had and had[1] == before else before, after]
-        sql = "UPDATE changes SET what = ? WHERE run_id = ?"
-        self.execute(sql, (json.dumps(asdict(what)), run_id))
-
-    def drop_change(self, run_id: str) -> None:
-        self.execute("DELETE FROM changes WHERE run_id = ?", (run_id,))
