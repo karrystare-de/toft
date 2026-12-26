@@ -164,7 +164,9 @@ def test_toft_doctor_lists_a_missing_file_and_exits_5(cli, tmp_path):
     id_ = files("id", "acme")[0][0]
     assert f"toft docs library-put-back {id_}" in " ".join((out + err).split())
     code, *_ = cli("docs", "library-put-back", id_, str(paper))
-    assert code == 0 and cli("doctor")[0] == 0
+    assert code == 0
+    found = [line for line in cli("doctor")[1].splitlines() if line.endswith(": found")]
+    assert found == ["backup.doctor: found"]  # nothing backed this level up
 
 
 # -- what a killed call leaves -----------------------------------------------------------------

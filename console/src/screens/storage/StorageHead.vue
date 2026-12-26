@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // What the parts of screen 33 share: the level's storage and Doctor in one line, and the tabs.
-import { computed } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { humanSize } from '../../size'
@@ -31,12 +31,14 @@ const line = computed(() => {
   else if (look.value) said.push(`Doctor found ${found.value || 'nothing'} at ${startedAt(look.value.at)}`)
   return said.join(' · ')
 })
+const heading = useTemplateRef('heading')
+defineExpose({ focus: () => heading.value?.focus() })
 </script>
 
 <template>
   <div class="row">
     <div class="grow">
-      <h1>Storage, Doctor and backups</h1>
+      <h1 ref="heading" tabindex="-1">Storage, Doctor and backups</h1>
       <div class="muted">{{ line || `Asking for the scopes of ${name}…` }}</div>
     </div>
     <slot />
@@ -46,6 +48,7 @@ const line = computed(() => {
     <RouterLink :to="pageIn(level, 'storage', 'usage')">Usage <span class="count">{{ scopes ? humanSize(storage.used.value ?? 0) : '' }}</span></RouterLink>
     <RouterLink :to="pageIn(level, 'storage', 'doctor')">Doctor <span class="count">{{ doctor.found.value ?? '' }}</span></RouterLink>
     <RouterLink :to="pageIn(level, 'storage', 'backups')">Backups <span class="count">{{ backups?.backups.length ?? '' }}</span></RouterLink>
+    <RouterLink :to="pageIn(level, 'storage', 'trash')">Trash <span class="count">{{ scopes?.trash.entries ?? '' }}</span></RouterLink>
   </div>
   <div v-if="notActive(level)" class="personal-note">{{ notActive(level) }}</div>
 </template>
