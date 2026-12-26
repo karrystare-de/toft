@@ -49,6 +49,8 @@ def test_a_full_page_says_how_many_wait_in_all_and_global_only_that(start):
     assert up.browser.get(MINE + "inbox/counts").json()["waiting"] == 731
     (_, asked) = [call[2] for call in up.session("acme").calls if call[1] == "artifacts.counts"]
     assert asked == {"unsorted": True, "level": "tenant"}
+    ((_, op, mine),) = up.session("personal").calls
+    assert (op, mine) == ("artifacts.counts", {"unsorted": True, "level": "personal"})
 
 
 @pytest.mark.parametrize(

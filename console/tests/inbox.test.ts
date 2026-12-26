@@ -75,7 +75,7 @@ describe('the list', () => {
     const page = await show(server([]))
     expect(page.text).toContain('Inbox zero in acme')
     await page.click(page.button('Capture something'))
-    expect(page.all('dialog.capture-box')).toHaveLength(1)
+    expect(page.all('dialog.capture-box').map((one) => one.textContent)).toEqual([expect.stringContaining('Quick capture to acme’s Inbox')])
   })
   it('is narrowed by a kind and by words, and one that is hidden is not filed', async () => {
     const page = await show()

@@ -9678,7 +9678,7 @@ starts that time again *(owner, ticket 56)*.
     that back. A picture that was pasted is named after its time (`2026-12-26 14.32.png`). One file at
     a time, up to the Library's own limit; one that the Library has already is not kept twice, and the
     notice says so.
-  - **Over a run, a table, a query, a document or a design** it is about that: "About: this run",
+  - **Over a run, a table, a query, a document, a design or a file** it is about that: "About: this run",
     ticked; Alt+B takes it off. What was begun over another page stays about that one, by its name.
     "Make a task" on these pages opens the same box, and says what to look at when the run failed.
   - An archived tenant has no box; a notice says why. At Global it is Personal's, and says so. "Keep

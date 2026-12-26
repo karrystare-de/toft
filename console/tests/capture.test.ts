@@ -1,7 +1,9 @@
 // Quick capture (`screens/inbox/CaptureBox.vue`): it opens over whatever shows, keeps what is typed
 // whatever becomes of it, and saves it in the level it was opened in and nowhere else.
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { pageIn } from '../src/levels'
 import { notice } from '../src/notices'
+import { beside } from '../src/tabs'
 import { unsavedNow } from '../src/unsaved'
 import { REAL } from './answers'
 import { type Answers, type Asked, carrying, close, hand, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
@@ -114,6 +116,47 @@ describe('the level it goes to', () => {
     expect(page.text).toContain('Quick capture to acme’s Inbox')
     await page.press('Ctrl+Enter')
     expect(saved(page)).toMatchObject([{ of: 'acme' }])
+  })
+  it('is that of the page that has the focus, of two side by side', async () => {
+    const page = await show()
+    beside.value = { level: 'borealis', place: pageIn('borealis', 'runs') }
+    await settled()
+    await page.press(KEY)
+    expect(page.text).toContain('Quick capture to acme’s Inbox')
+    await page.press('Escape')
+    page.the('.beside-page', '').focus()
+    await page.press(KEY)
+    expect(page.text).toContain('Quick capture to borealis’s Inbox')
+    await type(page, 'Of borealis')
+    await page.press('Ctrl+Enter')
+    expect(saved(page)).toMatchObject([{ of: 'borealis', text: 'Of borealis' }])
+  })
+  it.each([['/l/acme/capture', 'acme'], ['/l/borealis/capture', 'borealis'], ['/l/personal/capture', 'Personal'], ['/global/capture', 'Personal']])('is that of its address, %s', async (address, name) => {
+    const page = await show({}, address)
+    expect(page.text).toContain(`Quick capture to ${name}’s Inbox`)
+  })
+  it('is the only one that shows a file that was taken there', async () => {
+    const page = await begin()
+    hand('drop', field(page), carrying([new File(['a,b'], 'rows.csv')]))
+    await settled()
+    await page.press('Escape')
+    await page.press('Alt+3') // borealis
+    await page.press(KEY)
+    expect([page.text.includes('Quick capture to borealis’s Inbox'), page.all('.capture-file').length]).toEqual([true, 0])
+    await page.press('Escape')
+    await page.press('Alt+2') // acme
+    await page.press(KEY)
+    expect((page.the('input', 'Its name') as HTMLInputElement).value).toBe('rows.csv')
+  })
+  it('stays when its key is pressed again, with all that is in it', async () => {
+    const page = await begin()
+    await type(page, 'Of acme')
+    window.history.pushState(null, '', '/l/borealis/runs')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await settled()
+    const [before] = box(page)
+    await page.press(KEY)
+    expect([box(page)[0] === before, page.text.includes('Quick capture to acme’s Inbox'), field(page).value]).toEqual([true, true, 'Of acme'])
   })
   it('has a text of its own', async () => {
     const none = { typed: { save: 'inbox.capture', of: '', texts: null, was: null, edit: 0, typed_at: null } }

@@ -211,10 +211,11 @@ describe('“Make a task”', () => {
     ['a query', 'queries/:name', `About: this query ${query.name}`],
     ['a document', 'documents/:id', `About: this document ${paper.title}`],
     ['a design', 'design/:id', `About: this design ${DESIGN.title}`],
+    ['a file', 'library/:id', `About: this file ${REAL.library.page.pdf.title}`],
   ])('is on the page of %s, whose captures are about it', async (_what, path, about) => {
     const { at, answers } = SAMPLES[path] ?? { at: '', answers: {} }
     const page = await go(`/l/acme/${at}`, answers)
-    if (path === 'design/:id') await page.click(page.button('Make a task…')) // its key is another act's there
+    if (['design/:id', 'library/:id'].includes(path)) await page.click(page.button('Make a task…')) // its key is another act's there
     else await page.press('Alt+F')
     expect([boxes(page), says(page)]).toEqual([1, [`x ${about}`]])
     await page.fill('What to capture', 'Ask Bo')
