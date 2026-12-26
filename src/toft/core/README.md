@@ -299,7 +299,10 @@ value `sanitize` leaves out) and what a handler marked secret. One pass replaces
 - the value after a secret's name: `PGPASSWORD=x`, `DB_PASSWORD: x`, `"client_secret": "x"`,
   `?sig=x`, `Authorization: Bearer x`, and a bearer or basic credential anywhere. A name with
   a number or an age behind it is one too (`password1`, `DB_PASSWORD_PROD`, `PASSWORD_OLD`),
-  and `dbpass`;
+  and `dbpass`. A value in quotes goes up to the quote that closes it, also behind a backslash
+  (`{\"password\": \"x\"}`, as JSON is in a string) and with two quotes for one in it. When none
+  closes it (`password='x`, a statement with a slip in it), the rest of its line goes. Of a value
+  of more than 4,096 characters what is behind them stays;
 - the cell beside such a name in a row of a table: `| password | hunter2 |`,
   `| DB password | q7x9Lm2Tz4Kp |`. A table about params or tokens has words there, so the cell must
   look made up: beside a password's name it is no word, or 6 digits or more; beside any other name,
