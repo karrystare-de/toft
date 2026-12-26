@@ -242,20 +242,30 @@ def _macos_parents() -> list[tuple[int, int]]:
     return [(one.pid, one.parent) for one in rows if one.state != _ZOMBIE]
 
 
-def _macos_started(pid: int) -> str | None:
+def _is_no_pid(pid: int) -> bool:
+    """Whether nothing has the pid, not a zombie either. It needs no table, so what is gone is
+    told where that may not be read, too."""
     try:
-        os.kill(pid, 0)  # only looks: what is gone is told where the table may not be read, too
+        os.kill(pid, 0)  # only looks
     except (ProcessLookupError, OverflowError):
-        return None
+        return True
     except PermissionError:  # another user's
-        pass
+        return False
+    return False
+
+
+def _macos_started(pid: int) -> str | None:
+    if _is_no_pid(pid):
+        return None
     try:
         rows = _macos_rows(_KERN_PROC_PID, pid, 1)
     except OSError as exc:  # it may run
         raise StartUnknown(f"process {pid}: sysctl: {exc.strerror}") from None
-    if any(one.pid != pid for one in rows):
-        raise StartUnknown(f"process {pid}: sysctl told of another")
-    if not rows or rows[0].state == _ZOMBIE:
+    if not rows and _is_no_pid(pid):  # it ended meanwhile
+        return None
+    if [one.pid for one in rows] != [pid]:
+        raise StartUnknown(f"process {pid}: sysctl does not tell of it")
+    if rows[0].state == _ZOMBIE:
         return None
     return " ".join(time.asctime(time.gmtime(rows[0].started)).split())
 

@@ -278,7 +278,7 @@ def answering(row: bytes = b"", refused: int = 0) -> Callable[[], Callable[..., 
 
 
 @on_macos
-@pytest.mark.parametrize("why", ["refused", "a row of another size", "another process's row"])
+@pytest.mark.parametrize("why", ["refused", "a row of another size", "another's row", "no row"])
 def test_a_process_the_kernel_says_nothing_of_is_unknown_never_gone(sleeper, monkeypatch, why):
     """A sandbox may keep the table from a program, and a later macOS may lay it out in another
     way. A process that is gone is still told, by its pid."""
@@ -290,7 +290,8 @@ def test_a_process_the_kernel_says_nothing_of_is_unknown_never_gone(sleeper, mon
     said = {
         "refused": answering(refused=errno.EPERM),
         "a row of another size": answering(other[:-4]),
-        "another process's row": answering(other),
+        "another's row": answering(other),
+        "no row": answering(),
     }
     monkeypatch.setattr(processes, "_sysctl", said[why])
     with pytest.raises(processes.StartUnknown, match=f"process {proc.pid}: sysctl"):
@@ -299,7 +300,7 @@ def test_a_process_the_kernel_says_nothing_of_is_unknown_never_gone(sleeper, mon
     assert processes.start_or_empty(proc.pid) == ""
     assert not processes.end(identity) and proc.poll() is None
     assert processes.started_at(gone.pid) is None
-    if why != "another process's row":
+    if why != "another's row":
         assert processes.started_by(os.getpid()) == []
 
 
