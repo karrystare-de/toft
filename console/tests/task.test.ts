@@ -235,7 +235,8 @@ describe('a change of it', () => {
     await page.press('Alt+E')
     await page.fill('Description', 'Ask twice.')
     await page.press('Ctrl+Enter')
-    expect(did(page).at(-1)?.[1]).toEqual({ description: 'Ask twice.', was: '' })
+    const draft = expect.objectContaining({ texts: { description: 'Ask twice.' }, was: { description: '' } }) as unknown
+    expect(did(page).at(-1)?.[1]).toEqual({ description: 'Ask twice.', was: '', draft })
     expect(notice(page)).toContain('Saved the description (work.update).')
     expect(page.all('textarea')).toEqual([])
     expect(focused()).toContain('Edit')

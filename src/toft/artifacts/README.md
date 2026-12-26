@@ -406,10 +406,10 @@ which one that is.
   knows as `base`, its `writer` and a `number`, as for a document's draft.
 - **It is no run,** and no search, log or report but its own has a word of it. A line that looks like a
   password is not kept, nor is any line of a private key (`SECRET_IN_TEXT`, a warning), and the answer
-  says which; what the text was before (`was`) goes by the same rule. Half a password that was kept as you typed it goes from SQLite's
-  log as soon as the whole is left out. While another program is in the middle of reading the catalog
-  it can't: then it goes with the next question of the page, in ten seconds at most, or when the last
-  one that has the catalog open closes it.
+  says which; what the text was before (`was`) goes by the same rule. Half a password that was kept as
+  you typed it goes from SQLite's log as soon as the whole is left out. While another program is in the
+  middle of reading the catalog it can't: then it goes with the next question of the page, in ten
+  seconds at most, or when the last one that has the catalog open closes it.
 - **It goes** when it is saved or thrown away, or with its artifact. Whoever saves it drops it, with the
   `number` after the text's. `run_id` says with a text which run is about to save it: when nobody was
   left to drop it, that run's page in history says whether it is saved. An archived artifact keeps it. While a

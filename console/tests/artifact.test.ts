@@ -141,7 +141,9 @@ describe('a change', () => {
     expect((document.activeElement as HTMLTextAreaElement).value).toBe(linked.artifact.description)
     await page.fill('Description', 'New.')
     await page.press('Ctrl+Enter')
-    expect(did(page)).toEqual([[`artifacts/${ID}/describe`, { text: 'New.', was: linked.artifact.description }]])
+    const was = linked.artifact.description
+    const draft = expect.objectContaining({ of: ID, texts: { text: 'New.' }, was: { text: was } }) as unknown
+    expect(did(page)).toEqual([[`artifacts/${ID}/describe`, { text: 'New.', was, draft }]])
     expect(page.all('textarea')).toEqual([])
   })
   it('a description that was not taken is not lost', async () => {
@@ -308,6 +310,7 @@ describe('personal’s, in a tenant', () => {
     expect(page.all('main .tag button')).toEqual([])
     expect((page.the('main select', '') as HTMLSelectElement).disabled).toBe(true)
     expect(did(page)).toEqual([])
+    expect(page.asked.filter(({ path }) => path.includes('/drafts/'))).toEqual([]) // nor is there a draft of it here
     expect(page.link('Open in Personal').getAttribute('href')).toBe(`/l/personal/artifacts/${ID}`)
   })
 })
