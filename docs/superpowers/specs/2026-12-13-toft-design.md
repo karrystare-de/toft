@@ -1348,8 +1348,26 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
     `storage.restore`, which refuses anyone else's restore of a lake table.
     `storage.trash_list` (S0) lists every trash item, oldest first, as `gc` lists one, with
     `lake_table` true for a table trashed from a lake, which only dataset restores
-    *(ticket 31, call)*, and `scope_id`, the id of the scope it is or came from: a name can
-    be used again, so `dataset.doctor` tells a lake in the trash by its id *(ticket 34)*.
+    *(ticket 31, call)*, `lake`, that lake's alias, and `scope_id`, the id of the scope it is or
+    came from: a name can be used again, so `dataset.doctor` tells a lake in the trash by its id
+    *(ticket 34)*.
+- **Looking into the trash** *(ticket 130)*. `toft storage trash` with nothing after it is `trash_list`,
+  with `--json` too; it keeps no run, as `runs.list` keeps none.
+  - `days_left` counts to the day that a plain `gc` would take the entry, by `gc`'s own rule, a day that
+    has begun among them; 0 is one it would take now. Nothing empties the trash by itself, so such an
+    entry stays until somebody does. `restored_by` names the module whose `restore` brings it back:
+    `storage`, `dataset` for a lake's table, or nothing for a module's own (a runtime).
+  - `gc(only=[…])` takes only the entries with these ids, and of them only those that are old enough. So
+    a page empties what its question named: what went to the trash while the question stood there stays,
+    and one that was restored meanwhile is skipped and counted (`skipped`).
+  - An entry leaves the trash under the lock of storage's catalog, restored or emptied, its files moved
+    before the lock is given back. So one entry is never both, and of two restores to one place the
+    second finds it taken. A restore moves with `create_from`, which never replaces what another program
+    put there. Two emptyings at once share the work: each says what it deleted itself (`emptied`), and an
+    entry that can't be taken is a warning, after which it goes on.
+  - A name that was taken meanwhile is `RESTORE_CONFLICT`, which says what is there now, a free name in
+    its hint. An entry whose scope is in the trash too gets the command that restores the scope first; one
+    whose scope is there under another name is told that name, and no other scope of the old one.
 - **Classification is enforced, not just stored.**
   - **Carrying it:** `Outcome.classification` carries the strictest level of the data a call
     returns: the profile's level for a fetch from a source (part of the `vault.resolve`
@@ -4592,9 +4610,10 @@ explain in `inline_session`.
   a dropped table (an item `storage.trash_list` marks `lake_table`: a folder trashed from a
   lake): `TRASH_NOT_FOUND` with the
   closest dropped table's id, or `NOT_A_LAKE_TABLE` with the `storage restore` hint. Then
-  `storage.restore` as the owner; its `LAKE_NOT_FOUND` and `RESTORE_CONFLICT` get hints a
-  dataset user can follow (restore the lake first; drop the new table of that name first),
-  since a lake table takes no `--as` or `--to`. The artifact: the one tagged
+  `storage.restore` as the owner; its `RESTORE_CONFLICT` gets a hint a dataset user can follow
+  (drop the new table of that name first), since a lake table takes no `--as` or `--to`; of
+  `LAKE_NOT_FOUND` storage's own says it (restore the lake first, or give it its name again).
+  The artifact: the one tagged
   `trash-<trash_id>` (`artifacts.find(type=lake_table, tags=[...], status=all)`), made active
   (`reactivated`) and untagged (a failed untag is `ARTIFACT_TAG_LEFT`); without one (the
   drop's tag failed, or the table had no artifact), an active one of that exact name
@@ -7602,7 +7621,7 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
 ## Backup (`toft-backup`)
 
 - **Everything runs in main.**
-- **Config.** `BackupConfig(dir="~/.toft-backups", keep_last=10)`. `dir` is an `OutsidePath`;
+- **Config.** `BackupConfig(dir="~/.toft-backups", keep_last=10, old_days=7)`. `dir` is an `OutsidePath`;
   one in a git worktree is `PATH_IN_SOURCE_TREE`. The CLI has no settings file, so the
   variable `TOFT_BACKUP_DIR`, when it is set, is `dir`'s default *(call, ticket 79)*.
 - **Operations:** `create(passphrase, dry_run=False)` (S1), `list` (S0),
@@ -7871,6 +7890,29 @@ whatever ends it.
   `prune` (`BACKUPS_NOT_THERE`), as an empty list would say that there are none. The first backup
   makes the folder, so the doctor misses it only when its drive is gone or run history has a backup
   of the level. The default folder, which nobody chose, is told by none of them.
+- **Doctor asks for a backup** *(ticket 130)*: `BACKUP_OLD`, one finding a level however many backups are
+  old, personal's too.
+  - *(call)* What counts is a backup that would bring this level back: whole by its manifest, made by
+    this level itself (`Level.made_here`: not elsewhere, not the level that a restore set aside, as that
+    lies in the level's own folder, and none that a wrong clock dated in the future). The time is the one
+    in the manifest, never the one in the folder's name. Its files are not read: that takes minutes, and
+    `toft doctor` is to be quick. The other way was to count any backup: then one that lacks half the
+    level keeps Doctor quiet.
+  - *(call)* A level with none at all is named from its first day, also when it has nothing in it yet.
+  - *(call)* toft backs up no archived tenant, so nothing can be asked for there that one command does.
+    Its days end with its archiving: it is asked for when no whole backup was made in the `old_days`
+    before that, or later, and never again after. The hint has the three commands (unarchive, back up,
+    archive). To compare with the last call that changed something was the other way: run history does not
+    say of each call whether it did.
+- **The same disk** *(ticket 130)*: `BACKUP_SAME_DISK` asks `toft.core.paths.disks_of` for the physical
+  disks under the level and under the backups' folder, or the nearest folder above that is there. A level
+  on two disks shares one when either is in both. It takes no right of an administrator, starts no
+  program and takes a few milliseconds: on Windows the volume that is mounted there says its disks
+  (`IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS`, for BitLocker's and a volume in a folder too); on Linux
+  `/sys/dev/block`, down to the disks under an encrypted or joined device, and for btrfs the device that
+  `/proc/self/mountinfo` names; on a Mac the disk whose slice in `/dev` has the folder's device number.
+  What none of them tells (a share, a container, a drive that a program makes up) is not spoken of. A Mac's two
+  APFS containers on one drive are told as two disks, so nothing is said there either.
 - **On another machine** nothing differs: the profiles come back with their ids, and the
   secrets under them. Runtimes are rebuilt from `runtime.toml` when they are next used.
 - **A power cut** is not a kill: a backup's catalogs, secrets, settings, list of files and
@@ -8101,7 +8143,7 @@ viewer and a data grid.
 - **Safety and admin:** 30 Vault, 31 Promote, 32 Tenants and settings (each tenant's promote
   word list, which can be read only in that tenant; the global schedule always shows tenants as
   busy-only), 33 Storage, Doctor and
-  backups (browse scopes and their files, storage usage, Doctor's findings, backups).
+  backups (browse scopes and their files, storage usage, Doctor's findings, backups, the trash).
 - **Global:** 34 Global schedule and metrics.
 
 The clickable mockups of each batch are linked from the PR that adds this design. They are
@@ -8288,11 +8330,15 @@ criteria of the tickets that were still open.
     earlier revision, where the one that was the latest before is it again, and a first save archives the
     query; a query's name; a saved view; a table's note and contract; a preset, where the one it replaced comes
     back; a tenant that was archived or brought back; a backup that was just made; a copy that Use here
-    took of something of personal's, which is archived.
+    took of something of personal's, which is archived; and *(ticket 130)* what was restored from the trash,
+    which goes there again, and a lake table that a page dropped.
   - **What is asked before it.** The console reads the thing again right before, by its id, and refuses
     with `CHANGED_SINCE` when what the change changed is no longer as it left it. When taking it back puts
     the whole thing away, all of it must be so: a document that was written in since stays, and so does a
-    new query with an edit that is not saved, as its page would go from under who types in it. Where the
+    new query with an edit that is not saved, as its page would go from under who types in it. Of a folder
+    or a scope that was restored, everything below it is compared (`storage.contents`: name, size and
+    time), and the refusal names what is new there. With more than 20,000 files and folders in it nobody
+    can say that in time, so the restore says at once that it can't be undone *(ticket 130)*. Where the
     operation itself takes what it replaces (a note, a contract), it is given that too. After an undo, what
     it brought back counts as what the change before it left, so two changes of one thing go back one
     after the other.
@@ -8371,7 +8417,17 @@ criteria of the tickets that were still open.
 - **Copy as update** gives plain lines under Done, In progress, Waiting and Next, titles as they are
   written; lines can be unticked first.
 - **Doctor warns of old backups:** none in seven days (a config field), or a folder on the same physical
-  disk as `TOFT_HOME`.
+  disk as `TOFT_HOME` (see "Backup").
+- **The trash of a level is a tab of screen 33** *(ticket 130)*, and Usage's card leads there. It lists the
+  entries, the oldest first, with the days that each is still kept, and Restore on each row; the filters are
+  words of the name or the kind, and whether its days are over.
+  - A name that is taken, and a scope that is in the trash too, are answered under the entry's row: a free
+    name filled in, or the scope restored first.
+  - **Emptying** asks how much: what is past its days, picked first, or everything. The question says how
+    many, what becomes free and the first six by name. *(call)* Nothing takes it back, so its yes is Alt+Y
+    and not Enter, and it passes the ids of what it named.
+  - The entries of a module (a runtime) have no Restore. Library files and documents have a trash of their
+    own (30 days, see "Documents").
 - **The shared pieces come first** (keys, walking a list, one rule for words, Undo, drafts), so that the
   editor's comforts, the Inbox and Today are built on them once.
 
@@ -9211,6 +9267,10 @@ time, and the others go on without it.
   of step with the scope (`LAKE_TOML_DRIFT`; `storage mark SCOPE --alias ALIAS` rewrites it),
   or leads out of the lake through a link (`LAKE_TOML_LINKED`: remove the link, then
   rewrite it).
+- **`backup.doctor`:** a folder for backups that is no place for them or is not there, a restore whose
+  secrets are not all back, what a cut-short backup left, a level that no whole backup of the last seven
+  days would bring back (`BACKUP_OLD`), and backups on the disk that the level itself is on
+  (`BACKUP_SAME_DISK`) (see "Backup").
 - **`runtimes.doctor`:** each runtime's first problem (half-removed, expired, unused, broken,
   stale, unpinned packages) and the store's size (see "Settled when it was built (Task 16b)").
 - **Projects** whose template is missing parts, with the `project_update` command.

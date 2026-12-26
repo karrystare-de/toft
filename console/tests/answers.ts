@@ -21,7 +21,7 @@ import type { Answer as PipelineAnswer, Diff as PipelineDiff, Listed as Pipeline
 import type { Uses } from '../src/screens/pipelines/uses'
 import type { Folder as Files, GitLine, Listed as Projects, Place, Project } from '../src/screens/projects/shapes'
 import type { Listed as Runtimes, Runtime, Sizes } from '../src/screens/runtimes/shapes'
-import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
+import type { Backups, Emptying, Folder, Help, Look, OneScope, Scopes, TrashFound, Used } from '../src/screens/storage/shapes'
 import type { Added as AddedTask, Counts as TaskCounts, DueSet, Found as Tasks, LineRead, PrioritySet, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Coloured, Coming, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Tool } from '../src/screens/tools/tools'
@@ -186,6 +186,7 @@ interface Real {
     doctor: { look: object } & Warned
     no_look: { look: null } & Warned
   }
+  trash: { list: TrashFound & Warned; emptying: Emptying & Warned; place: Help & Warned }
   queries: {
     library: Library & Warned
     searched: Library & Warned

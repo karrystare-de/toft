@@ -57,7 +57,7 @@ from toft.storage.configs import ProjectConfig
 from toft.storage.source import checked_source
 from toft.storage.temp_folders import check_session
 from toft.storage.temp_problems import hint_for, not_removed
-from toft.storage.trash import gc, restore, trash, trash_list
+from toft.storage.trash import gc, not_in_trash, place, restore, trash, trash_list
 
 type Report = dict[str, Any]
 
@@ -186,7 +186,7 @@ class TrashParams(Params):
 class RestoreParams(Params):
     trash_id: str = field(
         metadata={"help": "The trash id trash reported, e.g. 01J9ZK3M7TQ8V5R2X4N6B1C0DE.",
-                  "positional": True}
+                  "positional": True, "complete": "restorable"}
     )  # fmt: skip
     as_: str | None = field(
         default=None,
@@ -205,6 +205,14 @@ class GcParams(Params):
         metadata={
             "help": "Empty what went to the trash at least this long ago, e.g. 7d, 12h, 30m "
             "or 0s (default: StorageConfig.trash_days, 7d)."
+        },
+    )
+    only: tuple[str, ...] | None = field(
+        default=None,
+        metadata={
+            "help": "Of those, only the entries with these trash ids, as toft storage trash "
+            "lists them; one that was restored meanwhile is skipped.",
+            "complete": "trashed",
         },
     )
     dry_run: bool = field(
@@ -460,9 +468,12 @@ class Move(StorageHandler):
 
 
 class Trash(StorageHandler):
-    """Move a scope, or a file or folder in one, to the trash."""
+    """Move a scope, or a file or folder in one, to the trash.
+
+    In a terminal, toft storage trash with nothing after it lists what is in it."""
 
     name = "storage.trash"
+    full_help = True
     asks_first = (
         "It goes to the trash. toft storage restore puts it back, until the trash is emptied "
         "(toft storage gc)."
@@ -527,7 +538,7 @@ class Gc(StorageHandler):
         given = p.older_than if p.older_than is not None else f"{days}d"
         older = parse_age(p.older_than, "older_than") if p.older_than else timedelta(days=days)
         with StorageCatalog.for_tenant(self.tenant) as cat:
-            report, issues = gc(cat, self.tenant, older, given, p.dry_run)
+            report, issues = gc(cat, self.tenant, older, given, p.dry_run, p.only)
         return Outcome(report=report, warnings=tuple(issues))
 
 
@@ -537,23 +548,55 @@ class TrashListParams(Params):
 
 
 class TrashList(StorageHandler):
-    """List what is in the trash, oldest first: each item's id, scope, path, kind and size."""
+    """List what is in the trash, oldest first, and the days that each entry is still kept.
+
+    In a terminal, toft storage trash with nothing after it does the same. One whose days have
+    run out goes with the next toft storage gc, and never before: toft empties nothing by
+    itself."""
 
     name = "storage.trash_list"
+    full_help = True
     params_cls = TrashListParams
     safety_tier = "S0"
     reads_only = True
+    recorded = False  # a look, as `runs.list`: whoever types it did nothing
     tables = {
         "trash": {
             "trash_id": str, "scope": str, "path": str, "kind": str, "bytes": int,
-            "size": str, "deleted_at": str, "age": str, "lake_table": bool, "scope_id": str,
+            "size": str, "deleted_at": str, "age": str, "lake_table": bool, "lake": str,
+            "scope_id": str, "days_left": int, "restored_by": str,
         }
     }  # fmt: skip
 
     def on_handle(self, request: Request) -> Outcome:
+        days = self.context.config.trash_days
         with read_catalog(self.tenant) as cat:
-            items = [] if cat is None else trash_list(cat)
-        return Outcome(report={"trash": items}, metrics={"items": len(items)})
+            items = [] if cat is None else trash_list(cat, timedelta(days=days))
+        return Outcome(report={"trash": items, "trash_days": days}, metrics={"items": len(items)})
+
+
+@dataclass(frozen=True, kw_only=True)
+class TrashPlaceParams(Params):
+    trash_id: str = field(metadata={"help": "The trash id, as toft storage trash lists it."})
+
+
+class TrashPlace(StorageHandler):
+    """What helps where a trash entry can't be put back, for the page that offers it: a free name,
+    and its scope when that is in the trash too."""
+
+    name = "storage.trash_place"
+    params_cls = TrashPlaceParams
+    safety_tier = "S0"
+    reads_only = True
+    recorded = False
+    hidden = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: TrashPlaceParams = request.params
+        with read_catalog(self.tenant) as cat:
+            if cat is None:
+                raise not_in_trash()
+            return Outcome(report=place(cat, self.tenant, p.trash_id, self.requester(request)))
 
 
 class ResolvePath(StorageHandler):
@@ -1029,7 +1072,7 @@ HANDLERS = (
     ResolvePath,
     ResolveReadPath,
 )
-HANDLERS += (TrashList,)
+HANDLERS += (TrashList, TrashPlace)
 HANDLERS += (TempCreate, TempDiscard, TempHold, TempSweep, TempFinish, TempRelease)
 HANDLERS += (TempTakeOver, TempHeld)
 HANDLERS += (Doctor, SyncArtifact)

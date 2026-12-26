@@ -1790,7 +1790,7 @@
       "name": "storage.trash",
       "usage": "toft storage trash SCOPE [PATH]",
       "help": "Move a scope, or a file or folder in one, to the trash.",
-      "about": "",
+      "about": "In a terminal, toft storage trash with nothing after it lists what is in it.",
       "tier": "S1",
       "does": "loses",
       "changes_with": [],
@@ -3738,7 +3738,8 @@
       "trash": {
         "entries": 1,
         "bytes": 0,
-        "oldest": "2026-12-22T14:00:00.000+00:00"
+        "oldest": "2026-12-22T14:00:00.000+00:00",
+        "trash_days": 7
       },
       "left": 0,
       "warnings": []
@@ -16925,6 +16926,97 @@
           "hint": "It ends by itself. Follow it: toft runs log 01K00000000000000000000274"
         }
       }
+    }
+  },
+  "trash": {
+    "list": {
+      "trash": [
+        {
+          "trash_id": "01K00000000000000000000275",
+          "bytes": 0,
+          "deleted_at": "2026-12-22T14:00:00+00:00",
+          "days_left": 0,
+          "name": "old",
+          "kind": "scope",
+          "back": "storage.restore"
+        },
+        {
+          "trash_id": "01K00000000000000000000276",
+          "bytes": 3,
+          "deleted_at": "2026-12-22T14:00:00+00:00",
+          "days_left": 7,
+          "name": "raw/later (b).csv",
+          "kind": "file",
+          "back": "storage.restore"
+        },
+        {
+          "trash_id": "01K00000000000000000000277",
+          "bytes": 1234,
+          "deleted_at": "2026-12-22T14:00:00+00:00",
+          "days_left": 7,
+          "name": "sales.orders",
+          "kind": "lake table",
+          "back": "dataset.restore"
+        }
+      ],
+      "more": false,
+      "counts": {
+        "all": 3,
+        "past": 1,
+        "kept": 2
+      },
+      "entries": 3,
+      "past": 1,
+      "bytes": 1237,
+      "trash_days": 7,
+      "warnings": []
+    },
+    "emptying": {
+      "past": {
+        "ids": [
+          "01K00000000000000000000275"
+        ],
+        "bytes": 0,
+        "first": [
+          {
+            "name": "old",
+            "kind": "scope",
+            "bytes": 0
+          }
+        ]
+      },
+      "all": {
+        "ids": [
+          "01K00000000000000000000275",
+          "01K00000000000000000000276",
+          "01K00000000000000000000277"
+        ],
+        "bytes": 1237,
+        "first": [
+          {
+            "name": "old",
+            "kind": "scope",
+            "bytes": 0
+          },
+          {
+            "name": "raw/later (b).csv",
+            "kind": "file",
+            "bytes": 3
+          },
+          {
+            "name": "sales.orders",
+            "kind": "lake table",
+            "bytes": 1234
+          }
+        ]
+      },
+      "trash_days": 7,
+      "warnings": []
+    },
+    "place": {
+      "free": "later (b)-2.csv",
+      "scope_trash_id": null,
+      "warnings": []
     }
   },
   "changes": [

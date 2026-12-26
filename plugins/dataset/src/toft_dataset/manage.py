@@ -412,15 +412,10 @@ def dropped(items: Sequence[Mapping[str, Any]], tid: str) -> Mapping[str, Any]:
 
 
 def _refused(problem: Issue, tid: str, table: str) -> HandlerError:
-    """Storage's refusal of the restore, with a hint a dataset user can follow: storage's
-    own names `toft storage restore --as`, which a lake table cannot take."""
+    """Storage's refusal of the restore, with a hint a dataset user can follow: of a taken name
+    storage's own names `toft storage restore --as`, which a lake table cannot take."""
     hint = problem.hint
-    if problem.code == "LAKE_NOT_FOUND":
-        hint = (
-            f"Restore the lake first (find it with: {TRASH_LIST}; then toft storage "
-            f"restore ID), then run: toft dataset restore {tid}"
-        )
-    elif problem.code == "RESTORE_CONFLICT":
+    if problem.code == "RESTORE_CONFLICT":
         hint = (
             "A table of that name was made since the drop. Drop it first (it goes to the "
             f"trash too): toft dataset drop {table}; then run: toft dataset restore {tid}"

@@ -29,7 +29,7 @@ it('what is typed in a field of any screen is in no address', async () => {
     close()
   }
   // with these among them, so that this has looked
-  expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'graph', 'library', 'library/:id', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'tasks', 'projects', 'projects/:name', 'designs', 'designs/new', 'design/:id']))
+  expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'graph', 'library', 'library/:id', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'storage/trash', 'tasks', 'projects', 'projects/:name', 'designs', 'designs/new', 'design/:id']))
 }, 30_000)
 /** The line under a SQL box says what the button's Ctrl+Enter runs, and a tenant's row which key its level
  * has in the switcher: that is the same key again. */

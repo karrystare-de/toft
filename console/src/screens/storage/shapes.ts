@@ -20,7 +20,7 @@ export interface ScopeLine extends Sized {
   /** Why a temp scope could not be removed. */
   discard_problem?: string | null
 }
-export interface Trash { entries: number; bytes: number; oldest: string | null }
+export interface Trash { entries: number; bytes: number; oldest: string | null; trash_days: number }
 export interface Scopes {
   scopes: ScopeLine[]
   /** Personal's, beside a tenant's own. */
@@ -93,3 +93,34 @@ export interface Backup {
 }
 export interface Backups { backups: Backup[]; dir: string; keep_last: number }
 export interface Look { at: string; going: boolean; doctors: Doctor[] }
+/** One entry of the trash. */
+export interface TrashEntry {
+  trash_id: string
+  /** Where it was, or what a lake table was called. */
+  name: string
+  kind: string
+  bytes: number
+  deleted_at: string
+  /** Days that it is still kept; none: a plain `storage gc` would take it now. */
+  days_left: number
+  /** The operation that puts it back; null for what its own module alone brings back. */
+  back: string | null
+}
+/** Which entries: all, those that are past their days, and those that are still kept. */
+export type Which = 'all' | 'past' | 'kept'
+export interface TrashFound {
+  trash: TrashEntry[]
+  more: boolean
+  /** Of what the words leave. */
+  counts: Record<Which, number>
+  /** Of the whole trash, and how many of them are past their days. */
+  entries: number
+  bytes: number
+  past: number
+  trash_days: number
+}
+/** What would go for good: every one by its id, and the first by their names. */
+export interface Going { ids: string[]; bytes: number; first: Pick<TrashEntry, 'name' | 'kind' | 'bytes'>[] }
+export interface Emptying { past: Going; all: Going; trash_days: number }
+/** What helps when an entry can't be put back: a free name, or its scope's own entry. */
+export interface Help { free: string | null; scope_trash_id: string | null }

@@ -255,7 +255,8 @@ def test_a_folder_that_is_not_there_is_told(secrets, monkeypatch, nowhere, chose
 
 
 def test_the_doctor_misses_the_folder_only_once_a_backup_was_made(s):
-    assert not place().exists() and s.dispatch("backup.doctor").warnings == ()
+    (warning,) = s.dispatch("backup.doctor").warnings
+    assert not place().exists() and warning.code == "BACKUP_OLD"
     back_up(s)
     place().rename(place().with_name("taken out"))
     (warning,) = s.dispatch("backup.doctor").warnings
@@ -263,9 +264,10 @@ def test_the_doctor_misses_the_folder_only_once_a_backup_was_made(s):
 
 
 def test_the_folder_nobody_chose_is_not_missed(secrets, monkeypatch, tmp_path):
-    """A new user has made no backup yet: nothing is wrong."""
+    """A new user has made no backup yet, and is asked for one."""
     monkeypatch.delenv("TOFT_BACKUP_DIR")
     for home in ("HOME", "USERPROFILE"):
         monkeypatch.setenv(home, str(tmp_path / "home of nobody"))
     with session(secrets=secrets) as s:
-        assert s.dispatch("backup.list").warnings == s.dispatch("backup.doctor").warnings == ()
+        assert s.dispatch("backup.list").warnings == ()
+        assert [w.code for w in s.dispatch("backup.doctor").warnings] == ["BACKUP_OLD"]

@@ -40,6 +40,7 @@ import DoctorPage from './screens/storage/DoctorPage.vue'
 import ScopePage from './screens/storage/ScopePage.vue'
 import ScopesPage from './screens/storage/ScopesPage.vue'
 import StorageAcross from './screens/storage/StorageAcross.vue'
+import TrashPage from './screens/storage/TrashPage.vue'
 import UsagePage from './screens/storage/UsagePage.vue'
 import TaskPage from './screens/tasks/TaskPage.vue'
 import TasksAcross from './screens/tasks/TasksAcross.vue'
@@ -314,12 +315,13 @@ export const STORAGE: Screen = {
   number: 33,
   label: 'Storage, Doctor and backups',
   path: 'storage',
-  about: 'Scopes and their files, what they take, what Doctor finds, and backups.',
+  about: 'Scopes and their files, what they take, what Doctor finds, backups, and the trash.',
   pages: [
     { path: 'storage', view: ScopesPage, title: 'Scopes' },
     { path: 'storage/usage', view: UsagePage, title: 'Storage usage' },
     { path: 'storage/doctor', view: DoctorPage, title: 'Doctor' },
     { path: 'storage/backups', view: BackupsPage, title: 'Backups' },
+    { path: 'storage/trash', view: TrashPage, title: 'Trash' },
     { path: 'storage/scopes/:scope', view: ScopePage, title: 'Scope' },
   ],
   across: StorageAcross,
