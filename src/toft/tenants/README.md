@@ -73,6 +73,7 @@ the only employer tenant.
 | `tenant.list` | S0 | Every tenant by its number, so personal first, with its colour and status; marks personal and the current one. |
 | `tenant.show(name)` | S0 | One tenant: number, colour, status, display name, when it was created and archived, its folder. |
 | `tenant.overview(name=None, by=["week"], sizes=False)` | S0 | Every level side by side: what each holds, when it was last active, and its trends: [below](#every-level-side-by-side). |
+| `tenant.week(day=None)` | S0 | When you are busy in a week, over all levels: from when until when, and never what for: [below](#one-week-over-all-levels). |
 | `tenant.archive(name)` | S1 | Sessions opened in it from now on can read but not change it. Says how many runs still go on there, and how many jobs wait. |
 | `tenant.unarchive(name)` | S1 | Makes it writable again. |
 | `tenant.set_colour(name, colour, swap_with=None, dry_run=False)` | S1 | Gives the tenant another colour. A tenant that has it gets this one's: [below](#a-number-and-a-colour). |
@@ -229,11 +230,13 @@ text of an error. The report has:
 
 - **`levels`:** for each level its status, when it was created, archived and last active, and how much it
   holds now: documents, tasks (and how many are open), projects, lake tables, runtimes, scopes, profiles,
-  saved queries, pipelines and lookups. What is in the trash or put away is not counted, nor is a subtask.
+  saved queries, pipelines, lookups and entries of the schedule. What is in the trash or put away is not
+  counted, nor is a subtask.
 - **`trends`:** a line for each of the last nine weeks (`--by day`: fifteen days; `--by month`: last month
   and this one) that the level was there in. What was done is added up: `runs`, `failed`, `job_seconds`
   (the time that runs in a runtime took), tasks `done`, documents `created` and `changed` (documents, not
-  saves). How it stood is as the week ended: tasks `open` and `overdue`.
+  saves), and the hours up to now in meetings and in time blocks (`meeting_seconds`, `block_seconds`). How
+  it stood is as the week ended: tasks `open` and `overdue`.
 - With **`--sizes`**: what the level's files take (`bytes`, `size`), how much of that the lakes' folders
   are (`lake_bytes`), and by week `lake_size` and `lake_growth`: the bytes of the tables' versions of then,
   without the files of older ones. This reads every folder, so it takes longer the more there is.
@@ -248,6 +251,22 @@ from before the oldest version that is kept is not known.
 
 **Last active** is when the last run in the level ended. To show, archive or colour a tenant is no work in
 it, and so doesn't count.
+
+### One week over all levels
+
+```sh
+toft tenant week                        # this week: when you are busy, and at which level
+toft tenant week "next week"            # or a day of it: 28 Dec, 2026-12-28
+```
+
+`busy` has the meetings and time blocks of personal and of every tenant that is not archived, by this
+computer's clock: the day, from when until when, how long, and which level. Of an entry nothing else is
+told: no title, not whether it is a meeting or a time block, and not that it repeats. A deadline takes no
+time, so it is not in it. What personal's are, `toft --tenant personal schedule list` tells, and the
+console's screen 34 shows them with their titles.
+
+A level whose entries could not all be read is in `unread`, with a warning: an hour that looks free may
+not be. `ENTRIES_LEFT_OUT` there says that the times of some are not known (the warning says of how many).
 
 Nothing is written for it: no answer is kept, no run is recorded, here or in the level, and no catalog is
 made or brought up to date. A level that is being restored is said to be, without a wait.

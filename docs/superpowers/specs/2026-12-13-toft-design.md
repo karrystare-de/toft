@@ -1018,9 +1018,10 @@ For each tenant and for personal, side by side *(owner)*:
   tenant in turn and keeps no copy of the answers.
 
 How it is built *(call, ticket 96)*:
-- **`tenant.overview [NAME] [--by week|day|month] [--sizes]`** is all of it: `levels` (the facts),
-  `trends` (a line a week, a day or a month) and `unread`. Screen 34 shows its answer, and screen 32
-  shows two columns of it. It is S0, leaves no run anywhere, and nothing of it is kept.
+- **`tenant.overview [NAME] [--by week|day|month] [--sizes]`** tells `levels` (the facts), `trends` (a
+  line a week, a day or a month) and `unread`. Screen 34 shows its answer, and screen 32 shows two
+  columns of it. **`tenant.week [DAY]`** tells when the owner is busy in a week. Both are S0, leave no
+  run anywhere, and nothing of them is kept.
 - **A module tells by its `tally`** (`ModuleSpec.tally`, the operation `<module>.tally`), of a base
   that is made for this alone. Which numbers there are stands in one list in `toft.dispatch.tally`,
   and each has one module that tells it. The gateway has a way of its own for it that names no
@@ -1029,19 +1030,28 @@ How it is built *(call, ticket 96)*:
 - **One gate** (`toft.tenants.gate`) lets an answer out: the numbers and moments it knows, by their
   type, and nothing else. A module whose answer has more in it has given none. Of a failure only a
   code goes on, of a short list; its message and its hint, which name files and scopes, stay.
+- **A tenant's entry is a time and a length.** The schedule tells its meetings and time blocks in moments,
+  to the minute, and its whole days in days; not which of the two an entry is, nor that two are of one
+  series. A deadline takes no time and an archived tenant has no week, so neither is in it.
+  `tenant.week` tells personal's in the same way: in full they come from personal's own schedule, which
+  the console asks beside it and shows in the same grid.
 - **A look changes nothing.** The level's catalogs are opened to be read alone, so none is made or
   brought up to date. A level that is being restored is said to be at once, and never settled.
 - **A level that can't be read costs its own numbers alone**, and a module its own: they are not known
   (null, `–`), never 0, and the reason stands beside them. The numbers of a catalog that an older toft
   wrote are not known until that level is opened once.
-- **Screen 34 draws them**: the sizes and the lakes' growth in a month, a table with a column for each
-  level, and bars of the last nine weeks or fifteen days, one scale for all levels, with their numbers
-  under them. A part that is on its way, or can't be read, says so in its own place, and what is picked
-  is in the address.
+- **Screen 34 draws them**: the sizes, the lakes' growth and the hours of a month, a table with a column
+  for each level, the week, and bars of the last nine weeks or fifteen days, one scale for all levels,
+  with their numbers under them. A part that is on its way, or can't be read, says so in its own place,
+  and what is picked is in the address.
+- **The week** names what overlaps, of whichever levels, and a day of it is a list: with what each entry
+  overlaps, and which half hours personal's working hours have left once the tenants took theirs. When
+  not every entry could be read it says so, and says no hour to be free.
 - **Quick and slow apart.** What the files take and how the lakes grew takes longer the more there is,
   so it is told only when it is asked for (`--sizes`).
 - **Days** are this computer's, from midnight to midnight, and a week begins on Monday, as the
-  schedule's does. A run counts on the day it began; a job's time on the days it worked.
+  schedule's does. A run counts on the day it began; a job's time on the days it worked; the hours of
+  meetings and time blocks on theirs, up to now, two at once both with their own.
 - **What is worked out:** toft keeps no history of the tasks, so what was open and overdue on a day gone
   by comes from when each was made and closed, and the day it is due now. A lake's size comes from its
   tables' own versions: a dropped table is in none of the days, and a day before the oldest version
