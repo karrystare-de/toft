@@ -13,7 +13,8 @@ changes of one task are undone one after the other, down to the one that made it
 
 The last `CHANGES_KEPT` are kept, each once and for an hour: what one replaced may be a secret
 typed by mistake. The next change erases those whose hour is over. A change another module's
-operation asked for is that module's to take back, by the run it named (`toft_work.many`).
+operation asked for is that module's to take back, by the run it named (`toft_work.many`); what the
+Inbox asks for is the owner's own (`is_owners`).
 `work.undoable` says which there are, for the page of a run and for Ctrl+Z in the console."""
 
 from __future__ import annotations
@@ -45,6 +46,14 @@ from toft_work.params import UndoParams
 from toft_work.tasks import refuse_parent
 from toft_work.titled import Titled, refuse_archived
 
+INBOX = "inbox"
+
+
+def is_owners(request: Request[Any]) -> bool:
+    """Whether the owner made the call: by itself, or in the Inbox, whose operations make several of
+    them for one act of the owner's and take each back here, by its own run (`toft_inbox.undo`)."""
+    return request.caller in (None, INBOX)
+
 
 @contextmanager
 def changing(
@@ -67,7 +76,7 @@ def changing(
             catalog.journal = None
         if making is not None:
             making.end(catalog)
-        run = request.run_id if request.caller is None else kept_as
+        run = request.run_id if is_owners(request) else kept_as
         if journal and run is not None:
             catalog.keep_change(run, request.operation, stamp(now), journal)
     if erased:
@@ -76,7 +85,7 @@ def changing(
 
 def undo_id(journal: Journal, request: Request[Any]) -> dict[str, str]:
     """What a change's report says of undoing it: the run `work.undo` takes, if it is kept."""
-    return {"undo": request.run_id} if journal and request.caller is None else {}
+    return {"undo": request.run_id} if journal and is_owners(request) else {}
 
 
 class Undo(WorkChange):

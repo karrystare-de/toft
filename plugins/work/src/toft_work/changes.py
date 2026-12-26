@@ -122,6 +122,7 @@ class Asked:
     tags: Sequence[str] = ()
     parent: str | None = None
     initiative: str | None = None
+    unsorted: bool = False  # it waits in the inbox
 
 
 class MakesTask(WorkChange):
@@ -148,7 +149,7 @@ class MakesTask(WorkChange):
                     refuse_parent(catalog, parent.id)
             making.begin([title])
             row = TaskRow(
-                id=making.one(title, ",".join(asked.tags)),
+                id=making.one(title, ",".join(asked.tags), unsorted=asked.unsorted),
                 parent_id=parent.id if parent is not None else None,
                 due=None if asked.due is None else str(asked.due),
                 priority=asked.priority,
@@ -216,9 +217,11 @@ class Add(MakesTask):
         line = read_line(p.line, today, p.keep)
         day, priority, tags = line.of("day"), line.of("priority"), line.of("tag")
         due = date.fromisoformat(day[0]) if day else None
+        with about("description"):
+            description = checked_description(self.tasks, p.description or "")
         asked = Asked(
-            line.title, due, priority[0] if priority else "normal", tags=tags,
-            parent=p.parent, initiative=p.initiative,
+            line.title, due, priority[0] if priority else "normal", description=description,
+            tags=tags, parent=p.parent, initiative=p.initiative, unsorted=p.unsorted,
         )  # fmt: skip
         id_, report = self.make(request, asked)
         report |= {"tags": tags, "read": [asdict(one) for one in line.read]}

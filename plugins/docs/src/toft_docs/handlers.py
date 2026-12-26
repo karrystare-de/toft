@@ -116,6 +116,8 @@ class New(DocsChange):
             description=p.description,
             template=template,
             checklist=checklist,
+            unsorted=p.unsorted,
+            numbered=p.numbered,
         )
         of: Report = {"template": template.name}
         if start is not None:

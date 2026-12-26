@@ -125,6 +125,11 @@ class AddParams(Params):
     initiative: str | None = named_initiative(
         "The initiative it belongs to (toft work initiatives): its name or its id."
     )
+    description: str | None = _words("What else there is to say of it.")
+    unsorted: bool = field(
+        default=False,
+        metadata={"help": "It waits in the inbox to be sorted.", "internal": True},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

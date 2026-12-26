@@ -124,6 +124,17 @@ class NewParams(Params):
     dry_run: bool = field(
         default=False, metadata={"help": "Only say whether the document would be made."}
     )
+    unsorted: bool = field(
+        default=False,
+        metadata={"help": "It waits in the inbox to be sorted.", "internal": True},
+    )
+    numbered: bool = field(
+        default=False,
+        metadata={
+            "help": "When another document has the title, put a number after it: `Call Anna (2)`.",
+            "internal": True,
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

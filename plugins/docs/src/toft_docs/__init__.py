@@ -12,6 +12,7 @@ from toft_docs.design_list import DesignList
 from toft_docs.designs import HANDLERS as DESIGNS
 from toft_docs.doctor import Doctor
 from toft_docs.editing import Edit
+from toft_docs.entries import HANDLERS as ENTRIES
 from toft_docs.handlers import HANDLERS
 from toft_docs.kinds import KINDS, STAGE
 from toft_docs.library_adding import HANDLERS as LIBRARY_ADDING
@@ -44,6 +45,7 @@ MODULE = ModuleSpec(
         *TRASH,
         *DAILY,
         *CARRYING,
+        *ENTRIES,
         *LIBRARY_ADDING,
         *LIBRARY,
         *LIBRARY_PLAN,
