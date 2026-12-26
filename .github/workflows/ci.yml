@@ -3,14 +3,19 @@ name: CI
 on:
   push:
     branches: [main]
+  # `labeled` too: the label `macos` starts a run with macOS's parts in it (see macos-parts).
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
 
+# A newer push cancels a pull request's earlier run. Main's runs end: only there macOS is tested
+# for every change, and merges come faster than its runners. Of those that wait meanwhile, GitHub
+# keeps the newest.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Each system runs the unit tests in parts, on several runners at once, with these same steps
@@ -175,11 +180,15 @@ jobs:
           [ "$RESULT" = success ]
 
   # macOS runs them in nine parts: its runners vary as much, and have three cores, not four. In
-  # eight, a part took about 200 s on a usual runner and 270 s on a slow one. GitHub gives the
-  # account five macOS runners at once, and in working hours they are all busy: each part more
-  # makes every pull request wait longer, for the 31 s or so that it takes to set up. So make
-  # the tests quicker before you add a tenth.
+  # eight, a part took about 200 s on a usual runner and 270 s on a slow one. Each part takes 31 s
+  # or so to set up, so make the tests quicker before you add a tenth.
+  #
+  # They run after each merge to main, not on a pull request: GitHub gives the account five macOS
+  # runners at once, and with six pull requests open each waited 20 to 50 minutes for them, its
+  # Linux and Windows parts done in five (2026-12-26). A change that is about macOS (processes,
+  # paths, locks, the clipboard) gets the label `macos`, which runs them on its pull request too.
   macos-parts:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'macos')
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
     timeout-minutes: 15
     runs-on: ${{ matrix.os }}
@@ -194,18 +203,25 @@ jobs:
         shell: bash
     steps: *test-steps
 
-  # The required check `test (macos-latest)`, as the Windows one above.
+  # The required check `test (macos-latest)`, as the Windows one above. On a pull request that
+  # leaves the parts out it passes when they were skipped, and only then, and says so.
   macos:
     name: test (macos-latest)
     needs: macos-parts
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Every macOS part passed
+      - name: Every macOS part passed, or runs after the merge
         env:
           RESULT: ${{ needs.macos-parts.result }}
+          RUNS: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'macos') }}
         run: |
           echo "The macOS parts: $RESULT"
+          if [ "$RUNS" = false ]; then
+            echo "::notice::not tested on macOS yet: main runs it after the merge (label: macos)"
+            [ "$RESULT" = skipped ]
+            exit
+          fi
           [ "$RESULT" = success ]
 
   # Main with no extras at all, so no driver: every plugin's light part (its MODULE and the

@@ -26,6 +26,11 @@ SKIP = "if: steps.scope.outputs.skip != 'true'"
 CI_VARS = {"EVENT", "BASE", "TOKEN", "GITHUB_OUTPUT"}
 # The systems whose tests run in parts: `<system>-parts` runs them, `<system>` is the check.
 IN_PARTS = ["ubuntu", "windows", "macos"]
+# When macOS's parts run: after a merge, and on a pull request with the label `macos`.
+MACOS_RUNS = (
+    "github.event_name != 'pull_request' "
+    "|| contains(github.event.pull_request.labels.*.name, 'macos')"
+)
 
 _spec = importlib.util.spec_from_file_location("ci_changes", SCRIPT)
 ci_changes = importlib.util.module_from_spec(_spec)
@@ -112,11 +117,12 @@ def test_the_required_jobs_keep_their_names_and_always_run():
     assert re.search(r"^    name: test \(windows-latest\)$", jobs["windows"], re.M)
     assert re.search(r"^    name: test \(macos-latest\)$", jobs["macos"], re.M)
     assert re.search(r"^    name: light main$", jobs["light-main"], re.M)
-    # A path filter or a job-level `if` would leave a required check pending; the only `if`s
-    # make each system's check run whatever its parts did.
+    # A path filter or a job-level `if` would leave a required check pending. The only `if`s make
+    # each system's check run whatever its parts did, and choose when macOS's parts run.
     assert "paths" not in CI.split("\njobs:\n")[0]
-    assert re.findall(r"^    if: .*$", CI, re.M) == ["    if: always()"] * len(IN_PARTS)
     assert all("\n    if: always()\n" in jobs[system] for system in IN_PARTS)
+    assert f"\n    if: {MACOS_RUNS}\n" in jobs["macos-parts"]
+    assert len(re.findall(r"^    if: ", CI, re.M)) == len(IN_PARTS) + 1
 
 
 @pytest.mark.parametrize("system", IN_PARTS)
@@ -127,29 +133,51 @@ def test_the_parts_have_names_of_their_own(system):
     assert _matrix(f"{system}-parts")["os"] == f"[{system}-latest]"
 
 
+def test_macos_runs_after_every_merge_and_none_is_cancelled_by_the_next():
+    """The account has five macOS runners: pull requests don't wait for them, so main must run
+    them to the end. A merge while main's run is under way waits for it; only a pull request's
+    earlier run is cancelled. A label starts a run, so `macos` needs no push to work."""
+    head = CI.split("\njobs:\n")[0]
+    assert "\n  push:\n    branches: [main]\n" in head
+    assert "\n  pull_request:\n    types: [opened, synchronize, reopened, labeled]\n" in head
+    assert "\n  group: ci-${{ github.ref }}\n" in head
+    assert "\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n" in head
+
+
 @pytest.mark.parametrize("system", IN_PARTS)
 def test_a_system_passes_only_when_every_part_passed(system):
     """`needs.<job>.result` is `success` only when every part of the matrix succeeded; it is
-    `failure`, `cancelled` or `skipped` otherwise, and each of those fails the check."""
+    `failure`, `cancelled` or `skipped` otherwise, and each of those fails the check. macOS's
+    also passes on a pull request that leaves its parts out, and there on `skipped` alone."""
     jobs = _job_texts(CI)
     assert f"    needs: {system}-parts\n" in jobs[system]
     (step,) = _jobs(CI)[system]
     assert f"RESULT: ${{{{ needs.{system}-parts.result }}}}" in step
     assert '[ "$RESULT" = success ]' in _run_lines(step)
+    assert (f"RUNS: ${{{{ {MACOS_RUNS} }}}}" in step) == (system == "macos")
     assert "steps.scope" not in step  # it runs for toolkit-only changes too, and passes then
 
 
-@pytest.mark.parametrize("system", IN_PARTS)
+@pytest.mark.parametrize(
+    ("system", "runs"), [*((s, "true") for s in IN_PARTS), ("macos", "false"), ("macos", "")]
+)
 @pytest.mark.parametrize("result", ["success", "failure", "cancelled", "skipped"])
-def test_the_check_reads_the_parts_result(system, result, tmp_path):
+def test_the_check_reads_the_parts_result(system, runs, result, tmp_path):
+    """RUNS says whether macOS's parts run in this run; the other systems' always do."""
     (step,) = _jobs(CI)[system]
     script = tmp_path / "check.sh"
     script.write_text("\n".join(_run_lines(step)) + "\n", encoding="utf-8", newline="\n")
     bash = _bash()
     done = subprocess.run(
-        [bash, str(script)], env={**os.environ, "RESULT": result}, capture_output=True, check=False
+        [bash, str(script)],
+        env={**os.environ, "RESULT": result, "RUNS": runs},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
     )
-    assert (done.returncode == 0) == (result == "success")
+    assert (done.returncode == 0) == (result == ("skipped" if runs == "false" else "success"))
+    assert ("not tested on macOS yet" in done.stdout) == (runs == "false")
 
 
 def _bash() -> str:
@@ -185,6 +213,12 @@ def test_the_docs_say_how_many_parts_each_system_has(doc):
     said = (
         f"{count['windows']} for Windows, {count['macos']} for macOS, {count['ubuntu']} for Linux"
     )
+    assert said in " ".join((ROOT / doc).read_text(encoding="utf-8").split())
+
+
+@pytest.mark.parametrize("doc", ["README.md", "AGENTS.md"])
+def test_the_docs_say_when_macos_runs(doc):
+    said = "macOS runs after each merge to main, and on a pull request with the label `macos`"
     assert said in " ".join((ROOT / doc).read_text(encoding="utf-8").split())
 
 
