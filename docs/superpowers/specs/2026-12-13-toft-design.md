@@ -4416,6 +4416,28 @@ in it is hidden. A value it quotes (`WHERE customer = 'ACME'`) is kept with it. 
 keeps of a refusal is toft's own: the line, the column and the name that is wrong, and none of
 DuckDB's words *(ticket 121)*.
 
+**An older version is a part of the table's name *(ticket 124)*:** `sales."orders@3"`, a view that
+is made only when a query names it. What a person must never get is the newest version for one they
+named. Two ways were tried:
+
+| | A: `sales."orders@3"` | B: `sales.orders AT (VERSION => 3)`, DuckDB's own clause |
+|---|---|---|
+| Runs as it is written | yes: a view of that name | no: DuckDB refuses the clause for a view, so toft would have to change the text, and the lines and words of a refusal would be of another text |
+| In the CLI, Python, run history | the name `fetch-all sales.orders@3` has, but for the quotes | a second way to write it |
+| Mistaken | another name is no table: refused | a clause that is lost in the change reads the newest |
+| In a longer query | a name, wherever a table stands | after the table's short name: `sales.orders o AT (VERSION => 3)` |
+
+A won. No table's own name can hold an `@` (`is_table_name`), so the names never meet. Which
+versions a query names is read from the query as DuckDB parses it (`toft.core.sql.tables_read`),
+not from its text: a string, a comment, a column and a `WITH` of that name open nothing. Only the
+named ones are opened, so a table's 10,000 versions cost nothing, and they are opened first: one
+that can't be read refuses the query (`TABLE_VERSION_NOT_FOUND`, `TABLE_UNREADABLE`,
+`TABLE_VERSION_INVALID`) at the place that names it, before another table is opened. It is no
+`TABLE_SKIPPED`, which is for the tables that no query named. `sales.orders@3` without its
+quotes, `"sales.orders@3"` and `AT (...)` are refused, with the name to write in the hint. The
+newest version of a table is looked up once for a query, and the report's `versions` has the
+older ones as `sales.orders@3`. The level is the strictest active lake's, as without a version.
+
 ### Settled when it was built (Task 18a)
 
 The plugin, its packaging and `dataset.write`, with reads, `show` and `history`. Task 18b

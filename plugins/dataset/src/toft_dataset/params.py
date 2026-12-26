@@ -99,7 +99,8 @@ class RowsParams(Params):
         default=None,
         metadata={
             "help": "One SELECT over every active lake's tables, each a view "
-            '"alias"."table" (e.g. SELECT * FROM sales.orders); it reads no file, extension or '
+            '"alias"."table" (e.g. SELECT * FROM sales.orders); an older version is named in '
+            'quotes, as in sales."orders@3". It reads no file, extension or '
             "database, and timestamps come back in UTC. The result is as strict as the "
             "strictest active lake. Not with table. Run history keeps it, with any token, "
             "password or connection string in it hidden.",

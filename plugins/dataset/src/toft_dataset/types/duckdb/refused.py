@@ -17,6 +17,7 @@ from dataclasses import replace
 from typing import Any
 
 from toft.core.errors import HandlerError, did_you_mean
+from toft.core.redact import redact
 from toft.core.sql import SQL_ERROR, Stoppable, calculation_hint, data_of, ident, words_of
 from toft.core.sql_text import (
     DUCKDB,
@@ -58,6 +59,11 @@ _OTHER = Fault(
     "Run a smaller part of it to find what is wrong. DuckDB's own words are not kept, as they can "
     "repeat a value of the query's.",
 )
+_NO_TRAVEL = Fault(
+    SQL_ERROR,
+    "a lake table has no `AT`",
+    'An older version has a name of its own, in quotes: "sales"."orders@3".',
+)
 _DEPTH = "Max expression depth limit"  # of its own, however a query is written
 # DuckDB's words for what is wrong, from the start of its message; `name` is the wrong one
 _FAULTS: tuple[tuple[re.Pattern[str], Fault], ...] = tuple(
@@ -84,6 +90,7 @@ _FAULTS: tuple[tuple[re.Pattern[str], Fault], ...] = tuple(
         (r"Cannot (?:compare|mix) values of type", OTHER_TYPES),
         (r"Set operations can only apply|Subquery returns \d+ columns", OTHER_WIDTHS),
         (_DEPTH, _TOO_DEEP),
+        (r"Catalog type does not support time travel", _NO_TRAVEL),
     )
 )
 _SIGN = re.compile(r"\W+")
@@ -100,6 +107,8 @@ _WRITTEN_AS = {
 }
 _MACROS = "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_type LIKE '%macro'"
 _ASKED = "EXPLAIN "
+_VERSION = re.compile(r"@\d{1,19}")  # of a table, as it follows the table's name
+_VERSION_AT_END = re.compile(r"(.*?)(@\d{1,19})?", re.DOTALL)
 
 
 def unread(exc: BaseException, sql: str) -> HandlerError:
@@ -107,11 +116,35 @@ def unread(exc: BaseException, sql: str) -> HandlerError:
     misspelled only where DuckDB says at which place."""
     at = _letter(sql, data_of(exc).get("position"))
     if at is not None:
-        return refused_sql(sql, DUCKDB, NOT_READ, at)
+        return refused_sql(sql, DUCKDB, NOT_READ, at, hint=_unquoted_version(sql, at))
     kind, _, words = words_of(exc).partition(": ")
     if words.startswith(_DEPTH):
         return refused_sql(sql, DUCKDB, _TOO_DEEP, None)
     return refused_sql(sql, DUCKDB, _OTHER, None, kind)
+
+
+def _unquoted_version(sql: str, at: int) -> str:
+    """A hint where a version is named as the command line names it (`sales.orders@3`), which SQL
+    can't read; "" elsewhere. It has the names where those are plain words, as any refusal says."""
+    version = _VERSION.match(sql, at)
+    table = next((name for name in names_of(sql, DUCKDB) if name.end == at), None)
+    if version is None or table is None:
+        return ""
+    written = sql[table.start : at]
+    said = table.plain and len(table.parts) == 2 and redact(written) == written
+    alias, name = table.parts if said else ("sales", "orders")
+    view = shown(TableRef(alias, f"{name}{version[0]}"))
+    return f"An older version is named in quotes, its @ inside them: {view}."
+
+
+def wrong_version(error: HandlerError, alias: str) -> HandlerError:
+    """`error` about a version that a query names, its hint with the name as SQL writes it: what
+    it says of the command line and of Python (`sales.orders@3`) is no name in a query."""
+    if not error.code.startswith("TABLE_VERSION_"):
+        return error
+    in_sql = re.compile(rf"\b{re.escape(alias)}\.([a-z0-9_-]+@\d+)")
+    hint = in_sql.sub(lambda name: f"{ident(alias)}.{ident(name[1])}", error.hint)
+    return HandlerError(error.category, error.code, error.message, hint)
 
 
 def wrong_sql(
@@ -225,12 +258,17 @@ def _hint(
 
 def _closest(name: str, views: Sequence[TableRef]) -> str:
     """`Did you mean "a"."t"?` for the view closest to `name` (`alias.table`, or a table
-    name alone: DuckDB names an unknown table without its schema), or "" for none."""
+    name alone: DuckDB names an unknown table without its schema), or "" for none. A version
+    that `name` ends with (`@3`) stays: the table as it is now is another one."""
+    name, version = _VERSION_AT_END.fullmatch(name).groups("")
     by_name: dict[str, TableRef] = {}
     for view in views:  # the first view of a table name, by alias
         by_name.setdefault(view.name if "." in name else view.table, view)
     near = did_you_mean(name, by_name)  # `Did you mean `<name>`?`
-    return f"Did you mean {shown(by_name[near.split('`')[1]])}?" if near else ""
+    if not near:
+        return ""
+    view = by_name[near.split("`")[1]]
+    return f"Did you mean {shown(TableRef(view.alias, view.table + version))}?"
 
 
 def shown(ref: TableRef) -> str:

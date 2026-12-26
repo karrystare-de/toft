@@ -16,6 +16,7 @@ import re
 from collections.abc import Container, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from datetime import datetime
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 from toft.contracts import Issue
@@ -26,9 +27,9 @@ from toft.core.ids import new_id
 from toft.core.packages import needs
 from toft.core.rules import Connection
 from toft.core.scoped_paths import ScopedPath
-from toft.core.sql import ident, single_select, sql_error, words_of
-from toft.core.sql_text import DUCKDB, names_of
-from toft_dataset.refs import Located, TableRef, VisibleLake, scan
+from toft.core.sql import ident, single_select, sql_error, tables_read, words_of
+from toft.core.sql_text import DUCKDB, names_of, placed
+from toft_dataset.refs import Located, TableRef, VisibleLake, parse_table, refuse_link, scan
 from toft_dataset.rulesets import rule_cannot_run
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed
 from toft_dataset.types.delta import damage, tables
@@ -359,9 +360,10 @@ def reconcile(
 
 class Query:
     """One SELECT over every readable table of `lakes`, each a view "<alias>"."<table>" at
-    its latest version, on a sandboxed connection of its own that spills into `spill`.
-    `versions` (each view's table version) and `skipped` (TABLE_SKIPPED warnings) fill in as
-    it opens."""
+    its latest version, on a sandboxed connection of its own that spills into `spill`; and over
+    each older version that it names, a view "<alias>"."<table>@<N>". The version is a part of
+    the name, so no statement can name one and read another. `versions` (each view's table
+    version) and `skipped` (TABLE_SKIPPED warnings) fill in as it opens."""
 
     def __init__(
         self, sql: str, lakes: Sequence[VisibleLake], *, spill: ScopedPath, size: int
@@ -370,7 +372,8 @@ class Query:
         self.lakes = lakes
         self.spill = spill  # a folder of the call's own: DuckDB's only files, its spill files
         self.size = size
-        self.versions: dict[str, int] = {}  # "alias.table": the version its view reads
+        # "alias.table", or "alias.table@N" where the statement names N: the version its view reads
+        self.versions: dict[str, int] = {}
         self.skipped: list[Issue] = []
         self._made: dict[str, tables.Whole] = {}  # what each view is registered as: its table
 
@@ -428,7 +431,8 @@ class Query:
         """What is wrong with the query (`refused.wrong_sql`), when it is its text."""
         if not isinstance(exc, db.CatalogException | db.BinderException):
             return sql_error(exc, self.sql)
-        named = {part for name in names_of(self.sql, DUCKDB) for part in name.parts}
+        written = {part for name in names_of(self.sql, DUCKDB) for part in name.parts}
+        named = {part.partition("@")[0] for part in written}
         columns = [
             field.name
             for read in self._made.values()
@@ -448,16 +452,24 @@ class Query:
         """Each readable table as a view "<alias>"."<table>", by alias then table. A table
         that cannot be read, or an entry that cannot be tested (a link out of its lake), is
         left out, with a warning naming it and the error's code or type, so one broken table
-        does not break every query."""
+        does not break every query. The versions that the query names come first: it is
+        refused before any other table is opened when one can't be read."""
         unreadable = _unreadable()
         made: list[TableRef] = []
         found: list[Located] = []
+        older: dict[str, Located] = {}
+        # a query is parsed once more only when it may name a version
+        read_by_name = tables_read(con, self.sql) if "@" in self.sql else []
         for lake in self.lakes:
             names, skipped = scan(lake.root)
             found += [lake.table(name) for name in names]
             self.skipped += [_skipped(TableRef(lake.alias, n), e) for n, e in skipped.items()]
-        for alias in sorted({f.ref.alias for f in found}):
+            older |= self._older(lake, {*names, *skipped}, read_by_name)
+        for alias in sorted({f.ref.alias for f in (*found, *older.values())}):
             con.execute(f"CREATE SCHEMA {ident(alias)}")
+        for n, (name, table) in enumerate(older.items(), start=len(found)):
+            read = self._made[f"__lake_{n}"] = self._view_of_older(con, table, f"__lake_{n}", name)
+            self.versions[f"{table.ref.name}@{read.version}"] = read.version
         for n, table in enumerate(found):
             try:
                 read = self._made[f"__lake_{n}"] = _view(con, table, f"__lake_{n}")
@@ -468,12 +480,54 @@ class Query:
             made.append(table.ref)
         return sorted(made, key=lambda ref: (ref.alias, ref.table))
 
+    def _older(
+        self, lake: VisibleLake, there: Container[str], read_by_name: Sequence[tuple[str, str]]
+    ) -> dict[str, Located]:
+        """The versions of the lake's tables that the query names (`sales."orders@3"`), by that
+        name as DuckDB finds it, in any case. A name whose table the lake has not is DuckDB's to
+        refuse, as any other unknown table."""
+        found = {}
+        for schema, written in read_by_name:
+            table, at, _ = written.casefold().partition("@")
+            if at and schema.casefold() == lake.alias and table in there:
+                name = f"{lake.alias}.{written.casefold()}"
+                try:
+                    found[name] = lake.table(table, parse_table(name).version)
+                except HandlerError as exc:
+                    raise self._refused_version(exc, name) from None
+        return found
 
-def _view(con: Lake, found: Located, registered: str) -> tables.Whole:
-    """The table's latest version as view "<alias>"."<table>", over the Arrow dataset
-    registered as `registered`."""
+    def _view_of_older(self, con: Lake, found: Located, registered: str, name: str) -> tables.Whole:
+        """A version that the query names, as the view `name`. One that can't be read refuses the
+        query: it is no table that a query may do without."""
+        try:
+            refuse_link(found.path, found.ref.name)
+            return _view(con, found, registered, name.partition(".")[2])
+        except _unreadable() as exc:
+            why = exc if isinstance(exc, HandlerError) else damage.why_unopened(found, exc)
+            raise self._refused_version(why, name) from None
+
+    def _refused_version(self, error: HandlerError, name: str) -> HandlerError:
+        """`error` about the version that the query names `name`, with the place where it does."""
+        alias, _, table = name.partition(".")
+        error = refused.wrong_version(error, alias)
+        at = next(
+            (
+                named.start
+                for named in names_of(self.sql, DUCKDB)
+                if (alias, table) in pairwise(named.parts)
+            ),
+            None,
+        )
+        return error if at is None else placed(error, self.sql, DUCKDB, at)
+
+
+def _view(con: Lake, found: Located, registered: str, name: str | None = None) -> tables.Whole:
+    """The table at its version as view "<alias>"."<name>" (the table's own name by default),
+    over the Arrow dataset registered as `registered`."""
     read = _register(con, found, registered)
-    con.execute(f"CREATE VIEW {refused.shown(found.ref)} AS SELECT * FROM {ident(registered)}")
+    view = refused.shown(TableRef(found.ref.alias, name or found.ref.table))
+    con.execute(f"CREATE VIEW {view} AS SELECT * FROM {ident(registered)}")
     return read
 
 

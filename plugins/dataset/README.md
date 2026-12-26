@@ -295,6 +295,30 @@ rows = s.dataset.fetch_all(sql="SELECT * FROM sales.orders WHERE id > 1")
 cur = s.dataset.fetch_many(sql="SELECT * FROM sales.orders", size=1000)
 ```
 
+An older version is a name of its own, in quotes: `sales."orders@3"` is version 3 of
+`sales.orders` (`toft dataset history sales.orders` lists them). It stands wherever a table
+does, also beside the table as it is now:
+
+```sh
+toft dataset fetch-all --sql 'select * from sales."orders@3" where id = 7'
+```
+
+```python
+# what was in version 3 and is not in the table any more
+gone = s.dataset.fetch_all(sql='SELECT id FROM sales."orders@3" EXCEPT SELECT id FROM sales.orders')
+```
+
+In `cmd` the quotes inside are written `\"`: `--sql "select * from sales.\"orders@3\""`.
+
+- **A version that is named is the one that is read.** One that isn't there
+  (`TABLE_VERSION_NOT_FOUND`), or whose files are gone since a vacuum (`TABLE_UNREADABLE`),
+  refuses the query, with the line that names it: it is never left out with a warning, and the
+  newest is never read in its place. `sales.orders@3` without the quotes, as `fetch-all` takes a
+  table, is no SQL: it is refused, and the hint has the name to write. The report's `versions`
+  has the version beside the newest ones: `{"sales.orders": 9, "sales.orders@3": 3}`.
+- **One look for one query.** A table's newest version is looked up once, however often the query
+  reads it, and a write meanwhile changes nothing in its rows.
+
 - **Where it runs.** A query is a lake read, so it runs where its call runs: from main, in main
   with no runtime (ADR 0004; main has duckdb with its `main` extra), and as a job's step, in
   the job's runtime. Each call opens one DuckDB connection of its own and closes it however

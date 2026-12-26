@@ -947,7 +947,8 @@ def source_of(params: RowsParams) -> _TableRows | _QueryRows:
 
 class Rows(FetchHandler):
     """A lake table's rows, at its latest version or at alias.table@N; or the rows of one
-    SELECT over every active lake's tables (sql=...), each a view "alias"."table".
+    SELECT over every active lake's tables (sql=...), each a view "alias"."table" of its latest
+    version. A query names an older one as "alias"."table@N", and is refused when it can't be read.
 
     A query runs in a DuckDB sandbox: one SELECT only (READ_ONLY_SQL), no file, extension or
     database (SQL_SANDBOX_REFUSED), timestamps in UTC. Its result is as strict as the

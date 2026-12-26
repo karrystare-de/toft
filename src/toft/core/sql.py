@@ -165,6 +165,17 @@ def names_written(con: Statements, sql: str) -> frozenset[str]:
     return frozenset(name.casefold() for name in _names(_serialized(con, sql)))
 
 
+def tables_read(con: Statements, sql: str) -> list[tuple[str, str]]:
+    """The tables that `sql`, which `single_select` let through, reads by name: each one's schema
+    ("" for none) and its name, as they are written and as often. A WITH of its own is one too, and
+    what the text of a string names (`query_table('sales.orders')`) is none."""
+    return [
+        (part.get("schema_name") or "", part.get("table_name") or "")
+        for part in _each(_serialized(con, sql))
+        if isinstance(part, dict) and part.get("type") == "BASE_TABLE"
+    ]
+
+
 def _names(tree: Any) -> Iterator[str]:
     for part in _each(tree, into=_names_in):
         if isinstance(part, str):
