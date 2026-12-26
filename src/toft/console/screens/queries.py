@@ -114,9 +114,12 @@ def offered(row: Mapping[str, Any]) -> Report:
 
 def ready(asked: Asked) -> Report:
     """Why no run with the profile can start: an archived tenant makes no runtime, so one with its
-    database's driver has to be there. The page asks it in such a tenant alone."""
-    call = {"profile": asked.given.get("profile"), "sql": "SELECT 1"}
-    asked.read("runtimes.explain", operation="db.fetch_many", params=call)
+    database's driver has to be there. The page asks it in such a tenant alone. It is asked in the
+    profile's own environment, as `rows` runs there."""
+    operation = "db.fetch_many"
+    info = next(info for info in asked.operations() if info.name == operation)
+    call = weighed(asked, info, {"profile": asked.given.get("profile"), "sql": "SELECT 1"}, "reads")
+    asked.read_in(call.environment, "runtimes.explain", operation=operation, params=call.params)
     refused = [issue for issue in asked.warnings if issue.code == "TENANT_ARCHIVED"]
     asked.warnings = [issue for issue in asked.warnings if issue not in refused]
     return {"refused": problem_shown(refused[0]) if refused else None}

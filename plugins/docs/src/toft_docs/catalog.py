@@ -606,11 +606,11 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
         its index, which is broken, or knows a letter less, the best alone come first."""
         if typed:
             try:
-                return self._ranked(query, typed)
+                return self.sure(self._ranked(query, typed), typed)
             except HandlerError as exc:
                 if exc.code not in _INDEX_FAILS:
                     raise
-        return self._ranked(query)
+        return self.sure(self._ranked(query), typed)
 
     def _ranked(self, query: str, typed: Typed | None = None) -> list[tuple[str, Rank]]:
         others, asked = "0", ()

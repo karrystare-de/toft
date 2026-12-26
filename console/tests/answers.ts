@@ -40,6 +40,8 @@ type Told<T> = T extends string ? string : T extends readonly (infer One)[] ? To
 /** Each has settings of its own: JSON's type of several has them all, some undefined. */
 type SavedProfile = Omit<Told<Profile>, 'settings' | 'connector'> & { settings: object; connector: object }
 type SavedOne = Omit<Told<OneProfile>, 'profile'> & { profile: SavedProfile }
+/** A page of an artifact, as JSON has it: a word of a few is any word there. */
+type AsAPage = Omit<ArtifactPage, 'links' | 'whereabouts'> & { links: object[]; whereabouts: object }
 interface Real {
   use: Record<'look' | 'again' | 'pinned', UseLook & { from: string }> & Record<'copy' | 'query' | 'document', UsedHere> & Record<'taken' | 'refused', { error: Issue }>
     & Record<'of_unchanged' | 'of_query' | 'of_document' | 'of_preset', { original: Original | null }>
@@ -53,7 +55,7 @@ interface Real {
   artifacts: Found & Warned
   artifact_counts: { counts: ArtifactCount[] } & Warned
   words: Words & Warned
-  artifact: Record<keyof typeof answers.artifact, Omit<ArtifactPage, 'links'> & { links: object[] }>
+  artifact: Record<keyof typeof answers.artifact, AsAPage>
   touched: RunPage & Warned
   changed: Warned
   search: Hits & Warned
@@ -92,7 +94,7 @@ interface Real {
     list: Told<LibraryFound> & Warned
     deleted: { restore_by: string } & Warned
     page: Record<Exclude<keyof typeof answers.library.page, 'none'>, Told<LibraryFile> & Warned> & { none: { error: Issue } }
-    artifact: Omit<ArtifactPage, 'links'> & { links: object[] }
+    artifact: AsAPage
     text: Lines & Warned
     plan: Told<Plan> & Warned
     looked: Looked & Warned
@@ -130,7 +132,7 @@ interface Real {
     versions: Versions & Warned
     diff: Diff & Warned
     stale: { error: Issue }
-    linked: Omit<ArtifactPage, 'links'> & { links: object[] }
+    linked: AsAPage
     followed: { names: Named | null } & Warned
     named_nothing: { names: Named | null } & Warned
     renamed: Renamed & Warned
@@ -182,6 +184,7 @@ interface Real {
     scope: Record<keyof typeof answers.storage.scope, OneScope & Warned>
     files: { top: Folder & Warned; empty: Folder & Warned; gone: { error: Issue } }
     used: Used & Warned
+    trashed: AsAPage & Warned
     backups: Backups & Warned
     plans: Record<keyof typeof answers.storage.plans, Started>
     doctor: { look: object } & Warned
@@ -339,13 +342,13 @@ interface Real {
     kinds: string[]
     design: Design & Warned
     document: Document & Warned
-    page: Omit<ArtifactPage, 'links'> & { links: object[] } & Warned
+    page: AsAPage & Warned
     stopped: Design & Warned
     name_taken: { error: Issue }
     name_invalid: { error: Issue }
     text_changed: { error: Issue }
     started: ProjectMade & Warned
-    started_page: Omit<ArtifactPage, 'links'> & { links: object[] } & Warned
+    started_page: AsAPage & Warned
   }
   vault: {
     list: { profiles: SavedProfile[] } & Warned

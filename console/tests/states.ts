@@ -151,6 +151,7 @@ export const FURTHER: State[] = [
   { name: 'an entry of the trash whose scope is there too', address: '/l/acme/storage/trash', answers: notBack({ free: null, scope_trash_id: 'T1' }), go: (page) => page.click(page.all('.trash-entry button')[0] as HTMLElement) },
   { name: 'the question before the trash is emptied', address: '/l/acme/storage/trash', answers: SAMPLES['storage/trash']?.answers ?? {}, go: (page) => click(page, 'Empty the trash…') },
   { name: 'an artifact that is archived', address: '/l/acme/artifacts/A', answers: anArtifact({ status: 'archived' }), go: () => undefined },
+  { name: 'an artifact in the trash', address: '/l/acme/artifacts/A', answers: { ...anArtifact({ status: 'archived' }), [`${AT}/artifacts/A`]: REAL.storage.trashed }, go: () => undefined },
   { name: 'another stage picked for an artifact', address: '/l/acme/artifacts/A', answers: { ...anArtifact({ status: 'active', type: 'project' }), [`${AT}/artifacts/words`]: REAL.words }, go: async (page) => {
     const [stages] = page.all<HTMLSelectElement>('.row select')
     await page.fill('Stage', [...stages?.options ?? []].map(({ value }) => value).find((value) => value && value !== stages?.value) ?? '')

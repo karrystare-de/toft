@@ -26,6 +26,7 @@ MODULE = ModuleSpec(
         *doctor.HANDLERS,
     ),
     artifact_types=(LAKE_TABLE,),
+    whereabouts={LAKE_TABLE: manage.WhereIs.name},
     catalog=DatasetCatalog,
     names={
         # a table field: the active lake_table artifacts, named alias.table (@last too)

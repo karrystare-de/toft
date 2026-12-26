@@ -336,6 +336,26 @@ def test_a_broken_index_says_so_and_keeps_no_text_from_being_kept(s, personal):
     assert ok(s.dispatch("docs.doctor"))["found"] == 0
 
 
+@pytest.mark.parametrize("which", ["id > 10", "id = 10"])  # its pages, and the list of its parts
+def test_an_overwritten_index_is_no_empty_answer(s, personal, which):
+    zero = f"UPDATE documents_words_data SET block = zeroblob(length(block)) WHERE {which}"
+    new(personal, "Mine", "stock")
+    new(s, "One", "đơn hàng")
+    for level in ("t", "personal"):
+        with closing(sqlite3.connect(catalog_file(level))) as con, con:
+            con.execute(zero)
+    for text in ("đơn", "don"):  # with marks it asks two indexes
+        e = refused(s.dispatch("docs.search", text=text), "SEARCH_INDEX_STALE")
+        assert "toft docs doctor --repair" in str(e.hint)
+    ok(s.dispatch("docs.doctor", repair=True))
+    said = s.dispatch("docs.search", text="don")
+    assert [one["title"] for one in said.report["documents"]] == ["One"]
+    (warning,) = said.warnings
+    assert "personal's documents are left out" in warning.message
+    ok(personal.dispatch("docs.doctor", repair=True))
+    assert found(s, "stock") == ["personal:Mine"]
+
+
 @pytest.mark.parametrize("table", ["documents_words", "documents_marks"])
 @pytest.mark.parametrize(
     "how",

@@ -75,10 +75,12 @@ class Listed:
 
 @dataclass(frozen=True)
 class Level:
-    """A level's queries by name, and its catalog, open for the level's turn only."""
+    """A level's queries by name, its catalog, open for the level's turn only, and whether it is
+    personal's, read from a tenant."""
 
     queries: list[Listed]
     catalog: QueryCatalog | None
+    personal: bool
 
 
 @dataclass(frozen=True)
@@ -105,7 +107,7 @@ def levels(saved: SavedQueries, warnings: list[Issue]) -> Iterator[Level]:
         queries = [Listed(one, *rows.get(one.id, (None, None, NO_CHANGE))) for one in artifacts]
         queries.sort(key=lambda q: q.artifact.name.name)
         warnings.extend(unfinished(q.artifact) for q in queries if q.query is None)
-        yield Level(queries, level.catalog)
+        yield Level(queries, level.catalog, level.personal)
 
 
 def found(level: Level, words: Sequence[str], limit: int) -> list[Hit]:

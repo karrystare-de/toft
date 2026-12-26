@@ -9,6 +9,7 @@ per handle, and POSIX `flock` per open file description (an `fcntl` record lock 
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import stat
 import time
@@ -29,13 +30,29 @@ GATE = "change.lock"  # a LockFolder's gate
 USE = "use-{}.lock"  # a LockFolder's use lock, by its id
 USES = USE.format("*")
 MAKE_TRIES = 3  # a lock makes its folder again this often when something deletes it meanwhile
+# what flock (EWOULDBLOCK) and Windows (EACCES) say of a lock that someone else holds
+_HELD = {errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES}
+
+
+class NoLocks(OSError):
+    """The system can't lock a file there at all: some shares and mounted folders."""
 
 
 def try_lock(path: Path, *, denied_s: float = DENIED_S) -> IO[bytes] | None:
     """An exclusive OS lock on `path` (created if missing): the open handle, or None when
-    someone else holds it. Release it with `unlock` (or `drop`). A path that can't be opened
-    at all raises its OSError; `denied_s` is how long Windows' refusal is tried again first (0
-    where another look comes later, or where nobody else knows of the path)."""
+    someone else holds it, or when the system locks no file there (`lock_or_say` tells the two
+    apart). Release it with `unlock` (or `drop`). A path that can't be opened at all raises its
+    OSError; `denied_s` is how long Windows' refusal is tried again first (0 where another look
+    comes later, or where nobody else knows of the path)."""
+    try:
+        return lock_or_say(path, denied_s=denied_s)
+    except NoLocks:
+        return None
+
+
+def lock_or_say(path: Path, *, denied_s: float = DENIED_S) -> IO[bytes] | None:
+    """`try_lock`, for who tries again until it has the lock: NoLocks where no try will ever get
+    it, and None only while someone else has the file."""
     fh = _opened(path, denied_s)
     try:
         if os.name == "nt":
@@ -47,9 +64,11 @@ def try_lock(path: Path, *, denied_s: float = DENIED_S) -> IO[bytes] | None:
             import fcntl
 
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)  # flock: also excludes this process
-    except OSError:
+    except OSError as exc:
         fh.close()
-        return None
+        if exc.errno in _HELD:
+            return None
+        raise NoLocks(exc.errno, os.strerror(exc.errno or 0)) from None
     if os.name != "nt" and not _still_there(fh, path):
         fh.close()  # nobody else checks a lock on a file that is gone: let the caller retry
         return None

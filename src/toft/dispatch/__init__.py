@@ -78,6 +78,9 @@ from toft.dispatch.module import (
     NameSource,
     Shortcut,
     Staged,
+    Where,
+    Whereabouts,
+    WhereaboutsParams,
 )
 from toft.dispatch.planner import Plan, Planner, call_of, ticket_params
 from toft.dispatch.runlog import RunLog, scrubbed
@@ -144,6 +147,9 @@ __all__ = [
     "Tenant",
     "RunThere",
     "TenantGateway",
+    "Where",
+    "Whereabouts",
+    "WhereaboutsParams",
     "XmlOptions",
     "apply_result",
     "asked_first",

@@ -11,7 +11,7 @@ import pytest
 from toft.contracts import Status
 from toft.testing import MemorySecrets, add_profile
 
-from .conftest import SECRET, failed, ok, run_rows, session
+from .conftest import SECRET, failed, ok, run_rows, session, taken_artifact_name
 
 
 def test_add_show_list_and_archive(s):
@@ -283,17 +283,13 @@ def test_a_tag_the_config_does_not_name_rates_internal(s):
 def test_a_failed_register_undoes_the_profile_and_its_secret():
     secrets = MemorySecrets()
     with session(secrets=secrets) as s:
-        add_profile(s, "taken", "echo")
-        ok(s.dispatch("vault.archive", name="taken"))
-        # its artifact made active again: the next register of that name is refused
-        (art,) = ok(s.dispatch("artifacts.find", type="profile", status="all"))["artifacts"]
-        ok(s.dispatch("artifacts.set_status", id=art["id"], status="active"))
+        art = taken_artifact_name(s, "taken")
         res = s.dispatch("vault.add", name="taken", platform="echo", secret=SECRET)
         assert res.status is Status.FAILED and res.errors[0].hint
         assert ok(s.dispatch("vault.list"))["profiles"] == []
         assert secrets.entries == {}  # the stored secret was undone too
         found = ok(s.dispatch("artifacts.find", type="profile", status="all"))["artifacts"]
-        assert [a["id"] for a in found] == [art["id"]]  # no second artifact
+        assert [a["id"] for a in found] == [art]  # no second artifact
         assert SECRET not in json.dumps(res.to_dict()) and SECRET not in run_rows(s)
 
 

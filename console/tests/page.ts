@@ -2,6 +2,7 @@
 // the server is asked.
 import nodes from 'node:console' // the one that happy-dom writes to
 import { createApp, nextTick, type App as VueApp } from 'vue'
+import type { Router } from 'vue-router'
 import { vi } from 'vitest'
 import { forgetSent, forgetToft, type Issue } from '../src/api'
 import App from '../src/App.vue'
@@ -162,6 +163,7 @@ function takenBack({ method, path, body }: Asked): unknown {
 }
 
 let app: VueApp | undefined
+let router: Router | undefined
 
 /** What a browser hands over with a paste or a drop: happy-dom's own tells nothing of its files. */
 export const carrying = (files: readonly File[], folders: readonly string[] = [], words = ''): DataTransfer => ({
@@ -410,7 +412,8 @@ export async function open(address: string, answers: Answers = {}, typed: Record
   app.config.warnHandler = (message) => {
     throw new Error(message)
   }
-  await opened(app, newRouter())
+  router = newRouter()
+  await opened(app, router)
   await settled()
   return page
 }
@@ -419,9 +422,11 @@ export async function open(address: string, answers: Answers = {}, typed: Record
 export function close(): void {
   forgetDrafts() // nothing is sent as the page goes
   app?.unmount()
+  router?.options.history.destroy() // or it hears of each step that a later page takes, and stays for good
   const error = broken.value
   broken.value = null
   app = undefined
+  router = undefined
   start.value = null
   foundIn.clear()
   forgetPromotes()
