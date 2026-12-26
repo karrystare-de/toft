@@ -9860,7 +9860,8 @@ starts that time again *(owner, ticket 56)*.
     line as it was and the task's id, and a line or a link that changed meanwhile ticks nothing and says so. A line
     that links to two tasks, or to one of Personal's, is ticked alone, and says so. One whose task's
     state is not known can't be ticked here. A line that is ticked already is taken back by its Undo, or
-    in the log.
+    in the log. Ticks that are pressed one after the other are made so: none is dropped, and a row says
+    that it is on its way. After one, the next line has the focus, as the next task has it.
   - **A title that several tasks have** *(decision, 2026-12-26)*. Everywhere else a link leads to the one
     made first. A line of the plan is about what is to do, on Today and in `toft today`: the one that is
     open; when several are, the line is ticked alone and says how many are called so; when none is, the

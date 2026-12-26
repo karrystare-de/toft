@@ -1,7 +1,7 @@
 // Today (screen 1), with the server's own answers: what the day holds, a part at a time. What must never
 // be: that it looks clear when it isn't, or that a tick, or "Seen", is of something else than was meant.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Failed, Going } from '../src/screens/today/shapes'
+import type { Failed, Going, PlanLine } from '../src/screens/today/shapes'
 import { type DayTold, DAYS, madeOf, REAL } from './answers'
 import { type Answers, type Asked, callOf, close, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
@@ -437,14 +437,66 @@ describe('a tick', () => {
   it('twice in a row is one: the next row takes none that was not meant', async () => {
     const page = await show()
     boxOf(page, `Mark done: ${FIGURES}`).focus()
-    const second = () => (document.activeElement as HTMLElement).click()
-    second()
-    second()
+    const press = (at: { x: number; y: number }) => {
+      document.activeElement?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: at.x, clientY: at.y }))
+    }
+    press({ x: 20, y: 200 })
+    press({ x: 20, y: 200 })
     await settled()
     await later(300)
-    second()
+    press({ x: 21, y: 200 }) // the next row is where that one was
     await settled()
     expect(posted(page, '/tasks/status')).toHaveLength(1)
+    press({ x: 20, y: 240 }) // and this is another place: it is meant
+    await settled()
+    expect(posted(page, '/tasks/status')).toHaveLength(2)
+  })
+  /** A server that answers a tick only when it is let. */
+  const slowly = (path: string) => {
+    const answer = nth(Object.values({ its: served()[path] })) as (asked: Asked) => unknown
+    const waits: (() => void)[] = []
+    const held: Answers = { [path]: (asked: Asked) => new Promise((done) => { waits.push(() => done(answer(asked))) }) }
+    return { held, go: async () => { waits.shift()?.(); await settled() } }
+  }
+  it('says in its row that it is on its way, and one of another row waits its turn', async () => {
+    const { held, go } = slowly(`POST ${AT}/today/tick`)
+    day.log.log.plan.push({ ...nth(day.log.log.plan), line: 9, key: 'ana', says: [{ text: 'Ask Ana', to: null }], tasks: [], links: 0, closes: null, ticked: false, more: false })
+    const page = await show(held)
+    const [ledger, ana] = ['Tick it, and mark its task done: Load the <b>ledger</b>', 'Tick it: Ask Ana']
+    await page.click(boxOf(page, ledger))
+    expect(rows(page, LOG)[0]).toContain('being ticked…')
+    expect(nth(rows(page, TASKS))).toContain('being marked done…') // it is its task too
+    await page.click(boxOf(page, ana))
+    await page.click(boxOf(page, ana))
+    await page.click(boxOf(page, ledger))
+    expect(rows(page, LOG).at(-1)).toContain('being ticked…')
+    expect(posted(page, '/today/tick')).toHaveLength(1)
+    await go()
+    expect(posted(page, '/today/tick')).toHaveLength(2)
+    expect(rows(page, LOG)[0]).not.toContain('being ticked…')
+    await go()
+    expect(posted(page, '/today/tick').map((body) => (body as { line: number }).line)).toEqual([nth(day.log.log.plan).line, 9])
+    expect(day.log.log.plan.filter(({ ticked }) => ticked).length).toBeGreaterThanOrEqual(2)
+    expect(page.text).not.toContain('being ticked…')
+  })
+  it('leaves the focus in the plan: on the next line that can be ticked, else on the one before, else on the line', async () => {
+    const line = nth(day.log.log.plan)
+    const plain = (text: string, at: number, ticked = false): PlanLine => ({ ...line, line: at, key: text, says: [{ text, to: null }], tasks: [], links: 0, closes: null, ticked, more: false })
+    day.log.log.plan = [plain('One', 3), plain('Two', 4), plain('Done', 5, true), plain('Three', 6)]
+    const page = await show()
+    const at = () => (document.activeElement?.closest('[data-row]') as HTMLElement | null)?.dataset.row
+    const tick = async (name: string) => {
+      const box = boxOf(page, `Tick it: ${name}`)
+      box.focus()
+      await page.click(box)
+    }
+    await tick('Two')
+    expect(at()).toBe('0 Three 0')
+    await tick('Three')
+    expect(at()).toBe('0 One 0')
+    await tick('One')
+    expect(at()).toBe('0 One 0')
+    expect(document.activeElement?.matches(':disabled')).toBe(false)
   })
   it('moves a task to tomorrow by the key of its row', async () => {
     const page = await show({ [`POST ${AT}/tasks/${ID}/update`]: { title: FIGURES, due: '2026-12-23', repeats: null, ...undoneBy() } })

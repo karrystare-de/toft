@@ -18,18 +18,26 @@ import type { Part } from './parts'
 import { alone, known, leads, unknown, wordsOf } from './plan'
 import SaidLine from './SaidLine.vue'
 import type { PlanLine } from './shapes'
+import { goOnFrom, isSecond, type OnTheWay } from './ticks'
 
 const props = defineProps<{
   level: string; part: Part<'log'>; today: string; making: string | null
   add: (text: string) => Promise<boolean>
+  tick: (line: PlanLine) => Promise<boolean>
+  /** The lines that are being ticked, by their keys. */
+  ticking: OnTheWay
 }>()
-const emit = defineEmits<{ tick: [line: PlanLine]; open: [] }>()
+const emit = defineEmits<{ open: [] }>()
 const log = computed(() => props.part.is)
 const plan = computed(() => known(log.value?.plan ?? []))
 const page = computed(() => pageIn(props.level, 'daily'))
 const fixed = computed(() => notActive(props.level) ?? (log.value?.read_only ? 'The log is read-only' : null))
 /** Why the box of a line can't be pressed. */
 const cannot = (line: PlanLine) => (line.ticked ? 'It is ticked: take that back in the log' : fixed.value ?? unknown(line))
+async function press(event: MouseEvent, line: PlanLine): Promise<void> {
+  const row = (event.target as HTMLElement).closest<HTMLElement>('[data-row]')
+  if (!isSecond(event) && await props.tick(line)) await goOnFrom(row)
+}
 const does = (line: PlanLine) => (line.closes ? 'Tick it, and mark its task done' : 'Tick it')
 /** What of the plan is not here. */
 const rest = computed(() => {
@@ -55,7 +63,7 @@ defineExpose({ note: (text: string) => adding.value?.start(text) })
         <div v-for="[id, line] in plan" :key="id" class="day-row is-plan" :class="[`deep-${Math.min(line.deep, 4)}`, { ticked: line.ticked }]" :data-row="id">
           <input
             type="checkbox" :checked="line.ticked" :disabled="!!cannot(line)" :title="cannot(line) ?? does(line)" :aria-label="`${does(line)}: ${visible(wordsOf(line))}`"
-            @click.prevent="emit('tick', line)"
+            @click.prevent="press($event, line)"
           >
           <div class="grow">
             <span class="day-words"><SaidLine :level="level" :says="line.says" :more="line.more" /></span>
@@ -63,6 +71,7 @@ defineExpose({ note: (text: string) => adding.value?.start(text) })
               {{ ' ' }}<TaskPill v-if="leads(line, task.id)" :status="task.status" :title="titleOf(task)" />
               <RouterLink v-else class="plain" :to="openIn(level, { id: task.id, type: 'task' })" :aria-label="`${titleOf(task)}: ${lower(task.status)}`"><TaskPill :status="task.status" :title="titleOf(task)" /></RouterLink><span v-if="task.due && !isClosed(task)" class="muted small"> due {{ near(task.due, today) }}</span>
             </template>
+            <span v-if="ticking.has(line.key)" class="muted small"> being ticked…</span>
             <div v-if="unknown(line) ?? alone(line)" class="muted small">{{ unknown(line) ?? alone(line) }}</div>
           </div>
         </div>

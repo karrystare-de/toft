@@ -35,6 +35,7 @@ import RunningCard from './RunningCard.vue'
 import type { About, PlanLine, Ticked } from './shapes'
 import { sayEnd } from './started'
 import TasksCard from './TasksCard.vue'
+import { useTicks } from './ticks'
 import { useLooked } from './visit'
 
 const props = defineProps<{ level: string }>()
@@ -73,25 +74,26 @@ const line = computed(() => {
 
 // -- a tick, and a day later ------------------------------------------------------------------------
 
-const { change, making } = useChanges(() => level, () => ask('tasks', 'log'))
+const { change, inTurn: done, making } = useChanges(() => level, () => ask('tasks', 'log'))
+const { going: ticking, once } = useTicks()
 const fixed = (task: Task) => fixedAt(level, task)
 /** Tick a line as it stands here, and with it the one task that it is about: one act, with one Undo. */
 const tick = (one: PlanLine) => {
   const { line, key, closes } = one
   const task = one.tasks?.find(({ id }) => id === closes)
-  return change<Ticked>(['today', 'tick'], { line, day: parts.log.day, key, closes: closes ?? '' }, ({ next_due: next, subtasks_open: open, already }) => {
+  return once([key, ...(closes ? [closes] : [])], () => done<Ticked>(['today', 'tick'], { line, day: parts.log.day, key, closes: closes ?? '' }, ({ next_due: next, subtasks_open: open, already }) => {
     if (already) return ''
     if (!task) return `Ticked “${visible(wordsOf(one).trim())}” in the plan (day.tick).`
     const more = [next && `The next one is due ${near(next, today.value)}.`, open && `${many(open, 'subtask is', 'subtasks are')} still open.`].filter(Boolean).join(' ')
     return `“${titleOf(task)}” is done, and ticked in the plan (day.tick).${more ? ` ${more}` : ''}`
-  })
+  }))
 }
 /** A task that a line of the plan is all about is ticked there too. */
 function finish(task: Task): Promise<boolean> {
   const { log } = parts
   const its = log.failure || stopped.value || log.is?.read_only ? undefined : lineOf(log.is?.plan ?? [], task.id)
   if (its) return tick(its)
-  return change<StatusSet>(['tasks', 'status'], { status: 'done', tasks: [task.id] }, (answer) => saidOfStatus(answer, today.value))
+  return once([task.id], () => done<StatusSet>(['tasks', 'status'], { status: 'done', tasks: [task.id] }, (answer) => saidOfStatus(answer, today.value)))
 }
 const later = (task: Task) => {
   const asked = { due: plus(today.value, 1) }
@@ -158,8 +160,8 @@ const backup = computed(() => !parts.backup.is || !!parts.backup.failure || part
     <RunAbout v-if="about" :level="level" :type="about.type" :name="about.name" :going="isGoing(about.name)" @started="started" @cancel="about = null" />
     <div class="day-parts">
       <div class="day-main">
-        <TasksCard :level="level" :part="parts.tasks" :today="today" :fixed="fixed" :making="making" @done="finish" @later="later" @run="({ type, name }, task) => { about = { type, name, task } }" />
-        <LogCard ref="logCard" :level="level" :part="parts.log" :today="today" :making="starting" :add="addLine" @tick="tick" @open="openLog" />
+        <TasksCard :level="level" :part="parts.tasks" :today="today" :fixed="fixed" :ticking="ticking" :making="making" @done="finish" @later="later" @run="({ type, name }, task) => { about = { type, name, task } }" />
+        <LogCard ref="logCard" :level="level" :part="parts.log" :today="today" :ticking="ticking" :making="starting" :add="addLine" :tick="tick" @open="openLog" />
       </div>
       <div class="day-runs">
         <RunningCard :level="level" :part="parts.running" />
