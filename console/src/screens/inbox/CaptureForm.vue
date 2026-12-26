@@ -228,10 +228,11 @@ const now = (): What => ({
     about: showsAbout.value && isAbout.value ? about.value?.id : undefined, read_on: kind.value === 'task' ? said.value?.read_on : undefined,
   },
 })
-/** Send what is here, which leaves the box to the next one. The very same that is on its way is that. */
+/** Send what is here, which leaves the box to the next one. The very same that is on its way is that; the
+ * same words about another thing are not. */
 function keepIt(confirm = false): void {
   const what = now()
-  const same = what.file ? undefined : sentIn(level).find((other) => isUnderWay(other) && !other.file && other.body.text === what.body.text && other.body.kind === what.body.kind)
+  const same = what.file ? undefined : sentIn(level).find((other) => isUnderWay(other) && !other.file && (['text', 'kind', 'about'] as const).every((part) => other.body[part] === what.body[part]))
   const sent = same ?? send(what, confirm)
   sentAt = Date.now()
   why.value = null
