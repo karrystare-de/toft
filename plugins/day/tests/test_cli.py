@@ -26,10 +26,14 @@ def test_today_prints_the_same_as_the_page(cli, clock: Clock):
     text = "## Plan\n\n- [ ] [[Call Anna]] first\n\n## Log\n\n- 08:40 Restarted the slot\n"
     run(cli, "docs", "save", "Daily log 2026-12-21", "--text", text)
     run(cli, "capture", "Ask Bo about the lock")
+    call = "https://meet.example.com/dba?pwd=mAdeUp1"
+    about = ("--description", call)
+    run(cli, "schedule", "create", "DBA review", "--day", "today", "--at", "10:00", *about)
     assert cli("docs", "archive", "no such document")[0] == 3
     out = run(cli, "today")
     for said in (
-        "day: 2026-12-21", "Load the orders", "2026-12-18", "Chase: the DBA team",
+        "day: 2026-12-21", "10:00-11:00", "next", f"DBA review: {call}",
+        "Load the orders", "2026-12-18", "Chase: the DBA team",
         "Call Anna first", "08:40  Restarted the slot", "docs.archive", "Ask Bo about the lock",
         "Nothing runs now", "no backup",
     ):  # fmt: skip

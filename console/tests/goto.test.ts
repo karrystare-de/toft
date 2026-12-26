@@ -78,8 +78,8 @@ describe('a screen is found', () => {
   })
   it('after the rest by another part of its name, and while it is not built', () => {
     expect(like('page design')).toEqual([[], ['Go to Design page']])
-    expect(like('schedule')).toEqual([[], ['Go to Schedule', 'Go to Global schedule and metrics']])
-    expect(screensLike('schedule', 'acme').others[0]?.hint).toBe('not built yet')
+    expect(like('sources')).toEqual([[], ['Go to Sources']])
+    expect(screensLike('sources', 'acme').others[0]?.hint).toBe('not built yet')
   })
   it('all of them by “go”, and none by nothing or by the words of “go to” alone', () => {
     expect(like('go').map((some) => some?.length)).toEqual([0, 41])

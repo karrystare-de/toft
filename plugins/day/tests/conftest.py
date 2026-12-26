@@ -45,7 +45,7 @@ class Clock:
 @pytest.fixture(autouse=True)
 def clock(monkeypatch) -> Clock:
     clock = Clock()
-    for module in ("toft_day", "toft_docs", "toft_inbox"):
+    for module in ("toft_day", "toft_docs", "toft_inbox", "toft_schedule"):
         monkeypatch.setattr(f"{module}.clock.now", clock)
     monkeypatch.setattr("toft_work.clock.now", lambda: clock.at)
     return clock

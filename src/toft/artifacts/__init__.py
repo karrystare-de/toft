@@ -35,14 +35,17 @@ HANDLERS = (
 # `runtime` (a runtime, by name), `lake_table` (a lake table, alias.table), `query` (a saved
 # query, by name), `pipeline` (a saved pipeline, by name), `document` (a document, by id),
 # `library_file` (a file of the library, by id), `preset` (a call kept, by name), `work_task` (a
-# task, by id) and `initiative` (one, by id); `artifacts.recent --of` reads which artifact types a
-# field type takes from the module that lists its names
+# task, by id), `initiative` (one, by id) and `schedule_entry` (one, by id); `artifacts.recent --of`
+# reads which artifact types a field type takes from the module that lists its names
 LAST = frozenset(
     {"artifact", "scope", "project", "profile", "runtime", LAKE_TABLE, "query", "document"}
-    | {"library_file", "pipeline", "preset", "work_task", "initiative"}
+    | {"library_file", "pipeline", "preset", "work_task", "initiative", "schedule_entry"}
 )
-# their names are no key: an archived document's or library file's is free, and tasks share theirs
-BY_ID = frozenset({"artifact", "document", "library_file", "work_task", "initiative"})
+# their names are no key: an archived document's or library file's is free, and tasks and entries
+# share theirs
+BY_ID = frozenset(
+    {"artifact", "document", "library_file", "work_task", "initiative", "schedule_entry"}
+)
 
 
 def last_artifact(dispatch: Callable[..., ExecutionResult], complete: str) -> str:

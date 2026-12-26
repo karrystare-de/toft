@@ -1,6 +1,13 @@
 // What the console says of a day (src/toft/console/screens/today.py), a part at a time.
 import type { RunRow } from '../runs/shapes'
+import type { Entry as OnADay } from '../schedule/shapes'
 import type { Status, Task } from '../tasks/tasks'
+
+/** An entry of the schedule. `when`: on that day, `14:30-15:15`, `until 10:00`, `all day`. `state`: null for
+ * what comes after the next, and for whole days. */
+export interface Scheduled extends OnADay { when: string; state: 'over' | 'on now' | 'next' | null }
+/** `now`: the moment of the answer, by this computer's clock. */
+export interface Schedule { entries: Scheduled[]; total: number; now: string; hint?: string }
 
 /** How the pipeline or the preset that a task links to ran last here. */
 export interface About {
@@ -107,7 +114,7 @@ interface Told { title: string; id: string }
 export interface Update { first: string; last: string; due_by: string; done: Told[]; in_progress: Told[]; waiting: Told[]; next: Told[]; text: string; hint?: string }
 
 export interface Parts {
-  tasks: Tasks; log: Log; running: Running; failures: Failures; inbox: Waiting; review: Review; pipelines: Pipelines; backup: Backup
+  schedule: Schedule; tasks: Tasks; log: Log; running: Running; failures: Failures; inbox: Waiting; review: Review; pipelines: Pipelines; backup: Backup
 }
 export type Name = keyof Parts
 /** One part of the day, as the server says it. `not_here`: this toft has nothing that knows of it.

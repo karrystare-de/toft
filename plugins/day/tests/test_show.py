@@ -11,7 +11,7 @@ from toft.testing import inline_session, tenant_command
 
 from .conftest import MODULES, damage, new, ok, ran, refused, rows, runs, save_log, show
 
-PARTS = ["tasks", "log", "running", "failures", "inbox", "review", "pipelines", "backup"]
+PARTS = ["schedule", "tasks", "log", "running", "failures", "inbox", "review", "pipelines", "backup"]
 
 
 def test_the_day_has_each_of_its_parts(s):
@@ -21,9 +21,10 @@ def test_the_day_has_each_of_its_parts(s):
 
 
 def test_an_empty_part_says_what_to_do_next(s):
-    report = show(s, "tasks", "log", "running", "failures", "inbox")
+    report = show(s, "schedule", "tasks", "log", "running", "failures", "inbox")
     for part, says in (
-        ("tasks", "toft work add"), ("log", "toft docs daily"), ("running", "toft"),
+        ("schedule", "toft schedule create"), ("tasks", "toft work add"),
+        ("log", "toft docs daily"), ("running", "toft"),
         ("failures", "toft runs list"), ("inbox", "toft capture"),
     ):  # fmt: skip
         assert says in report[part]["hint"], part
@@ -169,7 +170,7 @@ def test_a_part_that_fails_says_so_and_holds_up_no_other(s, breaks):
     assert [(e.code, bool(e.hint)) for e in result.errors] == [("BROKEN", True)]
     assert "tasks" in result.errors[0].message
     assert result.report["not_known"] == ["tasks"] and "tasks" not in result.report
-    assert [p for p in PARTS if p in result.report] == PARTS[1:]
+    assert [p for p in PARTS if p in result.report] == [p for p in PARTS if p != "tasks"]
 
 
 def test_the_one_part_that_was_asked_for_fails_as_its_own_error(s, breaks):
@@ -207,7 +208,8 @@ def test_failures_of_which_it_is_not_known_what_was_seen_are_not_whole(s, clock)
 
 
 @pytest.mark.parametrize(
-    ("module", "part"), [("work", "tasks"), ("inbox", "inbox"), ("pipeline", "pipelines")]
+    ("module", "part"),
+    [("schedule", "schedule"), ("work", "tasks"), ("inbox", "inbox"), ("pipeline", "pipelines")],
 )
 def test_a_toft_without_a_plugin_says_that_it_has_none(without, module, part):
     report = show(without(module))

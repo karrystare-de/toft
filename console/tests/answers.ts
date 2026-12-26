@@ -24,6 +24,7 @@ import type { Answer as PipelineAnswer, Diff as PipelineDiff, Listed as Pipeline
 import type { Uses } from '../src/screens/pipelines/uses'
 import type { Folder as Files, GitLine, Listed as Projects, Place, Project } from '../src/screens/projects/shapes'
 import type { Listed as Runtimes, Runtime, Sizes } from '../src/screens/runtimes/shapes'
+import type { Brought, Changed as EntryChanged, Free, Found as Schedule, Plan as SchedulePlan, Reading, Whole as WholeEntry } from '../src/screens/schedule/shapes'
 import type { Backups, Emptying, Folder, Help, Look, OneScope, Scopes, TrashFound, Used } from '../src/screens/storage/shapes'
 import type { Added as AddedTask, Counts as TaskCounts, DueSet, Found as Tasks, LineRead, PrioritySet, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Saved as TemplateSaved, Template, Templates as OwnTemplates, Version } from '../src/screens/templates/shapes'
@@ -319,6 +320,20 @@ interface Real {
     /** Of a reset while its uv runs, and of who asks that it is cancelled. */
     resetting: { now: Started; cancel: { error: Issue } }
   }
+  schedule: {
+    [Key in 'week' | 'month' | 'today' | 'summer' | 'autumn' | 'empty']: Told<Schedule> & Warned
+  } & {
+    plan: Told<SchedulePlan> & Warned; free: Free & Warned; counts: { week: number } & Warned
+    entry: Record<keyof typeof answers.schedule.entry, Told<WholeEntry> & Warned>
+    read: { [Key in 'new' | 'every' | 'day']: Told<Extract<Reading, { wrong: null }>> & Warned } & { wrong: Extract<Reading, { wrong: object }> & Warned }
+    brought: Told<Brought> & Warned
+    created: Told<EntryChanged> & Warned; moved: Told<EntryChanged> & Warned; put_back: Told<EntryChanged> & Warned
+    refused: { error: Issue }; missing: { error: Issue }
+    notes: { document: string; title: string; made: boolean } & Warned; noted: { document: string; title: string; made: boolean } & Warned
+    removed: { id: string; title: string; one_day: boolean } & Warned
+    gone: Told<WholeEntry> & Warned
+    of_the_totals: string
+  }
   inbox: {
     empty: Waiting & Warned
     found: Waiting & Warned
@@ -458,6 +473,8 @@ export const initiativeOf = (name: keyof typeof answers.initiatives.page): Initi
 export const projectOf = (name: 'one' | 'bare' | 'torn'): Project => REAL.projects[name] as Project
 export const RUNTIMES = REAL.runtimes.list as Runtimes
 export const runtimeOf = (name: keyof typeof answers.runtimes.one): Runtime => REAL.runtimes.one[name] as Runtime
+export const weekOf = (name: 'week' | 'month' | 'today' | 'summer' | 'autumn' | 'empty'): Schedule => REAL.schedule[name] as Schedule
+export const entryOf = (name: keyof typeof answers.schedule.entry): WholeEntry => REAL.schedule.entry[name] as WholeEntry
 /** A day as each of its parts is told: of a level that holds nothing, and of one with some of everything. */
 export type DayTold = { [part in DayPart]: DayAnswer<part> & { [one in part]: DayParts[one] } }
 export const DAYS = { empty: REAL.today.empty as DayTold, whole: REAL.today.whole as DayTold }

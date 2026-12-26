@@ -28,11 +28,13 @@ from toft_day.failures import failures
 from toft_day.log import log
 from toft_day.rest import backup, inbox, pipelines
 from toft_day.running import running
+from toft_day.schedule import schedule
 from toft_day.tasks import tasks
 from toft_day.update import of_day
 
 # the parts of the day, in the order that a terminal prints them
 PARTS: dict[str, Callable[[Asked], Report]] = {
+    "schedule": schedule,
     "tasks": tasks,
     "log": log,
     "running": running,
@@ -61,7 +63,7 @@ class ShowParams(Params):
     )
     own: bool = field(
         default=False,
-        metadata={"help": "This level's own tasks alone, without Personal's beside them."},
+        metadata={"help": "This level's own tasks and entries alone, without Personal's."},
     )
     standup: bool = field(
         default=False,
@@ -121,7 +123,7 @@ def gathered(
 
 
 class Show(Handler):
-    """Show the day: the tasks due or carried over, today's log, what runs and what failed.
+    """Show the day: its schedule, the tasks due or carried over, today's log, jobs and failures.
 
     And what waits in the Inbox, the pipelines whose inputs are newer than what they last read, and
     how old the last backup is. A part that can't be read is named under `not_known`, and one of
