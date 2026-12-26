@@ -268,18 +268,6 @@ class Ensure(Register):
 
     name = "artifacts.ensure"
 
-    def owner(self, r: Request, type_: str) -> tuple[str, ModuleSpec]:
-        """The calling module and its spec; NOT_OWNER for a call that comes from none."""
-        if r.caller is None:
-            raise HandlerError(
-                ErrorCategory.PERMISSION,
-                "NOT_OWNER",
-                "artifacts are registered by the module that makes them",
-                "Make it with its module's operation (e.g. toft storage create NAME); tags, "
-                "descriptions, status and links are open to everyone.",
-            )
-        return r.caller, self.spec_of(r.caller, type_)
-
     def spec_of(self, module: str, type_: str) -> ModuleSpec:
         spec = super().spec_of(module, type_)
         if type_ in spec.shared_names:
