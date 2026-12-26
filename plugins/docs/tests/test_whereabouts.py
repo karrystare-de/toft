@@ -3,13 +3,15 @@ restore takes it from there (`artifacts.whereabouts`)."""
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from datetime import timedelta
 
 import pytest
 
 from toft.core.ids import new_id
 
-from .conftest import MONDAY, new, ok, refused
+from .conftest import MONDAY, catalog_file, new, ok, refused
 from .library import PDF, put
 
 DOCUMENT = ("docs.delete", "docs.restore", "doc", "toft docs restore")
@@ -80,3 +82,37 @@ def test_one_that_docs_does_not_know_is_gone(s):
     assert ok(s.dispatch("docs.whereabouts", id=new_id()))["state"] == "gone"
     new(s)
     assert ok(s.dispatch("docs.whereabouts", id=new_id()))["state"] == "gone"
+
+
+# -- a template of the level's own: it has no trash ------------------------------------------------
+
+
+def template(s, text: str = "## Why\n") -> str:
+    """The artifact of the level's own `decision` template, saved with `text`."""
+    return str(ok(s.dispatch("docs.template_save", template="decision", text=text))["id"])
+
+
+def begins_with(s) -> str:
+    return str(ok(s.dispatch("docs.template_show", template="decision"))["text"])
+
+
+def test_a_template_that_was_put_back_is_there_and_active_means_used_again(s):
+    id_ = template(s)
+    assert where(s, id_)["state"] == "there"
+    ok(s.dispatch("docs.template_reset", template="decision"))
+    assert begins_with(s) != "## Why\n"
+    # its versions are all kept, so it is in no trash and nothing of it runs out
+    assert where(s, id_) == {"id": id_, "state": "there", "until": None, "restore": None}
+    ok(make_active(s, id_))
+    assert begins_with(s) == "## Why\n"
+
+
+def test_a_template_whose_first_save_stopped_halfway_is_gone_and_is_not_made_active(s):
+    id_ = template(s)
+    ok(s.dispatch("docs.template_reset", template="decision"))
+    with closing(sqlite3.connect(catalog_file())) as con, con:
+        con.execute("DELETE FROM template_versions")
+    assert where(s, id_)["state"] == "gone"
+    refused(make_active(s, id_), "ARTIFACT_GONE")
+    assert ok(s.dispatch("artifacts.get", id=id_))["status"] == "archived"
+    assert template(s, "## Again\n") and begins_with(s) == "## Again\n"

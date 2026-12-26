@@ -1,7 +1,7 @@
 """What the owner writes, one class for each kind of it that is copied between a tenant and
 personal: a document, a saved query, a saved pipeline, a preset, a project's source. Promote takes
 them up to personal, and Use here (`toft.tenants.using`) takes personal's down to a tenant, but for
-a project.
+a project, and with what its documents start from (`Template`).
 
 Each says how a thing is read (`read`: its texts, part by part, and what a copy leaves behind),
 what a changed text of a part makes of the copy (`checked`), and which of the other level's own
@@ -167,6 +167,10 @@ class Document(Kind):
             usual = next((k["fields"] for k in kinds if k["name"] == shown["kind"]), [])
             usual = {one["name"]: one["default"] for one in usual}
             fields = {k: v for k, v in shown["fields"].items() if usual.get(k) != v}
+        if own := shown["own_fields"]:
+            notes.append(
+                f"{counted(len(own), 'field')} that its level's own template gives it: not copied."
+            )
         held: dict[str, Any] = {"fields": fields}
         parts = {}
         if shown["kind"] == "design":
@@ -206,6 +210,55 @@ class Document(Kind):
 
     def links(self, texts: Texts) -> list[str]:
         return links_of(texts.get("text", ""))
+
+
+class Template(Kind):
+    """What a kind of document starts from in personal, when personal changed it. Only the way down
+    takes one (`toft.tenants.using`): what one tenant's documents look like is no start for all."""
+
+    type, many, makes = "template", "templates", "docs.template_save"
+
+    def newest(self, context: HandlerContext, line: Mapping[str, Any]) -> str:
+        return str(self._shown(context, line)["version"])
+
+    def read(
+        self, context: HandlerContext, line: Mapping[str, Any], *, down: bool = False
+    ) -> Thing:
+        shown = self._shown(context, line)
+        return Thing(
+            id=line["id"],
+            type=self.type,
+            kind=shown["kind"],
+            name=own_part(line["name"]),
+            revision=str(shown["version"]),
+            parts={"text": Part(shown["text"]), **_about_part(line)},
+            held={
+                "template": own_part(shown["name"]),
+                "fields": [one for one in shown["fields"] if one["own"]],
+            },
+        )
+
+    def calls(self, thing: Thing, name: str, texts: Texts) -> list[Call]:
+        """A template is called as its kind is, so its copy has no other `name`."""
+        tags, said = _about(texts.get(ABOUT, ""))
+        fields = thing.held["fields"]
+        new = {
+            "template": thing.held["template"],
+            "text": texts["text"],
+            "fields": {one["name"]: "|".join(one["choices"]) for one in fields},
+            "starts": {one["name"]: one["default"] for one in fields},
+            "field_help": {one["name"]: one["help"] for one in fields},
+            "always": True,
+        }
+        told = [Call(operation="artifacts.describe", params={"text": said})] if said else []
+        return [Call(operation=self.makes, params=new), *_tagged(tags), *told]
+
+    def _shown(self, context: HandlerContext, line: Mapping[str, Any]) -> Mapping[str, Any]:
+        listed = context.read("docs.templates", level="personal").report["templates"]
+        found = next((one for one in listed if one["id"] == line["id"]), None)
+        if found is None:
+            raise NotACopy("it has no text yet, or is not in use any more")
+        return found
 
 
 class Query(Kind):

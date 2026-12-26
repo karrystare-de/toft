@@ -13,6 +13,7 @@ import pyarrow as pa
 import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
 from toft.core.tenant import toft_home
 from toft.dispatch import planner as planner_module
 from toft.testing import inline_session, ok
@@ -80,7 +81,7 @@ AS_THE_PAGE = object()  # it asks for the days, shows them and sends them
 
 def press(page: Browser, at: str = RUN, seen: Any = AS_THE_PAGE, **params: Any) -> dict[str, Any]:
     more = {"days": says(page, at, **params) if seen is AS_THE_PAGE else seen}
-    begun = page.post(at, {"params": params, "once": "k" + str(id(params)), **more}).json()
+    begun = page.post(at, {"params": params, "once": new_id(), **more}).json()
     assert "error" not in begun, begun
     return begun
 

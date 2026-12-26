@@ -13,6 +13,11 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
+def day_of(at: str) -> date:
+    """The owner's own day at a moment that a catalog keeps, by their computer's time zone."""
+    return datetime.fromisoformat(at).astimezone().date()
+
+
 def today() -> date:
     """The owner's own day, by their computer's clock and time zone, as a task's is
     (`toft_work.clock`): at 23:30 in Oslo today's log is that day's, whatever day it is in UTC."""
