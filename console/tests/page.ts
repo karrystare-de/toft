@@ -29,6 +29,7 @@ import '../src/screens/vault/pages'
 import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
 import { forgetCapture } from '../src/screens/inbox/capturing'
+import { forgetUnderWay } from '../src/screens/inbox/underway'
 import { forgetHeld } from '../src/screens/vault/clipboard'
 import { foundIn } from '../src/shell/findings'
 import { forgetUnsent } from '../src/unsent'
@@ -446,6 +447,7 @@ export function close(): void {
   forgetStarted()
   forgetHeld()
   forgetCapture()
+  forgetUnderWay()
   awaited.clear()
   hide()
   forgetChanges()

@@ -295,3 +295,73 @@ def test_a_capture_that_is_killed_over_a_half_made_document_leaves_no_text_that_
     assert [id_ for (id_,) in says if id_ not in waits] == []
     capture(s, "Call Bob\nagain")
     assert any(name.startswith("Call Bob") for name in waiting(s))
+
+
+# -- the same capture, sent again ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "more"),
+    [
+        ("Call Anna\nabout the lock", {}),
+        ("Call Anna fri", {"kind": "task"}),
+        ("Restarted orders_daily", {"kind": "log"}),
+    ],
+)
+def test_the_same_word_again_finds_the_capture_it_made(s, text, more):
+    first = capture(s, text, once="a1", **more)
+    told = {name: first[name] for name in ("id", "name", "kind", "level")}
+    again = capture(s, text, once="a1", **more)
+    assert {name: again[name] for name in told} == told and again["already"] is True
+    assert "undo" not in again  # the first call's run has it
+    assert capture(s, text, once="a2", **more).get("already") is None
+    assert capture(s, text, **more).get("already") is None
+    if more.get("kind") == "log":
+        lines = show(s, first["id"])["text"].count("Restarted orders_daily")
+        assert (lines, again["at"], again["day"]) == (3, first["at"], first["day"])
+    else:
+        assert len(waiting(s)) == 3
+    with inline_session(modules=MODULES) as other:
+        assert capture(other, text, once="a1", **more)["already"] is True  # it outlives the session
+
+
+def test_a_file_is_sent_again_with_the_text_that_was_beside_it(s):
+    given = {"name": "slot.png", "text": "The plan", "once": "f1"}
+    first = ok(s.dispatch("inbox.capture_file", value=b"\x89PNG12", **given))
+    again = ok(s.dispatch("inbox.capture_file", value=b"\x89PNG12", **given))
+    assert (again["id"], again["already"], again["name"]) == (first["id"], True, "slot.png")
+    assert waiting(s) == ["slot.png"]
+
+
+def test_a_path_that_is_captured_again_by_its_word_is_not_copied_again(s, tmp_path):
+    file = tmp_path / "slots.txt"
+    file.write_text("WAL", encoding="utf-8")
+    first = capture(s, file=str(file), once="p1")
+    file.write_text("WAL and more", encoding="utf-8")
+    again = capture(s, file=str(file), once="p1")
+    assert (again["id"], again["already"], waiting(s)) == (first["id"], True, ["slots.txt"])
+
+
+def test_a_word_is_used_up_by_a_capture_and_not_by_a_refusal(s):
+    refused(s.dispatch("inbox.capture", text="a.example", kind="link", once="w"), "INVALID_PARAMS")
+    assert capture(s, "Call Anna", once="w").get("already") is None
+    for word in ("", "x" * 65, "two\nlines"):
+        refused(s.dispatch("inbox.capture", text="Another", once=word), "INVALID_PARAMS")
+    assert waiting(s) == ["Call Anna"]
+
+
+def test_what_was_found_again_is_named_as_it_is_now_or_as_it_was_typed(s):
+    made = capture(s, "Call Anna", once="w")
+    ok(s.dispatch("docs.rename", doc=made["id"], to="Call Bo"))
+    assert capture(s, "Call Anna", once="w")["name"] == "Call Bo"
+    ok(s.dispatch("inbox.delete", captures=[made["id"]]))
+    gone = capture(s, "Call Anna", once="w")
+    assert (gone["name"], gone["already"], waiting(s)) == ("Call Anna", True, [])
+    assert "Anna" not in str(rows("inbox", "SELECT * FROM once"))  # no word of the owner's
+
+
+def test_only_the_last_words_are_known(s, monkeypatch):
+    monkeypatch.setattr("toft_inbox.catalog.ONCE_KEPT", 2)
+    for word in ("a", "b", "c"):
+        capture(s, f"Thought {word}", once=word)
+    assert [row[0] for row in rows("inbox", "SELECT word FROM once ORDER BY rowid")] == ["b", "c"]

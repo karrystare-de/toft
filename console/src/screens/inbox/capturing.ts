@@ -34,7 +34,7 @@ export interface Taken { file: File; name: string; isPicture: boolean }
 export const taken = shallowReactive(new Map<string, Taken>())
 askBeforeLosing(() => taken.size > 0)
 
-const SAVE = 'inbox.capture'
+export const SAVE = 'inbox.capture'
 /** The place of its draft: the level's box has one, and each thing that a task is made about. It is of a
  * name and not of the thing itself, so it stays when that goes, and Personal's things have one here. */
 export const placeOf = ({ level, about, task }: Capturing): Place => (task === undefined || !about

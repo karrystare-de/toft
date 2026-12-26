@@ -56,7 +56,7 @@ def test_a_full_page_says_how_many_wait_in_all_and_global_only_that(start):
     [
         ("inbox/capture", {"text": "Call Anna fri", "kind": "task", "keep": ["fri"],
                            "read_on": "2026-12-24", "about": f"run:{A}"}, "inbox.capture"),
-        ("inbox/capture", {"text": "none"}, "inbox.capture"),
+        ("inbox/capture", {"text": "none", "once": "a-1"}, "inbox.capture"),
         ("inbox/sort", {"captures": [A], "as_": "problem", "initiative": "none",
                         "dry_run": True}, "inbox.sort"),
         ("inbox/sort", {"captures": [A, A], "suggested": True}, "inbox.sort"),
@@ -114,6 +114,42 @@ def test_a_task_about_a_thing_has_a_draft_of_its_own_also_about_one_of_personals
         assert browser.get(ACME + DRAFTS + "typed").json()["typed"]["texts"] == {
             "text": "Call Anna"
         }
+
+
+def test_a_capture_that_is_sent_again_finds_the_first_and_its_draft_is_gone():
+    make_tenants("acme")
+    with over_own_sessions() as browser:
+        of = "sent:0b9f5c1e-6a55-4c7e-9d1e-2f3a4b5c6d7e"
+        place = f"drafts/inbox.capture:{of}/"
+        body = {"text": "Call Anna", "once": of.removeprefix("sent:")}
+
+        def send(number: int) -> dict[str, Any]:
+            draft = {**writing("Call Anna", number), "of": of}
+            return browser.post(ACME + "inbox/capture", {**body, "draft": draft}).json()
+
+        first = send(2)
+        # nobody heard that it was captured, so its page keeps the text again, and sends it again
+        assert browser.post(ACME + place + "draft", writing("Call Anna", 4)).json()["kept"] is True
+        assert [one["of"] for one in browser.get(ACME + "inbox/left").json()["left"]] == [of]
+        again = send(6)
+        assert (again["id"], again["already"], "runs_made" in again) == (first["id"], True, False)
+        assert waiting(browser) == ["Call Anna"]
+        assert browser.get(ACME + "inbox/left").json()["left"] == []
+
+
+def test_what_was_sent_and_not_captured_is_listed_for_the_next_page():
+    make_tenants("acme")
+    with over_own_sessions() as browser:
+        browser.post(ACME + DRAFTS + "draft", writing("In the box"))
+        for of in ("sent:b", "sent:a", "about:run:x"):
+            typed = writing(f"Of {of}", kind="task", read_on="2026-12-24")
+            browser.post(f"{ACME}drafts/inbox.capture:{of}/draft", typed)
+        left = browser.get(ACME + "inbox/left").json()["left"]
+        assert [(one["of"], one["save"]) for one in left] == [
+            ("sent:b", "inbox.capture"), ("sent:a", "inbox.capture"),
+        ]  # fmt: skip
+        assert left[0]["texts"] == {"text": "Of sent:b", "kind": "task", "read_on": "2026-12-24"}
+        assert browser.get(MINE + "inbox/left").json()["left"] == []
 
 
 def test_a_refused_capture_is_still_the_draft(start):

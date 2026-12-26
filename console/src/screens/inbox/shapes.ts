@@ -8,6 +8,8 @@ export interface Captured {
   kind: Kind
   /** Whether anything was kept: not when the Library has the file already. */
   added?: boolean
+  /** It was sent before, and that made it: its answer never came. */
+  already?: boolean
   due?: string | null
   tags?: string[]
   /** Of a line in the log: its day, and the time in front of it. */

@@ -7,7 +7,7 @@ interface Body { texts?: Texts; was?: Texts; base?: number; writer?: string; num
 interface Row { texts: Texts | null; was: Texts | null; edit: number; writer?: string; number: number }
 const TAKES = ['texts', 'was', 'base', 'writer', 'number']
 /** The operation of a page's own route that saves a text. */
-const SAVES: Record<string, string> = { update: 'work.update', describe: 'artifacts.describe', note: 'dataset.annotate', capture: 'inbox.capture' }
+const SAVES: Record<string, string> = { update: 'work.update', describe: 'artifacts.describe', note: 'dataset.annotate', capture: 'inbox.capture', file: 'inbox.capture' }
 const AT = '2026-12-22T15:00:00.000+00:00'
 
 export class DraftServer {
@@ -56,6 +56,8 @@ export class DraftServer {
   }
   /** What it answers at `/drafts/…`; undefined for any other address. */
   answer(path: string, body: Body, keepalive = false): Response | undefined {
+    // screens/inbox.py: what was sent from a page that is gone, and is not captured
+    if (path.endsWith('/inbox/left')) return this.#say({ left: [...this.rows].filter(([at, { texts }]) => texts && at.startsWith('inbox.capture:sent:')).map(([at]) => this.typed(at)) })
     const [, at = '', what = ''] = /\/drafts\/([^/]+)\/(\w+)$/.exec(decodeURIComponent(path)) ?? []
     if (!at) return undefined
     if (what !== 'typed') this.asked.push({ at, path: what, body, keepalive })

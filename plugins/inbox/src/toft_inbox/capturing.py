@@ -9,12 +9,16 @@ one of those modules is its doctor's to find.
 
 **Nothing is refused for what it is called**: a title is its first line, cut when that is too long,
 with a number after it when another document has it. What is refused is what those modules refuse of
-the owner's words: a password in a title, a level that is archived. Then nothing is made."""
+the owner's words: a password in a title, a level that is archived. Then nothing is made.
+
+**The same capture can be sent again**: a page that got no answer can't know whether it was made. It
+gives each a word of its own (`once`), and the same word finds the first (`Capturing.before`)."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import PurePath
 from typing import Any
 
 from toft.contracts import Issue
@@ -22,6 +26,7 @@ from toft.core.descriptions import refuse_secret
 from toft.core.errors import HandlerError
 from toft.dispatch import Outcome, Request
 from toft_inbox.base import DOCUMENT, FILE, RUN, InboxHandler, InboxRead, Record, Report
+from toft_inbox.catalog import InboxCatalog
 from toft_inbox.params import CaptureFileParams, CaptureParams, DetailsParams, ReadParams, invalid
 from toft_inbox.words import Titled, is_address, lone_address, titled, without_scheme
 
@@ -90,10 +95,28 @@ class Capturing(Reading):
     """Base of what captures one thing."""
 
     safety_tier = "S1"
-    history_keys = ("id", "kind", "day", "at", "added")
+    history_keys = ("id", "kind", "day", "at", "added", "already")
+
+    def before(self, p: DetailsParams, called: str) -> Outcome | None:
+        """The capture that a call with the same `once` made: this one is that call, sent again by
+        a program that got no answer. It is `called` this when it is gone by now."""
+        if p.once is None or (its := InboxCatalog.existing(self.tenant)) is None:
+            return None
+        with its as catalog:
+            made = catalog.made_by(p.once)
+        if made is None:
+            return None
+        found = self.context.read("artifacts.find", ids=[made["id"]], level="all").report
+        name = next((one["name"] for one in found["artifacts"]), called)
+        report = {**made, "name": name, "already": True, "level": self.tenant.name}
+        return Outcome(report=report, artifacts=(made["id"],))
 
     def finish(self, request: Request[Any], made: Made, about: str | None) -> Outcome:
         record, report = Record(self.context, request), made.report
+        if (word := request.params.once) is not None:
+            told = {name: report[name] for name in ("id", *self.history_keys) if name in report}
+            with InboxCatalog.for_tenant(self.tenant) as catalog:
+                catalog.remember(word, told)
         if made.step is not None:
             record.did(made.id, **made.step)
         if about:
@@ -165,11 +188,15 @@ class Capture(Capturing):
                 "Pass its path: toft capture --file notes.pdf",
             )
         if p.file is not None:
+            if (before := self.before(p, p.title or PurePath(p.file.given).name)) is not None:
+                return before
             made = self.file("docs.library_add", p, text.strip(), file=p.file)
             return self.finish(request, made, p.about)
         says = titled(text)
         if says is None:
             raise invalid(NOTHING, SAY)
+        if (before := self.before(p, says.title)) is not None:
+            return before
         if kind == "log":
             if p.about:
                 raise invalid("a line of the log is linked to nothing", "Leave `about` out.")
@@ -232,6 +259,8 @@ class CaptureFile(Capturing):
         p = request.params
         text = (p.text or "").strip()
         self.unsaid(text, p.title, p.name)
+        if (before := self.before(p, p.title or p.name)) is not None:
+            return before
         made = self.file(
             "docs.library_put", p, text, name=p.name, bytes=p.bytes, value=request.value
         )

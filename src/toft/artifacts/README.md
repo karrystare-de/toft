@@ -405,6 +405,9 @@ A table goes by its own id, as another lake may have its name tomorrow. `was` ha
 `artifacts.typed` with a name finds the last draft of a table which was called so, and says in `of`
 which one that is.
 
+`artifacts.drafts` (hidden too) lists every draft of one operation. So a page can have several of one
+form at once, each `of` a name that it makes up: what was sent from quick capture and is not saved yet.
+
 - **`texts`** has what was typed, by param, and **`was`** what each said when it was begun. A text that
   is what it was is none, and a draft of none is gone; so is one that is sent without `texts`.
 - **Two that type at once** never replace each other's text (`DRAFT_STALE`): a page sends the `edit` it

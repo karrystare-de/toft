@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -14,6 +15,9 @@ WAITING = "waiting"  # what completes a capture: its title in the level's Inbox
 KIND = "document_kind"  # and a kind of document, as docs lists them
 
 Captured = Literal["note", "task", "idea", "link", "file", "log"]
+
+
+_ONCE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 def invalid(message: str, hint: str) -> HandlerError:
@@ -38,6 +42,20 @@ class DetailsParams(Params):
         default=False,
         metadata={"help": "Copy a file without asking, however large."},
     )
+    once: str | None = field(
+        default=None,
+        metadata={
+            "help": "A word of your own for this one capture, for a program that may send it "
+            "again: the same word finds the capture that it made, and makes no second one."
+        },
+    )
+
+    def __post_init__(self) -> None:
+        if self.once is not None and not _ONCE.fullmatch(self.once):
+            raise invalid(
+                "`once` is a word of 1 to 64 letters, digits, - and _",
+                "Make a new one for each capture, a UUID say.",
+            )
 
 
 @dataclass(frozen=True, kw_only=True)

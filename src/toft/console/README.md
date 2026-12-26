@@ -1194,7 +1194,8 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
 | `GET …/inbox`, `…/inbox/counts` | `inbox.list`, 500 at most, and `docs.kinds`; how many wait, for Global. No run |
 | `POST …/inbox/line` | `inbox.read`: what a text says while it is typed. No run |
-| `POST …/inbox/capture`, `…/inbox/file` | `inbox.capture`, with the `draft` it saves; `inbox.capture_file`, with the file as the body |
+| `POST …/inbox/capture`, `…/inbox/file` | `inbox.capture`, with the `draft` it saves; `inbox.capture_file`, with the file as the body. `once`: the word of its page for it, so that it is there once when it is sent again |
+| `GET …/inbox/left` | `artifacts.drafts`: what was sent from a page that is gone, and is not captured. No run |
 | `POST …/inbox/sort`, `…/inbox/delete` | `inbox.sort`, `inbox.delete`: of one or several, and their dry run |
 | `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |

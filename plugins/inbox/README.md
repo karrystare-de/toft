@@ -67,6 +67,9 @@ Plugin `toft-inbox` (import `toft_inbox`), module `inbox`.
   `--tenant personal` keeps one in personal. Without `--tenant` the CLI goes by `TOFT_TENANT`, then by
   your only employer tenant; with none of these it keeps nothing and says what to name
   (`TENANT_REQUIRED`), rather than guess.
+- **Sent twice, kept once.** A program that got no answer can't know whether the capture was made. Let
+  it give each a word of its own (`--once`, a UUID say) and send it again: the same word finds the
+  first capture (`already` in the report) and makes no second one. toft knows the last 1,000 words.
 - **What it is about** (`--about`) is linked with `related_to`. When that is gone, the capture is kept
   all the same, with the warning `NOT_LINKED`.
 - **Sorting** gives a capture its place and takes it out of the Inbox, one or a hundred at once:

@@ -29,7 +29,7 @@ const box = (page: ShownPage) => page.all('dialog.capture-box')
 const field = (page: ShownPage) => page.the('textarea', 'What to capture') as HTMLTextAreaElement
 const type = (page: ShownPage, text: string) => page.fill('What to capture', text)
 const kind = (page: ShownPage) => page.all('.capture-kinds [aria-pressed=true]').map((one) => one.textContent?.trim().replace(/Alt.*$/, '')).join()
-const saved = (page: ShownPage, what = 'capture') => page.of(`/inbox/${what}`, 'POST').map(({ path, body }) => ({ of: path.split('/')[3], ...body as object, draft: undefined }))
+const saved = (page: ShownPage, what = 'capture') => page.of(`/inbox/${what}`, 'POST').map(({ path, body }) => ({ of: path.split('/')[3], ...body as object, draft: undefined, once: undefined }))
 async function begin(answers: Answers = {}, address?: string, drafts?: DraftServer): Promise<ShownPage> {
   const page = await show(answers, address, drafts)
   await page.press(KEY)
@@ -367,25 +367,240 @@ describe('a file', () => {
   })
 })
 
+/** A server that answers a capture once the test says so, in the order they came. */
+function slowly() {
+  const waits: ((said: unknown) => void)[] = []
+  return {
+    answers: { [`POST ${at('capture')}`]: () => new Promise((done) => { waits.push(done) }) } as Answers,
+    now: () => waits.length,
+    say: async (n: number, said: unknown = { ...REAL.inbox.made.note, name: 'One', ...undoneBy() }) => { waits[n]?.(said); await settled() },
+  }
+}
+const words = (page: ShownPage) => saved(page).map((one) => (one as { text?: string }).text)
+const onces = (page: ShownPage) => page.of('/inbox/capture', 'POST').map(({ body }) => (body as { once?: string }).once)
+const going = (page: ShownPage) => page.all('.capture-sent').map((one) => (one.textContent ?? '').replace(/\s+/g, ' ').trim())
+const sentDrafts = (page: ShownPage) => [...page.drafts.rows].filter(([of, { texts }]) => of.startsWith('inbox.capture:sent:') && texts).map(([, { texts }]) => texts?.text)
+/** The browser's page goes, and a new one is opened on the same console. */
+async function reload(page: ShownPage, answers: Answers = {}): Promise<ShownPage> {
+  window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  window.dispatchEvent(new Event('pagehide'))
+  await settled()
+  const { drafts } = page
+  close()
+  const again = await show(answers, '/l/acme/runs', drafts)
+  await again.press(KEY)
+  return again
+}
+
 describe('kept open for the next one', () => {
-  it('it is empty at once, and has what is typed while the last one is saved', async () => {
-    const answers: ((said: unknown) => void)[] = []
-    const page = await begin({ [`POST ${at('capture')}`]: () => new Promise((done) => { answers.push(done) }) })
+  it('it is empty at once, and what is typed next is a draft of its own from then on', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
     await page.press('Alt+K')
     await type(page, 'One')
     await page.press('Ctrl+Enter')
-    expect(field(page).value).toBe('')
+    expect([field(page).value, field(page).readOnly, box(page).length]).toEqual(['', false, 1])
+    expect(going(page)).toEqual([expect.stringContaining('On its way: “One”')])
     await type(page, 'Two')
-    answers[0]?.({ ...REAL.inbox.made.note, ...undoneBy() })
+    await later(2500) // One is still being saved
+    expect(page.drafts.row('inbox.capture').texts).toMatchObject({ text: 'Two' })
+    await slow.say(0)
+    await later(2500)
+    expect([field(page).value, going(page), page.drafts.row('inbox.capture').texts?.text]).toEqual(['Two', [], 'Two'])
+    expect(sentDrafts(page)).toEqual([])
+  })
+  it('three that are sent quickly arrive as three, in their order, one after the other', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await page.press('Alt+K')
+    for (const text of ['One', 'Two', 'Three']) {
+      await type(page, text)
+      await page.press('Ctrl+Enter')
+    }
+    expect([words(page), going(page).length]).toEqual([['One'], 3])
+    expect(sentDrafts(page)).toEqual(['Two', 'Three']) // they wait, and are kept while they do
+    await slow.say(0)
+    expect(words(page)).toEqual(['One', 'Two'])
+    await slow.say(1)
+    await slow.say(2)
+    expect([words(page), going(page), field(page).value]).toEqual([['One', 'Two', 'Three'], [], ''])
+    expect(new Set(onces(page)).size).toBe(3)
+    await later(3000)
+    expect([...page.drafts.rows.values()].filter(({ texts }) => texts)).toEqual([])
+  })
+  it('one that is refused is shown beside what is typed now, and can be sent again as it was', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await page.press('Alt+K')
+    await page.press('Alt+T')
+    await type(page, 'One')
+    await page.press('Ctrl+Enter')
+    await type(page, 'Two')
+    await slow.say(0, refused(409, 'TITLE_TAKEN', 'it is taken', 'Change it.'))
+    expect(field(page).value).toBe('Two')
+    expect(going(page)).toEqual([expect.stringMatching(/^Not captured: “One”.*it is taken.*Change it/)])
+    await later(3000)
+    expect([page.drafts.row('inbox.capture').texts?.text, sentDrafts(page)]).toEqual(['Two', ['One']])
+    expect(page.button('Put it in the box').getAttribute('aria-disabled')).toBe('true')
+    await page.click(page.button('Capture it'))
+    expect([words(page), new Set(onces(page)).size, field(page).value]).toEqual([['One', 'One'], 1, 'Two'])
+    expect(saved(page)[1]).toMatchObject({ kind: 'task' })
+    await slow.say(1)
+    expect([going(page), field(page).value]).toEqual([[], 'Two'])
+  })
+  it('one that is refused goes back into the box when nothing is typed there, and later on by its button', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await page.press('Alt+K')
+    await type(page, 'One')
+    await page.press('Ctrl+Enter')
+    await slow.say(0, refused(409, 'NO', 'no', 'no'))
+    expect([field(page).value, going(page)]).toEqual(['One', []])
+    expect(page.the('dialog.capture-box .error', '').textContent).toContain('NO')
+    await page.press('Ctrl+Enter')
+    await type(page, 'Two')
+    await slow.say(1, refused(409, 'NO', 'no', 'no'))
+    await page.press('Ctrl+Enter') // Two
+    expect(field(page).value).toBe('')
+    await page.click(page.button('Put it in the box'))
+    expect([field(page).value, going(page).length]).toEqual(['One', 1]) // Two is on its way
+    await later(3000)
+    expect(page.drafts.row('inbox.capture').texts?.text).toBe('One')
+  })
+  it('one that is refused can be thrown away, and Undo has it again', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await page.press('Alt+K')
+    await type(page, 'One')
+    await page.press('Ctrl+Enter')
+    await type(page, 'Two')
+    await slow.say(0, refused(409, 'NO', 'no', 'no'))
+    await page.click(page.button('Discard'))
+    await later(100)
+    expect([going(page), sentDrafts(page), field(page).value]).toEqual([[], [], 'Two'])
+    await page.press('Alt+Z')
+    await later(100)
+    expect([going(page).length, sentDrafts(page)]).toEqual([1, ['One']])
+  })
+  it('a second press of a hand that is still on the keys says nothing of an empty box', async () => {
+    const page = await begin()
+    await page.press('Alt+K')
+    await type(page, 'One')
+    await page.press('Ctrl+Enter')
+    await later(150)
+    await page.press('Ctrl+Enter')
+    expect(page.all('dialog.capture-box .error')).toEqual([])
+    expect(words(page)).toEqual(['One'])
+  })
+})
+
+describe('a page that goes while something is on its way', () => {
+  it('leaves what is typed now and what was sent, each as its own', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await page.press('Alt+K')
+    for (const text of ['One', 'Two']) {
+      await type(page, text)
+      await page.press('Ctrl+Enter')
+    }
+    await type(page, 'Three')
+    const again = await reload(page)
+    expect(field(again).value).toBe('Three')
+    expect(going(again)).toEqual([expect.stringMatching(/not captured: “(One|Two)”/), expect.stringMatching(/not captured: “(One|Two)”/)])
+  })
+  it('has what was sent and is not captured in the box of the next page: it is captured with one press, by the same word', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await page.press('Alt+T')
+    await type(page, 'Call Anna fri')
+    await later(200)
+    await page.press('Ctrl+Enter')
+    const [once] = onces(page)
+    const again = await reload(page)
+    expect(field(again).value).toBe('')
+    await again.click(again.button('Capture it'))
+    expect(saved(again)).toEqual([{ of: 'acme', text: 'Call Anna fri', kind: 'task', read_on: '2026-12-22' }])
+    expect(onces(again)).toEqual([once])
+    expect(going(again)).toEqual([])
+    await later(3000)
+    expect(sentDrafts(again)).toEqual([])
+  })
+  it('has nothing left there of one that was captured after all', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await type(page, 'One')
+    await page.press('Ctrl+Enter')
+    window.dispatchEvent(new Event('pagehide'))
     await settled()
-    expect([field(page).value, box(page).length]).toEqual(['Two', 1])
+    expect(sentDrafts(page)).toEqual(['One'])
+    await slow.say(0) // the console did it, and dropped its draft
+    const again = await reload(page)
+    expect([field(again).value, going(again)]).toEqual(['', []])
+  })
+  it('says no more of one that is captured while its line shows', async () => {
+    const page = await begin(slowly().answers)
+    await type(page, 'One')
+    await page.press('Ctrl+Enter')
+    const again = await reload(page)
+    expect(going(again).length).toBe(1)
+    for (const of of again.drafts.rows.keys()) if (of.includes('sent:')) again.drafts.put(of, null, {}) // by the request of the page that is gone
+    await later(3000)
+    expect([going(again), box(again).length]).toEqual([[], 1])
+  })
+})
+
+describe('a save that takes long', () => {
+  it('is said to be on its way when the box is opened again, and not that it was not captured', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await type(page, 'One')
+    await page.press('Ctrl+Enter')
+    await page.press('Escape')
+    await page.press(KEY)
+    expect([field(page).value, page.text.includes('it was not captured')]).toEqual(['', false])
+    expect(going(page)).toEqual([expect.stringContaining('On its way: “One”')])
     await later(500)
     await page.press('Ctrl+Enter')
-    answers[1]?.(refused(409, 'NO', 'no', 'no'))
-    await type(page, 'Three')
-    await settled()
-    expect(field(page).value).toBe('Two\nThree')
-    expect(saved(page).map((one) => (one as { text?: string }).text)).toEqual(['One', 'Two'])
+    await type(page, 'One') // the very same once more is that one
+    await page.press('Ctrl+Enter')
+    await slow.say(0)
+    expect([words(page), box(page).length, slow.now()]).toEqual([['One'], 0, 1])
+  })
+  it('is sent again by itself while the level is busy, by the same word, and the next one can be typed', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await type(page, 'One')
+    await page.press('Ctrl+Enter')
+    expect(field(page).readOnly).toBe(true)
+    await slow.say(0, refused(503, 'CATALOG_BUSY', 'another program holds acme’s catalog', 'Close it.'))
+    expect([field(page).value, field(page).readOnly, box(page).length]).toEqual(['', false, 1])
+    expect(going(page)).toEqual([expect.stringMatching(/^Not captured yet: “One”.*another program holds acme’s catalog.*sent again/)])
+    await later(1500)
+    expect([words(page), new Set(onces(page)).size]).toEqual([['One', 'One'], 1])
+    await slow.say(1)
+    expect([going(page), notice.value?.text, box(page).length]).toEqual([[], 'Captured to acme’s Inbox, as a note: One', 0])
+  })
+  it('that ends while the next one is typed leaves the box to that', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await type(page, 'One')
+    await page.press('Ctrl+Enter')
+    await slow.say(0, refused(503, 'CATALOG_BUSY', 'busy', 'Close it.'))
+    await type(page, 'Two')
+    await later(1500)
+    await slow.say(1)
+    expect([box(page).length, field(page).value, document.activeElement === field(page)]).toEqual([1, 'Two', true])
+  })
+  it('that gets no answer at all is sent again too, and says so when the box is closed', async () => {
+    let times = 0
+    const page = await begin({ [`POST ${at('capture')}`]: () => { if ((times += 1) === 1) throw new TypeError('no connection'); return { ...REAL.inbox.made.note, name: 'One', already: true } } })
+    await type(page, 'One')
+    const sent = page.press('Ctrl+Enter')
+    await page.press('Escape')
+    await sent
+    expect(notice.value).toMatchObject({ failed: true, text: expect.stringMatching(/^Not captured to acme’s Inbox yet/) as string })
+    await later(1500)
+    expect([words(page).length, new Set(onces(page)).size, notice.value?.text]).toEqual([2, 1, 'Captured to acme’s Inbox, as a note: One'])
   })
 })
 

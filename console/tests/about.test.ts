@@ -36,7 +36,7 @@ async function to(address: string): Promise<void> {
 }
 const text = (page: ShownPage) => (page.the('textarea', 'What to capture') as HTMLTextAreaElement).value
 const says = (page: ShownPage) => page.all<HTMLInputElement>('.capture-about input').map((one) => `${one.checked ? 'x' : '-'} ${one.closest('label')?.querySelector('span')?.textContent}`)
-const sent = (page: ShownPage) => page.of('/inbox/capture', 'POST').map(({ body }) => { return Object.fromEntries(Object.entries(body as object).filter(([name]) => name !== 'draft')) as Record<string, unknown> })
+const sent = (page: ShownPage) => page.of('/inbox/capture', 'POST').map(({ body }) => { return Object.fromEntries(Object.entries(body as object).filter(([name]) => !['draft', 'once'].includes(name))) as Record<string, unknown> })
 const boxes = (page: ShownPage) => page.all('dialog.capture-box').length
 
 describe('what is captured over a run', () => {
