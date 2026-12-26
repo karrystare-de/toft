@@ -391,6 +391,16 @@ def test_what_is_wrong_with_a_lake_is_not_said_to_who_looks_for_a_column(start):
     assert len(said["artifacts"]) == 4 and said["warnings"] == []
 
 
+def test_it_is_not_all_while_another_page_still_lists_the_tables_of_personal(start):
+    up = start(LAKE)
+    listing = up.console.columns._levels["personal"] = _Level()
+    with listing.turn:
+        said = told(up, "columns", "text=customer")
+        assert len(said["artifacts"]) == 2 and (said["left"], said["at"]) == (None, None)
+    said = told(up, "columns", "text=customer")
+    assert said["left"] == 0 and said["at"]
+
+
 def test_a_table_with_no_artifact_is_found_and_no_filter_keeps_it(start):
     up = start({**LAKE, "artifacts.find": {"artifacts": [artifact("O")]}})
     names = [one["name"] for one in told(up, "columns", "text=customer")["artifacts"]]
