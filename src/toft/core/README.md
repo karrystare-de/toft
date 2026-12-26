@@ -1021,6 +1021,9 @@ between its parts, and `1.50` as `1.5`.
   what `parse_json` gives, a column of the type JSON, and a list, a struct or a map that holds one.
   DuckDB reads such a value again, so its `to_json` gives `19.99` for `19.990000000000000000001`.
   Here too only a number that would lose digits is written in another way than DuckDB's.
+- **A NaN or an infinite number** in a DOUBLE comes out as DuckDB writes it, `NaN` or `Infinity`. That
+  is no JSON, so another program may refuse it, and `json_valid` of the struct or the list it is in
+  does not find it. Leave it out before: an error or a null here would change what pipelines write.
 - **What it costs** is nothing for a value with no JSON in it. For one that is JSON it is what
   `parse_json` costs, and for JSON in a list up to five times that.
 
