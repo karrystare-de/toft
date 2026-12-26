@@ -398,7 +398,7 @@ const own = computed(() => found.value?.days ?? [])
       <KeyButton v-if="found && hasNotes" act="intoNotes" :unavailable="found.document ? null : fixed" @press="emit('notes', found)">{{ found.document ? 'Open its notes' : 'Make notes' }}</KeyButton>
     </div>
     <div v-if="isOpen && !fixed" class="muted small"><KeptLine v-if="draft.keeper && draft.text" :state="draft.keeper.state" esc /><template v-else>Esc keeps what you typed, and closes this.</template></div>
-    <div class="row">
+    <div class="row entry-last">
       <KeyButton v-if="found && !fixed" act="remove" look="danger" :unavailable="making" @press="isSeries && found.on ? (removing = true) : take(isSeries ? 'every' : null)">Remove</KeyButton>
       <span class="grow" />
       <KeyButton v-if="draft.text && isOpen && !fixed" act="discard" @press="discard">Discard</KeyButton>

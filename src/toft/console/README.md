@@ -246,14 +246,14 @@ address for good, stop the console and delete `console.json`.
     days of one that repeats. What you type is kept, as everywhere.
   - *To move an entry,* drag it, or press `Space` on it, then the arrows: a quarter of an hour, or a day.
     `Shift` with them makes it longer or shorter, `Space` or `Enter` sets it down, `Esc` puts it back.
-  - *One that repeats* asks **only that day** (`Enter`) or **every one** (`Alt`+`Y`). A day that was changed by
-    itself stays when the others change, and the answer names it. Under **Days of their own** is each
-    of them, with **Make it like the others**.
+  - *One that repeats* asks whether you mean that day alone (`Enter`) or **Every one** (`Alt`+`Y`). A day that
+    was changed by itself stays when the others change, and the answer names it. The form lists them
+    under *Days of their own*, each with **Make it like the others**.
   - *Times are this computer's.* An entry of another time zone says which, and one that lasts through a
     change of the clocks says so in its box.
   - *Beside this week and the next ones* stand your **free hours**, each one press from a time block, and what is
     **due with no time set aside**, with **Find an hour**.
-  - **Import a calendar…** (`Alt`+`S`) takes an `.ics` file, picked, dropped or by its path. It shows first
+  - **Import .ics…** (`Alt`+`S`) takes an `.ics` file, picked, dropped or by its path. It shows first
     what it would add, what is here already and what it leaves out, and why. Nothing here is changed by it, and
     toft keeps no tie to the calendar.
 - **Tabs, and two pages side by side.** `Alt`+`A` opens the page in a new tab, `Alt`+`J` beside

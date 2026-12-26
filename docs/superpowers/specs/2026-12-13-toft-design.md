@@ -8547,7 +8547,6 @@ An idea is on E and not on I, as Edge keeps Alt+I for itself in a text *(call, t
 | Cancel what runs, close a cursor | Alt+C |
 | Open its run; open it in VS Code | Alt+O |
 | Test code; check a contract or a connection | Alt+S; Alt+K |
-| Join a meeting; into its notes; import a calendar file | Alt+C; Alt+E; Alt+S |
 | Go on with mine; with the other; discard what was typed | Alt+Y; Alt+N; Alt+L |
 | Save as a preset | Alt+P |
 | Previous; next; the newest | Alt+P; Alt+F; Alt+N |
