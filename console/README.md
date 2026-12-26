@@ -28,7 +28,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/levels.ts` | The levels there are. `pageIn(level, 'runs', id)`: every page's address (ESLint refuses one built by hand). |
 | `src/tones.ts` | The colour of a level. `toneOf`: the class (`tone-blue`) that gives an element and what is in it `--tone`, whose two values, light and dark, are in `style.css`. `iconOf`: the browser tab's icon. A new colour needs its line in both and in `TenantColour` (`toft/core/tenant.py`), at the same place: `tests/contrast.test.ts` and `tests/unit/console/test_tenants_screen.py` hold the three together, and the first refuses one that is hard to read, or too near another for eyes that see no red or no green. The tenant list needs no migration for it, and the one that gave the colours stays as it is: a toft that doesn't know the colour goes on with the list, and draws that tenant in grey (`tone-none`) under the colour's name. |
 | `src/othertabs.ts` | Tells the other tabs of the browser that the levels changed, as a tab that nobody sees asks for nothing and still shows its icon. |
-| `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `load.ts` does that. `exact.ts`: a text in, and the same one out. `links.ts`: where a `[[link]]` is, and following one; what it names is the server's to say. `sections.ts`: where a section and a code block start. `diagrams.ts`: the drawing under a Mermaid block. `untaken.ts`: says when an exception kept a letter out of the text. `language`: Markdown (`look.ts`) or SQL (`sql.ts`). For SQL, `tokens.ts` splits a text as its engine does, `statements.ts` cuts it into statements, and `box.ts` has the keys, what a run would send, and the word that is wrong. |
+| `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `load.ts` does that. `exact.ts`: a text in, and the same one out. `links.ts`: where a `[[link]]` is, and following one; what it names is the server's to say. `sections.ts`: where a section and a code block start. `starts.ts`: where a text opens. `near.ts`: which lines show their Markdown signs, `preview.ts` what the others show instead, with `tables.ts`, `ticks.ts` and `code.ts`. What a key writes: `lists.ts` (Enter), `ticks.ts`, `emphasis.ts` (bold, italic), `cells.ts` (Tab, rows, columns), `menu.ts` (the `/` menu), `sheets.ts` (cells from Excel). `held.ts`: what a held or a second Enter must not write. `diagrams.ts`: the drawing under a Mermaid block. `untaken.ts`: says when an exception kept a letter out of the text. `language`: Markdown (`look.ts`) or SQL (`sql.ts`). For SQL, `tokens.ts` splits a text as its engine does, `statements.ts` cuts it into statements, and `box.ts` has the keys, what a run would send, and the word that is wrong. |
 | `src/diagrams/` | Mermaid diagrams. `render.ts` alone knows Mermaid: a text in, a picture or a fault out. It runs in a worker (`worker.ts`), which `draw.ts` starts with the first diagram, asks for one at a time, and ends when one takes over 4 seconds, when the worker does not start in 10, and when the console is gone. |
 | `src/graph/` | A graph of artifacts, on screen 13 and on an artifact's page: `GraphPicture.vue` is the one part that shows one, `NeighboursGraph.vue` an artifact's own. `draw.ts` alone knows Cytoscape.js, which is loaded with the first graph (`load.ts`), and writes the names. `layout.ts` says where each goes, the same each time, in turns that leave the page free; `places.ts` keeps it while the page is open. `look.ts` has the colours, and the words that say the same. |
 | `src/screens/documents/keeper.ts` | `keepText`: what keeps a document's text as it is typed, also once its page was left. The one place that sends one. |
@@ -274,7 +274,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 - **What an editor shows is in a tree of its own** (a shadow root): there CodeMirror's styles are
   sheets made by script, which the Content-Security-Policy allows, so it stays as strict as it is.
   `src/style.css` doesn't reach in: `src/editor/look.ts` does, with the page's colours by name. A
-  key the editor takes is not the page's too (`defaultPrevented`), and `Tab` always leaves it.
+  key the editor takes is not the page's too (`defaultPrevented`), and `Tab` leaves it, but in a table,
+  where `Esc` comes first.
   The page knows each such key (`usePartKeys`), so that nothing else there takes it.
 - **What a picture shows, a list says**: a graph is a `listbox` whose options are its artifacts, and
   the arrows, Enter and Esc go through it. Cytoscape.js would write a `<style>` in the page, which the
@@ -294,6 +295,20 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   and names are taken from it. JupyterLab asks for the keyboard whenever it likes, and gets it only
   once the reader is in there. Look at this again in a real browser with another JupyterLab: a test has
   no second page.
+- **A look never changes a text.** What `preview.ts` shows is decorations over the letters: nothing of it is a
+  change, and no sign is put in, taken out or laid out again unless a key asked for that. A key that writes
+  is one transaction with `isolateHistory`, so that one undo takes it back, does nothing in a read-only text, and
+  leaves the rest of the line alone. `tests/documents.test.ts` types a document letter by letter and compares what
+  the server got: give a new helper its line there.
+- **Where to hook in to the editor.** Offering something as it is typed (`[[`): a field and a tooltip as `menu.ts`
+  has them, which opens only for what is typed, and writes nothing until something is chosen; `held.ts`'s
+  `spend` keeps a held Enter from writing a line after that. What a line shows in place of its text (a card, a preset): a part of
+  `preview.ts`, inside the line and never a block of its own (see the next point), and only where `isBare` says no.
+  Going to a place in an open text: `Editor.goTo`, which takes a heading; a hit needs one that takes a
+  place. As a text opens, `comeIn` in `EditorBox.vue` says which comes first: a heading that was asked for,
+  where this visit left it, then `startOf`. Something in `/`: a line in `BLOCKS` or `itemsAt`,
+  and in the table of `src/toft/console/README.md`, which `tests/menu.test.ts` reads. Its text in full is `Editor.text`; a print shows
+  the signs of no line, as none has the focus.
 - **CodeMirror reads a typed letter back from the page**, and 6.44.5 still forgets the line break
   behind a block (`block: true`) that stands between two lines. So a drawing stands in its fence's
   last line. The gap above the drawn part of a long text is such a block as well: when several lines

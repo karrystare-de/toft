@@ -9196,6 +9196,52 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   turned into a real task, linked both ways (never automatically); print (and so save as PDF)
   and copy a link to any document.
 
+**What it shows, and what a key writes** *(calls, ticket 58)*:
+
+- **A look, never a change.** Signs are hidden by decorations over the text; nothing is put in, taken out
+  or laid out again unless a key asks for it, and each such key is one step to undo. The signs show on the lines
+  the cursor or a selection touches, while the text has the focus. What Ctrl+F finds in a hidden sign
+  shows, as its line is the selected one. A picture of another address is not loaded.
+- **Enter** goes on with a list, a checklist or a quote, and on an empty line ends it, one level at a time.
+  Later numbers stay as they are: to number them anew would change lines nobody touched. Shift+Enter is a
+  line end alone. **Ctrl+.** ticks a line (Ctrl+Enter opens a link already). Ctrl+B and Ctrl+I give each picked line its own signs.
+- **The `/` menu** opens only for a `/` that is typed at a line's start or after a space, and never in code.
+  With the `/` alone, Enter is a line end: a line that ends in `/` must be possible to type. A held Enter,
+  or a second one right after a choice, writes nothing.
+- **Tab** goes from cell to cell in a table, and leaves the text everywhere else, as in every field. In a table
+  Esc, then Tab leaves it.
+- **A range from Excel** becomes a table only when what was copied is one table and nothing else. `|` in a cell is
+  written `\|`, a line end in it `<br>`.
+- **Code** is coloured by `@codemirror/legacy-modes`, one small part for each language, loaded when a text shows
+  one; SQL by the reader that queries have. A block of SQL over 20,000 letters stays without colours.
+- **Spelling** is the browser's own, off in code, addresses and links. toft can't see whether the
+  browser sends the text away for it (Microsoft Editor does), so the README says how to keep it here.
+
+A table is shown as **the text itself, laid out by CSS**, and not as a drawn table in its place. Both were
+built and measured in Edge:
+
+| | The text, laid out | A drawn table |
+| --- | --- | --- |
+| What is below moves as the cursor enters | 0 px | 17 px |
+| Up and down | go through every row | jump over the table |
+| A click | puts the cursor at that letter | puts it at the table's start |
+| A letter in 40 columns | 3.3 ms | 2.9 ms |
+| Tab, and an input method | the browser's own | to be written anew |
+
+A drawn table also is a block in the text, for which CodeMirror 6.44.5 forgets a line break when several lines
+are composed. The cost of the other: columns are 3 to 44 letters wide, by the longest cell, and a cell
+that is longer wraps.
+
+**Where a document opens** *(calls, ticket 58)*: at the line and letter where its cursor last was, with the cursor in
+the text. A heading that a link names comes before that, then the place this visit left (Back). Today's
+log opens at the end of its Log section, a document nobody opened yet under its first heading. The place is
+**two numbers in the `docs` catalog**, one row a document, written 2 seconds after the cursor rests and as the
+page is left, in no run (`docs.place`). The page's memory was the other way: simpler, but it ends with
+the tab, and the owner opens a document again the next day. The list of what was opened last (`artifacts`) drops old
+rows, so it can't keep it either. The text takes the focus only when the reader went to the page and is still at
+its start: not from a link or box that has it, not in the page beside another, not in a text that can't be
+changed. Keys that were pressed before the text was there write nothing in it.
+
 **Ctrl+S keeps a version at once** *(ticket 119)*, in a document, a daily log and a design. The focus and
 the cursor stay, and the notice says which version it is and offers "Name it" (Alt+D): that names the
 version it tells of, not what was typed since, and gives the focus back to the text. With nothing new it

@@ -787,6 +787,21 @@ it('changes its title, kind, fields and place, each with its Undo', async () => 
   expect(now.status).toBe('active')
 })
 
+it('shows what the kind of a document has as fields of a form over the text, and none of it in the text', async () => {
+  const page = await show({ [`POST ${AT}/${ID}/fields`]: ({ body }: Asked) => leaves({ fields: { ...now.fields, ...(body as { fields: object }).fields } })() })
+  const status = page.the('label', 'Status').querySelector('select')
+  expect([status?.value, [...status?.options ?? []].map(({ value }) => value)]).toEqual(['accepted', DOCS.words.kinds.find(({ name }) => name === 'decision')?.fields[0]?.choices])
+  const box = page.all('.editor')[0] as HTMLElement
+  expect(status && box.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+  await page.fill('Status', 'superseded')
+  expect(posted(page, 'fields')).toEqual([]) // picked, and not set yet
+  await page.press('Alt+K')
+  expect([posted(page, 'fields'), page.the('label', 'Status').querySelector('select')?.value]).toEqual([[{ fields: { status: 'superseded' } }], 'superseded'])
+  await later(6000)
+  expect([editor(page).state.doc.toString(), now.text]).toEqual([TEXT.replace('\r', ''), TEXT])
+  expect([posted(page, 'draft'), box.shadowRoot?.textContent?.includes('superseded')]).toEqual([[], false])
+})
+
 it('compares two versions, only the lines that changed, and brings the older one back', async () => {
   const page = await show()
   await page.press('Alt+S')

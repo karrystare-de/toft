@@ -130,7 +130,7 @@ usePartKeys({
       ['Line in, line out', 'Ctrl+] | Ctrl+['], ['Pick the next same word', 'Ctrl+D'], ['Undo what was typed', 'Ctrl+Z'], ['Type it again', 'Ctrl+Y'],
     ] as const),
     ['Copy the code the cursor is in', 'Ctrl+Shift+H'],
-    ['To the next cell of a table, and behind the last to a new row; back', 'Tab | Shift+Tab'],
+    [props.readOnly ? 'To the next cell of a table, and back' : 'To the next cell of a table, and behind the last to a new row; back', 'Tab | Shift+Tab'],
     ['Go to a line', 'Ctrl+Alt+G'], ['Leave it; in a table press Esc first', 'Tab'],
   ],
 })
@@ -148,7 +148,7 @@ defineExpose({ focus, goTo })
     <p v-if="open" class="muted small editor-foot">
       <template v-if="leftOut">{{ leftOut }} </template>
       <template v-if="readOnly">Read-only here. Ctrl+F finds in the text, Ctrl+Enter opens the [[link]] the cursor is in.</template>
-      <template v-else>Markdown. Tab leaves the text, Alt+E goes to it, and F1 shows its keys. Ctrl+Enter opens the [[link]] the cursor is in. Paste or drop a file, and the text shows it.</template>
+      <template v-else>Markdown, and / puts in what you pick. Tab leaves the text (in a table press Esc first), Alt+E goes to it, and F1 shows its keys. Ctrl+Enter opens the [[link]] the cursor is in. Paste or drop a file, and the text shows it.</template>
     </p>
   </section>
 </template>

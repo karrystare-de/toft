@@ -139,6 +139,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   changes nothing makes none, and a name given then goes to the last version. `docs.name_version`
   names any version, or gives it another name: `toft docs name-version "Kafka naming" 2 "as sent"`.
   What was typed since stays a draft. `show` gives the draft when there is one. `restore`, `delete` and `archive` leave it as it is.
+- **Where the cursor was.** `docs.place` (hidden, for a page) keeps a `line` and a `letter` for a document,
+  in no run, and `show` gives them back as `place`, so that its page opens there. It changes nothing
+  else: not the text, its `edit`, nor when it was changed. Its rows go with the document, and are in a backup. A tenant
+  can't keep one for personal's document. A line that the text no longer has is the caller's to settle.
 - **Two writers never replace each other's text in silence.** `show`, `draft` and `save` give the
   document's `edit`, a number that goes up with each change of its text. A caller sends it back as
   `base`: when someone else wrote since, its text is refused (`DRAFT_STALE`) and nothing changes.

@@ -1,5 +1,7 @@
 // The `/` menu of a text (`menu.ts`): when it opens, what it puts in, and that it writes nothing else.
 // `¦` is the cursor.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { EditorView } from '@codemirror/view'
 import { describe, expect, it, vi } from 'vitest'
 import { editorNow, now, opened, pressIn, typeIn, useEditors } from './hands'
@@ -50,7 +52,24 @@ describe('it opens', () => {
   })
 })
 
+/** What the console's README says each choice writes: `⏎` is a line end there. */
+const README = readFileSync(join(__dirname, '../../src/toft/console/README.md'), 'utf-8')
+const TOLD = [...README.matchAll(/^ *\| (`\/.*?) \| (.*) \|$/gm)].flatMap(([, typed = '', writes = '']) => {
+  const ways = [...writes.matchAll(/(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g)].map(([, , way = '']) => way.replaceAll('\\|', '|').replaceAll('⏎', '\n').replace(/^ (`.*`) $/s, '$1'))
+  return [...typed.matchAll(/`(\/[\w ]+)`/g)].map(([, word = ''], at): [string, string | undefined] =>
+    [word, /^.(callout|tip|important|warning|caution)$/.test(word) ? ways[0]?.replace('NOTE', at ? word.slice(1).toUpperCase() : 'NOTE') : ways[at]])
+}).filter(([word]) => word !== '/file') // it asks for one: intext.test.ts
+
 describe('Enter', () => {
+  it('has a line in the README for each choice', async () => {
+    expect(TOLD.map(([word]) => word.slice(1))).toEqual(['heading 1', 'heading 2', 'heading 3', 'table', 'checklist', 'code', 'sql', 'python', 'diagram', 'callout', 'tip', 'important', 'warning', 'caution', 'link'])
+  })
+  it.each(TOLD)('puts in what the README says of %s', async (typed, writes) => {
+    const view = opened('¦')
+    await typeIn(view, typed)
+    pressIn(view, 'Enter')
+    expect(now(view)).toBe(writes)
+  })
   it.each([
     ['with a / alone is a line end', '¦', '/', '/\n¦'], ['with nothing that fits, too', '¦', '/etc', '/etc\n¦'], ['in a path in a list goes on with the list', '- ¦', '/etc', '- /etc\n- ¦'],
     ['puts in a heading', '¦', '/h2', '## ¦'], ['a table', '¦', '/table', '| ¦ |  |\n| --- | --- |\n|  |  |'], ['a checklist', '¦', '/check', '- [ ] ¦'], ['the box of a line of a list', '- ¦', '/check', '- [ ] ¦'],

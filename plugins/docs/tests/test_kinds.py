@@ -8,7 +8,7 @@ import toft_docs.handlers
 from toft.artifacts.catalog import Stage
 from toft_docs.kinds import KINDS, StageName
 
-from .conftest import TEXT, new, ok, refused, show
+from .conftest import TEXT, new, ok, refused, runs, show
 
 
 def test_a_kind_can_be_given_later_and_keeps_what_was_written(s):
@@ -86,6 +86,15 @@ def test_a_kinds_fields_are_set_by_name_and_value(s):
     assert show(s, idea)["fields"] == {"stage": "reusable"}
     archived = ok(s.dispatch("docs.set_fields", doc=idea, fields={"stage": "archived"}))
     assert archived["status"] == "archived"
+
+
+def test_a_change_of_a_field_is_a_run_of_its_own_and_never_in_the_text(s):
+    id_ = new(s, kind="decision")
+    before = len(runs())
+    ok(s.dispatch("docs.set_fields", doc=id_, fields={"status": "accepted"}))
+    assert [op for op, caller in runs()[before:] if caller is None] == ["docs.set_fields"]
+    shown = show(s, id_)
+    assert (shown["fields"], shown["text"]) == ({"status": "accepted"}, TEXT)
 
 
 def test_a_field_the_kind_has_not_or_a_value_it_does_not_take_is_refused(s):
