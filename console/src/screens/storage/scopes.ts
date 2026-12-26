@@ -3,6 +3,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { get, inLevel, post } from '../../api'
 import type { Choice } from '../../components/ChoiceRow.vue'
 import { notActive } from '../../levels'
+import { holds, wordsOf } from '../../marks'
 import { attempt } from '../../notices'
 import { usePoll } from '../../poll'
 import { useKept } from '../../visits'
@@ -52,11 +53,10 @@ export type Filters = Record<'text' | (typeof PICKED)[number], string>
 
 /** Whether `scope` is one that `filters` ask for; `but` leaves one out, to count its choices. */
 export function answers(scope: ScopeLine, filters: Filters, but?: keyof Filters): boolean {
-  const text = filters.text.toLowerCase()
   return (but === 'kind' || !filters.kind || scope.kind === filters.kind)
     && (but === 'status' || !filters.status || scope.status === filters.status)
     && (but === 'classification' || !filters.classification || classOf(scope) === filters.classification)
-    && (!text || `${scope.name}\n${scope.purpose ?? ''}`.toLowerCase().includes(text))
+    && holds(`${scope.name}\n${scope.purpose ?? ''}`, wordsOf(filters.text))
 }
 
 /** The choices of a filter, each with how many scopes it would show. */

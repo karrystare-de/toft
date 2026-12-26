@@ -155,7 +155,7 @@ def test_documents_whose_search_index_is_broken_are_backed_up_and_restored(fille
     """The index holds nothing of its own: the doctor makes it again, before or after."""
     a = new(filled, "A", "alpha")
     with closing(sqlite3.connect(level() / "catalogs/docs.sqlite")) as con, con:
-        con.execute("DELETE FROM documents_search_data")
+        con.execute("DELETE FROM documents_words_data")
     assert wrong(filled) == ["SEARCH_INDEX_STALE"]
     assert ok(filled.dispatch("backup.create", dry_run=True))["whole"]
     name = back_up(filled)
@@ -259,7 +259,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     library, which came with ticket 53, nor projects started from a design (ticket 63), nor
     drafts of queries (ticket 120) or of what is typed for an artifact (ticket 119). Nor do its
     links say which revision they mean (ticket 98), and one that the owner made is there afterwards
-    all the same."""
+    all the same. And its search indexes have the words as they were written (ticket 117)."""
     orders = new(filled, "Orders")
     a = new(filled, "A", "alpha, see [[Orders]]")
     query = {"name": "orders", "engine": "sqlite"}
@@ -280,10 +280,18 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             "DROP TABLE drafts",
             "DROP TABLE remembered",
             *(f"ALTER TABLE revisions DROP COLUMN {c}" for c in ("added", "removed", "changed")),
+            "CREATE TEMP TABLE texts AS SELECT rowid AS num, text FROM query_words",
+            "DROP TABLE query_words",
+            "CREATE VIRTUAL TABLE query_search USING fts5(sql, tokenize = "
+            "'unicode61 remove_diacritics 2')",
+            "INSERT INTO query_search (rowid, sql) SELECT num, text FROM texts",
         ],
+        "lookups": ["UPDATE lookups_words SET description = 'as it was written'"],
         "docs": [
             "DROP TABLE starts",
-            "DROP TABLE documents_search",
+            "DROP TABLE documents_words",
+            "DROP TABLE documents_marks",
+            "DROP VIEW last_words",
             "DROP VIEW last_texts",
             "DROP TABLE mentions",
             "DROP TABLE renamings",
@@ -303,7 +311,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
         ],
     }
     # how many the steps take back, where it is not one
-    migrations = {"runs": 3, "docs": 5, "artifacts": 3, "query": 2}
+    migrations = {"runs": 3, "docs": 6, "artifacts": 4, "query": 3}
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:
@@ -322,6 +330,8 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     (place() / name / "backup.json").write_text(json.dumps(manifest), "utf-8")
     ok(restore(filled, name))
     assert ok(filled.dispatch("query.show", name="orders"))["sql"] == "SELECT 1"
+    assert ok(filled.dispatch("query.search", text="select"))["queries"][0]["name"] == "orders"
+    assert ok(filled.dispatch("lookups.search", text="vnd"))["lookups"][0]["name"] == "currency"
     saved = ok(filled.dispatch("query.save", sql="SELECT 1\nFROM t", **query))
     assert saved["rev"] == 2
     (link,) = ok(filled.dispatch("artifacts.related", id=saved["id"], direction="out"))["links"]

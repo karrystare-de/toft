@@ -7,6 +7,7 @@ from __future__ import annotations
 import datetime
 import json
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -15,6 +16,8 @@ from toft.core.errors import ErrorCategory
 from toft.core.names import ROW_NAME_RULE
 from toft.core.params import MAX_NESTING
 from toft.core.tenant import TenantContext, toft_home
+from toft.testing import damage_page
+from toft_lookups.catalog import MIGRATIONS
 
 from .conftest import CURRENCY, ok, put, refused
 
@@ -117,6 +120,84 @@ def test_search_follows_changes_and_reads_input_literally(s):
     hit = ok(s.dispatch("lookups.search", text="EUR")).report["lookups"][0]
     assert "**EUR**" in hit["snippet"]
     refused(s.dispatch("lookups.search", text="   "), "INVALID_PARAMS")
+
+
+@pytest.mark.parametrize("typed", ["doi soat don hang", "HANG don soat doi", "đối soát đơn hàng"])
+def test_words_are_found_without_their_marks_in_any_order(s, typed):
+    put(s, "said", 1, description="Đối soát đơn hàng")
+    put(s, "held", {"đơn hàng": "Đối soát"}, tags=("fx",))
+    put(s, "other", "Đối soát")
+    found = ok(s.dispatch("lookups.search", text=typed)).report["lookups"]
+    assert {r["name"]: r["snippet"] for r in found} == {
+        "said": "**Đối** **soát** **đơn** **hàng**",
+        "held": '{"**đơn** **hàng**": "**Đối** **soát**"}',
+    }
+
+
+def test_what_has_the_marks_as_they_were_typed_comes_first(s, personal):
+    put(s, "doi", "doi doi")
+    put(s, "hill", "đồi")
+    put(s, "held", ["x", {"y": "một đối tác"}])
+    put(personal, "mine", 1, tags=("đối",))
+
+    def names(text: str, **extra) -> list[str]:
+        found = ok(s.dispatch("lookups.search", text=text, **extra)).report["lookups"]
+        return [r["name"] for r in found]
+
+    first = ["held", "personal:mine"]
+    assert names("đối")[:2] == first and set(names("đối")[2:]) == {"doi", "hill"}
+    assert names("đối", limit=2) == first
+    assert names("doi")[0] == "doi"  # no mark typed: the best first
+
+
+def from_before() -> None:
+    """The level's catalog as it was before its index found a word without its marks."""
+    with closing(sqlite3.connect(catalog_file())) as con, con:
+        con.execute("DROP TABLE lookups_words")
+        for trigger in ("add", "drop", "change"):
+            con.execute(f"DROP TRIGGER lookups_search_{trigger}")
+        con.execute("DROP TABLE lookups")
+        con.executescript(MIGRATIONS[0])
+        for name, value in (("partner", '"Đối tác"'), ("other", '"tac"')):
+            con.execute(
+                "INSERT INTO lookups (name, value, tags, updated_at) VALUES (?, ?, '[]', 'now')",
+                (name, value),
+            )
+        con.execute("PRAGMA user_version = 1")
+
+
+def test_a_catalog_from_before_finds_a_word_without_its_marks(s, monkeypatch):
+    put(s, "partner", "Đối tác", description="Đơn")
+    from_before()
+    with closing(sqlite3.connect(catalog_file())) as con:
+        matching = "SELECT count(*) FROM lookups_search WHERE lookups_search MATCH ?"
+        assert con.execute(matching, ("đối",)).fetchone() == (1,)
+
+        def stopped(progress: object, n: int) -> None:
+            raise KeyboardInterrupt
+
+        with monkeypatch.context() as patched:
+            patched.setattr("toft.core.sizes.Progress.add", stopped)
+            with pytest.raises(KeyboardInterrupt):
+                s.dispatch("lookups.search", text="doi")
+        assert con.execute("PRAGMA user_version").fetchone() == (1,)
+        assert con.execute(matching, ("đối",)).fetchone() == (1,)
+    found = ok(s.dispatch("lookups.search", text="doi tac")).report["lookups"]
+    assert [(r["name"], r["snippet"]) for r in found] == [("partner", '"**Đối** **tác**"')]
+    assert ok(s.dispatch("lookups.doctor")).report["findings"] == []
+    put(s, "third", "đơn")  # and what is set from now on
+    assert len(ok(s.dispatch("lookups.search", text="don")).report["lookups"]) == 1
+
+
+@pytest.mark.parametrize("part", ["data", "idx", "content", "docsize", "config"])
+def test_a_damaged_page_in_the_index_from_before_stops_no_step(s, part):
+    put(s, "partner", 1)
+    from_before()
+    damage_page(catalog_file(), f"lookups_search_{part}")
+    put(s, "third", "đối")
+    found = ok(s.dispatch("lookups.search", text="doi")).report["lookups"]
+    assert {r["name"] for r in found} == {"partner", "third"}
+    assert ok(s.dispatch("lookups.doctor")).report["findings"] == []
 
 
 def test_search_stops_at_its_limit(s):

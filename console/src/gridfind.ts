@@ -1,13 +1,8 @@
 // Finding in the rows that came: which cells hold every word that was typed.
 import type { GridCell } from './components/DataGrid.vue'
+import { folded, wordsOf } from './marks'
 
-/** A text as it is looked through: any case, no accents, and `đ` as `d`. The one place to change when
- * all of the console finds words the same way (ticket 117). */
-export function folded(text: string): string {
-  const low = text.toLowerCase()
-  return /^[\0-\x7f]*$/.test(low) ? low : low.normalize('NFD').replace(/\p{M}+/gu, '').replace(/đ/g, 'd')
-}
-export const wordsOf = (typed: string): string[] => folded(typed).split(/\s+/).filter(Boolean)
+export { folded, wordsOf }
 
 const kept = new WeakMap<readonly GridCell[], readonly string[]>() // folded once for each row, not for each letter typed
 const textsOf = (row: readonly GridCell[]): readonly string[] => {

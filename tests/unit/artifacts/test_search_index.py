@@ -6,15 +6,19 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
 
-from toft.artifacts.catalog import MIGRATIONS, ArtifactCatalog
+from toft.artifacts.catalog import MIGRATIONS, WITHOUT_MARKS, ArtifactCatalog
 from toft.cli import main
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session
+from toft.testing import damage_page
 
 from .conftest import err, ok, reg
 
@@ -27,20 +31,22 @@ TEXT = "rowid, name, description, tags, name_key"
 
 
 def in_step(path: Path) -> bool:
-    """Whether the index holds each artifact's text as its row holds it, no more, and its
-    words are those of that text (FTS5's integrity check)."""
+    """Whether the index holds each artifact's text as its row holds it, but for the letters that
+    its tokenizer keeps, no more, and its words are those of that text (FTS5's integrity check)."""
     con = sqlite3.connect(path, autocommit=True)
     try:
-        held = con.execute(f"SELECT {TEXT} FROM artifacts_search ORDER BY rowid").fetchall()
+        held = con.execute(f"SELECT {TEXT} FROM artifacts_words ORDER BY rowid").fetchall()
         rows = con.execute(
             "SELECT rowid, name, description, "
             "(SELECT group_concat(value, ', ') FROM json_each(tags)), name_key "
             "FROM artifacts ORDER BY rowid"
         ).fetchall()
-        con.execute("INSERT INTO artifacts_search (artifacts_search) VALUES ('integrity-check')")
+        con.execute("INSERT INTO artifacts_words (artifacts_words) VALUES ('integrity-check')")
     finally:
         con.close()
-    return held == rows and bool(rows)
+    letters = str.maketrans({"đ": "d", "Đ": "D", "ß": "ss", "ẞ": "ss"})
+    said = [(row[0], *(v and v.translate(letters) for v in row[1:])) for row in rows]
+    return held == said and bool(rows)
 
 
 class Ticket13(ArtifactCatalog):
@@ -49,8 +55,8 @@ class Ticket13(ArtifactCatalog):
     MIGRATIONS = MIGRATIONS[:1]
 
 
-def found(s, text: str) -> list[tuple[str, str]]:
-    hits = ok(s.dispatch("artifacts.search", text=text))["artifacts"]
+def found(s, text: str, **kw) -> list[tuple[str, str]]:
+    hits = ok(s.dispatch("artifacts.search", text=text, **kw))["artifacts"]
     return [(r["id"], r["snippet"]) for r in hits]
 
 
@@ -105,6 +111,98 @@ def test_a_catalog_ticket_14_made_keeps_its_views_and_is_searched_by_parts(home)
     assert in_step(catalog_path(home))
 
 
+class WithMarks(ArtifactCatalog):
+    """The artifacts catalog before its index found a word without its marks."""
+
+    MIGRATIONS = MIGRATIONS[: WITHOUT_MARKS - 1]
+
+
+KILLED = """
+import sys, time
+from pathlib import Path
+from toft.artifacts.catalog import ArtifactCatalog
+from toft.core.sizes import Progress
+
+def add(progress, n):
+    print("halfway", flush=True)
+    time.sleep(60)
+
+Progress.add = add
+ArtifactCatalog(Path(sys.argv[1])).open()
+"""
+
+
+def opened(catalog: ArtifactCatalog) -> ArtifactCatalog:
+    """The catalog, open: Windows holds a file that a killed process had mapped a moment longer."""
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            catalog.open()
+            return catalog
+        except HandlerError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.05)
+
+
+@pytest.mark.parametrize("version", [WITHOUT_MARKS - 2, WITHOUT_MARKS - 1])
+def test_a_step_that_is_killed_leaves_the_catalog_as_it_was_and_begins_again(home, version):
+    """A real process, ended in the middle of making the index again. The step before, which has a
+    place for what is typed and not saved, is done by then, also when both are due at once: what is
+    typed into it before the next try stays, and is in no index."""
+
+    class Before(ArtifactCatalog):
+        MIGRATIONS = MIGRATIONS[:version]
+
+    path = catalog_path(home)
+    with Before(path) as old, old.transaction():
+        for n in range(1500):
+            old.execute(
+                "INSERT INTO artifacts (id, type, module, name, name_key, tags, created_at, "
+                "updated_at) VALUES (?, 'report', 'maker', ?, ?, ?, '2026-12-01', '2026-12-01')",
+                (f"01OLD{n:04}", f"Đơn hàng {n}", f"đơn hàng {n}", json.dumps(["đối soát"])),
+            )
+    child = subprocess.Popen(
+        [sys.executable, "-c", KILLED, str(path)], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert child.stdout is not None and child.stdout.readline() == "halfway\n"
+    finally:
+        child.kill()
+        child.communicate()
+    with opened(WithMarks(path)) as before:  # one of the next version it would refuse
+        matching = "SELECT count(*) AS n FROM artifacts_search WHERE artifacts_search MATCH ?"
+        assert before.one(matching, ("đơn",)) == {"n": 1500}
+        assert before.one(matching, ("don",)) == {"n": 0}
+        typed = {"text": "giá vốn"}
+        before.put_draft(before.draft("artifacts.describe", "01OLD0000"), typed, None, None, None)
+    with Session("acme") as s:
+        assert len(found(s, "doi don", limit=2000)) == 1500
+        assert found(s, "gia") == found(s, "giá vốn") == []
+        with ArtifactCatalog(path) as after:
+            assert after.draft("artifacts.describe", "01OLD0000").texts == typed
+        assert ok(s.dispatch("artifacts.doctor"))["findings"] == []
+    assert in_step(path)
+
+
+@pytest.mark.parametrize("part", ["data", "idx", "content", "docsize", "config"])
+def test_a_damaged_page_in_the_index_from_before_stops_no_step(home, part):
+    path = catalog_path(home)
+    with WithMarks(path) as old:
+        old.execute(
+            "INSERT INTO artifacts (id, type, module, name, name_key, tags, created_at, "
+            "updated_at) VALUES ('01OLD', 'report', 'maker', 'Đơn hàng', 'đơn hàng', '[]', "
+            "'2026-12-01', '2026-12-01')"
+        )
+    damage_page(path, f"artifacts_search_{part}")
+    with Session("acme") as s:
+        assert [id_ for id_, _ in found(s, "don")] == ["01OLD"]
+        ok(s.dispatch("artifacts.describe", id="01OLD", text="đối soát"))
+        assert [id_ for id_, _ in found(s, "doi don")] == ["01OLD"]
+        assert ok(s.dispatch("artifacts.doctor"))["findings"] == []
+    assert in_step(path)
+
+
 def test_a_failed_change_leaves_the_rows_and_the_index_as_they_were(s, home):
     """Each write to the rows updates the index in the same statement (a trigger), so there is
     no moment between the two: a transaction that fails takes back both."""
@@ -138,7 +236,7 @@ def test_doctor_finds_an_index_out_of_step_and_repair_writes_it_again(s, home):
     con = sqlite3.connect(catalog_path(home), autocommit=True)
     try:  # as a VACUUM that renumbered the rows would leave it
         con.execute(
-            "UPDATE artifacts_search SET description = 'vineyard' WHERE name = 'plum ledger'"
+            "UPDATE artifacts_words SET description = 'vineyard' WHERE name = 'plum ledger'"
         )
     finally:
         con.close()
@@ -171,11 +269,11 @@ def damage(path: Path, statement: str) -> None:
 # (else a search silently misses artifacts): a search, and a change (its trigger writes the
 # index).
 DAMAGE = {
-    "a block zeroed": ("UPDATE artifacts_search_data SET block = zeroblob(length(block)) "
+    "a block zeroed": ("UPDATE artifacts_words_data SET block = zeroblob(length(block)) "
                        "WHERE id > 10", ()),
-    "blocks deleted": ("DELETE FROM artifacts_search_data WHERE id > 10", ("search",)),
+    "blocks deleted": ("DELETE FROM artifacts_words_data WHERE id > 10", ("search",)),
     "a trigger dropped": ("DROP TRIGGER artifacts_search_change", ()),
-    "the index dropped": ("DROP TABLE artifacts_search", ("search", "describe")),
+    "the index dropped": ("DROP TABLE artifacts_words", ("search", "describe")),
 }  # fmt: skip
 
 
@@ -204,7 +302,7 @@ def test_doctor_finds_a_damaged_search_index_and_repair_rebuilds_it(s, home, how
 def test_personal_s_damaged_index_is_left_out_of_a_tenant_s_search(home):
     with Session("personal") as p:
         reg(p, "plum notes", "note")
-    damage(catalog_path(home, "personal"), "DELETE FROM artifacts_search_data WHERE id > 10")
+    damage(catalog_path(home, "personal"), "DELETE FROM artifacts_words_data WHERE id > 10")
     with Session("acme") as s:
         mine = reg(s, "plum pie")
         result = s.dispatch("artifacts.search", text="plum")

@@ -20,6 +20,7 @@ import { useFilters } from '../../filters'
 import { useFilterKey, useKey } from '../../keys'
 import { labelOf, notActive } from '../../levels'
 import { attempt } from '../../notices'
+import { holds, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { midnight } from '../../time'
@@ -76,9 +77,9 @@ const tasks = computed(() => found.value?.tasks ?? [])
 const withPersonal = computed(() => filters.value.personal !== 'no')
 /** What the filters but the due day leave. */
 const some = computed(() => {
-  const words = text.value.trim().toLowerCase()
+  const words = wordsOf(text.value)
   return tasks.value.filter((task) =>
-    (withPersonal.value || !isPersonals(task)) && (!words || titleOf(task).toLowerCase().includes(words)) && (!priority.value || task.priority === priority.value)
+    (withPersonal.value || !isPersonals(task)) && holds(titleOf(task), words) && (!priority.value || task.priority === priority.value)
     && (!initiative.value || task.initiative_ids.includes(initiative.value)))
 })
 /** A subtask that belongs to the initiative itself shows with it. */

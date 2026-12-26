@@ -8,6 +8,7 @@ import unicodedata
 
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.personal import PREFIX, own_part
+from toft.core.search import folded
 
 TITLE_MAX = 200  # an artifact's name is no longer
 
@@ -32,12 +33,12 @@ def checked_title(title: str, field: str, example: str) -> str:
 
 
 def closest(title: str, titles: list[str]) -> str:
-    """Which of `titles`, all of one level, may be meant: one that holds what was typed, else
-    one a letter away from it; "" for none."""
-    typed = title.casefold()
+    """Which of `titles`, all of one level, may be meant: one that holds what was typed, in any
+    case and with or without its marks, else one a letter away from it; "" for none."""
+    typed = folded(title)
     if not typed:
         return ""
-    holding = sorted((t for t in titles if typed in own_part(t).casefold()), key=len)
+    holding = sorted((t for t in titles if typed in folded(own_part(t))), key=len)
     if holding:
         return did_you_mean(holding[0], holding)
     start = PREFIX if titles and titles[0].startswith(PREFIX) else ""

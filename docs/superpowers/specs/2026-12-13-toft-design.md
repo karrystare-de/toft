@@ -1652,7 +1652,8 @@ after it.
   - **`views`:** saved views (a name, a filter, columns and a sort), pins and recent items,
     per level *(call)*.
 - **Search.** An FTS5 index over names, descriptions and tags. `artifacts.search` returns
-  ranked matches with highlighted snippets and filters (type, kind, tag, level, stage, date).
+  ranked matches with highlighted snippets and filters (type, kind, tag, level, stage, date), by
+  the one rule for finding words (see "What the screen review settled").
   Document text has its own index in `docs` (see "Knowledge base"); the console merges both.
 - **Link types *(owner)*, one fixed list:** `explains`, `supports`, `references`,
   `derived_from`, `produced_by`, `depends_on`, `part_of`, `supersedes`, `related_to`,
@@ -5926,7 +5927,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     earlier revision's put back that way does not become the latest (`LATEST_KEPT`), so mending
     a file never changes which SQL runs.
   - A text the query has kept before is that revision again, and the latest one.
-  - The search index holds text that is in no row, so it is made again from the files, and
+  - The search index holds text that is in no row: its words without their marks, and beside them,
+    not indexed, the SQL that a search shows. So it is made again from the files, and
     each revision's sha256 tells whether it holds the right text (`IndexedCatalog`'s
     `index_in_step` and `rebuild_index(fill)`). A broken one stops no save: the transaction is
     made again without it, and the save warns (`SEARCH_INDEX_STALE`). *(Call: making it again
@@ -5950,7 +5952,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     quotes of an argument;
   - `show(name, rev=None)`, `list`, `search(text)`, `diff(name, a, b)`, `rename(name, to)`. A
     search looks for each word in the names, descriptions and tags (as part of one) and in the
-    latest SQL (as whole words), in any case and without accents, a name first. A diff is
+    latest SQL (as whole words), in any case and without marks: what has them as they were typed
+    first, then a name. A diff is
     `difflib`'s, within a bound on its steps; past it the report says `coarse`;
   - `doctor(repair=False)`: the search index out of step (repair makes it again), files no row
     names (repair reads them in as revisions), revisions whose file is gone or changed, and
@@ -8542,7 +8545,43 @@ criteria of the tickets that were still open.
     In Global, and in a level that is not the change's, a notice says its operation, level and time, and
     no name of a tag, document or file.
 - **One rule for finding words,** in every index, filter and highlight: no marks, `đ` as `d`, any
-  case, words in any order. What has the marks as they were typed comes first.
+  case, words in any order. What has the marks as they were typed comes first; the Search page and
+  Ctrl+K show what is called so before what says so, and that order holds within each of the two.
+  *(Built and settled with ticket 117:)*
+  - **The rule is one function in each language,** `folded` in `toft.core.search` and in the
+    console's `marks.ts`, held to one table of cases (`console/tests/words.json`). A Latin letter
+    loses its marks, `đ` is `d` and `ß` is `ss`; every other letter is itself, as SQLite's
+    tokenizer has it (`й` is no `и`, a dotless `ı` is no `i`). A Latin letter whose marks are
+    characters of their own reads the same. In another alphabet a filter reads it so too, and the search
+    of documents, lookups and queries' SQL does not find it: SQLite's tokenizer parts `ガ` or `한` that is
+    written as two or three characters.
+  - **A word without a letter or a digit asks for nothing,** so a title that is pasted, "Kế hoạch – tháng
+    12", finds what is called so. When nothing else was typed, a filter looks for the sign, and a search
+    finds nothing.
+  - **A wrong mark still finds.** `đồi` finds `đối`, after what has `đồi`. A mark that was typed only
+    orders the hits, so nobody has to know how a name was spelled. A word with no mark asks for none,
+    and the order is by rank as before. A tone in its old or its new place (`hoà`, `hòa`) is the same.
+    A filter of a list keeps the list's own order.
+  - **The index learns `đ` as the text goes in:** the catalog replaces the letters that the
+    tokenizer keeps (`index_text`), in plain SQL, so another program can still write a row. Asking for
+    both letters instead needs no new index, but a word with four of them makes 16 questions.
+  - **Documents have a second index,** of the words with their marks, which only says what comes
+    first: to read the texts of 94,000 hits for that takes 8 s, and the index 0.25 s. It adds a
+    twentieth to the catalog. The other catalogs look at the rows they found.
+  - **Each catalog makes its index again once,** in one transaction, from what it is made of
+    already. It says how far it is on a terminal, and a second toft says what it waits for. A step that
+    is killed, or runs out of disk, leaves the catalog as it was. The new index has a name of its own, so
+    the old one can stay where it is when a page of it is damaged: SQLite can't drop a table whose
+    pages it can't read. A damaged page of the rows leaves the catalog without an index, and the rest
+    of it goes on. The texts of saved queries are in no
+    row: when the old index of them can't be read whole, there is none afterwards rather than half of
+    one, and a search says how to make it from the files. A toft that had the catalog open before the
+    step goes on, but can't write to the new index of documents or queries: those tables have other
+    names. What it saves is kept, and the doctor says that the index lacks it.
+  - **What a line of a file is looked for by** (`storage search --text`) is one text and not words, as
+    a line of code is; the marks don't count there either. Names that toft compares as keys, a
+    pattern for mail or a database, and a tag are no search, and stay as they were. So does the
+    editor's own find, which replaces too: "Replace all" of `ban` may not change `bạn`.
 - **A Scratch page for each level** (screen 21) holds SQL that has no name: several statements in one
   text, kept as it is typed, on a profile or on the level's lake tables. It only reads. A change to
   data stays an operation with a form, which asks twice. While production is open, a red band over the
@@ -9026,7 +9065,8 @@ package's contents.
 - **Trash and archive.** Deleting moves a document to a trash it can be restored from for 30
   days; archiving hides it without deleting.
 - **Full-text search.** An FTS5 index over document text, with highlighted matches and
-  filters for kind, tag, level, stage and date. It holds the last version of each text, not its
+  filters for kind, tag, level, stage and date, by the one rule for finding words. It holds the
+  last version of each text, not its
   draft, so a draft stays a change of one row *(call, ticket 52)*. A damaged index stops no save:
   the save warns, and `docs.doctor` makes the index again. A text on a damaged page hides no other
   document, and `docs.doctor` names it. The console keeps what is typed to look

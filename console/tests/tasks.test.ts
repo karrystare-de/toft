@@ -749,7 +749,7 @@ describe('the board', () => {
 describe('the filters', () => {
   it('leave the tasks they say, on the board and in the list, and the way back to all', async () => {
     const page = await show()
-    await page.type('Find a task', 'TASK S')
+    await page.type('Find a task', 'SOO task')
     expect(page.all('.task-card').map((e) => e.dataset.row)).toEqual(['soon'])
     await page.press('Alt+X')
     expect(page.all('.task-card')).toHaveLength(8)

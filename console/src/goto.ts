@@ -1,10 +1,9 @@
 // The screens and the levels there are, by part of their name: for Ctrl+K and the search page.
 import { ACTS, LEVELS } from './acts'
-import { folded } from './gridfind'
 import { shownKeys } from './keys'
 import { labelOf, pageIn, start } from './levels'
 import type { Place } from './looking'
-import { marked, type Piece } from './marks'
+import { folded, holds, marked, type Piece, wordsOf } from './marks'
 import { FIRST, GLOBAL, type Screen, SCREENS } from './screens'
 
 export interface Way { key: string; label: Piece[]; hint: string; to: Place }
@@ -47,10 +46,10 @@ const LEAD = /^go( to)?( |$)/ // of the names, which the list shows as "Go to Qu
  * ("run" is Runs and jobs, not Runtimes), a tab, a later name in it, and the start of another word. One
  * that is not built yet is never first, or Enter would open a page that only says so. */
 export function screensLike(typed: string, level: string | null): { first: Way[]; others: Way[] } {
-  const all = folded(typed).trim().replace(/\s+/g, ' ')
+  const all = wordsOf(typed).join(' ')
   const text = all.replace(LEAD, '')
   if (!all) return { first: [], others: [] }
-  const words = text.split(' ').filter(Boolean)
+  const words = wordsOf(text)
   const first: { way: Way; far: number }[] = []
   const others: Way[] = []
   for (const spot of spots(level)) {
@@ -68,7 +67,7 @@ export function screensLike(typed: string, level: string | null): { first: Way[]
       hint: isBuilt(screen) ? [`screen ${screen.number}`, tab || !screen.go ? '' : `G ${screen.go}`].filter(Boolean).join(' · ') : 'not built yet',
     }
     if (far < Infinity && isBuilt(screen)) first.push({ way, far })
-    else if (far < Infinity || words.every((word) => name.includes(word))) others.push(way)
+    else if (far < Infinity || holds(label, words)) others.push(way)
   }
   return { first: first.sort((a, b) => a.far - b.far).map(({ way }) => way), others }
 }
@@ -78,7 +77,7 @@ export function screensLike(typed: string, level: string | null): { first: Way[]
 export function levelsLike(words: readonly string[], here: string | null): Way[] {
   if (!words.length) return []
   return (start.value?.levels ?? [])
-    .filter(({ name, display_name }) => name !== here && words.every((word) => `${labelOf(name)} ${display_name ?? ''}`.toLowerCase().includes(word)))
+    .filter(({ name, display_name }) => name !== here && holds(`${labelOf(name)} ${display_name ?? ''}`, words))
     .map(({ name, number, status }) => {
       const act = LEVELS[number - 1]
       return {

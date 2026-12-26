@@ -7,15 +7,17 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+import unicodedata
 from contextlib import closing
 from typing import Any
 
 import pytest
 
 from toft.contracts import ExecutionResult
-from toft.testing import inline_session, tenant_command
+from toft.testing import damage_page, inline_session, tenant_command
+from toft_docs.catalog import MIGRATIONS, WITHOUT_MARKS
 
-from .conftest import MODULES, catalog_file, new, ok, refused, rows, runs, show
+from .conftest import MODULES, catalog_file, index_before, new, ok, refused, rows, runs, show
 
 
 def found(s, text: str, **params: Any) -> list[str]:
@@ -49,6 +51,133 @@ def test_any_case_and_any_accent_finds_a_word_and_syntax_is_only_text(s):
     new(s, "Vi", "Đơn hàng của khách\n\nError ORA-01031 in a_b")
     for text in ("hang", "HÀNG", "ora-01031", "a_b", 'hang" OR "zebra', "NEAR(hang)"):
         assert found(s, text) == ([] if "OR" in text or "NEAR" in text else ["Vi"]), text
+
+
+@pytest.mark.parametrize("typed", ["doi soat don hang", "hang DOI", "đối soát đơn hàng"])
+def test_words_are_found_without_their_marks_in_any_order(s, typed):
+    new(s, "As it is", "Bảng Đối soát đơn hàng tuần này")
+    new(s, "Loose marks", unicodedata.normalize("NFD", "Bảng Đối soát đơn hàng tuần này"))
+    new(s, "Other", "Đối soát kho")
+    for part in (False, True):
+        said = {one["title"]: one["snippet"] for one in
+                hits(s.dispatch("docs.search", text=typed, part=part))}  # fmt: skip
+        assert set(said) == {"As it is", "Loose marks"}
+        assert said["As it is"] == said["Loose marks"]  # the text's own letters, marks and all
+        assert "**Đối**" in said["As it is"] and "**hàng** tuần này" in said["As it is"]
+
+
+@pytest.mark.parametrize("part", [False, True])
+def test_what_has_the_marks_as_they_were_typed_comes_first(s, personal, part):
+    new(s, "Often", "doi doi doi")
+    new(s, "Hill", "đồi")
+    new(s, "Loose", unicodedata.normalize("NFD", "một bản đối chiếu " + "dài " * 40))
+    new(personal, "Mine", "đối tác")
+    first = found(s, "đối", part=part)
+    assert set(first[:2]) == {"Loose", "personal:Mine"} and set(first[2:]) == {"Often", "Hill"}
+    assert set(found(s, "đối", part=part, limit=2)) == {"Loose", "personal:Mine"}
+    assert found(s, "doi", part=part)[0] == "Often"  # no mark typed: the best first
+
+
+@pytest.mark.parametrize("word", ["Caféガイド", "éがい", "éa\u19b0b"])
+def test_marks_that_the_index_cannot_look_for_cost_no_answer(s, word):
+    """A letter of a newer Unicode than FTS5 knows (the last one) parts a word there."""
+    new(s, "Has it", f"und {word} hier")
+    assert found(s, word) == found(s, word, part=True) == ["Has it"]
+
+
+@pytest.mark.parametrize("level", ["tenant", "personal"])
+def test_a_search_goes_on_without_the_index_that_only_orders(s, personal, level):
+    new(s if level == "tenant" else personal, "One", "đối soát")
+    with closing(sqlite3.connect(catalog_file("t" if level == "tenant" else level))) as con, con:
+        con.execute("DROP TABLE documents_marks")
+    assert len(found(s, "đối")) == 1
+
+
+def test_the_marks_of_a_new_version_are_those_that_count(s):
+    id_ = new(s, "One", "đối")
+    new(s, "Two", "doi")
+    ok(s.dispatch("docs.draft", id=id_, text="đồi", base=1))
+    ok(s.dispatch("docs.save", doc=id_))
+    assert found(s, "đồi") == ["One", "Two"]
+    ok(s.dispatch("docs.draft", id=id_, text="none of it", base=2))
+    ok(s.dispatch("docs.save", doc=id_))
+    assert found(s, "đối") == ["Two"]
+    assert ok(s.dispatch("docs.doctor"))["findings"] == []
+
+
+def from_before(*statements: str) -> None:
+    """The level's catalog as it was before its index found a word without its marks, and then
+    changed by these `statements` of another program."""
+    with closing(sqlite3.connect(catalog_file())) as con, con:
+        index_before(con)
+        for statement in statements:
+            con.execute(statement)
+        con.execute(f"PRAGMA user_version = {WITHOUT_MARKS - 1}")
+
+
+def test_a_catalog_from_before_finds_a_word_without_its_marks(s, monkeypatch):
+    new(s, "One", "Đối soát đơn hàng")
+    new(s, "Two", "Đối soát kho")
+    from_before()
+
+    def stopped(progress: object, n: int) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr("toft.core.sizes.Progress.add", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("docs.search", text="don")
+    assert rows("PRAGMA user_version") == [(WITHOUT_MARKS - 1,)]
+    matching = "SELECT count(*) FROM documents_search WHERE documents_search MATCH ?"
+    assert rows(matching, "đối") == [(2,)] and rows(matching, "doi") == [(0,)]
+    assert found(s, "don") == ["One"] and set(found(s, "doi soat")) == {"One", "Two"}
+    assert ok(s.dispatch("docs.doctor"))["findings"] == []
+
+
+def test_a_version_without_its_document_stops_no_step(s):
+    """Another program deleted the document's row alone: foreign keys are off there."""
+    for title in ("One", "Two", "Three"):
+        new(s, title, "Đối soát đơn hàng")
+    from_before("DELETE FROM documents WHERE rowid = 2")
+    assert found(s, "doi soat") == ["Three", "One"]
+    new(s, "Four", "đơn")
+    assert set(found(s, "don")) == {"One", "Three", "Four"}
+    ok(s.dispatch("docs.doctor", repair=True))
+    assert set(found(s, "don")) == {"One", "Three", "Four"}
+
+
+@pytest.mark.parametrize("part", ["data", "idx", "docsize", "config"])
+def test_a_damaged_page_in_the_index_from_before_stops_no_step(s, part):
+    new(s, "One", "Đối soát")
+    from_before()
+    damage_page(catalog_file(), f"documents_search_{part}")
+    assert found(s, "doi") == ["One"]
+    new(s, "Two", "đối")
+    assert len(found(s, "doi")) == 2
+    assert ok(s.dispatch("docs.doctor"))["findings"] == []
+
+
+@pytest.mark.parametrize("table", ["versions", "sqlite_autoindex_versions_1"])
+def test_texts_with_a_damaged_page_stop_no_step(s, table):
+    """The documents whose text can be read are opened as before it."""
+    new(s, "One", "Đối soát")
+    from_before()
+    damage_page(catalog_file(), table)
+    s.dispatch("docs.search", text="doi")
+    assert rows("PRAGMA user_version") == [(len(MIGRATIONS),)]
+
+
+def test_an_older_toft_that_is_still_open_puts_no_word_into_the_new_index(s):
+    """It opened the catalog before the step, and does not look at its version again: its version
+    of a text is kept, without the index, which the doctor then makes again."""
+    new(s, "One", "Đối soát")
+    with closing(sqlite3.connect(catalog_file())) as old:
+        for words in ("INSERT INTO documents_search (rowid, text) VALUES (9, 'đơn')",
+                      "INSERT INTO documents_search (documents_search, rowid, text) "
+                      "VALUES ('delete', 1, 'Đối soát')"):  # fmt: skip
+            with pytest.raises(sqlite3.OperationalError, match="no such table"):
+                old.execute(words)
+    assert found(s, "doi") == ["One"]
 
 
 def test_the_start_of_a_word_is_enough_while_it_is_typed(s):
@@ -184,7 +313,7 @@ def damage(level: str = "t") -> None:
     """Take a table of the search index away, as a disk that fails does."""
     with closing(sqlite3.connect(catalog_file(level))) as con:
         con.execute("PRAGMA writable_schema = ON")
-        con.execute("DELETE FROM sqlite_master WHERE name = 'documents_search_data'")
+        con.execute("DELETE FROM sqlite_master WHERE name = 'documents_words_data'")
         con.commit()
 
 
@@ -205,6 +334,31 @@ def test_a_broken_index_says_so_and_keeps_no_text_from_being_kept(s, personal):
     ok(s.dispatch("docs.doctor", repair=True))
     assert sorted(found(s, "stock")) == ["One", "Two"]
     assert ok(s.dispatch("docs.doctor"))["found"] == 0
+
+
+@pytest.mark.parametrize("table", ["documents_words", "documents_marks"])
+@pytest.mark.parametrize(
+    "how",
+    [
+        "DROP TABLE {0}",
+        "DELETE FROM {0}_data",
+        "UPDATE {0}_data SET block = x'00ff00ff' WHERE id = 10",  # which parts the index has
+        "UPDATE {0}_config SET v = 99",
+    ],
+)
+def test_a_text_is_kept_whichever_part_of_the_index_is_broken(s, table, how):
+    """FTS5 tells some of it only when it writes, which it would do at the commit."""
+    id_ = new(s, "One", "orders")
+    with closing(sqlite3.connect(catalog_file())) as con, con:
+        con.execute(how.format(table))
+    for made in (
+        s.dispatch("docs.new", title="Two", text="stock"),
+        s.dispatch("docs.save", doc=id_, text="stock"),
+    ):
+        assert made.ok and [w.code for w in made.warnings] == ["SEARCH_INDEX_STALE"]
+        assert show(s, made.report["id"])["text"] == "stock"
+    ok(s.dispatch("docs.doctor", repair=True))
+    assert sorted(found(s, "stock")) == ["One", "Two"]
 
 
 def test_a_broken_index_of_an_archived_tenant_says_to_bring_it_back_first(s):

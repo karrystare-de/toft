@@ -12,8 +12,8 @@ const emit = defineEmits<{ go: [] }>()
 const groups = computed(() => startingWith(props.first ?? ''))
 /** Its name around the letter that opens it; one that has it nowhere says why. */
 function named({ label, go, also }: Lettered): { before: string; letter: string; after: string; why?: string } {
-  const letter = go.slice(-1).toLowerCase()
-  const at = [label.toLowerCase().search(new RegExp(`\\b${letter}`)), label.toLowerCase().indexOf(letter)].find((place) => place >= 0)
+  const letter = go.slice(-1)
+  const at = [`\\b${letter}`, letter].map((one) => label.search(new RegExp(one, 'i'))).find((place) => place >= 0)
   if (at === undefined) return { before: label, letter: '', after: '', why: also && `(${also[0]})` }
   return { before: label.slice(0, at), letter: label.slice(at, at + 1), after: label.slice(at + 1) }
 }

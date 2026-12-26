@@ -1,5 +1,6 @@
 // Operations by part of their name, as Ctrl+K and screen 4 list them.
 import { get, inLevel } from '../../api'
+import { folded } from '../../marks'
 
 export interface Operation {
   name: string
@@ -25,12 +26,12 @@ export const askOperations = async (level: string, signal: AbortSignal): Promise
 export function matching(operations: readonly Operation[], words: readonly string[]): Operation[] {
   const [first = ''] = words
   const rank = ({ name, help }: Operation): number | null => {
-    const low = name.toLowerCase()
+    const low = folded(name)
     if (words.every((word) => low.includes(word))) {
       return low.startsWith(first) || low.split('.')[1]?.startsWith(first) ? 0 : 1
     }
     // in the help a word counts from its start: `ord` is not in `words`
-    const all = ` ${low} ${help.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')}`
+    const all = ` ${low} ${folded(help).replace(/[^\p{L}\p{N}]+/gu, ' ')}`
     return words.every((word) => low.includes(word) || all.includes(` ${word}`)) ? 2 : null
   }
   return operations

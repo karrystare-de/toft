@@ -18,7 +18,7 @@ from toft.core.ages import parse_age, stamp
 from toft.core.days import monday, parse_day
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PREFIX, from_tenant, own_part
-from toft.core.search import check_limit
+from toft.core.search import check_limit, folded, folded_words, holds_words
 from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkRead
@@ -27,7 +27,7 @@ from toft_work.catalog import CLOSED, PRIORITIES, STATUSES, ListedTask, TaskRow,
 from toft_work.params import TASK, CountsParams, ListParams, NamesParams, TaskParams, invalid
 from toft_work.repeating import rule_of
 from toft_work.tasks import Tasks
-from toft_work.titled import EVERY, REPAIR, Titled, key_of
+from toft_work.titled import EVERY, REPAIR, Titled
 
 type Line = dict[str, Any]
 LEFT = tuple(status for status in STATUSES if status not in CLOSED)  # still to do
@@ -368,7 +368,7 @@ class Names(WorkRead):
     hidden = True
 
     def on_handle(self, request: Request[NamesParams]) -> Outcome:
-        tasks, typed = self.tasks, key_of(request.params.typed)
+        tasks, typed = self.tasks, request.params.typed
         titles: dict[str, None] = {}
         for personal in (False, True) if from_tenant(tasks.tenant) else (False,):
             try:
@@ -388,7 +388,9 @@ class Names(WorkRead):
             for one in left:
                 if (artifact := about.get(one.row.id)) is not None:
                     titles[artifact["name"]] = None
-        found = [title for title in titles if key_of(title).startswith(typed)]
+        start, words = folded(typed), folded_words(typed)
+        found = [title for title in titles if holds_words(title, words)]
+        found.sort(key=lambda title: not folded(title).startswith(start))
         return Outcome(report={"tasks": [{"name": t, "type": TASK} for t in found[:NAMES]]})
 
 
