@@ -6,6 +6,9 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import errno
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -13,10 +16,14 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+import toft_dataset
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.dispatch.row_files import RowFormat
 from toft.session import Session
-from toft.testing import ok
+from toft.testing import inline_session, ok
 from toft_dataset import handlers
 from toft_dataset.downloading import Download
 
@@ -233,3 +240,48 @@ def test_run_history_keeps_what_was_written_and_no_row(t, out):
     assert set(kept["result"]["report"]) == set(Download.history_keys)
     assert kept["result"]["report"]["rows"] == 2
     assert kept["params"]["to_name"] == "orders.parquet"
+
+
+@dataclass(frozen=True, kw_only=True)
+class SaveParams(Params):
+    binds: Mapping[str, Any] = field(default_factory=dict, metadata={"help": "Its values."})
+    where: Mapping[str, str] = field(default_factory=dict, metadata={"help": "to_dir, to_name."})
+
+
+class Save(Handler):
+    """Another module's operation, which is given values and saves a query's rows."""
+
+    name, module, params_cls, safety_tier = "maker.save", "maker", SaveParams, "S1"
+
+    def on_handle(self, request: Request) -> Outcome:
+        rows = {"sql": "SELECT 1 AS one", "format": "csv", "to_scope": "out"}
+        done = self.context.dispatch("dataset.download", **rows, **request.params.where)
+        return Outcome(report=done.report)
+
+
+@pytest.mark.parametrize(
+    ("to_dir", "to_name", "beside"),
+    [
+        ("in", "saved_{date}.csv", "saved_"),
+        ("in/{date}", "saved.csv", "in/"),
+        ("in", "saved.{date}.csv", "saved."),
+    ],
+)
+def test_history_does_not_say_which_of_its_caller_s_values_is_in_the_name(to_dir, to_name, beside):
+    """The words `beside` the value would, as the template is in history too: also in a free name
+    that a refusal offers."""
+    today = f"{dt.date.today():%Y-%m-%d}"
+    maker = ModuleSpec("maker", ModuleConfig, (Save,))
+    with inline_session(modules=(toft_dataset.MODULE, maker)) as s:
+        ok(s.dispatch("storage.create", scope="lake", kind="lake"))
+        ok(s.dispatch("storage.create", scope="out"))
+        given = {"binds": {"day": today}, "where": {"to_dir": to_dir, "to_name": to_name}}
+        name = f"{to_dir}/{to_name}".replace("{date}", today)
+        assert name.endswith(ok(s.dispatch("maker.save", **given)).report["files"][0]["to_name"])
+        refused = error(s.dispatch("maker.save", **given))
+        assert refused.code == "FILE_EXISTS" and name in refused.message
+        assert today in refused.hint or "{date}" not in to_name  # it offers a name beside that one
+        runs = ok(s.dispatch("runs.list", all=True, limit=50)).report["runs"]
+        kept = [ok(s.dispatch("runs.show", run_id=run["run_id"])).report for run in runs]
+    said = [json.dumps(one, default=dict).replace(to_name, "") for one in kept]
+    assert len(said) > 6 and [one for one in said if beside in one.replace(to_dir, "")] == []
