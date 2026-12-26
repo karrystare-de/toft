@@ -17,6 +17,7 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.markdown import outline_of
 from toft.core.personal import personal_part, refuse_change
+from toft_docs.checklist import section_in
 from toft_docs.design_templates import CONTEXT
 from toft_docs.documents import Document, Documents, trashed_error
 
@@ -49,10 +50,12 @@ def started(template: str, start: str) -> str:
     """The template's text with what `start` says first under its Context; as it is when it has no
     such section, or can't have that in it."""
     opening = opening_of(start)
-    head, heading, rest = template.partition(f"## {CONTEXT}\n")
-    if not opening or not heading:
+    heading = section_in(template, CONTEXT)
+    if not opening or heading is None:
         return template
-    text = f"{head}{heading}\n{opening}\n{rest}"
+    lines = _LINES.findall(template)
+    head, rest = "".join(lines[: heading.end]), "".join(lines[heading.end :])
+    text = f"{head.rstrip('\r\n')}\n\n{opening}\n{rest}"
     whole, had = ([(h.level, h.title) for h in outline_of(t).headings] for t in (text, template))
     return text if whole == had else template
 

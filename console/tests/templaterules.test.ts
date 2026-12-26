@@ -28,8 +28,9 @@ describe('what is filled in', () => {
 
 describe('the page and the server say the same', () => {
   const given = { date: shortDay(SHARED.day, ''), title: SHARED.title, initiative: SHARED.initiative }
-  it.each(SHARED.texts)('of $text', ({ text, filled: becomes, used, unknown, unnamed }) => {
+  it.each(SHARED.texts)('of $text', ({ text, filled: becomes, used, unknown, near, unnamed }) => {
     expect([unknownIn(text)?.line, unnamedIn(text)?.line]).toEqual([unknown, unnamed])
+    expect(unknownIn(text)?.near ?? undefined).toBe(near)
     if (becomes !== undefined) expect([filled(text, given), usedIn(text)]).toEqual([becomes, used])
   })
 })

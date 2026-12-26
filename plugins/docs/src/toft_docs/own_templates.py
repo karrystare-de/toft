@@ -18,7 +18,7 @@ toft's own."""
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from itertools import zip_longest
 from typing import Any
@@ -33,8 +33,9 @@ from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.catalog import size
+from toft_docs.checklist import section_in
 from toft_docs.design_templates import CONTEXT, DESIGN, QUESTIONS, Template
-from toft_docs.documents import Documents
+from toft_docs.documents import Documents, left_halfway
 from toft_docs.fill_ins import refuse_unknown, used_in
 from toft_docs.kinds import KINDS, KindField
 from toft_docs.level_templates import (
@@ -369,9 +370,8 @@ def size_of(text: str) -> int:
 
 def without(template: Template, text: str) -> tuple[Issue, ...]:
     """What toft does without the sections it uses itself, of those that `text` hasn't."""
-    has = {one.title.casefold() for one in outline_of(text).headings}
     used = USED.get(template.kind, {})
-    gone = {name: what for name, what in used.items() if name.casefold() not in has}
+    gone = {name: what for name, what in used.items() if section_in(text, name) is None}
     if not gone:
         return ()
     names = " and ".join(f"“{name}”" for name in gone)
@@ -450,6 +450,21 @@ def artifact_of(documents: Documents, used: InUse) -> str:
             raise
         raise changed_meanwhile(used) from None
     return str(made.report["id"])
+
+
+def without_text(documents: Documents) -> list[str]:
+    """The artifacts of templates whose making stopped before they had a text (`docs.doctor`): the
+    built-in one is used, and another call is told that the level has its own."""
+    catalog = documents.catalog()
+    has: Collection[str] = ()
+    if catalog is not None:
+        with catalog:
+            has = catalog.own_templates()
+    return [
+        str(one["id"])
+        for one in artifacts(documents)
+        if one["id"] not in has and left_halfway(one["created_at"])
+    ]
 
 
 def changed_meanwhile(used: InUse) -> HandlerError:

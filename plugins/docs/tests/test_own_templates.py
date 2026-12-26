@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from toft.testing import inline_session, tenant_command
 from toft_docs import own_templates
+from toft_docs.catalog import DocsCatalog
 from toft_docs.templates import TEMPLATES
 
 from .conftest import MODULES, catalog_file, new, ok, refused, rows, runs, show
@@ -473,11 +475,9 @@ def test_a_template_that_no_kind_has_is_refused_with_the_names(s):
         assert "Did you mean `decision`?" in e.hint
 
 
-def test_a_template_whose_making_stopped_halfway_is_the_built_in_one_until_it_is_saved(
-    s, monkeypatch
-):
-    from toft_docs.catalog import DocsCatalog
-
+@pytest.fixture
+def half(s, monkeypatch):
+    """A template whose making was stopped before it had a text."""
     with monkeypatch.context() as patched:
 
         def stop(*args, **kwargs):
@@ -486,6 +486,24 @@ def test_a_template_whose_making_stopped_halfway_is_the_built_in_one_until_it_is
         patched.setattr(DocsCatalog, "add_template", stop)
         with pytest.raises(KeyboardInterrupt):
             s.dispatch("docs.template_save", template="decision", text=TEXT)
+
+
+def test_a_template_whose_making_stopped_halfway_is_found_by_the_doctor(s, half, monkeypatch):
+    save(s, template="note")
+    assert ok(s.dispatch("docs.doctor"))["found"] == 0  # another process may be making it now
+    monkeypatch.setattr("toft_docs.clock.now", lambda: datetime.now(UTC) + timedelta(hours=1))
+    found = s.dispatch("docs.doctor")
+    assert [(w.code, "--repair" in w.hint) for w in found.warnings] == [
+        ("TEMPLATE_UNFINISHED", True)
+    ]
+    assert sorted(artifacts(s)) == [("decision template", "active"), ("note template", "active")]
+    done = ok(s.dispatch("docs.doctor", repair=True))
+    assert [one["outcome"] for one in done["repaired"]] == ["fixed"]
+    assert artifacts(s) == [("note template", "active")]
+    assert ok(s.dispatch("docs.doctor"))["found"] == 0
+
+
+def test_a_template_whose_making_stopped_halfway_is_the_built_in_one_until_it_is_saved(s, half):
     assert its(s)["own"] is False
     done = save(s)
     assert done["version"] == 1 and started(s) == TEXT

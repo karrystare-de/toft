@@ -33,12 +33,12 @@ def template_named(text: str) -> Template:
     name = as_word(text)
     if name in TEMPLATES:
         return TEMPLATES[name]
-    what = f"A design has {len(DESIGNS)}." if name == DESIGN else ""
+    hint = with_names("", name, TEMPLATES, kind="Templates (toft docs templates)")
+    if name == DESIGN:  # a kind, whose own name is no template's
+        names = ", ".join(one.name for one in DESIGNS)
+        hint = f"A design has {len(DESIGNS)} templates. Name one of them: {names}."
     raise HandlerError(
-        ErrorCategory.INVALID_INPUT,
-        "TEMPLATE_UNKNOWN",
-        "there is no such template",
-        with_names(what, name, TEMPLATES, kind="Templates (toft docs templates)"),
+        ErrorCategory.INVALID_INPUT, "TEMPLATE_UNKNOWN", "there is no such template", hint
     )
 
 

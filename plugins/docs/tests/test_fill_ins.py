@@ -51,6 +51,8 @@ def test_the_page_and_the_server_say_the_same_of_a_template(s, on, case):
         if what in case:
             e = refused(s.dispatch("docs.template_save", **given), code)
             assert f"line {case[what]} " in e.message
+            near = f"Did you mean `{case['near']}`?" if "near" in case else ""
+            assert e.hint.startswith(near) and ("Did you mean" in e.hint) == bool(near)
             return
     ok(s.dispatch("docs.template_save", **given))
     assert ok(s.dispatch("docs.template_show", template="decision"))["fill_ins"] == case["used"]
@@ -354,3 +356,20 @@ def test_a_design_that_goes_on_from_an_idea_has_what_that_says_as_it_says_it(s):
     save(s, "## Context\n\n{{title}}\n\n## Open questions\n", "api")
     text = made(s, "Design", None, template="api", derived_from=idea)["text"]
     assert text == "## Context\n\nOf {{date}}.\n\nDesign\n\n## Open questions\n"
+
+
+@pytest.mark.parametrize(
+    "section", ["## context", "## Context ", "##  CONTEXT ##", "# Context:", "Context\n---"]
+)
+def test_the_section_that_an_idea_goes_into_is_the_one_whose_loss_is_warned_of(s, section):
+    """However it is written: a save that says nothing of it, and an idea that is not put in
+    after it, would be a loss that nobody is told of."""
+    idea = new(s, "Idea", text="Say it once.\n", kind="idea")
+    done = s.dispatch("docs.template_save", template="api", text=f"{section}\n\n## Open questions")
+    assert (ok(done)["changed"], done.warnings) == (True, ())
+    text = made(s, "Design", None, template="api", derived_from=idea)["text"]
+    assert text == f"{section}\n\nSay it once.\n\n## Open questions"
+    done = s.dispatch("docs.template_save", template="api", text=f"## Open questions\n\n{section}")
+    assert (ok(done)["changed"], done.warnings) == (True, ())
+    text = made(s, "Other", None, template="api", derived_from=idea)["text"]
+    assert text == f"## Open questions\n\n{section}\n\nSay it once.\n"

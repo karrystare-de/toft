@@ -27,15 +27,21 @@ export interface Change { from: number; to: number; insert: string; cursor: numb
 /** The text with it: what the editor makes of it too. */
 export const changedBy = (text: string, { from, to, insert }: Change): string => text.slice(0, from) + insert + text.slice(to)
 
-/** How many letters come, go or change from one word to the other. */
-function apart(one: string, other: string): number {
-  let row = Array.from({ length: other.length + 1 }, (_, at) => at)
-  for (const [at, letter] of [...one].entries()) {
-    row = row.reduce<number[]>((next, up, place) => [...next, place ? Math.min(up + 1, (next[place - 1] ?? 0) + 1, (row[place - 1] ?? 0) + Number(letter !== other[place - 1])) : at + 1], [])
+/** How many letters two words share: those of the longest part that both have, and of what is before and after
+ * it in each. It is how the server finds a near name (Python's `difflib`), so that both offer the same. */
+function shared(one: string, other: string): number {
+  let [from, at, most] = [0, 0, 0]
+  for (let a = 0; a < one.length; a += 1) {
+    for (let b = 0; b < other.length; b += 1) {
+      let long = 0
+      while (a + long < one.length && one[a + long] === other[b + long]) long += 1
+      if (long > most) [from, at, most] = [a, b, long]
+    }
   }
-  return row.at(-1) ?? 0
+  return most && most + shared(one.slice(0, from), other.slice(0, at)) + shared(one.slice(from + most), other.slice(at + most))
 }
-const NEAR = 3 // letters
+const likeness = (one: string, other: string): number => 2 * shared(one, other) / (one.length + other.length)
+const NEAR = 0.6
 const LONGEST = 40
 const lineAt = (text: string, at: number): number => text.slice(0, at).split('\n').length
 
@@ -44,8 +50,8 @@ export function unknownIn(text: string): { line: number; word: string; near: Fil
   for (const found of text.matchAll(every())) {
     const [all, slash, word = ''] = found
     if (slash || isOne(word.toLowerCase())) continue
-    const [near] = word.length > LONGEST ? [] : (Object.keys(FILL_INS) as FillIn[]).map((name) => ({ name, far: apart(word.toLowerCase(), name) }))
-      .filter(({ far }) => far <= NEAR).sort((a, b) => a.far - b.far)
+    const [near] = (Object.keys(FILL_INS) as FillIn[]).map((name) => ({ name, like: likeness(name, word.slice(0, LONGEST).toLowerCase()) }))
+      .filter(({ like }) => like >= NEAR).sort((a, b) => b.like - a.like)
     const insert = near ? `{{${near.name}}}` : ''
     return { line: lineAt(text, found.index), word, near: near?.name ?? null, fix: near ? { from: found.index, to: found.index + all.length, insert, cursor: found.index + insert.length } : null }
   }

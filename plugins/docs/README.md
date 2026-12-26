@@ -581,6 +581,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     is wrong;
   - `DOCUMENT_RENAME_UNFINISHED`: some texts still say the old title of a document whose rename
     stopped halfway. Repair changes them;
+  - `TEMPLATE_UNFINISHED`: a template of the level's own has no text, as saving it stopped halfway, so
+    the built-in one is used. Repair takes it off the list; saving it again finishes it too;
   - `LIBRARY_FILE_MISSING`: the stored file of a library file is gone. Repair can't make it again: give
     it back from a copy with the command that the hint has. It has to be the same file; another one is
     refused, with both sizes (`LIBRARY_FILE_OTHER`);

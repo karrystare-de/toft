@@ -349,6 +349,13 @@ def _title(heading: Heading) -> str:
     return _words(heading.title).rstrip(": ")
 
 
+def section_in(text: str, name: str) -> Heading | None:
+    """The heading of the first section of that name, as toft finds one that it reads or writes in:
+    of any level, in any case, and with or without a colon after it."""
+    asked = _words(name)
+    return next((one for one in outline_of(text).headings if _title(one) == asked), None)
+
+
 # -- which lines -------------------------------------------------------------------------------
 
 
