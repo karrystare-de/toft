@@ -54,6 +54,7 @@ def a_ticket() -> Ticket:
                 Call("echo", "storage.write_file", {"to_name": "a.csv"}),
                 path_under="files/out",
                 ids={"artifact_id": ARTIFACT_ID},
+                files=("files/out/a.csv", "files/out/b.csv"),
             ),
         ),
         outside=(PlannedOutside("in.csv", "/data/in.csv", "/mnt/data/in.csv", 41, 7, 2),),
@@ -139,6 +140,7 @@ def test_a_ticket_turns_into_compact_json_bytes():
                 },
                 "path_under": "files/out",
                 "ids": {"artifact_id": ARTIFACT_ID},
+                "files": ["files/out/a.csv", "files/out/b.csv"],
             }
         ],
         "outside": [
@@ -492,6 +494,7 @@ def test_a_call_key_is_the_same_for_the_same_params_in_any_order():
             Call("echo", "storage.write_file", {"to_name": "a.csv"}),
             path_under="files/out",
             ids={"artifact_id": ARTIFACT_ID},
+            files=["files/out/a.csv"],  # type: ignore[arg-type]
         ),
         DeferredGrant(Call("echo", "artifacts.register", {})),
     ],
@@ -499,6 +502,27 @@ def test_a_call_key_is_the_same_for_the_same_params_in_any_order():
 )
 def test_each_part_of_a_ticket_comes_back_unchanged_from_its_bytes(contract):
     assert type(contract).from_bytes(contract.to_bytes()) == contract
+
+
+def test_a_grant_from_before_it_named_its_files_names_none():
+    """A ticket an older toft made, and the grant record it kept of a job."""
+    data = json.loads(DeferredGrant(Call("db", "storage.write_file", {}), "out").to_bytes())
+    del data["files"]
+    assert DeferredGrant.from_dict(data) == DeferredGrant(
+        Call("db", "storage.write_file", {}), "out", {}, ()
+    )
+
+
+def test_a_grant_shows_no_file_s_name():
+    grant = DeferredGrant(Call("db", "storage.write_file", {}), "out", files=("out/x.csv",))
+    assert "x.csv" not in repr(grant)
+
+
+@pytest.mark.parametrize("files", ["out/a.csv", [1], {"a": 1}])
+def test_a_grant_s_files_are_a_list_of_texts(files, refusal):
+    data = {**DeferredGrant(Call("db", "storage.write_file", {}), "out").to_dict(), "files": files}
+    error = refusal(lambda: DeferredGrant.from_dict(data))
+    assert error.code == "INVALID_CONTRACT" and "files" in error.message
 
 
 @pytest.mark.parametrize(
