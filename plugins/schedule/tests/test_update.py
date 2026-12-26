@@ -7,6 +7,7 @@ import sqlite3
 import pytest
 
 from .conftest import everything, listed, new, ok, refused, remove, rows, seen, show, undo, update
+from .files import event
 
 NEXT = "2026-12-28..2027-01-10"
 NEW_YORK, KOLKATA = "America/New_York", "Asia/Kolkata"
@@ -285,6 +286,31 @@ def test_what_every_one_gets_the_day_it_is_seen_from_gets_too(s, weekly, own, as
     assert len(of_day) == 1 and (changed["at"] or "all day") in of_day[0]
 
 
+def test_a_day_that_every_one_makes_as_the_others_is_as_short_as_a_file_s_are(s, bring):
+    """Typed, a length is at least 5 minutes; a calendar has shorter ones."""
+    bring(event("DTSTART:20261224T133000Z\nDURATION:PT3M\nRRULE:FREQ=WEEKLY"))
+    ((id_,),) = rows("SELECT id FROM entries")
+    update(s, id_, on="24 Dec", all_day=True)
+    changed = update(s, id_, on="24 Dec", every=True, at="16:00")
+    assert (changed["when"], rows("SELECT * FROM days")) == ("Thu 24 Dec 16:00-16:03", [])
+
+
+def test_a_day_that_every_one_makes_as_the_others_goes_by_their_clock(s):
+    # 23:00 in New York is five in the morning of the next day here
+    late = new(s, "Batch", "2026-12-17", at="23:00", clock=NEW_YORK, repeat="weekly")
+    for asks in ({"all_day": False}, {"at": "06:00"}, {"day": "26 Dec", "at": "05:00"}):
+        update(s, late, on="25 Dec", all_day=True)
+        changed = update(s, late, on="25 Dec", every=True, **asks)
+        assert rows("SELECT * FROM days") == []
+        undo(s, changed)
+
+
+def test_a_time_of_its_own_that_reads_as_the_others_is_no_news(s, weekly):
+    update(s, weekly, on="24 Dec", at="14:30", clock="Europe/Copenhagen")
+    changed = update(s, weekly, on="24 Dec", every=True, title="Grants")
+    assert (changed["when"], changed["notes"]) == ("Thu 24 Dec 14:30-15:15", [])
+
+
 def test_the_words_every_one_gets_are_those_of_the_day_it_is_seen_from(s, weekly):
     for day in ("24 Dec", "31 Dec"):
         update(s, weekly, on=day, title="Late one", description="Room 4", free=True)
@@ -436,6 +462,8 @@ def test_a_day_the_series_falls_on_no_more_keeps_the_time_that_is_the_series_too
     update(s, weekly, every=True, repeat="FREQ=WEEKLY;BYDAY=TU")
     changed = update(s, weekly, on="24 Dec", every=every, at="14:30")
     assert changed["when"] == "Thu 24 Dec 14:30-15:15"
+    alone = "it is there by itself: the series doesn't fall on that day"
+    assert changed["notes"] == ([alone] if every else [])
     assert days(s) == ["12-08 14:30", "12-15 14:30", "12-22 14:30", "12-24 14:30", "12-29 14:30"]
 
 

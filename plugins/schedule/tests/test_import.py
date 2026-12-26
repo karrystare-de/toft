@@ -309,6 +309,7 @@ def test_a_rule_toft_has(bring, rule, says):
         ),
         ("FREQ=MONTHLY;BYDAY=TH;BYSETPOS=1,3", "on some of the days that its rule names"),
         ("FREQ=WEEKLY;BYDAY=MO,TH;BYSETPOS=2", "on some of the days that its rule names"),
+        ("FREQ=MONTHLY;BYDAY=2MO,3TU;BYSETPOS=1", "on some of the days that its rule names"),
         ("FREQ=YEARLY;BYWEEKNO=20;BYDAY=MO", "in weeks known by their number"),
         ("FREQ=YEARLY;BYYEARDAY=359", "on days known by their number in the year"),
         ("FREQ=YEARLY;BYDAY=4TH;BYMONTH=12", "on the 4th Thu of the month; toft repeats a year by"),
@@ -453,9 +454,17 @@ def test_a_clock_the_file_describes_is_this_computer_s_where_it_keeps_its_time(c
     assert "keeps the time of Europe/Copenhagen" in report["added"][0]["notes"][0]
 
 
-def test_a_clock_turned_on_a_fifth_sunday_of_a_month_with_four_is_not_read(bring):
+@pytest.mark.parametrize("day", ["-5SU", "5SU", "-6SU", "-53SU"])
+def test_a_clock_turned_on_a_fifth_sunday_of_a_month_with_four_is_not_read(bring, day):
     """It was turned on the first one then."""
-    odd = CUSTOM.replace("BYDAY=2SU;BYMONTH=3", "BYDAY=-5SU;BYMONTH=2")
+    odd = CUSTOM.replace("BYDAY=2SU;BYMONTH=3", f"BYDAY={day};BYMONTH=2")
+    line = "DTSTART;TZID=Customized Time Zone:20270301T100000\nDURATION:PT1H"
+    assert "the file doesn't describe" in bring(odd, event(line))["left_out"][0]["why"]
+
+
+def test_a_clock_that_is_turned_before_there_are_years_is_not_read(bring):
+    odd = CUSTOM.replace("DTSTART:16010101T020000", "DTSTART:00010101T000000")
+    odd = re.sub(r"TZOFFSETFROM:-0[45]00", "TZOFFSETFROM:+0500", odd)
     line = "DTSTART;TZID=Customized Time Zone:20270301T100000\nDURATION:PT1H"
     assert "the file doesn't describe" in bring(odd, event(line))["left_out"][0]["why"]
 

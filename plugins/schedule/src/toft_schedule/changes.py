@@ -58,7 +58,7 @@ from toft_schedule.params import (
 )
 from toft_schedule.series import EVERY_MONTH, Moved, Moves, moved
 from toft_schedule.telling import day_said, stays, when_of, when_said, words_of
-from toft_schedule.times import Time, length_text
+from toft_schedule.times import Time
 from toft_schedule.undo import changing, undo_id
 
 type Report = dict[str, Any]
@@ -367,6 +367,8 @@ def told(
         if not falls_on(row, one.key):
             return one, ["it is there by itself: the series doesn't fall on that day"], left
         others = when_said(occurrence(row, one.key, here).span, today)
+        if others == when_said(one.span, today):  # it goes by another clock, to the same time
+            return one, [], left
         return one, [f"it keeps a time of its own: as the others it would be {others}"], left
     gone = {day.day for day in days if day.gone}
     if one.change is None and (str(one.key) in gone or not falls_on(row, one.key)):
@@ -566,14 +568,13 @@ def as_all_get(
     """The changed `day` that every one of the series `row` is changed from, with what they all get,
     as `to` has it: it was `found` with a time of its own, and keeps what is not given."""
     whole = found.time.all_day if p.all_day is p.at is None else to.all_day
-    at, length, by = p.at, p.length, None if whole else p.clock  # whole days go by no clock
-    if whole != found.time.all_day:  # it becomes what they are, and as long
-        if not whole and at is None:
-            at = f"{to.span(read_clock(by, here) or here).start:%H:%M}"
-        length = length or (length_text(to.length, all_day=whole) if to.length else None)
+    length, by = p.length, None if whole else p.clock  # whole days go by no clock
     if whole != to.all_day or (p.kind or found.kind) == "deadline":
         length = None  # hours are none of a whole day's, and a deadline has none
-    p = replace(p, at=at, length=length, clock=by)
+    if whole != found.time.all_day:  # it becomes what they are, on its day: by their clock, as long
+        away = to.span(here).first - to.day
+        found = replace(found, time=to.on(found.span.first - away))
+    p = replace(p, length=length, clock=by)
     day = replace(day, title=day.title if p.title is None else None,
                   description=day.description if p.description is None else None)  # fmt: skip
     return with_when(p, row, day, found, here, today)

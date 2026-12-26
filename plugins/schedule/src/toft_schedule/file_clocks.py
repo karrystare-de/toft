@@ -15,11 +15,12 @@ from __future__ import annotations
 
 import calendar
 import re
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
+from itertools import chain
 from zoneinfo import ZoneInfo
 
 from toft.core.repeats import BYDAY
@@ -192,11 +193,13 @@ class FileClock:
 
     def like(self, zone: ZoneInfo, first: int, last: int) -> bool:
         """Whether `zone` has the same time all through the years from `first` to `last`."""
+        begins = bisect_left(self._moments, datetime(first, 1, 1))
+        ends = bisect_right(self._moments, datetime(last, 12, 31, 23, 59, 59))
         minute = timedelta(minutes=1)
-        moments = [moment for year in range(first, last + 1) for moment in _middles(year)]
-        for moment, _, _ in self.turns:
-            if first <= moment.year <= last:
-                moments += [moment - minute, moment]
+        moments = chain(
+            (moment for year in range(first, last + 1) for moment in _middles(year)),
+            (one for turn in self._moments[begins:ends] for one in (turn - minute, turn)),
+        )
         return all(
             moment.replace(tzinfo=UTC).astimezone(zone).utcoffset() == self.offset(moment)
             for moment in moments
@@ -236,7 +239,7 @@ class Clocks:
                 clock = None if block is None else FileClock(block, self.room)
             except TooMany:
                 self.too_many.add(name)
-            except Unreadable:
+            except (Unreadable, OverflowError):  # a turn before the first year, or after the last
                 pass
             self.own[name] = clock
         return self.own[name]
