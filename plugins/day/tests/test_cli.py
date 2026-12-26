@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from .conftest import Clock
+from .conftest import Clock, damage
 
 
 def run(cli: Any, *argv: str) -> str:
@@ -48,6 +48,15 @@ def test_a_part_that_is_not_known_ends_it_with_an_error_and_is_never_empty(cli, 
     assert code == 5 and "not_known: tasks" in out.replace("not known", "not_known")
     assert "tasks not known: it can't be read" in err and "hint: Mend it" in err
     assert "Nothing is due" not in out
+
+
+def test_a_part_of_which_some_is_left_out_ends_it_so_too(cli):
+    run(cli, "--tenant", "personal", "work", "create", "Pay the rent", "--due", "today")
+    damage("work", "personal")
+    for argv in (("today", "tasks"), ("today", "tasks", "--json"), ("today",)):
+        code, out, err = cli(*argv)
+        assert code == 5 and "Nothing is due" not in out, argv
+        assert "personal's tasks are left out" in out + err, argv
 
 
 def test_only_the_parts_that_were_asked_for(cli):

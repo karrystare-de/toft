@@ -31,7 +31,7 @@ def failures(asked: Asked) -> Report:
         "older": older,
     }
     if not total:
-        report["hint"] = "Nothing failed since then. Every run: toft runs list"
+        report["hint"] = asked.none("Nothing failed since then. Every run: toft runs list")
     elif older:
         report["hint"] = (
             f"{older} ended more than three days ago, while you were away. Once you have seen "
@@ -70,7 +70,7 @@ def _window(asked: Asked) -> Window:
             "only the failures of the last three days show, as it is not known when you last "
             f"looked: {issue.message}"
         )
-        asked.warnings.append(Issue(issue.code, message, issue.hint, issue.category))
+        asked.lacks(Issue(issue.code, message, issue.hint, issue.category))
         return window(None, {}, asked.at)
 
 

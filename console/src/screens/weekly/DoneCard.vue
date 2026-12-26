@@ -29,6 +29,6 @@ defineExpose({ box: () => card.value?.box })
       </template>
       <template #cut="{ many }">And <RouterLink :to="withQuery(pageIn(level, 'tasks'), { show: 'list' })">{{ many }} more in Tasks</RouterLink>.</template>
     </WeekRows>
-    <p v-if="!part.is?.total" class="muted">No task was marked done in this week.</p>
+    <p v-if="!part.is?.total && part.whole" class="muted">No task was marked done in this week.</p>
   </PartCard>
 </template>

@@ -45,7 +45,7 @@ const isNow = computed(() => !props.part.failure && !props.part.old)
 const count = computed(() => {
   if (!isNow.value) return ''
   const n = props.part.is?.to_decide ?? 0
-  return n ? `${n.toLocaleString('en')} to plan or drop` : 'all decided'
+  return n ? `${n.toLocaleString('en')} to plan or drop` : props.part.whole ? 'all decided' : ''
 })
 const about = (task: OpenTask) => [
   partOf(task), task.status === 'waiting' && (task.waiting_for ? `waiting for ${visible(task.waiting_for)}` : 'waiting'), task.status === 'in_progress' && 'in progress',
@@ -118,7 +118,7 @@ defineExpose({ box: () => card.value?.box })
       </WeekRows>
     </section>
     <p v-if="part.is?.unlisted" class="small">{{ many(part.is.unlisted, 'task') }} that toft’s artifacts lost {{ part.is.unlisted === 1 ? 'counts' : 'count' }} too, and {{ part.is.unlisted === 1 ? 'has' : 'have' }} no row here. This brings {{ part.is.unlisted === 1 ? 'it' : 'them' }} back: <TypedCommand :command="`--tenant ${level} work doctor --repair`" /></p>
-    <p v-if="part.is?.to_decide === 0 && isNow" class="muted">Nothing is left to plan or to drop.</p>
+    <p v-if="part.is?.to_decide === 0 && isNow && part.whole" class="muted">Nothing is left to plan or to drop.</p>
     <DayBox v-if="asked" :title="asked.title" :give="asked.give" @close="asked = null" />
   </PartCard>
 </template>

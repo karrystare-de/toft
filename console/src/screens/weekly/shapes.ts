@@ -40,6 +40,6 @@ export interface Week { week: string; first: string; last: string; over: boolean
 /** What the finish of a week answers. */
 export interface FinishDone { week: string; id: string; title: string }
 /** One part of a week, as the server says it. */
-export type Answer<N extends Name> = Week & { day: string; at: string; not_here?: string[] } & { [name in N]?: Parts[N] }
+export type Answer<N extends Name> = Week & { day: string; at: string; not_here?: string[]; not_whole?: string[] } & { [name in N]?: Parts[N] }
 /** What Global says of a level: null for what is not known. */
 export type Counts = Record<'done' | 'to_decide' | 'written' | 'failed' | 'still', number | null> & { finished: boolean | null }

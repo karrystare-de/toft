@@ -2,9 +2,9 @@
 // can't be read says so in its own place. A part that has not answered, or that failed, is never an
 // empty one, and what it said before is shown with the moment it was so. The weekly review has its parts
 // from here too (`usePart`, `PartCard.vue`).
-import { computed, type InjectionKey, onBeforeUnmount, onMounted, provide, reactive, ref, type Ref, shallowRef, watch } from 'vue'
+import { computed, type InjectionKey, onBeforeUnmount, provide, reactive, ref, type Ref, shallowRef, watch } from 'vue'
 import { type Failure, get, inLevel, type Issue } from '../../api'
-import { usePoll } from '../../poll'
+import { LONGEST_REST, usePoll } from '../../poll'
 import { useKept } from '../../visits'
 import type { Answer, Name, Parts } from './shapes'
 
@@ -12,13 +12,14 @@ import type { Answer, Name, Parts } from './shapes'
 const EVERY: Record<Name, number> = { tasks: 30_000, log: 30_000, running: 10_000, failures: 30_000, inbox: 60_000, pipelines: 300_000, backup: 600_000 }
 const WHILE_RUNNING = 5000
 const SLOW = 1000 // ms: before that, what it said the last time needs no word
+const TOO_OLD = 2 // times that it was to be asked: what stands is then no longer what is
 /** What each is called inside a sentence. */
 export const WORDS: Record<Name, string> = {
   tasks: 'tasks', log: 'daily log', running: 'running jobs', failures: 'failures', inbox: 'Inbox', pipelines: 'pipelines', backup: 'last backup',
 }
 
 /** What an answer says besides its one part: when it was so, by whose day. */
-interface Told { at: string; day: string; not_here?: string[] }
+interface Told { at: string; day: string; not_here?: string[]; not_whole?: string[] }
 export interface PartOf<N extends string, Is, A extends Told = Told> {
   name: N
   /** What it said last, null before it said anything. */
@@ -30,8 +31,11 @@ export interface PartOf<N extends string, Is, A extends Told = Told> {
   day: string | null
   failure: Failure | null
   warnings: Issue[]
-  /** Whether what shows is from before: this page asked again, and has no answer yet. */
+  /** Whether what shows is from before: from another visit to the page, or older than two of its polls,
+   * and there is no answer yet. */
   old: boolean
+  /** Whether all of it could be read: else there may be more, as a warning says. */
+  whole: boolean
   /** This toft has nothing that knows of it. */
   notHere: boolean
   now: () => Promise<void>
@@ -44,16 +48,30 @@ export function usePart<N extends string, Is, A extends Told & { [name in N]?: I
 ): PartOf<N, Is, A> {
   const said = shallowRef<A | null>(null)
   useKept(kept, said)
-  const came = ref(false)
-  const slow = ref(false)
-  let timer: number | undefined
-  onMounted(() => { timer = window.setTimeout(() => { slow.value = true }, SLOW) })
+  const old = ref(false)
+  let came: number | undefined // when this page had its last answer
+  let timer: number | undefined // from the first question after it
+  function asks(): void {
+    if (timer !== undefined) return
+    const age = came === undefined ? Infinity : Date.now() - came
+    const most = TOO_OLD * Math.max(every(), Math.min(age, LONGEST_REST)) // a slow one rests longer
+    timer = window.setTimeout(() => { old.value = true }, Math.max(SLOW, most - age))
+  }
+  function has(): void {
+    clearTimeout(timer)
+    timer = undefined
+    came = Date.now()
+    old.value = false
+  }
   onBeforeUnmount(() => clearTimeout(timer))
   const { failure, warnings, now } = usePoll<A>({
-    ask: (signal) => get(path, {}, signal),
+    ask: (signal) => {
+      asks()
+      return get(path, {}, signal)
+    },
     got: (answer) => {
       said.value = answer
-      came.value = true
+      has()
       got(answer)
     },
     every,
@@ -65,7 +83,8 @@ export function usePart<N extends string, Is, A extends Told & { [name in N]?: I
     get told() { return said.value },
     get at() { return said.value?.at ?? null },
     get day() { return said.value?.day ?? null },
-    get old() { return !!said.value && !came.value && slow.value },
+    get old() { return !!said.value && old.value },
+    get whole() { return !said.value?.not_whole?.includes(name) },
     get notHere() { return !!said.value?.not_here?.includes(name) },
   }) as PartOf<N, Is, A>
 }

@@ -7,7 +7,7 @@ import pytest
 from toft.contracts import Status
 from toft.testing import inline_session, tenant_command
 
-from .conftest import MODULES, new, ok, ran, refused, rows, runs, save_log, show
+from .conftest import MODULES, damage, new, ok, ran, refused, rows, runs, save_log, show
 
 PARTS = ["tasks", "log", "running", "failures", "inbox", "pipelines", "backup"]
 
@@ -159,6 +159,35 @@ def test_a_part_that_fails_says_so_and_holds_up_no_other(s, breaks):
 def test_the_one_part_that_was_asked_for_fails_as_its_own_error(s, breaks):
     breaks("toft_work.listing.List")
     refused(s.dispatch("day.show", parts=["tasks"]), "BROKEN")
+
+
+def test_a_part_of_which_something_was_left_out_is_not_whole(s, personal):
+    """Personal's tasks stand in this part: a day of which they are not known is not a clear one."""
+    new(personal, "Pay the rent", due="20 Dec")
+    damage("work", "personal")
+    for parts in (["tasks"], ["tasks", "running"]):
+        result = s.dispatch("day.show", parts=parts)
+        assert (result.status, result.report["not_whole"]) == (Status.PARTIAL, ["tasks"])
+        assert "personal's tasks are left out" in result.warnings[0].message
+        said = result.report["tasks"]
+        assert (said["total"], "Nothing is due" in said["hint"]) == (0, False)
+    new(s, "Call Anna", due="today")
+    result = s.dispatch("day.show")
+    assert (result.report["tasks"]["total"], result.report["not_whole"]) == (1, ["tasks"])
+    # its own alone are all there
+    assert "not_whole" not in show(s, "tasks", own=True)
+
+
+def test_failures_of_which_it_is_not_known_what_was_seen_are_not_whole(s, clock):
+    ok(s.dispatch("day.visit", at=clock.ago(days=9)))
+    ran(s, clock, days=5)
+    assert show(s, "failures")["failures"]["total"] == 1
+    damage("day")
+    result = s.dispatch("day.show", parts=["failures"])
+    assert (result.status, result.report["not_whole"]) == (Status.PARTIAL, ["failures"])
+    assert "it is not known when you last looked" in result.warnings[0].message
+    said = result.report["failures"]
+    assert (said["total"], "Nothing failed" in said["hint"]) == (0, False)
 
 
 @pytest.mark.parametrize(

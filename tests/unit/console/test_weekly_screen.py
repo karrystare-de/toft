@@ -83,6 +83,16 @@ def test_global_says_what_it_does_not_know_and_counts_the_rest(start):
     assert [one["code"] for one in said["warnings"]] == ["CATALOG_BUSY"]
 
 
+def test_global_counts_no_part_that_is_not_whole_and_still_says_whether_it_is_finished(start):
+    def week(session: Session, **asked):
+        return _one_part(WEEK, **asked) | {"finished": None, "not_whole": asked["parts"]}
+
+    said = start({"day.week": week}).browser.get(ACME + "review/counts").json()
+    assert said["finished"] is False
+    counted = ("done", "to_decide", "written", "failed", "still")
+    assert [said[name] for name in counted] == [None] * 5
+
+
 def history() -> int:
     with Session("acme", record=False) as session:
         return session.dispatch("runs.counts").report["counts"][0]["runs"]

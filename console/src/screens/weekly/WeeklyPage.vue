@@ -55,14 +55,18 @@ const cards = { done: useTemplateRef('done'), open: useTemplateRef('open'), fini
 /** What a part says now: one that can't be asked again is not known, whatever it said before, and nor is
  * one that has not answered on this visit. */
 const known = <N extends Name>(name: N) => (parts[name].failure || parts[name].old ? null : (parts[name] as Part<N>).is)
+/** Whether there may be more than a part counts, so its 0 says nothing. */
+const lacks = (name: Name) => !!known(name) && !parts[name].whole
+const counted = (name: Name, many: number | undefined) => (lacks(name) && !many ? null : many ?? null)
+const noNumber = (name: Name) => (parts[name].failure ? 'not known' : lacks(name) ? 'not all known' : 'asking…')
 const tiles = computed((): { name: Name | 'finished'; title: string; many: number | string | null; under: string }[] => {
   const [done, left, written, failed] = [known('done'), known('open'), known('written'), known('failed')]
   return [
-    { name: 'done', title: 'Done', many: done?.total ?? null, under: done?.dropped ? `and ${done.dropped.toLocaleString('en')} dropped` : 'tasks' },
+    { name: 'done', title: 'Done', many: counted('done', done?.total), under: done?.dropped ? `and ${done.dropped.toLocaleString('en')} dropped` : 'tasks' },
     finished.value ? { name: 'finished', title: 'Review', many: 'Finished', under: startedAt(finished.value.at) }
-      : { name: 'open', title: 'Still open', many: left?.to_decide ?? null, under: left?.to_decide ? 'to plan or drop' : 'all decided' },
-    { name: 'written', title: 'Written', many: written?.total ?? null, under: written?.logs.length ? `and ${many(written.logs.length, 'daily log')}` : 'documents' },
-    { name: 'failed', title: 'Failed', many: failed?.total ?? null, under: failed?.total ? (failed.still ? `${failed.still.toLocaleString('en')} not run well since` : 'all ran well since') : 'runs' },
+      : { name: 'open', title: 'Still open', many: counted('open', left?.to_decide), under: left?.to_decide ? 'to plan or drop' : 'all decided' },
+    { name: 'written', title: 'Written', many: counted('written', written?.total), under: written?.logs.length ? `and ${many(written.logs.length, 'daily log')}` : 'documents' },
+    { name: 'failed', title: 'Failed', many: counted('failed', failed?.total), under: failed?.total ? (failed.still ? `${failed.still.toLocaleString('en')} not run well since` : lacks('failed') ? 'runs' : 'all ran well since') : 'runs' },
   ]
 })
 const go = (name: keyof typeof cards) => {
@@ -90,7 +94,8 @@ const remove = (one: Capture) => change<Sorted>(['inbox', 'delete'], { captures:
 const waits = computed(() => {
   if (!parts.open.told && !parts.open.failure) return 'What is still open is being asked for'
   const n = known('open')?.to_decide ?? 0
-  return n ? `${n.toLocaleString('en')} ${n === 1 ? 'entry is' : 'entries are'} left to plan or drop` : null
+  if (n) return `${n.toLocaleString('en')} ${n === 1 ? 'entry is' : 'entries are'} left to plan or drop`
+  return lacks('open') ? 'Not all of what is still open could be read' : null
 })
 async function look(): Promise<boolean> {
   await ask('done', 'open', 'written', 'failed')
@@ -114,7 +119,7 @@ followLost(() => !!finished.value, () => cards.finished.value?.box())
     <div v-if="stopped" class="personal-note">{{ stopped }}</div>
     <div class="week-tiles" role="group" aria-label="The week in numbers">
       <KeyButton v-for="tile in tiles" :key="tile.name" alike look="bare" class="week-tile" @press="go(tile.name)">
-        <span class="muted small">{{ tile.title }}</span><b>{{ tile.many?.toLocaleString('en') ?? '–' }}</b><span class="muted small">{{ tile.many === null ? (tile.name !== 'finished' && parts[tile.name].failure ? 'not known' : 'asking…') : tile.under }}</span>
+        <span class="muted small">{{ tile.title }}</span><b>{{ tile.many?.toLocaleString('en') ?? '–' }}</b><span class="muted small">{{ tile.many === null && tile.name !== 'finished' ? noNumber(tile.name) : tile.under }}</span>
       </KeyButton>
     </div>
     <div class="week-parts">
@@ -124,7 +129,7 @@ followLost(() => !!finished.value, () => cards.finished.value?.box())
         <DoneCard ref="done" :level="level" :part="parts.done" :today="today" />
       </div>
       <div class="week-side">
-        <PlannedCard v-if="parts.open.is && !finished" :level="level" :planned="parts.open.is.planned" :today="today" />
+        <PlannedCard v-if="parts.open.is && !finished" :level="level" :planned="parts.open.is.planned" :whole="parts.open.whole" :today="today" />
         <WrittenCard ref="written" :level="level" :part="parts.written" />
         <FailedCard ref="failed" :level="level" :part="parts.failed" />
         <NotesCard v-if="of && !finished" :level="level" :week="of.week" :fixed="stopped" :waits="waits" :look="look" />

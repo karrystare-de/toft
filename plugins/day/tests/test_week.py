@@ -9,7 +9,8 @@ from datetime import datetime
 
 import pytest
 
-from toft.contracts import Status
+from toft.contracts import Issue, Status
+from toft_day.asked import Asked
 
 from .conftest import new, ok, ran, refused, rows, runs
 
@@ -181,6 +182,36 @@ def test_a_task_that_artifacts_lost_is_to_decide_though_nobody_can_say_which(s):
     assert (report["to_decide"], report["unlisted"], report["tasks"]) == (1, 1, [])
     assert "toft work doctor --repair" in report["hint"] and "more" not in report["hint"]
     assert [one.code for one in result.warnings] == ["TASK_UNREGISTERED"]
+
+
+def test_a_part_of_which_something_was_left_out_is_not_whole_and_never_says_nothing(s):
+    lost = new(s, "x")
+    set_status(s, "done", lost)
+    rows("artifacts", "DELETE FROM artifacts WHERE id = ?", lost)
+    result = s.dispatch("day.week")
+    assert (result.status, result.report["not_whole"]) == (Status.PARTIAL, ["done"])
+    assert "No task got done" not in result.report["done"]["hint"]
+    assert "Nothing is left" in result.report["open"]["hint"]  # all of that was read
+
+
+@pytest.mark.parametrize(
+    ("operation", "part"),
+    [("inbox.list", "open"), ("docs.written", "written"), ("runs.failures", "failed")],
+)
+def test_no_part_says_that_there_is_nothing_when_not_all_was_read(s, monkeypatch, operation, part):
+    read = Asked.read
+
+    def leaves_out(self, asked, **params):
+        said = read(self, asked, **params)
+        if asked == operation:
+            self.lacks(Issue("LEFT_OUT", "2 of them are left out"))
+        return said
+
+    monkeypatch.setattr(Asked, "read", leaves_out)
+    report = s.dispatch("day.week", parts=[part]).report
+    assert report["not_whole"] == [part]
+    said = [report[part]["hint"], report[part].get("planned", {}).get("hint", "There may be more")]
+    assert all(hint.startswith("There may be more") for hint in said)
 
 
 def test_a_step_with_no_day_goes_with_its_task_while_that_is_open(s):

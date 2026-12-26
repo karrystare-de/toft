@@ -37,7 +37,7 @@ defineExpose({ box: () => card.value?.box })
       </template>
       <template #cut="{ many: more }">And <RouterLink :to="pageIn(level, 'knowledge')">{{ more }} more in the knowledge base</RouterLink>.</template>
     </WeekRows>
-    <p v-if="!part.is?.total" class="muted">No document was made or changed in this week.</p>
+    <p v-if="!part.is?.total && part.whole" class="muted">No document was made or changed in this week.</p>
     <p v-if="logs.length" class="small">{{ many(logs.length, 'daily log') }}: <template v-for="(log, at) in logs" :key="log.day">{{ at ? ', ' : '' }}<RouterLink :to="pageIn(level, 'daily', log.day)">{{ stripDay(log.day) }}</RouterLink></template>.</p>
   </PartCard>
 </template>

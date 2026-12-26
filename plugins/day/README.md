@@ -63,7 +63,9 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   | `backup` | how old the last whole backup is, once that is over seven days | `backup` |
 
 - **A part that can't be read is never an empty one.** It is left out, named under `not_known`, and
-  told as an error with its fix; the others stand, and the command ends with code 5. A part of a
+  told as an error with its fix; the others stand, and the command ends with code 5. So it does when
+  some of a part could not be read, such as Personal's tasks: the part is there, named under `not_whole`
+  with a warning that says what is missing, and never says that there is nothing. A part of a
   plugin that this toft does not have is named under `not_here`. An empty part has a `hint` that says
   what to do next. What a part cuts it counts (`total`, `plan_after`).
 - **It makes nothing and leaves no run.** Today's log is made when you ask for it (`toft docs daily`).
@@ -107,7 +109,8 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   day has gone by. So is each capture that is not sorted; a task among them counts as a task. **Planned** is a
   task with a day, today or later. What artifacts lost counts too (`unlisted`): nobody knows that it is planned.
 - **A week is finished only once nothing is left to decide** (`toft day week-finish`). That is asked as it
-  finishes, whatever a page still shows, and when a part can't be read the week is not finished, with why.
+  finishes, whatever a page still shows. When a part can't be read, or something was left out of it, such as a
+  task that artifacts lost, the week is not finished, with why: its review would lack that for good.
   Any week up to this one can be finished, also before it is over: what is done after that is in `toft day week`
   and not in the document. A week is finished once (`WEEK_FINISHED`), and of two windows at once, one does it.
 - **The review is a document**, `Weekly review 2026-W51`: your notes first, then what the week held, as text,
@@ -116,7 +119,8 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 - **That it was finished is kept apart from its document.** A week whose review was moved to the trash, or
   deleted for good, stays finished, and `toft day week` says what became of it. Undo, within the hour, moves the
   document to the trash, opens the week and has the notes typed again; it does neither once somebody wrote in the
-  document. A finish that was killed halfway has not finished the week: do it again, and the document that it left
+  document. Notes that it can't type again, as others are typed by now, are in the document in the trash, and it
+  says so (`NOTES_NOT_TYPED`). A finish that was killed halfway has not finished the week: do it again, and the document that it left
   goes to the trash.
 - **What the plugin keeps** (`catalogs/day.sqlite`, one for each level): when you last looked, which failures
   you have seen, which weeks you finished and as which document, and for an hour which runs a tick made. It

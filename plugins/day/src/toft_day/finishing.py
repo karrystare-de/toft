@@ -2,8 +2,8 @@
 is kept as a document (`toft_day.review_text`), and the week has its row (`toft_day.catalog`).
 
 **It says that all is decided only when it is.** What is left is read as it finishes
-(`toft_day.deciding`), whatever a page still shows, and what can't be read refuses it: a week is
-never finished with a part of it unknown.
+(`toft_day.deciding`), whatever a page still shows. What can't be read refuses it, and so does a
+read that says it left something out: a week is never finished with a part of it unknown.
 
 **One review of a week.** One call at a time finishes a week of a level or takes that back
 (`alone`), so of two windows the second finds the week finished. The document is made first and the
@@ -147,7 +147,7 @@ def _held(asked: Asked, week: Week) -> Held:
         left = still_open(asked)
         if left.to_decide:
             raise _not_decided(week, left)
-        return Held(
+        held = Held(
             done=_part(lambda: done(asked, week), {"tasks": [], "total": 0}),
             dropped=_part(lambda: closed(asked, week, "dropped"), []),
             planned=left.soon,
@@ -155,6 +155,12 @@ def _held(asked: Asked, week: Week) -> Held:
             written=_part(lambda: written(asked, week), {"documents": [], "total": 0, "logs": []}),
             failed=_part(lambda: failed(asked, week), {"runs": [], "total": 0}),
         )
+        if asked.left_out:  # its document would lack that for good
+            one = asked.left_out[0]
+            raise HandlerError(
+                one.category or ErrorCategory.CONFLICT, one.code, one.message, one.hint
+            )
+        return held
     except HandlerError as exc:
         if exc.code == NOT_DECIDED:
             raise

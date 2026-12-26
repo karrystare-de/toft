@@ -97,6 +97,15 @@ def test_global_says_of_a_count_that_it_is_not_known(start):
     assert [one["message"] for one in answer["warnings"]] == ["it is busy"]
 
 
+def test_global_says_of_a_count_that_may_be_more_that_it_is_not_known(start):
+    def said(session, **asked):
+        its = _one_part({"tasks": {"total": 0, "late": 0}, "failures": {"total": 0}}, **asked)
+        return its | {"not_whole": ["failures"]} if asked["parts"] == ["failures"] else its
+
+    answer = start({"day.show": said}).browser.get(ACME + "today/counts").json()
+    assert (answer["due"], answer["late"], answer["failures"]) == (0, 0, None)
+
+
 def history(level: str = "acme") -> int:
     with Session(level, record=False) as session:
         return session.dispatch("runs.counts").report["counts"][0]["runs"]

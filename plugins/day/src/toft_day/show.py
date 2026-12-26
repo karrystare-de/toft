@@ -1,9 +1,11 @@
 """`day.show`, which `toft today` and the console's Today show: the parts of the day.
 
 **A part that can't be read is never an empty one.** Each is read by itself: one that fails is
-left out, named in `not_known`, and told as an error, and the others stand. A part whose module this
-toft does not have is named in `not_here`. When only one part was asked for, as the console does,
-which asks for each by itself so that a slow one holds up no other, its failure is the call's.
+left out, named in `not_known`, and told as an error, and the others stand. One of which something
+could not be read, such as Personal's tasks, is there, named in `not_whole`, with a warning that
+says what: it never says that there is nothing. Either makes the call `partial`. A part whose module
+this toft does not have is named in `not_here`. When only one part was asked for, as the console
+does, which asks for each by itself so that a slow one holds up no other, its failure is the call's.
 
 Another part is a line in `PARTS`: a function that reads what another module has, by child
 dispatch, and gives a report with a `hint` when it has nothing to show."""
@@ -70,14 +72,18 @@ def parts_wanted(asked: Sequence[str], parts: Mapping[str, Any], of: str) -> lis
     return list(dict.fromkeys(asked)) or list(parts)
 
 
-def gathered(asked: Asked, report: Report, reads: Mapping[str, Callable[[], Report]]) -> Outcome:
-    """`report` with each of these parts, or with why one is not in it. When only one was asked
-    for, its failure is the call's."""
+def gathered(
+    asked: Asked, report: Report, reads: Mapping[str, Callable[[Asked], Report]]
+) -> Outcome:
+    """`report` with each of these parts, or with why one is not in it, or not whole. When only one
+    was asked for, its failure is the call's."""
     errors: list[Issue] = []
-    not_known, not_here = [], []
+    warnings = list(asked.warnings)
+    not_known, not_whole, not_here = [], [], []
     for name, read in reads.items():
+        mine = replace(asked, warnings=[], left_out=[])
         try:
-            report[name] = read()
+            report[name] = read(mine)
         except HandlerError as exc:
             if exc.code == "UNKNOWN_OPERATION":
                 not_here.append(name)
@@ -87,21 +93,25 @@ def gathered(asked: Asked, report: Report, reads: Mapping[str, Callable[[], Repo
             not_known.append(name)
             issue = Issue.from_error(exc)
             errors.append(replace(issue, message=f"{name} not known: {issue.message}"))
-    if not_known:
-        report["not_known"] = not_known
-    if not_here:
-        report["not_here"] = not_here
-    status = Status.PARTIAL if errors else Status.SUCCESS
-    return Outcome(
-        report=report, status=status, errors=tuple(errors), warnings=tuple(asked.warnings)
-    )
+        else:
+            warnings += [one for one in mine.warnings if one not in warnings]
+            if mine.left_out:
+                not_whole.append(name)
+    for key, names in (
+        ("not_known", not_known), ("not_whole", not_whole), ("not_here", not_here),
+    ):  # fmt: skip
+        if names:
+            report[key] = names
+    status = Status.PARTIAL if not_known or not_whole else Status.SUCCESS
+    return Outcome(report=report, status=status, errors=tuple(errors), warnings=tuple(warnings))
 
 
 class Show(Handler):
     """Show the day: the tasks due or carried over, today's log, what runs and what failed.
 
     And what waits in the Inbox, the pipelines whose inputs are newer than what they last read, and
-    how old the last backup is. A part that can't be read is named under `not_known`, with why."""
+    how old the last backup is. A part that can't be read is named under `not_known`, and one of
+    which something is missing under `not_whole`, with why."""
 
     name = "day.show"
     module = "day"
@@ -117,8 +127,7 @@ class Show(Handler):
         report: Report = {"day": str(asked.day), "week": asked.day.isocalendar().week}
         if p.wide:
             report["at"] = stamp(asked.at)
-        reads = {name: lambda read=PARTS[name]: read(asked) for name in wanted}
-        return gathered(asked, report, reads)
+        return gathered(asked, report, {name: PARTS[name] for name in wanted})
 
 
 HANDLERS = (Show,)

@@ -1,16 +1,17 @@
 """`day.week`: a week as its review looks back at it, in four parts: what got done, what is still
 open, what was written and what failed.
 
-It is read as the day is (`toft_day.show`): each part by itself, and one that can't be read is
-named, never told as an empty one. A week is Monday to Sunday by this computer's days, and a level
-looks back at its own things alone. What got done, was written and failed is of the days of that
-week; what is still open is as it is now (`toft_day.deciding`)."""
+It is read as the day is (`toft_day.show`): each part by itself, and one that can't be read, or is
+not whole, is named, never told as an empty one. A week is Monday to Sunday by this computer's days,
+and a level looks back at its own things alone. What got done, was written and failed is of the days
+of that week; what is still open is as it is now (`toft_day.deciding`)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
+from functools import partial
 from typing import Any
 
 from toft.core.ages import stamp
@@ -37,7 +38,7 @@ def done(asked: Asked, week: Week) -> Report:
         "dropped": len(dropped),
     }
     if not tasks:
-        report["hint"] = "No task got done. When one is: toft work set-status done TASK"
+        report["hint"] = asked.none("No task got done. When one is: toft work set-status done TASK")
     return _more(report, "tasks", "toft work list --status done --closed "
                  f"{week.monday}..{week.sunday} --subtasks")  # fmt: skip
 
@@ -72,7 +73,9 @@ def open_(asked: Asked, week: Week) -> Report:
         "tasks": _lines(asked, left.soon, _task_planned),
     }
     if not left.soon:
-        planned["hint"] = "No task has a day until then. Give one: toft work set-due mon TASK"
+        planned["hint"] = asked.none(
+            "No task has a day until then. Give one: toft work set-due mon TASK"
+        )
     report: Report = {
         "to_decide": left.to_decide,
         "tasks": _lines(asked, left.tasks, _task_open, most),
@@ -82,7 +85,9 @@ def open_(asked: Asked, week: Week) -> Report:
     if left.unlisted:
         report["unlisted"] = left.unlisted
     if not left.to_decide:
-        report["hint"] = "Nothing is left to plan or to drop. What is planned: toft day show tasks"
+        report["hint"] = asked.none(
+            "Nothing is left to plan or to drop. What is planned: toft day show tasks"
+        )
         return report
     hidden = left.to_decide - left.unlisted - len(report["tasks"]) - len(report["captures"])
     report["hint"] = (f"{hidden} more. " if hidden else "") + how_to_decide(left)
@@ -143,7 +148,9 @@ def written(asked: Asked, week: Week) -> Report:
         "logs": said["logs"] if asked.wide else len(said["logs"]),
     }
     if not said["total"]:
-        report["hint"] = "No document was made or changed. Write one: toft docs new 'A title'"
+        report["hint"] = asked.none(
+            "No document was made or changed. Write one: toft docs new 'A title'"
+        )
     return _more(report, "documents", "toft docs list")
 
 
@@ -171,7 +178,7 @@ def failed(asked: Asked, week: Week) -> Report:
     report["hint"] = (
         "What happened: toft runs show RUN_ID, and toft runs log RUN_ID"
         if found
-        else "Nothing failed. Every run: toft runs list"
+        else asked.none("Nothing failed. Every run: toft runs list")
     )
     return report
 
@@ -232,7 +239,8 @@ class ShowWeek(Handler):
     What is still open is as it is now, and says how many of it have no day to come: those are to
     plan or to drop before the week can be finished. A week that was finished has nothing left to
     decide, and shows it only when it is asked for. Only this level's own things are here;
-    personal's are in personal. A part that can't be read is named under `not_known`, with why."""
+    personal's are in personal. A part that can't be read is named under `not_known`, and one of
+    which something is missing under `not_whole`, with why."""
 
     name = "day.week"
     module = "day"
@@ -257,7 +265,7 @@ class ShowWeek(Handler):
         report |= told(asked, week)
         if report.get("finished") and not p.parts:
             wanted.remove("open")
-        reads = {name: lambda read=PARTS[name]: read(asked, week) for name in wanted}
+        reads = {name: partial(PARTS[name], week=week) for name in wanted}
         return gathered(asked, report, reads)
 
 

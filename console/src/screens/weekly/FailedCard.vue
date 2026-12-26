@@ -36,6 +36,6 @@ defineExpose({ box: () => card.value?.box })
       </template>
       <template #cut="{ many }">And <RouterLink :to="withQuery(pageIn(level, 'runs'), { status: 'failed' })">{{ many }} more among the runs</RouterLink>.</template>
     </WeekRows>
-    <p v-if="!part.is?.total" class="muted">Nothing failed in this week.</p>
+    <p v-if="!part.is?.total && part.whole" class="muted">Nothing failed in this week.</p>
   </PartCard>
 </template>

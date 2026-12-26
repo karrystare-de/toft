@@ -67,10 +67,10 @@ useKey(() => (due.value.length ? 'intoNext' : undefined), () => void toRow(card.
     </div>
     <div v-if="due.length > FIRST" :data-rest="all ? undefined : ''"><KeyButton alike small @press="all = !all">{{ all ? 'Show fewer' : `Show ${due.length - FIRST} more` }}</KeyButton></div>
     <p v-if="cut > 0" class="small" :data-rest="due.length > FIRST ? undefined : ''">And <RouterLink :to="withQuery(pageIn(level, 'tasks'), { show: 'list' })">{{ cut }} more in Tasks</RouterLink>.</p>
-    <p v-if="!due.length" class="muted">
+    <p v-if="!due.length && part.whole" class="muted">
       Nothing is late or due today.
       <template v-if="!notActive(level)">Give a task a day in <RouterLink :to="pageIn(level, 'tasks')">Tasks</RouterLink>, or capture one that ends in “today”.</template>
     </p>
-    <div v-else><RouterLink class="button small" :to="pageIn(level, 'tasks')">All tasks</RouterLink></div>
+    <div v-else-if="due.length"><RouterLink class="button small" :to="pageIn(level, 'tasks')">All tasks</RouterLink></div>
   </PartCard>
 </template>

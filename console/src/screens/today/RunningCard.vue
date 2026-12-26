@@ -58,6 +58,6 @@ useKey(() => 'stop', stop.press, stop)
       <JobLog v-if="at < WITH_LOG" :level="level" :run-id="run.run_id" />
     </div>
     <p v-if="total > shown.length" class="small" data-rest>And <RouterLink :to="withQuery(pageIn(level, 'runs'), { status: 'running' })">{{ total - shown.length }} more</RouterLink>.</p>
-    <p v-if="!shown.length" class="muted">Nothing is running. <RouterLink :to="pageIn(level, 'tools')">Tools</RouterLink> has what can be run.</p>
+    <p v-if="!shown.length && part.whole" class="muted">Nothing is running. <RouterLink :to="pageIn(level, 'tools')">Tools</RouterLink> has what can be run.</p>
   </PartCard>
 </template>

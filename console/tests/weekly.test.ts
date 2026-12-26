@@ -179,6 +179,21 @@ describe('a part that has no answer', () => {
     expect(tiles(page)[1]).toEqual(['Still open', '–', 'asking…'])
     expect(page.text).not.toMatch(/all decided|Nothing is left/)
   })
+  it('is no empty one when not all of it could be read', async () => {
+    week = copy(WEEKS.empty)
+    for (const part of PARTS) Object.assign(week[part], { not_whole: [part], warnings: [{ code: 'LEFT_OUT', message: `2 of ${part} are left out`, hint: null }] })
+    const page = await show()
+    expect(tiles(page).map(([, many, under]) => [many, under])).toEqual(Array(4).fill(['–', 'not all known']))
+    for (const title of ['Still open', 'What got done', 'What was written', 'What failed']) expect(said(page, title)).toContain('there may be more')
+    expect(page.text).not.toMatch(/all decided|Nothing is left|No task was|No document|Nothing failed|Nothing has a day/)
+    expect(said(page, 'Notes for next week')).toContain('Not all of what is still open could be read')
+  })
+  it('of which something is left out still says what it has', async () => {
+    Object.assign(week.open, { not_whole: ['open'] })
+    const page = await show()
+    expect(tiles(page)[1]?.[2]).toBe('to plan or drop')
+    expect(said(page, 'Notes for next week')).toContain('left to plan or drop')
+  })
   it('says once what every part says besides', async () => {
     const same = { code: 'CATALOG_BUSY', message: 'whether the week is finished is not known: it is busy', hint: null }
     for (const part of PARTS) Object.assign(week[part], { finished: undefined, before: undefined, warnings: [same] })

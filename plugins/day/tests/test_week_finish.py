@@ -10,7 +10,7 @@ from datetime import datetime
 
 import pytest
 
-from toft.contracts import Status
+from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.locks import LockFolder, unlock
 from toft.core.tenant import resolve_tenant, toft_home
@@ -139,6 +139,37 @@ def test_a_capture_that_is_made_a_task_as_it_is_read_is_seen_in_one_of_the_two(s
 
     monkeypatch.setattr(Asked, "read", filed_between)
     refused(s.dispatch("day.week_finish"), "WEEK_NOT_DECIDED")
+
+
+@pytest.mark.parametrize("operation", ["work.list", "inbox.list", "docs.written", "runs.failures"])
+def test_what_a_read_says_it_left_out_refuses_it(s, monkeypatch, operation):
+    """It counts nothing that is left, and says that this is not all: that is no finished week."""
+    new(s, "Call Anna", due="fri")
+    read = Asked.read
+
+    def leaves_out(self, asked, **params):
+        said = read(self, asked, **params)
+        if asked == operation:
+            self.lacks(Issue("LEFT_OUT", "2 of them are left out", "Mend it."))
+        return said
+
+    monkeypatch.setattr(Asked, "read", leaves_out)
+    error = refused(s.dispatch("day.week_finish"), "LEFT_OUT")
+    assert "not all of it is known: 2 of them are left out" in error.message
+    assert error.hint == "Mend it."
+    assert weeks() == [] and "Weekly review 2026-W52" not in documents()
+
+
+def test_a_task_that_got_done_and_that_artifacts_lost_refuses_it_until_it_is_back(s):
+    """The review is kept for good, so it would lack that task for good."""
+    id_ = new(s, "Call Anna")
+    ok(s.dispatch("work.set_status", status="done", tasks=[id_]))
+    rows("artifacts", "DELETE FROM artifacts WHERE id = ?", id_)
+    error = refused(s.dispatch("day.week_finish"), "TASK_UNREGISTERED")
+    assert "is not finished" in error.message and "toft work doctor --repair" in error.hint
+    assert weeks() == []
+    ok(s.dispatch("work.doctor", repair=True))
+    assert finish(s)["done"] == 1
 
 
 def test_it_says_how_many_are_left(s):

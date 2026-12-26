@@ -26,6 +26,7 @@ class Asked:
     wide: bool
     own: bool = False
     warnings: list[Issue] = field(default_factory=list)
+    left_out: list[Issue] = field(default_factory=list)  # those that say so: the part is not whole
 
     @property
     def day(self) -> date:
@@ -38,11 +39,20 @@ class Asked:
         return "tenant" if from_tenant(self.context.tenant) else "personal"
 
     def read(self, operation: str, **params: Any) -> Report:
-        """The report of another module's read, which leaves no run. What it warns of is told; its
-        failure is the part's."""
+        """The report of another module's read, which leaves no run. Its failure is the part's.
+        What it warns of is something that it left out, such as Personal's tasks: that is told,
+        and the part is not whole."""
         result = self.context.read(operation, **params)
-        self.warnings.extend(result.warnings)
+        self.lacks(*result.warnings)
         return dict(result.report)
+
+    def lacks(self, *issues: Issue) -> None:
+        self.warnings.extend(issues)
+        self.left_out.extend(issues)
+
+    def none(self, hint: str) -> str:
+        """The `hint` of a part that has nothing to show: only when all of it was read."""
+        return hint if not self.left_out else "There may be more: not all of it could be read."
 
     def read_beside(self, what: str, operation: str, **params: Any) -> Report | None:
         """`read` for what a part can do without: None, with a warning that says `what` is not

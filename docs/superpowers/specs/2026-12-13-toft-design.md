@@ -9837,9 +9837,13 @@ starts that time again *(owner, ticket 56)*.
   when Today was built *(calls, ticket 60)*:
   - **The day never looks clear when it isn't.** Each part is read by itself. One that is slow says that
     it is asked for, and one that can't be read says why in its place; the other parts stand. "Nothing is
-    due" is said only when that was the answer. What a part said before stays, with the time it was so,
-    and is in no count. The line under the title names the tasks, failures or jobs
-    that are not known. A list that is cut says how many there are and where the rest is.
+    due" is said only when that was the answer, and all of it: of a part of which something could not be
+    read, such as Personal's tasks, the page and the terminal say that there may be more, and the command
+    ends with the code of a part that failed. What a part said before a failure stays, with the time it
+    was so, and is in no count. So does what is older than two of its polls, as on a page that comes back
+    from the background, until the new answer is there; one that comes at once needs no such word. The
+    line under the title names the tasks, failures or jobs that are not known, or not all. A list that is
+    cut says how many there are and where the rest is.
   - **`day` is a plugin of its own,** as what it shows is six other modules'. It asks them by child
     dispatch and imports none. `day.show` reads and leaves no run; a terminal asks for all parts in
     one call, the console for each by itself. A part of a plugin that is not there is named as that.
@@ -9891,7 +9895,9 @@ starts that time again *(owner, ticket 56)*.
     changes of the tasks themselves, each one run with one Undo; a task that changed since its row was
     drawn is left as it is, and that is told. A task is dropped with its subtasks that are still to do.
   - **The server says whether all is decided,** as the week is finished, and never the page. A part that
-    can't be read refuses it, and so does a task that artifacts lost: nobody knows that it is planned.
+    can't be read refuses it, and so does one of which something was left out, such as a task that artifacts
+    lost: nobody knows that it is planned, and one that got done would be missing from the review for good.
+    The page says "all decided" only when that was the answer now, and all of it.
   - **Any week up to this one can be finished,** also before it is over, and once. What came after that is
     on the page and not in the document. The page says so when the week before is not finished.
   - **The notes** are a draft of the finish, by its week, kept from the first letter. They stand first in

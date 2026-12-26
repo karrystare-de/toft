@@ -160,6 +160,23 @@ describe('a part that has no answer', () => {
     expect(headline(page)).toContain('not known now: the tasks')
     expect(headline(page)).not.toContain('nothing')
   })
+  it.each([
+    ['tasks', TASKS, 'the tasks'], ['failures', 'Recent failures', 'the failures'], ['running', 'Running jobs', 'the running jobs'],
+    ['inbox', 'Inbox', ''], ['pipelines', 'Pipelines to run again', ''],
+  ] as const)('of which not all could be read (%s) says so, and never that there is nothing', async (name, title, called) => {
+    day = copy(EMPTY)
+    const left = { code: 'CATALOG_CORRUPT', message: 'personal’s are left out: their catalog is damaged', hint: 'Restore it' }
+    Object.assign(day[name], { not_whole: [name], warnings: [left] })
+    const page = await show()
+    expect(said(page, title)).toContain('personal’s are left out: their catalog is damaged')
+    expect(said(page, title)).toContain('Restore it')
+    expect(said(page, title)).toContain('Not all of it could be read: there may be more.')
+    expect(said(page, title)).not.toMatch(/Nothing|No table|no pipelines/)
+    if (called) {
+      expect(headline(page)).toContain(`not all known: ${called}`)
+      expect(headline(page)).not.toContain('nothing')
+    }
+  })
   it('says how many more there are than it shows', async () => {
     const one = nth(day.tasks.tasks.due)
     day.tasks.tasks = { due: Array.from({ length: 12 }, (_, at) => ({ ...one, id: `T${at}` })), total: 40, late: 40 }
@@ -221,6 +238,57 @@ describe('the day', () => {
     document.dispatchEvent(new Event('visibilitychange'))
     await settled()
     expect(page.asked.slice(before).filter(({ path }) => path.endsWith('/today/tasks'))).toHaveLength(1)
+  })
+  const never = () => new Promise(() => undefined)
+  const hide = (is: boolean) => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(is)
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  it('is not told as of now once two answers failed to come', async () => {
+    day = copy(EMPTY)
+    const page = await show()
+    page.answers[`${AT}/today/tasks`] = never
+    await later(58_000)
+    expect(headline(page)).toContain('nothing late, failed or running')
+    expect(said(page, TASKS)).not.toContain('As it was at')
+    await later(3000)
+    expect(headline(page)).toContain('asking…')
+    expect(headline(page)).not.toContain('nothing')
+    expect(said(page, TASKS)).toContain('As it was at')
+    expect(said(page, 'Recent failures')).not.toContain('As it was at')
+  })
+  it('that a hidden page shows is of before until the answer is there, and a quick one says none of it', async () => {
+    day = copy(EMPTY)
+    const page = await show()
+    hide(true)
+    await later(3_600_000)
+    hide(false)
+    await later(100)
+    expect(page.text).not.toContain('As it was at')
+    expect(headline(page)).toContain('nothing late, failed or running')
+    hide(true)
+    await later(3_600_000)
+    let answer: () => void = () => undefined
+    page.answers[`${AT}/today/tasks`] = () => new Promise((done) => { answer = () => done(day.tasks) })
+    hide(false)
+    await later(900)
+    expect(page.text).not.toContain('As it was at')
+    await later(200)
+    expect(headline(page)).toContain('asking…')
+    expect(headline(page)).not.toContain('nothing')
+    expect(said(page, TASKS)).toContain('As it was at')
+    answer()
+    await settled()
+    expect(headline(page)).toContain('nothing late, failed or running')
+    expect(said(page, TASKS)).not.toContain('As it was at')
+  })
+  it('of a server that takes its time is of now, however long that is between two answers', async () => {
+    const page = await show({ [`${AT}/today/running`]: () => new Promise((done) => setTimeout(() => done(day.running), 2000)) })
+    for (let second = 0; second < 60; second++) {
+      await later(1000)
+      if (second > 2) expect(said(page, 'Running jobs')).not.toContain('As it was at')
+    }
+    expect(page.of('/today/running').length).toBeGreaterThan(2)
   })
   it('of an archived tenant shows all the same, and changes nothing', async () => {
     const archived = { ...START, levels: [nth(START.levels), level('acme', 2, 'blue', { status: 'archived', archived_at: '2026-12-01T00:00:00+00:00' })] }

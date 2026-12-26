@@ -9,7 +9,8 @@ import { partOf, titleOf } from '../tasks/tasks'
 import type { Open } from './shapes'
 import WeekRows from './WeekRows.vue'
 
-const props = defineProps<{ level: string; planned: Open['planned']; today: string }>()
+/** `whole`: all that is open was read, so what has no row has no day. */
+const props = defineProps<{ level: string; planned: Open['planned']; whole: boolean; today: string }>()
 const title = computed(() => `Planned until ${shortDay(props.planned.last, props.today)}`)
 const box = useTemplateRef('box')
 defineExpose({ box: () => box.value })
@@ -30,6 +31,6 @@ defineExpose({ box: () => box.value })
       </template>
       <template #cut="{ many }">And <RouterLink :to="pageIn(level, 'tasks')">{{ many }} more</RouterLink>{{ planned.tasks.length ? ' after that' : ', after that' }}.</template>
     </WeekRows>
-    <p v-if="!planned.tasks.length" class="muted">Nothing has a day in that time yet.</p>
+    <p v-if="!planned.tasks.length && whole" class="muted">Nothing has a day in that time yet.</p>
   </section>
 </template>

@@ -18,7 +18,9 @@ def running(asked: Asked) -> Report:
     lines = [_line(asked, one, n < FOLLOWED) for n, one in enumerate(runs)]
     report: Report = {"runs": lines, "total": len(lines) if counted is None else _total(counted)}
     stop = "What it writes: toft runs log RUN_ID. Stop it: toft runs cancel RUN_ID"
-    return report | {"hint": stop if lines else "Nothing runs now. What did: toft runs list"}
+    return report | {
+        "hint": stop if lines else asked.none("Nothing runs now. What did: toft runs list")
+    }
 
 
 def _total(counts: Any) -> int:
