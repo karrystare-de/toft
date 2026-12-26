@@ -69,6 +69,11 @@ def keys_of(row: EntryRow, start: date, end: date) -> list[date]:
     return rule.between(first, start, end)
 
 
+def is_series(row: EntryRow, days: Iterable[DayRow]) -> bool:
+    """Whether it is on several days: it repeats, or a day was changed when it still did."""
+    return row.repeat is not None or any(not day.gone for day in days)
+
+
 def falls_on(row: EntryRow, day: date) -> bool:
     """Whether the series falls on `day`, by its own clock."""
     return bool(keys_of(row, day, day))

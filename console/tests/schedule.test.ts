@@ -298,6 +298,40 @@ describe('an entry that is moved', () => {
     await keys(page, ' ', 'ArrowDown') // and it is there to be moved on
     expect(page.the('.moving', '').textContent).toContain('“Grants, on Wed”, Wed 23 Dec 14:30')
   })
+  it('is moved on from where it is by then, when one move of a series comes right after another', async () => {
+    let time = '14:30'
+    const page = await open(WEEK, { ...SCHEDULED, [AT]: (asked: Asked) => {
+      const all = daysAsked(asked) as typeof week
+      return { ...all, entries: all.entries.map((one) => (one.id === REVIEW ? { ...one, at: time, on: `2026-12-24T${time}`, edit: `at ${time}` } : one)) }
+    }, ...takes(REVIEW, async () => {
+      await new Promise((done) => setTimeout(done, 1500))
+      time = '14:45'
+      return { ...REAL.schedule.moved, ...undoneBy() }
+    }) })
+    const later15 = async () => { entry(page, 'Grants review').focus(); await keys(page, ' ', 'ArrowDown', ' '); await later(500); await page.click(page.button('Every one')) }
+    await later15()
+    await later15()
+    await later(3000)
+    expect(bodies(page, '/update')).toEqual([
+      { at: '14:45', on: '2026-12-24T14:30', every: true, seen: 'at 14:30' }, { at: '15:00', on: '2026-12-24T14:45', every: true, seen: 'at 14:45' },
+    ])
+  })
+  it('is moved, and opens, by its day in the series also when the rest repeats no more', async () => {
+    const page = await open(WEEK, { ...SCHEDULED, [AT]: (asked: Asked) => {
+      const all = daysAsked(asked) as typeof week
+      return { ...all, entries: all.entries.flatMap((one) => (one.id === REVIEW ? [{ ...one, repeats: null }, { ...one, title: 'Grants, early', repeats: null, changed: true, on: '2026-12-31T14:30', day: '2026-12-23', last_day: '2026-12-23', at: '08:00', until: '08:45' }] : [one])) }
+    } })
+    entry(page, 'Grants, early').focus()
+    await keys(page, ' ', 'ArrowDown')
+    expect(page.all('.is-held').map((one) => one.textContent)).toEqual([expect.stringContaining('Grants, early')]) // that one alone
+    await page.press(' ')
+    await later(500)
+    expect(page.the('[role=alertdialog]', '').textContent).toContain('“Grants, early” repeats no more: it is on this day and on others.')
+    await page.press('Enter')
+    expect(bodies(page, '/update')).toEqual([{ at: '08:15', on: '2026-12-31T14:30', seen: editOf('Grants') }])
+    await page.click(entry(page, 'Grants, early'))
+    expect(page.of(`/schedule/${REVIEW}`).map(({ query }) => query.on)).toEqual(['2026-12-31T14:30'])
+  })
   it('of Personal’s is not picked up in a tenant, nor a task’s due date', async () => {
     const page = await open(WEEK, SCHEDULED)
     entry(page, 'Dentist').focus()
@@ -465,6 +499,15 @@ describe('the form of an entry', () => {
     expect(page.text).toContain('Thu 7 Jan 2027: taken out')
     await page.click(page.the('button', 'Make it like the others, Thu 7 Jan 2027'))
     expect(bodies(page, '/put-back')).toEqual([{ on: '2027-01-07T14:30' }])
+  })
+  it('has nothing that a day could be like which the series falls on no more', async () => {
+    const day = entryOf('day')
+    const page = await open(ENTRY, { ...SCHEDULED, [`${AT}/${REVIEW}`]: { ...day, days: day.days.map((one) => ({ ...one, in_series: false })) } })
+    const [moved, gone] = ['Make it like the others, Thu 31 Dec', 'Make it like the others, Thu 7 Jan 2027'].map((name) => page.the('button', name))
+    expect([moved, gone].map((one) => one?.querySelector('.tip')?.textContent?.trim())).toEqual(['The series falls on that day no more: open it from its week to change or remove it', 'The series falls on that day no more'])
+    await page.click(moved!)
+    await page.click(gone!)
+    expect(bodies(page, '/put-back')).toEqual([])
   })
   it('of a series that its address names with no day is that of its next one, over its week', async () => {
     const page = await open(`/l/acme/schedule/${REVIEW}`, { ...SCHEDULED, [`${AT}/${REVIEW}`]: ({ query }: Asked) => (query.on ? entryOf('changed') : { ...entryOf('series'), next: { on: '2026-12-31T14:30', day: '2026-12-31' } }) })

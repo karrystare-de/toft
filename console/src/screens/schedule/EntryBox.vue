@@ -30,7 +30,7 @@ import type { ArtifactPage } from '../artifacts/shapes'
 import { useVisit } from '../artifacts/visit'
 import RepeatField from '../tasks/RepeatField.vue'
 import { isPersonals, titleOf } from '../tasks/tasks'
-import { putBack, quoted, remove, saidOfChange, saidOfNew, type Scope, sentence } from './changes'
+import { putBack, quoted, remove, saidOfChange, saidOfNew, saidOfSeries, type Scope, sentence } from './changes'
 import { commandOf } from './command'
 import { aboutOf, type Fields, fieldsOf, paramsOf, textsOf, typedDay, whenOf, withTexts } from './fields'
 import { fixedAt, MEANS, NAMES } from './schedule'
@@ -78,7 +78,7 @@ const form = reactive<Fields>({ ...NEW, ...props.begins })
 const isNew = !props.id
 const title = computed(() => (found.value ? titleOf(found.value) : ''))
 useVisit(props.level, () => found.value?.id)
-const isSeries = computed(() => !!found.value?.repeat)
+const isSeries = computed(() => !!found.value?.series)
 const theDay = computed(() => (found.value ? shortDay(found.value.day, props.today) : ''))
 /** Why nothing of it can be changed here. */
 const fixed = computed(() => (!found.value ? null : found.value.removed ? 'It was removed' : fixedAt(props.level, found.value)))
@@ -358,7 +358,7 @@ const own = computed(() => found.value?.days ?? [])
         <span class="choices-name bare">Days of their own</span>
         <div v-for="one in own" :key="one.on" class="row">
           <span class="grow">{{ one.what === 'removed' ? `${shortDay(one.day, today)}: taken out` : `${one.when}${one.title ? `, “${visible(one.title)}”` : ''}: changed by itself` }}<span v-if="!one.in_series" class="muted"> (the series falls on it no more)</span></span>
-          <KeyButton alike small :unavailable="isTyped ? 'Save or discard what you typed first' : null" @press="restore(one.on, shortDay(one.day, today))">Make it like the others<span class="hidden">, {{ near(one.day, today) }}</span></KeyButton>
+          <KeyButton alike small :unavailable="!one.in_series ? `The series falls on that day no more${one.what === 'removed' ? '' : ': open it from its week to change or remove it'}` : isTyped ? 'Save or discard what you typed first' : null" @press="restore(one.on, shortDay(one.day, today))">Make it like the others<span class="hidden">, {{ near(one.day, today) }}</span></KeyButton>
         </div>
       </div>
       <div class="stack" role="group" aria-label="About">
@@ -376,7 +376,7 @@ const own = computed(() => found.value?.days ?? [])
         <textarea v-model="form.description" rows="3" maxlength="100000" placeholder="What to bring, the link to the call" autocomplete="one-time-code" form="nowhere" />
       </label>
       <div v-if="isSeries" class="row entry-scope">
-        <span>It repeats {{ found?.repeats }}. Change</span>
+        <span>{{ found?.repeats ? `It repeats ${found.repeats}` : 'It repeats no more, and is on other days too' }}. Change</span>
         <div class="segments" role="group" aria-label="Which ones">
           <KeyButton alike look="segment" :current="scope === 'one'" :unavailable="ofAll" @press="chosen = 'one'">only {{ theDay }}</KeyButton>
           <KeyButton alike look="segment" :current="scope === 'every'" @press="chosen = 'every'">every one</KeyButton>
@@ -387,7 +387,7 @@ const own = computed(() => found.value?.days ?? [])
         <KeyButton act="copyCall" small :unavailable="command === null ? 'It is no one command' : form.title.trim() ? null : 'Say what it is first'" @press="copy">Copy as command</KeyButton>
       </div>
       <ErrorBox v-if="refused" :issue="refused"><p v-if="refused.code === 'ENTRY_CHANGED'" class="small">The form shows it as it is now, with what you typed. Save it again to keep yours.</p></ErrorBox>
-      <WhichOnes v-if="removing" over :title="`Remove ${title ? quoted(found!) : 'it'}?`" :only="`Only ${theDay}`" keep="Keep it" danger @keep="removing = false" @pick="take">It repeats {{ found?.repeats }}.</WhichOnes>
+      <WhichOnes v-if="removing" over :title="`Remove ${title ? quoted(found!) : 'it'}?`" :only="`Only ${theDay}`" keep="Keep it" danger @keep="removing = false" @pick="take">{{ saidOfSeries(found!) }}</WhichOnes>
     </div>
 
     <div v-if="found?.join || hasNotes" class="row">

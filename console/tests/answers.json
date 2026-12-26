@@ -19339,6 +19339,7 @@
           "join": null,
           "edit": "01K00000000000000000000337",
           "id": "personal:01K00000000000000000000338",
+          "series": false,
           "level": "personal",
           "read_only": true,
           "document": null
@@ -19364,6 +19365,7 @@
           "join": null,
           "edit": "01K00000000000000000000328",
           "id": "01K00000000000000000000329",
+          "series": false,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19389,6 +19391,7 @@
           "join": null,
           "edit": "01K00000000000000000000330",
           "id": "01K00000000000000000000331",
+          "series": false,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19414,6 +19417,7 @@
           "join": null,
           "edit": "01K00000000000000000000333",
           "id": "01K00000000000000000000334",
+          "series": false,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19439,6 +19443,7 @@
           "join": null,
           "edit": "01K00000000000000000000324",
           "id": "01K00000000000000000000325",
+          "series": false,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19464,6 +19469,7 @@
           "join": "https://meet.example/j/845?pwd=a1",
           "edit": "01K00000000000000000000323",
           "id": "01K00000000000000000000322",
+          "series": true,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19489,6 +19495,7 @@
           "join": null,
           "edit": "01K00000000000000000000326",
           "id": "01K00000000000000000000327",
+          "series": false,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19569,6 +19576,7 @@
           "join": "https://meet.example/j/845?pwd=a1",
           "edit": "01K00000000000000000000323",
           "id": "01K00000000000000000000322",
+          "series": true,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19594,6 +19602,7 @@
           "join": null,
           "edit": "01K00000000000000000000337",
           "id": "personal:01K00000000000000000000338",
+          "series": false,
           "level": "personal",
           "read_only": true,
           "document": null
@@ -19619,6 +19628,7 @@
           "join": null,
           "edit": "01K00000000000000000000328",
           "id": "01K00000000000000000000329",
+          "series": false,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19644,6 +19654,7 @@
           "join": null,
           "edit": "01K00000000000000000000330",
           "id": "01K00000000000000000000331",
+          "series": false,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19669,6 +19680,7 @@
           "join": null,
           "edit": "01K00000000000000000000333",
           "id": "01K00000000000000000000334",
+          "series": false,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19694,6 +19706,7 @@
           "join": null,
           "edit": "01K00000000000000000000324",
           "id": "01K00000000000000000000325",
+          "series": false,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19719,6 +19732,7 @@
           "join": "https://meet.example/j/845?pwd=a1",
           "edit": "01K00000000000000000000323",
           "id": "01K00000000000000000000322",
+          "series": true,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19744,6 +19758,7 @@
           "join": null,
           "edit": "01K00000000000000000000326",
           "id": "01K00000000000000000000327",
+          "series": false,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19769,6 +19784,7 @@
           "join": "https://meet.example/j/845?pwd=a1",
           "edit": "01K00000000000000000000323",
           "id": "01K00000000000000000000322",
+          "series": true,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19849,6 +19865,7 @@
           "join": "https://meet.example/j/845?pwd=a1",
           "edit": "01K00000000000000000000323",
           "id": "01K00000000000000000000322",
+          "series": true,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19886,6 +19903,7 @@
           "join": "https://meet.example/j/845?pwd=a1",
           "edit": "01K00000000000000000000323",
           "id": "01K00000000000000000000322",
+          "series": true,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19911,6 +19929,7 @@
           "join": null,
           "edit": "01K00000000000000000000335",
           "id": "01K00000000000000000000336",
+          "series": false,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -19955,6 +19974,7 @@
           "join": "https://meet.example/j/845?pwd=a1",
           "edit": "01K00000000000000000000323",
           "id": "01K00000000000000000000322",
+          "series": true,
           "level": "tenant",
           "read_only": false,
           "document": null
@@ -20192,6 +20212,7 @@
         "notes": [],
         "repeat": "FREQ=WEEKLY;BYDAY=TH",
         "repeats": "every Thu",
+        "series": true,
         "last": null,
         "coming": [
           "Thu 24 Dec 14:30-15:15",
@@ -20257,6 +20278,7 @@
         "notes": [],
         "repeat": "FREQ=WEEKLY;BYDAY=TH",
         "repeats": "every Thu",
+        "series": true,
         "last": null,
         "coming": [
           "Thu 24 Dec 14:30-15:15",
@@ -20322,6 +20344,7 @@
         "notes": [],
         "repeat": "FREQ=WEEKLY;BYDAY=TH",
         "repeats": "every Thu",
+        "series": true,
         "last": null,
         "coming": [
           "Thu 24 Dec 14:30-15:15",
@@ -20387,6 +20410,7 @@
         "notes": [],
         "repeat": null,
         "repeats": null,
+        "series": false,
         "last": null,
         "coming": [],
         "next": null,
@@ -20441,6 +20465,7 @@
         "notes": [],
         "repeat": null,
         "repeats": null,
+        "series": false,
         "last": null,
         "coming": [
           "Fri 25 Dec to Sun 27 Dec"
@@ -20482,6 +20507,7 @@
         "notes": [],
         "repeat": null,
         "repeats": null,
+        "series": false,
         "last": null,
         "coming": [],
         "next": null,
@@ -20817,6 +20843,7 @@
       "notes": [],
       "repeat": null,
       "repeats": null,
+      "series": false,
       "last": null,
       "coming": [
         "Tue 5 Jan 2027 12:30-13:30"
