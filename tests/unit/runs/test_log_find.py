@@ -15,7 +15,7 @@ import pytest
 
 from toft.api import command_groups
 from toft.core.redact import Scrubber
-from toft.core.search import has_words, wanted_words
+from toft.core.search import folded_words, holds_words
 from toft.core.tenant import TenantContext
 from toft.dispatch import RunLog
 from toft.dispatch.jobs import LOG_FILE, open_log
@@ -172,7 +172,7 @@ def in_parts(request, monkeypatch) -> None:
 def searched(log: bytes, text: str, *, back: bool = False) -> list[int]:
     """The line of every hit in `log`, as `each` asks for them, without a call for each."""
     held = Held(lambda start, stop: log[start:stop], len(log), growing=True)
-    search = log_finding._Search(held, wanted_words(text))
+    search = log_finding._Search(held, folded_words(text))
     lines, at = [], len(log) if back else 0
     while at > 0 if back else at < search.end:
         hit, at = search.back_from(at) if back else search.on_from(at)
@@ -192,7 +192,7 @@ def test_every_line_with_the_words_is_found_wherever_the_parts_end(seed):
     log += "\n"
     lines = log.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     for text in ("alpha", "gamma beta", "delta", "alpha beta gamma delta", "nowhere"):
-        wanted = [i for i, line in enumerate(lines, 1) if has_words(line, wanted_words(text))]
+        wanted = [i for i, line in enumerate(lines, 1) if holds_words(line, folded_words(text))]
         assert searched(log.encode(), text) == wanted
         assert searched(log.encode(), text, back=True) == wanted[::-1]
 
@@ -246,7 +246,7 @@ def test_next_and_previous_find_the_same_in_a_long_line(monkeypatch, letter):
             line = f"alpha{letter * 90}".encode()[:250].ljust(250, b".")
             log = line + secret.encode() + b"." * gap + b"beta" + b"." * 900 + b"\n"
             held = Held(lambda start, stop, log=log: log[start:stop], len(log))
-            search = log_finding._Search(held, wanted_words("alpha beta"))
+            search = log_finding._Search(held, folded_words("alpha beta"))
             on, back = search.on_from(0)[0], search.back_from(len(log))[0]
             assert on == back, (size, gap)
             assert (on is not None) == (len(line + secret.encode()) + gap + 4 <= 256 + 64), gap
@@ -273,7 +273,7 @@ def test_a_letter_that_what_is_read_beyond_a_stretch_ends_in_is_found_in_the_nex
         line = "ộ" + "." * 61 + "." * (39 - shift) + "ộ" + "." * 100 + "\n"
         data = line.encode()
         held = Held(lambda a, z, d=data: d[a:z], len(data))
-        hit, _ = log_finding._Search(held, wanted_words("ộ")).back_from(len(data))
+        hit, _ = log_finding._Search(held, folded_words("ộ")).back_from(len(data))
         assert hit is not None and hit.start == 64, shift
 
 
@@ -424,7 +424,7 @@ def test_what_is_found_is_shown_there_and_no_piece_of_a_secret_is(seed):
     data = f"{log}\n".encode()
     held = Held(lambda start, stop: data[start:stop], len(data), growing=True)
     for text in ("orders row", "redacted", "pgpassword=<redacted>", "don csv", "orders redacted"):
-        search, at = log_finding._Search(held, wanted_words(text)), 0
+        search, at = log_finding._Search(held, folded_words(text)), 0
         hits = 0
         while at < search.end:
             hit, at = search.on_from(at)
@@ -432,7 +432,7 @@ def test_what_is_found_is_shown_there_and_no_piece_of_a_secret_is(seed):
                 hits += 1
                 part = part_of(held, LogParams(run_id="", after=hit.start), 128 * 1024)
                 first = re.split(r"[\r\n]", part.text, maxsplit=1)[0]
-                assert has_words(first, wanted_words(text)), (text, hit)
+                assert holds_words(first, folded_words(text)), (text, hit)
         assert hits
     for piece in ("hunter", "marker", "r2-m", LEAK[1:6]):
         assert searched(data, piece) == [], piece

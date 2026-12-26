@@ -6,11 +6,11 @@ from __future__ import annotations
 import functools
 import json
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from toft.core.search import missing_words
+from toft.core.search import folded
 
 ERROR_MAX = 200  # the most characters of an error that a run's row says
 # to a full stop that something new begins after (not `e.g. its`, `1.5` or `orders.csv`), or a line
@@ -58,8 +58,8 @@ _FINDS = (
 )
 
 
-def condition(words: tuple[str, ...]) -> tuple[str, tuple[str | int, ...]]:
-    """The SQL condition on a run's columns that it has each of `words` (`wanted_words`), and the
+def condition(words: Sequence[str]) -> tuple[str, tuple[str | int, ...]]:
+    """The SQL condition on a run's columns that it has each of `words` (`folded_words`), and the
     values it binds: `finds`, for each run that may have the longest piece of them that history
     holds: what a row shows of a long error ends in `CUT`."""
     pieces = (piece for word in words for piece in word.split(CUT))
@@ -80,8 +80,14 @@ def finds(
     error = first_error(_read(ended))
     said = (error.code, error.text or "") if error else ()
     for text in (operation, *said, *_texts(_read(params))):
-        left = missing_words(text, left)
+        left = _missing(text, left)
     return _begin(run_id, artifacts, left)
+
+
+def _missing(text: str, words: Iterable[str]) -> list[str]:
+    """Those of `words` that `text` does not hold, by the rule of every filter (`holds_words`)."""
+    plain = folded(text)
+    return [word for word in words if word not in plain]
 
 
 def _begin(run_id: str, artifacts: str, words: Sequence[str]) -> bool:

@@ -1,5 +1,7 @@
-// Where a text matched what was looked for. It is only ever text: a page shows each piece by
-// itself (`components/MarkedText.vue`), so a name or a description is never read as HTML.
+// Finding words, and where a text holds them. `folded` is the one rule for the whole console: the
+// server's own (`toft.core.search.folded`) gives the same, and the tests of both read `tests/words.json`.
+// A text is only ever text: a page shows each piece by itself (`components/MarkedText.vue`), so a name
+// or a description is never read as HTML.
 
 export interface Piece { text: string; hit: boolean }
 
@@ -7,31 +9,63 @@ export interface Piece { text: string; hit: boolean }
 export const piecesOf = (snippet: string): Piece[] =>
   snippet.split('**').map((text, at) => ({ text, hit: at % 2 === 1 })).filter(({ text }) => text)
 
-export const wordsOf = (typed: string): string[] => typed.toLowerCase().split(/\s+/).filter(Boolean)
-
-const lower = (text: string): string => text.toLowerCase()
-/** `text` as it is compared, and where in it each letter of that stands: `İ` in small letters is two,
- * and an accent by itself may be none. */
-function comparedAs(text: string, as: (text: string) => string): [low: string, place: (at: number) => number] {
-  if (/^[\0-\x7f]*$/.test(text)) return [as(text), (at) => at]
-  const places: number[] = []
-  let low = ''
-  let from = 0
-  for (const letter of text) {
-    low += as(letter)
-    while (places.length < low.length) places.push(from)
-    from += letter.length
-  }
-  return [low, (at) => places[at] ?? text.length]
+const isPlain = (text: string): boolean => /^[\0-\x7f]*$/.test(text)
+const OTHERS: Partial<Record<string, string>> = { đ: 'd', ß: 'ss', ς: 'σ' }
+const folds = new Map<string, string>() // of each letter that was met
+function foldOf(letter: string): string {
+  const had = folds.get(letter)
+  if (had !== undefined) return had
+  const low = letter.toLowerCase()
+  const first = low.normalize('NFD').charAt(0)
+  const fold = /[\u0300-\u036f]/.test(letter) ? '' : /[a-z]/.test(first) ? first : OTHERS[low] ?? low
+  folds.set(letter, fold)
+  return fold
+}
+/** `text` as words are looked for in it: in small letters, each Latin letter without its marks, `đ` as
+ * `d` and `ß` as `ss`. */
+export function folded(text: string): string {
+  if (isPlain(text)) return text.toLowerCase()
+  let all = ''
+  for (const letter of text.normalize('NFC')) all += foldOf(letter)
+  return all
+}
+/** The words that were typed, `folded`; one without a letter or a digit asks for nothing (the dash of a title
+ * that was pasted), unless each of them is such a one. */
+export function wordsOf(typed: string): string[] {
+  const words = folded(typed).split(/\s+/).filter(Boolean)
+  const asking = words.filter((word) => /[\p{L}\p{N}]/u.test(word))
+  return asking.length ? asking : words
 }
 
-/** `text` with each place marked that holds one of `words` (`wordsOf`); `as`: how the words were made
- * what they are, where that is another way. */
-export function marked(text: string, words: readonly string[], as = lower): Piece[] {
-  const [low, place] = comparedAs(text, as)
+/** Whether `text` holds each of `words` (`wordsOf`), in any order, with or without their marks. */
+export function holds(text: string, words: readonly string[]): boolean {
+  if (!words.length) return true
+  const all = folded(text)
+  return words.every((word) => all.includes(word))
+}
+
+/** Where each letter of `folded(text)` begins in `text`, and its end. A letter is one with what joins it:
+ * the marks after it, or the parts of a Korean syllable. */
+function placesOf(text: string): number[] {
+  const places: number[] = []
+  let at = 0
+  for (const letter of text.match(/[^\p{M}\u1160-\u11ff]?[\p{M}\u1160-\u11ff]*/gu) ?? []) {
+    for (let of = folded(letter).length; of > 0; of -= 1) places.push(at)
+    at += letter.length
+  }
+  return [...places, at]
+}
+
+/** `text` with each place marked that holds one of `words` (`wordsOf`): its own letters, marks and all. */
+export function marked(text: string, words: readonly string[]): Piece[] {
+  const all = folded(text)
+  const places = isPlain(text) ? null : placesOf(text)
   const hit = new Uint8Array(text.length)
   for (const word of words) {
-    for (let at = low.indexOf(word); at >= 0; at = low.indexOf(word, at + word.length)) hit.fill(1, place(at), place(at + word.length))
+    for (let at = all.indexOf(word); at >= 0; at = all.indexOf(word, at + word.length)) {
+      const end = at + word.length
+      hit.fill(1, places?.[at] ?? at, places?.[end] ?? end)
+    }
   }
   const pieces: Piece[] = []
   let from = 0

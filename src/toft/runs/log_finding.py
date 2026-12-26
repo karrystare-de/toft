@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from itertools import accumulate, pairwise
 
 from toft.core.redact import CONNECTION_STRING, MAX_SPAN, REDACTED, Scrubber
-from toft.core.search import has_words, missing_words, wanted_words
+from toft.core.search import folded_words, holds_words
 from toft.runs.catalog import RunCatalog
 from toft.runs.logs import Held, held_log
 from toft.runs.reading import Read, Report, RunParams, find, invalid
@@ -93,7 +93,7 @@ class LogFind(Read):
             }
 
 
-def _words(p: LogFindParams) -> tuple[str, ...]:
+def _words(p: LogFindParams) -> list[str]:
     """The words that are looked for; INVALID_PARAMS for none, and for bounds that name no place."""
     if any(value is not None and value < 0 for value in (p.after, p.before)):
         raise invalid(
@@ -108,7 +108,7 @@ def _words(p: LogFindParams) -> tuple[str, ...]:
         raise invalid(
             f"`text` is longer than {TEXT_MAX} characters", "Look for a few words of the line."
         )
-    if not (words := wanted_words(p.text)):
+    if not (words := folded_words(p.text)):
         raise invalid("there is no word in `text`", "Pass the words that the line must have.")
     return words
 
@@ -117,13 +117,13 @@ class _Search:
     """Looks for `words` in a log. A line ends where a page ends it: at a line feed, with or
     without a carriage return before it, or, as a progress bar's do, at a carriage return."""
 
-    def __init__(self, held: Held, words: tuple[str, ...]) -> None:
+    def __init__(self, held: Held, words: Sequence[str]) -> None:
         self._held, self._words = held, words
         # up to where it is looked through: a line that is still being written waits for its end
         self.end = self._whole_lines() if held.growing else held.size
         # a word that scrubbing may have put there is in no part of the log itself
         self._of_scrubbing = any(
-            "<" in word or ">" in word or has_words(_SHOWN, (word,)) for word in words
+            "<" in word or ">" in word or holds_words(_SHOWN, (word,)) for word in words
         )
 
     def on_from(self, at: int) -> tuple[Stretch | None, int]:
@@ -161,14 +161,14 @@ class _Search:
         """The stretches from `start` to `stop`, where one begins, that have the words in their
         bytes, so that they may be hits; each one, when scrubbing may have put a word there."""
         raw = self._held.read(start, min(stop + REST + 1, self.end))  # 1: is it inside a letter
-        if not self._of_scrubbing and missing_words(_text(raw), self._words):
+        if not self._of_scrubbing and not holds_words(_text(raw), self._words):
             return []
         found = []
         for begins, ends in pairwise([*self._begin(start, stop), stop]):
             rest = ends
             if ends < self.end and raw[ends - start - 1] not in b"\r\n":  # its line goes on
                 rest = self._rest(raw, start, ends)
-            if self._of_scrubbing or has_words(
+            if self._of_scrubbing or holds_words(
                 _text(raw[begins - start : rest - start]), self._words
             ):
                 found.append(Stretch(begins, ends, rest))
@@ -222,9 +222,9 @@ class _Search:
     def _has(self, text: str, rest: str) -> bool:
         """Whether a stretch has the words, one of which may end in the `rest` of its line. When
         that alone has them all, they are the next one's."""
-        if not has_words(text + rest, self._words):
+        if not holds_words(text + rest, self._words):
             return False
-        return not rest or not has_words(rest, self._words) or has_words(text, self._words)
+        return not rest or not holds_words(rest, self._words) or holds_words(text, self._words)
 
     def _begins_at(self, at: int) -> int:
         """Where the first stretch begins from `at` on; the end when none does."""

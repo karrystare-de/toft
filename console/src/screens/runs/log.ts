@@ -3,7 +3,6 @@
 // the reader goes back; when it is long it lets a part go at the other side, so a log of any size
 // stays quick and both sides know where to go on from.
 
-import { folded } from '../../gridfind'
 import { marked, type Piece } from '../../marks'
 import type { Log } from './shapes'
 
@@ -35,7 +34,7 @@ const MARKS = 1000 // of a line that shows them: a letter that is looked for may
 /** The line that begins at a part's start, in pieces with the words marked, and the rest of the part. */
 export function litIn(text: string, words: readonly string[]): { line: Piece[]; rest: string } {
   const end = text.search(/[\r\n]/)
-  const line = marked(end < 0 ? text : text.slice(0, end), words, folded)
+  const line = marked(end < 0 ? text : text.slice(0, end), words)
   const more = line.splice(MARKS)
   if (more.length) line.push({ text: more.map((one) => one.text).join(''), hit: false })
   return { line, rest: end < 0 ? '' : text.slice(end) }

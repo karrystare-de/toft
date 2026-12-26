@@ -23,7 +23,14 @@ from typing import Any, Literal, NamedTuple, Self, get_args
 from toft.artifacts.fields import has_tags
 from toft.core.ages import stamp
 from toft.core.catalog import Row
-from toft.core.search import INDEX_STALE, IndexedCatalog, SearchIndex
+from toft.core.search import (
+    INDEX_STALE,
+    IndexedCatalog,
+    SearchIndex,
+    Typed,
+    holds_words,
+    index_text,
+)
 
 ArtifactStatus = Literal["active", "archived", "superseded"]
 Stage = Literal[
@@ -49,75 +56,91 @@ MAIN = "main"  # `made_in` for what was made in main, not in a project
 CHANGES_KEPT = 100  # the owner's last changes a level keeps, to undo
 UNDO_FOR = timedelta(hours=1)  # and for how long: what one replaced may be a secret by mistake
 
-# The search index (migration 2; migration 3 made it quick for the start of a word) is an FTS5
-# table of each artifact's name, description, tags (as text: `a, b/c`, JSON's escapes read) and
-# name_key, under the artifact's rowid, kept in step by triggers: every write to a row writes
-# the index in the same statement, so no crash can fall between the two. It keeps its own copy
-# of the text (an external-content table would read the tags through json_each, which FTS5 may
-# not run), so a snippet needs nothing else. name_key is indexed too, so a name matches
-# casefolded (STRASSE finds Straße), as `find` compares names; unicode61 folds a description's
-# or tag's case letter by letter, so there ß and ss stay apart. Only a VACUUM could renumber the
-# rowids, and toft never runs one on a catalog.
+# The search index (migration 2; migration 3 made it quick for the start of a word, and migration 7
+# has it find a word without its marks) is an FTS5 table of each artifact's name, description,
+# tags (as text: `a, b/c`, JSON's escapes read) and name_key, under the artifact's rowid, kept
+# in step by triggers: every write to a row writes the index in the same statement, so no crash
+# can fall between the two. It keeps its own copy of the text, as `index_text` writes it (an
+# external-content table would read the tags through json_each, which FTS5 may not run); what a
+# search shows is the row's. name_key is indexed too, so a name also matches casefolded, as names
+# are compared. Only a VACUUM could renumber the rowids, and toft never runs one on a catalog.
 _TAGS = "(SELECT group_concat(value, ', ') FROM json_each({0}.tags))"
 # How much a match counts in each indexed column (bm25), in the index's order: the name most,
 # then a tag, then the description. name_key counts as the name, as each name is in both.
 WEIGHTS = {"name": 4.0, "description": 1.0, "tags": 2.0, "name_key": 4.0}
 _INDEXED = ", ".join(WEIGHTS)
+_VALUES = ("{0}.name", "{0}.description", _TAGS, "{0}.name_key")
 
 
 def _indexed(row: str) -> str:
     """The indexed values of `row` (`new`, `old`, or a table), in `_INDEXED`'s order."""
-    return f"{row}.name, {row}.description, {_TAGS.format(row)}, {row}.name_key"
+    return ", ".join(index_text(value.format(row)) for value in _VALUES)
 
 
-SEARCH = "artifacts_search"
+def _indexed_before(row: str) -> str:
+    """The same as migrations 2 and 3 have them."""
+    return ", ".join(value.format(row) for value in _VALUES)
+
+
+SEARCH = "artifacts_words"
+_BEFORE = "artifacts_search"  # the index that it took the place of
 TRIGGERS = ("artifacts_search_add", "artifacts_search_drop", "artifacts_search_change")
 
 
-def _index_table(options: str = "") -> tuple[str, str]:
-    """The index's table, and what fills it from the rows."""
-    return (
-        f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(
+def _index_table(name: str, options: str = "") -> str:
+    return f"""CREATE VIRTUAL TABLE {name} USING fts5(
         {_INDEXED}, tokenize = 'unicode61 remove_diacritics 2'{options}
-    )""",
-        f"""INSERT INTO {SEARCH} (rowid, {_INDEXED})
-        SELECT rowid, {_indexed("artifacts")} FROM artifacts""",
+    )"""
+
+
+def _kept_in_step(name: str, indexed: Callable[[str], str]) -> tuple[str, ...]:
+    """The triggers that write what `indexed` has of a row into the search index `name`."""
+    return (
+        f"""CREATE TRIGGER {TRIGGERS[0]} AFTER INSERT ON artifacts BEGIN
+        INSERT INTO {name} (rowid, {_INDEXED}) VALUES (new.rowid, {indexed("new")});
+    END""",
+        f"""CREATE TRIGGER {TRIGGERS[1]} AFTER DELETE ON artifacts BEGIN
+        DELETE FROM {name} WHERE rowid = old.rowid;
+    END""",
+        f"""CREATE TRIGGER {TRIGGERS[2]}
+        AFTER UPDATE OF name, name_key, description, tags ON artifacts BEGIN
+        DELETE FROM {name} WHERE rowid = old.rowid;
+        INSERT INTO {name} (rowid, {_INDEXED}) VALUES (new.rowid, {indexed("new")});
+    END""",
     )
 
 
-_KEPT_IN_STEP = (
-    f"""CREATE TRIGGER {TRIGGERS[0]} AFTER INSERT ON artifacts BEGIN
-        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
-    END""",
-    f"""CREATE TRIGGER {TRIGGERS[1]} AFTER DELETE ON artifacts BEGIN
-        DELETE FROM {SEARCH} WHERE rowid = old.rowid;
-    END""",
-    f"""CREATE TRIGGER {TRIGGERS[2]}
-        AFTER UPDATE OF name, name_key, description, tags ON artifacts BEGIN
-        DELETE FROM {SEARCH} WHERE rowid = old.rowid;
-        INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
-    END""",
-)
-_TABLE, _FILL = _index_table()
+_FILL_BEFORE = f"""INSERT INTO {_BEFORE} (rowid, {_INDEXED})
+        SELECT rowid, {_indexed_before("artifacts")} FROM artifacts"""
 # with an index of its own for the first one to three letters of each word: search as you type
 # asks for words that start so
-_QUICK_TABLE, _ = _index_table(", prefix = '1 2 3'")
-# a text that was replaced leaves the index at once, not when FTS5 merges its parts some day
-_SAFE_DELETE = f"INSERT INTO {SEARCH} ({SEARCH}, rank) VALUES ('secure-delete', 1)"
-# The search index and what keeps it in step, filled from the rows: what `rebuild_index` makes.
-SEARCH_INDEX = (_QUICK_TABLE, _SAFE_DELETE, *_KEPT_IN_STEP, _FILL)
+_QUICK = ", prefix = '1 2 3'"
+
+
+def _safe_delete(name: str) -> str:
+    """A text that was replaced leaves the index at once, not when its parts are merged some day."""
+    return f"INSERT INTO {name} ({name}, rank) VALUES ('secure-delete', 1)"
+
+
 INDEX_BROKEN = INDEX_STALE  # the search index is out of step, damaged or gone
 # how a person rebuilds the index of their level, and of personal from a tenant
 REPAIR = "toft artifacts doctor --repair"
 PERSONAL_REPAIR = "toft --tenant personal artifacts doctor --repair"
+WITHOUT_MARKS = 8  # the migration that made it find a word without its marks
 INDEX = SearchIndex(
     name=SEARCH,
+    before=_BEFORE,
+    since=WITHOUT_MARKS,
     rows="artifacts",
     what="the artifacts",
     columns=tuple(WEIGHTS),
     values=_indexed,
     triggers=TRIGGERS,
-    statements=SEARCH_INDEX,
+    statements=(
+        _index_table(SEARCH, _QUICK),
+        _safe_delete(SEARCH),
+        *_kept_in_step(SEARCH, _indexed),
+    ),  # fmt: skip
     repair=REPAIR,
     personal_repair=PERSONAL_REPAIR,
 )
@@ -177,16 +200,23 @@ MIGRATIONS = (
     CREATE UNIQUE INDEX views_artifact ON views (kind, artifact) WHERE kind != 'view'
     """,
     # 2: an artifact's kind (a document's note or design), and the search index
-    ";\n".join(("ALTER TABLE artifacts ADD COLUMN kind TEXT", _TABLE, *_KEPT_IN_STEP, _FILL)),
+    ";\n".join(
+        (
+            "ALTER TABLE artifacts ADD COLUMN kind TEXT",
+            _index_table(_BEFORE),
+            *_kept_in_step(_BEFORE, _indexed_before),
+            _FILL_BEFORE,
+        )
+    ),
     # 3: what the console's Artifacts screen and its search need: a search index that is quick
     # for the start of a word, an index with every column a filter tells artifacts apart by (to
     # count them without their rows) and one in the order a list has (its first page is read
     # alone), a view that can be pinned, and what the owner's last changes replaced, for undo
     f"""
-    DROP TABLE {SEARCH};
-    {_QUICK_TABLE};
-    {_SAFE_DELETE};
-    {_FILL};
+    DROP TABLE {_BEFORE};
+    {_index_table(_BEFORE, _QUICK)};
+    {_safe_delete(_BEFORE)};
+    {_FILL_BEFORE};
     CREATE INDEX artifacts_told_apart ON artifacts (type, kind, stage, status, tags);
     CREATE INDEX artifacts_newest ON artifacts (updated_at, id);
     ALTER TABLE views ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1));
@@ -232,6 +262,9 @@ MIGRATIONS = (
         PRIMARY KEY (save, of)
     ) STRICT
     """,
+    # 8: a search index that finds a word without its marks (`index_text`):
+    # `IndexedCatalog.migrated` makes it from the rows
+    "",
 )
 type Texts = dict[str, str | list[str]]  # what was typed for an operation's params, by their names
 
@@ -399,18 +432,18 @@ class Filter:
     """What the catalog narrows artifacts on: a type, a whole name (its `name_key`), a status
     (None: every one), a stage, whether it waits in the inbox, a time it was last changed
     (`date` updated) or made (created) at or `since` and `before` (as `stamp` writes them),
-    a kind, each of these parts in its name, and a text in its name, description or tags (all
-    casefolded), all of `tags` (one nested under it counts), and only these ids. Each None, and
-    each empty one, takes every artifact. `trash` False leaves out what is in the trash:
-    archived because its scope or document went there."""
+    a kind (casefolded), each of these words (`folded_words`) in its name (`name_words`), or in its
+    name, its description and its tags (`words`), all of `tags` (one nested under it counts), and
+    only these ids. Each None, and each empty one, takes every artifact. `trash` False leaves out
+    what is in the trash: archived because its scope or document went there."""
 
     type: str | None = None
     name_key: str | None = None
     status: str | None = "active"
     stage: str | None = None
     kind: str | None = None
-    name_parts: tuple[str, ...] = ()
-    text: str | None = None
+    name_words: tuple[str, ...] = ()
+    words: tuple[str, ...] = ()
     tags: tuple[str, ...] = ()
     unsorted: bool | None = None
     since: str | None = None
@@ -435,9 +468,9 @@ class Filter:
             (f"{a}id IN (SELECT value FROM json_each(?))", _listed(self.ids)),
             (f"{a}archived_because IS NOT ?", None if self.trash else "gone"),
             (f"folded({a}kind) = ?", self.kind),
-            *((f"instr({a}name_key, ?)", part) for part in self.name_parts),
+            (f"holds_words({a}name, NULL, '[]', ?)", _listed(self.name_words or None)),
             (f"holds_tags({a}tags, ?)", _listed(self.tags or None)),
-            (f"holds_text({a}name_key, {a}description, {a}tags, ?)", self.text or None),
+            (f"holds_words({a}name, {a}description, {a}tags, ?)", _listed(self.words or None)),
         )
         kept = [(sql, value) for sql, value in parts if value is not None]
         return " AND ".join(sql for sql, _ in kept) or "1", tuple(v for _, v in kept)
@@ -446,8 +479,9 @@ class Filter:
     def counted(self) -> str:
         """The table to count in: by the index that holds each column this filter asks, when
         one does; else row by row, as they lie."""
-        rows = (self.name_key, self.unsorted, self.since, self.before, self.ids, self.text)
-        if not self.trash or self.name_parts or any(value is not None for value in rows):
+        rows = (self.name_key, self.unsorted, self.since, self.before, self.ids)
+        words = self.name_words or self.words
+        if not self.trash or words or any(value is not None for value in rows):
             return "artifacts NOT INDEXED"
         return "artifacts INDEXED BY artifacts_told_apart"
 
@@ -473,18 +507,16 @@ def _holds_tags(tags: str, wanted: str) -> bool:
     return has_tags(_read(tags), _read(wanted))
 
 
-def _holds_text(name_key: str, description: str | None, tags: str, text: str) -> bool:
-    return (
-        text in name_key
-        or text in (description or "").casefold()
-        or any(text in tag.casefold() for tag in _read(tags))
-    )
+def _holds_words(name: str, description: str | None, tags: str, words: str) -> bool:
+    return holds_words("\n".join((name, description or "", *_read(tags))), _read(words))
 
 
 MAY_BE_NONE = (
     "kind", "description", "classification", "superseded_by", "archived_because", "stage",
 )  # fmt: skip
-FUNCTIONS = (("folded", 1, _folded), ("holds_tags", 2, _holds_tags), ("holds_text", 4, _holds_text))
+FUNCTIONS = (
+    ("folded", 1, _folded), ("holds_tags", 2, _holds_tags), ("holds_words", 4, _holds_words),
+)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -533,24 +565,15 @@ class Sort:
 _SELECT = f"SELECT {', '.join(COLUMNS)} FROM artifacts"
 _NEWEST = "ORDER BY updated_at DESC, id DESC"
 
-# What a search hit's text marks: the start and the end of a matched word, and text cut out.
-# The marks are control characters, which no name or tag holds, so a caller tells a match
-# from the text (a description given them shows them as marks).
-MATCH_START, MATCH_END, CUT = "\x02", "\x03", "\u2026"
-SNIPPET_WORDS = 12  # a snippet holds about this many words around the match
-
 
 @dataclass(frozen=True)
 class SearchHit:
-    """An artifact a search matched: its row, its rank (lower is better), and its name,
-    description and tags with each matched word marked (`MATCH_START`, `MATCH_END`); the
-    description and the tags cut to about `SNIPPET_WORDS` words around the match (`CUT`)."""
+    """An artifact a search matched: its row, whether it has the marks that were typed (they come
+    first), and its rank (lower is better)."""
 
     row: ArtifactRow
+    as_typed: bool
     rank: float
-    name: str
-    description: str | None
-    tags: str | None
 
 
 @dataclass(frozen=True)
@@ -671,35 +694,22 @@ class ArtifactCatalog(IndexedCatalog):
         )
         return [(_read(r["tags"]), int(r["n"])) for r in rows]
 
-    def matching(self, query: str, f: Filter, limit: int) -> list[SearchHit]:
-        """At most `limit` of the artifacts an FTS5 `query` matches that `f` narrows to, the
-        best first (then the newest change). They are ranked first, and only those kept have
-        their text marked: to mark every match of a common word takes seconds in a large
-        catalog."""
+    def matching(self, query: str, typed: Typed, f: Filter, limit: int) -> list[SearchHit]:
+        """At most `limit` of the artifacts an FTS5 `query` matches that `f` narrows to: those with
+        the marks that were `typed` first, then the best (then the newest change)."""
         narrowed, values = f.where("a")
         weights = ", ".join(str(w) for w in WEIGHTS.values())
-        best = self.query(
-            f"SELECT a.rowid AS place, {', '.join(f'a.{c}' for c in COLUMNS)}, "
-            f"bm25(artifacts_search, {weights}) AS search_rank "
-            "FROM artifacts_search JOIN artifacts AS a ON a.rowid = artifacts_search.rowid "
-            f"WHERE artifacts_search MATCH ? AND {narrowed} "
-            "ORDER BY search_rank, a.updated_at DESC, a.id DESC LIMIT ?",
-            (query, *values, limit),
+        said = " || char(10) || ".join(f"coalesce({v.format('a')}, '')" for v in _VALUES[:3])
+        marks, asked = (f"has_marks({said}, ?)", (typed.asked,)) if typed else ("1", ())
+        rows = self.query(
+            f"SELECT {', '.join(f'a.{c}' for c in COLUMNS)}, {marks} AS as_typed, "
+            f"bm25({SEARCH}, {weights}) AS search_rank "
+            f"FROM {SEARCH} JOIN artifacts AS a ON a.rowid = {SEARCH}.rowid "
+            f"WHERE {SEARCH} MATCH ? AND {narrowed} "
+            "ORDER BY as_typed DESC, search_rank, a.updated_at DESC, a.id DESC LIMIT ?",
+            (*asked, query, *values, limit),
         )
-        marks = (MATCH_START, MATCH_END)
-        cut = (*marks, CUT, SNIPPET_WORDS)
-        marked = self.query(
-            "SELECT rowid AS place, highlight(artifacts_search, 0, ?, ?) AS name, "
-            "snippet(artifacts_search, 1, ?, ?, ?, ?) AS description, "
-            "snippet(artifacts_search, 2, ?, ?, ?, ?) AS tags FROM artifacts_search "
-            "WHERE artifacts_search MATCH ? AND rowid IN (SELECT value FROM json_each(?))",
-            (*marks, *cut, *cut, query, json.dumps([r["place"] for r in best])),
-        )
-        text = {r["place"]: (r["name"], r["description"], r["tags"]) for r in marked}
-        return [  # one another process changed since is shown by its name
-            SearchHit(_row(r), r["search_rank"], *text.get(r["place"], (r["name"], None, None)))
-            for r in best
-        ]
+        return [SearchHit(_row(r), bool(r["as_typed"]), r["search_rank"]) for r in rows]
 
     def of_module(self, module: str) -> list[ArtifactRow]:
         return self._rows("module = ?", (module,))

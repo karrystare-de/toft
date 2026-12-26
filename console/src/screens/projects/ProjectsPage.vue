@@ -14,6 +14,7 @@ import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
+import { holds, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { inWords, visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
@@ -81,9 +82,9 @@ const chips = computed(() => ([['kind', 'Kind', kindOf], ['stage', 'Stage', stag
   ({ filter, label, all: lines.value.length, options: choices(of, filters.value[filter]) })))
 const saidOfChip = (value: string) => (value === UNREAD ? 'not readable' : value === NO_STAGE ? 'none' : inWords(value))
 const rows = computed(() => {
-  const word = filters.value.text.toLowerCase()
+  const words = wordsOf(filters.value.text)
   return lines.value.filter((line) => (!filters.value.kind || kindOf(line) === filters.value.kind) && (!filters.value.stage || stageOf(line) === filters.value.stage)
-    && (!word || `${line.scope}\n${line.purpose ?? ''}`.toLowerCase().includes(word)))
+    && holds(`${line.scope}\n${line.purpose ?? ''}`, words))
 })
 const gitSaid = ({ scope }: Line) => {
   const its = git.value[scope]

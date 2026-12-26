@@ -642,6 +642,20 @@ class ArrowHeld:
             self.most = max(self.most, self._held() - self._before)
 
 
+def damage_page(catalog: Path, table: str | None) -> None:
+    """Overwrite the first page of `table` in a catalog that nobody has open, as a disk that fails
+    does; None: the first of its list of empty pages, without which SQLite can't write much."""
+    with contextlib.closing(sqlite3.connect(catalog)) as con:
+        con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        ((size,),) = con.execute("PRAGMA page_size")
+        roots = dict(con.execute("SELECT name, rootpage FROM sqlite_master"))
+    with open(catalog, "r+b") as file:
+        file.seek(32)  # where SQLite's header names it
+        empty = int.from_bytes(file.read(4))
+        file.seek(((empty if table is None else roots[table]) - 1) * size)
+        file.write(b"\xa5" * size)
+
+
 def fill_disk(monkeypatch: Any, ends: str = "") -> None:
     """From now on every write to a file toft opened to write, and whose name ends in `ends`,
     fails as on a full disk (ENOSPC)."""

@@ -22,6 +22,7 @@ import { countOf, type GraphAnswer, type GraphNode } from '../../graph/shapes'
 import { useFilterKey, useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { lookingFor } from '../../looking'
+import { holds, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
@@ -131,8 +132,8 @@ const textBox = useTemplateRef('textBox')
 useFilterKey(() => textBox.value)
 const wanted = computed(() => filters.value.name)
 const matches = computed(() => {
-  const name = wanted.value.toLowerCase()
-  return name ? new Set(nodes.value.filter((node) => nameOf(node).toLowerCase().includes(name)).map(({ id }) => id)) : null
+  const words = wordsOf(wanted.value)
+  return words.length ? new Set(nodes.value.filter((node) => holds(nameOf(node), words)).map(({ id }) => id)) : null
 })
 /** Enter in the field: the first of them is picked, also of what was typed just now. */
 async function toMatches(): Promise<void> {

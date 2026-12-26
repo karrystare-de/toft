@@ -7,11 +7,12 @@ size the file was written with, which tell a file changed by hand. Revisions are
 1 and never change, and `latest` is the number of the one saved last: saving an earlier
 revision's text makes that one the latest again. `updated_at` is when the latest one became so.
 
-The search index (`query_search`, FTS5) holds the SQL of each query's latest revision, under
-the query's `num`. `keep` writes it in the transaction that makes the revision the latest, so no
-crash falls between the two. The text is in no row, so the search index is made again from the
-files (`make_index`), and the sha256 of each revision tells whether it holds the right one. A
-save goes on without a broken one (`toft_query.saving`): the queries are whole.
+The search index (`query_words`, FTS5) holds the SQL of each query's latest revision, under
+the query's `num`: its words as `index_text` writes them, and beside them, not indexed, the SQL
+itself, which a search shows. `keep` writes it in the transaction that makes the revision the
+latest, so no crash falls between the two. The text is in no row, so the search index is made
+again from the files (`make_index`), and the sha256 of each revision tells whether it holds the
+right one. A save goes on without a broken one (`toft_query.saving`): the queries are whole.
 
 A revision's row says what it changed in the one before it (`Change`), for lists to show without
 reading two files of each query. Nothing is decided by it, and a revision may have none: the first,
@@ -35,15 +36,25 @@ from typing import Any, Self
 
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
-from toft.core.search import INDEX_STALE, IndexedCatalog, SearchIndex, phrase, snippet_of
+from toft.core.search import (
+    INDEX_STALE,
+    IndexedCatalog,
+    SearchIndex,
+    index_text,
+    phrase,
+)
 from toft.dispatch.named import RevNumbers, next_rev
 
-SEARCH = "query_search"
+SEARCH = "query_words"
+# `words` is indexed; `text` is the SQL itself, for a search to show
 SEARCH_TABLE = f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(
-        sql, tokenize = 'unicode61 remove_diacritics 2'
+        words, text UNINDEXED, tokenize = 'unicode61 remove_diacritics 2'
     )"""
+WITHOUT_MARKS = 4  # the migration that made it find a word without its marks
 INDEX = SearchIndex(
     name=SEARCH,
+    before="query_search",
+    since=WITHOUT_MARKS,
     what="the saved queries",
     statements=(SEARCH_TABLE,),
     repair="toft query doctor --repair",
@@ -58,7 +69,7 @@ _INDEX_FAILS = frozenset(
 # `num` is the query's row number, which the search index is kept under: SQLite may renumber a rowid
 # that has no column of its own.
 MIGRATIONS = (
-    f"""
+    """
     CREATE TABLE queries (
         num INTEGER PRIMARY KEY,
         id TEXT NOT NULL UNIQUE,
@@ -76,7 +87,9 @@ MIGRATIONS = (
         PRIMARY KEY (query_id, rev),
         UNIQUE (query_id, sha256)
     ) STRICT;
-    {SEARCH_TABLE}
+    CREATE VIRTUAL TABLE query_search USING fts5(
+        sql, tokenize = 'unicode61 remove_diacritics 2'
+    )
     """,
     """
     ALTER TABLE revisions ADD COLUMN added INTEGER;
@@ -104,7 +117,12 @@ MIGRATIONS = (
         kinds TEXT NOT NULL
     ) STRICT
     """,
+    # 4: a search index that finds a word without its marks (`QueryCatalog.migrated` makes it)
+    "",
 )
+# where the index that was there before kept its texts, each under its query's `num`: they are read
+# there also when its words are damaged
+_TEXTS = f"{INDEX.before}_content"
 _REVISION = "query_id, rev, sha256, bytes, saved_at, added, removed, changed"
 _DRAFT = "of, edit, writer, number, typed_at, sql, after, rev, name, engine, description"
 _NUMBERS = (RevNumbers("queries", "id", "latest"), RevNumbers("revisions", "query_id", "rev"))
@@ -197,6 +215,10 @@ def may_be_the_index(exc: HandlerError) -> bool:
     """Whether a change failed as one does when only the search index is broken: then the same
     change without it goes through, or fails for its own reason."""
     return exc.code in _INDEX_FAILS
+
+
+class _Unread(Exception):
+    """A text of the search index can't be read: it is damaged, or not there."""
 
 
 class QueryCatalog(IndexedCatalog):
@@ -370,9 +392,45 @@ class QueryCatalog(IndexedCatalog):
         )
 
     def _index(self, num: int, sql: str) -> None:
-        self.execute(f"INSERT INTO {SEARCH} (rowid, sql) VALUES (?, ?)", (num, sql))
+        self.execute(
+            f"INSERT INTO {SEARCH} (rowid, words, text) VALUES (?1, {index_text('?2')}, ?2)",
+            (num, sql),
+        )
 
     # -- the search index --------------------------------------------------------------------
+
+    def migrated(self, version: int) -> None:
+        """Make the search index of the texts that the one before had: the files are not the
+        catalog's to read. When one of them can't be read there is none afterwards, rather than one
+        that lacks some: a search then says how to make it from the files."""
+        if version != WITHOUT_MARKS or not self.path.exists():
+            return super().migrated(version)  # one that is not in its place yet is new, and empty
+        with self.beside() as before:
+            try:
+                self.replace_index(lambda: self._fill_from(before))
+            except _Unread:
+                self._drop_index(SEARCH)
+
+    def _fill_from(self, before: Self) -> None:
+        """Fill the search index with the texts of the one there was, which `before` still has."""
+
+        def read(sql: str, *args: Any) -> list[dict[str, Any]]:
+            try:
+                return before.query(sql, args)
+            except HandlerError as exc:
+                if not may_be_the_index(exc):
+                    raise
+                raise _Unread from None
+
+        numbers = [r["num"] for r in read(f"SELECT id AS num FROM {_TEXTS}")]
+        with self.telling(len(numbers)) as done:
+            for num in numbers:  # one at a time: each may be 1 MB
+                ((sql,),) = (r.values() for r in read(f"SELECT c0 FROM {_TEXTS} WHERE id = ?", num))
+                self._index(num, sql)
+                done(1)
+
+    def fill_index(self) -> None:
+        """Nothing: its texts are files, which `make_index` is given."""
 
     def _latest(self) -> dict[int, RevisionRow]:
         """Each query's latest revision, by the query's `num`."""
@@ -391,8 +449,13 @@ class QueryCatalog(IndexedCatalog):
         if {r["rowid"] for r in self.query(f"SELECT rowid FROM {SEARCH}")} != set(latest):
             return False
         for num, row in latest.items():  # one at a time: each may be 1 MB
-            held = self.one(f"SELECT sql FROM {SEARCH} WHERE rowid = ?", (num,))
-            if held is None or (held["sql"] and digest(held["sql"].encode()) != row.sha256):
+            held = self.one(
+                f"SELECT text, words IS {index_text('text')} AS same FROM {SEARCH} WHERE rowid = ?",
+                (num,),
+            )
+            if held is None or not held["same"]:
+                return False
+            if held["text"] and digest(held["text"].encode()) != row.sha256:
                 return False
         return True
 
@@ -426,14 +489,13 @@ class QueryCatalog(IndexedCatalog):
         )
         return {r["id"]: r["rank"] for r in rows}
 
-    def snippet(self, query_id: str, words: Collection[str]) -> str | None:
-        """A few words of the query's SQL around those of `words` it holds, each marked; None
-        when it holds none."""
+    def indexed(self, query_id: str) -> str | None:
+        """The query's SQL as the search index has it; None when it has none."""
         found = self.one(
-            f"SELECT sql FROM {SEARCH} WHERE rowid = (SELECT num FROM queries WHERE id = ?)",
+            f"SELECT text FROM {SEARCH} WHERE rowid = (SELECT num FROM queries WHERE id = ?)",
             (query_id,),
         )
-        return None if found is None else snippet_of(found["sql"], words)
+        return None if found is None else found["text"]
 
 
 def _draft_in(row: dict[str, Any]) -> DraftRow:

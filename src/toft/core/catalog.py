@@ -51,6 +51,8 @@ SYNCHRONOUS = "FULL"
 _NEW = ".new-"
 _LOCK = ".lock"
 _FILES = ("", "-journal", "-wal", "-shm")  # a catalog's file, and what SQLite makes beside it
+_BY_ANOTHER = "another toft is bringing it up to date, which takes a while in a large level"
+_MIGRATED_ELSEWHERE = f"It may be that {_BY_ANOTHER}: try again when that is done."
 _WINDOWS = sys.platform == "win32"
 _NO_LOCKS = os.strerror(errno.ENOLCK)  # the system's name for "files can't be locked here"
 
@@ -266,13 +268,13 @@ class Catalog:
                 error = failed(code, name)
         raise error  # outside the handler, so SQLite's error is chained to nothing
 
-    def _busy(self, after: str | None = None) -> HandlerError:
+    def _busy(self, after: str | None = None, hint: str | None = None) -> HandlerError:
         waited = after or f"{BUSY_TIMEOUT_MS} ms"
         return HandlerError(
             ErrorCategory.RESOURCE,
             "CATALOG_BUSY",
             f"{self.path.name} is still locked by another process after {waited}",
-            "Another toft process is writing to it: try again in a moment.",
+            hint or "Another toft process is writing to it: try again in a moment.",
         )
 
     def _refused_write(self) -> HandlerError:
@@ -534,8 +536,9 @@ class Catalog:
 
     def _lock_to_migrate(self, con: sqlite3.Connection) -> None:
         """Take the write lock, or CATALOG_BUSY after MIGRATE_WAIT_S. Each try waits the busy
-        timeout, in SQLite, where Ctrl-C is not heard."""
-        deadline = time.monotonic() + MIGRATE_WAIT_S
+        timeout, in SQLite, where Ctrl-C is not heard. Who holds the lock for so long is almost
+        always another toft in this same migration: a terminal is told once what is waited for."""
+        deadline, told = time.monotonic() + MIGRATE_WAIT_S, False
         while True:
             try:
                 con.execute("BEGIN IMMEDIATE")
@@ -544,7 +547,10 @@ class Catalog:
                 if exc.sqlite_errorcode & 0xFF != sqlite3.SQLITE_BUSY:
                     raise
             if time.monotonic() > deadline:
-                raise self._busy(f"{MIGRATE_WAIT_S} s")
+                raise self._busy(f"{MIGRATE_WAIT_S} s", _MIGRATED_ELSEWHERE)
+            if not told and sys.stderr.isatty():
+                print(f"waiting for {self.path.name}: {_BY_ANOTHER}", file=sys.stderr, flush=True)
+            told = True
 
     def migrated(self, version: int) -> None:
         """What migration `version` does that SQL can't say. A subclass does it here with its own

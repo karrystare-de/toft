@@ -1,6 +1,6 @@
 // Finding in a run's log: the server looks through the whole of it, and the page shows the line.
 import { afterEach, describe, expect, it } from 'vitest'
-import { folded, wordsOf } from '../src/gridfind'
+import { folded, wordsOf } from '../src/marks'
 import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage } from './page'
 
 afterEach(close)

@@ -3,7 +3,7 @@
 // log of any size is never here. The words are sent in no address and kept nowhere.
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { failureOf, type Issue, post } from '../../api'
-import { wordsOf } from '../../gridfind'
+import { wordsOf } from '../../marks'
 
 /** A line that has the words: where it is, in bytes, and which one it is. */
 export interface Found { at: number; end: number; line: number; lines: number }

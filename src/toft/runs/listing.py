@@ -16,7 +16,7 @@ from typing import Any
 from toft.core.ages import parse_moment, stamp
 from toft.core.params import Params
 from toft.core.personal import personal_part
-from toft.core.search import wanted_words
+from toft.core.search import folded_words
 from toft.dispatch import Level, OpenedBy
 from toft.runs.catalog import (
     LIVE,
@@ -185,7 +185,7 @@ def scope(p: RunFilters) -> list[Clause]:
         found.append(Clause(WHERE_SQL, (path, value, value, path, value)))
     if p.artifact is not None:
         found.append(Clause("instr(artifacts_json, ?)", (_artifact(p.artifact),)))
-    if words := wanted_words(p.find or ""):
+    if words := folded_words(p.find or ""):
         found.append(Clause(*condition(words)))
     return found
 

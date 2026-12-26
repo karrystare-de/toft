@@ -108,12 +108,14 @@ def test_a_name_is_found_however_its_letters_are_written(s):
     """macOS gives a letter and its accent apart, and Vietnamese has two on one letter."""
     name = "Chuyển hoá đơn"
     start(s, name)
+    start(s, "Another")
     apart = unicodedata.normalize("NFD", name)
     assert apart != name
     for part in (apart, unicodedata.normalize("NFD", "HOÁ"), "hoá"):
         assert [one["name"] for one in initiatives(s, name=part)] == [name]
-    said = ok(s.read("work.initiative_names", typed=unicodedata.normalize("NFD", "chuyể")))
-    assert [one["name"] for one in said["initiatives"]] == [name]
+    for typed in (unicodedata.normalize("NFD", "chuyể"), "chuyen", "don hoa"):
+        said = ok(s.read("work.initiative_names", typed=typed))
+        assert [one["name"] for one in said["initiatives"]] == [name]
 
 
 @pytest.mark.parametrize("handler", [one for one in toft_work.MODULE.handlers if not one.hidden],

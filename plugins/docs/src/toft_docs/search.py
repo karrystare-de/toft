@@ -17,9 +17,18 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.core.personal import PREFIX, from_tenant, own_part
-from toft.core.search import INDEX_STALE, check_limit, fts_query, phrase, search_words, snippet_of
+from toft.core.search import (
+    INDEX_STALE,
+    Typed,
+    check_limit,
+    fts_query,
+    phrase,
+    search_words,
+    snippet_of,
+)
 from toft.dispatch import Outcome, Request
 from toft_docs.base import DocsHandler
+from toft_docs.catalog import Rank
 from toft_docs.documents import Documents
 from toft_docs.kinds import kind_named, kind_of
 from toft_docs.listing import levels_read
@@ -43,9 +52,9 @@ type Hit = dict[str, Any]
 class Search(DocsHandler):
     """Search the text of the documents for words, the best match first, with snippets.
 
-    Each word must be in the last version of the text, in any case and with or without its
-    accents; docs list --title finds one by its title. A document in the trash is not found, and an
-    archived one is."""
+    Each word must be in the last version of the text, in any case and with or without its marks
+    (doi soat finds Đối soát); what has the marks as you typed them comes first. docs list --title
+    finds one by its title. A document in the trash is not found, and an archived one is."""
 
     name = "docs.search"
     params_cls = SearchParams
@@ -59,7 +68,7 @@ class Search(DocsHandler):
         check_limit(p.limit)
         kind = kind_named(p.kind).name if p.kind is not None else None
         warnings: list[Issue] = []
-        ranked: list[tuple[float, Hit]] = []
+        ranked: list[tuple[Rank, Hit]] = []
         for personal in levels_read(from_tenant(documents.tenant), p.level):
             try:
                 ranked += level_hits(documents, p, kind, words, personal, warnings)
@@ -88,15 +97,15 @@ def level_hits(
     words: list[str],
     personal: bool,
     warnings: list[Issue],
-) -> list[tuple[float, Hit]]:
+) -> list[tuple[Rank, Hit]]:
     """The best matches of one level, each with its rank."""
     catalog = documents.catalog(personal=personal)
     if catalog is None:
         return []
     query = fts_query(p.text, EXAMPLE, term=starting if p.part else phrase)
     with catalog:
-        ranks = dict(catalog.matching(query))
-        found: list[tuple[float, Hit]] = []
+        ranks = dict(catalog.matching(query, Typed(words, starts=p.part)))
+        found: list[tuple[Rank, Hit]] = []
         for ids in growing(list(ranks), p.limit):
             rows, told = kept(documents, p, kind, personal, ids)
             for id_ in ids:
