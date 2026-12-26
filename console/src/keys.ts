@@ -246,7 +246,11 @@ function pressed(event: KeyboardEvent): void {
   const able = bound.filter((one) =>
     matches(event, keysOf(one)) && (one.inWord || !event.isComposing) && above(one) >= under && (one.enabled?.() ?? true) && (one.view?.here?.() ?? true))
   const [first, ...others] = able
-  if (!first) return
+  if (!first) {
+    // a page that saves with it can't now: the browser would save the page itself as a file
+    if (matches(event, ACTS.keepVersion) && bound.some((one) => one.act === 'keepVersion')) event.preventDefault()
+    return
+  }
   const found = others.reduce((top, one) => (above(one) >= above(top) ? one : top), first)
   if (isKept(found, event.composedPath()[0])) return
   event.preventDefault()

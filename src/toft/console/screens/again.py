@@ -43,6 +43,16 @@ from toft.core.redact import REDACTED
 from toft.dispatch import OperationInfo, Returns, asked_first
 
 EMPTY = "''"  # how a form types an empty text
+_SCRATCH = (
+    " Put its text in the box of the Scratch page, where the last texts that ran stand: it asks "
+    "first where the profile is of production."
+)
+# where a call whose rows no form shows is made, by its operation
+ELSEWHERE = {
+    "db.fetch_many": _SCRATCH,
+    "dataset.fetch_many": _SCRATCH,
+    "query.fetch_many": " Run it on its query's page.",
+}
 BADGES = {  # what stands beside a param to give again; its form says why in full
     Why.SECRET: "secret · not recorded",
     Why.BOUND: "bind values · not recorded",
@@ -84,7 +94,9 @@ def not_here(asked: Asked, run: Report) -> str | None:
         return None
     # rows that only code gives, or a cursor, no terminal has either
     typed = info.returns is Returns.VALUE and info.value_required is None
-    there = f" In a terminal: toft runs rerun {run['run_id']}" if typed else ""
+    there = ELSEWHERE.get(info.name, "")
+    if typed:
+        there = f" In a terminal: toft runs rerun {run['run_id']}"
     return f"The console does not run {info.name}: {why}.{there}"
 
 

@@ -13,7 +13,7 @@ from toft.dispatch.doctor import DoctorNote, Finding, of_personal, report_of
 from toft.dispatch.named import NamedArtifact, ranges
 from toft_query.catalog import INDEX, QueryCatalog, RevisionRow, digest
 from toft_query.configs import QueriesConfig
-from toft_query.drafts import NEW
+from toft_query.drafts import OF_NO_QUERY
 from toft_query.files import SqlFiles
 from toft_query.handlers import QueryHandler
 from toft_query.params import DoctorParams
@@ -110,7 +110,7 @@ class Doctor(QueryHandler):
         if catalog is None:
             return
         with catalog:
-            drafts = [row for row in catalog.drafts() if row.of != NEW]
+            drafts = [row for row in catalog.drafts() if row.of not in OF_NO_QUERY]
         every = saved.named.every(personal=False, status="all")[0] if drafts else ()
         artifacts = {one.id: one for one in every}
         for row in drafts:

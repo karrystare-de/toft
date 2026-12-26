@@ -1,19 +1,18 @@
 <script setup lang="ts">
 // What a run of the query needs: a profile of its engine, a value for each bind its SQL names,
 // and how many rows come at a time.
-import { computed, ref, shallowRef, useId, watch } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { get, inLevel, type Issue } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { notActive } from '../../levels'
-import { plus } from '../../days'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { midnight } from '../../time'
-import { type BindKind, isGiven, KINDS, NOT_GIVEN, sent, type Typed } from './binds'
-import { fieldsFor, givenOf, remember, SIZES } from './given'
-import { bindIn, type Profile, type Remembered } from './shapes'
+import BindFields from './BindFields.vue'
+import type { Sent } from './binds'
+import { givenOf, remember, SIZES } from './given'
+import type { Profile, Remembered } from './shapes'
 
 const props = defineProps<{
   level: string
@@ -33,15 +32,12 @@ const props = defineProps<{
   /** What the server said of a value. */
   problems: { field: string; message: string; hint: string }[]
 }>()
-const emit = defineEmits<{ run: [given: { profile: string; size: number; binds: ReturnType<typeof sent>[] }] }>()
-const id = useId()
+const emit = defineEmits<{ run: [given: { profile: string; size: number; binds: Sent[] }] }>()
 
 const given = givenOf(props.level, props.query, props.ran)
-const typed = given.values
 /** The profile that was picked, by hand or by the run before; the first one while none was. One that
  * is not offered any more has no other take its place: it may be of another database. */
 const profile = computed(() => props.profiles.find(({ name }) => name === given.profile) ?? (given.profile ? undefined : props.profiles[0]))
-watch(() => props.binds, (names) => fieldsFor(props.level, props.query, names), { immediate: true })
 /** Keep it with the query, for its next page. An archived tenant takes no change: this page has it. */
 const keep = () => { if (!notActive(props.level)) void remember(props.level, props.query, props.binds) }
 function pick(name: string): void {
@@ -52,19 +48,6 @@ function setSize(rows: number): void {
   given.size = rows
   keep()
 }
-const tried = ref(false)
-const problem = (name: string): Pick<Issue, 'message' | 'hint'> | undefined =>
-  tried.value && !isGiven(typed[name] as Typed) ? NOT_GIVEN : props.problems.find(({ field }) => field === name)
-function setKind(name: string, kind: string): void {
-  const now = typed[name]
-  if (!now) return
-  now.kind = kind as BindKind
-  if (kind === 'yes_no') now.value = 'true'
-  else if (kind === 'date' && !/^\d{4}-\d\d-\d\d$/.test(now.value)) now.value = ''
-  keep()
-}
-/** Today and the day before, on the reader's own calendar. */
-const DAYS = [['Today', 0], ['Yesterday', -1]] as const
 /** Why an archived tenant can't run it with the profile: a run only reads, and goes on there, but it
  * may need a runtime that nothing there makes. Elsewhere a run makes it. */
 const refused = shallowRef<Issue | null>(null)
@@ -82,19 +65,13 @@ const why = computed(() => {
   if (!profile.value) return 'Pick a profile first'
   return refused.value ? visible(`${refused.value.message} (${refused.value.hint})`) : null
 })
+const fields = useTemplateRef('fields')
 async function run(): Promise<void> {
   if (!await props.ready()) return
-  tried.value = true
-  const missing = props.binds.find((name) => !isGiven(typed[name] as Typed))
-  if (missing !== undefined) {
-    document.getElementById(`${id}-${missing}`)?.focus()
-    return
-  }
-  if (!profile.value) return
+  const binds = fields.value?.given()
+  if (!binds || !profile.value) return
   pick(profile.value.name)
-  emit('run', {
-    profile: profile.value.name, size: given.size, binds: props.binds.map((name) => sent(name, typed[name] as Typed)),
-  })
+  emit('run', { profile: profile.value.name, size: given.size, binds })
 }
 </script>
 
@@ -108,26 +85,7 @@ async function run(): Promise<void> {
           <option v-for="one in profiles" :key="one.name" :value="one.name">{{ visible(one.name) }}{{ one.environment ? ` (${visible(one.environment)})` : '' }}</option>
         </select>
       </label>
-      <div v-for="name in binds" :key="name" class="run-field" :class="{ wrong: problem(name) }" role="group" :aria-label="bindIn(engine, name)">
-        <label :for="`${id}-${name}`" class="mono">{{ bindIn(engine, name) }}</label>
-        <span class="row tight">
-          <select :value="typed[name]?.kind" :aria-label="`What ${bindIn(engine, name)} is`" @change="setKind(name, ($event.target as HTMLSelectElement).value)">
-            <option v-for="[kind, label] in KINDS" :key="kind" :value="kind">{{ label }}</option>
-          </select>
-          <select v-if="typed[name]?.kind === 'yes_no'" :id="`${id}-${name}`" v-model="typed[name].value" form="nowhere">
-            <option value="true">true</option><option value="false">false</option>
-          </select>
-          <input
-            v-else-if="typed[name] && isGiven({ kind: typed[name].kind, value: '' }) === false" :id="`${id}-${name}`" v-model="typed[name].value"
-            :type="typed[name].kind === 'date' ? 'date' : 'text'" autocomplete="one-time-code" form="nowhere" spellcheck="false"
-            :aria-invalid="!!problem(name)" :aria-describedby="problem(name) ? `${id}-${name}-why` : undefined"
-          >
-          <template v-if="typed[name]?.kind === 'date'">
-            <KeyButton v-for="[day, away] in DAYS" :key="day" alike small @press="typed[name].value = plus(midnight(), away)">{{ day }}</KeyButton>
-          </template>
-        </span>
-        <span v-if="problem(name)" :id="`${id}-${name}-why`" class="problem"><SaidWords :text="problem(name)?.message ?? ''" />. <SaidWords :text="problem(name)?.hint ?? ''" /></span>
-      </div>
+      <BindFields ref="fields" :level="level" :query="query" :engine="engine" :binds="binds" :problems="problems" @kind="keep" />
       <label class="run-field">
         <span>Rows at a time</span>
         <select :value="given.size" aria-label="Rows at a time" @change="setSize(Number(($event.target as HTMLSelectElement).value))"><option v-for="n in SIZES" :key="n" :value="n">{{ n }}</option></select>

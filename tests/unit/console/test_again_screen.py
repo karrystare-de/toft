@@ -9,6 +9,7 @@ import shlex
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import quote
 
@@ -16,8 +17,9 @@ import pytest
 
 from toft import modules
 from toft.console import run_script
+from toft.console.screens.again import not_here
 from toft.core.tenant import toft_home
-from toft.session import Session, TenantCommands
+from toft.session import Session, TenantCommands, operations
 from toft.testing import make_tenants, run_cli
 
 from ..runs.shop import SEEN, SHOP
@@ -258,6 +260,22 @@ def test_the_console_makes_no_call_again_that_it_would_not_make(browser, s, oper
         error = refused(reply)
         assert error["code"] in ("OPERATION_NOT_OFFERED", "RERUN_REFUSED")
     assert len(runs(browser)) == 1
+
+
+@pytest.mark.parametrize(
+    ("operation", "page"),
+    [
+        ("db.fetch_many", "the Scratch page"),
+        ("dataset.fetch_many", "the Scratch page"),
+        ("query.fetch_many", "its query's page"),
+        ("mail.fetch_many", None),
+    ],
+)
+def test_a_run_whose_rows_only_another_page_shows_says_which(operation, page):
+    """No form makes a cursor again: there is nothing on this page to change its text in."""
+    said = not_here(SimpleNamespace(operations=operations), {"operation": operation, "run_id": "R"})
+    assert said is not None and "terminal" not in said
+    assert (page in said) if page else said.endswith("which no form shows.")
 
 
 def test_a_runs_page_knows_that_the_console_never_makes_its_call_again(

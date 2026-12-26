@@ -207,7 +207,7 @@ SENT_AS = {"date": "text", "empty": "text"}  # `sent` in the page's binds.ts
 @pytest.mark.parametrize(("kind", "typed", "as_json"), TYPED)
 def test_a_value_is_the_same_for_a_run_and_for_saving_all_its_rows(kind, typed, as_json):
     sent = {"name": "a", "kind": SENT_AS.get(kind, kind), "value": typed}
-    values, problems = queries._values([sent])
+    values, problems = queries.values_of([sent])
     again = json.loads(as_json)
     # by repr: 1.0 is no 1, and -0.0 no 0.0
     assert not problems and repr(values["a"]) == repr(again)

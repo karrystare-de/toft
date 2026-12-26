@@ -32,3 +32,7 @@ older version can be read.
 - 2026-12-25, from the approved mockup (ticket 112): "Save as query" is grey on the
   lakes and says why. A saved query runs on a profile; one that runs on lake tables would be a new
   kind of query (owner: not now).
+- 2026-12-26, from ticket 123: "The lakes" is a choice on the Scratch page already, over
+  `dataset.fetch_many(sql=)`, in the same grid, with "Save as query" grey. A statement goes to the end
+  of the box by `put` and `place` of `console/src/screens/queries/puts.ts`; the page takes none from an
+  address yet.
