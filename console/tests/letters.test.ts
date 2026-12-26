@@ -266,13 +266,16 @@ describe('the field is gone', () => {
     type('gold, great')
     expect(heard).toEqual([])
     const button = put('button')
-    for (const slow of [0, 3000]) {
+    const closes = [
+      (other: Element) => { other.remove(); button.focus() },
+      (other: Element) => { button.focus(); other.remove() }, // as a dialog does, which is there until the button has it
+    ]
+    for (const close of closes) for (const slow of [0, 3000]) {
       const other = put('input')
       other.focus()
       key('Enter', more)
       wait(slow)
-      other.remove()
-      button.focus()
+      close(other)
       wait(900)
       type('gold, great')
       expect(heard).toEqual([])

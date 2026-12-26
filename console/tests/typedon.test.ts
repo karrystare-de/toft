@@ -140,6 +140,27 @@ describe('a field that is gone', () => {
     await goesNowhere(page)
     await thenGoes(page)
   })
+  it.each(['the button that opens it', 'nothing'])('as a new task was made, when %s had the focus before', async (had) => {
+    const FIELD = { flag: '', required: true, default: null, help: '', choices: [], secret: false, confirm: false, asked: true, names: false, names_need: [], names_typed: false, kind: 'text' }
+    const made = { operation: 'work.create', ended: true, run_id: 'R', status: 'success', errors: [], warnings: [], report: { title: 'Trip', due: null }, ...undoneBy() }
+    const one = late(made)
+    const page = await open('/l/acme/tasks', {
+      ...SAMPLES.tasks?.answers, [`POST ${AT}/commands/work.create/start`]: { problems: [], asks: [], started: 'S1' }, [`${AT}/started/S1`]: one.answer,
+      [`${AT}/commands/work.create`]: { name: 'work.create', usage: '', help: 'Make a task.', about: '', tier: 'S1', does: 'changes', in: 'main', dry_run: false, fields: [{ ...FIELD, name: 'title' }] },
+    })
+    if (had === 'nothing') (document.activeElement as HTMLElement | null)?.blur()
+    else page.button('New task…').focus()
+    await page.press('Alt+N')
+    await vi.waitFor(async () => { await settled(); expect(page.all('dialog .param')).toHaveLength(1) })
+    await page.fill('title', 'Trip')
+    await page.press('Ctrl+Enter')
+    await later(3000)
+    await one.come()
+    await vi.waitFor(async () => { await settled(); expect(page.all('dialog')).toEqual([]) })
+    await later(600)
+    await goesNowhere(page)
+    await thenGoes(page)
+  })
   it('as a tag was put on, and the next one is typed', async () => {
     const page = await open('/l/acme/tasks/W', { ...SAMPLES['tasks/:id']?.answers, [`POST ${AT}/artifacts/W/tag`]: () => undoneBy() })
     await page.press('Alt+G')

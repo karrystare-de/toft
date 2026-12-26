@@ -75,13 +75,13 @@ export function mayCome(by: Act): void {
   awaited = { by }
   until = performance.now() + COMES
 }
-/** The focus came to `at`. */
-export function cameTo(at: EventTarget | undefined): void {
+/** The focus came to `at`; or a form that had it closed, and `at` has it now, which may be nothing. */
+export function cameTo(at: EventTarget | null | undefined): void {
   if (takesLetters(at)) {
     meant()
     if (takesText(at)) field = at
   } else if (field?.isConnected && !field.matches(':disabled')) field = null // it is there still, and was left
-  else if (sent && !sent.isConnected) { // it closed: who did not see that yet types on
+  else if (sent) { // it closes: who did not see that yet types on
     sent = null
     until = Math.max(until, performance.now() + NEXT)
   }

@@ -4,7 +4,7 @@
 // In one view a key is for one thing: for two is an error, which the page shows. Which key an act has is
 // in `acts.ts`; what works now, in words, is `keysNow`; and which letter is typed to nobody, and so is no
 // page's, is in `letters.ts`.
-import { type ComponentInternalInstance, getCurrentInstance, inject, type InjectionKey, nextTick, onBeforeUnmount, provide, shallowReactive, watch } from 'vue'
+import { type ComponentInternalInstance, getCurrentInstance, inject, type InjectionKey, nextTick, onBeforeUnmount, onUnmounted, provide, shallowReactive, watch } from 'vue'
 import { type Act, ACTS, LEVELS } from './acts'
 import { cameTo, clicked, INTO_TEXT, isTyped, mayCome, takesLetters, typing, unheard } from './letters'
 import { broken } from './opened'
@@ -116,6 +116,7 @@ export function useOwnKeys(modal = false, here: () => boolean = () => true): voi
   provide(VIEW, view)
   const me = getCurrentInstance()
   if (me) own.set(me, view)
+  onUnmounted(() => { cameTo(document.activeElement) }) // no event says so when nothing has the focus then
   if (!modal) return
   modals.push(view)
   onBeforeUnmount(() => { modals.splice(modals.indexOf(view), 1) })
