@@ -10,8 +10,22 @@ import pytest
 
 import toft_work
 from toft.testing import inline_session
+from toft_work.catalog import WorkCatalog
 
-from .conftest import MAKER, done, listed, many_more, new, ok, refused, rows, runs, show, titles
+from .conftest import (
+    MAKER,
+    catalog_file,
+    done,
+    listed,
+    many_more,
+    new,
+    ok,
+    refused,
+    rows,
+    runs,
+    show,
+    titles,
+)
 
 
 @pytest.fixture
@@ -104,6 +118,28 @@ def test_a_list_says_how_many_there_are_past_its_limit(s):
     report = ok(s.dispatch("work.list", limit=2))
     assert (len(report["tasks"]), report["total"]) == (2, 5)
     refused(s.dispatch("work.list", limit=0), "INVALID_PARAMS")
+
+
+def after_a_look(monkeypatch, do) -> None:
+    """`do()` right after the first read of the tasks' rows, as another window does it."""
+    query, did = WorkCatalog.query, []
+
+    def reads(self, sql, *args, **given):
+        found = query(self, sql, *args, **given)
+        if "FROM tasks t" in sql and not did:
+            did.append(True)
+            do()
+        return found
+
+    monkeypatch.setattr(WorkCatalog, "query", reads)
+
+
+def test_the_tasks_and_their_number_are_of_one_moment(s, monkeypatch):
+    new(s, "Undecided")
+    new(s, "Planned", due="24 Dec")
+    after_a_look(monkeypatch, lambda: done(s, "Planned"))
+    report = ok(s.dispatch("work.list"))
+    assert (len(report["tasks"]), report["total"], report["lost"]) == (2, 2, 0)
 
 
 def test_a_list_of_closed_ones_can_stop_at_an_age(s, clock):
@@ -236,8 +272,30 @@ def test_a_task_whose_artifact_is_lost_breaks_no_list(s):
     rows("DELETE FROM artifacts WHERE id = ?", lost, module="artifacts")
     result = s.dispatch("work.list")
     assert [one["title"] for one in ok(result)["tasks"]] == ["y"]
+    assert (result.report["total"], result.report["lost"]) == (2, 1)
     assert [w.code for w in result.warnings] == ["TASK_UNREGISTERED"]
     refused(s.dispatch("work.show", task=lost), "TASK_UNREGISTERED")
+
+
+def test_a_task_that_has_only_its_title_is_counted_though_no_list_has_it(s):
+    """What made it stopped halfway, or its row was lost: `work.doctor` makes it an open task."""
+    assert ok(s.dispatch("work.unfinished"))["tasks"] == 0
+    half, archived = new(s, "Half made"), new(s, "Put away")
+    new(s, "whole")
+    rows("DELETE FROM tasks WHERE id IN (?, ?)", half, archived)
+    ok(s.dispatch("artifacts.set_status", id=archived, status="archived"))
+    assert titles(s) == ["whole"]
+    assert ok(s.dispatch("work.unfinished"))["tasks"] == 1
+
+
+def test_all_of_them_have_when_the_catalog_is_gone(s):
+    for title in ("x", "y"):
+        new(s, title)
+    file = catalog_file()
+    for one in file.parent.glob(f"{file.name}*"):
+        one.unlink()
+    assert ok(s.dispatch("work.unfinished"))["tasks"] == 2
+    assert not file.exists()
 
 
 def test_five_thousand_tasks_are_listed_in_a_moment(s):

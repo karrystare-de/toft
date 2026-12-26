@@ -6,7 +6,9 @@ be finished with.
 - a task with no day, or one whose day went by, whatever its status: one that waits for somebody
   has no day to ask them again. A step whose own day went by is one too; a step with no day goes
   with its task for as long as that is open, and stands alone once it is not;
-- what waits in the Inbox, but for a task there, which is one of the tasks.
+- what waits in the Inbox, but for a task there, which is one of the tasks;
+- a task of which a half is lost (`unlisted`): artifacts lost it, and its title, or it has only
+  that, as what made it stopped halfway. Nobody can say that it is planned.
 
 It is always as things are now, whichever week it is asked for, and of the level's own alone:
 personal's are reviewed in personal. One read has every open task, so none can move from one list
@@ -31,8 +33,8 @@ TASK = "task"
 @dataclass(frozen=True, kw_only=True)
 class Open:
     """The open tasks that are to decide, each with its open `steps` (their id and edit), the
-    captures to sort, and the tasks that have a day to come, the soonest first. `unlisted`: tasks
-    that artifacts lost, so nobody can say which they are. `last`: the Sunday of the week after
+    captures to sort, and the tasks that have a day to come, the soonest first. `unlisted`: how
+    many have no line here, as a half of them is lost. `last`: the Sunday of the week after
     this one."""
 
     tasks: Sequence[Report]
@@ -54,6 +56,7 @@ class Open:
 
 def still_open(asked: Asked) -> Open:
     waiting = _read(asked, "inbox.list", limit=EVERY)
+    halves = _read(asked, "work.unfinished")  # before the tasks: a repair makes one an open one
     found = _read(asked, "work.list", subtasks=True, level=asked.own_level, limit=EVERY)
     lines = [] if found is None else found["tasks"]
     today, ids = str(asked.day), {one["id"] for one in lines}
@@ -71,16 +74,19 @@ def still_open(asked: Asked) -> Open:
         tasks=tasks,
         captures=[one for one in (waiting or {"captures": []})["captures"] if one["type"] != TASK],
         planned=planned,
-        unlisted=0 if found is None else found["total"] - len(lines),
+        unlisted=0
+        if found is None or halves is None
+        else halves["tasks"] + max(found["lost"], found["total"] - len(lines)),
         last=str(week_of(asked.day + timedelta(days=7)).sunday),
     )
 
 
 def _read(asked: Asked, operation: str, **params: object) -> Report | None:
-    """None in a toft that has no such module, and so has none of what it holds."""
+    """None in a toft that has no such module, and so has none of what it holds. One that is there
+    and lacks another that it asks fails: what it holds is not known."""
     try:
         return asked.read(operation, **params)
     except HandlerError as exc:
-        if exc.code == "UNKNOWN_OPERATION":
+        if exc.code == "UNKNOWN_OPERATION" and f"'{operation}'" in exc.message:
             return None
         raise

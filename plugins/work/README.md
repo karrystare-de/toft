@@ -43,6 +43,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 | `work.undo_for` | main | S1 | Take back the tasks that were made for another module's run, once (modules only). |
 | `work.undo_refused` | main | S0 | Which of some changes `work.undo` would refuse now, and why (modules only). |
 | `work.undoable` | main | S0 | The changes that `work.undo` can still take back, the newest first (screens only). |
+| `work.unfinished` | main | S0 | Tell how many of the level's own tasks have only their title, so that no list has them. |
 | `work.update` | main | S1 | Change what a task says: its title, date, priority, rule, description or parent. |
 
 ## Features

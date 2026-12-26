@@ -19,7 +19,7 @@ from toft.testing import inline_session, tenant_command
 from toft_day import finishing
 from toft_day.asked import Asked
 
-from .conftest import MODULES, new, ok, ran, refused, rows, runs, save_log
+from .conftest import MODULES, after_a_look, gone, new, ok, ran, refused, rows, runs, save_log
 
 THIS, LAST = "2026-W52", "2026-W51"  # Monday 21 December 2026 is today
 
@@ -102,6 +102,7 @@ def test_it_is_one_run_with_the_document_made_under_it(s):
         ("a capture", "toft inbox sort"),
         ("a step of a task that is done", "toft work set-due"),
         ("a task that artifacts lost", "toft work doctor"),
+        ("a task that has no row", "toft work doctor"),
     ],
 )
 def test_it_is_refused_while_anything_is_left(s, left, how):
@@ -117,12 +118,40 @@ def test_it_is_refused_while_anything_is_left(s, left, how):
             ok(s.dispatch("work.set_status", status="waiting", tasks=[id_], waiting_for="Bo"))
         if "lost" in left:
             rows("artifacts", "DELETE FROM artifacts WHERE id = ?", id_)
+        if "no row" in left:
+            rows("work", "DELETE FROM tasks WHERE id = ?", id_)
     before = runs()
     error = refused(s.dispatch("day.week_finish"), "WEEK_NOT_DECIDED")
     assert runs()[len(before) :] == [("day.week_finish", None)]
     assert "1 open entry is" in error.message and how in (error.hint or "")
     assert "Call Anna" not in error.message + (error.hint or "")
     assert weeks() == [] and "Weekly review 2026-W52" not in documents()
+
+
+def test_a_task_that_is_done_as_they_are_read_hides_no_other(s, monkeypatch):
+    new(s, "Undecided")
+    planned = new(s, "Planned", due="fri")
+    done = {"status": "done", "tasks": [planned]}
+    after_a_look(monkeypatch, lambda: ok(s.dispatch("work.set_status", **done)))
+    refused(s.dispatch("day.week_finish"), "WEEK_NOT_DECIDED")
+    assert weeks() == []
+
+
+def test_a_week_is_not_finished_when_the_tasks_catalog_is_gone(s):
+    new(s, "Call Anna", due="fri")
+    gone("work")
+    error = refused(s.dispatch("day.week_finish"), "WEEK_NOT_DECIDED")
+    assert "toft work doctor --repair" in error.hint
+    ok(s.dispatch("work.doctor", repair=True))  # it is an open task again, with no day
+    refused(s.dispatch("day.week_finish"), "WEEK_NOT_DECIDED")
+
+
+def test_an_inbox_that_lacks_what_it_asks_for_is_not_an_empty_one(s, without):
+    """What each capture may be filed as it asks of the tasks module, which is not here."""
+    ok(s.dispatch("inbox.capture", text="A thought"))
+    error = refused(without("work").dispatch("day.week_finish"), "UNKNOWN_OPERATION")
+    assert "is not finished" in error.message
+    assert weeks() == []
 
 
 def test_a_capture_that_is_made_a_task_as_it_is_read_is_seen_in_one_of_the_two(s, monkeypatch):

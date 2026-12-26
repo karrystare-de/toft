@@ -106,8 +106,8 @@ def how_to_decide(left: Open) -> str:
         how.append("File a capture (toft inbox sort CAPTURE).")
     if left.unlisted:
         how.append(
-            f"Bring back {left.unlisted} task(s) that toft's artifacts lost (toft work doctor "
-            "--repair)."
+            f"Bring back {left.unlisted} task(s) of which a half is lost (toft work doctor "
+            "--repair; of one that stopped halfway, a minute after that)."
         )
     return " ".join(how)
 

@@ -204,6 +204,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "work.add_refused": {"line": "Load raw again fri", "description": "x"},
     "work.undo_refused": {"run_ids": ["{task_made_by}"], "but": ["{artifact}"]},
     "work.undoable": {},
+    "work.unfinished": {},
 }
 # where a module keeps what its changes replaced, for the hour that each can be undone in
 KEPT_FOR_UNDO = {

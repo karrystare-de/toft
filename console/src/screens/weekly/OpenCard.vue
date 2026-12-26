@@ -117,7 +117,7 @@ defineExpose({ box: () => card.value?.box })
         </template>
       </WeekRows>
     </section>
-    <p v-if="part.is?.unlisted" class="small">{{ many(part.is.unlisted, 'task') }} that toft’s artifacts lost {{ part.is.unlisted === 1 ? 'counts' : 'count' }} too, and {{ part.is.unlisted === 1 ? 'has' : 'have' }} no row here. This brings {{ part.is.unlisted === 1 ? 'it' : 'them' }} back: <TypedCommand :command="`--tenant ${level} work doctor --repair`" /></p>
+    <p v-if="part.is?.unlisted" class="small">{{ many(part.is.unlisted, 'task') }} of which a half is lost {{ part.is.unlisted === 1 ? 'counts' : 'count' }} too, and {{ part.is.unlisted === 1 ? 'has' : 'have' }} no row here. This brings {{ part.is.unlisted === 1 ? 'it' : 'them' }} back: <TypedCommand :command="`--tenant ${level} work doctor --repair`" /></p>
     <p v-if="part.is?.to_decide === 0 && isNow && part.whole" class="muted">Nothing is left to plan or to drop.</p>
     <DayBox v-if="asked" :title="asked.title" :give="asked.give" @close="asked = null" />
   </PartCard>

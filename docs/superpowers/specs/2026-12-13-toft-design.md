@@ -9952,8 +9952,10 @@ starts that time again *(owner, ticket 56)*.
     changes of the tasks themselves, each one run with one Undo; a task that changed since its row was
     drawn is left as it is, and that is told. A task is dropped with its subtasks that are still to do.
   - **The server says whether all is decided,** as the week is finished, and never the page. A part that
-    can't be read refuses it, and so does one of which something was left out, such as a task that artifacts
-    lost: nobody knows that it is planned, and one that got done would be missing from the review for good.
+    can't be read refuses it, and so does one of which something was left out, such as a task of which a half is
+    lost, its title or all but that: nobody knows that it is planned, and one that got done would be missing
+    from the review for good. What is left and its number are of one moment, so no change in another window
+    takes one away from it.
     The page says "all decided" only when that was the answer now, and all of it.
   - **Any week up to this one can be finished,** also before it is over, and once. What came after that is
     on the page and not in the document. The page says so when the week before is not finished.

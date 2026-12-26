@@ -532,7 +532,7 @@ describe('its finish', () => {
     decided()
     Object.assign(week.open.open, { to_decide: 2, unlisted: 2 })
     const page = await show()
-    expect(said(page, 'Still open')).toContain('2 tasks that toft’s artifacts lost count too, and have no row here.')
+    expect(said(page, 'Still open')).toContain('2 tasks of which a half is lost count too, and have no row here.')
     expect(said(page, 'Still open')).toContain('work doctor --repair')
     expect(said(page, 'Still open')).not.toContain('Nothing is left')
     expect(tiles(page)[1]).toEqual(['Still open', '2', 'to plan or drop'])

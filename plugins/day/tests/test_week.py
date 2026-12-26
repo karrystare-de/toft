@@ -12,7 +12,7 @@ import pytest
 from toft.contracts import Issue, Status
 from toft_day.asked import Asked
 
-from .conftest import new, ok, ran, refused, rows, runs
+from .conftest import after_a_look, new, ok, ran, refused, rows, runs
 
 THIS, LAST = "2026-W52", "2026-W51"  # Monday 21 December 2026 is today
 
@@ -212,6 +212,26 @@ def test_no_part_says_that_there_is_nothing_when_not_all_was_read(s, monkeypatch
     assert report["not_whole"] == [part]
     said = [report[part]["hint"], report[part].get("planned", {}).get("hint", "There may be more")]
     assert all(hint.startswith("There may be more") for hint in said)
+
+
+def test_a_planned_task_that_is_done_as_they_are_read_takes_none_away(s, monkeypatch):
+    new(s, "Undecided")
+    planned = new(s, "Planned", due="fri")
+    after_a_look(monkeypatch, lambda: set_status(s, "done", planned))
+    report = still_open(s)
+    assert (report["to_decide"], [one["title"] for one in report["tasks"]]) == (1, ["Undecided"])
+    assert "unlisted" not in report
+
+
+@pytest.mark.parametrize("made", ["inbox.capture", "work.create"])
+def test_a_task_that_was_made_halfway_is_to_decide(s, made):
+    """A kill after its artifact and before its row: the Inbox shows such a capture as waiting."""
+    given = {"text": "Call the notary", "kind": "task"} if "inbox" in made else {"title": "Renew"}
+    id_ = ok(s.dispatch(made, **given))["id"]
+    rows("work", "DELETE FROM tasks WHERE id = ?", id_)
+    report = s.dispatch("day.week", parts=["open"]).report["open"]
+    assert (report["to_decide"], report["unlisted"]) == (1, 1)
+    assert "toft work doctor --repair" in report["hint"]
 
 
 def test_a_step_with_no_day_goes_with_its_task_while_that_is_open(s):

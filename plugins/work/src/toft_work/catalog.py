@@ -317,20 +317,22 @@ class WorkCatalog(Catalog):
         sql = "SELECT * FROM initiatives WHERE ifnull(status = ?, 1) ORDER BY id"
         return self.query(sql, (status,), row=InitiativeRow)
 
-    def listed(self, wanted: Wanted, limit: int) -> list[ListedTask]:
-        """At most `limit` of the tasks `wanted` keeps, what is left to do first. No subtask among
-        `wanted.but` is counted."""
+    def listed(self, wanted: Wanted, limit: int) -> tuple[list[ListedTask], int]:
+        """At most `limit` of the tasks `wanted` keeps, what is left to do first, and how many it
+        keeps: one statement, so both are of one moment. No subtask among `wanted.but` is
+        counted."""
         where, values = wanted.where()
         subtasks = """SELECT count(*) FROM tasks s
             WHERE s.parent_id = t.id AND s.id NOT IN (SELECT value FROM json_each(?))"""
         but = json.dumps(list(wanted.but))
         rows = self.query(
             f"""SELECT {_OF}, ({subtasks}) AS subtasks,
-                ({subtasks} AND s.status = 'done') AS subtasks_done
+                ({subtasks} AND s.status = 'done') AS subtasks_done,
+                (SELECT count(*) FROM tasks t WHERE {where}) AS total
             FROM tasks t WHERE {where} {_ORDER} LIMIT ?""",
-            (but, but, *values, limit),
+            (but, but, *values, *values, limit),
         )
-        return [_listed(row) for row in rows]
+        return [_listed(row) for row in rows], rows[0]["total"] if rows else 0
 
     def described(self, *, closed: bool, but: Collection[str]) -> list[tuple[str, str]]:
         """Every task that is left to do, or that is `closed`, and none of `but`: its id and its

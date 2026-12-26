@@ -17,6 +17,7 @@ from toft.contracts import Issue
 from toft.core.ages import AGE, parse_age, stamp
 from toft.core.days import DAY_HINT, monday, parse_day
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
 from toft.core.personal import PREFIX, from_tenant, own_part
 from toft.core.search import check_limit, folded, folded_words, holds_words
 from toft.dispatch import Outcome, Request
@@ -169,7 +170,7 @@ class List(WorkRead):
             **(due_days(p.due, today) if p.due is not None else {}),
             **(closed_days(p.closed, today) if p.closed is not None else {}),
         )
-        report: dict[str, Any] = {"tasks": [], "total": 0}
+        report: dict[str, Any] = {"tasks": [], "total": 0, "lost": 0}  # `lost`: by artifacts
         for personal in (False, True) if in_tenant else (False,):
             if p.level not in (None, tasks.level(personal)):
                 continue
@@ -223,8 +224,8 @@ def level_tasks(
             has = [own_part(one["id"]) for one in named]
             its = has if wanted.among is None else set(has).intersection(wanted.among)
             wanted = replace(wanted, among=its)
-        found = catalog.listed(wanted, p.limit)
-        report["total"] += sum(catalog.count(wanted).values())
+        found, total = catalog.listed(wanted, p.limit)
+        report["total"] += total
     ids = {one.row.id for one in found} | {one.row.parent_id for one in found}
     about = tasks.about([id_ for id_ in ids if id_ is not None], personal=personal)
     belong = initiatives_of(tasks.context, [one["id"] for one in about.values()])
@@ -239,6 +240,7 @@ def level_tasks(
             line(one, about, today, belong) | {"level": level, "read_only": read_only}
         )
     if lost:
+        report["lost"] += lost
         warnings.append(
             Issue(
                 "TASK_UNREGISTERED",
@@ -411,7 +413,7 @@ class Names(WorkRead):
                     wanted = Wanted(
                         statuses=LEFT, subtasks=True, but=tasks.put_away(personal=personal)
                     )
-                    left = catalog.listed(wanted, EVERY)
+                    left, _ = catalog.listed(wanted, EVERY)
                 about = tasks.about([one.row.id for one in left], personal=personal)
             except HandlerError:
                 if not personal:
@@ -426,4 +428,23 @@ class Names(WorkRead):
         return Outcome(report={"tasks": [{"name": t, "type": TASK} for t in found[:NAMES]]})
 
 
-HANDLERS = (List, Show, Counts, Names)
+class Unfinished(WorkRead):
+    """Tell how many of the level's own tasks have only their title, so that no list has them.
+
+    What made one stopped halfway, as a kill does, or its row was lost: toft work doctor says which,
+    and what its repair does."""
+
+    name = "work.unfinished"
+    params_cls = Params
+    hidden = True
+
+    def on_handle(self, request: Request[Params]) -> Outcome:
+        tasks = self.tasks
+        titled = {str(one["id"]) for one in tasks.find(False)}  # before the rows: one comes after
+        if titled and (catalog := tasks.catalog()) is not None:
+            with catalog:
+                titled.difference_update(catalog.ids())
+        return Outcome(report={"tasks": len(titled)})
+
+
+HANDLERS = (List, Show, Counts, Names, Unfinished)

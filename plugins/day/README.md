@@ -110,7 +110,8 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 - **What is to decide** is a task with no day, or with one that has gone by, whatever its status: one that
   waits for somebody has no day to ask again. A step goes with its task while that is open, unless its own
   day has gone by. So is each capture that is not sorted; a task among them counts as a task. **Planned** is a
-  task with a day, today or later. What artifacts lost counts too (`unlisted`): nobody knows that it is planned.
+  task with a day, today or later. A task of which a half is
+  lost, its title or all but that, counts too (`unlisted`): nobody knows that it is planned.
 - **A week is finished only once nothing is left to decide** (`toft day week-finish`). That is asked as it
   finishes, whatever a page still shows. When a part can't be read, or something was left out of it, such as a
   task that artifacts lost, the week is not finished, with why: its review would lack that for good.

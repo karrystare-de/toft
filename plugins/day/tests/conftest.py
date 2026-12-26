@@ -21,6 +21,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
 from toft.session import Session
 from toft.testing import TenantCli, inline_session, tenant_cli
+from toft_work.catalog import WorkCatalog
 
 MODULES = (toft_day.MODULE,)
 
@@ -105,6 +106,20 @@ def breaks(monkeypatch) -> Callable[..., None]:
     return breaks
 
 
+def after_a_look(monkeypatch, do: Callable[[], object]) -> None:
+    """`do()` right after the first read of the tasks' rows, as another window does it."""
+    query, did = WorkCatalog.query, []
+
+    def reads(self, sql, *args, **given):
+        found = query(self, sql, *args, **given)
+        if "FROM tasks t" in sql and not did:
+            did.append(True)
+            do()
+        return found
+
+    monkeypatch.setattr(WorkCatalog, "query", reads)
+
+
 def ok(result: ExecutionResult) -> dict[str, Any]:
     """The report of a call that succeeded, with no warning."""
     assert result.status is Status.SUCCESS, result.errors
@@ -145,10 +160,15 @@ def rows(module: str, sql: str, *args: Any, level: str = "t") -> list[tuple[Any,
 
 def damage(module: str, level: str = "t") -> None:
     """Have a level's catalog be no catalog any more."""
+    gone(module, level).write_bytes(b"not a catalog at all" * 200)
+
+
+def gone(module: str, level: str = "t") -> Path:
+    """Have a level's catalog be nowhere: the file that it was."""
     file = toft_home() / "tenants" / level / "catalogs" / f"{module}.sqlite"
     for one in file.parent.glob(f"{file.name}*"):
         one.unlink()
-    file.write_bytes(b"not a catalog at all" * 200)
+    return file
 
 
 def runs(level: str = "t") -> list[tuple[Any, ...]]:

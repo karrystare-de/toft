@@ -12,8 +12,8 @@ export interface Open {
   to_decide: number
   tasks: OpenTask[]
   captures: Capture[]
-  /** How many tasks count that toft's artifacts lost: they have no row, and nobody knows that they are
-   * planned. */
+  /** How many tasks count of which a half is lost, their title or all but that: they have no row, and
+   * nobody knows that they are planned. */
   unlisted?: number
   /** Those that have a day to come: how many, and the ones up to the day `last`. */
   planned: { last: string; total: number; tasks: Task[] }
