@@ -100,14 +100,17 @@ names each one and says why. Nothing is guessed, and nothing runs without it:
 
 | Asked for | Why |
 |---|---|
-| a secret field, bind values | Run history never keeps them. |
+| a secret field, bind values | Run history never keeps them, but for the date words in a pipeline's `vars`: those are given back. |
 | an `unrecorded` field, a field of which history keeps the names | Only its size, or its names, are kept. |
 | a text with `<redacted>` or `<connection string>` in it (a SQL text with a token, say) | It was changed as it was kept: run as it stands, it would be another statement. |
 | a relative path (`--outside data.csv`) | The folder it was taken from is not kept. |
 | a param the operation needs now and did not then | It has no value for it. |
 | a text that reads just like a mark (`<0 not recorded>`) | Nobody can tell it from one. |
+| `today`, of a run with a date word and no day | Today's would be another day than the run had: give the one it was made on. |
 
-**It is the call it was, or it is refused.** A param given as `@last` means what it meant then. A
+**It is the call it was, or it is refused.** A param given as `@last` means what it meant then. A date
+word (`@yesterday`, in a pipeline's document or its `vars`) is the day it was then: history keeps the day
+of the run in its `today`, also of a run that failed or was refused. `--today 2026-12-26` gives it another. A
 param the operation gained since has its default, and a warning says so (`PARAMS_ADDED`).
 These are refused, each with what to do instead: a run that is still running
 (`RUN_STILL_RUNNING`), a child run, one made at personal or in another environment than this
@@ -145,7 +148,9 @@ operation's. In Python, a param of the call with the name of one of these goes i
 
 - **It keeps what run history keeps**, so it holds no secret and no bound value: `preset_save` says
   which params it did not save (`PRESET_ASKS`), and they are asked for each time it runs, as for a
-  re-run. Its name and description are shown to whoever lists it: one that holds a value of the call
+  re-run. A date word in a pipeline's `vars` is no such value: it is kept as the word, and worked out
+  anew by each run. The day of one run is not (`PRESET_DAY` says so when you gave a `today`). Its name and
+  description are shown to whoever lists it: one that holds a value of the call
   that history leaves out is refused (`SECRET_IN_TEXT`).
 - **It keeps no environment and no level**: it runs in those of the session that runs it. So a run of
   another one is not saved here from its page (`RERUN_REFUSED`, with where to save it).
@@ -223,7 +228,8 @@ from `reached`. In a terminal, `toft runs log RUN_ID` can be searched as any tex
   replaced (`toft.core.redact`): the values of its secret fields and bind values, and of
   what an operation marked secret (`vault.secret` marks what it resolves), as typed,
   `%`-encoded, `+`-encoded or decoded; the value after a secret's name (`PGPASSWORD=...`,
-  `"client_secret": "..."`, `?sig=...`, `Authorization: Bearer ...`); a token known by its
+  `"client_secret": "..."`, `?sig=...`, `Authorization: Bearer ...`); the password that SQL
+  sets (`ALTER USER a IDENTIFIED BY ...`, `ALTER ROLE a PASSWORD '...'`); a token known by its
   shape (`ghp_...`, `xoxb-...`, `AKIA...`, a JWT, `sk-...`); and a connection
   string, whole, by `<connection string>` (a URL with a user, Oracle's `user/pw@host`,
   `host=... user=...`). Then the log keeps the end of what was written, at most

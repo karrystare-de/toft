@@ -191,9 +191,13 @@ QoL as a finding.**
 - Never skip, delete, loosen or `xfail` a test to get green. Fix the cause.
 - **What CI runs is not run again locally.** While you work, run the test you are writing and
   the tests of the code you are changing: their file, or the module's or plugin's folder. When a
-  step is done, commit, push and go on: CI runs the full suite on Linux, macOS and Windows on
+  step is done, commit, push and go on: CI runs the full suite on Linux and Windows on
   every pull request, except one that changes only the toolkit, which the toolkit's workflow
   tests. Read its result before the next commit, and fix there what it found.
+- **After the merge, look at main's run.** macOS runs after each merge to main, and on a pull
+  request with the label `macos` (`gh pr edit N --add-label macos`). Give the label to a change of
+  what macOS does its own way: processes and signals, paths and file names, locks, the clipboard,
+  anything behind `sys.platform`. A failure on main is mended before the same code changes again.
 - **Locally, run what CI can't:** the console in a real browser, your own code broken on purpose
   to see that a test fails, races, large data, times and memory.
 - With no pull request yet, `uv run python scripts/affected_tests.py` prints the tests a change
@@ -212,6 +216,10 @@ QoL as a finding.**
   run. A new test file is dealt by its size until it has a stored time, so don't add one by
   hand; refresh the times when the parts drift apart (README.md, "Set up, lint and test"). To
   run one part as CI does, see Checks.
+- CI runs the console's front end in three parts, and `console/shards.ts` deals the test files to
+  them: a new one by its size. A test there that opens every page of the console takes 13 to 40
+  seconds, so put a new thing to look for on every page into one that opens them already
+  (console/README.md, "The tests in CI").
 
 ## Docs
 
@@ -303,6 +311,7 @@ uv run pytest -m e2e                       # end to end, on its own: needs the n
 # front end changes, from console/ (Node 22.18 or later); commit what the build writes:
 npm ci --ignore-scripts
 npm run check                              # lint, types and tests
+npm run test -- --shard=2/3                # one CI part of the tests
 npm run build                              # src/toft/console/web, which CI builds again and compares
 # toolkit changes, from toolkit/ (all its tests, or only the kits you changed):
 uv sync --locked

@@ -453,6 +453,7 @@ def test_a_show_says_which_values_each_run_has_to_give(lakes):
     document = chain(*steps, vars={"since": None, "until": False})
     ok(lakes.dispatch("pipeline.save", document=document))
     shown = ok(lakes.dispatch("pipeline.show", name="p"))["variables"]
+    assert not any(line.pop("is_date") for line in shown)
     assert [tuple(line.values()) for line in shown] == [
         ("since", "scalar", None, True),
         ("until", "scalar", False, False),

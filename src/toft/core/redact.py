@@ -14,6 +14,9 @@ history or logs).
   or basic credential anywhere. Also the cell beside it in a row of a table, when it looks made up
   (`| password | hunter2 |`; `_is_set`), and a random `?code=` in an address, which opens what it
   leads to.
+- **The password that SQL sets** (`_sql_passwords`), quoted or not, wherever the statement stands (a
+  comment, a string, a log's line): `ALTER USER a IDENTIFIED BY x`, `ALTER ROLE a PASSWORD 'x'`, the
+  login of a database link. The rest of the statement stays.
 - **Tokens known by their shape** (`TOKENS`), wherever they stand: GitHub's (`ghp_...`), Slack's
   (`xoxb-...`), an AWS access key id (`AKIA...`), a JWT (`eyJ....`), an API key in the `sk-...`
   shape, those of GitLab, npm, PyPI, Stripe, Google, Databricks and SendGrid, and the secret of
@@ -30,8 +33,9 @@ Every pattern replaces at most `MAX_SPAN` characters, so text cut anywhere loses
 
 What it can't tell stays, unless the call was given it: a password that nothing beside it says
 is one, also under a `password` in a table's head, which may stand in a part of the text long
-gone; a cell in a table's row that may as well be a word, a kind of token or code; and a token known
-by its shape once a text shows only a piece of it.
+gone; a cell in a table's row that may as well be a word, a kind of token or code; a word behind
+`identified by` or `password` with no statement of SQL before it; and a token known by its shape
+once a text shows only a piece of it.
 
 `StreamScrubber(secrets)` scrubs text that comes in pieces (a job's log, read from its process
 as it is written): it gives text back only where no secret can still run across the cut, and
@@ -127,6 +131,7 @@ _CODE = re.compile(r"(?:[?&#]|&amp;|\\u0026)code=(?P<code>[\w.~%/+=!*$-]{20,8000
 _SCHEMES = r"bearer|basic|token|digest|negotiate|ntlm"
 _VALUE = re.compile(
     rf"(?P<scheme>(?:{_SCHEMES})[ \t]+)?"
+    r"""(?P<letter>(?:[nebuf]|r?b|b?r|u&)(?=["']))?"""  # `N'x'`, `b'x'`
     r"""(?P<value>"[^"\n]{0,1024}"|'[^'\n]{0,1024}'|(?<=[ \t*_])`[^`\n]{0,1024}`"""
     r"""|(?:<redacted>|[^\s,;&"'<>]){1,1024})""",
     re.IGNORECASE,
@@ -185,6 +190,69 @@ _PRIVATE_KEY = re.compile(
     r"(?:(?:[^-]|-(?!----)){0,8000}+-----END [A-Z0-9 ]{0,40}-----|[A-Za-z0-9+/=\s\\]{0,8000})"
 )
 _KEY_ENDS = re.compile(r"-----END [A-Z0-9 ]{0,40}-----")
+
+# A password that SQL sets (`_sql_passwords`): after `IDENTIFIED BY`, and after `PASSWORD`. A word
+# begins here, also behind a line end as Python's repr and JSON write one (`\nIDENTIFIED BY`).
+_SQL_WORD = r"(?:(?<![\w.$#])|(?<=\\[nrt]))"
+# What stands between two words: blanks, a line end written so, a comment.
+_BLANK = r"(?:\s|\\{1,8}+[nrt]|/\*(?:[^*]|\*(?!/)){0,400}+\*/|--[^\n]{0,400}+\n)"
+_BLANKS, _ANY_BLANKS = rf"{_BLANK}{{1,400}}+", rf"{_BLANK}{{0,400}}+"
+_IDENTIFIED = re.compile(
+    rf"identified(?:{_BLANKS}with{_BLANKS}\S{{1,64}})?{_BLANKS}by(?!\w)(?P<blanks>{_ANY_BLANKS})"
+    rf"(?:(?:values|password){_ANY_BLANKS}(?=[\"'\\]))?",
+    re.IGNORECASE,
+)
+_REPLACES = re.compile(rf"[\\\"']{{0,9}}{_BLANKS}replace(?!\w){_BLANKS}", re.IGNORECASE)
+# `PASSWORD 'x'`, `PASSWORD = N'x'`, and MySQL's `PASSWORD FOR u = 'x'` and `PASSWORD('x')`
+_SETS_ONE = re.compile(
+    rf"{_SQL_WORD}password(?!\w)(?P<blanks>{_ANY_BLANKS})"
+    rf"(?P<more>(?:for{_BLANKS}\S{{1,200}}?{_ANY_BLANKS}(?==))?(?:={_ANY_BLANKS})?"
+    rf"(?:(?:old_)?password{_ANY_BLANKS}(?=\())?(?:\({_ANY_BLANKS})?)",
+    re.IGNORECASE,
+)
+# The statements that do so. `connect to` and `grant` are English too, unless in capitals or before
+# a privilege.
+_SETS_LOGIN = re.compile(
+    rf"{_SQL_WORD}(?:(?:create|alter)(?:{_BLANKS}(?:or{_BLANKS}replace|temporary|persistent|public"
+    rf"|shared|pluggable)){{0,3}}{_BLANKS}"
+    rf"(?:user|role|group|login|secret|server|database|subscription|system)"
+    rf"|set{_BLANKS}role"
+    rf"|grant{_BLANKS}(?:connect|resource|dba|create|all|select|insert|update|delete|usage)"
+    rf"|administer{_BLANKS}key|(?-i:CONNECT{_BLANKS}TO))(?!\w)"
+    # MySQL's own
+    rf"|{_SQL_WORD}set{_BLANKS}(?=password(?:{_BLANKS}for(?!\w)|\s{{0,9}}=\s{{0,9}}\w{{8,12}}\())",
+    re.IGNORECASE,
+)
+_IN_STATEMENTS = ("create", "alter", "set", "grant", "administer", "connect")  # their first words
+_STATEMENT_MAX = 1000  # characters from its beginning to the word, and from the word to the value
+_CONNECTS_TO = re.compile(rf"connect{_BLANKS}to{_BLANKS}\S{{1,130}}{_BLANKS}\Z", re.IGNORECASE)
+_BEFORE_PASSWORD = re.compile(rf"(?:with|login|(?:un)?encrypted){_BLANKS}\Z", re.IGNORECASE)
+_IN_QUOTES = re.compile(r"'[^']*'|\"[^\"]*\"")
+# What opens the value: a quote with its letter before it (`N'`, `E'`), behind a `\` in a text that
+# was written as code, and two of them in a string of SQL (`'ALTER ROLE a PASSWORD ''x'''`).
+_QUOTE = re.compile(
+    r"(?P<letter>u&|[ne])?(?P<quote>(?P<one>\\{0,8}[\"'])(?:(?P=one)(?=[^\s\"'\\;,)]))?)",
+    re.IGNORECASE,
+)
+_DOLLARS = re.compile(r"\$(?:[A-Za-z_]\w{0,62})?\$")
+_SET_MAX = 1024  # characters of such a value
+_REST_OF_LINE = re.compile(rf"\s{{0,200}}[^\n]{{0,{_SET_MAX}}}")  # the next one's, when blank
+_NO_QUOTES = re.compile(  # and no comment, which is where the blanks before it were cut
+    rf"(?!/\*|--)[^\s;\"'`<|+,=()](?:[^\s;\"'`<]|[\"'`](?=\w)|<(?!/|br\b)){{0,{_SET_MAX}}}"
+)
+# The quote ended a string and opened none: it is put together with another, or a list goes on.
+_JOINED_TO = re.compile(r"[\"']{0,3}\s{0,40}(?:\|\||[+&.%]\s)|[\"']{1,3}\s{0,40}[+&.]")
+_STRING_ENDED = re.compile(r"[ \t]{0,40}(?:[,);\]}:]|\r?\n|\Z)")
+# What stands for a password there: `:pw`, `&pw`, `?`, `{pw}`, `<your password>`, `***`.
+_STANDS_IN_SQL = re.compile(
+    r"(?:[:&]\w+|&&\w+|[$@](?:[A-Za-z_]+|\d+)|\?|\$?\{{1,2}[^{}\n]{0,200}\}{1,2}|%s|%\(\w+\)s"
+    r"|<[^<>\n]{0,200}>|‹[^‹›\n]{0,200}›|\[[^\[\]\n]{0,200}\]|[*.%…-]+)\.?(?=[\s;,)\]}\"'`]|\Z)"
+)
+_NO_PASSWORD = re.compile(  # Oracle's and MySQL's words there, and those of a sentence
+    r"external\s+store|random\s+password"
+    r"|(?-i:(?:an?|the|its|their|his|her|our|your)\s+[a-z])",
+    re.IGNORECASE,
+)
 
 # A key=value connection string: libpq's (spaces between pairs) or ODBC's (semicolons).
 _CONN_KEYS = frozenset(
@@ -307,6 +375,7 @@ class Shape(Enum):
     TOKEN = auto()  # known by its shape alone
     PRIVATE_KEY = auto()
     PAIRS = auto()  # a key=value connection string
+    SQL = auto()  # where a statement sets a password: `IDENTIFIED BY x`
 
 
 class Sight(NamedTuple):
@@ -346,6 +415,8 @@ def sights(text: str) -> Iterator[Sight]:
         if len(_CONN_KEYS & {key for key, _ in pairs(m[0])}) >= 2:
             start, end = m.span()
             yield Sight(Shape.PAIRS, start, end, CONNECTION_STRING, start, end)
+    for start, end in _sql_passwords(text, low):
+        yield Sight(Shape.SQL, start, end, REDACTED, start, end)
 
 
 # -- where a pattern is worth trying -------------------------------------------------------------
@@ -421,6 +492,159 @@ def _tokens(text: str) -> Iterator[re.Match[str]]:
     for mark, pattern in _TOKENS:
         if mark in text:
             yield from pattern.finditer(text)
+
+
+class _Set(NamedTuple):
+    """A password that SQL sets: `first` to `last` without its quotes, `quote` (none: ``)."""
+
+    first: int
+    last: int
+    quote: str
+
+    def looks(self, text: str) -> bool:
+        """Whether it looks like a password, whatever stands before it."""
+        return is_no_word(text[self.first : self.last])
+
+
+type _Statements = Callable[[], list[tuple[int, int]]]
+
+
+def _sql_passwords(text: str, low: str) -> Iterator[tuple[int, int]]:
+    """Each password that a statement of SQL in `text` sets, wherever the statement stands: in a
+    string, in a comment, in a log's line. `IDENTIFIED BY region` and `password 'x'` may be English
+    or a column, so something has to say that they are none: a statement that sets a login before
+    them, capitals, or a value that is no word. In a statement every value is one but a placeholder,
+    also with no quote or a wrong one: what a server refuses is kept in run history too."""
+    begins = functools.cache(lambda: _statements(text, low))
+    yield from _identified(text, low, begins)
+    yield from _after_password(text, low, begins)
+
+
+def _statements(text: str, low: str) -> list[tuple[int, int]]:
+    """Where each statement that sets a login begins, and where its first words end."""
+    places = (at for word in _IN_STATEMENTS for at in _finds(low, word))
+    return sorted(m.span() for at in places if (m := _SETS_LOGIN.match(text, at)) is not None)
+
+
+def _identified(text: str, low: str, begins: _Statements) -> Iterator[tuple[int, int]]:
+    """What stands behind `IDENTIFIED BY`, and behind the `REPLACE` that follows it."""
+    done = 0
+    for at in _finds(low, "identified"):
+        m = _IDENTIFIED.match(text, at, at + _STATEMENT_MAX) if at >= done else None
+        found = _password_at(text, m.end()) if m is not None else None
+        if m is None or found is None or not (found.quote or m["blanks"]):
+            continue
+        if not (_in_statement(text, at, begins) or _needs_none(text, low, at, found)):
+            continue
+        while found is not None:
+            yield found.first, found.last
+            done = found.last
+            more = _REPLACES.match(text, done, done + _STATEMENT_MAX)
+            found = _password_at(text, more.end()) if more is not None else None
+
+
+def _needs_none(text: str, low: str, at: int, found: _Set) -> bool:
+    """Whether `found`, behind the `IDENTIFIED BY` at `at`, is one with no statement before it: the
+    words are in capitals, or `connect to u` stands before them, and it is in quotes or no word."""
+    if text.startswith("IDENTIFIED", at):
+        return bool(found.quote) or found.looks(text)
+    far = max(0, at - 200)
+    if "connect" not in low[far:at] or _CONNECTS_TO.search(text, far, at) is None:
+        return False
+    return found.looks(text)
+
+
+def _after_password(text: str, low: str, begins: _Statements) -> Iterator[tuple[int, int]]:
+    """What stands behind `PASSWORD`, in quotes or as something that is no word."""
+    done = 0
+    for at in _finds(low, "password"):
+        m = _SETS_ONE.match(text, at, at + _STATEMENT_MAX) if at >= done else None
+        if m is None or (m.end() == at + len("password") and text[at - 1 : at] in ("'", '"')):
+            continue  # `status = 'PASSWORD'`
+        found = _password_at(text, m.end())
+        if found is None or not (found.quote or found.looks(text)):
+            continue
+        if (
+            _in_statement(text, at, begins)
+            # `password "x"` alone is a column by another name, and `password = 'x'` is compared
+            or (found.quote[-1:] in ("'", "$") and not m["more"] and found.looks(text))
+            or (found.quote and _BEFORE_PASSWORD.search(text, max(0, at - 60), at))
+        ):
+            yield found.first, found.last
+            done = found.last
+
+
+def _in_statement(text: str, at: int, begins: _Statements) -> bool:
+    """Whether a statement that sets a login began before `at`, and did not end yet."""
+    last = bisect_right(begins(), (at, at)) - 1
+    if last < 0:
+        return False
+    start, end = begins()[last]
+    if at - start > _STATEMENT_MAX:
+        return False
+    return ";" not in text[end:at] or ";" not in _IN_QUOTES.sub("", text[end:at])
+
+
+def _password_at(text: str, at: int) -> _Set | None:
+    """The password that begins at `at`, or None when what stands there is none."""
+    if (m := _QUOTE.match(text, at)) is not None:
+        first, quote = m.end(), m["quote"]
+        if _JOINED_TO.match(text, first) or _ends_a_string(text, m.start("quote"), first):
+            return None
+        last = _closing(text, first, quote, escapes=(m["letter"] or "") in ("E", "e"))
+    elif (m := _DOLLARS.match(text, at)) is not None:
+        first, quote = m.end(), "$"
+        last = text.find(m[0], first, first + _SET_MAX)
+    elif _STANDS_IN_SQL.match(text, at) or _NO_PASSWORD.match(text, at):
+        return None
+    elif (m := _NO_QUOTES.match(text, at)) is not None:
+        return _Set(at, at + len(m[0].rstrip("\\,")), "")
+    else:
+        return None
+    if last < 0:  # the quote is missing
+        rest = _REST_OF_LINE.match(text, first)
+        last = rest.end() if rest is not None else first
+    said = text[first:last]
+    return None if said.startswith(REDACTED) or _says_none(said) else _Set(first, last, quote)
+
+
+def _says_none(said: str) -> bool:
+    """Whether what is in the quotes stands for a password. `$ecret99` and `:tiger9` are none that
+    a database would fill there."""
+    if not said.strip():
+        return True
+    if said[0] in ":&$@[" and any(map(str.isdigit, said)) and said[1:2] != "{":
+        return False
+    return _STANDS_IN_SQL.fullmatch(said) is not None
+
+
+def _closing(text: str, first: int, quote: str, *, escapes: bool) -> int:
+    """Where the `quote` is that ends the value begun at `first`, or -1. Two of them are one that is
+    in the value, and so is one behind a `\\` that the value goes on after."""
+    until = first + _SET_MAX
+    at = text.find(quote, first, until)
+    while at >= 0:
+        after = at + len(quote)
+        if text.startswith(quote, after):
+            after += len(quote)
+        elif not (
+            quote == quote[-1]
+            and text[at - 1 : at] == "\\"
+            and at > first
+            and (escapes or text[after : after + 1].isalnum())
+        ):
+            return at
+        at = text.find(quote, after, until)
+    return -1
+
+
+def _ends_a_string(text: str, quote: int, after: int) -> bool:
+    """Whether the quote ends a string that began on its line: `IN ('a PASSWORD ', 'b')`."""
+    if _STRING_ENDED.match(text, after) is None:
+        return False
+    far = max(0, quote - _STATEMENT_MAX)
+    line = max(far, text.rfind("\n", far, quote) + 1)
+    return text.count(text[after - 1], line, quote) % 2 == 1
 
 
 def _runs_of_pairs(text: str, low: str) -> Iterator[re.Match[str]]:
@@ -501,7 +725,7 @@ def _set(text: str, m: re.Match[str]) -> Iterator[Sight]:
         first = value.start()
     elif quoted:
         first, last = first + 1, last - 1
-    shown = f"{m[0]}{keep}{quoted}{REDACTED}{quoted}"
+    shown = f"{m[0]}{keep}{value['letter'] or ''}{quoted}{REDACTED}{quoted}"
     yield Sight(Shape.NAMED, m.start(), value.end(), shown, first, last, m["name"])
 
 
@@ -888,19 +1112,20 @@ def redact(text: str, secrets: Iterable[str] = ()) -> str:
 
 def holds_credential(text: str) -> bool:
     """Whether `text` holds what `redact` hides from any output: a URL with a login, an Oracle
-    user/password@host, a connection string, `password=...`, a bearer token, a private key, or
-    a token known by its shape (`TOKENS`). What keeps text it was given (a profile's settings,
-    a lookup) refuses such text instead. Hiding too much does no harm, so it takes `pass = 1`
-    for a password: text that may be SQL, an expression or a sentence goes through
-    `holds_unmistakable_credential`."""
+    user/password@host, a connection string, `password=...`, a password that SQL sets, a bearer
+    token, a private key, or a token known by its shape (`TOKENS`). What keeps text it was given
+    (a profile's settings, a lookup) refuses such text instead. Hiding too much does no harm, so
+    it takes `pass = 1` for a password: text that may be SQL, an expression or a sentence goes
+    through `holds_unmistakable_credential`."""
     return redact(text) != text
 
 
 def holds_unmistakable_credential(text: str) -> bool:
     """Whether `text` holds a credential beyond doubt: a URL with a password in its login, a
-    connection string with a password written in it, a token known by its shape, a bearer or
-    basic token that is no word, or a private key. `token = :t`, `pass = 1`, `Basic plan` and
-    a path with an `@` are none. `redact` hides everything this finds."""
+    connection string with a password written in it, the password that a statement of SQL sets, a
+    token known by its shape, a bearer or basic token that is no word, or a private key.
+    `token = :t`, `pass = 1`, `IDENTIFIED BY :pw`, `Basic plan` and a path with an `@` are none.
+    `redact` hides everything this finds."""
     return next(unmistakable_credentials(text), None) is not None
 
 
@@ -926,6 +1151,7 @@ def unmistakable_credentials(text: str) -> Iterator[tuple[int, int]]:
     for m in _PAIRS.finditer(text):
         if _sets_password(m[0]):
             yield m.span()
+    yield from _sql_passwords(text, _lowered(text))
 
 
 def is_random(token: str) -> bool:

@@ -8,7 +8,6 @@ import random
 import re
 import string
 import time
-from collections.abc import Callable
 from typing import Any
 from urllib.parse import quote, quote_plus, unquote, unquote_plus
 
@@ -26,6 +25,8 @@ from toft.core.redact import (
     is_secret_name,
     redact,
 )
+
+from .conftest import is_quicker
 
 # -- a secret's name ------------------------------------------------------------------------
 
@@ -131,6 +132,11 @@ def test_a_long_name_is_read_in_time_that_grows_with_its_length(piece):
         ("Authorization: Bearer abcdefgh12345", "Authorization: Bearer <redacted>"),
         ("authorization: Basic dXNlcjpwdw==", "authorization: Basic <redacted>"),
         ("sent Bearer abcdefgh12345 to it", "sent Bearer <redacted> to it"),
+        # a letter before the quote says how the string is read, in SQL and in Python
+        ("WHERE password = N'hunter2' AND a", "WHERE password = N'<redacted>' AND a"),
+        ("Config(password=b'hunter2')", "Config(password=b'<redacted>')"),
+        ("password = U&'hunter2'", "password = U&'<redacted>'"),
+        ("password=n", "password=<redacted>"),
     ],
 )
 def test_the_value_after_a_secrets_name_is_redacted(text, said):
@@ -397,16 +403,8 @@ def test_a_text_with_no_secret_is_read_faster_than_one_pattern_reads_it():
     text = "\n".join(lines)
     each = re.compile(r"(?<![\w.-])[\w.-]{1,64}[ \t]*[:=]")
 
-    def took(what: Callable[[], Any]) -> float:
-        times = []
-        for _ in range(3):
-            started = time.perf_counter()
-            what()
-            times.append(time.perf_counter() - started)
-        return min(times)
-
     assert redact(text) == text
-    assert took(lambda: redact(text)) < 2 * took(lambda: each.findall(text))
+    assert is_quicker(lambda: redact(text), 2, lambda: each.findall(text))  # it takes as long
 
 
 # -- a private key's block --------------------------------------------------------------------
@@ -546,6 +544,268 @@ def test_a_credential_is_looked_for_in_time_that_grows_with_the_text(piece):
     text = piece * (100_000 // len(piece))
     started = time.perf_counter()
     holds_unmistakable_credential(text)
+    assert time.perf_counter() - started < 5
+
+
+# -- a password that SQL sets -------------------------------------------------------------------
+
+PW = "tiger99x"  # made up, as every value here
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        (f"ALTER USER scott IDENTIFIED BY {PW}", "ALTER USER scott IDENTIFIED BY <redacted>"),
+        ("alter user scott identified by tiger;", "alter user scott identified by <redacted>;"),
+        (
+            f"SELECT 1 FROM dual -- ALTER USER scott IDENTIFIED BY {PW}",
+            "SELECT 1 FROM dual -- ALTER USER scott IDENTIFIED BY <redacted>",
+        ),
+        (
+            'CREATE USER bob IDENTIFIED BY "Tig er9" ACCOUNT UNLOCK',
+            'CREATE USER bob IDENTIFIED BY "<redacted>" ACCOUNT UNLOCK',
+        ),
+        ('CREATE USER bob IDENTIFIED BY"tiger"', 'CREATE USER bob IDENTIFIED BY"<redacted>"'),
+        (
+            f"ALTER USER scott\n  ACCOUNT UNLOCK\n  IDENTIFIED BY\n  {PW}\n  PASSWORD EXPIRE",
+            "ALTER USER scott\n  ACCOUNT UNLOCK\n  IDENTIFIED BY\n  <redacted>\n  PASSWORD EXPIRE",
+        ),
+        (
+            f"ALTER USER scott IDENTIFIED BY {PW} REPLACE lion",
+            "ALTER USER scott IDENTIFIED BY <redacted> REPLACE <redacted>",
+        ),
+        (
+            f"""ALTER USER scott IDENTIFIED BY "{PW}" REPLACE "li on";""",
+            'ALTER USER scott IDENTIFIED BY "<redacted>" REPLACE "<redacted>";',
+        ),
+        (
+            "ALTER USER scott IDENTIFIED BY VALUES 'S:0F3A;T:9B2C'",
+            "ALTER USER scott IDENTIFIED BY VALUES '<redacted>'",
+        ),
+        (
+            f"CREATE DATABASE LINK l CONNECT TO u IDENTIFIED BY {PW} USING 'x'",
+            "CREATE DATABASE LINK l CONNECT TO u IDENTIFIED BY <redacted> USING 'x'",
+        ),
+        ("-- CONNECT TO u IDENTIFIED BY tiger", "-- CONNECT TO u IDENTIFIED BY <redacted>"),
+        ("-- connect to u identified by tiger99", "-- connect to u identified by <redacted>"),
+        ("grant connect to u identified by tiger", "grant connect to u identified by <redacted>"),
+        ("SET ROLE dba IDENTIFIED BY tiger", "SET ROLE dba IDENTIFIED BY <redacted>"),
+        (
+            "ADMINISTER KEY MANAGEMENT SET KEYSTORE OPEN IDENTIFIED BY tiger",
+            "ADMINISTER KEY MANAGEMENT SET KEYSTORE OPEN IDENTIFIED BY <redacted>",
+        ),
+        # as MySQL has it, two in one statement; and what it says of a statement it can't read
+        (
+            "CREATE USER 'a'@'%' IDENTIFIED BY 'one;two', 'b'@'%' IDENTIFIED WITH x BY 'three'",
+            "CREATE USER 'a'@'%' IDENTIFIED BY '<redacted>', 'b'@'%' IDENTIFIED WITH x BY "
+            "'<redacted>'",
+        ),
+        ("near 'IDENTIFIED BY 'tiger'' at line 1", "near 'IDENTIFIED BY '<redacted>"),
+        (f"SET PASSWORD FOR 'a'@'%' = '{PW}'", "SET PASSWORD FOR 'a'@'%' = '<redacted>'"),
+        # PostgreSQL
+        (f"ALTER ROLE bob PASSWORD '{PW}'", "ALTER ROLE bob PASSWORD '<redacted>'"),
+        ("ALTER ROLE bob PASSWORD'tiger'", "ALTER ROLE bob PASSWORD'<redacted>'"),
+        (
+            "ALTER USER bob WITH PASSWORD 'Tig''er 9' VALID UNTIL '2027-01-01'",
+            "ALTER USER bob WITH PASSWORD '<redacted>' VALID UNTIL '2027-01-01'",
+        ),
+        (
+            r"CREATE ROLE bob LOGIN ENCRYPTED PASSWORD E'ti\' ger' NOINHERIT",
+            "CREATE ROLE bob LOGIN ENCRYPTED PASSWORD E'<redacted>' NOINHERIT",
+        ),
+        ("ALTER ROLE bob PASSWORD $x$ti'ger$x$;", "ALTER ROLE bob PASSWORD $x$<redacted>$x$;"),
+        (
+            "CREATE USER MAPPING FOR u SERVER s OPTIONS (user 'bob', password 'tiger')",
+            "CREATE USER MAPPING FOR u SERVER s OPTIONS (user 'bob', password '<redacted>')",
+        ),
+        (
+            "LINE 1: ...ob WITH PASSWORD 'tiger' VALD",
+            "LINE 1: ...ob WITH PASSWORD '<redacted>' VALD",
+        ),
+        (f"(user 'bob', password '{PW}')", "(user 'bob', password '<redacted>')"),
+        # SQL Server
+        (f"CREATE LOGIN x WITH PASSWORD = N'{PW}'", "CREATE LOGIN x WITH PASSWORD = N'<redacted>'"),
+        # in a string of SQL, and as Python and JSON write one
+        (
+            f"EXECUTE IMMEDIATE 'ALTER USER a IDENTIFIED BY {PW}'; END;",
+            "EXECUTE IMMEDIATE 'ALTER USER a IDENTIFIED BY <redacted>'; END;",
+        ),
+        (
+            f"EXECUTE 'ALTER ROLE a PASSWORD ''{PW}''' ; SELECT 'x'",
+            "EXECUTE 'ALTER ROLE a PASSWORD ''<redacted>''' ; SELECT 'x'",
+        ),
+        (
+            json.dumps({"sql": f'SELECT 1;\nALTER USER a\nIDENTIFIED BY "{PW}"', "rows": 1}),
+            json.dumps({"sql": 'SELECT 1;\nALTER USER a\nIDENTIFIED BY "<redacted>"', "rows": 1}),
+        ),
+        (
+            repr(f"ALTER ROLE \"a\"\nPASSWORD '{PW}'"),
+            repr("ALTER ROLE \"a\"\nPASSWORD '<redacted>'"),
+        ),
+        # a statement that a server refuses is in run history as well: a quote is missing, or
+        # another stands there
+        ("ALTER USER a IDENTIFIED BY tig-er@9!", "ALTER USER a IDENTIFIED BY <redacted>"),
+        ("ALTER USER a IDENTIFIED BY ti'ger", "ALTER USER a IDENTIFIED BY <redacted>"),
+        (
+            'ALTER USER a IDENTIFIED BY "ti ger\nSELECT 1',
+            'ALTER USER a IDENTIFIED BY "<redacted>\nSELECT 1',
+        ),
+        ("ALTER ROLE a PASSWORD 'ti ger", "ALTER ROLE a PASSWORD '<redacted>"),
+        ('ALTER ROLE a PASSWORD "tiger"', 'ALTER ROLE a PASSWORD "<redacted>"'),
+        (f"ALTER ROLE a PASSWORD {PW};", "ALTER ROLE a PASSWORD <redacted>;"),
+        # it looks like a placeholder, and in quotes it is none
+        ("ALTER ROLE a PASSWORD '$ecret99'", "ALTER ROLE a PASSWORD '<redacted>'"),
+        ('ALTER USER a IDENTIFIED BY "&ecret99"', 'ALTER USER a IDENTIFIED BY "<redacted>"'),
+        ("alter user a identified by the;", "alter user a identified by <redacted>;"),
+        # no `x'...'`, as SQL writes bytes: the quote ends the string
+        (
+            "SELECT 'ALTER USER a IDENTIFIED BY x' FROM t",
+            "SELECT 'ALTER USER a IDENTIFIED BY <redacted>' FROM t",
+        ),
+        (
+            "ALTER USER a IDENTIFIED BY HER ACCOUNT UNLOCK",
+            "ALTER USER a IDENTIFIED BY <redacted> ACCOUNT UNLOCK",
+        ),
+        # a comment between the words
+        (
+            f"ALTER USER a IDENTIFIED /* new */ BY -- for Ann\n {PW}",
+            "ALTER USER a IDENTIFIED /* new */ BY -- for Ann\n <redacted>",
+        ),
+    ],
+)
+def test_a_password_that_sql_sets_is_redacted(text, said):
+    assert redact(text) == said
+    assert redact(said) == said
+    assert holds_unmistakable_credential(text) and not holds_unmistakable_credential(said)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "SELECT password, 'x' AS pwd FROM users WHERE password IS NULL",
+        "SELECT * FROM t WHERE status = 'PASSWORD' AND kind = 'new'",
+        "SELECT * FROM t WHERE status = 'old PASSWORD' AND kind = 'new'",
+        "SELECT * FROM t WHERE status IN ('a PASSWORD ', 'b')",
+        "SELECT 'CREATE USER a IDENTIFIED BY ', 'b' FROM t",
+        '{"sql": "ALTER USER a IDENTIFIED BY ", "rows": 1}',
+        "ALTER USER scott IDENTIFIED BY :pw",
+        "ALTER USER scott IDENTIFIED BY :pw1 ACCOUNT UNLOCK",
+        "ALTER USER scott IDENTIFIED BY &pw",
+        "ALTER USER scott IDENTIFIED BY &&pw1.;",
+        "ALTER USER scott IDENTIFIED BY &1",
+        'ALTER USER scott IDENTIFIED BY "&pw"',
+        "ALTER USER scott IDENTIFIED BY ?",
+        "ALTER USER scott IDENTIFIED BY <password>",
+        "ALTER USER scott IDENTIFIED BY <your new password> ACCOUNT UNLOCK",
+        'ALTER USER scott IDENTIFIED BY "${SCOTT_PW}"',
+        "ALTER USER scott IDENTIFIED BY ***",
+        "ALTER USER scott IDENTIFIED BY ...",
+        "ALTER USER scott IDENTIFIED BY",
+        'ALTER USER scott IDENTIFIED BY "',
+        'ALTER USER scott IDENTIFIED BY ""',
+        "ALTER USER scott IDENTIFIED EXTERNALLY",
+        "CREATE USER scott IDENTIFIED GLOBALLY AS 'cn=scott'",
+        "CREATE USER scott IDENTIFIED BY RANDOM PASSWORD",
+        "ADMINISTER KEY MANAGEMENT SET KEY IDENTIFIED BY EXTERNAL STORE",
+        "ALTER ROLE bob PASSWORD NULL VALID UNTIL '2027-01-01'",
+        "ALTER USER bob PASSWORD EXPIRE",
+        "ALTER ROLE bob PASSWORD ''",
+        "ALTER ROLE bob PASSWORD '...'",
+        "ALTER ROLE bob PASSWORD '%s'",
+        "ALTER ROLE bob PASSWORD '{pw}'",
+        "ALTER ROLE bob PASSWORD $1",
+        # a statement put together: the quote ends a string and opens none
+        "SELECT 'ALTER USER ' || u || ' IDENTIFIED BY ' || :pw FROM dual",
+        "SELECT 'ALTER USER ' || u || ' IDENTIFIED BY \"' || pw || '\"' FROM dual",
+        "SELECT 'ALTER ROLE a PASSWORD ' || quote_literal(pw) || ' LOGIN'",
+        "EXECUTE 'ALTER ROLE a PASSWORD ''' || pw || ''' LOGIN'",
+        'run("ALTER ROLE a PASSWORD \'" + pw + "\' LOGIN")',
+        "run(f'ALTER USER {user} IDENTIFIED BY {pw}')",
+        "run('ALTER USER a IDENTIFIED BY %s' % quoted)",
+        "SELECT sql_text FROM v$sql WHERE sql_text LIKE '%IDENTIFIED BY %'",
+        "SELECT sql_text FROM v$sql WHERE sql_text LIKE 'ALTER USER % IDENTIFIED BY %'",
+        # English
+        "each row is identified by its number",
+        "Create user accounts identified by their mail address",
+        "rows identified by customer, and by region",
+        "The order identified by ORD-1001 and the row identified by 'a1b2c3d4' are gone",
+        "connect to hosts identified by region",
+        "we grant access to users identified by email",
+        "ALTER USER scott ACCOUNT LOCK; rows identified by region",
+        "what follows `IDENTIFIED BY` or PostgreSQL's `PASSWORD`",
+        "IDENTIFIED BY and PASSWORD are words of SQL",
+        "the password 'as typed' is kept nowhere",
+        "a column password 'x'",
+    ],
+)
+def test_what_is_no_password_beside_the_words_of_sql_is_kept(text):
+    assert redact(text) == text
+    assert not holds_unmistakable_credential(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"ALTER USER scott ACCOUNT UNLOCK IDENTIFIED BY {PW} REPLACE lion;",
+        'CREATE USER bob IDENTIFIED BY "Tig er9"',
+        "ALTER ROLE bob PASSWORD 'Tig''er 9'",
+    ],
+)
+@pytest.mark.parametrize("before", [0, MAX_SPAN - 40, MAX_SPAN * 2])
+def test_a_password_that_sql_sets_is_redacted_wherever_the_text_is_cut(text, before):
+    """What says that it is one may stand before the cut, and its own half behind it."""
+    front = "x" * before + "\n"
+    whole = redact(front + text + " end\n" + front)
+    assert whole == front + redact(text) + " end\n" + front
+    text = front + text + " end\n" + front
+    scrubber = Scrubber()
+    for cut in range(len(front), len(text) - len(front)):
+        assert _streamed([text[:cut], text[cut:]]) == whole
+        parts = scrubber.scrub_parts(text, [0, cut, len(text)])
+        assert "".join(parts) == whole
+        # a part is read with so much of the text on both sides of it, and no more
+        ahead, behind = text[: cut + MAX_SPAN], text[max(0, cut - MAX_SPAN) :]
+        assert scrubber.scrub_parts(ahead, [0, cut]) == parts[:1]
+        assert scrubber.scrub_after(behind, min(cut, MAX_SPAN)) == parts[1]
+
+
+def test_no_password_that_sql_sets_is_told_by_more_than_a_cut_keeps():
+    """What reads a text in parts keeps `MAX_SPAN` characters of it on both sides of a cut."""
+    near = f"ALTER USER a{' ' * 900}IDENTIFIED{' ' * 400}BY{' ' * 400}{PW}"
+    assert PW not in redact(near)
+    far = f"ALTER USER a{' ' * MAX_SPAN}IDENTIFIED BY tiger"
+    assert redact(far) == far
+    far = f"ALTER USER a IDENTIFIED BY {('/*' + 'x' * 390 + '*/ ') * 30}tiger"
+    assert redact(far) == far
+    long = redact(f"ALTER ROLE a PASSWORD '{'ab c' * 3000}")
+    assert len(f"ALTER ROLE a PASSWORD '{'ab c' * 3000}") - len(long) < MAX_SPAN
+
+
+@pytest.mark.parametrize(
+    "piece",
+    [
+        "alter user a identified by ",
+        "identified by tiger99x ",
+        "identified ",
+        "IDENTIFIED BY '",
+        "password 'a",
+        "password '",
+        "password ''",
+        "alter role a password '",
+        "alter user ",
+        "/* ",
+        "identified /*",
+        "identified by --",
+        "password $a$",
+        "password ',",
+        "identified by x replace ",
+    ],
+)
+def test_a_text_full_of_the_words_of_sql_is_read_in_time_that_grows_with_its_length(piece):
+    """The bound is far above what a slow machine needs."""
+    text = piece * (1_000_000 // len(piece))
+    started = time.perf_counter()
+    redact(text)
     assert time.perf_counter() - started < 5
 
 

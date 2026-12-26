@@ -1727,6 +1727,7 @@
       "changes_with": [],
       "in": "main",
       "dry_run": true,
+      "dated": false,
       "fields": [
         {
           "name": "scope",
@@ -1858,6 +1859,7 @@
       "changes_with": [],
       "in": "main",
       "dry_run": true,
+      "dated": false,
       "fields": [
         {
           "name": "scope",
@@ -1920,6 +1922,7 @@
       "changes_with": [],
       "in": "main",
       "dry_run": false,
+      "dated": false,
       "fields": [
         {
           "name": "path",
@@ -1964,6 +1967,7 @@
       "changes_with": [],
       "in": "main",
       "dry_run": false,
+      "dated": false,
       "fields": [
         {
           "name": "operation",
@@ -2008,6 +2012,7 @@
       "changes_with": [],
       "in": "main",
       "dry_run": true,
+      "dated": false,
       "fields": [
         {
           "name": "passphrase",
@@ -2052,6 +2057,7 @@
       "changes_with": [],
       "in": "main",
       "dry_run": true,
+      "dated": false,
       "fields": [
         {
           "name": "name",
@@ -2126,6 +2132,7 @@
       "changes_with": [],
       "in": "main",
       "dry_run": true,
+      "dated": false,
       "fields": [
         {
           "name": "dry_run",
@@ -2157,6 +2164,7 @@
       ],
       "asks": [],
       "started": null,
+      "days": null,
       "warnings": []
     },
     "asks": {
@@ -2165,6 +2173,7 @@
         "It goes to the trash. toft storage restore puts it back, until the trash is emptied (toft storage gc)."
       ],
       "started": null,
+      "days": null,
       "warnings": []
     }
   },
@@ -2266,6 +2275,7 @@
       "changes_with": [],
       "in": "main",
       "dry_run": false,
+      "dated": false,
       "fields": [
         {
           "name": "kind",
@@ -2343,6 +2353,7 @@
       "changes_with": [],
       "in": "main",
       "dry_run": false,
+      "dated": false,
       "fields": [
         {
           "name": "id",
@@ -4745,6 +4756,7 @@
       "problems": [],
       "asks": [],
       "started": "2026-12-22 14:00:00",
+      "days": null,
       "warnings": []
     },
     "asks": {
@@ -4753,6 +4765,7 @@
         "This reads production: `app-prod` is a profile of prod."
       ],
       "started": null,
+      "days": null,
       "warnings": []
     },
     "wrong": {
@@ -4765,6 +4778,7 @@
       ],
       "asks": [],
       "started": null,
+      "days": null,
       "warnings": []
     },
     "rows": {
@@ -5224,6 +5238,7 @@
       "changes_with": [],
       "in": "runtime",
       "dry_run": true,
+      "dated": false,
       "fields": [
         {
           "name": "to_scope",
@@ -6281,6 +6296,7 @@
       "problems": [],
       "asks": [],
       "started": "2026-12-22 14:00:00",
+      "days": null,
       "warnings": []
     },
     "summary": {
@@ -6394,6 +6410,7 @@
       "changes_with": [],
       "in": "main",
       "dry_run": false,
+      "dated": false,
       "fields": [
         {
           "name": "table",
@@ -6513,6 +6530,7 @@
       "changes_with": [],
       "in": "main",
       "dry_run": true,
+      "dated": false,
       "fields": [
         {
           "name": "to_scope",
@@ -7025,6 +7043,7 @@
         "changes_with": [],
         "in": "runtime",
         "dry_run": false,
+        "dated": false,
         "fields": [
           {
             "name": "table",
@@ -8310,6 +8329,7 @@
         "changes_with": [],
         "in": "main",
         "dry_run": false,
+        "dated": false,
         "fields": [
           {
             "name": "name",
@@ -8384,6 +8404,7 @@
         "changes_with": [],
         "in": "main",
         "dry_run": false,
+        "dated": false,
         "fields": [
           {
             "name": "initiative",
@@ -12421,14 +12442,16 @@
             "kind": "scalar",
             "required": false,
             "value": "1",
-            "is_text": false
+            "is_text": false,
+            "is_date": false
           },
           {
             "name": "since",
             "kind": "scalar",
             "required": true,
             "value": null,
-            "is_text": false
+            "is_text": false,
+            "is_date": false
           }
         ],
         "problem": null,
@@ -12738,7 +12761,8 @@
           "kind": "scalar",
           "required": false,
           "value": "1",
-          "is_text": false
+          "is_text": false,
+          "is_date": false
         }
       ],
       "problem": null,
@@ -16573,6 +16597,7 @@
       "changes_with": [],
       "in": "main",
       "dry_run": false,
+      "dated": false,
       "fields": [
         {
           "name": "scope",
@@ -17675,6 +17700,7 @@
       "changes_with": [],
       "in": "main",
       "dry_run": false,
+      "dated": false,
       "fields": [
         {
           "name": "title",
@@ -17957,6 +17983,7 @@
         "This reads production: `erp-prod` is a profile of prod."
       ],
       "started": null,
+      "days": null,
       "yes": {
         "id": "YES",
         "left_s": null,
@@ -17976,6 +18003,7 @@
       "problems": [],
       "asks": [],
       "started": "2026-12-22 14:00:00",
+      "days": null,
       "yes": {
         "id": "YES",
         "left_s": 1800.0,
@@ -17995,6 +18023,7 @@
       "problems": [],
       "asks": [],
       "started": "2026-12-22 14:00:00",
+      "days": null,
       "yes": null,
       "profile": {
         "name": "erp",

@@ -540,7 +540,8 @@ toft code a module or plugin may import.
   - Field help lives in `field(metadata={"help": ...})`. Other metadata keys used here:
     `secret` (never recorded), `unrecorded` (run history keeps how many items, as
     `"<2 not recorded>"`, never the items: `storage.write_files`' `names`; None stays
-    None), `complete` (`"profile"`, `"scope"`, `"operation"`: what the shell completes, and
+    None), `day_words` (its date words are kept though its values are not; it names the param that
+    is the call's day), `complete` (`"profile"`, `"scope"`, `"operation"`: what the shell completes, and
     `"profile"` is also planned automatically), `params_of` (a dict of another operation's
     params) and, in kits, `file`.
   - `parse(cls, raw: Mapping) -> Params` refuses unknown, missing and wrongly typed keys with
@@ -947,10 +948,11 @@ Promote copies something the owner wrote from a tenant to personal.
   between them (`**Password:** x`, a table's cell, `cfg["password"] = "x"`), and `user:x@host`. The
   scan leans to finding: a false finding costs a click, a miss a password. A type, a placeholder, a
   variable and an empty value are none.
-- **One set of shapes** *(call)*. A token, a private key, a connection string and an address's code
-  are known by the patterns of `toft.core.redact` alone, for the scan as for what hides secrets in a
-  log. A new shape is one line there. The scan adds what leans to finding, and a key in PuTTY's own
-  format, which a log is not looked through for: it can be longer than one pattern may take there.
+- **One set of shapes** *(call)*. A token, a private key, a connection string, the password that SQL
+  sets and an address's code are known by the patterns of `toft.core.redact` alone, for the scan as
+  for what hides secrets in a log. A new shape is one line there. The scan adds what leans to finding,
+  and a key in PuTTY's own format, which a log is not looked through for: it can be longer than one
+  pattern may take there.
 - **What it can't know** *(call, ticket 95)*: a person's name, a figure, a rule only that employer
   has. The README says so, and to read each copy once. What it can't read (a picture, a long text in
   base64, a letter that only looks like a Latin one) is a note on the thing that holds it.
@@ -1154,7 +1156,7 @@ to one tenant, an environment, and the jobs it started.
     different modules; and ending the job only once all is told, as then a cancel could still win
     while its effects are applied.
   - **What is told of a worker *(call, ticket 30)*:** running, gone, or unknown (its start
-    time can't be read: access denied, `ps` too slow). Unknown is never gone: such a job is
+    time can't be read: the system refuses). Unknown is never gone: such a job is
     reported, never collected or ended. A job's worker that main's Windows job object keeps
     from breaking away (a launcher's) ends with main too: its run warns `JOB_ENDS_WITH_MAIN`
     as it starts.
@@ -1774,7 +1776,10 @@ after it.
 - **Params are sanitized** before storing: secret fields and every bind value are dropped,
   and an `unrecorded` field (a batch's names) is kept as how many it holds. A bind that is a
   constant of a saved document is no secret: a handler says so (`mark_open`), and only the
-  param itself stays dropped *(call, ticket 103 review)*. A value a call gives only to a child it
+  param itself stays dropped *(call, ticket 103 review)*. A date word (`@yesterday`) in a pipeline's
+  `vars` is no secret either: history keeps the word as it was typed, and in `today` the day it counts
+  from. A call has one time, and that day is put in before the first event, so a run that is refused for
+  its values has it too *(call, ticket 128)*. A value a call gives only to a child it
   plans is a secret of the call as well, in main, in a job's record and in the runtime.
 - **History keys.** A handler names report keys that run history keeps (`history_keys`). A
   runtime call also keeps `runtime`, `installed` and `ticket_id`, never the ticket.
@@ -1841,7 +1846,8 @@ after it.
   elsewhere. What would not be the same call is refused with what to do instead: a child run, a
   cursor, a run of another level or environment, a param the operation lost. A call that
   deletes, stops or replaces something asks first (`asks_first`), whoever makes it again, and a
-  yes is for one call *(ticket 68)*.
+  yes is for one call *(ticket 68)*. It has the day of the run it repeats, for each date word; a
+  record with a word and no day asks for the day, as today's would be a guess *(ticket 128)*.
   The console's **Change and run again** *(ticket 127)* always opens that form, filled in, and starts
   nothing by itself *(call)*: it stands beside Re-run and at each of an operation's last runs, with no
   key of its own. It can't be pressed where Re-run can't.
@@ -1849,7 +1855,7 @@ after it.
   one that does, which is the Scratch page for a text with no name. Production is asked about there.
 - **Presets *(owner)*.** `runs.preset_save(name, operation, params)` keeps a named set of
   params for any operation, sanitized the same way (a preset never holds a secret or a bound
-  value). `runs.preset_run(name, **overrides)` runs it; the console's form runs it only as it showed it
+  value; it keeps a date word as the word, with `today` as `@today`, so an older toft refuses it). `runs.preset_run(name, **overrides)` runs it; the console's form runs it only as it showed it
   (`saved_at`), not one that was saved again meanwhile. A preset keeps no level and no
   environment, so a run made in another one is not saved from its page. Presets are artifacts
   (`preset`). A run keeps which preset made it, so the list has when each last ran at the level and
@@ -4434,9 +4440,12 @@ when it was built (Task 19)").
 
 **Run history keeps the query *(owner, 2026-12-22)*.** A fetch's `sql` is recorded as typed,
 through the secret scrubber (`toft.core.redact`): a token, a password or a connection string
-in it is hidden. A value it quotes (`WHERE customer = 'ACME'`) is kept with it. What the run
-keeps of a refusal is toft's own: the line, the column and the name that is wrong, and none of
-DuckDB's words *(ticket 121)*.
+in it is hidden, and so is the password that a statement sets (`ALTER USER a IDENTIFIED BY x`,
+`ALTER ROLE a PASSWORD 'x'`, the login of a database link), in a comment, a string or a statement
+that was refused too *(since 2026-12-26; what history held before stays as it is)*. The half of a
+statement (`identified by tiger` alone) reads as English, and stays. A value it quotes
+(`WHERE customer = 'ACME'`) is kept with it. What the run keeps of a refusal is toft's own: the
+line, the column and the name that is wrong, and none of DuckDB's words *(ticket 121)*.
 
 ### Settled when it was built (Task 18a)
 
@@ -5987,8 +5996,10 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
 - **What a save refuses:** a name that breaks the row name rule (`BAD_QUERY_NAME`), too long a
   text (`QUERY_TOO_LARGE`), another engine than the query's (`ENGINE_MISMATCH`), SQL whose
   binds can't be read (`SQL_UNREADABLE`), and SQL that holds a credential for certain
-  (`SECRET_IN_TEXT`): what `holds_unmistakable_credential` finds, and where SQL holds a password
-  (`IDENTIFIED BY`, `PASSWORD '...'`, `user/password@host` and `password=...` in a string).
+  (`SECRET_IN_TEXT`): what `holds_unmistakable_credential` finds, with the password that a
+  statement sets (one rule in core, which hides it in run history and logs too), and where only SQL
+  holds one: after `IDENTIFIED BY` or `PASSWORD` with no statement before it, and as
+  `user/password@host` or `password=...` in a string.
   It does not screen for one SELECT: db does at each run, and only its answer counts.
 - **Binds** are what the SQL declares as its engine reads it (`toft.core.sql_text`, which db's
   screen reads with too): outside strings, comments and quoted names, `:name` on Oracle (in
@@ -6751,6 +6762,22 @@ recorded run.
   columns when they are known before the run. Loading or showing one that does not pass gives it
   with a warning that says why *(ticket 89)*: a rule that came later never makes a stored document
   unreadable.
+- **Dates as words *(calls, ticket 128)*.** `@today`, `@yesterday`, `@today-7`, `@month` and `@last-month`
+  are days, and `{date}` in the path of a `file` step is the day of the run.
+  - **Version 2.** A document that has one is of schema version 2, as an older toft would take it for a
+    text; any other stays 1, with the sha256 it had. Version 1 has no words: its `@today` is a text and its
+    `{date}` those letters, for ever.
+  - **One more `@` is the text** (`@@today`), and two braces the letters (`{{date}}`). So a document of
+    version 1 has an equal in version 2, and is read as that: it runs, loads, is copied and saved again with
+    the meaning it had. Rejected: a second meaning kept through every reader, which each would have to ask
+    for; and the text as a date from the next save on, which emptied a table and said success. One that is
+    given to be saved as version 1 with such a text is refused, with each place, as its writer may mean
+    either.
+  - **What a variable takes** its value in the document says. A day or a word: a day, a word or null, and
+    no other text, as that matches no row. Another text: any text, letter for letter. Null: a word is a day
+    and another `@` text is refused, as it is most likely a slip. A slice's: a word is a day, a slip is
+    refused, and any other text is one: the slice says which column it cuts and not of what type, so only
+    its rows could tell.
 - **Settled when it was built *(ticket 81)*.**
   - **Bytes.** Its canonical JSON has sorted keys and no spaces, in UTF-8, and nothing is
     normalized: `1` and `1.0`, or `é` written two ways, are two documents. What would not
@@ -6767,10 +6794,11 @@ recorded run.
     a bind) and a variable may be called anything.
     - **A text that is a credential beyond doubt** is refused in args, `vars`, the name and
       the description (`toft.core.redact.holds_unmistakable_credential`): a URL with a
-      password in its login, a connection string with its password, a token known by its
-      shape, a real `Bearer` or `Basic` token, a private key. The scrubber's own rule
-      (`holds_credential`) is not used here: it takes `where pass = 1` for a password, which
-      does no harm in a log but would refuse an ordinary pipeline.
+      password in its login, a connection string with its password, the password that a
+      statement of SQL sets, a token known by its shape, a real `Bearer` or `Basic` token, a
+      private key. The scrubber's own rule (`holds_credential`) is not used here: it takes
+      `where pass = 1` for a password, which does no harm in a log but would refuse an ordinary
+      pipeline.
     - **By its name:** a variable whose name says password, passwd, pwd, secret, token or api
       key holds no text (null, given at run time, is fine). In a source step's mappings,
       `Authorization`, `Cookie` and `X-Api-Key` hold no value, and a name like those
@@ -6928,8 +6956,8 @@ recorded run.
 - **Variables** are referenced as `:name`. Scalars are bound as DuckDB parameters. Lists and
   slice tables are Parquet files used as subqueries (see "Execution"). Values are never pasted
   into SQL. A run's report gives each variable's name and kind: no bound value reaches run history
-  *(ticket 83)*. A dry run's report has the values too, under a key of its own that run history
-  leaves out *(ticket 89)*.
+  *(ticket 83)*, and of a date word the word and its day *(ticket 128)*. A dry run's report has the values
+  too, under a key of its own that run history leaves out *(ticket 89)*.
 
 ### Step catalogue
 
@@ -8666,7 +8694,11 @@ criteria of the tickets that were still open.
 - **Dates as words** in a variable's default or a preset's value: `@today`, `@yesterday`, `@today-7`,
   `@month` (the first of this month), `@last-month`. They are worked out once, as the call is planned,
   and shown above Run. A preset works them out anew each time; a run that is made again keeps the
-  dates it had.
+  dates it had. *(built, ticket 128)* One fact gives every day of a run: its `today`, by default this
+  computer's day as it is planned. `{date}` in the path of a `file` step is that day too. Above Run stands
+  what the server says; the start sends that along, and nothing starts when it is another day by then.
+  Only a variable or a bind that is a date takes a word: elsewhere a text with an `@` stays one.
+  Rejected: a day worked out by each step, or by the runtime, which may be another one than the page said.
 - **Run beside a task or in a runbook** opens the form, filled in, and never starts by itself. When the
   run succeeded, its notice offers to tick the task.
 - **A job that ended says so** on any page of the console, and in the tab's title; a failure stays until

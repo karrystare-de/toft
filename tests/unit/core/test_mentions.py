@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import os
 import random
-import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -23,6 +22,8 @@ from toft.core.mentions import (
     reworded,
 )
 
+from .conftest import is_quicker
+
 
 def targets(text: str) -> list[str]:
     return [one.target for one in mentions_in(text)]
@@ -30,16 +31,13 @@ def targets(text: str) -> list[str]:
 
 def as_long_as(work: Callable[[str], object], one: str, others: list[str]) -> bool:
     """Whether `work` takes about as long for `one` text as for all the `others`, which are as
-    much text. By what this thread itself works: a computer that others keep busy, or a slow one,
-    makes both take longer. The clock of that moves in steps, 16 ms on Windows."""
+    much text. It takes up to 1.5 times as long, and 8 times when it grows with the square."""
 
-    def works_s(texts: list[str]) -> float:
-        began = time.thread_time()
-        for text in texts:
+    def each_other() -> None:
+        for text in others:
             work(text)
-        return time.thread_time() - began
 
-    return works_s([one]) < 3 * works_s(others) + 0.05
+    return is_quicker(lambda: work(one), 3, each_other, spare_s=0.05)
 
 
 @pytest.mark.parametrize(
