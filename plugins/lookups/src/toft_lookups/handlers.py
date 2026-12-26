@@ -24,7 +24,14 @@ from toft.core.personal import (
     read_levels,
     refuse_change,
 )
-from toft.core.search import INDEX_STALE, check_limit, fts_query
+from toft.core.search import (
+    INDEX_STALE,
+    Typed,
+    check_limit,
+    fts_query,
+    search_words,
+    snippet_of,
+)
 from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, Outcome, Request, refuse_changes
@@ -239,8 +246,9 @@ class List(LookupHandler):
 class Search(LookupHandler):
     """Search the lookups' names, descriptions, tags and values for words, the best first.
 
-    The tenant's come first, then, from a tenant, personal's. Each has a snippet that marks
-    the matched words."""
+    A word is found with or without its marks; what has the marks as you typed them comes first.
+    Then the tenant's come, then, from a tenant, personal's. Each has a snippet that marks the
+    matched words."""
 
     name = "lookups.search"
     params_cls = SearchParams
@@ -248,16 +256,26 @@ class Search(LookupHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: SearchParams = request.params
-        query = fts_query(p.text, SEARCH_EXAMPLE)
+        query, words = fts_query(p.text, SEARCH_EXAMPLE), search_words(p.text, SEARCH_EXAMPLE)
         check_limit(p.limit)
-        rows: list[dict[str, Any]] = []
+        typed = Typed(words)
+        hits: list[tuple[bool, LookupRow, bool]] = []
         warnings: list[Issue] = []
         for personal, cat in self.readable(warnings):
-            if len(rows) < p.limit:
-                hits = cat.matching(query, p.limit - len(rows))
-                rows += [{**line(h.row, personal), "snippet": h.snippet} for h in hits]
+            hits += [(h.as_typed, h.row, personal) for h in cat.matching(query, typed, p.limit)]
+        hits.sort(key=lambda hit: not hit[0])
+        rows = [
+            {**line(row, personal), "snippet": around(row, words)}
+            for _, row, personal in hits[: p.limit]
+        ]
         report, metrics = {"lookups": rows}, {"lookups": len(rows)}
         return Outcome(report=report, warnings=tuple(warnings), metrics=metrics)
+
+
+def around(row: LookupRow, words: list[str]) -> str:
+    """The few words around those of `words` in the first of its texts that has one."""
+    said = (row.description or "", " ".join(row.tags), row.value_json, row.name)
+    return next(filter(None, (snippet_of(text, words) for text in said)), row.name)
 
 
 class Remove(LookupHandler):

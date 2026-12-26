@@ -64,6 +64,7 @@ class Progress:
         self._on = self._stream.isatty()
         self._tell = _watching.get() if counted is human_size else None
         self._last = self._clock() if self._on else 0.0
+        self.said = False  # whether a line was due so far
 
     def add(self, count: int) -> None:
         """`count` more are done; say so when a line is due."""
@@ -81,4 +82,5 @@ class Progress:
             self._say(f"{self._did} {self._counted(self.done)}")
 
     def _say(self, line: str) -> None:
+        self.said = True
         print(line, file=self._stream, flush=True)

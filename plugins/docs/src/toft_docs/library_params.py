@@ -175,7 +175,11 @@ class LibraryPlanParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class LibraryListParams(Params):
     title: str | None = field(
-        default=None, metadata={"help": "Part of the title, any case.", "unrecorded": True}
+        default=None,
+        metadata={
+            "help": "Words of the title, in any order and case, with or without their marks.",
+            "unrecorded": True,
+        },
     )
     kind: Literal["image", "pdf", "text", "other"] | None = field(
         default=None, metadata={"help": "Only images, PDFs, texts, or what is none of them."}

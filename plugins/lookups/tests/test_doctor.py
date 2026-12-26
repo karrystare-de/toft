@@ -44,8 +44,8 @@ def test_a_level_with_no_lookups_or_a_sound_index_has_no_finding(s):
     "sql, what",
     [
         ("DROP TRIGGER lookups_search_change", "a trigger is missing"),
-        ("DROP TABLE lookups_search", "the search index is missing"),
-        ("DELETE FROM lookups_search", "holds other text than the lookups"),
+        ("DROP TABLE lookups_words", "the search index is missing"),
+        ("DELETE FROM lookups_words", "holds other text than the lookups"),
     ],
 )
 def test_a_stale_index_is_a_finding_that_repair_makes_again(s, sql, what):

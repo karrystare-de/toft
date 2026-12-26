@@ -172,7 +172,10 @@ class ListParams(Params):
         },
     )
     priority: Priority | None = field(default=None, metadata={"help": "Only this priority."})
-    title: str | None = _words("Part of the title, any case. Subtasks are listed too.")
+    title: str | None = _words(
+        "Words of the title, in any order and case, with or without their marks. Subtasks are "
+        "listed too."
+    )
     parent: str | None = _words("Only the subtasks of this task.", complete=TASK_NAMES)
     initiative: str | None = named_initiative("Only the tasks that belong to this initiative.")
     subtasks: bool = field(
@@ -201,7 +204,10 @@ class CountsParams(Params):
 class NamesParams(Params):
     typed: str = field(
         default="",
-        metadata={"help": "Only the titles that start with this, any case.", "unrecorded": True},
+        metadata={
+            "help": "Only the titles with these words, those that start so first.",
+            "unrecorded": True,
+        },
     )
 
 

@@ -96,6 +96,17 @@ def test_search_by_name_is_a_glob_or_a_part_in_any_case(d, tree):
     assert search(d, name="today")["matches"][0]["scope"] == "notes"  # a module's too
 
 
+def test_search_finds_a_name_and_a_line_without_their_marks(d, tree):
+    text = "x = 1\nĐối soát đơn hàng\nđối chiếu"
+    (tree / "work/raw/Đơn hàng.txt").write_text(text, "utf-8")
+    for name in ("hang don", "ĐƠN hàng", "don*.TXT"):
+        assert [m["path"] for m in search(d, name=name)["matches"]] == ["raw/Đơn hàng.txt"], name
+    for line in ("doi soat don", "ĐỐI SOÁT"):
+        (found,) = search(d, text=line)["matches"]
+        assert (found["line"], found["text"]) == (2, "Đối soát đơn hàng")
+    assert search(d, text="hang don")["matches"] == []  # a line is looked for as it is typed
+
+
 def test_search_by_text_shows_lines_with_their_numbers(d, tree):
     report = search(d, text="WIDGET")
     assert report["matches"] == [

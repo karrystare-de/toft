@@ -28,6 +28,13 @@ def test_a_list_has_what_is_left_to_do_the_soonest_first(week):
     assert titles(week, status="done") == ["sunday"]
 
 
+@pytest.mark.parametrize("typed", ["doi soat", "HANG doi", "đơn đối"])
+def test_a_title_is_found_by_its_words_without_their_marks(s, typed):
+    new(s, "Đối soát đơn hàng")
+    new(s, "Đối chiếu kho")
+    assert titles(s, title=typed) == ["Đối soát đơn hàng"]
+
+
 def test_of_one_day_the_most_pressing_comes_first(s):
     for title, priority in (("c", "low"), ("b", "normal"), ("a", "high")):
         new(s, title, due="today", priority=priority)
@@ -165,6 +172,12 @@ def test_the_names_to_complete_are_the_unfinished_titles_once_each(s):
     names = ok(s.dispatch("work.names"))["tasks"]
     assert [one["name"] for one in names] == ["Test it", "Write it"]
     assert [n["name"] for n in ok(s.dispatch("work.names", typed="wr"))["tasks"]] == ["Write it"]
+    new(s, "Tổng kết đợt viết")
+    for typed in ("tong", "viet dot"):  # a form's field: with or without marks, in any order
+        (one,) = ok(s.dispatch("work.names", typed=typed))["tasks"]
+        assert one["name"] == "Tổng kết đợt viết"
+    said = ok(s.dispatch("work.names", typed="t"))["tasks"]  # those that start so come first
+    assert [one["name"] for one in said] == ["Test it", "Tổng kết đợt viết", "Write it"]
 
 
 def test_a_task_whose_artifact_is_lost_breaks_no_list(s):

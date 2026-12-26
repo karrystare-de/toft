@@ -199,8 +199,8 @@ class Search(QueryHandler):
     """Search the queries' names, descriptions, tags and latest SQL for words, the best first.
 
     Each word must be in the query: part of its name, its description or a tag, or a word of
-    its SQL, in any case and with or without its accents. The tenant's come first, then, from
-    a tenant, personal's."""
+    its SQL, in any case and with or without its marks (doi soat finds Đối soát). What has the
+    marks as you typed them comes first. Then the tenant's come, then, from a tenant, personal's."""
 
     name = "query.search"
     params_cls = SearchParams
@@ -212,10 +212,11 @@ class Search(QueryHandler):
         words = search_words(p.text, SEARCH_EXAMPLE)
         check_limit(p.limit)
         warnings: list[Issue] = []
-        rows: list[Report] = []
-        for level in levels(self.saved, warnings):
-            hits = found(level, words, p.limit - len(rows))
-            rows += [{**hit.query.told(p.wide), "snippet": hit.snippet} for hit in hits]
+        hits = [
+            hit for level in levels(self.saved, warnings) for hit in found(level, words, p.limit)
+        ]
+        hits.sort(key=lambda hit: not hit.as_typed)
+        rows = [{**hit.query.told(p.wide), "snippet": hit.snippet} for hit in hits[: p.limit]]
         report, metrics = {"queries": rows}, {"queries": len(rows)}
         return Outcome(report=report, warnings=tuple(warnings), metrics=metrics)
 

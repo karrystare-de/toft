@@ -55,11 +55,9 @@ export const SECRETS: Record<SecretState, { said: string; look: string }> = {
   deleted: { said: 'deleted', look: '' },
 }
 
-/** What was looked for is in its name, platform, tag, classification or a setting. */
-export function holds(one: Profile, word: string): boolean {
-  const said = [one.name, one.platform, one.environment ?? '', one.classification, ...Object.values(one.settings).map(String)]
-  return said.some((text) => text.toLowerCase().includes(word))
-}
+/** What the filter looks through: its name, platform, tag, classification and settings. */
+export const saidOf = (one: Profile): string =>
+  [one.name, one.platform, one.environment ?? '', one.classification, ...Object.values(one.settings).map(String)].join('\n')
 
 export interface Group { tag: string | null; name: string; text: string; profiles: Profile[] }
 /** The profiles by their tag: production first, and those that every session can use last.

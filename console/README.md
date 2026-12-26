@@ -47,7 +47,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/drafts.ts` | `useDraft`: the draft of what is typed for an operation's params, by what it changes (`work.update` of a task), or for what it would make. Its `saves()` goes with the request that saves it (`draft`), which has the console drop it. `savedUndo` is the Undo of a save that has the text as the draft again. |
 | `src/components/TextForm.vue`, `DraftLine.vue` | One text that is typed for something, with its draft: `Esc` closes and keeps. The line says that something is typed there while its form is closed. `TypedForGone.vue`: a button that copies what was typed for a thing which is gone; `screens/lakes/OtherNote.vue` finds a table's note by the name of then. |
 | `src/sending.ts` | What the keepers share: how long they wait, how much a closing page may send (`Closing`), and that nothing waits when it closes (`leaveAll`). |
-| `src/gridpick.ts`, `gridsort.ts`, `gridfind.ts`, `gridcopy.ts` | What `DataGrid` does with its rows, each without a page: which are picked, in what order they show, which cells hold a word, and what goes on the clipboard. `src/gridfinding.ts` is what its find bar looks for and says. A value is text from the server to the clipboard and never one of the browser's numbers, which would lose digits. |
+| `src/gridpick.ts`, `gridsort.ts`, `gridfind.ts`, `gridcopy.ts` | What `DataGrid` does with its rows, each without a page: which are picked, in what order they show, which cells hold a word (`marks.ts` says when), and what goes on the clipboard. `src/gridfinding.ts` is what its find bar looks for and says. A value is text from the server to the clipboard and never one of the browser's numbers, which would lose digits. |
 | `src/screens/queries/rows.ts` | `useRows`: the rows of a cursor that the console holds, and that it is closed when their reader goes. Each run gives it `all`, the call that saves every row (`SaveRows.vue`). |
 | `src/screens/queries/torun.ts` | `useToRun`: what a run of a `SqlEditor` sends (give that `runs`): the words that are picked, the statement at the cursor, or the whole text without the `;` that ends it. `take()` at each run gives what goes out, and how a refusal of *that* is told: with the box's own line and its word marked, or without the mark once another run went out. |
 | `src/screens/lakes/` | `trust.ts`: how far a table's rows can be trusted, of its newest version, the last write and the last check. `facts.ts`: what a list says of each table, asked a part at a time, by marks. `jobs.ts`: `useJob`, a job of a table that its page finds again; what it found is asked of the console each time. |
@@ -71,10 +71,11 @@ CI builds the page again and fails when it is not what is committed.
 | `src/filters.ts` | `useFilters(picked, typed)`: a list screen's filters. Those picked from a list are in the address; those typed are in none (`looking.ts`), and `typing` waits for a pause. |
 | `src/looking.ts` | What is typed on a page to look for something: never in an address, but in the state of the page's step in the browser's history. `lookingFor(pageIn(level, 'search'), text)` and `filteredBy` lead to a page with it; `placeOf` is where a page is, with it, for a tab and the page beside. `tests/everykey.test.ts` types in every field of every screen, and looks for it in the addresses. |
 | `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first. `useSortedList`: one its reader sorts, which asks again for all it shows (`own`: the page shows its failure itself; `now` asks at once). |
-| `src/goto.ts` | The screens, and the levels, by part of their name. |
+| `src/goto.ts` | The screens, and the levels, by words of their name. |
 | `src/behind.ts` | `useAsked`: what a page has asked for and not got yet, so that no key goes to a row that its filter leaves out. `useFilters`, `useList` and `useSortedList` say it for their page. |
 | `src/rows.ts` | The rows of every list, on the keyboard. A page marks each with `data-row`, and that is all: see "What every screen keeps to". `toRow` goes to one, `inRow` is for the key of a button that each row has, `rowKept` gives the focus back to one, or to its neighbour. `goOn` is for a page that knows better than its neighbour what has the focus after a change, as the trash of Storage does: nothing there takes a second press for half a second. |
-| `src/picker.ts`, `src/marks.ts` | One of a list that the arrows pick from a text field; the words that were looked for, marked as text. |
+| `src/picker.ts` | One of a list that the arrows pick from a text field. |
+| `src/marks.ts` | Finding words, by the one rule of toft (`toft.core.search` has the server's half): `wordsOf(typed)`, `holds(text, words)` for a filter, and `marked(text, words)`, the text in pieces with what was found, for `MarkedText`. `folded` gives a text without case or marks. Never compare what a person typed with `toLowerCase()`: `đ` would hide. |
 | `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A value that no filter in the address changes is given with `always`, or going back after a change of filters loses it. A list's rows are kept by `useList`. |
 | `src/title.ts` | `useTitle`: the page's name, once it is known, for the browser's title and its tab. |
 | `src/counts.ts`, `src/time.ts` | What `runs.counts` says, and a filter's choices with how many each leaves; moments and today, in the reader's own time. |
@@ -143,7 +144,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    ```
 
    The server answers `{rows, more}`, 50 rows or so at a time. `tests/parts.test.ts` has such a
-   screen whole.
+   screen whole. A filter by text goes by one rule in both: `holds(row.name, wordsOf(text))` in a
+   page that has all its rows, `holds_words(row.name, folded_words(text))` in the server.
 
 2. Give the screen's line in `src/screens.ts` its `pages`, as `RUNS` has them:
 

@@ -22,7 +22,7 @@ from toft.testing import act_before, ctrl_c
 from toft_docs import clock, writing
 from toft_docs.catalog import LIBRARY_IN, DocsCatalog
 
-from .conftest import catalog_file, new, ok, refused, rows, show
+from .conftest import catalog_file, index_before, new, ok, refused, rows, show
 
 
 def links(s, id_: str) -> list[str]:
@@ -364,6 +364,7 @@ def before_the_library() -> None:
             )
         con.execute("DROP TABLE library_files")
         con.execute("DROP TABLE starts")
+        index_before(con)
         con.execute(f"PRAGMA user_version = {LIBRARY_IN - 1}")
         con.commit()
 

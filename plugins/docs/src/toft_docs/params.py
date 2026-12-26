@@ -167,7 +167,11 @@ class AddParams(Params):
 class ListParams(Params):
     kind: str | None = field(default=None, metadata={"help": "Only this kind.", "complete": KIND})
     title: str | None = field(
-        default=None, metadata={"help": "Part of the title, any case.", "unrecorded": True}
+        default=None,
+        metadata={
+            "help": "Words of the title, in any order and case, with or without their marks.",
+            "unrecorded": True,
+        },
     )
     tags: list[str] | None = field(
         default=None,
@@ -220,7 +224,11 @@ class DesignsParams(Params):
         },
     )
     title: str | None = field(
-        default=None, metadata={"help": "Part of the title, any case.", "unrecorded": True}
+        default=None,
+        metadata={
+            "help": "Words of the title, in any order and case, with or without their marks.",
+            "unrecorded": True,
+        },
     )
     level: Literal["tenant", "personal"] | None = field(
         default=None,
@@ -249,7 +257,7 @@ class SearchParams(Params):
     text: str = field(
         metadata={
             "help": "The words to look for in the text; each must be there, in any case and with "
-            "or without its accents. A word that starts with - goes after --: search -- -draft.",
+            "or without its marks. A word that starts with - goes after --: search -- -draft.",
             "positional": True,
             "unrecorded": True,
         }

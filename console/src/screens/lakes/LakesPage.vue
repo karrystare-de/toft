@@ -14,6 +14,7 @@ import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
+import { holds, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
@@ -54,14 +55,16 @@ const lines = computed(() => new Map(lakes.value.map((lake) => [lake.alias, lake
 const all = computed(() => [...lines.value.values()].flat())
 const count = (group: Group | '') => (group ? all.value.filter((line) => line.group === group).length : all.value.length)
 
-/** The line, with the columns that a search found when nothing else of it has the word; undefined
+const words = computed(() => wordsOf(filters.value.text))
+/** The line, with the columns that hold those of the words that nothing else of it has; undefined
  * when it is no answer. */
 function answering(line: Line): Line | undefined {
   if (filters.value.show && line.group !== filters.value.show) return undefined
-  const word = filters.value.text.toLowerCase()
-  if (!word || `${line.table}\n${line.fact?.note ?? ''}`.toLowerCase().includes(word)) return line
-  const at = line.fact?.columns.filter((column) => column.toLowerCase().includes(word)) ?? []
-  return at.length ? { ...line, at } : undefined
+  const said = `${line.table}\n${line.fact?.note ?? ''}`
+  const left = words.value.filter((word) => !holds(said, [word]))
+  if (!left.length) return line
+  const at = line.fact?.columns.filter((column) => left.some((word) => holds(column, [word]))) ?? []
+  return holds(at.join('\n'), left) ? { ...line, at } : undefined
 }
 const [FIRST, MORE] = [50, 200] // rows of a lake
 const longer = shallowRef<Record<string, number>>({})

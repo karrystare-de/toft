@@ -145,6 +145,19 @@ def titles(result: ExecutionResult) -> list[str]:
     return [row["title"] for row in ok(result)["documents"]]
 
 
+def index_before(con: sqlite3.Connection) -> None:
+    """Give the docs catalog the search index that it had before one found a word without its
+    marks (`WITHOUT_MARKS`)."""
+    con.execute("DROP TABLE documents_words")
+    con.execute("DROP TABLE documents_marks")
+    con.execute("DROP VIEW last_words")
+    con.execute(
+        "CREATE VIRTUAL TABLE documents_search USING fts5(text, content = 'last_texts',"
+        " content_rowid = 'num', tokenize = 'unicode61 remove_diacritics 2')"
+    )
+    con.execute("INSERT INTO documents_search (documents_search) VALUES ('rebuild')")
+
+
 def catalog_file(level: str = "t", module: str = "docs") -> Path:
     return toft_home() / "tenants" / level / "catalogs" / f"{module}.sqlite"
 
