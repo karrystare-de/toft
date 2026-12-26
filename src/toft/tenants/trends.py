@@ -50,8 +50,8 @@ def span_of(by: Sequence[By], today: date) -> Span:
 
 
 class Life(NamedTuple):
-    """From which to which of a span's days a level was there: from the one it was made on, to the
-    one it was archived on."""
+    """From which to which of a span's days a level was there: from the one it was made on, or the
+    first thing in it, to the one it was archived on."""
 
     first: int
     last: int

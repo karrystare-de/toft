@@ -46,6 +46,7 @@ class TallyRuns(TallyHandler):
                 f" AND status NOT IN {ENDED} AND started_at >= ? AND started_at < ?",
                 (span.begins, span.ends),
             )
+            first = catalog.one("SELECT min(started_at) AS at FROM runs")
             last = catalog.one(
                 f"SELECT max(coalesce(iif(status IN {ENDED}, finished_at, NULL), started_at)) AS at"
                 " FROM runs WHERE module != 'tenant'"
@@ -63,7 +64,7 @@ class TallyRuns(TallyHandler):
             Daily.JOB_SECONDS: [round(seconds) for seconds in worked],
             Daily.JOBS_UNTIMED: span.counted(job["started_at"] for job in untimed),
         }
-        return Tally({}, daily, None if last is None else last["at"])
+        return Tally({}, daily, first and first["at"], last and last["at"])
 
 
 TALLIED = Tallied(

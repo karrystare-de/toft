@@ -2,12 +2,18 @@
 a tenant (the design, "The global view"), so nothing here trusts a module to have told no more:
 
 - an answer has the fields that stand in `toft.dispatch.tally`, of those the ones the module said it
-  tells, and each holds a whole number, or a moment as a catalog writes one. A module whose answer
-  has anything else has given no answer;
+  tells, and each holds a whole number that a level may come to, or a moment as a catalog writes
+  one, of a year that a computer's clock reaches. A module whose answer has anything else has given
+  no answer;
 - when a level's owner is busy is told in moments, to the minute, and in days;
 - of a failure only its code goes on, and only one of those named here. An error's message and hint
   name files, scopes and tables, and a code that nobody here knows could be made of such a name;
-- a warning, a value and a log are not looked at: they stay where they are."""
+- a warning and a value of an answer are not looked at: they stay where they are.
+
+What a module prints, logs or warns of while it counts comes out where toft runs, as it does of
+every operation, and is not held back here: standard output is the whole process's, and in the
+console other calls write to it at the same moment. So no module does it, which a test holds
+(`tests/unit/test_overview.py`)."""
 
 from __future__ import annotations
 
@@ -28,10 +34,11 @@ CODES = frozenset({
     "ZONE_UNKNOWN",
 })  # fmt: skip
 NOT_COUNTED = "NOT_COUNTED"  # any other
-_MOST = 2**63  # no count is larger; a text can be written as a number
+_MOST = 2**53  # no count is larger, nor told by a page as it is; a text can be written as a number
+_YEARS = range(1970, 3000)  # Windows has no local time before; no entry has a day after
 _MOMENT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?\+00:00", re.ASCII)
 _DAY = re.compile(r"\d{4}-\d\d-\d\d", re.ASCII)
-_KEYS = {"held", "daily", "last_active", "unread"}
+_KEYS = {"held", "daily", "first", "last_active", "unread"}
 _BUSY = {"times", "days", "left_out"}
 
 
@@ -39,10 +46,11 @@ _BUSY = {"times", "days", "left_out"}
 class Passed:
     """What one level told. None is what is not known: a day that no record tells of, what no
     module here tells, and what a module could not read; `unread` says why, by that module (None:
-    the whole level)."""
+    the whole level). `first` is when the first thing there was made or done, if any tells it."""
 
     held: dict[str, int | None]
     daily: dict[str, list[int | None]]
+    first: str | None = None
     last_active: str | None = None
     unread: dict[str | None, str] = field(default_factory=dict)
 
@@ -73,6 +81,9 @@ def passed(told: Sequence[Told], days: int, *, sizes: bool) -> Passed:
         if (at := result.report["last_active"]) is not None:
             at = stamp(datetime.fromisoformat(at))
             out.last_active = max(at, out.last_active or at)
+        if (at := result.report["first"]) is not None:
+            at = stamp(datetime.fromisoformat(at))
+            out.first = min(at, out.first or at)
     return out
 
 
@@ -154,14 +165,18 @@ def _is_tally(
         and set(report["daily"]) == {*daily}
         and all(n is None or (_is_count(n) and n >= 0) for n in report["held"].values())
         and all(isinstance(one, list) and len(one) == days for one in lists)
-        and all(n is None or _is_count(n) for one in lists for n in one)
-        and (report["last_active"] is None or _is_moment(report["last_active"]))
+        and all(
+            n is None or (_is_count(n) and (n >= 0 or name == Daily.LAKE_GROWTH))
+            for name, one in report["daily"].items()
+            for n in one
+        )
+        and all(report[at] is None or _is_moment(report[at]) for at in ("first", "last_active"))
         and (report["unread"] is None or isinstance(report["unread"], str))
     )
 
 
 def _is_count(value: object) -> bool:
-    return type(value) is int and -_MOST < value < _MOST
+    return type(value) is int and -_MOST <= value <= _MOST
 
 
 def _is_moment(value: object) -> bool:
@@ -172,11 +187,10 @@ def _is_day(value: object) -> bool:
     return _reads_as(value, _DAY, date.fromisoformat)
 
 
-def _reads_as(value: object, form: re.Pattern[str], read: Callable[[str], object]) -> bool:
+def _reads_as(value: object, form: re.Pattern[str], read: Callable[[str], date]) -> bool:
     if not isinstance(value, str) or form.fullmatch(value) is None:
         return False
     try:
-        read(value)
+        return read(value).year in _YEARS
     except ValueError:
         return False
-    return True

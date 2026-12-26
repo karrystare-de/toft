@@ -15,7 +15,8 @@ from toft.tenants import gate
 WORD = "zanzibar"
 MODULE = Tallied("docs.tally", (Held.DOCUMENTS,), (Daily.CREATED,))
 GOOD = {
-    "held": {"documents": 3}, "daily": {"created": [1, None]}, "last_active": None, "unread": None,
+    "held": {"documents": 3}, "daily": {"created": [1, None]}, "first": None, "last_active": None,
+    "unread": None,
 }  # fmt: skip
 
 
@@ -61,6 +62,41 @@ def test_a_level_was_last_active_when_the_last_of_its_modules_was():
             told({**of, "last_active": second}, tallied=other, module="work"),
         )
         assert out.last_active == late and out.held["tasks"] == 1
+        out = passed(
+            told({**GOOD, "first": first}), told({**of, "first": second}, tallied=other, module="w")
+        )
+        assert out.first == (early if early in (first, second) else late)
+
+
+def test_a_number_that_no_level_has_is_no_answer():
+    """A module may write a word as a number: the more of them a number can hold, the longer."""
+    grew = Tallied("dataset.tally", (), (Daily.LAKE_GROWTH, Daily.RUNS))
+    of = {**GOOD, "held": {}}
+    out = passed(
+        told({**of, "daily": {"lake_growth": [-(2**53), 0], "runs": [2**53, 0]}}, tallied=grew),
+        sizes=True,
+    )
+    assert out.daily["lake_growth"][0] == -(2**53) and not out.unread  # it may have shrunk
+    for bad in (
+        {"lake_growth": [0, 0], "runs": [-1, 0]},
+        {"lake_growth": [-(2**53) - 1, 0], "runs": [0, 0]},
+    ):
+        assert passed(told({**of, "daily": bad}, tallied=grew), sizes=True).unread == {
+            "docs": "NOT_COUNTED"
+        }
+    word = int.from_bytes(WORD[:7].encode())
+    assert passed(told({**GOOD, "held": {"documents": word}})).held["documents"] is None
+
+
+@pytest.mark.parametrize("year", ["0001", "1969", "3000", "9999"])
+def test_a_moment_that_no_calendar_here_has_is_no_answer(year):
+    """One of the year 1 can't be told by this computer's clock, and cost every level its week."""
+    when, day = f"{year}-06-26T10:00:00+00:00", f"{year}-06-26"
+    for field in ("first", "last_active"):
+        assert passed(told({**GOOD, field: when})).unread == {"docs": "NOT_COUNTED"}
+    for one in ({"times": [[when, when]]}, {"days": [[day, day]]}):
+        out = gate.busy([told({"times": [], "days": [], "left_out": 0, **one})])
+        assert out.unread == {"docs": "NOT_COUNTED"} and not out.times and not out.days
 
 
 def test_what_no_module_tells_is_not_known():

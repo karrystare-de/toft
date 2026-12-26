@@ -11,13 +11,15 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from toft.core.days import monday, parse_day
-from toft.core.errors import HandlerError
+from toft.core.days import day_text, monday, parse_day
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.tenant import toft_home
 from toft.dispatch import Outcome, Request
 from toft.tenants import gate, service, uncounted
 from toft.tenants.base import TenantCommand
+
+_FIRST = date(1970, 1, 5)  # a Monday: Windows reckons no local time of the year before
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -59,6 +61,14 @@ class Week(TenantCommand):
         if request.params.day is not None:
             day = parse_day(request.params.day, "day", day)
         first = monday(day)
+        if first < _FIRST:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                f"`day` is before {day_text(_FIRST)}: no earlier week is told",
+                "Your own entries of then are in their level's schedule: toft --tenant NAME "
+                "schedule list --when 1960-01-01",
+            )
         last = first + timedelta(days=6)
         report: dict[str, Any] = {
             "from": first.isoformat(), "to": last.isoformat(),

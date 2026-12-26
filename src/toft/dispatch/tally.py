@@ -12,10 +12,11 @@ from __future__ import annotations
 
 from abc import abstractmethod
 from bisect import bisect_right
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
+from functools import cached_property
 from typing import Any, NamedTuple
 
 from toft.contracts import ExecutionResult
@@ -95,17 +96,31 @@ class TallyParams(Params):
 
 class Span:
     """The days from `since` to `until`, both with it, by the clock of this computer: a day of 23
-    or of 25 hours is as long as it was."""
+    or of 25 hours is as long as it was. Every module of every level is given one of its own, and
+    most ask it little, so it works out what it is asked for."""
 
     def __init__(self, since: date, until: date) -> None:
         self.since, self.until = since, until
         self.days = [since + timedelta(days=n) for n in range((until - since).days + 1)]
-        starts = [_midnight(day) for day in (*self.days, until + timedelta(days=1))]
-        # no zone and no part of a second: less than every form a catalog has of that moment
-        self._starts = [f"{at.astimezone(UTC):%Y-%m-%dT%H:%M:%S}" for at in starts]
-        # in seconds since 1970, each day's midnight and the one after the last day
-        self.moments = [at.timestamp() for at in starts]
-        self._ids = [first_id(at) for at in starts]
+
+    @cached_property
+    def moments(self) -> list[float]:
+        """In seconds since 1970, each day's midnight and the one after the last day."""
+        return [_midnight(day).timestamp() for day in (*self.days, self.until + timedelta(days=1))]
+
+    @cached_property
+    def _starts(self) -> list[str]:
+        """These as a catalog writes them, with no zone and no part of a second: less than every
+        form that a catalog has of that moment."""
+        return [f"{at:%Y-%m-%dT%H:%M:%S}" for at in self._utc()]
+
+    @cached_property
+    def _ids(self) -> list[str]:
+        """And as the least id that is made then."""
+        return [first_id(at) for at in self._utc()]
+
+    def _utc(self) -> Iterator[datetime]:
+        return (datetime.fromtimestamp(at, UTC) for at in self.moments)
 
     def __len__(self) -> int:
         return len(self.days)
@@ -166,13 +181,15 @@ class Tally:
 
     held: Mapping[Held, int | None] = field(default_factory=dict)
     daily: Mapping[Daily, Sequence[int | None]] = field(default_factory=dict)
-    last_active: str | None = None  # when something was last done there: a catalog's time
+    first: str | None = None  # when the first thing it keeps was made or done: a catalog's time
+    last_active: str | None = None  # when something was last done there: one, too
     unread: str | None = None  # what kept some of it from being read, as FOLDER_UNREADABLE
 
     def report(self) -> dict[str, Any]:
         return {
             "held": {str(name): number for name, number in self.held.items()},
             "daily": {str(name): list(days) for name, days in self.daily.items()},
+            "first": self.first,
             "last_active": self.last_active,
             "unread": self.unread,
         }

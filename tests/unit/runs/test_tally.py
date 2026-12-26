@@ -55,7 +55,7 @@ def test_a_run_counts_on_the_day_it_began_and_not_for_what_it_called(acme):
     add(acme, "going", at(12, 9), status="running")
     add(acme, "after", at(13, 0), at(13, 1))
     found = told(acme)
-    assert found["held"] == {}
+    assert found["held"] == {} and found["first"] == at(9, 23, 59)
     assert found["daily"]["runs"] == [2, 0, 1]
     assert found["daily"]["failed"] == [1, 0, 0]
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from typing import Any
 
 import pytest
@@ -38,7 +38,13 @@ def save(s, doc: str, text: str) -> None:
 
 def test_a_level_with_no_documents_has_none(s):
     none = dict.fromkeys(("created", "changed", "changed_by_week", "changed_by_month"), [0, 0, 0])
-    assert told(s) == {"held": {"documents": 0}, "daily": none, "last_active": None, "unread": None}
+    assert told(s) == {
+        "held": {"documents": 0},
+        "daily": none,
+        "first": None,
+        "last_active": None,
+        "unread": None,
+    }
 
 
 def test_a_document_is_created_once_and_changed_once_a_day(s, day):
@@ -56,6 +62,8 @@ def test_a_document_is_created_once_and_changed_once_a_day(s, day):
     new(s, "After")
     found = told(s)
     assert found["held"] == {"documents": 4}
+    old_at = datetime(2026, 12, 10, 12).astimezone(UTC)
+    assert found["first"] == old_at.isoformat(timespec="milliseconds")
     assert found["daily"] == {
         "created": [1, 1, 0], "changed": [2, 1, 0], "changed_by_week": [2, 0, 0],
         "changed_by_month": [2, 0, 0],

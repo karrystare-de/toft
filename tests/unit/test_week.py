@@ -139,6 +139,16 @@ def test_the_week_is_the_one_a_day_is_in_and_this_one_when_none_is_named(levels)
     assert error.code == "INVALID_PARAMS" and WORD not in error.message
 
 
+def test_a_week_that_the_clock_of_a_computer_does_not_reach_is_refused(levels):
+    """Windows reckons no local time before 1970: no level was counted, and each doctor was well."""
+    for long_ago in ("1960-01-01", "1970-01-04"):
+        (error,) = levels.read("tenant.week", day=long_ago).errors
+        assert error.code == "INVALID_PARAMS" and "5 Jan 1970" in error.message
+    for told in ("1970-01-05", "2999-12-31"):
+        found = levels.read("tenant.week", day=told).raise_for_error()
+        assert found.report["busy"] == [] and found.report["unread"] == []
+
+
 def test_the_whole_days_of_a_day_come_first(levels):
     enter("acme", {"day": day(1), "at": "00:00", "length": "1 h"}, {"day": day(0), "at": "08:00"})
     enter("globex", {"day": day(1), "at": None, "all_day": True, "length": None})

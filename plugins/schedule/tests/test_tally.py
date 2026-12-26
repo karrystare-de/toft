@@ -38,7 +38,7 @@ def utc(day: str, at: str) -> str:
 
 
 def test_a_level_with_no_schedule_has_none(s):
-    none = {"held": {"entries": 0}, "last_active": None, "unread": None}
+    none = {"held": {"entries": 0}, "first": None, "last_active": None, "unread": None}
     assert tally_of(s, "schedule", *DAYS) == {
         **none, "daily": {"meeting_seconds": [0] * 4, "block_seconds": [0] * 4},
     }  # fmt: skip

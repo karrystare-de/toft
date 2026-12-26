@@ -351,6 +351,33 @@ def test_the_way_out_of_what_an_older_toft_wrote_brings_all_of_it_up_to_date(lev
     assert again.report["unread"] == [] and again.warnings == ()
 
 
+def test_a_level_that_was_restored_in_a_new_home_has_the_weeks_of_what_it_holds(levels):
+    """The list here has it since the day it was restored: what it holds is older."""
+    weeks_ago = (datetime.now(UTC) - timedelta(weeks=3)).isoformat(timespec="milliseconds")
+    assert len(trend(levels.read("tenant.overview").raise_for_error().report, "acme")) == 1
+    path = TenantContext.at(toft_home(), "acme").catalog_path("runs")
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(f"UPDATE runs SET started_at = '{weeks_ago}', finished_at = '{weeks_ago}'")
+    report = levels.read("tenant.overview").raise_for_error().report
+    first, *_, last = trend(report, "acme")
+    assert len(trend(report, "acme")) == 4 and first["runs"] > 10 and last["runs"] == 0
+    assert len(trend(report, "globex")) == 1
+
+
+def test_counting_prints_logs_and_warns_of_nothing(levels, capfd, caplog, recwarn):
+    """What a module of toft's says besides its numbers would come out where the global view is
+    looked at: nothing holds it back (`toft.tenants.gate`)."""
+    caplog.set_level(logging.DEBUG)
+    of_acme = TenantContext.at(toft_home(), "acme")
+    for spoil in (lambda: None, lambda: damage(of_acme.catalog_path("docs"))):
+        spoil()
+        levels.read("tenant.overview", sizes=True).raise_for_error()
+        levels.read("tenant.week").raise_for_error()
+    out, err = capfd.readouterr()
+    assert (out, err) == ("", "") and not [one for one in caplog.records if one.name[:4] == "toft"]
+    assert not recwarn.list
+
+
 def test_a_level_has_trends_from_when_it_was_made_until_it_was_archived(levels):
     now = datetime.now(UTC)
     ago = {n: (now - timedelta(weeks=n)).isoformat(timespec="seconds") for n in (2, 5)}

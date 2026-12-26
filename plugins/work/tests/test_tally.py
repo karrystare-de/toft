@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from toft.core.ages import stamp
 from toft.core.ids import first_id
 from toft.session import Session
 from toft.testing import ok, tally_of
@@ -50,6 +51,7 @@ def test_a_level_with_no_tasks_has_none(s):
     assert tally_of(s, "work", *DAYS) == {
         "held": {"tasks": 0, "open_tasks": 0},
         "daily": {"done": [0] * 4, "open": [0] * 4, "overdue": [0] * 4},
+        "first": None,
         "last_active": None,
         "unread": None,
     }
@@ -64,7 +66,7 @@ def test_a_day_ends_with_what_was_made_by_then_and_not_closed(s, add):
     add(at(20, 8), "done", at(20, 9))  # made and done within a day
     add(at(1), "waiting")
     found = tally_of(s, "work", *DAYS)
-    assert found["held"] == {"tasks": 7, "open_tasks": 3}
+    assert found["held"] == {"tasks": 7, "open_tasks": 3} and found["first"] == stamp(at(1))
     assert found["daily"]["open"] == [4, 5, 3, 3]
     assert found["daily"]["done"] == [0, 0, 2, 0]
 

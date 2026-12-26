@@ -88,7 +88,7 @@ class Overview(TenantCommand):
             level = row["name"]
             told = self._told(level, span, sizes=p.sizes)
             report["levels"].append(_level(row, told))
-            report["trends"] += trends(level, told.daily, by, span, _life(row, span))
+            report["trends"] += trends(level, told.daily, by, span, _life(row, told, span))
             report["unread"] += [
                 {"level": level, "module": module, "code": code}
                 for module, code in told.unread.items()
@@ -120,8 +120,10 @@ def _level(row: Mapping[str, Any], told: gate.Passed) -> dict[str, Any]:
     }
 
 
-def _life(row: Mapping[str, Any], span: Span) -> Life:
-    archived = row["archived_at"]
+def _life(row: Mapping[str, Any], told: gate.Passed, span: Span) -> Life:
+    """One that was restored in another home is in its list since that day, and has older things."""
+    created, archived = span.day_of(row["created_at"]), row["archived_at"]
     return Life(
-        span.day_of(row["created_at"]), len(span) if archived is None else span.day_of(archived)
+        created if told.first is None else min(created, span.day_of(told.first)),
+        len(span) if archived is None else span.day_of(archived),
     )

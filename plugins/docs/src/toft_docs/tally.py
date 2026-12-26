@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from datetime import date
 
+from toft.core.ages import stamp
 from toft.core.days import monday
+from toft.core.ids import made_at
 from toft.dispatch import Daily, Held, Span, Tallied, Tally, TallyHandler
 from toft_docs.catalog import DocsCatalog
 from toft_docs.params import DOCUMENT
@@ -38,6 +40,7 @@ class TallyDocuments(TallyHandler):
                 " AND saved_at >= ?",
                 (span.begins,),
             )
+        first = stamp(made_at(min(here))) if here else None
         here -= self.away(DOCUMENT)
         changed = {(span.day_of(row["saved_at"]), row["id"]) for row in saved if row["id"] in here}
         return Tally(
@@ -48,6 +51,7 @@ class TallyDocuments(TallyHandler):
                 Daily.CHANGED_BY_WEEK: span.count(_first_days(changed, span, monday)),
                 Daily.CHANGED_BY_MONTH: span.count(_first_days(changed, span, _first_of_month)),
             },
+            first,
         )
 
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import date
 from itertools import accumulate
 
+from toft.core.ages import stamp
+from toft.core.ids import made_at
 from toft.dispatch import Daily, Held, Span, Tallied, Tally, TallyHandler
 from toft_work.catalog import CLOSED, WorkCatalog
 from toft_work.params import TASK
@@ -31,6 +33,7 @@ class TallyTasks(TallyHandler):
             rows = catalog.query(
                 "SELECT id, status, due, closed_at FROM tasks WHERE parent_id IS NULL"
             )
+        first = stamp(made_at(min(row["id"] for row in rows))) if rows else None
         away = self.away(TASK)
         rows = [row for row in rows if row["id"] not in away]
         days = len(span)
@@ -63,6 +66,7 @@ class TallyTasks(TallyHandler):
                 Daily.OPEN: list(accumulate(opened))[:days],
                 Daily.OVERDUE: list(accumulate(late))[:days],
             },
+            first,
         )
 
 

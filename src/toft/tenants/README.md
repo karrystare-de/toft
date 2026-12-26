@@ -256,8 +256,12 @@ off is counted as late by its new day, and one that was opened again as open all
 day gone by comes from its tables' own versions, so a table that was dropped is in none of them, and a day
 from before the oldest version that is kept is not known.
 
-**Last active** is when the last run in the level ended. To show, archive or colour a tenant is no work in
-it, and so doesn't count.
+A level is told from the day it was made on, or from the first thing in it: one that was restored on
+another computer keeps its weeks. A catalog that is gone from a level's folder by itself counts as one that
+was never made, so what it held is 0, as toft's own lists have nothing of it either.
+
+**Last active** is when the last run in the level ended; of one that was killed, or still runs, when it
+began. To show, archive or colour a tenant is no work in it, and so doesn't count.
 
 ### One week over all levels
 
@@ -269,7 +273,7 @@ toft tenant week "next week"            # or a day of it: 28 Dec, 2026-12-28
 `busy` has the meetings and time blocks of personal and of every tenant that is not archived, by this
 computer's clock: the day, from when until when, how long, and which level. Of an entry nothing else is
 told: no title, not whether it is a meeting or a time block, and not that it repeats. A deadline takes no
-time, so it is not in it. What personal's are, `toft --tenant personal schedule list` tells, and the
+time, so it is not in it. The first week that is told begins on 5 January 1970. What personal's are, `toft --tenant personal schedule list` tells, and the
 console's screen 34 shows them with their titles.
 
 A level whose entries could not all be read is in `unread`, with a warning: an hour that looks free may
