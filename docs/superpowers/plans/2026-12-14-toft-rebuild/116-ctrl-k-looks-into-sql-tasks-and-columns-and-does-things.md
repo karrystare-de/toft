@@ -7,7 +7,7 @@ do.
 **Blocked by:** 115 Go to a screen by keyboard, and open the thing itself, 117 One rule for
 finding words, with or without marks
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Console QoL", "What the screen review settled"
 
