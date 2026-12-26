@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import UTC, date, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
@@ -83,7 +83,8 @@ def occurrences(
     keys = [k for k in keys_of(row, from_, min(end, LAST) + timedelta(days=2)) if k not in changed]
     found = [occurrence(row, key, here) for key in keys]
     found += [occurrence(row, key, here, day) for key, day in changed.items() if not day.gone]
-    return sorted((o for o in found if o.span.on(start, end)), key=lambda o: (o.span.start, o.key))
+    shown = (one for one in found if one.span.on(start, end))
+    return sorted(shown, key=lambda one: (one.span.start.astimezone(UTC), one.key))
 
 
 def occurrence(row: EntryRow, key: date, here: ZoneInfo, day: DayRow | None = None) -> Occurrence:

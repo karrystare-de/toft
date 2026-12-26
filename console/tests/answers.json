@@ -1050,6 +1050,10 @@
         "module": "query"
       },
       {
+        "type": "schedule_entry",
+        "module": "schedule"
+      },
+      {
         "type": "task",
         "module": "work"
       },
@@ -3375,6 +3379,16 @@
           "help": "Remove a runtime into the tenant's trash, from where toft storage gc deletes it.",
           "tier": "S2",
           "does": "loses",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "schedule.create",
+          "help": "Add an entry: a meeting, a deadline or a time block.",
+          "tier": "S1",
+          "does": "changes",
           "changes_with": [],
           "in": "main",
           "kit": null,

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -159,8 +159,12 @@ class Read:
 
 
 def order(line: Line) -> tuple[Any, ...]:
-    """By the day it is shown under, the whole days first, then by the time."""
-    return (line["day"], not line["all_day"], line["start"], line["end"], line["title"])
+    """By the day it is shown under, the whole days first, then by the moment: an hour that comes
+    twice is in order too."""
+    timed = not line["all_day"]
+    ends = [datetime.fromisoformat(line[end]) for end in ("start", "end")]
+    moments = [f"{end.astimezone(UTC) if timed else end:%Y-%m-%dT%H:%M}" for end in ends]
+    return (line["day"], timed, *moments, line["title"])
 
 
 class List(ScheduleRead):

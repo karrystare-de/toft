@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.scoped_paths import Outside, OutsidePath
 from toft_schedule.catalog import Kind
 
 ENTRY = "schedule_entry"  # the artifact type
@@ -116,6 +117,30 @@ class RemoveParams(EntryParams):
     on: str | None = _on(WHICH_HELP)
     every: bool = field(default=False, metadata={"help": EVERY_HELP})
     seen: str | None = _given("The `edit` it had when you read it: refused when it has another.")
+
+
+@dataclass(frozen=True, kw_only=True)
+class ImportParams(Params):
+    file: OutsidePath = field(
+        metadata={
+            "help": "The calendar file: an .ics that a calendar exported, or an invitation. It "
+            "stays where it is.",
+            "positional": True,
+            "unrecorded": True,
+            "outside": Outside(),
+        }
+    )
+    dry_run: bool = field(
+        default=False, metadata={"help": "List what would be added, and add nothing."}
+    )
+    leave_out: list[str] | None = _given(
+        "Events not to add, each by its `key` in the list of --dry-run. Comma-separated, or "
+        "repeated."
+    )
+    seen: str | None = _given(
+        "The `seen` of the --dry-run you looked at: when the file was changed since, nothing is "
+        "added (FILE_CHANGED)."
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

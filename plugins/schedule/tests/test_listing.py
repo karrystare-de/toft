@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from .conftest import listed, new, ok, refused, remove, rows, runs, seen, show, update
+from .files import calendar, event, saved
 
 
 @pytest.mark.parametrize(
@@ -43,6 +44,14 @@ def test_the_order_is_that_of_the_day(s):
         "2026-12-24 08:00-08:45 Early",
         "2026-12-24 16:00-16:45 Late",
     ]
+
+
+def test_an_hour_that_comes_twice_is_in_order_too(s, tmp_path):
+    """03:15 by the summer's clock is the hour's second time, 02:15; a file can say which."""
+    new(s, "First", "2027-10-31", at="2:45", length="5 min")
+    second = event("DTSTART:20271031T011500Z\nDURATION:PT5M", title="Second")
+    s.dispatch("schedule.import", file=saved(tmp_path, calendar(second))).raise_for_error()
+    assert [one["title"] for one in listed(s, "2027-10-31")] == ["First", "Second"]
 
 
 def test_one_that_began_before_and_lasts_is_there_too(s):

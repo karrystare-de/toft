@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from datetime import date
+from datetime import UTC, date
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -32,9 +32,9 @@ def when_said(span: Span, today: date) -> str:
             return f"{first}, all day"
         return f"{first} to {day_said(span.last, today)}"
     start, end = f"{span.start:%H:%M}", f"{span.end:%H:%M}"
-    if span.start == span.end:
-        return f"{first} {start}"
-    if span.start.date() == span.end.date():
+    if span.start.astimezone(UTC) == span.end.astimezone(UTC):  # not by the clock alone, which
+        return f"{first} {start}"  # says 02:30 again an hour later when the clocks go back
+    if span.first == span.last:  # also until midnight
         return f"{first} {start}-{end}"
     return f"{first} {start} to {day_said(span.end.date(), today)} {end}"
 

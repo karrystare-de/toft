@@ -10,6 +10,7 @@ import pytest
 from toft.core.errors import ErrorCategory, HandlerError
 from toft_schedule.catalog import DayRow, EntryRow
 from toft_schedule.occurring import occurrences
+from toft_schedule.telling import when_said
 from toft_schedule.times import Time, length_text, parse_at, parse_length
 
 OSLO, NEW_YORK, SAIGON = (
@@ -242,3 +243,19 @@ def test_the_ends_of_the_calendar_break_nothing():
     row = entry("2999-12-31T23:00", 2880)
     assert shown(row, "2999-12-31", "2999-12-31") == ["2999-12-31 23:00"]
     assert timedelta(0) < row.time.span(SAIGON).end - row.time.span(SAIGON).start
+
+
+@pytest.mark.parametrize(
+    ("start", "length", "says"),
+    [
+        ("2026-12-24T14:30", 45, "Thu 24 Dec 14:30-15:15"),
+        ("2026-12-24T22:00", 120, "Thu 24 Dec 22:00-00:00"),
+        ("2026-12-24T22:00", 180, "Thu 24 Dec 22:00 to Fri 25 Dec 01:00"),
+        ("2026-12-24T14:30", 0, "Thu 24 Dec 14:30"),
+        # an hour that comes twice: an hour later it is the same time by the clock
+        ("2026-10-25T02:30", 60, "Sun 25 Oct 02:30-02:30"),
+    ],
+)
+def test_how_a_time_is_said(start, length, says):
+    time = Time(start=start, length=length, zone="Europe/Oslo")
+    assert when_said(time.span(ZoneInfo("Europe/Oslo")), date(2026, 12, 21)) == says
