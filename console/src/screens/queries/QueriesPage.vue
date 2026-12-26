@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// Screen 21: a level's saved queries, and personal's read-only beside them. A search is for names,
-// tags and the SQL itself. What is typed for it may be a value out of a query, so it is kept with
-// the visit, in the page's memory, and never in the address.
+// The second tab of screen 21: a level's saved queries, and personal's read-only beside them. A search
+// is for names, tags and the SQL itself. What is typed for it may be a value out of a query, so it is
+// kept with the visit, in the page's memory, and never in the address.
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import { useAsked } from '../../behind'
 import EmptyState from '../../components/EmptyState.vue'
@@ -16,7 +16,7 @@ import TypedCommand from '../../components/TypedCommand.vue'
 import { changeSaid } from '../../diff'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
-import { labelOf, notActive, pageIn } from '../../levels'
+import { labelOf, pageIn } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { piecesOf } from '../../marks'
 import { usePoll } from '../../poll'
@@ -24,17 +24,15 @@ import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import TagsCell from '../artifacts/TagsCell.vue'
-import { NEW, typedNew, typedOf } from './keeper'
+import { NEW, SCRATCH, typedNew, typedOf } from './keeper'
 import LastRunCell from './LastRunCell.vue'
-import NewQuery from './NewQuery.vue'
+import QueriesHead from './QueriesHead.vue'
 import { runsKnown } from './rows'
 import type { LastRuns, Library, Line } from './shapes'
 
 const props = defineProps<{ level: string }>()
-const router = useRouter()
 const name = computed(() => visible(labelOf(props.level)))
 const inTenant = computed(() => props.level !== 'personal')
-const fixed = computed(() => notActive(props.level))
 
 const { filters, pick, clear: clearTag } = useFilters(['tag'] as const)
 const tag = computed(() => filters.value.tag)
@@ -83,12 +81,6 @@ usePoll({
   whenShown: true,
   key: () => runsKnown.value,
 })
-const says = computed(() => {
-  const now = library.value
-  if (!now) return `The queries of ${name.value}.`
-  const own = `${now.own} ${now.own === 1 ? 'query' : 'queries'} of ${name.value}`
-  return inTenant.value ? `${own}, and ${now.personal} of Personal’s, read-only here.` : `${own}. Every tenant sees them, read-only.`
-})
 const isPersonals = (line: Line) => line.name.startsWith('personal:')
 const listed = (of: string) => library.value?.drafts.find((draft) => draft.of === of)
 // what this page has typed is what counts: the list may be of before it
@@ -102,24 +94,12 @@ const newDraft = computed(() => {
   return (typed === undefined ? listed(NEW) : typed) ?? null
 })
 /** Of queries that the list has no line for: what was typed is with them still. */
-const unlisted = computed(() => (library.value?.drafts ?? []).filter(({ of, status }) => of !== NEW && status !== 'active' && hasDraft(of)))
-
-const making = ref(false)
-function made(query: string): void {
-  making.value = false
-  void router.push(pageIn(props.level, 'queries', query))
-}
+const unlisted = computed(() => (library.value?.drafts ?? []).filter(({ of, status }) => of !== NEW && of !== SCRATCH && status !== 'active' && hasDraft(of)))
 </script>
 
 <template>
   <section class="page">
-    <div class="row">
-      <div class="grow">
-        <h1>Queries</h1>
-        <div class="muted">{{ says }}</div>
-      </div>
-      <KeyButton act="add" look="main" :unavailable="fixed" @press="making = true">New query…</KeyButton>
-    </div>
+    <QueriesHead :level="level" :library="library" main />
     <p v-if="newDraft">What you typed for a new query{{ newDraft.name ? `, ${visible(newDraft.name)},` : '' }} is not saved yet: New query has it.</p>
     <div class="row">
       <label class="field grow">
@@ -190,6 +170,5 @@ function made(query: string): void {
       <template v-for="(one, at) in unlisted" :key="one.of">{{ at ? ', ' : '' }}<RouterLink v-if="one.name" class="mono" :to="pageIn(level, 'artifacts', one.of)">{{ visible(one.name) }}</RouterLink><span v-else class="mono">{{ one.of }}</span> ({{ one.status ?? 'gone' }})</template>.
     </p>
     <p class="muted small">Each save keeps the text before it, so any two revisions can be compared. Reading this page records no run.</p>
-    <NewQuery v-if="making" :level="level" @cancel="making = false" @done="made" />
   </section>
 </template>

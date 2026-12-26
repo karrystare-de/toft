@@ -90,7 +90,7 @@ export const KEY_OF_WORDS: [keys: string, words: RegExp][] = [
   ['Alt+X', /^(Clear( filters)?$|All modules$|Show all\b|Show them all$|Show every (task|capture)$|Back to the order they came in$)/],
   ['Alt+M', /^(More\b(?=.)|Older (versions|runs)|Next .*rows|Show( \{.*)? more\b|older revision|rows|more$)/],
   ['Alt+R', /^(Run\b(?! a uv command)|Re-run\b|Doctor$)/],
-  ['Ctrl+S', /^Save( version| as rev.*)?$/],
+  ['Ctrl+S', /^Save( version| as rev.*| as query…)?$/],
 ]
 /** The key that a button with these words has, when the table has one for them. */
 export const wordsKey = (said: string): string | undefined => KEY_OF_WORDS.find(([, words]) => words.test(said))?.[0]

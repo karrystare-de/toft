@@ -28,6 +28,7 @@ import PromotePage from './screens/promote/PromotePage.vue'
 import QueriesAcross from './screens/queries/QueriesAcross.vue'
 import QueriesPage from './screens/queries/QueriesPage.vue'
 import QueryPage from './screens/queries/QueryPage.vue'
+import { ScratchPage } from './screens/queries/load'
 import PresetPage from './screens/runs/PresetPage.vue'
 import PresetsPage from './screens/runs/PresetsPage.vue'
 import RunPage from './screens/runs/RunPage.vue'
@@ -172,10 +173,11 @@ const ARTIFACTS: Screen = {
 const QUERIES: Screen = {
   number: 21,
   label: 'Queries',
-  path: 'queries',
-  about: 'Saved queries, an editor and the results.',
+  path: 'scratch',
+  about: 'SQL on a profile or the lakes, saved queries, and their rows.',
   pages: [
-    { path: 'queries', view: QueriesPage, title: 'Queries' },
+    { path: 'scratch', view: ScratchPage, title: 'Scratch' },
+    { path: 'queries', view: QueriesPage, title: 'Saved queries' },
     { path: 'queries/:name', view: QueryPage, title: 'Query' },
   ],
   across: QueriesAcross,

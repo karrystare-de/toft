@@ -289,6 +289,7 @@ def exchange_server(context: ssl.SSLContext) -> Iterator[ExchangeServer]:
 
     class Handler(BaseHTTPRequestHandler):  # one for each connection, which NTLM signs in
         protocol_version = "HTTP/1.1"
+        disable_nagle_algorithm = True  # else an answer's body waits 40 ms for its head's receipt
         login: Any = None
 
         def do_POST(self) -> None:

@@ -303,7 +303,7 @@ cur = s.dataset.fetch_many(sql="SELECT * FROM sales.orders", size=1000)
   `reconcile` stop the same way.
 - **One SELECT.** Anything else is `READ_ONLY_SQL`: two statements in one string, a WITH that
   changes data, COPY, ATTACH, SET. DuckDB tests the statement on the call's own connection,
-  before any view is made.
+  before any view is made. The hint names what changes a lake table: `dataset.write`.
 - **The sandbox.** DuckDB reads only the views: a file (`read_text`, a path in `read_csv`, a
   glob, the call's temp folder) is `SQL_SANDBOX_REFUSED`; no extension loads, and no Python
   variable is a table. Timestamps are in UTC. DuckDB spills only into `<temp>/duckdb` of the

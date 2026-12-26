@@ -12,7 +12,7 @@ import { forgetKeepers } from '../src/screens/queries/keeper'
 import { beside } from '../src/tabs'
 import { inPage } from '../src/undos'
 import { FILES_IT, SAMPLES } from './addresses'
-import { artifactOf, initiativeOf, REAL } from './answers'
+import { artifactOf, formOf, initiativeOf, REAL } from './answers'
 import { Calls } from './calling'
 import { type Answers, type Asked, carrying, close, hand, later, level, refused, settled, type ShownPage, START, undoneBy } from './page'
 
@@ -121,6 +121,15 @@ async function ran(page: ShownPage): Promise<void> {
   await page.press('Ctrl+Enter')
   await later(300)
 }
+const SCRATCH = `${AT}/scratch`
+/** The Scratch page on production, or over the lakes, whose one statement has no bind. */
+function scratch(profile: string | null, more: Answers = {}): Answers {
+  const typed = { ...QUERIES.typed.none.typed, of: 'scratch', name: null, status: null, engine: null, sql: 'select 1', edit: 1, run: { profile, size: 50, kinds: {} } }
+  return {
+    [SCRATCH]: REAL.scratch.page, [`${SCRATCH}/ran`]: REAL.scratch.ran, [`POST ${SCRATCH}/binds`]: { binds: [] }, [`${AT}/queries/scratch/typed`]: { typed }, [`POST ${AT}/queries/scratch/draft`]: QUERIES.typed.drafted,
+    [`POST ${SCRATCH}/rows`]: ({ body }: Asked) => ((body as { said?: boolean }).said === false ? REAL.scratch.asks : { ...REAL.scratch.open, started: 'C' }), [`${AT}/cursors/C`]: QUERIES.rows.opened, ...more,
+  }
+}
 /** The project while nothing runs in it: `operation` says of its dry run what it would do. */
 function project(operation: string, would: object, twice = false): Answers {
   const calls = new Calls()
@@ -226,6 +235,17 @@ export const FURTHER: State[] = [
   { name: 'rows that are sorted', address: '/l/acme/queries/orders', answers: rows, go: async (page) => { await ran(page); await page.click(page.the('[role=columnheader]', 'region')) } },
   { name: 'a word that is looked for in the rows', address: '/l/acme/queries/orders', answers: rows, go: async (page) => { await ran(page); page.the('[role=grid]', '').focus(); await page.press('Ctrl+F'); await page.fill('Find in the rows that came', 'EU') } },
   { name: 'the whole of a value', address: '/l/acme/queries/orders', answers: rows, go: async (page) => { await ran(page); page.the('[role=grid]', '').focus(); for (const keys of ['ArrowDown', 'ArrowRight', 'ArrowRight', 'Enter']) await page.press(keys) } },
+  { name: 'two texts of the Scratch page', address: '/l/acme/scratch', answers: () => {
+    let theirs = false
+    const mine = scratch('erp')
+    return { ...mine, [`${AT}/queries/scratch/typed`]: () => (theirs ? { typed: { ...QUERIES.typed.none.typed, of: 'scratch', sql: 'select 2', edit: 9 } } : mine[`${AT}/queries/scratch/typed`]), [`POST ${AT}/queries/scratch/draft`]: () => {
+      if (theirs) return QUERIES.typed.drafted
+      theirs = true
+      return said409(QUERIES.typed.stale)
+    } }
+  }, go: async (page) => { await write(page, ' -- mine', '.sql'); await later(2000) } },
+  { name: 'production open for the Scratch page', address: '/l/acme/scratch', answers: scratch('erp-prod'), go: async (page) => { await write(page, ' ', '.sql'); await page.press('Ctrl+Enter'); await later(600); await page.press('Enter'); await later(300) } },
+  { name: 'a change that the lakes refuse', address: '/l/acme/scratch', answers: scratch(null, { [`${AT}/cursors/C`]: REAL.scratch.lakes_change, [`${AT}/commands/dataset.write`]: formOf('storage.trash') }), go: async (page) => { await write(page, ' ', '.sql'); await page.press('Ctrl+Enter'); await later(300) } },
   { name: 'a runtime while nothing runs', address: '/l/acme/runtimes/dev', answers: { ...SAMPLES['runtimes/:name']?.answers, [`${AT}/runs/about`]: { runs: [], more: false } }, go: () => undefined },
   { name: 'a line to carry over', address: '/l/acme/daily', answers: { ...SAMPLES.daily?.answers, [`${AT}/daily`]: REAL.daily.offered, [`POST ${AT}/daily/carry`]: () => ({ ...REAL.daily.carried, ...undoneBy() }) }, go: () => undefined },
   { name: 'a run that goes on, and its log scrolled up', address: '/l/acme/runs/A', answers: going, go: (page) => page.press('F') },

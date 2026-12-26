@@ -44,6 +44,14 @@ class Source:
         self.run_id = new_id()
         self.thread: threading.Thread | None = None
         self.warns: tuple[Issue, ...] = ()
+        self.profiles: list[dict[str, Any]] = []  # as the vault has them
+
+    def read(self, operation: str, /, **params: Any) -> ExecutionResult:
+        assert operation == "vault.list"
+        return ExecutionResult(
+            run_id=new_id(), operation=operation, status=Status.SUCCESS,
+            report={"profiles": self.profiles},
+        )  # fmt: skip
 
     def _batch(self) -> ExecutionResult:
         self.waiting.set()
@@ -177,6 +185,35 @@ def test_a_second_press_while_a_batch_is_on_its_way_asks_for_nothing_more(hold):
     assert held.when(id_, "open", have=1)["batches"] == 2
     held.cursors.of("acme", id_).next(after=1)  # the same request, late
     assert held.at(id_, 2)["state"] == "open" and source.steps == ["open", "next"]
+
+
+@pytest.mark.parametrize("at", ["before the call", "before a row is shown"])
+def test_what_is_another_thing_than_its_page_was_asked_about_shows_no_row(hold, at):
+    source = Source([1], [2])
+    held = hold(source)
+    called = at == "before a row is shown"
+
+    def still(session: Any) -> None:
+        assert session is source
+        if bool(source.steps) == called:
+            raise HandlerError(ErrorCategory.CONFLICT, "PROFILE_CHANGED", "it changed", "Look.")
+
+    id_ = held.cursors.start("acme", None, "db.fetch_many", {}, "1", still=still)
+    now = held.when(id_, "ended")
+    assert (now["how"], now["error"].code) == ("failed", "PROFILE_CHANGED")
+    assert (now["batch"], now["rows"]) == (None, 0)
+    assert now["run_id"] == (source.run_id if called else None)
+    assert source.steps == (["open", "close"] if called else [])
+    until(lambda: source.closed)
+
+
+def test_it_is_looked_at_as_it_begins_and_no_more(hold):
+    source, looks = Source([1], [2]), []
+    held = hold(source)
+    id_ = held.cursors.start("acme", None, "db.fetch_many", {}, "1", still=looks.append)
+    held.when(id_, "open")
+    held.cursors.of("acme", id_).next(after=1)
+    assert held.when(id_, "ended", have=1)["how"] == "done" and len(looks) == 2
 
 
 def test_the_same_start_twice_is_one_cursor(hold):
@@ -662,6 +699,7 @@ def test_what_a_batch_warns_of_comes_to_the_page_with_it(start):
     source = Source([1], [2])
     source.warns = (Issue("RUNTIME_BUILT", "runtime default was built", "Nothing to do."),)
     row = {"name": "local", "platform": "sqlite", "environment": None}
+    source.profiles = [row]
     up = start({"vault.list": {"profiles": [row]}}, open_in=lambda level, environment: source)
     body = {"profile": "local", "size": 200, "binds": [], "once": "1", "sql": "SELECT 1"}
     began = up.browser.post("/api/levels/acme/query/orders/rows", body).json()

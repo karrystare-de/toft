@@ -14,8 +14,8 @@ concurrency:
 
 jobs:
   # Each system runs the unit tests in parts, on several runners at once, with these same steps
-  # (&test-steps); each step reads its part from the matrix. Linux runs them in five parts:
-  # in four, one took 304 s on a slow runner. Each part has its own check,
+  # (&test-steps); each step reads its part from the matrix. Linux runs them in six parts:
+  # in five, one took 303 s on a slow runner. Each part has its own check,
   # `test (ubuntu-latest, part I of N)`.
   ubuntu-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
@@ -25,8 +25,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        part: [1, 2, 3, 4, 5]
-        parts: [5]
+        part: [1, 2, 3, 4, 5, 6]
+        parts: [6]
     defaults:
       run:
         shell: bash
@@ -102,9 +102,9 @@ jobs:
           --part "$PART"
       # An adapter's faults show only through its driver. The SFTP and Exchange servers these
       # reach run in the test's process: they need no image and no network. Linux alone, as it
-      # has time to spare.
+      # has time to spare; conftest.py counts it when it deals the files (INTEGRATION).
       - name: SFTP and Exchange integration tests
-        if: steps.scope.outputs.skip != 'true' && matrix.os == 'ubuntu-latest' && matrix.part == 5
+        if: steps.scope.outputs.skip != 'true' && matrix.os == 'ubuntu-latest' && matrix.part == 6
         run: >-
           uv run pytest plugins/transfer plugins/mail -m "integration and (sftp or ews)"
           -n logical --dist worksteal

@@ -2,7 +2,9 @@
 // may be at the console's address. The proofs are worked out here as the design has them, and as
 // tests/unit/console/test_address.py does for the console.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createApp, defineComponent, ref } from 'vue'
 import { type Failure, get, inLevel, post, sayLast } from '../src/api'
+import { useLastWord } from '../src/lastword'
 import { loadStart } from '../src/levels'
 import { forgetConsole, fromConsole } from '../src/recognise'
 import { sendFile } from '../src/screens/library/sending'
@@ -163,17 +165,21 @@ const closes = (type: 'beforeunload' | 'pagehide') => {
   leaveAll(event)
   return event.defaultPrevented
 }
-it('keeps knowing its console while something waits, so that what was typed last goes with a page that closes', async () => {
-  const one = typed()
+/** Three seconds with nothing else asked. */
+async function quiet(): Promise<void> {
   // a proof is worked out beside the clock of the test, and the next question waits for it
   const verify = crypto.subtle.verify.bind(crypto.subtle)
   let proven = 0
   const spy = vi.spyOn(crypto.subtle, 'verify').mockImplementation((...given) => verify(...given).finally(() => { proven += 1 }))
-  for (let i = 0; i < 9; i += 1) { // three seconds with nothing else asked
+  for (let i = 0; i < 9; i += 1) {
     await vi.advanceTimersByTimeAsync(350)
     do await new Promise((over) => setImmediate(over)); while (proven < here.came.length)
   }
   spy.mockRestore()
+}
+it('keeps knowing its console while something waits, so that what was typed last goes with a page that closes', async () => {
+  const one = typed()
+  await quiet()
   expect(here.came.every(({ cookie }) => !cookie)).toBe(true)
   expect(here.came.length).toBeGreaterThan(3)
   here.came = []
@@ -196,15 +202,74 @@ it('does not ask on and on while nobody answers', async () => {
   expect(here.came).toHaveLength(1)
   atClose(one, false)
 })
-it('asks to stay, and sends nothing, when it can’t know who is there', () => {
+it('asks to stay, and sends nothing, when it can’t know who is there', async () => {
   const one = typed()
   const closed = vi.spyOn(one, 'closed')
   waits(3000)
+  here.at = stranger
   expect(closes('beforeunload')).toBe(true)
   closes('pagehide')
   sayLast('/api/calls/seen', { ids: [] })
-  expect([here.came, closed.mock.calls]).toEqual([[], []]) // nor does it take its text for sent
+  await new Promise((over) => setImmediate(over))
+  expect(here.came.filter(({ cookie, body }) => cookie || body)).toEqual([]) // who is there is all it asks
+  expect(closed.mock.calls).toEqual([]) // nor does it take its text for sent
   atClose(one, false)
+})
+
+const END = inLevel('acme', 'cursors', 'C', 'end')
+/** A part of the page that has something to say as it goes. */
+function shown() {
+  const has = ref(true)
+  const says = vi.fn(() => { if (has.value) sayLast(END, { why: 'left' }); has.value = false })
+  const app = createApp(defineComponent({ setup() { useLastWord(() => has.value, says); return () => null } }))
+  app.mount(document.createElement('div'))
+  return { has, says, app }
+}
+const goes = (type: 'beforeunload' | 'pagehide') => window.dispatchEvent(new Event(type, { cancelable: true }))
+it.each(['beforeunload', 'pagehide'] as const)('a page that closes says what it has to, however long nothing was asked: at %s', async (how) => {
+  const { app } = shown()
+  await quiet()
+  expect(here.came.length).toBeGreaterThan(3)
+  expect(here.came.every(({ cookie, body }) => !cookie && !body)).toBe(true)
+  here.came = []
+  goes(how)
+  expect(here.came).toMatchObject([{ path: END, cookie: true, body: '{"why":"left"}' }])
+  goes('pagehide')
+  expect(here.came).toHaveLength(1)
+  app.unmount()
+})
+it('asks nobody to prove itself for a page that has nothing to say, or was left', async () => {
+  const before = vi.getTimerCount()
+  const { has, app } = shown()
+  has.value = false
+  await quiet()
+  has.value = true
+  app.unmount()
+  await quiet()
+  expect([here.came, vi.getTimerCount()]).toEqual([[], before])
+})
+it('says nothing while the browser asks whether to stay', () => {
+  const { says, app } = shown()
+  const stays = (event: Event) => { event.preventDefault() }
+  window.addEventListener('beforeunload', stays)
+  goes('beforeunload')
+  window.removeEventListener('beforeunload', stays)
+  expect(says).not.toHaveBeenCalled()
+  goes('beforeunload')
+  expect(says).toHaveBeenCalledTimes(1)
+  app.unmount()
+})
+it('what is said as another screen shows comes to the console, once that has proved itself', async () => {
+  waits(5000)
+  sayLast(END, { why: 'left' })
+  await vi.waitFor(() => { expect(here.came).toHaveLength(2) })
+  expect(here.came).toMatchObject([{ path: '/api/start', cookie: false, body: null }, { path: END, cookie: true, body: '{"why":"left"}' }])
+  waits(5000)
+  here.at = stranger
+  sayLast(END, { why: 'left' })
+  await vi.waitFor(() => { expect(here.came).toHaveLength(3) })
+  await new Promise((over) => setImmediate(over))
+  expect(here.came.slice(2)).toMatchObject([{ path: '/api/start', cookie: false, body: null }])
 })
 
 // -- a file ---------------------------------------------------------------------------------------

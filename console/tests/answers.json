@@ -5679,6 +5679,7 @@
           "finished_at": "2026-12-22T14:00:07.000+00:00",
           "opened_by": "script",
           "parent_operation": null,
+          "handed_by": null,
           "contract_id": "01K00000000000000000000087",
           "broken": null,
           "refused": false
@@ -5691,6 +5692,7 @@
           "finished_at": "2026-12-22T14:00:07.000+00:00",
           "opened_by": "script",
           "parent_operation": null,
+          "handed_by": null,
           "contract_id": null,
           "broken": null,
           "refused": false
@@ -5703,6 +5705,7 @@
           "finished_at": "2026-12-22T14:00:07.000+00:00",
           "opened_by": "script",
           "parent_operation": null,
+          "handed_by": null,
           "contract_id": null,
           "broken": null,
           "refused": false
@@ -5715,6 +5718,7 @@
           "finished_at": "2026-12-22T14:00:07.000+00:00",
           "opened_by": "script",
           "parent_operation": null,
+          "handed_by": null,
           "contract_id": null,
           "broken": null,
           "refused": false
@@ -5727,6 +5731,7 @@
           "finished_at": "2026-12-22T14:00:07.000+00:00",
           "opened_by": "script",
           "parent_operation": null,
+          "handed_by": null,
           "contract_id": null,
           "broken": null,
           "refused": false
@@ -5739,6 +5744,7 @@
           "finished_at": "2026-12-22T14:00:07.000+00:00",
           "opened_by": "script",
           "parent_operation": null,
+          "handed_by": null,
           "contract_id": null,
           "broken": null,
           "refused": false
@@ -5754,6 +5760,7 @@
           "finished_at": "2026-12-22T14:00:07.000+00:00",
           "opened_by": "script",
           "parent_operation": null,
+          "handed_by": null,
           "broken": "3:1"
         }
       },
@@ -17360,6 +17367,181 @@
       "warnings": []
     }
   },
+  "scratch": {
+    "page": {
+      "profiles": [
+        {
+          "name": "erp",
+          "environment": "dev",
+          "classification": "internal",
+          "has_secret": false,
+          "production": false,
+          "engine": "sqlite"
+        },
+        {
+          "name": "erp-prod",
+          "environment": "prod",
+          "classification": "confidential",
+          "has_secret": false,
+          "production": true,
+          "engine": "sqlite"
+        }
+      ],
+      "left_s": null,
+      "warnings": []
+    },
+    "held": {
+      "profiles": [
+        {
+          "name": "erp",
+          "environment": "dev",
+          "classification": "internal",
+          "has_secret": false,
+          "production": false,
+          "engine": "sqlite"
+        },
+        {
+          "name": "erp-prod",
+          "environment": "prod",
+          "classification": "confidential",
+          "has_secret": false,
+          "production": true,
+          "engine": "sqlite"
+        }
+      ],
+      "left_s": 1800.0,
+      "warnings": []
+    },
+    "binds": {
+      "binds": [
+        "day"
+      ],
+      "warnings": []
+    },
+    "asks": {
+      "problems": [],
+      "asks": [
+        "This reads production: `erp-prod` is a profile of prod."
+      ],
+      "started": null,
+      "yes": {
+        "id": "YES",
+        "left_s": null,
+        "holds_s": 1800.0
+      },
+      "profile": {
+        "name": "erp-prod",
+        "environment": "prod",
+        "classification": "confidential",
+        "has_secret": false,
+        "production": true,
+        "engine": "sqlite"
+      },
+      "warnings": []
+    },
+    "open": {
+      "problems": [],
+      "asks": [],
+      "started": "2026-12-22 14:00:00",
+      "yes": {
+        "id": "YES",
+        "left_s": 1800.0,
+        "holds_s": 1800.0
+      },
+      "profile": {
+        "name": "erp-prod",
+        "environment": "prod",
+        "classification": "confidential",
+        "has_secret": false,
+        "production": true,
+        "engine": "sqlite"
+      },
+      "warnings": []
+    },
+    "begun": {
+      "problems": [],
+      "asks": [],
+      "started": "2026-12-22 14:00:00",
+      "yes": null,
+      "profile": {
+        "name": "erp",
+        "environment": "dev",
+        "classification": "internal",
+        "has_secret": false,
+        "production": false,
+        "engine": "sqlite"
+      },
+      "warnings": []
+    },
+    "change": {
+      "error": {
+        "code": "READ_ONLY_SQL",
+        "message": "line 2: the SQL holds more than one statement: a run is of one",
+        "hint": "A fetch or a download runs one query, read-only: SELECT ... or WITH ... SELECT ..., with no PL/SQL, no sequence's NEXTVAL, and nothing that changes, sets or calls anything. Change data with the database's own tools.",
+        "at": {
+          "line": 2,
+          "column": 1,
+          "length": 6
+        }
+      }
+    },
+    "lakes_change": {
+      "state": "ended",
+      "how": "failed",
+      "idle_s": 480.0,
+      "error": {
+        "code": "READ_ONLY_SQL",
+        "message": "a DELETE statement cannot run here: only one SELECT may",
+        "hint": "Pass exactly one SELECT statement (a WITH ... SELECT is one): no ;-joined statements, and nothing that changes, sets, loads or attaches anything. A lake table changes by a write: dataset.write puts rows in it (toft dataset write --help)."
+      },
+      "run_id": "01K00000000000000000000283",
+      "batches": 0,
+      "rows": 0,
+      "batch": null,
+      "warnings": []
+    },
+    "ran": {
+      "texts": [
+        {
+          "sql": "delete from sales.orders",
+          "whole": true,
+          "profile": null,
+          "environment": null,
+          "run_id": "01K00000000000000000000283",
+          "status": "failed",
+          "started_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "sql": "select id from orders",
+          "whole": true,
+          "profile": "erp",
+          "environment": "dev",
+          "run_id": "01K00000000000000000000282",
+          "status": "running",
+          "started_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "sql": "select count(*) as n\nfrom orders",
+          "whole": true,
+          "profile": "erp-prod",
+          "environment": "prod",
+          "run_id": "01K00000000000000000000281",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "sql": "select 'x' as a -- password=<redacted>",
+          "whole": false,
+          "profile": "erp",
+          "environment": "dev",
+          "run_id": "01K00000000000000000000280",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
+      "warnings": []
+    }
+  },
   "changes": [
     {
       "run_id": "run_id-0",
@@ -18089,51 +18271,9 @@
     },
     "made": {
       "note": {
-        "id": "01K00000000000000000000281",
+        "id": "01K00000000000000000000285",
         "name": "Sales load <b>failed</b> with ORA-01555",
         "kind": "note",
-        "tags": [],
-        "added": true,
-        "level": "acme",
-        "undo": "01K00000000000000000000280",
-        "runs_made": [
-          {
-            "run_id": "01K00000000000000000000280",
-            "level": "acme",
-            "operation": "inbox.capture",
-            "at": "2026-12-22T14:00:00.000+00:00",
-            "undoable": true
-          }
-        ],
-        "warnings": []
-      },
-      "task": {
-        "id": "01K00000000000000000000283",
-        "name": "Ask the DBA",
-        "kind": "task",
-        "due": "2031-01-24",
-        "priority": "high",
-        "tags": [
-          "oracle"
-        ],
-        "added": true,
-        "level": "acme",
-        "undo": "01K00000000000000000000282",
-        "runs_made": [
-          {
-            "run_id": "01K00000000000000000000282",
-            "level": "acme",
-            "operation": "inbox.capture",
-            "at": "2026-12-22T14:00:00.000+00:00",
-            "undoable": true
-          }
-        ],
-        "warnings": []
-      },
-      "idea": {
-        "id": "01K00000000000000000000285",
-        "name": "What if the load ran by SCN",
-        "kind": "idea",
         "tags": [],
         "added": true,
         "level": "acme",
@@ -18149,11 +18289,15 @@
         ],
         "warnings": []
       },
-      "link": {
+      "task": {
         "id": "01K00000000000000000000287",
-        "name": "docs.example.com/slots",
-        "kind": "link",
-        "tags": [],
+        "name": "Ask the DBA",
+        "kind": "task",
+        "due": "2031-01-24",
+        "priority": "high",
+        "tags": [
+          "oracle"
+        ],
         "added": true,
         "level": "acme",
         "undo": "01K00000000000000000000286",
@@ -18168,12 +18312,11 @@
         ],
         "warnings": []
       },
-      "log": {
+      "idea": {
         "id": "01K00000000000000000000289",
-        "name": "Daily log 2026-12-22",
-        "kind": "log",
-        "day": "2026-12-22",
-        "at": "2026-12-22T14:00:00.000+00:00",
+        "name": "What if the load ran by SCN",
+        "kind": "idea",
+        "tags": [],
         "added": true,
         "level": "acme",
         "undo": "01K00000000000000000000288",
@@ -18188,17 +18331,56 @@
         ],
         "warnings": []
       },
-      "file": {
+      "link": {
         "id": "01K00000000000000000000291",
-        "name": "2026-12-22 14.00.png",
-        "kind": "file",
-        "bytes": 16,
+        "name": "docs.example.com/slots",
+        "kind": "link",
+        "tags": [],
         "added": true,
         "level": "acme",
         "undo": "01K00000000000000000000290",
         "runs_made": [
           {
             "run_id": "01K00000000000000000000290",
+            "level": "acme",
+            "operation": "inbox.capture",
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "undoable": true
+          }
+        ],
+        "warnings": []
+      },
+      "log": {
+        "id": "01K00000000000000000000293",
+        "name": "Daily log 2026-12-22",
+        "kind": "log",
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "added": true,
+        "level": "acme",
+        "undo": "01K00000000000000000000292",
+        "runs_made": [
+          {
+            "run_id": "01K00000000000000000000292",
+            "level": "acme",
+            "operation": "inbox.capture",
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "undoable": true
+          }
+        ],
+        "warnings": []
+      },
+      "file": {
+        "id": "01K00000000000000000000295",
+        "name": "2026-12-22 14.00.png",
+        "kind": "file",
+        "bytes": 16,
+        "added": true,
+        "level": "acme",
+        "undo": "01K00000000000000000000294",
+        "runs_made": [
+          {
+            "run_id": "01K00000000000000000000294",
             "level": "acme",
             "operation": "inbox.capture_file",
             "at": "2026-12-22T14:00:00.000+00:00",
@@ -18219,7 +18401,7 @@
           "suggested": null,
           "initiative": null,
           "why": null,
-          "id": "01K00000000000000000000292",
+          "id": "01K00000000000000000000296",
           "type": "document",
           "initiative_id": null
         },
@@ -18232,7 +18414,7 @@
           "suggested": "file",
           "initiative": null,
           "why": "it is a file",
-          "id": "01K00000000000000000000291",
+          "id": "01K00000000000000000000295",
           "type": "library_file",
           "initiative_id": null
         },
@@ -18245,7 +18427,7 @@
           "suggested": "reference",
           "initiative": null,
           "why": "it is a link",
-          "id": "01K00000000000000000000287",
+          "id": "01K00000000000000000000291",
           "type": "document",
           "initiative_id": null
         },
@@ -18258,7 +18440,7 @@
           "suggested": "idea",
           "initiative": null,
           "why": "it was captured as one",
-          "id": "01K00000000000000000000285",
+          "id": "01K00000000000000000000289",
           "type": "document",
           "initiative_id": null
         },
@@ -18271,7 +18453,7 @@
           "suggested": "task",
           "initiative": null,
           "why": "it is a task",
-          "id": "01K00000000000000000000283",
+          "id": "01K00000000000000000000287",
           "type": "task",
           "initiative_id": null
         },
@@ -18284,7 +18466,7 @@
           "suggested": "problem",
           "initiative": null,
           "why": "it says that something failed",
-          "id": "01K00000000000000000000281",
+          "id": "01K00000000000000000000285",
           "type": "document",
           "initiative_id": null
         }
@@ -18314,7 +18496,7 @@
       "dry_run": true,
       "captures": [
         {
-          "id": "01K00000000000000000000292",
+          "id": "01K00000000000000000000296",
           "name": "The DBA team sits on floor 3",
           "was": "note",
           "now": null,
@@ -18323,7 +18505,7 @@
           "why": "nothing is suggested for it"
         },
         {
-          "id": "01K00000000000000000000291",
+          "id": "01K00000000000000000000295",
           "name": "2026-12-22 14.00.png",
           "was": "file",
           "now": "file",
@@ -18332,7 +18514,7 @@
           "why": null
         },
         {
-          "id": "01K00000000000000000000287",
+          "id": "01K00000000000000000000291",
           "name": "docs.example.com/slots",
           "was": "reference",
           "now": "reference",
@@ -18341,7 +18523,7 @@
           "why": null
         },
         {
-          "id": "01K00000000000000000000285",
+          "id": "01K00000000000000000000289",
           "name": "What if the load ran by SCN",
           "was": "idea",
           "now": "idea",
@@ -18350,7 +18532,7 @@
           "why": null
         },
         {
-          "id": "01K00000000000000000000283",
+          "id": "01K00000000000000000000287",
           "name": "Ask the DBA",
           "was": "task",
           "now": "task",
@@ -18359,7 +18541,7 @@
           "why": null
         },
         {
-          "id": "01K00000000000000000000281",
+          "id": "01K00000000000000000000285",
           "name": "Sales load <b>failed</b> with ORA-01555",
           "was": "note",
           "now": "problem",
@@ -18382,7 +18564,7 @@
       "dry_run": false,
       "captures": [
         {
-          "id": "01K00000000000000000000292",
+          "id": "01K00000000000000000000296",
           "name": "The DBA team sits on floor 3",
           "was": "note",
           "now": null,
@@ -18391,7 +18573,7 @@
           "why": "nothing is suggested for it"
         },
         {
-          "id": "01K00000000000000000000291",
+          "id": "01K00000000000000000000295",
           "name": "2026-12-22 14.00.png",
           "was": "file",
           "now": "file",
@@ -18400,7 +18582,7 @@
           "why": null
         },
         {
-          "id": "01K00000000000000000000287",
+          "id": "01K00000000000000000000291",
           "name": "docs.example.com/slots",
           "was": "reference",
           "now": "reference",
@@ -18409,7 +18591,7 @@
           "why": null
         },
         {
-          "id": "01K00000000000000000000285",
+          "id": "01K00000000000000000000289",
           "name": "What if the load ran by SCN",
           "was": "idea",
           "now": "idea",
@@ -18418,7 +18600,7 @@
           "why": null
         },
         {
-          "id": "01K00000000000000000000283",
+          "id": "01K00000000000000000000287",
           "name": "Ask the DBA",
           "was": "task",
           "now": "task",
@@ -18427,7 +18609,7 @@
           "why": null
         },
         {
-          "id": "01K00000000000000000000281",
+          "id": "01K00000000000000000000285",
           "name": "Sales load <b>failed</b> with ORA-01555",
           "was": "note",
           "now": "problem",
@@ -18436,10 +18618,10 @@
           "why": null
         }
       ],
-      "undo": "01K00000000000000000000293",
+      "undo": "01K00000000000000000000297",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000293",
+          "run_id": "01K00000000000000000000297",
           "level": "acme",
           "operation": "inbox.sort",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -18460,7 +18642,7 @@
       "dry_run": false,
       "captures": [
         {
-          "id": "01K00000000000000000000292",
+          "id": "01K00000000000000000000296",
           "name": "The DBA team sits on floor 3",
           "was": "note",
           "now": "trash",
@@ -18469,10 +18651,10 @@
           "why": null
         }
       ],
-      "undo": "01K00000000000000000000294",
+      "undo": "01K00000000000000000000298",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000294",
+          "run_id": "01K00000000000000000000298",
           "level": "acme",
           "operation": "inbox.delete",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -18485,7 +18667,7 @@
       "error": {
         "code": "SECRET_IN_TEXT",
         "message": "the title looks like it holds a secret (a password, a token, a key or a connection string), and an artifact keeps what it is given",
-        "hint": "Leave the credential out: keep it in the vault (toft vault) and name or describe the artifact without it. (child run 01K00000000000000000000295; failed 2 levels down, in run 01K00000000000000000000296)"
+        "hint": "Leave the credential out: keep it in the vault (toft vault) and name or describe the artifact without it. (child run 01K00000000000000000000299; failed 2 levels down, in run 01K00000000000000000000300)"
       }
     },
     "counts": {

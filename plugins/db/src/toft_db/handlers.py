@@ -48,12 +48,13 @@ from toft_db.params import (
     FileParams,
     ListParams,
     ProbeParams,
+    ScreenParams,
     ShowParams,
     SourceParams,
     Verb,
 )
 from toft_db.platforms import SERVERS, Platform, layered, platform_of
-from toft_db.queries import screen_sql, validate_binds
+from toft_db.queries import refuse_changes, screen_sql, validate_binds
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -351,6 +352,26 @@ def query_rows(
         yield from db.query(p.sql, p.binds, warnings, first)
 
 
+class Screen(Handler):
+    """Say whether a text only reads: READ_ONLY_SQL for one that shows it does more.
+
+    It is told by the text alone, with no profile and no server: the console asks it before it asks
+    a person for a yes on production. What a function that the text calls does, no text tells: the
+    connection refuses a write, and the login does what is left (the plugin's README)."""
+
+    name = "db.screen"
+    module = MODULE_NAME
+    params_cls = ScreenParams
+    safety_tier = "S0"
+    reads_only = True
+    hidden = True
+    history_keys = ()
+
+    def on_handle(self, request: Request[ScreenParams]) -> Outcome:
+        refuse_changes(request.params.sql, request.params.platform)
+        return Outcome(report={})
+
+
 class Download(Handler):
     """Write the rows of a query, or the DDL of objects, as files into a scope.
 
@@ -461,6 +482,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     Show,
     Sqlite,
     *DbFetch.verbs(),
+    Screen,
     Download,
     connector_schema_handler(MODULE_NAME),
 )
