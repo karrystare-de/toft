@@ -110,7 +110,11 @@ class ListParams(Params):
         default=None, metadata={"help": "Only this status (default: every one)."}
     )
     name: str | None = field(
-        default=None, metadata={"help": "Part of the name, any case.", "unrecorded": True}
+        default=None,
+        metadata={
+            "help": "Words of the name, in any order and case, with or without their marks.",
+            "unrecorded": True,
+        },
     )
     archived: bool = field(
         default=False,
@@ -132,7 +136,10 @@ class CountsParams(Params):
 class NamesParams(Params):
     typed: str = field(
         default="",
-        metadata={"help": "Only the names that start with this, any case.", "unrecorded": True},
+        metadata={
+            "help": "Only the names with these words, those that start so first.",
+            "unrecorded": True,
+        },
     )
 
 

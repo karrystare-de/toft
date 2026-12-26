@@ -8,6 +8,7 @@ import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { followLost } from '../../focus'
 import { useFilterKey } from '../../keys'
+import { holds, wordsOf } from '../../marks'
 import { visible } from '../../text'
 import { startedAt } from '../../time'
 import JobCard from './JobCard.vue'
@@ -38,8 +39,8 @@ function clear(): void {
   textBox.value?.focus()
 }
 const fit = computed(() => {
-  const word = isWide.value ? text.value.trim().toLowerCase() : ''
-  return word ? all.value.filter(({ name, type }) => `${name} ${type}`.toLowerCase().includes(word)) : all.value
+  const words = isWide.value ? wordsOf(text.value) : []
+  return words.length ? all.value.filter(({ name, type }) => holds(`${name} ${type}`, words)) : all.value
 })
 const lines = computed(() => fit.value.slice(0, MOST))
 const nothing = 'null' // of a column with no value at all

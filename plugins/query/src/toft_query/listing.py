@@ -3,9 +3,10 @@ description, tags) and the query catalog (engine, latest revision), and those th
 word searched for.
 
 A word is looked for as part of a name, a description or a tag, and as whole words of the
-latest revision's SQL, through the catalog's search index, in any case and without accents. The
-best first: a query whose name holds more of the words, then more of them in its tags or
-description, then the SQL as the search index ranks it, then by name."""
+latest revision's SQL, through the catalog's search index, in any case and with or without its
+marks. The best first: a query that has the marks as they were typed, then one whose name holds
+more of the words, then more of them in its tags or description, then the SQL as the search index
+ranks it, then by name."""
 
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.personal import read_levels
-from toft.core.search import without_accents
+from toft.core.search import Typed, folded, snippet_of
 from toft.dispatch.named import NamedArtifact
 from toft_query.catalog import NO_CHANGE, Change, QueryCatalog, QueryRow
 from toft_query.saved import UPGRADE, SavedQueries, unfinished
@@ -63,13 +64,13 @@ class Listed:
 
     @cached_property
     def name_key(self) -> str:
-        return without_accents(self.artifact.name.name)
+        return folded(self.artifact.name.name)
 
     @cached_property
     def said_keys(self) -> tuple[str, ...]:
         """What the owner says of it: its description and its tags."""
         said = (self.artifact.description or "", *self.artifact.tags)
-        return tuple(without_accents(text) for text in said)
+        return tuple(folded(text) for text in said)
 
 
 @dataclass(frozen=True)
@@ -82,9 +83,11 @@ class Level:
 
 @dataclass(frozen=True)
 class Hit:
-    """A query that holds every word, and its SQL around those it holds (None: none of them)."""
+    """A query that holds every word, whether it has the marks that were typed, and its SQL around
+    the words it holds (None: none of them)."""
 
     query: Listed
+    as_typed: bool
     snippet: str | None
 
 
@@ -108,9 +111,7 @@ def levels(saved: SavedQueries, warnings: list[Issue]) -> Iterator[Level]:
 def found(level: Level, words: Sequence[str], limit: int) -> list[Hit]:
     """The level's queries that hold every one of `words`, the best first, up to `limit`."""
     catalog, left = level.catalog, level.queries
-    if limit < 1:
-        return []
-    keys = {without_accents(word): word for word in words}
+    keys = {folded(word): word for word in words}
     for key, word in keys.items():
         if not left:
             return []
@@ -118,19 +119,29 @@ def found(level: Level, words: Sequence[str], limit: int) -> list[Hit]:
         left = [q for q in left if q.artifact.id in in_sql or key in q.name_key or _said(q, key)]
     marked = list(keys.values())[:RANKED_WORDS]
     ranks = catalog.ranked(marked) if catalog is not None else {}
+    typed = Typed(words)
 
-    def order(q: Listed) -> tuple[int, int, float, str]:
+    def sql_of(q: Listed) -> str | None:
+        return catalog.indexed(q.artifact.id) if catalog and q.artifact.id in ranks else None
+
+    def as_typed(q: Listed) -> bool:
+        said = "\n".join((q.artifact.name.name, q.artifact.description or "", *q.artifact.tags))
+        return typed.in_text(said) or bool(sql := sql_of(q)) and typed.in_text(f"{said}\n{sql}")
+
+    has_marks = {q.artifact.id: as_typed(q) for q in left}
+
+    def order(q: Listed) -> tuple[bool, int, int, float, str]:
         in_name = sum(key in q.name_key for key in keys)
         said = sum(_said(q, key) for key in keys)
-        return -in_name, -said, ranks.get(q.artifact.id, 0.0), q.name_key  # bm25 is below 0
+        rank = ranks.get(q.artifact.id, 0.0)  # bm25 is below 0
+        return not has_marks[q.artifact.id], -in_name, -said, rank, q.name_key
 
     best = sorted(left, key=order)[:limit]
-    return [Hit(q, _snippet(catalog, q, marked) if q.artifact.id in ranks else None) for q in best]
+    return [
+        Hit(q, has_marks[q.artifact.id], snippet_of(sql, marked) if (sql := sql_of(q)) else None)
+        for q in best
+    ]
 
 
 def _said(query: Listed, key: str) -> bool:
     return any(key in said for said in query.said_keys)
-
-
-def _snippet(catalog: QueryCatalog | None, query: Listed, words: Sequence[str]) -> str | None:
-    return None if catalog is None else catalog.snippet(query.artifact.id, words)

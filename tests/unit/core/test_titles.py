@@ -46,6 +46,11 @@ def test_the_closest_title_holds_what_was_typed_or_is_a_letter_away():
     assert closest("Orcale SCN", ["personal:Oracle SCN"]) == "Did you mean `personal:Oracle SCN`?"
 
 
+@pytest.mark.parametrize("typed", ["doi soat", "Đối soat", "ĐỐI SOÁT"])
+def test_the_closest_title_is_found_without_its_marks(typed):
+    assert closest(typed, ["Kho", "Đối soát đơn hàng"]) == "Did you mean `Đối soát đơn hàng`?"
+
+
 def test_what_artifacts_refused_speaks_of_a_title():
     secret = HandlerError(ErrorCategory.INVALID_INPUT, "SECRET_IN_TEXT", "`name` holds one", "Hint")
     assert of_title(secret).message == "the title holds one" and of_title(secret).hint == "Hint"

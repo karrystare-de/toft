@@ -89,7 +89,7 @@ class UseHere(Handler):
 
 @dataclass(frozen=True, kw_only=True)
 class PersonalThingsParams(Params):
-    typed: str = field(default="", metadata={"help": "How the name starts.", "unrecorded": True})
+    typed: str = field(default="", metadata={"help": "Words of the name.", "unrecorded": True})
 
 
 class PersonalThings(Handler):
