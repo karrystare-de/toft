@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One template, on screen 14: its text, its fields, what a new document of it is like, and its
 // versions. What is typed is its draft until Save, which changes no document that is there.
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -10,6 +10,7 @@ import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import SaidWords from '../../components/SaidWords.vue'
+import WarningList from '../../components/WarningList.vue'
 import { focusIfLost } from '../../focus'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { visible } from '../../text'
@@ -23,7 +24,7 @@ import TemplateFields from './TemplateFields.vue'
 import TemplateText from './TemplateText.vue'
 import TemplateVersions from './TemplateVersions.vue'
 import { useCopying } from './using'
-import { useWorking } from './working'
+import { isSameField, type Own, useWorking } from './working'
 
 const props = defineProps<{ level: string; name: string }>()
 const router = useRouter()
@@ -62,6 +63,17 @@ const problem = computed((): { said: string; how: string; does: string | null; f
 })
 watch(problem, (now) => { if (!now) tried.value = false })
 const cannotSave = computed(() => working.fixed ?? working.making ?? (working.meanwhile ? 'Another one is used since you began: read it, then save yours over it' : working.isTyped ? null : 'Nothing to save'))
+/** The fields of the one that is used now that a save over it takes out, and those it has otherwise. */
+const over = computed(() => {
+  const [theirs, mine] = [working.saved.own, working.now.own]
+  const ofMine = (name: string) => mine.find((one) => one.name === name)
+  return {
+    theirs, gone: theirs.filter(({ name }) => !ofMine(name)),
+    others: theirs.filter((one) => { const its = ofMine(one.name); return its && !isSameField(its, one) }),
+  }
+})
+const namesOf = (fields: readonly Own[]) => `${fields.length === 1 ? 'field' : 'fields'} ${fields.map(({ name }) => visible(name)).join(' and ')}`
+const saidOf = ({ name, choices, default: starts, help }: Own) => visible([`${name}: ${choices.join(', ')}`, `starts as ${starts}`, help].filter(Boolean).join(' · '))
 async function save(over?: number): Promise<void> {
   tried.value = !!problem.value
   if (!tried.value) await working.save(over ?? Number(working.draft.text?.was.after ?? working.version))
@@ -71,6 +83,10 @@ function mend(): void {
   if (fix) textBox.value?.put(fix)
 }
 const toSave = () => focusIfLost(saveButton.value)
+function closeWarnings(): void {
+  working.close()
+  void nextTick(toSave)
+}
 async function drop(): Promise<void> {
   if (await working.draft.discard()) toSave()
 }
@@ -124,7 +140,12 @@ async function useHere(): Promise<void> {
       </KeptBox>
       <div v-if="working.meanwhile" class="error" role="alert">
         <div class="error-said"><b>The template was changed since you began.</b> {{ page.own ? `Version ${page.version} is used now.` : 'The built-in one is used now.' }} What you typed is not saved, and is still here.</div>
-        <details><summary>What it says now</summary><pre class="template-now">{{ visible(page.text) }}</pre></details>
+        <div v-if="over.gone.length">Yours has not its {{ namesOf(over.gone) }}: a save over it takes {{ over.gone.length === 1 ? 'that' : 'them' }} out.</div>
+        <div v-if="over.others.length">Its {{ namesOf(over.others) }} {{ over.others.length === 1 ? 'is another one' : 'are others' }} than yours.</div>
+        <details>
+          <summary>What it says now</summary><pre class="template-now">{{ visible(page.text) }}</pre>
+          <template v-if="over.gone.length || over.others.length"><div class="muted small">Its fields</div><ul><li v-for="field in over.theirs" :key="field.name">{{ saidOf(field) }}</li></ul></template>
+        </details>
         <div class="row"><KeyButton act="mine" :unavailable="working.fixed ?? working.making" @press="save(working.version)">Save mine over it</KeyButton></div>
       </div>
       <div v-else-if="tried && problem" class="error" role="alert">
@@ -133,6 +154,10 @@ async function useHere(): Promise<void> {
         <div v-if="problem.does" class="row"><KeyButton act="yes" @press="mend">{{ problem.does }}</KeyButton></div>
       </div>
       <ErrorBox v-if="working.refused" :issue="working.refused" />
+      <div v-if="working.warnings.length" class="template-besides" role="alert">
+        <WarningList :warnings="working.warnings" />
+        <KeyButton alike small @press="closeWarnings">Close<span class="hidden"> what the save said</span></KeyButton>
+      </div>
       <div class="template-side">
         <div class="stack">
           <TemplateText ref="textBox" v-model="text" :working="working" :name="called" />

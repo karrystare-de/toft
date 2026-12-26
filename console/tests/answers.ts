@@ -353,6 +353,8 @@ interface Real {
     unknown: { error: Issue }
     unnamed: { error: Issue }
     changed: { error: Issue }
+    /** A save that leaves out sections that toft itself reads. */
+    warned: TemplateSaved & { warnings: Issue[] }
     reset: Omit<TemplateSaved, 'version'> & Warned
   }
   notebooks: {

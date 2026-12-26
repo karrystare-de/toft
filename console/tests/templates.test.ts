@@ -140,6 +140,36 @@ describe('what is typed', () => {
     await later(100)
     expect(saves(page)).toEqual([{ text: `${TEXT}\nMine\n`, after: 3 }])
   })
+  it('says which fields of the other one go, before its writer goes over it', async () => {
+    const page = await show()
+    await page.press('Alt+F')
+    await page.fill('Its name', 'mine')
+    await page.fill('One of', 'x, y')
+    await later(600)
+    await page.press('Ctrl+Enter')
+    const theirs = { name: 'theirs', help: 'What they say', choices: ['a', 'b'], default: 'b', own: true }
+    const others = SAID.page.fields.map((one) => (one.own ? { ...one, choices: ['kept', 'gone'] } : one))
+    page.answers[`${AT}/decision`] = { ...SAID.page, version: 3, fields: [...others, theirs] }
+    await later(11_000)
+    const box = () => page.all('.error[role=alert]')[0]?.textContent ?? ''
+    expect(box()).toContain('Yours has not its field theirs: a save over it takes that out.')
+    expect(box()).toContain('Its field outcome is another one than yours.')
+    expect(box()).toContain('theirs: a, b · starts as b · What they say')
+    await click(page, 'Save mine over it')
+    await later(100)
+    expect(saves(page)).toEqual([expect.objectContaining({ fields: { mine: 'x|y', outcome: 'kept|dropped' }, drop: ['theirs'], after: 3 })])
+  })
+  it('says nothing of fields when only a text was typed: those stay as they are used', async () => {
+    const page = await show()
+    await write(page, 'x')
+    page.answers[`${AT}/decision`] = { ...SAID.page, version: 3, fields: [...SAID.page.fields, { name: 'theirs', help: '', choices: ['a', 'b'], default: 'a', own: true }] }
+    await later(11_000)
+    expect(page.text).toContain('The template was changed since you began.')
+    expect(page.all('.error[role=alert]')[0]?.textContent).not.toContain('theirs')
+    await page.press('Alt+Y')
+    await later(100)
+    expect(saves(page)).toEqual([{ text: `${TEXT}x`, after: 3 }])
+  })
   it('stays where it is when a save is refused, with why', async () => {
     const page = await show({ [`POST ${AT}/decision/save`]: () => refused(409, 'TEMPLATE_CHANGED', SAID.changed.error.message, 'Read it.') })
     await write(page, '\nMore\n')
@@ -147,6 +177,52 @@ describe('what is typed', () => {
     await later(300)
     expect(page.text).toContain('TEMPLATE_CHANGED')
     expect([await textOf(page), page.drafts.texts(DRAFT)?.text]).toEqual([`${TEXT}\nMore\n`, `${TEXT}\nMore\n`])
+  })
+  it('says what the save takes away, until that is closed or another one is used', async () => {
+    const warned = () => ({ ...SAID.warned, template: 'decision', version: 3, was: 2, ...undoneBy(() => { page.answers[`${AT}/decision`] = SAID.page; return {} }) })
+    const page = await show({ [`POST ${AT}/decision/save`]: () => { page.answers[`${AT}/decision`] = { ...SAID.page, version: 3, text: `${TEXT}x` }; return warned() } })
+    const box = () => page.all('section.page .warnings')[0]?.textContent ?? ''
+    await write(page, 'x')
+    await page.press('Ctrl+S')
+    await later(30_000)
+    expect(box()).toContain('SECTION_USED')
+    expect(box()).toContain('without “Log” the first line that is added makes that section again, at the end')
+    await click(page, 'Close what the save said')
+    expect([box(), focused()]).toEqual(['', expect.stringContaining('Save')])
+    await write(page, 'y')
+    await page.press('Ctrl+S')
+    await later(600)
+    expect(box()).toContain('SECTION_USED')
+    await page.press('Alt+Z')
+    await later(600)
+    expect(box()).toBe('')
+  })
+  it('says it in the notice when its page was left', async () => {
+    let answer: (said: object) => void = () => undefined
+    const page = await show({ [AT]: SAID.list, [`POST ${AT}/decision/save`]: () => new Promise((ok) => { answer = ok }) })
+    await write(page, 'x')
+    await page.press('Ctrl+S')
+    await go(page, '/l/acme/templates')
+    answer({ ...SAID.warned, ...undoneBy() })
+    await later(300)
+    expect(notice.value?.warnings?.map(({ code }) => code)).toEqual(['SECTION_USED'])
+  })
+  it('asks nothing while it is saved, and goes on asking after it, so another save shows', async () => {
+    let answer: (said: object) => void = () => undefined
+    const page = await show({ [`POST ${AT}/decision/save`]: () => new Promise((ok) => { answer = ok }) })
+    await write(page, 'x')
+    const asks = () => page.of('/templates/decision', 'GET').length
+    await page.press('Ctrl+S')
+    const before = asks()
+    await later(25_000)
+    expect(asks()).toBe(before)
+    page.answers[`${AT}/decision`] = { ...SAID.page, version: 3, text: `${TEXT}x` }
+    answer({ ...SAID.saved, version: 3, was: 2, ...undoneBy() })
+    await later(600)
+    expect(page.text).toContain('version 3')
+    page.answers[`${AT}/decision`] = { ...SAID.page, version: 4, text: '## Theirs\n' }
+    await later(11_000)
+    expect([await textOf(page), page.text]).toEqual(['## Theirs\n', expect.stringContaining('version 4')])
   })
   it('is another draft once more is typed while it is saved', async () => {
     let answer: (said: object) => void = () => undefined

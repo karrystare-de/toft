@@ -22395,6 +22395,34 @@
         "hint": "Read it (toft docs template-show decision), then change what is there now."
       }
     },
+    "warned": {
+      "id": "01K00000000000000000000328",
+      "template": "daily log",
+      "kind": "daily log",
+      "version": 1,
+      "was": null,
+      "changed": true,
+      "bytes": 8,
+      "fields": 0,
+      "dry_run": false,
+      "undo": "01K00000000000000000000327",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000327",
+          "level": "acme",
+          "operation": "docs.template_save",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": [
+        {
+          "code": "SECTION_USED",
+          "message": "toft itself uses the sections “Log” and “Open questions”, which this template has not",
+          "hint": "Put it back if you miss it: without “Log” the first line that is added makes that section again, at the end; without “Open questions” the Review queue finds no open question in one."
+        }
+      ]
+    },
     "reset": {
       "id": "01K00000000000000000000323",
       "template": "decision",
@@ -22402,10 +22430,10 @@
       "was": 2,
       "changed": true,
       "dry_run": false,
-      "undo": "01K00000000000000000000327",
+      "undo": "01K00000000000000000000329",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000327",
+          "run_id": "01K00000000000000000000329",
           "level": "acme",
           "operation": "docs.template_reset",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -22456,7 +22484,7 @@
           "suggested": "problem",
           "initiative": null,
           "why": "it says that something failed",
-          "id": "01K00000000000000000000328",
+          "id": "01K00000000000000000000330",
           "type": "document",
           "initiative_id": null
         }
@@ -22468,7 +22496,7 @@
           "ticked": 1,
           "kind": "decision",
           "updated_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "01K00000000000000000000329",
+          "id": "01K00000000000000000000331",
           "questions": [
             {
               "line": 5,
@@ -22493,7 +22521,7 @@
           "updated_at": "2026-12-22T14:00:00.000+00:00",
           "said_at": null,
           "links": 0,
-          "id": "01K00000000000000000000331"
+          "id": "01K00000000000000000000333"
         },
         {
           "title": "How rates are loaded",
@@ -22502,7 +22530,7 @@
           "updated_at": "2026-12-22T14:00:00.000+00:00",
           "said_at": null,
           "links": 0,
-          "id": "01K00000000000000000000330"
+          "id": "01K00000000000000000000332"
         }
       ],
       "counts": {
@@ -22534,15 +22562,15 @@
       "warnings": []
     },
     "right": {
-      "id": "01K00000000000000000000330",
+      "id": "01K00000000000000000000332",
       "title": "How rates are loaded",
       "type": "document",
       "said_at": "2026-12-22T14:00:00.000+00:00",
       "again": "2027-03-22",
-      "undo": "01K00000000000000000000332",
+      "undo": "01K00000000000000000000334",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000332",
+          "run_id": "01K00000000000000000000334",
           "level": "queue",
           "operation": "docs.still_right",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -22552,16 +22580,16 @@
       "warnings": []
     },
     "ticked": {
-      "id": "01K00000000000000000000329",
+      "id": "01K00000000000000000000331",
       "title": "Lake",
       "question": "Who <b>owns</b> it?",
       "left": 1,
       "version": 2,
       "edit": 2,
-      "undo": "01K00000000000000000000333",
+      "undo": "01K00000000000000000000335",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000333",
+          "run_id": "01K00000000000000000000335",
           "level": "queue",
           "operation": "docs.tick_question",
           "at": "2026-12-22T14:00:00.000+00:00",

@@ -1365,6 +1365,8 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
 .template-list th:nth-child(4) { width: 14%; }
 .template-own { background: #dfe7fb; color: var(--accent-dark); white-space: normal; }
 .template-unsaved { background: #fdf1dc; color: #7a4d06; }
+.template-besides { display: flex; align-items: flex-start; gap: 10px; }
+.template-besides .warnings { flex: 1; min-width: 0; }
 .template-side { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: 14px; }
 .template-side > .stack { gap: 14px; min-width: 0; }
 .template-text .editor { height: clamp(300px, 50vh, 520px); } /* a template is short, and its sections stand under it */

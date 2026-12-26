@@ -380,7 +380,9 @@ def without(template: Template, text: str) -> tuple[Issue, ...]:
             "SECTION_USED",
             f"toft itself uses the section{'s' if len(gone) > 1 else ''} {names}, which this "
             "template has not",
-            "Without: " + "; ".join(f"{name}: {what}" for name, what in gone.items()) + ".",
+            "Put it back if you miss it: "
+            + "; ".join(f"without “{name}” {what}" for name, what in gone.items())
+            + ".",
         ),
     )
 

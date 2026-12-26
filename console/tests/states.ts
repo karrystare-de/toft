@@ -289,6 +289,7 @@ export const FURTHER: State[] = [
     page.answers[`${AT}/templates/decision`] = { ...REAL.templates.page, version: 3, text: '## Theirs' }
     await later(11_000)
   } },
+  { name: 'a template saved without a section that toft reads', address: '/l/acme/templates/decision', answers: () => ({ ...aTemplate, [`POST ${AT}/templates/decision/save`]: () => ({ ...REAL.templates.warned, version: REAL.templates.page.version, ...undoneBy() }) }), go: async (page) => { await write(page, ' '); await page.press('Ctrl+S'); await later(600); page.button('Close what the save said') } },
   { name: 'a template with a fill-in that there is not', address: '/l/acme/templates/decision', answers: () => ({ ...aTemplate }), go: async (page) => { await write(page, '{{titel}}'); await page.press('Ctrl+S') } },
   { name: 'captures that are ticked', address: '/l/acme/inbox', answers: FILES_IT, go: (page) => page.click(page.the('label.check', 'Select all')) },
   { name: 'a capture that has a kind to pick', address: '/l/acme/inbox', answers: FILES_IT, go: () => undefined },

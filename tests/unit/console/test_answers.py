@@ -1219,6 +1219,7 @@ def templates_of(browser: Browser) -> dict[str, Any]:
         "unknown": ask("/decision/save", {"text": "# {{titel}}\n"}),
         "unnamed": ask("/decision/save", {"text": "## Why\n\n##\n"}),
         "changed": ask("/decision/save", {"text": "## Mine\n", "after": 1}),
+        "warned": ask("/daily-log/save", {"text": "## Plan\n"}),
     }
     return said | {"reset": ask("/decision/reset", {"after": 2})}
 
