@@ -15,7 +15,7 @@ import toft_docs
 import toft_query
 import toft_work
 from toft.testing import inline_session
-from toft_docs import clock
+from toft_docs import clock, questions
 from toft_docs.checklist import unticked
 from toft_docs.configs import DocsConfig
 
@@ -354,3 +354,24 @@ def test_the_command_line_lists_and_ticks(cli):
     assert code != 0 and "toft docs review" in err
     code, out, err = cli("docs", "still-right", "Orders")
     assert code == 0, err
+
+
+def test_a_text_is_read_for_its_questions_once_and_again_when_it_is_changed(s, monkeypatch):
+    read = []
+    real = questions.lines_under
+
+    def lines_under(text, *more):
+        read.append(text)
+        return real(text, *more)
+
+    monkeypatch.setattr(questions, "lines_under", lines_under)
+    monkeypatch.setattr(questions, "_read", {})
+    id_ = new(s, "Extract", "## Open questions\n\n- [ ] One?\n")
+    new(s, "Load", "## Open questions\n\n- [ ] Two?\n")
+    assert asked(s) == asked(s) and len(asked(s)) == 2 and len(read) == 2
+    ok(s.dispatch("docs.save", doc=id_, text="## Open questions\n\n- [ ] Three?\n"))
+    assert {question for _, question in asked(s)} == {"Two?", "Three?"} and len(read) == 3
+    monkeypatch.setattr(questions, "KEPT", 3)
+    ok(s.dispatch("docs.save", doc=id_, text="## Open questions\n\n- [ ] Four?\n"))
+    assert {question for _, question in asked(s)} == {"Two?", "Four?"}
+    assert len(questions._read) == 1  # it began anew, and kept what it read then

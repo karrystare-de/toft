@@ -41,7 +41,7 @@ from toft_docs.kinds import kind_of
 from toft_docs.library_params import LIBRARY_FILE
 from toft_docs.own_templates import remember
 from toft_docs.params import DOCUMENT, invalid
-from toft_docs.questions import asked_in
+from toft_docs.questions import asked_before, asked_in
 from toft_docs.templates_catalog import KeptChange, TickRow
 from toft_docs.writing import revise
 
@@ -182,7 +182,7 @@ def asking(catalog: DocsCatalog, logs: Mapping[str, str]) -> dict[str, Asks]:
     after = dict(pairwise(sorted(logs, key=lambda id_: logs[id_])))  # each log's next one
     found = {}
     for id_, text in texts.items():
-        asks = asked_in(text)
+        asks = asked_before(text)
         if asks.open and id_ in after:
             later = catalog.current(after[id_])
             asks = asked_in(text, "" if later is None else later.text)
