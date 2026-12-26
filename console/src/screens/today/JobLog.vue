@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The end of what a running job writes, as it writes it. The whole of it is on the run's page.
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { get, inLevel } from '../../api'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -8,23 +8,34 @@ import type { Log } from '../runs/shapes'
 
 const props = defineProps<{ level: string; runId: string }>()
 const LINES = 4
-const tail = ref('')
+const LONG = 2000 // of a line: a bar of dots may go on for good
+const written = ref('') // the end of it, as it was written
 const note = ref('')
-const lastOf = (text: string) => text.trimEnd().split('\n').slice(-LINES).join('\n')
+/** A line as a terminal has it: what a return went back over is gone, as in a progress bar. One at its
+ * end stays: what comes next goes over it. */
+function asItStands(line: string): string {
+  const [text, back] = line.endsWith('\r') ? [line.slice(0, -1), '\r'] : [line, '']
+  return text.slice(text.lastIndexOf('\r') + 1).slice(-LONG) + back
+}
+/** The last lines that say something, and the one that may go on. */
+function endOf(text: string): string {
+  const lines = text.split('\n').map(asItStands)
+  const last = lines.pop() ?? ''
+  return [...lines.filter((line) => line.trim()).slice(-LINES), last].join('\n')
+}
+const tail = computed(() => written.value.split('\n').map((line) => line.trimEnd()).filter(Boolean).slice(-LINES).join('\n'))
 let end: number | null = null // where it goes on; null: its end is asked for
 const { failure } = usePoll<Log>({
   ask: (signal) => get(inLevel(props.level, 'runs', props.runId, 'log'), { after: end }, signal),
   got: (part) => {
     if (end !== null && !part.live) return // it ended: what is kept of it is another text
     note.value = part.note ?? ''
-    if (part.log) tail.value = lastOf(end === null ? part.log : `${tail.value}${tail.value && !open ? '\n' : ''}${part.log}`)
-    if (part.log) open = !part.log.endsWith('\n')
+    if (part.log) written.value = endOf(end === null ? part.log : written.value + part.log)
     end = part.live ? part.end ?? null : null
   },
   every: () => 2000,
   own: 'failure',
 })
-let open = false // whether the last line may go on
 </script>
 
 <template>

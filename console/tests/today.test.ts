@@ -1,7 +1,7 @@
 // Today (screen 1), with the server's own answers: what the day holds, a part at a time. What must never
 // be: that it looks clear when it isn't, or that a tick, or "Seen", is of something else than was meant.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Failed, Going } from '../src/screens/today/shapes'
+import type { Failed, Going, PlanLine } from '../src/screens/today/shapes'
 import { type DayTold, DAYS, madeOf, REAL } from './answers'
 import { type Answers, type Asked, callOf, close, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
@@ -177,6 +177,23 @@ describe('a part that has no answer', () => {
       expect(headline(page)).not.toContain('nothing')
     }
   })
+  it('says of the plan and of a line that they say more than shows', async () => {
+    const [line, other] = [nth(day.log.log.plan), nth(day.log.log.plan, 1)]
+    const read_only = { ...nth(line.tasks), read_only: true }
+    day.log.log = {
+      ...day.log.log, plan_after: 0, plan_says_more: true,
+      plan: [{ ...line, more: true, closes: null }, { ...other, ticked: false, links: 1, alike: 0, tasks: [read_only], closes: null }],
+    }
+    day.log.log.entries = [{ line: 40, at: '09:00', says: [{ text: 'A long one', to: null }], more: true }]
+    const page = await show()
+    const [first, second] = rows(page, LOG)
+    expect(first).toContain('… it says more')
+    expect(first).toContain('It says more than shows here: the tick is for the line alone.')
+    expect(second).not.toContain('it says more')
+    expect(second).toContain('The task is read-only here: the tick is for the line alone.')
+    expect(said(page, LOG)).toContain('And the plan says more besides its lines.')
+    expect(said(page, LOG)).toContain('A long one… it says more')
+  })
   it('says how many more there are than it shows', async () => {
     const one = nth(day.tasks.tasks.due)
     day.tasks.tasks = { due: Array.from({ length: 12 }, (_, at) => ({ ...one, id: `T${at}` })), total: 40, late: 40 }
@@ -225,6 +242,17 @@ describe('the day', () => {
     await settled()
     expect(headline(page)).toContain('Wednesday 23 December 2026')
     expect(page.of('/today/log').length).toBe(before + 1)
+  })
+  it('that is there again with the page is of before until its answer is there', async () => {
+    const page = await show()
+    await page.click(page.the('nav a', 'Artifacts'))
+    for (const part of Object.keys(day)) page.answers[`${AT}/today/${part}`] = () => new Promise(() => undefined)
+    await page.press('Alt+ArrowLeft')
+    expect(rows(page, TASKS)).toHaveLength(4)
+    await later(1500)
+    expect(said(page, TASKS)).toContain('As it was at')
+    expect(headline(page)).toContain('asking…')
+    expect(page.of('/today/visit', 'POST')).toHaveLength(1) // nobody saw what there is now
   })
   it('is not asked for while nobody looks, and is once somebody does', async () => {
     const page = await show()
@@ -331,6 +359,11 @@ describe('a tick', () => {
     expect(rows(page, TASKS)).toHaveLength(4)
     expect((boxOf(page, 'Load the <b>ledger</b> before ten') as HTMLInputElement).checked).toBe(false)
   })
+  it('says when the next one is due, and what is still open below it', async () => {
+    const page = await show({ [`POST ${AT}/today/tick`]: { ...REAL.today.ticked, next_due: '2026-12-29', subtasks_open: 2, already: false, ...undoneBy() } })
+    await page.click(boxOf(page, 'Tick it, and mark its task done: Load the <b>ledger</b>'))
+    expect(page.text).toContain('is done, and ticked in the plan (day.tick). The next one is due Tue 29 Dec. 2 subtasks are still open.')
+  })
   it('of a task ticks the line that says nothing but that task, and no other line', async () => {
     const page = await show()
     await page.click(boxOf(page, 'Mark done: Load the <b>ledger</b>')) // its line says more: “before ten”
@@ -354,6 +387,22 @@ describe('a tick', () => {
     expect(posted(page, '/today/tick')).toEqual([expect.objectContaining({ closes: '' })] /* none: a null would be "not said" */)
     expect(rows(page, TASKS)).toHaveLength(4)
     expect(page.text).toContain('Ticked “Send the figures, then Later” in the plan (day.tick).')
+  })
+  it('is made of a log without a part named Plan too, which shows all its lines with a box', async () => {
+    const line = nth(day.log.log.plan)
+    day.log.log = { ...day.log.log, has_plan: false, plan: [line, { ...line, line: 9, key: 'other', says: [{ text: 'Ask Bo', to: null }], tasks: [], links: 0, closes: null }], plan_after: 2, unticked: 2, unticked_elsewhere: 0 }
+    const page = await show()
+    expect(rows(page, LOG)).toHaveLength(2)
+    expect(said(page, LOG)).toContain('The log has no part named Plan. These are its lines with a box.')
+    expect(said(page, LOG)).toContain('And 2 more lines.')
+    await page.click(boxOf(page, 'Tick it, and mark its task done: Load the <b>ledger</b>'))
+    expect(posted(page, '/today/tick')).toEqual([expect.objectContaining({ line: line.line, key: line.key })])
+  })
+  it('has nothing to be made of when such a log has no line with a box', async () => {
+    day.log.log = { ...day.log.log, has_plan: false, plan: [], plan_after: 0, plan_says_more: false, unticked: 0, unticked_elsewhere: 0 }
+    const page = await show()
+    expect(said(page, LOG)).toContain('The log has no part named Plan.')
+    expect(said(page, LOG)).not.toContain('Nothing is planned')
   })
   it('of a line with a title that two open tasks have is for the line alone, and each pill leads to its own', async () => {
     const line = nth(day.log.log.plan)
@@ -388,14 +437,66 @@ describe('a tick', () => {
   it('twice in a row is one: the next row takes none that was not meant', async () => {
     const page = await show()
     boxOf(page, `Mark done: ${FIGURES}`).focus()
-    const second = () => (document.activeElement as HTMLElement).click()
-    second()
-    second()
+    const press = (at: { x: number; y: number }) => {
+      document.activeElement?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: at.x, clientY: at.y }))
+    }
+    press({ x: 20, y: 200 })
+    press({ x: 20, y: 200 })
     await settled()
     await later(300)
-    second()
+    press({ x: 21, y: 200 }) // the next row is where that one was
     await settled()
     expect(posted(page, '/tasks/status')).toHaveLength(1)
+    press({ x: 20, y: 240 }) // and this is another place: it is meant
+    await settled()
+    expect(posted(page, '/tasks/status')).toHaveLength(2)
+  })
+  /** A server that answers a tick only when it is let. */
+  const slowly = (path: string) => {
+    const answer = nth(Object.values({ its: served()[path] })) as (asked: Asked) => unknown
+    const waits: (() => void)[] = []
+    const held: Answers = { [path]: (asked: Asked) => new Promise((done) => { waits.push(() => done(answer(asked))) }) }
+    return { held, go: async () => { waits.shift()?.(); await settled() } }
+  }
+  it('says in its row that it is on its way, and one of another row waits its turn', async () => {
+    const { held, go } = slowly(`POST ${AT}/today/tick`)
+    day.log.log.plan.push({ ...nth(day.log.log.plan), line: 9, key: 'ana', says: [{ text: 'Ask Ana', to: null }], tasks: [], links: 0, closes: null, ticked: false, more: false })
+    const page = await show(held)
+    const [ledger, ana] = ['Tick it, and mark its task done: Load the <b>ledger</b>', 'Tick it: Ask Ana']
+    await page.click(boxOf(page, ledger))
+    expect(rows(page, LOG)[0]).toContain('being ticked…')
+    expect(nth(rows(page, TASKS))).toContain('being marked done…') // it is its task too
+    await page.click(boxOf(page, ana))
+    await page.click(boxOf(page, ana))
+    await page.click(boxOf(page, ledger))
+    expect(rows(page, LOG).at(-1)).toContain('being ticked…')
+    expect(posted(page, '/today/tick')).toHaveLength(1)
+    await go()
+    expect(posted(page, '/today/tick')).toHaveLength(2)
+    expect(rows(page, LOG)[0]).not.toContain('being ticked…')
+    await go()
+    expect(posted(page, '/today/tick').map((body) => (body as { line: number }).line)).toEqual([nth(day.log.log.plan).line, 9])
+    expect(day.log.log.plan.filter(({ ticked }) => ticked).length).toBeGreaterThanOrEqual(2)
+    expect(page.text).not.toContain('being ticked…')
+  })
+  it('leaves the focus in the plan: on the next line that can be ticked, else on the one before, else on the line', async () => {
+    const line = nth(day.log.log.plan)
+    const plain = (text: string, at: number, ticked = false): PlanLine => ({ ...line, line: at, key: text, says: [{ text, to: null }], tasks: [], links: 0, closes: null, ticked, more: false })
+    day.log.log.plan = [plain('One', 3), plain('Two', 4), plain('Done', 5, true), plain('Three', 6)]
+    const page = await show()
+    const at = () => (document.activeElement?.closest('[data-row]') as HTMLElement | null)?.dataset.row
+    const tick = async (name: string) => {
+      const box = boxOf(page, `Tick it: ${name}`)
+      box.focus()
+      await page.click(box)
+    }
+    await tick('Two')
+    expect(at()).toBe('0 Three 0')
+    await tick('Three')
+    expect(at()).toBe('0 One 0')
+    await tick('One')
+    expect(at()).toBe('0 One 0')
+    expect(document.activeElement?.matches(':disabled')).toBe(false)
   })
   it('moves a task to tomorrow by the key of its row', async () => {
     const page = await show({ [`POST ${AT}/tasks/${ID}/update`]: { title: FIGURES, due: '2026-12-23', repeats: null, ...undoneBy() } })
@@ -470,6 +571,23 @@ describe('what runs', () => {
     expect(page.text).toContain('Cancelled echo.register.')
     expect(said(page, 'Running jobs')).toContain('Nothing is running.')
   })
+  it('asks no more once that was said, though it still runs', async () => {
+    let cancelled: () => void = () => undefined
+    const page = await show({
+      [`${AT}/runs/${RUN.run_id}/log`]: { log: '', start: 0, end: 0, size: 0, live: true, note: null },
+      [`POST ${AT}/runs/${RUN.run_id}/cancel`]: () => new Promise((done) => { cancelled = () => done({ operation: 'echo.register', status: 'running', ...undoneBy(undefined, { undoable: false }) }) }),
+    })
+    nth(page.all('[data-rows=running] a')).focus()
+    await page.press('Alt+C')
+    await later(500)
+    expect(card(page, 'Running jobs').querySelectorAll('[role=group], .cancel-box, .confirm').length).toBeGreaterThan(0)
+    await page.press('Enter')
+    expect(card(page, 'Running jobs').querySelectorAll('[role=group], .cancel-box, .confirm')).toHaveLength(0)
+    expect(said(page, 'Running jobs')).toContain('It is being cancelled')
+    cancelled()
+    await settled()
+    expect(said(page, 'Running jobs')).not.toContain('It is being cancelled')
+  })
   it('goes on in the line of its log that was not ended yet', async () => {
     const part = { note: null, live: true }
     const page = await show({
@@ -477,6 +595,38 @@ describe('what runs', () => {
     })
     await later(2000)
     expect(page.all('.day-tail')[0]?.textContent).toBe('42% done')
+  })
+  it('shows a progress bar as it stands, and not all that it was', async () => {
+    const parts = ['reading\r\n 0%|  |\r 10%|#|', '\r 20%|##|\r', ' 30%|###|', '\r100%|####|\r\n\n\nwritten\n']
+    const page = await show({
+      [`${AT}/runs/${RUN.run_id}/log`]: ({ query }: Asked) => {
+        const at = Number(query.after || 0)
+        return { note: null, live: true, log: parts[at] ?? '', start: at, end: Math.min(at + 1, parts.length), size: 9 }
+      },
+    })
+    const tail = () => page.all('.day-tail')[0]?.textContent
+    expect(tail()).toBe('reading\n 10%|#|')
+    await later(2000)
+    expect(tail()).toBe('reading\n 20%|##|')
+    await later(2000)
+    expect(tail()).toBe('reading\n 30%|###|')
+    await later(2000)
+    expect(tail()).toBe('reading\n100%|####|\nwritten')
+  })
+  it('keeps the end of a line that goes on for good, and the last four lines', async () => {
+    const page = await show({
+      [`${AT}/runs/${RUN.run_id}/log`]: ({ query }: Asked) => {
+        const at = Number(query.after || 0)
+        return { note: null, live: true, log: at < 3 ? '.'.repeat(1500) : `${at}\n`, start: at, end: at + 1, size: 9 }
+      },
+    })
+    const tail = () => page.all('.day-tail')[0]?.textContent ?? ''
+    await later(2000)
+    await later(2000)
+    expect(tail()).toBe('.'.repeat(2000))
+    for (let more = 0; more < 6; more++) await later(2000)
+    expect(tail().split('\n').at(-1)).toMatch(/^\d$/)
+    expect(tail().split('\n')).toHaveLength(4)
   })
   it('whose log can’t be read any more says so beside the lines that it has', async () => {
     let broken = false
@@ -526,7 +676,7 @@ describe('what failed', () => {
   })
   it('goes back to the last visit, says since when, and one that ran well since stays', async () => {
     const page = await show()
-    expect(said(page, 'Recent failures')).toContain('since 14 Dec, when you last looked')
+    expect(said(page, 'Recent failures')).toContain('since your visit of 14 Dec')
     expect(rows(page, 'Recent failures')[1]).toContain('Ran well since, at')
     expect(rows(page, 'Recent failures')).toHaveLength(3)
   })
@@ -557,6 +707,13 @@ describe('what failed', () => {
     nth(page.all('.day-card a')).focus()
     await settled()
     expect(visits()).toEqual([WHOLE.failures.at, '2026-12-22T15:01:00.000+00:00'])
+    for (const link of page.all('.day-card a').slice(1, 4)) link.focus()
+    await settled()
+    expect(visits()).toHaveLength(2) // of one answer it is told once
+  })
+  it('can’t be said to be seen in an archived tenant', async () => {
+    const page = await show({ '/api/start': { ...START, levels: [nth(START.levels), level('acme', 2, 'blue', { status: 'archived', archived_at: '2026-12-01T00:00:00+00:00' })] } })
+    expect(page.button('Seen').getAttribute('aria-disabled')).toBe('true')
   })
   it('is no visit while nobody sees the page, and one as its reader is back', async () => {
     let hidden = true
@@ -637,6 +794,28 @@ describe('a task about something that runs', () => {
     expect(posted(page, '/tasks/status')).toEqual([{ status: 'done', tasks: [nth(WHOLE.tasks.tasks.due, 3).id] }])
     expect(rows(page, TASKS)).toHaveLength(3)
   })
+  it('asks for what came of the run once it ended', async () => {
+    const page = await show(runs({}))
+    const before = { ...Object.fromEntries((['running', 'tasks', 'pipelines', 'failures'] as const).map((part) => [part, page.of(`/today/${part}`).length])) }
+    await start(page)
+    for (const [part, asked] of Object.entries(before)) expect(page.of(`/today/${part}`).length, part).toBeGreaterThan(asked)
+  })
+  it('says so when the run can’t be followed', async () => {
+    const page = await show({ ...runs({}), [`${AT}/started/C1`]: () => refused(404, 'CALL_NOT_FOUND', 'the console knows no such call', 'See the runs.') })
+    await start(page)
+    expect(page.text).toContain('the console knows no such call')
+    expect(page.text).not.toContain('done?')
+  })
+  it.each([
+    ['runs now', { last_status: 'running' }, 'It is running now'],
+    ['is Personal’s', { name: 'personal:scopes' }, 'It is Personal’s: take a copy of it here to run it'],
+  ])('can’t run one that %s, and says why', async (_, of, why) => {
+    Object.assign(nth(nth(day.tasks.tasks.due, 3).runs), of)
+    const page = await show(runs({}))
+    const run = nth([...rowOf(page, ABOUT).querySelectorAll('button')].filter((one) => one.textContent?.includes('Run…')))
+    expect(run.getAttribute('aria-disabled')).toBe('true')
+    expect(run.textContent).toContain(why)
+  })
   it('offers it on another page too', async () => {
     let over = false
     const answers = runs({})
@@ -671,6 +850,12 @@ describe('a task about something that runs', () => {
 
 describe('the pipelines whose inputs are newer', () => {
   const behind = { id: 'P1', name: 'nightly', rev: 3, last_run: 'R1', last_status: 'success', last_started: '2026-12-21T01:00:00+00:00', problem: null, newer: [{ table: 'sales.orders', at: '2026-12-22T13:00:00+00:00' }], after: ['load'] }
+  it('can’t be run while they run', async () => {
+    day.pipelines.pipelines = { behind: [{ ...behind, last_status: 'running' }], total: 4, not_known: 0 }
+    const run = (await show()).button('Run…: pipeline nightly')
+    expect(run.getAttribute('aria-disabled')).toBe('true')
+    expect(run.textContent).toContain('It is running now')
+  })
   it('are named with what is newer, which runs first, and a button', async () => {
     day.pipelines.pipelines = { behind: [behind, { ...behind, id: 'P2', name: 'torn', problem: 'its document can’t be read', after: [] }], total: 4, not_known: 0 }
     const page = await show({ [`${AT}/pipelines/pipeline/nightly`]: REAL.pipelines.one.nightly })
@@ -720,6 +905,20 @@ describe('in Global', () => {
       'Personalits catalog can’t be read', 'acme4 tasks due · 1 late · 1 job running · 2 unsorted · not known: its failures', 'borealisnothing due, running, failed or unsorted',
     ])
   })
+})
+
+it('calls no level clear in Global of which nothing is known', async () => {
+  const none = { due: null, late: null, running: null, failures: null, waiting: null }
+  const page = await open('/global/today', {
+    '/api/levels/acme/today/counts': none,
+    '/api/levels/borealis/today/counts': { ...none, due: 0, late: 0 },
+    '/api/levels/personal/today/counts': gone(),
+  })
+  await vi.dynamicImportSettled()
+  await settled()
+  expect(page.all('.levels a').map((one) => one.textContent).slice(1)).toEqual([
+    'acmenot known: its tasks, its jobs, its failures, its Inbox', 'borealisnot known: its jobs, its failures, its Inbox',
+  ])
 })
 
 it('is what the console opens on, and an address that was typed stays', async () => {

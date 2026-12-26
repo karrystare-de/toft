@@ -6,12 +6,14 @@ with one undo.
 that the line links to, while it is to do and the level's own. The page sends what it said
 (`closes`), and the line as it was (`key`), so a plan or a task that changed since ticks nothing.
 
-**Both or neither**, also on the way back: the line is ticked first, and has its box back when the
-task can't be closed; an undo asks for both before it takes back the first."""
+**Both or neither**, also on the way back: what the undo needs is kept before anything is ticked;
+then the line is ticked, and has its box back when the task can't be closed; an undo asks for both
+before it takes back the first."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -23,7 +25,7 @@ from toft_day import clock
 from toft_day.asked import Asked, Report
 from toft_day.base import DayHandler
 from toft_day.catalog import DayCatalog, TickRow
-from toft_day.plan import CLOSED, About, Plan, closes
+from toft_day.plan import CLOSED, KEY, About, Plan, closes, words
 
 GONE = "CHANGE_NOT_FOUND"
 
@@ -40,7 +42,9 @@ class TickParams(Params):
     key: str | None = field(
         default=None,
         metadata={
-            "help": "What the line was as it was listed: refused when no line is that any more."
+            "help": "What the line was as it was listed, as toft today gives it: the line that is "
+            "that now is ticked, wherever it stands, and none when no line is.",
+            "positional": True,
         },
     )
     closes: str | None = field(
@@ -55,6 +59,9 @@ class TickParams(Params):
 class Tick(DayHandler):
     """Tick a line of today's plan, and mark the task that it links to done.
 
+    Give the line and its key as toft today lists them: a number alone is the line that has it by
+    now. What it prints says which line and which task that was.
+
     One undo takes both back: toft day undo RUN_ID. A line that links to no task, or to more than
     one, is ticked alone."""
 
@@ -65,36 +72,36 @@ class Tick(DayHandler):
     def on_handle(self, request: Request[TickParams]) -> Outcome:
         p = request.params
         asked = Asked(context=self.context, at=clock.now(), wide=True)
-        day, line = self.line(asked, p)
-        about = self.about(asked, line, day)
+        log, line = self.line(asked, p)
+        about = self.about(asked, line, date.fromisoformat(log["day"]))
         # a line that is ticked already may still have its task to close: that was meant too
         task = closes({**line, "ticked": False}, about)
         if p.closes is not None and task != (p.closes or None):
             if p.closes not in about.closed:
                 raise _task_changed()
             task = None  # it is done by now, as was meant: the next of its title is not
-        ticked = self.context.dispatch(
-            "docs.daily_tick", line=line["line"], day=p.day, key=line["key"]
-        )
-        line_run = None if ticked.report["already"] else ticked.run_id
-        report: Report = {
-            "id": ticked.report["id"], "day": ticked.report["day"], "line": ticked.report["line"],
-            "task": task, "next_due": None, "subtasks_open": 0, "already": False,
-        }  # fmt: skip
-        task_run = None
-        if task is not None:
-            done = self.close(task, line_run)
-            task_run = done.run_id
-            (its,) = done.report["tasks"]
-            report |= {"next_due": its["next_due"], "subtasks_open": its["subtasks_open"]}
-            asked.warnings.extend(done.warnings)
-        if line_run is None and task_run is None:
-            return Outcome(report=report | {"already": True})
-        with DayCatalog.for_tenant(self.tenant) as catalog, catalog.transaction():
-            catalog.keep_tick(
-                request.run_id, clock.now(), report["id"], line_run=line_run, task_run=task_run,
-                task_id=task,
-            )  # fmt: skip
+        with self.kept(request.run_id, log["id"], task) as catalog:
+            ticked = self.context.dispatch(
+                "docs.daily_tick", line=line["line"], day=p.day, key=line["key"]
+            )
+            line_run = None if ticked.report["already"] else ticked.run_id
+            report: Report = {
+                "id": ticked.report["id"], "day": ticked.report["day"],
+                "line": ticked.report["line"], "text": words(line), "task": task,
+                "title": next((one["title"] for one in about.tasks if one["id"] == task), None),
+                "next_due": None, "subtasks_open": 0, "already": False,
+            }  # fmt: skip
+            task_run = None
+            if task is not None:
+                done = self.close(task, line_run)
+                task_run = done.run_id
+                (its,) = done.report["tasks"]
+                report |= {"next_due": its["next_due"], "subtasks_open": its["subtasks_open"]}
+                asked.warnings.extend(done.warnings)
+            if line_run is None and task_run is None:
+                _forget(catalog, request.run_id)
+                return Outcome(report=report | {"already": True})
+            self.did(catalog, request.run_id, line_run, task_run)
         if request.caller is None:
             report["undo"] = request.run_id
         return Outcome(
@@ -103,17 +110,63 @@ class Tick(DayHandler):
             artifacts=tuple(one for one in (report["id"], task) if one),
         )
 
-    def line(self, asked: Asked, p: TickParams) -> tuple[date, Mapping[str, Any]]:
-        """The log's day, and the line as it is now: the one with the number, or the one that is
-        what it was."""
+    @contextmanager
+    def kept(self, run_id: str, document_id: str, task_id: str | None) -> Iterator[DayCatalog]:
+        """The catalog, with what this tick is about to do kept in it for its undo: before
+        anything is ticked, as what can't be taken back isn't done. A tick that fails is
+        forgotten."""
+        is_kept = False
+        try:
+            with DayCatalog.for_tenant(self.tenant) as catalog:
+                with catalog.transaction():
+                    catalog.keep_tick(run_id, clock.now(), document_id, task_id)
+                is_kept = True
+                try:
+                    yield catalog
+                except BaseException:
+                    _forget(catalog, run_id)
+                    raise
+        except HandlerError as exc:
+            if is_kept:
+                raise
+            raise _nothing_ticked(exc) from exc
+
+    def did(
+        self, catalog: DayCatalog, run_id: str, line_run: str | None, task_run: str | None
+    ) -> None:
+        """Keep which runs did it. When that can't be, they are taken back now, as they can't be
+        later."""
+        try:
+            with catalog.transaction():
+                catalog.tick_did(run_id, line_run=line_run, task_run=task_run)
+        except HandlerError as exc:
+            both = (("work.undo", task_run), ("docs.undo", line_run))
+            back = [
+                self.context.dispatch(of, check=False, run_id=run).ok for of, run in both if run
+            ]
+            if all(back):
+                raise _nothing_ticked(exc) from exc
+            said = f"it was ticked, and not all of it could be taken back: {exc.message}"
+            raise HandlerError(exc.category, exc.code, said, exc.hint) from exc
+
+    def line(self, asked: Asked, p: TickParams) -> tuple[Report, Mapping[str, Any]]:
+        """The log, and its line as it is now: the one with the number, or the one that is what
+        it was."""
+        if p.key is not None and len(p.key) < KEY:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                f"`key` has fewer than {KEY} characters, so it may be any line's",
+                "Give it as it is listed beside the line: toft today log",
+            )
         read = asked.read("docs.daily_lines", day=p.day)
         plan = read["plan"]
-        same = [one for one in plan if p.key is None or one["key"] == p.key]
+        same = [one for one in plan if p.key is None or one["key"].startswith(p.key)]
         found = next((one for one in same if one["line"] == p.line), None)
         if found is None and p.key is not None and len(same) == 1:
             (found,) = same
         if found is not None and found["ticked"] is not None:
-            return date.fromisoformat(read["day"]), found
+            return read, found
         if p.key is not None:
             raise HandlerError(
                 ErrorCategory.CONFLICT,
@@ -149,6 +202,16 @@ class Tick(DayHandler):
                 "nothing was ticked" if is_back else "the line is ticked, and its task is not done"
             )
             raise HandlerError(exc.category, exc.code, f"{said}: {exc.message}", exc.hint) from exc
+
+
+def _forget(catalog: DayCatalog, run_id: str) -> None:
+    """One that did nothing has nothing to take back; what is left of it is told as none."""
+    with suppress(HandlerError), catalog.transaction():
+        catalog.drop_tick(run_id)
+
+
+def _nothing_ticked(exc: HandlerError) -> HandlerError:
+    return HandlerError(exc.category, exc.code, f"nothing was ticked: {exc.message}", exc.hint)
 
 
 def _task_changed() -> HandlerError:

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cache
@@ -55,6 +56,13 @@ class FailuresParams(Params):
     ids: list[str] | None = field(
         default=None, metadata={"help": "Only those of these runs, each by its whole id."}
     )
+    well: bool = field(
+        default=True,
+        metadata={
+            "help": "Look for a later run of each that went well (`ran_well`), which reads through "
+            "the later runs of its operation. Not for who only counts them."
+        },
+    )
     limit: int = limit_field(50)
 
 
@@ -90,15 +98,17 @@ class Failures(Read):
         but = set(p.but)
         left = [run_id for run_id in found if run_id not in but]
         in_runtime = runtime_operations(self.context.dispatcher)
+        rows = _rows(cat, left[: p.limit])
+        well = _ran_well(cat, rows) if p.well else {}
         return {
             "failures": [
                 {
                     **line(row, found[row.id]),
                     **wide(row, in_runtime, row.handing_params_json),
                     "ended_at": row.finished_at,
-                    "ran_well": _ran_well(cat, row),
+                    "ran_well": well.get(row.id),
                 }
-                for row in _rows(cat, left[: p.limit])
+                for row in rows
             ],
             "total": len(left),
             "left_out": len(found) - len(left),
@@ -112,11 +122,13 @@ def _since(
     status."""
     rows = cat.query(
         "SELECT id, status, started_at, finished_at, pid, process_started FROM runs"
-        " WHERE parent_run_id IS NULL AND (status = ? AND finished_at IS NULL"  # `runs_told_apart`
+        # both first, for the index `runs_told_apart`: a long history has few of these
+        " WHERE parent_run_id IS NULL AND status IN ('failed', 'partial', ?)"
+        " AND (status = ? AND finished_at IS NULL"
         " OR status IN ('failed', ?) AND finished_at > ?"
         " OR status = 'partial' AND finished_at > ? AND safety_tier != 'S0')"
         " AND NOT (status = 'failed' AND operation IN (SELECT value FROM json_each(?)))",
-        (RUNNING, RUNNING, since, since, json.dumps(but_refused)),
+        (RUNNING, RUNNING, RUNNING, since, since, json.dumps(but_refused)),
         row=_Ended,
     )
     runs = cache(process_runs)
@@ -139,17 +151,59 @@ def _rows(cat: RunCatalog, ids: list[str]) -> list[ListedRow]:
     return sorted(rows, key=lambda row: ids.index(row.id))
 
 
-def _ran_well(cat: RunCatalog, row: ListedRow) -> Report | None:
-    """The first run after this one that did well what it was to do: a re-run of it, or the same
-    call. None for a call whose params history does not hold whole, unless it was re-run."""
-    whole = _NOT_KEPT.search(row.params_json) is None
-    well = cat.one(
-        "SELECT id, finished_at FROM runs WHERE operation = ? AND id > ? AND status = 'success'"
-        " AND parent_run_id IS NULL AND (rerun_of = ? OR (? AND params_json = ?))"
-        " ORDER BY id LIMIT 1",
-        (row.operation, row.id, row.id, whole, row.params_json),
+def _ran_well(cat: RunCatalog, rows: Sequence[ListedRow]) -> dict[str, Report]:
+    """By the id of each of these runs, the first run after it that did well what it was to do: a
+    re-run of it, or the same call. None there is, for one whose params history does not hold
+    whole, unless it was re-run.
+
+    One pass through the later good runs of their operations, for all of them: there may be a
+    hundred thousand. It ends once each has its own."""
+    left = {row.id: row for row in rows}
+    calls = {row.id: _call(row) for row in rows}
+    found: dict[str, Report] = {}
+    after = min(left, default="")
+    while left:
+        asked = json.dumps([[id_, row.operation, calls[id_]] for id_, row in left.items()])
+        good = cat.query(_GOOD, (asked, after, GOOD), row=_Good)
+        for one in good:
+            for id_ in [id_ for id_, row in left.items() if _is_it(one, row, calls[id_])]:
+                del left[id_]
+                found[id_] = {"run_id": one.id, "at": one.finished_at}
+        if len(good) < GOOD:
+            break
+        after = good[-1].id
+    return found
+
+
+GOOD = 500  # runs read at once
+_GOOD = """
+    WITH bad AS MATERIALIZED (
+        SELECT value ->> 0 AS id, value ->> 1 AS operation, value ->> 2 AS call FROM json_each(?)
     )
-    return None if well is None else {"run_id": well["id"], "at": well["finished_at"]}
+    SELECT id, operation, params_json, rerun_of, finished_at FROM runs
+    WHERE id > ? AND status = 'success' AND parent_run_id IS NULL
+        AND operation IN (SELECT operation FROM bad)
+        AND (rerun_of IN (SELECT id FROM bad) OR params_json IN (SELECT call FROM bad))
+    ORDER BY id LIMIT ?"""
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Good:
+    id: str
+    operation: str
+    params_json: str
+    rerun_of: str | None
+    finished_at: str
+
+
+def _call(row: ListedRow) -> str | None:
+    """Its params, when history holds them whole."""
+    return row.params_json if _NOT_KEPT.search(row.params_json) is None else None
+
+
+def _is_it(good: _Good, bad: ListedRow, call: str | None) -> bool:
+    is_same = good.rerun_of == bad.id or good.params_json == call
+    return is_same and good.operation == bad.operation and good.id > bad.id
 
 
 HANDLERS = (Failures,)

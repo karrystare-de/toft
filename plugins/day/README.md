@@ -43,7 +43,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   toft today tasks failures          # those parts alone, sooner
   toft --json today                  # the result contract: each part by its name
   toft day seen RUN_ID               # you have seen this failure
-  toft day tick 7                    # tick line 7 of today's plan, and mark its task done
+  toft day tick 7 a3f2c1             # tick line 7 of today's plan, and mark its task done
   toft day undo RUN_ID               # take back a seen or a tick, within the hour
   ```
 
@@ -71,7 +71,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 - **It makes nothing and leaves no run.** Today's log is made when you ask for it (`toft docs daily`).
   The day is this computer's, and one for all parts, also at midnight.
 - **Failures.** Those of the last three days always show, also one that was run again well since, which
-  says so (`ran_well`). When you were away for longer, they go back to when you last looked
+  says so (`ran_well`). When you were away for longer, they go back to the visit before that
   (`back_to`), and stay until each of those older ones was seen: `toft day seen`, or "Seen" on the
   page, which means the failures that stood there as you pressed it, and no other. Only opening or using the
   console's Today counts as a look; a page left open does not, nor does `toft today`. A run that you cancelled is no
@@ -82,7 +82,10 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   itself. Of several tasks with one title, a daily one's for instance, the line is about the one that is to
   do; when several are, it is ticked by itself and says how many are called so (`plan.py` has the rule).
   When the task can't be closed and somebody wrote in the line meanwhile, the line stays ticked,
-  and the error says so. The page sends the line as it was and the task that it said, so a plan or a title that
+  and the error says so. In a terminal, `toft today` gives each line's number and a key: with both, no other line is ticked than
+  the one that was listed, also when lines were written above it since. A number alone is the line that
+  has it now. What is printed says which line and which task it was; the history of runs keeps no word
+  of them. The page sends the line as it was and the task that it said, so a plan or a title that
   changed meanwhile ticks nothing (`LINE_CHANGED`, `TASK_CHANGED`).
 - **The weekly review**, in a terminal as on the console's screen 5:
 

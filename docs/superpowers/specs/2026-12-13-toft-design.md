@@ -9855,12 +9855,13 @@ starts that time again *(owner, ticket 56)*.
   - **A task that waits** stands here and in Next on the day it was given, as "Chase: the DBA team".
     The card of what waits is sorted by that day.
   - **A tick in the plan** marks the task that the line links to done, in one change with one Undo: both,
-    or neither. When the task can't be closed and somebody wrote in the line meanwhile, the line stays
+    or neither. What the Undo needs is kept first: when it can't be, nothing is ticked. When the task can't be closed and somebody wrote in the line meanwhile, the line stays
     ticked and that is told. It closes no other task than the one that the page showed: the page sends the
     line as it was and the task's id, and a line or a link that changed meanwhile ticks nothing and says so. A line
     that links to two tasks, or to one of Personal's, is ticked alone, and says so. One whose task's
     state is not known can't be ticked here. A line that is ticked already is taken back by its Undo, or
-    in the log.
+    in the log. Ticks that are pressed one after the other are made so: none is dropped, and a row says
+    that it is on its way. After one, the next line has the focus, as the next task has it.
   - **A title that several tasks have** *(decision, 2026-12-26)*. Everywhere else a link leads to the one
     made first. A line of the plan is about what is to do, on Today and in `toft today`: the one that is
     open; when several are, the line is ticked alone and says how many are called so; when none is, the
@@ -9870,8 +9871,9 @@ starts that time again *(owner, ticket 56)*.
   - **A task that repeats** goes to its next day, as anywhere, and its line in the plan stays ticked and
     shows as done. The line of the next day is about the next one.
   - **Failures** are those of the last three days, always: also one that was run again well since, which
-    says so. After a longer time away they go back to the last visit, and the card says since when. Those
-    older ones stay until "Seen", which means the ones that stood there as it was pressed. A visit is the
+    says so. After a longer time away they go back to the visit before it, and the card says of which day that
+    was. Those older ones stay until "Seen", which means the ones that stood there as it was pressed. When
+    there are none, the next visit ends the time away. A visit is the
     page being opened, come back to or used: never a page that was left open, a poll or `toft today`.
     When that was and what was seen is in the level's `day` catalog, in no run, and goes with a backup;
     a level that lost it shows too much, never too little. What Today itself refused, such as a tick of

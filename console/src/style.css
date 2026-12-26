@@ -1399,7 +1399,7 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
 .day-entry { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
 .day-entry > .mono { font-size: 12px; line-height: 1.6; }
 .day-add { flex-wrap: nowrap; padding-top: 4px; }
-.day-tail { margin: 0; padding: 6px 8px; border-radius: 6px; background: var(--soft); color: var(--ink-2); font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em; overflow: hidden; }
+.day-tail { margin: 0; padding: 0 8px 6px; border-top: 6px solid var(--soft); border-radius: 6px; background: var(--soft); color: var(--ink-2); font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: calc(6em + 12px); overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
 .day-capture { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 8px; }
 .day-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

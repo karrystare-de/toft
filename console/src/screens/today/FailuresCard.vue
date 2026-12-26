@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// What failed in the last three days, and since the day was looked at last when that is longer ago. One
+// What failed in the last three days, and, after more than three away, since the visit before that. One
 // that was run again well since says so, and stays. Those from before the three days stay until "Seen"
 // is pressed, which means those that stand here then and no other.
 import { computed, ref } from 'vue'
@@ -34,7 +34,7 @@ const shown = computed(() => (all.value ? runs.value : runs.value.slice(0, FIRST
 const cut = computed(() => (props.part.is?.total ?? 0) - runs.value.length)
 /** Those from before the last three days that stand here. */
 const older = computed(() => shown.value.filter(({ older: is }) => is).map(({ run_id }) => run_id))
-const from = computed(() => (props.part.is?.older && props.part.is.back_to ? `since ${dayOfMoment(props.part.is.back_to)}, when you last looked` : 'last 3 days'))
+const from = computed(() => (props.part.is?.older && props.part.is.back_to ? `since your visit of ${dayOfMoment(props.part.is.back_to)}` : 'last 3 days'))
 const called = ({ operation, about }: Failed) => visible(about ? `${operation} ${about}` : operation)
 const noted = (run: Failed) => `${run.operation}${run.about ? ` ${run.about}` : ''} ${statusLabel(run.status)}: `
 </script>

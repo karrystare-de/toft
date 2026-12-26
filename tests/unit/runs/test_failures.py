@@ -9,8 +9,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from toft.core.ages import stamp
+from toft.runs import failing
 from toft.runs.catalog import RunCatalog
 
+from ..conftest import is_done_in
 from .conftest import err, ok
 from .test_latest import filled
 
@@ -120,6 +122,13 @@ def test_one_that_was_run_again_well_says_so(s, home):
     assert ran_well["run_id"] == again and ran_well["at"]
 
 
+def test_who_only_counts_them_is_not_told_whether_they_ran_well(s, home, monkeypatch):
+    s.dispatch("probe.fail", text="orders")
+    monkeypatch.setattr(failing, "_ran_well", None)
+    report = failures(s, well=False)
+    assert (report["total"], report["failures"][0]["ran_well"]) == (1, None)
+
+
 def test_the_same_call_made_again_by_hand_counts_too(s, home):
     failed = s.dispatch("probe.fail", text="orders").run_id
     other = s.dispatch("probe.ok", text="customers").run_id
@@ -169,6 +178,42 @@ def test_a_long_history_is_read_quickly(s, home):
         assert len(ids(failures(s, since=ago(days=3)))) == 1
         took.append(time.perf_counter() - began)
     assert min(took) < 0.3, took
+
+
+@pytest.mark.parametrize("text", ["n{}", "n"])
+def test_many_failures_of_one_operation_that_ran_often_since_are_read_quickly(s, home, text):
+    """Each is looked for among the later good runs of its operation: once, for all of them. Of
+    another call each, or all of one that went well ever since."""
+    failed = [s.dispatch("probe.fail", text=text.format(n)).run_id for n in range(50)]
+    s.dispatch("probe.ok", text="n")
+    filled(home, 60_000, 500)
+    with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat, cat.transaction():
+        cat.execute("UPDATE runs SET operation = 'probe.ok'")
+    report = failures(s)
+    assert ids(report) == failed[::-1]
+    assert [one["ran_well"] is None for one in report["failures"]] == [text != "n"] * 50
+    assert is_done_in(lambda: failures(s), 0.4)
+
+
+def test_each_failure_has_the_first_good_run_after_it(s, home, monkeypatch):
+    """However many good runs of the same call there are, before it and after it."""
+    monkeypatch.setattr(failing, "GOOD", 2)
+    runs = {}
+    for name in ("good0", "bad1", "good1", "good2", "good3", "bad2", "bad3", "good4", "good5"):
+        what = "probe.fail" if name.startswith("bad") else "probe.ok"
+        runs[name] = s.dispatch(what, text="orders").run_id
+        change(home, runs[name], operation="probe.any")
+    other = s.dispatch("probe.fail", text="customers").run_id
+    change(home, other, operation="probe.any")
+    same_words = s.dispatch("probe.fail", text="orders").run_id  # of another operation
+    last = s.dispatch("probe.ok", text="orders").run_id
+    change(home, last, operation="probe.any")
+    said = {one["run_id"]: one["ran_well"] for one in failures(s)["failures"]}
+    first = {run: well and well["run_id"] for run, well in said.items()}
+    assert first == {
+        runs["bad1"]: runs["good1"], runs["bad2"]: runs["good4"], runs["bad3"]: runs["good4"],
+        other: None, same_words: None,
+    }  # fmt: skip
 
 
 @pytest.mark.parametrize("limit", [1, 50])
