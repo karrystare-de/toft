@@ -355,7 +355,7 @@ def start() -> Iterator[Callable[..., Setup]]:
             openers = {
                 "open_session": open_session or open_fake,
                 "open_reader": fields.pop("open_reader", open_session or open_fake),
-                "open_commands": lambda: commands,
+                "open_commands": fields.pop("open_commands", lambda: commands),
             }
             console = Console(
                 **openers,

@@ -368,7 +368,8 @@ class Route:
 
     A route `beside` asks only what the console itself holds for the level's pages (its cursors),
     so it waits for no call of the level's. One `apart` only reads, and may take long: a reader of
-    its own answers it (`Levels.apart`), whatever the level's session does meanwhile.
+    its own answers it (`Levels.apart`), whatever the level's session does meanwhile. One `of` the
+    tenants reads every level, or the `{level}` of its path (`Levels.across`).
 
     A POST that `brings` a file has it in its body, after a line of JSON (`toft.console.transfers`),
     and is answered in a session of its own, too. A GET that `gives` one answers with the file
