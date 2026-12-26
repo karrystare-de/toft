@@ -130,8 +130,8 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
   | a title or text with a password in it | left out of the entry, with a note |
 
 - **A meeting's address.** The first web address in a description is the one it is joined at (`join`).
-  toft opens none by itself. A password for the meeting in it (`?pwd=`) may stay; any other secret is
-  refused, as everywhere in toft.
+  toft opens none by itself. A password for the meeting in it (`?pwd=`) may stay; any other secret,
+  such as a token in an address, is refused, as everywhere in toft.
 - **Meeting notes.** `toft schedule notes "Grants review" --on 2026-12-24` makes that day's: a document
   of the kind *meeting notes*, titled with the entry and its day, and linked to the entry. The next
   time it says which document that is and makes nothing. Each day of a series has its own, and they

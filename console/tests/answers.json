@@ -20900,7 +20900,7 @@
         }
       ],
       "not_kept": "1 alarm",
-      "notes": "Kick-off with <b>Contoso</b> (Mon 11 Jan 2027 09:00-09:30): the file repeats it by UTC, so here it moves by an hour when the clocks change\nAudit (Thu 14 Jan 2027 09:00-10:00) is here already, and the file says Thu 14 Jan 2027 10:00-11:00\nEvery other week (Wed 13 Jan 2027 13:00-14:00) is left out: repeats every second week; toft repeats every one",
+      "notes": "Kick-off with <b>Contoso</b> (Mon 11 Jan 2027 09:00-09:30): the file repeats it by UTC, so here it moves by an hour when the clocks change\nAudit (Thu 14 Jan 2027 09:00-10:00) is here already, and the file says Thu 14 Jan 2027 10:00-11:00\nEvery other week (Wed 13 Jan 2027 13:00-14:00) is left out: it repeats every second week; toft repeats every one",
       "zone": "Europe/Oslo",
       "seen": "a7de94e6cd34db3f",
       "warnings": [
@@ -20912,7 +20912,7 @@
         {
           "code": "EVENTS_LEFT_OUT",
           "message": "1 event(s) of the file are left out",
-          "hint": "See `notes` for why. Add what you need by hand: toft schedule create TITLE --day DAY --at TIME."
+          "hint": "See `notes` for why, and what to do. Add what you need by hand: toft schedule create TITLE --day DAY --at TIME."
         }
       ]
     },

@@ -9852,8 +9852,12 @@ starts that time again *(owner, ticket 56)*.
   - **Joining a meeting.** The first web address in an entry's text is the one it is joined at, `http`
     and `https` alone. It is shown whole, its host in the letters that a browser asks for, so none looks
     like another, and the browser opens it when it is pressed: toft asks no address for anything. A
-    meeting's password in it (`?pwd=`) is kept, as the address is of no use without it; one with a login
-    in it, and any other secret, is refused as everywhere. The text is in no run history.
+    host that Python reads as another one than browsers do (`ß` as `ss`) is no address to join at. A
+    text and its addresses are held to the same test for secrets as everywhere, a token in a path too.
+    Two things are let through by their form, as the address is of no use without them: a meeting's
+    password (`?pwd=`, `?passcode=`, `?p=`), unless that looks like a token itself, and the name of a
+    meeting in Teams' classic address (`/l/meetup-join/19:meeting_...@thread.v2/`), which looks like a
+    login. Meet, Webex and Teams' new address need nothing let through. The text is in no run history.
   - **Meeting notes** are a document of the kind *meeting notes*, of one day of an entry, titled with
     both and linked to the entry. The schedule keeps which document it is, so notes with a new title are
     found, and those of a series go along when it is moved. When it is gone, the next call makes another
