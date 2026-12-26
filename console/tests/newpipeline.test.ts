@@ -10,7 +10,7 @@ vi.mock('../src/copy', () => ({ copyText: vi.fn(() => Promise.resolve()) }))
 afterEach(() => { close(); vi.mocked(copyText).mockClear() })
 const AT = '/api/levels/acme'
 const LOOKS = REAL.pipelines.new
-const NAMES: Record<string, string[]> = { query: ['orders', 'orders_by_day'], profile: ['erp'], scope: ['raw'], file: ['2026/', 'rates.csv', 'notes.txt'], table: ['sales.by_region', 'sales.orders'] }
+const NAMES: Record<string, string[]> = { query: ['orders', 'orders_by_day', 'personal:orders'], profile: ['erp'], scope: ['raw'], file: ['2026/', 'rates.csv', 'notes.txt'], table: ['sales.by_region', 'sales.orders'] }
 /** What the server knows of what was asked: the file's or the query's answers, and nothing before. */
 const known = ({ query }: Asked) => {
   if (query.whole && !query.name) return LOOKS.missing
@@ -50,6 +50,7 @@ const sent = (page: ShownPage) => page.of('/pipelines/new', 'POST').map(({ body 
   expect(draft).toBeTruthy()
   return given
 })
+const sentDraft = (page: ShownPage) => (page.of('/pipelines/new', 'POST').at(-1)?.body as { draft: Parameters<DraftServer['saved']>[1] }).draft
 const looked = (page: ShownPage) => page.of('/pipelines/new').at(-1)?.query
 const noticed = (page: ShownPage) => page.all('.notice').map((one) => one.textContent).join()
 const archived = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
@@ -63,6 +64,10 @@ describe('the form', () => {
     expect(page.all('dialog .error')).toEqual([])
     expect(page.all('dialog code').at(-1)?.textContent).toBe(LOOKS.nothing.command)
     expect(page.all('dialog input').map((one) => [one.getAttribute('autocomplete'), one.getAttribute('form')])).toEqual(Array.from({ length: 4 }, () => ['one-time-code', 'nowhere']))
+  })
+  it('offers none of Personal’s in a tenant, which would be refused', async () => {
+    const page = await show()
+    expect([...field(page, 'query').list?.options ?? []].map((one) => one.value)).toEqual(['orders', 'orders_by_day'])
   })
   it('offers what there is, and says what is known of each answer', async () => {
     const page = await show()
@@ -158,6 +163,8 @@ describe('making it', () => {
   it('sends the answers once, with the table that follows, and goes to the notebook', async () => {
     const page = await show()
     await fill(page)
+    await later(2500)
+    expect(page.drafts.texts('pipeline.new')).toMatchObject({ name: 'orders_month' })
     await page.press('Ctrl+Enter')
     await page.press('Ctrl+Enter')
     await later(100)
@@ -199,6 +206,28 @@ describe('making it', () => {
     expect(location.pathname).toBe('/l/acme/pipelines')
     await later(2500)
     expect(page.drafts.texts('pipeline.new')).toMatchObject({ name: 'orders_month' })
+  })
+  it('knows by its draft that one was made whose answer was lost, and goes on to it', async () => {
+    let lose = () => undefined as unknown
+    const page = await show({ [`POST ${AT}/pipelines/new`]: () => lose() })
+    await fill(page)
+    await later(2500)
+    expect(page.drafts.texts('pipeline.new')).toMatchObject({ name: 'orders_month' })
+    lose = () => { page.drafts.saved('pipeline.new', sentDraft(page)); throw new TypeError('Failed to fetch') }
+    await page.press('Ctrl+Enter')
+    await later(3000)
+    expect(location.pathname).toBe('/l/acme/notebooks')
+    expect(noticed(page)).toContain('Made notebooks/orders_month.ipynb.')
+  })
+  it('makes none when its answer was lost before it came to anything, and says so', async () => {
+    const page = await show({ [`POST ${AT}/pipelines/new`]: () => { throw new TypeError('Failed to fetch') } })
+    await fill(page)
+    await later(2500)
+    await page.press('Ctrl+Enter')
+    await later(3000)
+    expect(location.pathname).toBe('/l/acme/pipelines')
+    expect(page.the('dialog > .error', '').textContent).toContain('the console does not answer')
+    expect(field(page, 'name').value).toBe('orders_month')
   })
   it('says what is wrong with none of the fields under them', async () => {
     const page = await show({ [`POST ${AT}/pipelines/new`]: () => refused(500, 'STORAGE_FULL', 'the disk is full', 'Make room.') })

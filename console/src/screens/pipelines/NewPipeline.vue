@@ -14,7 +14,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import { copyText } from '../../copy'
 import { type Draft, savedUndo } from '../../drafts'
 import { labelOf, pageIn } from '../../levels'
-import { changed, tellFailure } from '../../notices'
+import { changed, tell, tellFailure } from '../../notices'
 import { isNotRun } from '../../sending'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
@@ -119,7 +119,7 @@ const make = () => alone(async () => {
     void saves.over(true)
     const undo = savedUndo(keeper, sent, made, () => undefined)
     show(level, made.notebook)
-    changed(`Made notebooks/${made.notebook}. No pipeline is saved, and nothing ran.`, { ...undo, back: async (step) => {
+    changed(saidOf(made.notebook), { ...undo, back: async (step) => {
       if (labs.get(level)?.unsaved.includes(made.notebook)) throw new Failure(WRITTEN)
       const more = await undo.back(step)
       closed(level, made.notebook)
@@ -134,6 +134,7 @@ const make = () => alone(async () => {
     await notMade(failureOf(error), saves)
   }
 })
+const saidOf = (notebook: string) => `Made notebooks/${notebook}. No pipeline is saved, and nothing ran.`
 const WRITTEN: Issue = {
   code: 'CHANGED_SINCE', message: 'it has changes in JupyterLab that are not saved, so it stays',
   hint: 'Save it there to keep them. Or close it there without them, and press Undo again.',
@@ -144,6 +145,7 @@ async function notMade(why: Failure, saves: NonNullable<ReturnType<Draft['saves'
     const name = String(saves.draft.texts.name).trim()
     const notebook = `${name}.ipynb`
     show(props.level, notebook)
+    tell(saidOf(notebook))
     if (!left) emit('made', { name, notebook, table: table.value })
     return
   }

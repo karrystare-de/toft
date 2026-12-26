@@ -13,8 +13,8 @@ from toft.dispatch import Handler
 FLAGS = ("changed", "new", "made", "added", "moved")
 # their `changed` counts the other documents whose text a rename changed too
 OF_OTHERS = frozenset({"docs.rename", "docs.library_rename"})
-# A program that a page starts by itself changes nothing that anyone would take back: JupyterLab, for
-# the Notebooks screen.
+# A program that a page starts by itself changes nothing that anyone would take back: JupyterLab,
+# for the Notebooks screen.
 STARTS = frozenset({"notebook.start"})
 # The refusals that no further try gets past: the thing was changed since, was put away, is gone, or
 # something else is in its place. An undo that meets one is over, and the next press goes past it.

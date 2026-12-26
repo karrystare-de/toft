@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from toft.core.tenant import toft_home
+from toft.session import TenantCommands
 from toft.testing import add_profile, inline_session, ok
 
 from .conftest import Browser
@@ -138,3 +139,13 @@ def test_undo_leaves_one_that_was_changed_since(made):
     back = undo(made, reply)
     assert (back.status, back.json()["error"]["code"]) == (409, "CHANGED_SINCE")
     assert path.exists()
+
+
+def test_personal_has_its_own_and_an_archived_tenant_none(made):
+    said = made.get("/api/levels/personal/pipelines/new?name=mine").json()
+    assert said["problems"] == [] and " personal pipeline new " in said["command"]
+    with TenantCommands() as tenants:
+        tenants.dispatch("tenant.archive", name="acme").raise_for_error()
+    reply = made.post(NEW, TYPED)
+    assert (reply.status, reply.json()["error"]["code"]) == (403, "TENANT_ARCHIVED")
+    assert not notebooks().exists()

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One answer of the form of a new pipeline: a field that offers the names there are, what is wrong
 // with it, with a button for each name that would do, and else what is known of it (the slot).
-import { useId, watch } from 'vue'
+import { computed, useId, watch } from 'vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import NameOptions from '../../components/NameOptions.vue'
@@ -27,7 +27,9 @@ const emit = defineEmits<{ names: [names: string[]] }>()
 const id = useId()
 const { names, suggest } = useNames(() => (props.offers
   ? { level: props.level, operation: 'pipeline.new', field: props.param, given: props.scope ? { scope: props.scope } : {} } : null))
-watch(names, (found) => { if (found) emit('names', found) })
+/** Without Personal's in a tenant: a pipeline of it reads none of them. */
+const own = computed(() => names.value?.filter((name) => !name.startsWith('personal:')) ?? null)
+watch(own, (found) => { if (found) emit('names', found) })
 watch(() => props.scope, () => suggest(value.value, 150))
 if (props.offers && props.within) suggest(value.value) // what there is, before anyone is at it
 function type(text: string): void {
@@ -45,7 +47,7 @@ function type(text: string): void {
         :list="offers ? `${id}-names` : undefined" :data-param="param" :aria-describedby="`${id}-says`" :aria-invalid="!!problem"
         @focus="suggest(value)" @input="type(($event.target as HTMLInputElement).value)"
       >
-      <NameOptions v-if="offers" :id="`${id}-names`" :names="names ?? []" />
+      <NameOptions v-if="offers" :id="`${id}-names`" :names="own ?? []" />
       <div :id="`${id}-says`" class="new-pipeline-says">
         <ErrorBox v-if="problem" :issue="problem">
           <div v-if="problem.use.length" class="row tight">This would do: <KeyButton v-for="one in problem.use" :key="one" alike small @press="type(one)">Use {{ visible(one) }}</KeyButton></div>
