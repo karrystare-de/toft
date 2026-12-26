@@ -34,7 +34,11 @@ value can be a word.
   typed day. A preset keeps no bound value today (runs README): what it may keep is a word,
   which is no value of a row.
 - 2026-12-26: built. One fact gives every day of a run: `pipeline.run`'s `today`, by default this
-  computer's day as the run is planned. The console sends the day that stood above Run with the
+  computer's day as the run is called. The console sends the day that stood above Run with the
   start, and nothing starts when it is another by then. A document with a word or `{date}` has schema
   version 2. The words are for a pipeline's variables and binds: `--due` and the like refuse them and
   say where they go.
+- 2026-12-26, after two reviews: the day is kept with the words before anything can refuse the run, and
+  a record with a word and no day asks for it. A document of version 1 keeps its texts, read as version 2
+  writes them (`@@today`, `{{date}}`). A date takes a day or a word and nothing else, which main let
+  through. The console starts nothing with a day that did not stand above Run.

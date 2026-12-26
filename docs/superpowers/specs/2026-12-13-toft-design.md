@@ -1753,8 +1753,9 @@ after it.
   and an `unrecorded` field (a batch's names) is kept as how many it holds. A bind that is a
   constant of a saved document is no secret: a handler says so (`mark_open`), and only the
   param itself stays dropped *(call, ticket 103 review)*. A date word (`@yesterday`) in a pipeline's
-  `vars` is no secret either: history keeps the word, and in `today` the day it was
-  (`planner.keep_day`) *(call, ticket 128)*. A value a call gives only to a child it
+  `vars` is no secret either: history keeps the word as it was typed, and in `today` the day it counts
+  from. A call has one time, and that day is put in before the first event, so a run that is refused for
+  its values has it too *(call, ticket 128)*. A value a call gives only to a child it
   plans is a secret of the call as well, in main, in a job's record and in the runtime.
 - **History keys.** A handler names report keys that run history keeps (`history_keys`). A
   runtime call also keeps `runtime`, `installed` and `ticket_id`, never the ticket.
@@ -1805,8 +1806,8 @@ after it.
   elsewhere. What would not be the same call is refused with what to do instead: a child run, a
   cursor, a run of another level or environment, a param the operation lost. A call that
   deletes, stops or replaces something asks first (`asks_first`), whoever makes it again, and a
-  yes is for one call *(ticket 68)*. It has the day of the run it repeats, for each date word
-  *(ticket 128)*.
+  yes is for one call *(ticket 68)*. It has the day of the run it repeats, for each date word; a
+  record with a word and no day asks for the day, as today's would be a guess *(ticket 128)*.
 - **Presets *(owner)*.** `runs.preset_save(name, operation, params)` keeps a named set of
   params for any operation, sanitized the same way (a preset never holds a secret or a bound
   value; it keeps a date word as the word, with `today` as `@today`, so an older toft refuses it). `runs.preset_run(name, **overrides)` runs it; the console's form runs it only as it showed it
@@ -6698,9 +6699,7 @@ recorded run.
 ### The pipeline document
 
 - JSON with `{"schema_version": 1, "name", "description", "vars": {...}, "steps": [{"id",
-  "op", "inputs": [ids], "args": {...}}]}`. One with a date word or `{date}` in the path of a file has
-  schema version 2, as an older toft would take them for texts; any other stays 1, with the sha256
-  it had *(call, ticket 128)*. Step ids are generated (`s1`, `s2`, ...) unless
+  "op", "inputs": [ids], "args": {...}}]}`. Step ids are generated (`s1`, `s2`, ...) unless
   the user names them. It may name the runtime it runs in (see "Each pipeline's own
   runtime").
 - The document is validated when saved and when run. It must be acyclic, every input must
@@ -6708,6 +6707,22 @@ recorded run.
   columns when they are known before the run. Loading or showing one that does not pass gives it
   with a warning that says why *(ticket 89)*: a rule that came later never makes a stored document
   unreadable.
+- **Dates as words *(calls, ticket 128)*.** `@today`, `@yesterday`, `@today-7`, `@month` and `@last-month`
+  are days, and `{date}` in the path of a `file` step is the day of the run.
+  - **Version 2.** A document that has one is of schema version 2, as an older toft would take it for a
+    text; any other stays 1, with the sha256 it had. Version 1 has no words: its `@today` is a text and its
+    `{date}` those letters, for ever.
+  - **One more `@` is the text** (`@@today`), and two braces the letters (`{{date}}`). So a document of
+    version 1 has an equal in version 2, and is read as that: it runs, loads, is copied and saved again with
+    the meaning it had. Rejected: a second meaning kept through every reader, which each would have to ask
+    for; and the text as a date from the next save on, which emptied a table and said success. One that is
+    given to be saved as version 1 with such a text is refused, with each place, as its writer may mean
+    either.
+  - **What a variable takes** its value in the document says. A day or a word: a day, a word or null, and
+    no other text, as that matches no row. Another text: any text, letter for letter. Null: a word is a day
+    and another `@` text is refused, as it is most likely a slip. A slice's: a word is a day, a slip is
+    refused, and any other text is one: the slice says which column it cuts and not of what type, so only
+    its rows could tell.
 - **Settled when it was built *(ticket 81)*.**
   - **Bytes.** Its canonical JSON has sorted keys and no spaces, in UTF-8, and nothing is
     normalized: `1` and `1.0`, or `é` written two ways, are two documents. What would not
@@ -6876,8 +6891,8 @@ recorded run.
 - **Variables** are referenced as `:name`. Scalars are bound as DuckDB parameters. Lists and
   slice tables are Parquet files used as subqueries (see "Execution"). Values are never pasted
   into SQL. A run's report gives each variable's name and kind: no bound value reaches run history
-  *(ticket 83)*, and of a date word the word and its day *(ticket 128)*. A dry run's report has the values too, under a key of its own that run history
-  leaves out *(ticket 89)*.
+  *(ticket 83)*, and of a date word the word and its day *(ticket 128)*. A dry run's report has the values
+  too, under a key of its own that run history leaves out *(ticket 89)*.
 
 ### Step catalogue
 

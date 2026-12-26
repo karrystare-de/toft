@@ -249,7 +249,7 @@ itself. The same words work in Python (`s.<module>.<operation>(name="@last")`).
 `@today`, `@yesterday`, `@today-7`, `@month` and `@last-month` are words for a day, not for a name: a
 pipeline's variables take them (see [its README](../../../plugins/pipeline/README.md)). One of the two
 kinds in a place for the other is `WRONG_WORD`, which says what it stands for and what goes there. Type
-them in quotes, `--var 'day=@yesterday'`, as a bare `@` is PowerShell's own.
+them in quotes, `--var 'day=@yesterday'`, as a bare `@` is PowerShell's own. `@@today` is the text itself.
 
 ## Shell completion
 

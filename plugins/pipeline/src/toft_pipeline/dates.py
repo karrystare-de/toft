@@ -93,7 +93,7 @@ def refuse_today(today: str | None) -> None:
         ErrorCategory.INVALID_INPUT,
         "INVALID_PARAMS",
         "`today` is no day",
-        "Write it as 2026-12-24. Leave it out for the day this computer has as the run is planned.",
+        "Write it as 2026-12-24. Leave it out for the day this computer has as the run is called.",
         param="today",
     )
 

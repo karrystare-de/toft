@@ -184,8 +184,9 @@ class RunParams(Params):
             "in place of its own: since=2026-03-01. It is JSON when it reads as JSON (12, true, "
             "null, [1,2]), else text; text that reads as JSON goes in quotes of its own: "
             "'flag=\"true\"'. A date may be a date word, in quotes (a bare @ is PowerShell's): "
-            f"'day=@yesterday'. There are {date_words()}. Run history, logs and errors never keep "
-            "a value; of a date word they keep the word and its day.",
+            f"'day=@yesterday'. There are {date_words()}. A variable that is a date takes a day or "
+            "a date word and nothing else. Run history, logs and errors never keep a value; of a "
+            "date word they keep the word and its day.",
             "flag": "var",
             "day_words": "today",
             "complete": VARIABLE,
@@ -198,7 +199,7 @@ class RunParams(Params):
         metadata={
             "help": "The day of the run, which @today and {date} are, and which the other date "
             "words count from: 2026-12-24, for a day that was missed (default: this computer's, "
-            "as the run is planned)."
+            "as the run is called)."
         },
     )
     dry_run: bool = field(

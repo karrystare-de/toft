@@ -754,7 +754,7 @@ True
 
 | Field | What it holds |
 |---|---|
-| `schema_version` | `1`, or `2` when the document has a date word or `{date}` in the path of a file. Another version is `UNSUPPORTED_SCHEMA_VERSION`, naming the one this toft reads; a field this toft does not know is ignored, except in a document given to be saved. |
+| `schema_version` | `2`, or `1`, which has no date words ("Dates as words" below). toft writes `2` only when the document has a date word, `{date}` in the path of a file, or a text that says it is neither. Another version is `UNSUPPORTED_SCHEMA_VERSION`, naming the one this toft reads; a field this toft does not know is ignored, except in a document given to be saved. |
 | `name`, `description` | Text; the description may be null. |
 | `vars` | Each variable's value: text, a number, true, false or null, or a list of those (a list variable), whose values are of one type. Null is a value given when the pipeline runs. |
 | `runtime` | Only when the pipeline names the runtime it runs in. |
@@ -936,7 +936,8 @@ Names, `--rev` and the variables of `--var` complete on Tab, and every command t
 
 **Dates as words.** A daily run needs no date typed by hand: a date may be a word, as a variable's or a
 bind's value in the document, as the value a run gives (`--var 'since=@yesterday'`,
-`p.run(since="@yesterday")`, or typed in the console), and so in a preset.
+`p.run(since="@yesterday")`, or typed in the console), and so in a preset. A document that you write
+yourself says `"schema_version": 2` for them (below); `toft.pipeline(...)` does so by itself.
 
 | Word | The day it is |
 |---|---|
@@ -946,32 +947,47 @@ bind's value in the document, as the value a run gives (`--var 'since=@yesterday
 | `@month` | the first of its month |
 | `@last-month` | the first of the month before it |
 
-- **Every day of a run comes from one:** the day this computer has as the run is planned, in its own
+- **Every day of a run comes from one:** the day this computer has as the run is called, in its own
   time zone. A word becomes its day then, as text (`2026-12-24`), and nothing looks at a clock after
   that. So a job that waits for its turn, goes on over midnight or runs in a runtime with another time
   zone reads and writes the day its report says (`dates`, with each `word` and its `day`).
 - **`--today 2026-12-20` is another day for the run,** for one that was missed: every word and `{date}`
-  count from it.
+  count from it. A run that has neither says that it did nothing (`DAY_NOT_USED`).
 - **The path of a `file` step takes `{date}`,** the day of the run: `path="in/orders_{date}.csv"`. It
   is the day that `@today` is. `{time}` and `{run_id}` are refused there: no file that is read has them
-  in its name. In the `to_dir` and `to_name` of an operation that writes a file, `{date}` is the day
+  in its name. For a name with these very letters, write two braces: `{{date}}`. In the `to_dir` and `to_name` of an operation that writes a file, `{date}` is the day
   that operation was planned.
 - **The console says above Run what each is** ("`@yesterday` is 24 Dec"), asks again while the form is
-  open, and starts nothing when it is another day by the time you press.
+  open, and starts nothing when it is another day by the time you press, nor before a day stood there.
 - **In quotes on the command line:** a bare `@` is PowerShell's own. Capitals and blanks do not matter
   (`@Today - 7`). There is no `@tomorrow` and no `@today+1`.
-- **Only a date takes a word.** Which variable is one, its value in the document says: a day or a word,
-  or null and a slice, which may be anything. There a text with an `@` that is no word is
-  `INVALID_VARIABLE`, with the words there are, the nearest first. Where the document has another text,
-  any text stays the text it is, `@today` too. A moment (`2026-12-24 06:00`) takes no word, as a word is
-  a whole day (`WRONG_WORD`); nor is `@last` one: it stands for a name.
-- **A slip of a word is refused as the document is saved** (`@yesterdy`), as it would be compared as a
-  text, which no row has. A text such as `@bob` is one.
-- **Run history keeps the word and its day,** and no other value: `vars` has the words, `today` the day.
-  `toft runs rerun` gives both back, so it is that day again. A preset keeps the word alone, so each run
-  of it works it out anew.
-- **A document with a word or `{date}` has schema version 2,** which a toft without them refuses: it
-  would take them for texts. Any other document stays version 1, with the sha256 it had.
+- **What a variable takes, its value in the document says** (`pipeline show` has `is_date`):
+
+  | In the document | What a run may give |
+  |---|---|
+  | a day or a word, or a list of them | a day (`2026-12-24`), a word or null. Any other text is `INVALID_VARIABLE`: `day=yesterday`, without its `@`, would match no row, and a step that replaces a table would empty it |
+  | another text | any text, letter for letter: `@today` too |
+  | null | a word is its day; another text with an `@` is refused, as it is most likely a slip of one |
+  | nothing, as a slice makes it | a word is its day, and a slip of one is refused; any other text is that text, such as `@bob` |
+  | a moment (`2026-12-24 06:00`) | no word, as one is a whole day (`WRONG_WORD`) |
+
+- **For the very text `@today`, write one `@` more: `@@today`.** It is so wherever a word would be one: in
+  the document, and for a variable that is null there or that a slice makes. A slip of a word
+  (`@yesterdy`) in a document is refused as it is saved, and `@@yesterdy` is that text. `@bob` is a text
+  as it stands.
+- **`@last` is no date word:** it stands for a name (`WRONG_WORD`).
+- **Run history keeps the word as it was typed, and its day,** and no other value: `vars` has the words,
+  `today` the day. It has both from the first moment, so a run that was refused for a value has them too.
+  `toft runs rerun` gives both back, so it is that day again; where history has a word and no day, it asks
+  for the day (`--today 2026-12-24`). A preset keeps the word alone, so each run of it works it out anew.
+- **A document with a word, `{date}` or a text that says it is none has schema version 2,** which a toft
+  without them refuses: it would take them for texts. Any other document stays version 1, with the
+  sha256 it had.
+- **A pipeline that an older toft saved stays what it was.** Version 1 has no words: its `@today` is that
+  text and the `{date}` of its path those letters. It is loaded as version 2 writes it (`@@today`,
+  `{{date}}`), so saving it again changes nothing in what it does. A document of version 1 that you save
+  yourself with such a text is `INVALID_PIPELINE`, with each place: write `"schema_version": 2` for a
+  date, or the text as above.
 
 **What is kept of a value.**
 

@@ -106,10 +106,11 @@ names each one and says why. Nothing is guessed, and nothing runs without it:
 | a relative path (`--outside data.csv`) | The folder it was taken from is not kept. |
 | a param the operation needs now and did not then | It has no value for it. |
 | a text that reads just like a mark (`<0 not recorded>`) | Nobody can tell it from one. |
+| `today`, of a run with a date word and no day | Today's would be another day than the run had: give the one it was made on. |
 
 **It is the call it was, or it is refused.** A param given as `@last` means what it meant then. A date
 word (`@yesterday`, in a pipeline's document or its `vars`) is the day it was then: history keeps the day
-of the run in its `today`, also of a run that failed. `--today 2026-12-26` gives it another. A
+of the run in its `today`, also of a run that failed or was refused. `--today 2026-12-26` gives it another. A
 param the operation gained since has its default, and a warning says so (`PARAMS_ADDED`).
 These are refused, each with what to do instead: a run that is still running
 (`RUN_STILL_RUNNING`), a child run, one made at personal or in another environment than this
