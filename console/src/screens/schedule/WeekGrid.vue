@@ -8,7 +8,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import { daysTo, plus, shortDay, weekday, WEEKDAYS } from '../../days'
 import { useKey, usePartKeys } from '../../keys'
 import { tell } from '../../notices'
-import { inRow, toRow } from '../../rows'
+import { goOn, inRow, toRow } from '../../rows'
 import { visible } from '../../text'
 import { isPersonals, type Task, titleOf } from '../tasks/tasks'
 import { sentence } from './changes'
@@ -76,11 +76,17 @@ async function setDown(): Promise<void> {
   if (to.day === before.day && to.at === before.at && to.minutes === before.minutes) return
   const mine: Place = { day: to.day, at: to.at, minutes: to.minutes }
   moved.value = new Map(moved.value).set(to.key, mine)
-  await props.move(one, mine).catch(() => false)
+  if (await props.move(one, mine).catch(() => false)) void follow(one, mine)
   if (moved.value.get(to.key) !== mine) return // it was moved on meanwhile
   const rest = new Map(moved.value)
   rest.delete(to.key)
   moved.value = rest
+}
+/** A series that goes on from another day of the week is known by that one: its reader stays at it. */
+async function follow({ id }: Entry, { day, at }: Place): Promise<void> {
+  await nextTick()
+  const one = props.entries.find((other) => other.id === id && other.day === day && other.at === at)
+  if (one) goOn(box.value?.querySelector<HTMLElement>(`[data-row="${CSS.escape(keyOf(one))}"] a`))
 }
 
 const STEPS: Record<string, [across: number, down: number]> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }
@@ -144,6 +150,7 @@ const [joins, writes] = [inRow('join'), inRow('intoNotes')]
 useKey(() => 'join', joins.press, { ...joins, spare: true })
 useKey(() => 'intoNotes', writes.press, { ...writes, spare: true })
 const tellKeys = () => emit('keys', { join: joins.enabled(), notes: writes.enabled() })
+const tellSoon = () => { window.setTimeout(tellKeys) } // once the next one has the focus: `rows.ts` gives it back when the page changes between
 watch(() => props.entries, tellKeys, { flush: 'post' }) // the one that had them may be gone
 // a press of the mouse anywhere puts back one that the keys hold
 const pointed = () => { if (byKeys.value) putBack() }
@@ -215,7 +222,8 @@ const freeWeekend = computed(() => [5, 6].every((at) => !parts.value[at]?.length
 /** It goes on from a day that shows: that one is walked to, and moved. */
 const isAgain = (part: Part) => part.more && part.one.day >= props.from
 const changeOn = (day: string) => props.changes.find((change) => change.day === day)
-const textOf = ({ turn, from, until }: ClockChange) => (turn === 'forward' ? `No ${from}–${until}: the clocks go forward` : `${from}–${until} comes twice: the clocks go back`)
+/** The line above the week says which way the clocks go. */
+const textOf = ({ turn, from, until }: ClockChange) => (turn === 'forward' ? `No ${from}–${until}` : `${from}–${until} comes twice`)
 const isLow = (part: Part) => part.to - part.from < 42 // minutes: its title takes the line
 const hasRoom = (part: Part) => part.to - part.from >= 65 && part.wide === part.columns // for its two buttons below the time
 const LINE = 15 // px
@@ -225,7 +233,7 @@ const timesOf = ({ at: from, until }: Entry) => (until === null ? from : `${from
 const styleOf = (part: Part) => ({
   top: `${top(part.from)}px`, height: `${((part.to - part.from) / 60) * HOUR - 1}px`, left: `calc(${(part.column * 100) / part.columns}% + 2px)`, width: `calc(${(part.wide * 100) / part.columns}% - 4px)`,
 })
-const NARROW = 52 // px: a column of a day with some words in it
+const NARROW = 64 // px: a column of a day with its hour and some words in it
 /** The width of each day: more for one with much on at once, and less for a weekend with nothing on. */
 const widths = computed(() => {
   const least = parts.value.map((on) => Math.max(0, ...on.map((part) => (part.columns > 1 ? Math.min(6, part.columns) * NARROW : 0))))
@@ -247,7 +255,7 @@ const line = computed(() => {
 </script>
 
 <template>
-  <div ref="box" class="stack" tabindex="-1" role="group" aria-label="The week" data-rows="week" data-walks @focusin="tellKeys" @focusout="nextTick(tellKeys)">
+  <div ref="box" class="stack" tabindex="-1" role="group" aria-label="The week" data-rows="week" data-walks @focusin="tellKeys" @focusout="tellSoon">
     <div v-if="!stopped && entries.length" :id="how" class="row small muted timetable-how">
       <span>Drag an entry to move it. By keyboard:</span>
       <span class="row tight"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> between entries</span>
@@ -295,7 +303,7 @@ const line = computed(() => {
                 @open="emit('open', part.one)" @keydown="pressed($event, keyOf(part.one), part.one)" @dragstart="start($event, part.one, 1)" @dragend="putBack"
               >
                 <span class="entry-title" :class="{ 'is-one': linesOf(part) === 1 }" :style="{ WebkitLineClamp: linesOf(part) }">{{ part.more ? '… ' : '' }}{{ isLow(part) ? `${part.one.at} ` : '' }}{{ titleOf(part.one) }}</span>
-                <span v-if="!isLow(part)" class="entry-time">{{ part.more ? `until ${part.one.until}` : timesOf(part.one) }}<template v-if="part.one.clock"> ({{ part.one.clock_at }} in {{ visible(part.one.clock) }})</template><template v-if="part.one.repeats"> ↻</template></span>
+                <span v-if="!isLow(part)" class="entry-time">{{ part.more ? `until ${part.one.until}` : part.wide < part.columns ? part.one.at : timesOf(part.one) }}<template v-if="part.one.clock"> ({{ part.one.clock_at }} in {{ visible(part.one.clock) }})</template><template v-if="part.one.repeats"> ↻</template></span>
                 <span v-for="note in hasRoom(part) ? part.one.notes : []" :key="note" class="entry-more">{{ sentence(visible(note)) }}</span>
               </EntryLink>
               <div v-if="!isAgain(part)" class="entry-acts">

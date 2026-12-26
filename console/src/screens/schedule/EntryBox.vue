@@ -225,6 +225,8 @@ async function stopPicking(): Promise<void> {
 
 const box = useTemplateRef('box')
 const toFirst = () => box.value?.querySelector<HTMLElement>('input')?.focus()
+// the fields come after the form, which had none to give the focus to; one to look at first keeps Del for itself
+watch(isOpen, (is) => { if (is && isNew && document.activeElement?.matches('dialog, body')) toFirst() }, { flush: 'post' })
 const refused = shallowRef<Failure | null>(null)
 const { alone, making } = useOneAtATime()
 const cannot = computed(() => making.value ?? (!form.title.trim() ? 'Say what it is first' : isNew || isTyped.value ? null : 'Nothing is changed yet'))

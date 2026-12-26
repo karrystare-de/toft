@@ -2,6 +2,7 @@
 // an entry, an hour for a task, and a calendar file. The server's answers are its own (`answers.json`): it
 // is Thursday 24 December 2026, 09:12, in Oslo. Where an entry stands is in tests/timetable.test.ts.
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { entryOf, REAL, weekOf } from './answers'
 import { type Answers, type Asked, close, hand, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 import { daysAsked, REVIEW, SCHEDULED } from './scheduling'
@@ -29,9 +30,11 @@ describe('the week', () => {
     expect(weeksAsked(page).sort()).toEqual(['2026-12-21..2026-12-27', 'today'])
     const days = page.all('.timetable-day').map((day) => `${day.getAttribute('aria-label')}: ${[...day.querySelectorAll('.entry-link')].map((one) => one.textContent?.trim().replace(/\s+/g, ' ')).join(' | ')}`)
     expect(days).toEqual([
-      'Mon 21 Dec: ', 'Tue 22 Dec: Dentist12:00–13:00 | Night watch22:00–07:00', 'Wed 23 Dec: … Night watchuntil 07:00 | Copy them10:00–12:00 | 10:15 Stand-up | 17:00 Close the quarter',
+      'Mon 21 Dec: ', 'Tue 22 Dec: Dentist12:00–13:00 | Night watch22:00–07:00', 'Wed 23 Dec: … Night watchuntil 07:00 | Copy them10:00 | 10:15 Stand-up | 17:00 Close the quarter',
       'Thu 24 Dec: Grants review14:30–15:15 ↻', 'Fri 25 Dec: ', 'Sat 26 Dec: ', 'Sun 27 Dec: ',
     ])
+    // a box beside another has room for the hour it begins at: how long it is, its height and its name say
+    expect(page.all('.is-thin .entry-link').map((one) => one.getAttribute('aria-label'))).toContain('Copy them, time block, Wed 23 Dec 10:00–12:00')
     const dues = page.all('.timetable-cell').map((cell) => cell.textContent?.trim())
     expect(dues).toEqual(['', 'Hold the totals against last month', '', '', 'Copy the <b>invoices</b>', '', ''])
     expect(page.all('.entry-bar').map((bar) => [bar.textContent?.trim(), bar.style.gridColumn])).toEqual([['Year-end freeze', '6 / 9']])
@@ -102,7 +105,7 @@ describe('the week', () => {
     expect(page.all('.clock-change')).toEqual([]) // that hour is above those that show
     page.answers[AT] = (asked: Asked) => ({ ...daysAsked(asked), ...(asked.query.when === 'today' ? {} : { entries: [{ ...weekOf('summer').entries[1], at: '01:30', until: '05:30', minutes: 180, notes: ['the clocks go forward while it lasts: it ends at 05:30'] }] }) })
     await later(20_000)
-    expect(page.all('.clock-change').map((one) => one.textContent)).toEqual(['No 02:00–03:00: the clocks go forward'])
+    expect(page.all('.clock-change').map((one) => one.textContent)).toEqual(['No 02:00–03:00'])
     expect(entry(page, 'Call the').textContent).toContain('The clocks go forward while it lasts: it ends at 05:30.')
     expect(entry(page, 'Call the').closest<HTMLElement>('.entry-box')?.style.height).toBe('199px') // four hours of the clock
     await page.click(page.button('This week'))
@@ -200,6 +203,21 @@ describe('what is on now, and next', () => {
     await later(400)
     expect(next()).toEqual(['Join', 'Note'])
   })
+  it('changes nothing of the page while the focus is on its way from one entry to another', async () => {
+    // a press of the mouse takes it off the first before the second has it: what is drawn then gives it back
+    // (`rows.ts`), and the browser begins no drag
+    const page = await open(WEEK, SCHEDULED)
+    entry(page, 'Copy them, time block').focus()
+    await settled()
+    const was = page.the('.next-up', '').textContent
+    ;(document.activeElement as HTMLElement).blur()
+    await nextTick()
+    await nextTick()
+    expect(page.the('.next-up', '').textContent).toBe(was)
+    entry(page, 'Close the quarter').focus()
+    await later(0)
+    expect(document.activeElement?.textContent).toContain('Close the quarter')
+  })
   it('makes the notes of that day of the series, and goes to them', async () => {
     const page = await open(WEEK, SCHEDULED)
     await page.press('Alt+E')
@@ -260,6 +278,25 @@ describe('an entry that is moved', () => {
     await move()
     await page.click(page.button('Every one'))
     expect(bodies(page, '/update')[1]).toEqual({ at: '14:45', on: '2026-12-24T14:30', every: true, seen: editOf('Grants') })
+  })
+  it('keeps the focus when it is known otherwise from then on: at another hour, or on another day, of each week', async () => {
+    let [day, time, title] = ['2026-12-24', '14:30', 'Grants review']
+    const page = await open(WEEK, { ...SCHEDULED, [AT]: (asked: Asked) => {
+      const all = daysAsked(asked) as typeof week
+      return { ...all, entries: all.entries.map((one) => (one.id === REVIEW ? { ...one, title, day, last_day: day, at: time, on: `${day}T${time}` } : one)) }
+    } })
+    const every = async () => { await page.press(' '); await later(500); await page.click(page.button('Every one')); await later(500) }
+    entry(page, 'Grants review').focus()
+    ;[time, title] = ['14:15', 'Grants, at 14:15'] // as the server says it once it is moved
+    await keys(page, ' ', 'ArrowUp')
+    await every()
+    expect(document.activeElement?.getAttribute('aria-label')).toContain('Grants, at 14:15')
+    ;[day, title] = ['2026-12-23', 'Grants, on Wed']
+    await keys(page, ' ', 'ArrowLeft')
+    await every()
+    expect(document.activeElement?.getAttribute('aria-label')).toContain('Grants, on Wed')
+    await keys(page, ' ', 'ArrowDown') // and it is there to be moved on
+    expect(page.the('.moving', '').textContent).toContain('“Grants, on Wed”, Wed 23 Dec 14:30')
   })
   it('of Personal’s is not picked up in a tenant, nor a task’s due date', async () => {
     const page = await open(WEEK, SCHEDULED)
@@ -361,6 +398,7 @@ describe('the form of an entry', () => {
     const page = await open(WEEK, SCHEDULED)
     await page.click(page.button('New entry…'))
     expect([field(page, 'Day'), field(page, 'At')]).toEqual(['24 Dec 2026', '09:30']) // from now on
+    expect((document.activeElement as HTMLInputElement).placeholder).toBe('DBA team: grants review') // to type at once
     await page.fill('What', 'Lunch')
     await page.fill('Day', 'fri')
     await page.fill('At', '14:30')

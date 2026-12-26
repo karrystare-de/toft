@@ -1,6 +1,6 @@
 // Where an entry stands in the week and in the month: worked out of the days and times the server says.
 import { describe, expect, it } from 'vitest'
-import { barsOf, fullOf, hoursOf, hoursShown, lengthOf, monthAfter, nextOf, partsOf, saidOf, shownIn, spanOf, startsIn, timeOf, weekNumber, weeksOf } from '../src/screens/schedule/schedule'
+import { barsOf, fullOf, hoursOf, hoursShown, keyOf, lengthOf, monthAfter, nextOf, partsOf, saidOf, shownIn, spanOf, startsIn, timeOf, weekNumber, weeksOf } from '../src/screens/schedule/schedule'
 import type { Entry } from '../src/screens/schedule/shapes'
 
 const TODAY = '2026-12-24'
@@ -9,6 +9,16 @@ const entry = (at: string | null, until: string | null, more: Partial<Entry> = {
   start: more.start ?? `${more.day ?? TODAY}T${at ?? ''}`, end: more.end ?? `${more.last_day ?? more.day ?? TODAY}T${until ?? at ?? ''}`, repeats: null, changed: false, clock: null, clock_at: null, notes: [], join: null, document: null, edit: 'R', level: 'tenant', read_only: false, ...more,
 })
 const drawn = (entries: Entry[], day = TODAY) => partsOf(entries, day).map(({ from, to, column, columns }) => [timeOf(from), timeOf(to), `${column + 1} of ${columns}`])
+
+it('an entry is known by one name through a change of its hour, and each day of a series by its own', () => {
+  const weekly = { repeats: 'every week on Thu' }
+  const [day, later, next] = [entry('14:30', '15:15', { ...weekly, on: '2026-12-24T14:30' }), entry('16:00', '16:45', { ...weekly, on: '2026-12-24T16:00' }), entry('14:30', '15:15', { ...weekly, on: '2026-12-31T14:30' })]
+  expect([keyOf(day) === keyOf(later), keyOf(day) === keyOf(next)]).toEqual([true, false])
+  expect(keyOf(entry('09:00', '10:00', { on: '2026-12-24T09:00' }))).toBe(keyOf(entry('11:00', '12:00', { on: '2026-12-25T11:00' })))
+  // it repeats no more, and a day that was changed by itself while it did is still there beside it
+  const [first, own] = [entry('14:30', '15:15', { on: '2026-12-03T14:30' }), entry('10:00', '10:45', { on: '2026-12-24T14:30', changed: true })]
+  expect(keyOf(first)).not.toBe(keyOf(own))
+})
 
 describe('a day of the week', () => {
   it('has each entry from when it begins until it ends', () => {

@@ -27,8 +27,10 @@ export const lengthOf = (minutes: number): string => {
 /** Where an entry is moved to: `at` as `14:30`, `minutes` how long it lasts. */
 export interface Place { day: string; at: string | null; minutes: number | null }
 
-/** What one day of an entry is known by, among all that show. */
-export const keyOf = ({ id, on }: Pick<Entry, 'id' | 'on'>): string => `${id} ${on}`
+/** What one day of an entry is known by, among all that show: a day of a series by its date in it, as its
+ * hour may be another one after a change. A day that was changed by itself has its own also when the rest
+ * repeats no more. */
+export const keyOf = ({ id, on, repeats, changed }: Pick<Entry, 'id' | 'on' | 'repeats' | 'changed'>): string => (repeats || changed ? `${id} ${on.slice(0, 10)}` : id)
 /** Why nothing of an entry can be changed at `level`. */
 export function fixedAt(level: string, one: { id: string; read_only: boolean }): string | null {
   const name = visible(labelOf(level))
