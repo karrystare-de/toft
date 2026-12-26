@@ -6,7 +6,10 @@ from __future__ import annotations
 import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.level_copy import carry_over
+from toft.core.tenant import toft_home
 from toft.dispatch import HandlerContext
+from toft_inbox.catalog import InboxCatalog
 
 from .conftest import capture, ok, refused, waiting
 
@@ -248,3 +251,19 @@ def test_an_undo_that_was_killed_does_not_skip_what_was_changed_after_it(s, monk
     before = everything(s)
     refused(s.dispatch("inbox.undo", run_id=done["undo"]), "CHANGED_SINCE")
     assert everything(s) == before
+
+
+def test_a_restored_backup_keeps_no_undo_of_before_it(s):
+    """What those changes left is not what the restored catalogs say. Through the module's own
+    catalog, as a restore puts a copy in today's place (`toft.core.level_copy.carry_over`)."""
+    done = ok(s.dispatch("inbox.sort", captures=three(s), as_="problem"))
+    catalogs = toft_home() / "tenants/t/catalogs"
+    staged = toft_home() / "staged"
+    staged.mkdir()
+    with InboxCatalog(catalogs / "inbox.sqlite") as today:
+        today.execute("VACUUM INTO ?", (str(staged / "inbox.sqlite"),))
+    today_s = capture(s, "After the backup")
+    assert carry_over(staged, catalogs, {"inbox": InboxCatalog}) == []
+    with InboxCatalog(staged / "inbox.sqlite") as restored:
+        assert restored.change(done["undo"]) is None and restored.kept() == []
+        assert restored.change(today_s["undo"]) is None

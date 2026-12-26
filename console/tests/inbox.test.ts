@@ -10,7 +10,7 @@ import { type Answers, type Asked, close, later, level, open, refused, settled, 
 afterEach(close)
 const INBOX = '/api/levels/acme/inbox'
 const capture = (id: string, more: Partial<Capture> = {}): Capture => ({
-  id, name: `Thought ${id}`, type: 'document', kind: 'note', captured: '2026-12-22T01:00:00.000+00:00', due: null, tags: '', suggested: null, initiative: null, initiative_id: null, why: null, ...more,
+  id, name: `Thought ${id}`, type: 'document', kind: 'note', status: null, captured: '2026-12-22T01:00:00.000+00:00', due: null, tags: '', suggested: null, initiative: null, initiative_id: null, why: null, ...more,
 })
 const SOME = [
   capture('A', { name: 'Load failed', suggested: 'problem', why: 'it says that something failed' }),
@@ -173,6 +173,13 @@ describe('one of them', () => {
     expect(sent(page)).toEqual([{ captures: ['B'], as_: 'task', initiative: 'I2', about: 'I2' }])
     expect(page.of('/artifacts').map(({ query }) => query.type ?? '')).toEqual(['initiative', ''])
   })
+  it('that is a task that is over says so, and Delete only takes it out of the Inbox', async () => {
+    const page = await show({ ...server([capture('D', { type: 'task', kind: 'task', status: 'done' })]), [`POST ${INBOX}/delete`]: () => ({ changed: 1, left: 0, dry_run: false, captures: [{ id: 'D', name: 'Pay the bill', was: 'task', now: 'done', initiative: null, changes: true, why: null }], ...undoneBy() }) })
+    expect(page.all('.captures > li')[0]?.textContent).toContain(' · done')
+    expect(card(page)).toContain('This one is done: Delete only takes it out of the Inbox.')
+    await page.press('Delete')
+    expect(notice.value?.text).toBe('Out of the Inbox, and still done: Pay the bill (inbox.delete)')
+  })
   it('that is refused stays, with what was picked', async () => {
     const page = await show({ ...server(), [`POST ${INBOX}/sort`]: () => refused(409, 'CAPTURE_LEFT', 'it stays in the Inbox', 'Pick another kind.') })
     await page.click(page.the('.sort-card .choice', 'idea'))
@@ -296,6 +303,7 @@ it('what is said of a change is of what became of it', () => {
   expect(filed(of(one('Bo', 'idea', { initiative: 'DWH' })), { id: 'X', name: 'Run 5' })).toBe('Filed as an idea in DWH, linked to Run 5: Bo (inbox.sort)')
   expect(filed(of(one('A', 'case study'), one('B', 'case study'), one('C', 'meeting notes'), one('D', null)), null)).toBe('Filed 3 captures: 2 as case studies, 1 as meeting notes (inbox.sort)')
   expect(deleted(of(one('Call', 'dropped')))).toBe('Dropped the task: Call (inbox.delete)')
+  expect(deleted(of(one('A', 'dropped'), one('B', 'done'), one('C', 'trash')))).toBe('Deleted 3 captures: 1 in the trash, 1 task dropped, 1 task still done, only out of the Inbox (inbox.delete)')
   expect([would(one('A', 'note')), would(one('A', 'task', { initiative: 'DWH' })), would(one('A', null))]).toEqual(['stays a note', 'note → task, in DWH', 'stays: gone'])
   expect([a('idea'), a('task'), a('meeting notes')]).toEqual(['an idea', 'a task', 'meeting notes'])
   expect(REAL.inbox.found.kinds).toContain('runbook')

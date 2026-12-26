@@ -168,7 +168,7 @@ async function skip(): Promise<void> {
 const guessed = computed(() => rows.value.filter((each) => each.suggested).slice(0, AT_ONCE))
 const cannotAll = computed(() => fixed.value ?? making.value ?? (guessed.value.length ? null : 'Nothing is suggested for any of them'))
 
-const meta = (each: Capture) => [each.due && `due ${shortDay(each.due, midnight())}`, ...each.tags.split(', ').filter(Boolean).map((tag) => `#${visible(tag)}`)].filter(Boolean).join(' · ')
+const meta = (each: Capture) => [each.status, each.due && `due ${shortDay(each.due, midnight())}`, ...each.tags.split(', ').filter(Boolean).map((tag) => `#${visible(tag)}`)].filter(Boolean).join(' · ')
 const line = computed(() => {
   const waiting = found.value?.waiting ?? 0
   if (making.value && lately.value > 10) return `${lately.value} are on their way: that takes some seconds, and goes on when you leave this page.`

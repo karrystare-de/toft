@@ -189,6 +189,9 @@ class ListParams(Params):
         default=None,
         metadata={"help": "Only this level's (default: from a tenant, personal's too)."},
     )
+    ids: list[str] | None = field(
+        default=None, metadata={"help": "Only these, by their ids.", "internal": True}
+    )
     limit: int = field(default=LISTED, metadata={"help": f"At most this many (default {LISTED})."})
 
 

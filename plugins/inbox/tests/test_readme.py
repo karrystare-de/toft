@@ -55,11 +55,13 @@ def test_each_suggestion_of_the_table_is_what_the_rules_say(s):
     for what, as_ in said:
         begins = re.findall(r"`([^`]+)`", what)
         for word in begins:
-            line = f"The load {word}" if what.startswith(("ends", "says")) else f"{word} the load"
+            line = f"{word} the load"
+            if what.startswith(("ends", "says")) and not word.startswith("ORA"):
+                line = f"The load {word}"
             found = suggested("document", "note", line, monday)
             assert found is not None and found.kind == as_, (line, found)
         if what.startswith("ends in a question"):
             found = suggested("document", "note", "Does it run?", monday)
             assert found is not None and found.kind == as_
-    assert len(said) == 10 and suggested("document", "note", "Bo sits here", monday) is None
+    assert len(said) == 11 and suggested("document", "note", "Bo sits here", monday) is None
     assert capture(s, "x")["kind"] == "note" and ok(s.dispatch("inbox.list"))["captures"]

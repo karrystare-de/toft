@@ -11,7 +11,7 @@ links that the owner made, both ways, go along. The note goes to the trash, wher
 before.
 
 **Deleting** moves a document or a file to the trash. A task has none: it is dropped, which its page
-shows and undoes, and is out of the Inbox.
+shows and undoes, and is out of the Inbox. One that is done or dropped already stays that.
 
 **Nothing is done before everything was looked at.** What can't be named or filed as was asked
 refuses a call that is of it alone; of several, it is left as it is and told, and the others go
@@ -33,12 +33,14 @@ from toft.core.titles import closest
 from toft.dispatch import Outcome, Request
 from toft_inbox import clock
 from toft_inbox.base import DOCUMENT, FILE, RUN, TASK, InboxHandler, Record, Report, Waiting
-from toft_inbox.listing import initiatives_of
+from toft_inbox.listing import initiatives_of, tasks_of
 from toft_inbox.params import AT_ONCE, DeleteParams, SortParams, invalid
-from toft_inbox.undo import DELETE, take_back
+from toft_inbox.undo import DELETE, go_back
 from toft_inbox.words import named_in, suggested
 
 SORTED_ALREADY = "sorted already, or gone"
+BUSY = "CATALOG_BUSY"
+NOT_TRIED = "not tried, as another program holds a catalog: do it again"
 NOT_OFFERED = "daily log"  # a kind that the days give
 MINE = "owner"  # who wrote a link that goes along: a text's own stay with the text
 
@@ -101,9 +103,14 @@ class Several[P: (SortParams, DeleteParams)](InboxHandler):
         if to_do and not p.dry_run:
             record.begin([plan.id for plan in to_do])
             try:
-                for plan in to_do:
-                    if (why := self.done(record, plan, alone=len(in_order) == 1)) is not None:
-                        plans[plan.id] = replace(plan, why=why)
+                for at, plan in enumerate(to_do, 1):
+                    exc = self.done(record, plan, alone=len(in_order) == 1)
+                    if exc is None:
+                        continue
+                    plans[plan.id] = replace(plan, why=exc.message)
+                    if exc.code == BUSY:  # it is in use: each of the others would wait as long
+                        plans |= {one.id: replace(one, why=NOT_TRIED) for one in to_do[at:]}
+                        break
             finally:  # also when it is stopped: what was done can be undone
                 record.end()
         in_order = [plans[id_] for id_ in named]
@@ -118,18 +125,23 @@ class Several[P: (SortParams, DeleteParams)](InboxHandler):
         touched = () if p.dry_run else tuple(plan.id for plan in to_do)
         return Outcome(report=report, warnings=told(left), artifacts=touched)
 
-    def done(self, record: Record, plan: Plan, *, alone: bool) -> str | None:
-        """Do it; why not, when it is refused: what was done of it by then is taken back."""
+    def done(self, record: Record, plan: Plan, *, alone: bool) -> HandlerError | None:
+        """Do it. When it is refused, what was done of it by then is taken back, and the error says
+        why; raised when it is the only one. What can't be taken back either stays in the record,
+        so this call's Undo has it."""
         before, record.of = len(record.steps), plan.id
         try:
             self.do(record, plan)
         except HandlerError as exc:
-            for step in reversed(record.steps[before:]):
-                take_back(self.context, step)
-            record.back_to(before)
+            try:
+                go_back(self.context, record.steps, before, record.keep)
+                record.keep()
+            except HandlerError:
+                exc.message = f"{exc.message}; a part of it is done, which Undo takes back"
+                return exc
             if alone:
                 raise
-            return exc.message
+            return exc
         return None
 
     def named(self, given: Sequence[str]) -> dict[str, Waiting | None]:
@@ -227,6 +239,10 @@ class Sort(Several[SortParams]):
                     why = "nothing is suggested for it"
             if why is None and one.type != DOCUMENT and filed != one.is_now:
                 why = f"a {one.is_now} can't be filed as {filed}"
+            if why is None and self.about == one.id:
+                why = "it can't be about itself"
+            if why is None and one.type == DOCUMENT and filed == "task":
+                why = self.no_task(one)
             plans.append(Plan(one.id, one, filed, part_of, why))
         return plans
 
@@ -285,15 +301,28 @@ class Sort(Several[SortParams]):
                 sorted=done["sorted"],
             )  # fmt: skip
 
+    def task_of(self, one: Waiting) -> Report:
+        """The task that a note is, as `work.add` is asked for it."""
+        note = self.context.read("docs.show", doc=one.id).report
+        return {
+            "line": note["title"],
+            "description": note["text"].strip() or None,
+            "tags": note["tags"] or None,
+            "read_on": clock.day_of(one.about["created_at"]).isoformat(),
+        }
+
+    def no_task(self, one: Waiting) -> str | None:
+        """Why the note can't be a task, as `work.add` would say it."""
+        try:
+            why = self.context.read("work.add_refused", **self.task_of(one)).report["why"]
+        except HandlerError as exc:  # a note that can't be read
+            why = exc.message
+        return None if why is None else str(why)
+
     def as_task(self, record: Record, one: Waiting) -> str:
         """Make the task that a note is, and put the note away; the task's id."""
-        note = self.context.read("docs.show", doc=one.id).report
         links = self.context.read("artifacts.linked", ids=[one.id]).report["links"]
-        read_on = clock.day_of(one.about["created_at"]).isoformat()
-        done = self.context.dispatch(
-            "work.add", line=note["title"], description=note["text"].strip() or None,
-            tags=note["tags"] or None, read_on=read_on,
-        )  # fmt: skip
+        done = self.context.dispatch("work.add", **self.task_of(one))
         task = str(done.report["id"])
         record.did(one.id, did="task", id=task, run=done.run_id)
         # one that takes the place of another document does so as a document
@@ -319,14 +348,16 @@ class Sort(Several[SortParams]):
 class Delete(Several[DeleteParams]):
     """Delete what waits in the Inbox: a note or a file goes to the trash, a task is dropped.
 
-    Each can be brought back: toft inbox undo RUN_ID within the hour, or from the trash."""
+    One that is done or dropped only leaves the Inbox. Each can be brought back: toft inbox undo
+    RUN_ID within the hour, or from the trash."""
 
     name = "inbox.delete"
     params_cls = DeleteParams
 
     def plans(self, p: DeleteParams, found: Sequence[Waiting]) -> list[Plan]:
+        self.over = {id_: task["over"] for id_, task in tasks_of(self, found).items()}
         return [
-            Plan(one.id, one, "dropped" if one.type == TASK else "trash")
+            Plan(one.id, one, (self.over.get(one.id) or "dropped") if one.type == TASK else "trash")
             if one.type in (DOCUMENT, FILE, TASK)
             else Plan(one.id, one, why=f"the Inbox can't delete a {one.type}")
             for one in found
@@ -339,8 +370,9 @@ class Delete(Several[DeleteParams]):
             self.context.dispatch(operation, **{name: plan.id})
             record.did(plan.id, did="trashed", type=plan.one.type, id=plan.id)
             return
-        done = self.context.dispatch("work.set_status", status="dropped", tasks=[plan.id])
-        record.did(plan.id, did="dropped", run=done.run_id)
+        if not self.over.get(plan.id):
+            done = self.context.dispatch("work.set_status", status="dropped", tasks=[plan.id])
+            record.did(plan.id, did="dropped", run=done.run_id)
         moved = self.context.dispatch("artifacts.relink", sort=[plan.id]).report
         record.did(plan.id, did="filed", sorted=moved["sorted"])
 

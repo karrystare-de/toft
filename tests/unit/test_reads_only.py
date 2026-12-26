@@ -187,6 +187,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "work.names": {},
     "work.read_line": {"line": "Load raw again fri !high #raw", "keep": ["fri"]},
     "work.show": {"task": "{task}"},
+    "work.add_refused": {"line": "Load raw again fri", "description": "x"},
     "work.undo_refused": {"run_ids": ["{task_made_by}"], "but": ["{artifact}"]},
     "work.undoable": {},
 }

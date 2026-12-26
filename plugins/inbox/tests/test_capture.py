@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pytest
 
+from toft.dispatch import HandlerContext
 from toft.testing import inline_session, tenant_command
 from toft_inbox.words import titled
 
@@ -254,3 +255,43 @@ def test_what_is_read_of_a_typed_text_is_what_it_is_captured_as(s):
     assert read(s, "https://a.example/x", "link")[0] == "a.example/x"
     assert read(s, " ") == ("", [], [])
     refused(s.dispatch("inbox.read", text="a.example", kind="link"), "INVALID_PARAMS")
+
+
+class Killed(BaseException):
+    """The process is gone."""
+
+
+@pytest.mark.parametrize("many", range(1, 9))
+def test_a_capture_that_is_killed_over_a_half_made_document_leaves_no_text_that_waits_nowhere(
+    s, monkeypatch, many
+):
+    """A document of its title was made only halfway: the capture finishes that one, and is killed
+    itself before its `many`th step."""
+    ok(s.dispatch("docs.new", title="Another"))
+    real, calls, at = HandlerContext.dispatch, [], [0]
+
+    def dies(self, op, *args, **params):
+        if self.module == "docs":
+            calls.append(op)
+            if len(calls) == at[0]:
+                raise Killed
+        result = real(self, op, *args, **params)
+        if not at[0] and op == "artifacts.register":
+            raise Killed
+        return result
+
+    monkeypatch.setattr(HandlerContext, "dispatch", dies)
+    with pytest.raises(Killed):
+        s.dispatch("docs.new", title="Call Bob", text="of the document")
+    calls.clear()
+    at[0] = many
+    try:
+        capture(s, "Call Bob\nabout the lock")
+    except Killed:
+        assert many <= 7
+    monkeypatch.setattr(HandlerContext, "dispatch", real)
+    says = rows("docs", "SELECT document_id FROM versions WHERE text LIKE '%about the lock%'")
+    waits = [one["id"] for one in ok(s.dispatch("inbox.list"))["captures"]]
+    assert [id_ for (id_,) in says if id_ not in waits] == []
+    capture(s, "Call Bob\nagain")
+    assert any(name.startswith("Call Bob") for name in waiting(s))

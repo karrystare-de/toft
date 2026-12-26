@@ -60,10 +60,10 @@ export function filed({ captures, changed }: Sorted, about: Named | null): strin
 export function deleted({ captures, changed }: Sorted): string {
   const done = captures.filter((one) => one.changes)
   const [first] = done
-  const dropped = done.filter((one) => one.now === 'dropped').length
-  if (changed === 1 && first) return `${dropped ? 'Dropped' : 'Moved to the trash:'} ${dropped ? 'the task: ' : ''}${shortly(first.name)} (inbox.delete)`
-  const trashed = changed - dropped
-  return `Deleted ${many(changed, 'capture')}: ${[trashed && `${trashed} in the trash`, dropped && `${many(dropped, 'task')} dropped`].filter(Boolean).join(', ')} (inbox.delete)`
+  const [dropped = 0, over = 0] = ['dropped', 'done'].map((what) => done.filter((one) => one.now === what).length)
+  if (changed === 1 && first) return `${dropped ? 'Dropped the task' : over ? 'Out of the Inbox, and still done' : 'Moved to the trash'}: ${shortly(first.name)} (inbox.delete)`
+  const trashed = changed - dropped - over
+  return `Deleted ${many(changed, 'capture')}: ${[trashed && `${trashed} in the trash`, dropped && `${many(dropped, 'task')} dropped`, over && `${many(over, 'task')} still done, only out of the Inbox`].filter(Boolean).join(', ')} (inbox.delete)`
 }
 /** What a dry run says of one. */
 export function would({ was, now, initiative, why }: Sorted['captures'][number]): string {

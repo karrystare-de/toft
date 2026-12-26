@@ -32,7 +32,7 @@ const choices = computed(() => {
   return [...new Set([...props.several ? own : [], 'task', ...props.kinds, ...own])].map((kind) => ({ value: kind, label: kind }))
 })
 const suggestion = computed(() => (one.value?.suggested && one.value.why ? `Suggested: ${a(one.value.suggested)}, as ${one.value.why}.` : null))
-const stays = computed(() => (one.value && !canBeOther(one.value) ? `${one.value.type === 'task' ? 'A task stays a task' : 'A file stays a file'}: its own page changes it.` : null))
+const stays = computed(() => (one.value && !canBeOther(one.value) ? `${one.value.type === 'task' ? 'A task stays a task' : 'A file stays a file'}: its own page changes it.${one.value.status ? ` This one is ${one.value.status}: Delete only takes it out of the Inbox.` : ''}` : null))
 
 type Part = 'initiative' | 'about'
 const picking = ref<Part | null>(null)

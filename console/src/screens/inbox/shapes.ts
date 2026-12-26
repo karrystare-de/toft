@@ -22,6 +22,8 @@ export interface Capture {
   name: string
   /** What it is now: `task`, `file`, or a kind of document. */
   kind: string
+  /** Of a task that is over: `done` or `dropped`. */
+  status: string | null
   captured: string
   due: string | null
   /** With a comma and a space between them. */

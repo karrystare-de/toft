@@ -135,6 +135,7 @@ class List(WorkRead):
             closed_since=stamp(clock.now() - parse_age(p.closed, "closed")) if p.closed else None,
             subtasks=p.subtasks or not (p.due is p.title is p.initiative is None),
             parent=parent.id if parent is not None else None,
+            among=p.ids,
             **(due_days(p.due, today) if p.due is not None else {}),
         )
         report: dict[str, Any] = {"tasks": [], "total": 0}
@@ -146,7 +147,8 @@ class List(WorkRead):
             if within is not None:
                 if not its[personal]:
                     continue
-                wanted = replace(wanted, among=its[personal])
+                only = its[personal] if p.ids is None else set(its[personal]).intersection(p.ids)
+                wanted = replace(wanted, among=only)
             try:
                 level_tasks(tasks, p, wanted, personal, report, warnings)
             except HandlerError as exc:

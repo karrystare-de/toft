@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import pytest
 
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import HandlerContext
 
 from .conftest import capture, ok, refused, rows, show, undo, waiting, warned
@@ -60,7 +62,7 @@ def test_an_empty_inbox_and_a_list_leave_no_run(s):
     [
         ("https://a.example/x", None, "reference"),
         ("Call Anna about the lock", "note", "task"),
-        ("Anna is back fri", "note", "task"),
+        ("Numbers for Bo fri", "note", "task"),
         ("How to drop a slot", "note", "runbook"),
         ("We decided to keep 18", "note", "decision"),
         ("What if it ran by SCN", "note", "idea"),
@@ -267,8 +269,6 @@ def test_what_stops_in_between_keeps_what_was_done_and_can_be_undone(s, monkeypa
 
 
 def test_one_that_is_refused_midway_is_put_back_and_told(s, monkeypatch):
-    from toft.core.errors import ErrorCategory, HandlerError
-
     ids = [capture(s, f"Load {n} failed")["id"] for n in range(2)]
     real, seen = HandlerContext.dispatch, []
 
@@ -292,3 +292,187 @@ def test_no_run_says_a_title(s):
     capture(s, "Bo has the flu")  # which the hint names
     said = refused(s.dispatch("inbox.sort", captures=["Bo has teh flu"]), "CAPTURE_NOT_FOUND")
     assert "flu" not in str(rows("runs", "SELECT * FROM runs")) and "flu" in said.hint
+
+
+# --- a task that is over, a day's capture, links ---
+
+
+@pytest.mark.parametrize("status", ["done", "dropped"])
+def test_deleting_a_task_that_is_over_only_takes_it_out_of_the_inbox(s, status):
+    task = capture(s, "Pay the bill", kind="task")["id"]
+    ok(s.dispatch("work.set_status", status=status, tasks=[task]))
+    assert listed(s)["Pay the bill"]["status"] == status  # its row says what it is
+    before = picture(s), ok(s.dispatch("work.show", task=task))
+    said = ok(s.dispatch("inbox.delete", captures=[task], dry_run=True))["captures"]
+    done = ok(s.dispatch("inbox.delete", captures=[task]))
+    assert [one["now"] for one in (*said, *done["captures"])] == [status, status]
+    assert waiting(s) == [] and ok(s.dispatch("work.show", task=task))["status"] == status
+    undo(s, done)
+    assert (picture(s), ok(s.dispatch("work.show", task=task))) == before
+    assert waiting(s) == ["Pay the bill"]
+
+
+def test_a_task_that_is_open_has_no_status_to_say(s):
+    capture(s, "Pay the bill", kind="task")
+    capture(s, "A note")
+    assert [one["status"] for one in listed(s).values()] == [None, None]
+
+
+def test_the_list_reads_a_day_as_it_was_when_it_was_captured(s, clock):
+    capture(s, "Numbers for Bo tomorrow")
+    capture(s, "Review budget 24 Dec")  # that day is over by now
+    clock.later(days=8)
+    assert [one["suggested"] for one in listed(s).values()] == ["task", "task"]
+
+
+def test_links_go_along_as_they_were_but_for_the_one_a_document_replaces(s):
+    a, b = (ok(s.dispatch("docs.new", title=name))["id"] for name in ("A", "B"))
+    note = capture(s, "Call Anna")["id"]
+    for source, type_, target in ((a, "used_by", note), (note, "part_of", b), (note, "supersedes",
+                                                                             a)):  # fmt: skip
+        ok(s.dispatch("artifacts.link", source=source, type=type_, target=target))
+    before = picture(s)
+    done = sort(s, note, as_="task")
+    (task,) = ok(s.dispatch("work.list"))["tasks"]
+
+    def links(id_):
+        found = ok(s.dispatch("artifacts.linked", ids=[id_]))["links"]
+        return sorted((one["direction"], one["type"], one["id"]) for one in found)
+
+    assert links(task["id"]) == sorted([("<-", "used_by", a), ("->", "part_of", b)])
+    assert links(note) == [("->", "supersedes", a)]
+    undo(s, done)
+    assert picture(s) == before
+
+
+# --- what a task can't hold ---
+
+TOO_MUCH = {
+    "too long": "x" * 100_001,
+    "a password": "postgresql://bo:hunter2secret@db/x",
+}
+
+
+@pytest.mark.parametrize("text", TOO_MUCH.values(), ids=TOO_MUCH)
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_what_no_task_can_hold_is_said_before_anything_is_filed(s, text, dry_run):
+    ids = [capture(s, "Call Bo")["id"], capture(s, "Call Anna")["id"]]
+    with_text(s, ids[1], text)
+    before = picture(s)
+    asked = {"captures": ids, "as_": "task", "dry_run": dry_run}
+    done = warned(s.dispatch("inbox.sort", **asked), "CAPTURES_LEFT")
+    first, second = done["captures"]
+    assert first["changes"] and not second["changes"] and "description" in second["why"]
+    assert (done["changed"], done["left"]) == (1, 1)
+    alone = refused(
+        s.dispatch("inbox.sort", captures=[ids[1]], as_="task", dry_run=dry_run), "CAPTURE_LEFT"
+    )
+    assert "hunter2" not in f"{alone} {second}" and "description" in alone.message
+    if dry_run:
+        assert picture(s) == before
+
+
+def with_text(s, doc, text):
+    """The document says `text`, a password too, which an older toft let in."""
+    from toft_docs.catalog import DocsCatalog
+
+    edit = show(s, doc)["edit"]
+    ok(s.dispatch("docs.save", doc=doc, text="later", base=edit))
+    with DocsCatalog.for_tenant(TenantContext.at(toft_home(), "t")) as catalog:
+        catalog.execute("UPDATE versions SET text = ? WHERE document_id = ?", (text, doc))
+
+
+def test_a_capture_can_t_be_about_itself(s):
+    ids = [capture(s, name)["id"] for name in ("A", "B")]
+    for dry_run in (True, False):
+        done = warned(
+            s.dispatch("inbox.sort", captures=ids, about=ids[0], dry_run=dry_run), "CAPTURES_LEFT"
+        )
+        assert [one["changes"] for one in done["captures"]] == [False, True]
+
+
+# --- a kill, and a catalog that is locked ---
+
+
+class Killed(BaseException):
+    """The process is gone: nothing of the call runs after it."""
+
+
+def _killed_at(monkeypatch, many, operation, **params):
+    """Run `operation`, and end it before its `many`th call of another module's change."""
+    from toft_inbox.base import Record
+
+    with monkeypatch.context() as m:
+        real, calls = HandlerContext.dispatch, []
+
+        def dies(self, op, *args, **given):
+            if self.module == "inbox":
+                calls.append(op)
+                if len(calls) == many:
+                    m.setattr(Record, "end", lambda self: None)  # nor does any `finally`
+                    raise Killed
+            return real(self, op, *args, **given)
+
+        m.setattr(HandlerContext, "dispatch", dies)
+        try:
+            params.pop("s").dispatch(operation, **params)
+        except Killed:
+            return True
+        return False
+
+
+@pytest.mark.parametrize("as_", ["problem", "task"])
+@pytest.mark.parametrize("many", [2, 3, 4, 5, 6])
+def test_a_sorting_that_is_killed_can_be_undone(s, monkeypatch, many, as_):
+    ids = [capture(s, f"Load {n} failed")["id"] for n in range(3)]
+    before = {id_: one | {"updated_at": None} for id_, one in picture(s).items()}
+    assert _killed_at(monkeypatch, many, "inbox.sort", s=s, captures=ids, as_=as_)
+    (last, *_) = ok(s.dispatch("inbox.undoable"))["changes"]
+    assert last["operation"] == "inbox.sort"
+    ok(s.dispatch("inbox.undo", run_id=last["run_id"]))
+    after = {id_: one | {"updated_at": None} for id_, one in picture(s).items()}
+    assert {id_: after[id_] for id_ in before} == before and len(waiting(s)) == 3
+
+
+def _busy(monkeypatch, operation, after):
+    """Every `operation` after the first `after` finds its catalog held by another program."""
+    real, seen = HandlerContext.dispatch, []
+
+    def held(self, op, *args, **params):
+        if op in operation and self.module == "inbox":
+            seen.append(op)
+            if len(seen) > after:
+                raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "it is in use", "Wait.")
+        return real(self, op, *args, **params)
+
+    monkeypatch.setattr(HandlerContext, "dispatch", held)
+    return seen, lambda: monkeypatch.setattr(HandlerContext, "dispatch", real)
+
+
+def test_a_catalog_that_is_locked_stops_it_at_the_first_and_says_how_many_are_left(s, monkeypatch):
+    ids = [capture(s, f"Load {n} failed")["id"] for n in range(6)]
+    seen, over = _busy(monkeypatch, ("docs.set_kind",), after=2)
+    result = s.dispatch("inbox.sort", captures=ids, as_="problem")
+    over()
+    done = warned(result, "CAPTURES_LEFT")
+    assert (done["changed"], done["left"], len(seen)) == (2, 4, 3)
+    (said,) = result.warnings
+    assert "4 were left as they are" in said.message and "3 not tried" in said.message
+    assert len(waiting(s)) == 4
+    undo(s, done)
+    assert len(waiting(s)) == 6
+
+
+@pytest.mark.parametrize("many", [1, 3])
+def test_what_can_t_be_taken_back_either_is_told_and_has_an_undo(s, monkeypatch, many):
+    ids = [capture(s, f"Load {n} failed")["id"] for n in range(many)]
+    before = picture(s)
+    _, over = _busy(monkeypatch, ("docs.delete", "work.undo"), after=0)
+    result = s.dispatch("inbox.sort", captures=ids, as_="task")
+    over()
+    done = warned(result, "CAPTURES_LEFT")
+    assert (done["changed"], done["left"]) == (0, many) and "undo" in done
+    assert "a part of it is done" in done["captures"][0]["why"]
+    assert len(ok(s.dispatch("work.list"))["tasks"]) == 1
+    undo(s, done)
+    assert picture(s) == before and ok(s.dispatch("work.list"))["tasks"] == []
