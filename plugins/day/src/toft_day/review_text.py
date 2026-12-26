@@ -56,14 +56,18 @@ class Held:
 
 def text_of(begun: str, week: Week, today: date, notes: str, held: Held) -> str:
     """The review's text. `begun`: the text that a document of its title begins with."""
-    parts, at = _parts(begun, _lists(held))
-    first = next((n for n, one in enumerate(outline_of(begun).headings, 1) if one.level > 1), 1)
+    begun = _gaps_filled(begun)
+    parts, places = _parts(begun, _lists(held))
+    title = next(iter(outline_of(begun).headings), None)
+    titled = title is not None and title.level == 1 and 1 not in places.values()
+    first = 2 if titled else 1  # after the title and what stands under it, and before all sections
     parts.insert(first, f"{about(week)}, finished on {day_text(today)}.")
+    at = places.get(NOTES)
     notes = notes.strip("\r\n")
     if not notes.strip():
         return _joined(parts) + "\n"
     if at is not None:
-        at += at >= first
+        at += 1  # that line stands before all sections
     if at is None or _takes_in(notes):
         parts.append(f"## {NOTES}" if at is None else parts.pop(at))
         at = len(parts) - 1
@@ -71,9 +75,18 @@ def text_of(begun: str, week: Week, today: date, notes: str, held: Held) -> str:
     return f"{_joined(parts[: at + 1])}{GAP}{notes}{GAP}{rest}" + ("\n" if rest else "")
 
 
-def _parts(begun: str, lists: Mapping[str, str]) -> tuple[list[str], int | None]:
+def _gaps_filled(begun: str) -> str:
+    """`begun` with a blank on all but the first of the empty lines running in its code, which show
+    the same: they stay as many as the level wrote, and none is taken for the `GAP` at the notes."""
+    code = outline_of(begun).code
+    return _GAPS.sub(
+        lambda gap: BLANK + " \n" * (len(gap[0]) - 2) if code.has(gap.start()) else BLANK, begun
+    )
+
+
+def _parts(begun: str, lists: Mapping[str, str]) -> tuple[list[str], dict[str, int]]:
     """What stands before the first heading, and each heading with what stands under it, a list
-    too when it is for one; and which of them is for the notes."""
+    too when it is for one; and which of them is for the notes and for each list."""
     lines, headings = begun.split("\n"), outline_of(begun).headings
     starts = [0, *(one.line for one in headings), len(lines)]
     parts = ["\n".join(lines[start:end]) for start, end in pairwise(starts)]
@@ -81,7 +94,7 @@ def _parts(begun: str, lists: Mapping[str, str]) -> tuple[list[str], int | None]
     places = {name: headings.index(one) + 1 for name, one in found.items() if one is not None}
     for name, place in places.items():
         parts[place] = _joined([parts[place], lists.get(name, "")])
-    return parts, places.get(NOTES)
+    return parts, places
 
 
 def _takes_in(notes: str) -> bool:
@@ -91,7 +104,7 @@ def _takes_in(notes: str) -> bool:
 
 
 def notes_of(text: str) -> str:
-    """The notes in a text that `text_of` made: nothing else there has two blank lines running, but
+    """The notes in a text that `text_of` made: nothing else there has two empty lines running, but
     what is before them and after them."""
     return text.partition(GAP)[2].rpartition(GAP)[0]
 

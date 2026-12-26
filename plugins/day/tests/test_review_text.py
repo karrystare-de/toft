@@ -218,3 +218,52 @@ def test_notes_with_no_end_take_their_section_to_the_end():
 def test_the_first_section_of_a_name_has_the_list():
     said = text(of=with_names(("a",)), begun="## Done\n\n## Done\n")
     assert said.count("- a") == 1 and said.endswith("- a, of a\n\n## Done\n")
+
+
+WEEK = "The weekly review of Mon 21 Dec 2026 to Sun 27 Dec 2026, finished on Mon 21 Dec 2026."
+
+
+@pytest.mark.parametrize(
+    ("own", "said"),
+    [
+        ("# Weekly review\n", f"# Weekly review\n\n{WEEK}\n"),
+        ("# Weekly review\n\nEach Friday.\n", f"# Weekly review\n\nEach Friday.\n\n{WEEK}\n"),
+        ("Weekly review\n===\n\nEach Friday.\n", f"Weekly review\n===\n\nEach Friday.\n\n{WEEK}\n"),
+        ("Hello.\n\n# Weekly review\n", f"Hello.\n\n# Weekly review\n\n{WEEK}\n"),
+        ("# Week\n\n# Failed\n", f"# Week\n\n{WEEK}\n\n# Failed\n\nNo run failed.\n"),
+        ("# Week\n\n# Mine\n\n## Thanks\n", f"# Week\n\n{WEEK}\n\n# Mine\n\n## Thanks\n"),
+        ("# Failed:\n\nEach.\n", f"{WEEK}\n\n# Failed:\n\nEach.\n\nNo run failed.\n"),
+        ("# Failed\n\n## Mine\n", f"{WEEK}\n\n# Failed\n\nNo run failed.\n\n## Mine\n"),
+        ("# Notes\n", f"{WEEK}\n\n# Notes\n"),
+        ("Each Friday.\n\n## Mine\n", f"Each Friday.\n\n{WEEK}\n\n## Mine\n"),
+        ("Each Friday.\n", f"Each Friday.\n\n{WEEK}\n"),
+    ],
+)  # fmt: skip
+def test_of_which_week_it_is_stands_after_the_title_and_before_all_sections(own, said):
+    assert text(begun=own) == said
+
+
+def test_the_notes_stand_under_their_own_heading_whatever_the_title_is():
+    for own in ("# Week\n\n# Notes\n\n# Thanks\n", "# Notes\n\n# Thanks\n", "# Thanks\n"):
+        said = text("Ask Bo.", begun=own)
+        assert "Notes\n\n\nAsk Bo." in said and notes_of(said) == "Ask Bo.", own
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "```sql\nselect 1\n\n\n\n\nselect 2\n```",
+        "```\n\n\n\nx\n\n\n```",
+        "~~~\n## Done\n\n\n## Notes\n~~~",
+        "    far in\n\n\n    and on",
+        "- ```\n  a\n\n\n  b\n  ```",
+    ],
+)
+def test_the_empty_lines_of_a_code_block_stay_and_the_notes_are_found(code):
+    own = f"# Week\n\n{code}\n\n\n\n## Notes\n\n{code}\n\n\n\n## Thanks\n\n{code}\n"
+    said = text("a\n\n\n\nb", begun=own)
+    assert notes_of(said) == "a\n\n\n\nb"
+    assert [line.rstrip() for line in said.split("\n")] == [
+        *f"# Week\n\n{code}\n\n{WEEK}\n\n## Notes\n\n{code}\n\n\na\n\n\n\nb".split("\n"),
+        *f"\n\n\n## Thanks\n\n{code}\n".split("\n")[1:],
+    ]
