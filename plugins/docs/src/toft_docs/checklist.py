@@ -805,15 +805,20 @@ def _boxed(text: str, lines: Iterable[_Line], holds: str) -> str:
 
 def _same_line(before: _Text, now: _Text, at: int) -> tuple[_Line | None, bool]:
     """The checklist line of `now` that is the one at `at` in `before`, when nothing in it changed
-    but what is ticked; and whether that is sure. It isn't when one beside it that says the same
-    came or went: the lines match otherwise then when they are looked at from their ends."""
+    but what is ticked; and whether that is sure. Of several that say the same it is the one at the
+    same place among them, between two lines that are there once and stayed: sure while there are
+    as many."""
     old, new, n = before.bare.lines, now.bare.lines, bisect_right(before.starts, at) - 1
-    there = _same_lines(old, new).get(n)
-    line = None if there is None else now.boxed.get(there)
-    if old.count(old[n]) == 1 == new.count(old[n]):
-        return line, True
-    back = _same_lines(old[::-1], new[::-1]).get(len(old) - 1 - n)
-    return line, there == (None if back is None else len(new) - 1 - back)
+    same, were, are = _same_lines(old, new), Counter(old), Counter(new)
+    stayed = [m for m in same if m != n and were[old[m]] == 1 == are[old[m]]]
+    first = max((m for m in stayed if m < n), default=-1)
+    last = min((m for m in stayed if m > n), default=len(old))
+    alike = [m for m in range(first + 1, last) if old[m] == old[n]]
+    between = range(same.get(first, -1) + 1, same.get(last, len(new)))
+    there = [m for m in between if new[m] == old[n]]
+    is_sure = not there or len(there) == len(alike)
+    line = there[alike.index(n)] if there and is_sure else same.get(n)
+    return None if line is None else now.boxed.get(line), is_sure
 
 
 def _box(line: _Line) -> int:

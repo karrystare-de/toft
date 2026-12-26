@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pageActs } from '../src/keys'
 import { WORDS } from '../src/screens/today/parts'
 import type { Failed, Going, PlanLine } from '../src/screens/today/shapes'
-import { type DayTold, DAYS, madeOf, REAL, taskOf } from './answers'
+import { type DayTold, DAYS, madeOf, NESTED, REAL, taskOf } from './answers'
 import { type Answers, type Asked, callOf, close, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 const AT = '/api/levels/acme'
@@ -554,6 +554,19 @@ describe('a tick', () => {
     await go()
     expect(posted(page, '/today/tick').map((body) => (body as { line: number }).line)).toEqual([3, 4])
     expect(boxes().map(({ checked }) => checked)).toEqual([true, true])
+  })
+  it('of a line, and of the one that it is under before the log is read again, is of each that was pressed', async () => {
+    const { held, go } = slowly(`POST ${AT}/today/tick`)
+    const page = await show(held)
+    await page.click(boxOf(page, 'Tick it: and answer Ana'))
+    await page.click(boxOf(page, 'Tick it: Read <i>the</i> mail'))
+    await go()
+    day.log = copy(NESTED) // what the server's own log is after the first
+    await go()
+    expect(posted(page, '/today/tick').map((body) => (body as { line: number }).line)).toEqual([7, 6])
+    expect(day.log.log.plan.filter(({ ticked }) => ticked).map(({ line }) => line)).toEqual([3, 5, 6, 7])
+    expect(page.text).not.toContain('was changed since it was listed')
+    expect(rows(page, LOG).join()).not.toContain('being ticked…')
   })
   it('leaves the focus in the plan: on the next line that can be ticked, else on the one before, else on the line', async () => {
     const line = nth(day.log.log.plan)

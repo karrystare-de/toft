@@ -1849,6 +1849,9 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
             "seen": post("today/seen", runs=[missed]),
             "after": browser.get(f"{at}/today/failures").json(),
         }
+        nested = next(one for one in whole["log"]["log"]["plan"] if one["deep"])
+        post("today/tick", **asked | {"line": nested["line"], "key": nested["key"], "closes": ""})
+        said["nested"] = browser.get(f"{at}/today/log").json()
     return moment(said)
 
 
