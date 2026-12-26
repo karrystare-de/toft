@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import lab from '../public/lab.js?raw'
 import { type Act, ACTS, ALONE, HANDED, HARMS, LEVELS, MENU, SHARED, SHELL, TABLE } from '../src/acts'
 import { shownKeys } from '../src/keys'
-import { BROWSERS, hearing, KEY_OF_WORDS, literalsOf, registered, wordsKey, written } from './buttons'
+import { BROWSERS, hearing, KEY_OF_WORDS, listeners, literalsOf, registered, wordsKey, written } from './buttons'
 
 // not `?raw`: once this file is in vitest's cache, a change of the design alone has Vite refuse it, outside console/
 const design = readFileSync(join(__dirname, '../../docs/superpowers/specs/2026-12-13-toft-design.md'), 'utf-8')
@@ -25,12 +25,12 @@ const once = <T>(all: T[]) => [...new Set(all)]
 /** Each row of the owner's table, with the acts that it is for; none: a later ticket has it, and its
  * keys are kept free (`FREE`). */
 const OWNERS: Record<string, readonly (keyof typeof TABLE)[]> = {
-  'Find or do anything': ['search'], 'Quick capture': ['capture'], 'Go to a screen': [], 'Change the level': [...LEVELS], 'All keys of this page': ['keys', 'keysToo'],
+  'Find or do anything': ['search'], 'Quick capture': ['capture'], 'Go to a screen': ['goTo'], 'Change the level': [...LEVELS], 'All keys of this page': ['keys', 'keysToo'],
   'To the filter of a list': ['filter'], 'Walk a list': [], 'Open a row; in a tab; beside': ['open', 'openInTab', 'openBeside'], 'Tick a row': [], 'Find inside this page': [],
   'Do it: run, save a form': ['doIt'], 'Run or run again, from a page': ['run'], 'Keep a version': ['keepVersion'], Rename: ['rename'], 'Trash, archive, delete': ['remove'],
   'Clear the filters': ['clearFilters'], 'Show more rows': ['showMore'], Undo: ['undo', 'undoToo'], 'Fold or open the menu': [],
 }
-const FREE = ['G', 'ArrowDown', 'ArrowUp', 'Space', 'Ctrl+F', 'Ctrl+\\']
+const FREE = ['ArrowDown', 'ArrowUp', 'Space', 'Ctrl+F', 'Ctrl+\\']
 /** Each row of the second table: its first words, and its acts. */
 const OTHERS: [row: string, ...acts: (keyof typeof SHARED)[]][] = [
   ['The yes of a question', 'confirm', 'cancel'], ['The yes that Enter must not give', 'yes'], ['New;', 'add', 'useHere'], ['Edit the text', 'edit', 'intoText', 'intoLab'],
@@ -70,8 +70,8 @@ describe('the keys', () => {
   it('are none that the browser keeps', () => {
     expect(Object.entries(ACTS).filter(([, keys]) => BROWSERS.includes(keys))).toEqual([])
   })
-  it('are a letter alone only in an open menu, and to follow a log', () => {
-    expect(Object.entries(ACTS).filter(([act, keys]) => /^[A-Z]$/.test(keys) && !(act in MENU))).toEqual([['follow', 'F']])
+  it('are a letter alone only in an open menu, before a screen’s letter, and to follow a log', () => {
+    expect(Object.entries(ACTS).filter(([act, keys]) => /^[A-Z]$/.test(keys) && !(act in MENU))).toEqual([['goTo', 'G'], ['follow', 'F']])
   })
   it('that JupyterLab hands over are those that the console says it does', () => {
     const [, names = ''] = /function nameOf\([\s\S]*?\{([\s\S]*?)\n {2}\}/.exec(lab) ?? []
@@ -137,15 +137,21 @@ describe('every button', () => {
 
 /** Who hears a key besides `useKey`, and what holds it to the set. */
 const HEARS: Record<string, string> = {
-  'keys.ts': 'the one listener', 'rows.ts': 'the rows of every list (`usePartKeys`)',
+  'keys.ts': 'the keyboard of all pages', 'rows.ts': 'the rows of every list (`usePartKeys`)',
   'public/lab.js': 'JupyterLab’s page hands over what HANDED names: tests/lab.test.ts', 'screens/notebooks/frames.ts': 'and this presses it here',
   'editor/editor.ts': 'a text: tests/inside.test.ts reads its keymaps', 'editor/box.ts': 'a text', 'editor/links.ts': 'a text',
   'editor/near.ts': 'a text', 'editor/cells.ts': 'a text', 'editor/menu.ts': 'a text',
   'editor/held.ts': 'a text: it only leaves out what repeats',
   'components/DataGrid.vue': 'a part (`usePartKeys`): tests/inside.test.ts presses every key in it', 'components/PopList.vue': 'a part', 'graph/GraphPicture.vue': 'a part', 'screens/pipelines/StepDiagram.vue': 'a part', 'screens/tasks/TaskBoard.vue': 'a part',
 }
-it('a key is heard by the one listener, by a part of a page that says its keys, and by a field its Enter, Esc and arrows', () => {
+it('a key is heard by `keys.ts`, by a part of a page that says its keys, and by a field its Enter, Esc and arrows', () => {
   const found = hearing()
   expect([...found].filter(([file]) => !HEARS[file])).toEqual([])
   expect(Object.keys(HEARS).filter((file) => !found.has(file))).toEqual([])
+})
+it('and listened to for a whole page five times: before what has the focus takes a key and after it, and thrice for the rows of lists', () => {
+  expect(listeners()).toEqual({
+    'keys.ts': ["window.addEventListener('keydown', pressed)", "window.addEventListener('keydown', heard, true)"],
+    'rows.ts': ["for (const kind of ['keydown', 'pointerdown']) document.addEventListener(kind, acted)", "document.addEventListener('keydown', pressed)", "document.addEventListener('keydown', tooEarly, true)"],
+  })
 })

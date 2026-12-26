@@ -122,7 +122,7 @@ usePoll<Operation[]>({
   every: () => null,
 })
 const commands = computed(() => (looked.value || only.value ? matching(operations.value, words.value) : []))
-const screens = computed(() => (only.value ? [] : screensLike(words.value, props.level)))
+const screens = computed(() => Object.values(screensLike(only.value ? '' : looked.value, props.level)).flat())
 const said = computed(() => {
   const operationsSaid = `${commands.value.length} operation${commands.value.length === 1 ? '' : 's'}`
   if (only.value) return `${operationsSaid} ${commands.value.length === 1 ? 'matches' : 'match'}`

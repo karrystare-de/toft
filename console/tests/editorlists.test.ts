@@ -57,9 +57,9 @@ describe('Enter', () => {
     pressIn(sql, 'Enter')
     expect(now(sql)).toBe('- a\n¦')
     editor()?.close()
-    const fixed = opened('- a¦', { readOnly: true })
+    const fixed = opened('- [ ] a¦', { readOnly: true })
     for (const key of ['Enter', 'Shift+Enter', 'Ctrl+B', 'Ctrl+I', 'Ctrl+.']) pressIn(fixed, key)
-    expect(now(fixed)).toBe('- a¦')
+    expect(now(fixed)).toBe('- [ ] a¦')
     editor()?.close()
     const long = opened(`- ${'a '.repeat(60_000)}¦`)
     expect(editor()?.leftOut()).toMatch(/very long/)
@@ -84,6 +84,7 @@ describe('a tick', () => {
   it.each([
     ['is set', '- [ ] a¦ b', '- [x] a¦ b'], ['is taken off', '- [X] a¦', '- [ ] a¦'], ['in a quote, by a number, in a list', '> 1. - [ ] a¦', '> 1. - [x] a¦'], ['with the cursor in the box', '- [ ¦] a', '- [x¦] a'],
     ['sets all when one is open', '«- [x] a\nb\n- [ ] c»', '«- [x] a\nb\n- [x] c»'], ['and takes all off when none is', '«- [x] a\n  - [x] c»', '«- [ ] a\n  - [ ] c»'],
+    ['leaves one that is done as it was written', '«- [X] a\n- [ ] c»', '«- [X] a\n- [x] c»'],
     ['is not of the line that what is picked ends before', '«- [ ] a\n»- [ ] b', '«- [x] a\n»- [ ] b'],
     ['changes nothing where there is no box', '- a¦', '- a¦'], ['nor in code', '```\n- [ ] a¦\n```', '```\n- [ ] a¦\n```'], ['nor in the middle of a line', 'a - [ ] b¦', 'a - [ ] b¦'],
   ])('%s', (_what, before, after) => {

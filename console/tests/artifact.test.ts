@@ -47,7 +47,7 @@ describe('an artifact’s page', () => {
       `To this · ${linked.links.filter((link) => link.direction === '<-').length}`,
     ])
     const raw = page.the('.link', 'derived_from')
-    expect(raw.querySelector('a')?.getAttribute('href')).toBe(`/l/acme/artifacts/${linked.links.find((link) => link.name === 'raw')?.id}`)
+    expect(raw.querySelector('a')?.getAttribute('href')).toBe('/l/acme/storage/scopes/raw')
     const broken = page.the('.link', 'Broken:')
     expect(broken.querySelector('a')).toBeNull()
     expect(broken.textContent).toContain('Remove it')
@@ -384,7 +384,7 @@ it.each([['lake_table', 'lake table', 'lakes'], ['pipeline', 'pipeline', 'pipeli
   expect((await show(one('archived'))).text).not.toContain(`Open the ${said}`)
 })
 it.each([['lake_table', '/l/acme/lakes/personal%3Akit'], ['project', '/l/personal/projects/kit'], ['runtime', '/l/personal/runtimes/kit']])('of personal’s %s opens where its page is', (type, page) => {
-  expect(openIn('acme', { id: 'personal:01A', type, name: 'personal:kit', status: 'active' })).toBe(page)
+  expect(openIn('acme', { id: 'personal:01A', type, kind: null, name: 'personal:kit', status: 'active' })).toBe(page)
 })
 
 describe('its stage', () => {

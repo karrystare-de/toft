@@ -3,6 +3,7 @@
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import { type Failure, inLevel, post, warningsIn } from './api'
 import { attempt, changed, partly, tell, tellFailure } from './notices'
+import { visible } from './text'
 import { takenBack, type Told } from './undos'
 
 /** What a change says besides its own: which runs it made (`Told`), or which operation it took back
@@ -63,6 +64,11 @@ export function useRefused() {
   }
   return { refused, refuse }
 }
+
+/** The notice of a line that was refused: it says which, as its reader may be on another page by then
+ * (`unsent.ts` has it there again for them). */
+export const notAdded = (line: string) => (failure: Failure): void =>
+  tellFailure({ code: failure.code, message: `“${visible(line)}” was not added: ${failure.message}`, hint: failure.hint })
 
 /** Changes made in `level`, after each of which `then` shows what there is now. */
 export function useChanges(level: () => string, then: () => Promise<unknown>) {

@@ -10,10 +10,12 @@ import type { Known } from '../../editor/embeds'
 import type { Spot } from '../../editor/files'
 import { openWhenLoaded } from '../../editor/load'
 import type { Spot as Cursor } from '../../editor/starts'
-import { unheardAt, useKey, usePartKeys } from '../../keys'
+import { useKey, usePartKeys } from '../../keys'
+import { INTO_TEXT, isTextAwaited, meant, sinceLetter, toText } from '../../letters'
 import { lazily } from '../../lazy'
 import { MOMENT } from '../../moment'
 import { attempt, tell } from '../../notices'
+import { going } from '../../shell/going'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
 import type { Bringing } from './bringing'
@@ -64,7 +66,14 @@ async function copies(code: string | null): Promise<void> {
   if (await attempt(() => copyText(code, 'the code'))) tell('Copied the code.')
 }
 
+/** Whether the reader asked for the text: with its key, or with what made it or opened it at a section. */
+let isAsked = false
 onMounted(async () => {
+  isAsked = props.first || !!props.heading || isTextAwaited('intoText')
+  // else it takes the cursor by itself, unless another field was asked for, as with F2: a letter that is
+  // typed on the way is none of the page's
+  const comes = !isAsked && !props.readOnly && isAtStart() && !INTO_TEXT.some(isTextAwaited)
+  const notComing = comes ? toText() : () => undefined
   try {
     editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
@@ -78,31 +87,29 @@ onMounted(async () => {
   } catch (error) {
     failure.value = failureOf(error)
   }
-  if (!editor) return
+  if (!editor) return notComing()
   const { text, show } = editor
   props.keeper.attach({ text, show: (other) => { show(other); leftOut.value = editor?.leftOut() ?? null } })
   leftOut.value = editor.leftOut()
   open.value = true
   await nextTick() // what is not shown yet takes no focus
   if (props.heading) goTo(props.heading)
-  if (props.first || props.heading) editor?.arrive()
-  else if (!props.readOnly) await comeIn()
+  if (isAsked) editor?.arrive()
+  else if (!comes || !await isComing()) notComing()
+  else editor?.arrive()
 })
 /** Whether the reader went to this page and is still at its start: a link that the page was left by, a
- * box that opened meanwhile and the page beside keep the focus. */
+ * box that opened meanwhile and the page beside keep the focus, and who pressed G goes elsewhere. */
 function isAtStart(): boolean {
   const at = document.activeElement
-  if (!box.value) return false // it was left meanwhile
+  if (!box.value || going.value !== null) return false // it was left meanwhile, or is
   return at && at !== document.body ? at.contains(box.value) : !box.value.closest('.beside-page')
 }
 /** Letters that were typed before the text was there went nowhere, and the rest of them doesn't go
  * into it alone: it waits until nobody types. */
-async function comeIn(): Promise<void> {
-  for (let left = 1; left > 0;) {
-    left = unheardAt() + MOMENT - performance.now()
-    if (left > 0) await new Promise((over) => setTimeout(over, left))
-  }
-  if (isAtStart()) editor?.arrive()
+async function isComing(): Promise<boolean> {
+  for (let left = MOMENT - sinceLetter(); left > 0; left = MOMENT - sinceLetter()) await new Promise((over) => setTimeout(over, left))
+  return isAtStart() && document.activeElement !== box.value // a reader who is in it already writes there
 }
 onBeforeUnmount(() => {
   props.keeper.leave()
@@ -112,10 +119,17 @@ onBeforeUnmount(() => {
   editor?.close()
 })
 watch(() => props.readOnly, (on) => editor?.fix(on))
-const focus = () => editor?.focus()
+function focus(): void {
+  if (editor) return editor.focus()
+  if (failure.value) return
+  isAsked = true
+  toText()
+}
 /** Show a section of the text, and go on from there. */
 function goTo(heading: string): void {
-  if (!editor?.goTo(heading)) tell('The document has no section of that name any more.', { hint: 'Its text says what it is called now, or that it is gone.' })
+  if (editor?.goTo(heading)) return
+  meant() // no cursor comes
+  tell('The document has no section of that name any more.', { hint: 'Its text says what it is called now, or that it is gone.' })
 }
 useKey(() => 'intoText', focus, { does: () => (box.value === document.activeElement ? '' : 'Into the text') })
 usePartKeys({

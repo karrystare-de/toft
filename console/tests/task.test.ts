@@ -37,7 +37,7 @@ async function show(task: Whole = waiting, more: Answers = {}): Promise<Page> {
     ...more,
   })
 }
-const did = (page: Page) => page.asked.filter((a) => a.method === 'POST' && !a.path.includes('/drafts/')).map((a) => [a.path.replace(`${LEVEL}/`, '').replace(/01K0*/, ''), a.body])
+const did = (page: Page) => page.asked.filter((a) => a.method === 'POST' && !/\/visit$|\/drafts\//.test(a.path)).map((a) => [a.path.replace(`${LEVEL}/`, '').replace(/01K0*/, ''), a.body])
 const notice = (page: Page) => page.all('.notice').map((e) => e.textContent).join()
 const field = (page: Page, label: string) => page.the(`input[aria-label="${label}"]`, '') as HTMLInputElement
 const part = (page: Page, name: string) => page.the(`.part[aria-label="${name}"]`, '')
@@ -110,7 +110,7 @@ describe('a task’s page', () => {
     const [link] = parent.links
     if (!link) throw new Error('it has a link')
     const page = await show({ ...parent, links: [link, { ...link, link_id: 'L2', direction: '<-', id: 'T2', name: 'Other', end_type: 'task' }] })
-    expect(page.link('sales').getAttribute('href')).toBe(`/l/acme/artifacts/${link.id}`)
+    expect(page.link('sales').getAttribute('href')).toBe(`/l/acme/storage/scopes/${link.name}`)
     expect(page.link('Other').getAttribute('href')).toBe('/l/acme/tasks/T2')
   })
   it('of Personal’s is read-only in a tenant, and leads to the level it is in', async () => {
@@ -144,7 +144,7 @@ describe('a task’s page', () => {
     expect(page.link('Write the letter').getAttribute('href')).toBe(`/l/gamma/tasks/${task.subtasks[0]?.id}`)
     for (const keys of ['Alt+K', 'F2', 'Alt+E', 'Alt+L', 'Enter']) await page.press(keys)
     expect(page.all('main form, main textarea, input[aria-label=Title]')).toEqual([])
-    expect(page.asked.filter((a) => a.method === 'POST')).toEqual([])
+    expect(page.asked.filter((a) => a.method === 'POST' && !a.path.endsWith('/visit'))).toEqual([])
   })
   it('that is archived itself says where it is made active again', async () => {
     const page = await show({ ...waiting, archived: true })

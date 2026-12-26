@@ -16,6 +16,7 @@ import { visible } from '../../text'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import type { ArtifactPage } from '../artifacts/shapes'
+import { useVisit } from '../artifacts/visit'
 import { type Call, useCalls } from '../calls/calls'
 import CallsCard from '../calls/CallsCard.vue'
 import DryRunBox from '../calls/DryRunBox.vue'
@@ -45,6 +46,7 @@ const { failure, warnings, now } = usePoll<Project>({
 const GONE = ['SCOPE_NOT_FOUND', 'NOT_A_PROJECT', 'SCOPE_FOLDER_MISSING']
 const gone = computed(() => (failure.value && GONE.includes(failure.value.code) ? failure.value : null))
 useTitle(() => page.value?.scope)
+useVisit(props.level, () => page.value?.id)
 
 const artifact = shallowRef<ArtifactPage | null>(null)
 useKept('artifact', artifact)

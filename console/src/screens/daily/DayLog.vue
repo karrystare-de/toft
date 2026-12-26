@@ -10,10 +10,11 @@ import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { shortDay } from '../../days'
 import { focusIfLost, followLost } from '../../focus'
-import { labelOf, pageIn } from '../../levels'
+import { labelOf } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
 import { visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
+import { openIn } from '../artifacts/address'
 import ApartBox from '../documents/ApartBox.vue'
 import EditorBox from '../documents/EditorBox.vue'
 import { useFollow } from '../documents/follow'
@@ -132,7 +133,7 @@ async function leave(): Promise<void> {
           <StatusPill v-if="document.status !== 'active'" :status="document.status" />
           <SaveLine :keeper="keeper" :document="document" :read-only="!!fixed" :elsewhere="elsewhere" />
           <span class="row document-acts">
-            <RouterLink :to="pageIn(level, 'documents', id)">Open as a document</RouterLink>
+            <RouterLink :to="openIn(level, { id, type: 'document', kind: 'daily' })">Open as a document</RouterLink>
             <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
           </span>
         </div>

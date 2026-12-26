@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { keepers } from '../src/screens/documents/keeper'
 import type { Document } from '../src/screens/documents/shapes'
 import { REAL } from './answers'
-import { typeIn } from './hands'
+import { pressIn, typeIn } from './hands'
 import { type Answers, close, later, open, refused, settled, type ShownPage } from './page'
 
 const { documents: DOCS, daily: DAILY } = REAL
@@ -146,6 +146,31 @@ it('letters typed before the text is there are not in it, nor the rest of the wo
   expect(isIn(page)).toBe(false)
   await later(2)
   expect([isIn(page), editor(page).state.doc.toString()]).toEqual([true, TEXT])
+})
+it('nor is a page’s key among them, and who pressed one for elsewhere is let go', async () => {
+  for (const [key, isLast] of [['F2', false], ['G', false], ['Escape', true]] as const) {
+    const [held, let_] = holds(() => document_({}))
+    const page = await open(HERE, served({}, { [`${AT}/documents/${ID}`]: held }))
+    await page.press(key, document.body)
+    let_()
+    await ready(page)
+    await later(1000)
+    expect([key, isIn(page), editor(page).state.doc.toString()]).toEqual([key, isLast, TEXT])
+    for (const keeper of [...keepers]) keeper.drop()
+    close()
+  }
+})
+it('who goes into it by its key while it waits writes there at once, Enter too', async () => {
+  const [held, let_] = holds(() => document_({}))
+  const page = await open(HERE, served({}, { [`${AT}/documents/${ID}`]: held }))
+  await page.press('H', document.body)
+  let_()
+  await ready(page)
+  await page.press('Alt+E', document.body)
+  expect(isIn(page)).toBe(true)
+  await later(600)
+  pressIn(editor(page), 'Enter')
+  expect(editor(page).state.doc.lines).toBe(TEXT.split('\n').length + 1)
 })
 it('what the reader went to meanwhile keeps the focus', async () => {
   const [held, let_] = holds(() => document_({}))

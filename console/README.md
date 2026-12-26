@@ -21,7 +21,7 @@ CI builds the page again and fails when it is not what is committed.
 
 | Path | What it has |
 | --- | --- |
-| `src/screens.ts` | Every screen, in the navigation's order: its number, name, address and pages, and what it shows in Global (`across`). |
+| `src/screens.ts` | Every screen, in the navigation's order: its number, name, address and pages, the letters that open it after G (`go`, the one place for them), the other words that find it (`also`), and what it shows in Global (`across`). |
 | `src/screens/<name>/` | A screen's pages, and what only they use. |
 | `src/shell/` | What is around every page: the navigation, the header, Ctrl+K, the tabs, the page beside, Global. |
 | `src/tabs.ts` | The pages that are open, by level: in the page's memory only. The page beside has a router of its own (`shell/SidePane.vue`), so a page asks `useRoute` and `useRouter`, never `window.location`. |
@@ -73,7 +73,11 @@ CI builds the page again and fails when it is not what is committed.
 | `src/filters.ts` | `useFilters(picked, typed)`: a list screen's filters. Those picked from a list are in the address; those typed are in none (`looking.ts`), and `typing` waits for a pause. |
 | `src/looking.ts` | What is typed on a page to look for something: never in an address, but in the state of the page's step in the browser's history. `lookingFor(pageIn(level, 'search'), text)` and `filteredBy` lead to a page with it; `placeOf` is where a page is, with it, for a tab and the page beside. `tests/everykey.test.ts` types in every field of every screen, and looks for it in the addresses. |
 | `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first. `useSortedList`: one its reader sorts, which asks again for all it shows (`own`: the page shows its failure itself; `now` asks at once). |
-| `src/goto.ts` | The screens, and the levels, by words of their name. |
+| `src/goto.ts` | The screens, and the levels, by words of their name: `screensLike` says which come first. A screen is found by its label, its tabs and what its pages show one of, in either number, so only a word that is none of these is an `also` of its. `screenIn(level, screen)`: a screen's address. |
+| `src/shell/going.ts`, `GoTo.vue`, `GoList.vue` | G and a letter: what waits, what it opens, and the list, which F1 shows too. The keys themselves are heard in `src/keys.ts` (`hearNext`), as all are. |
+| `src/screens/artifacts/address.ts` | Where an artifact opens, by its type: `openIn(level, it)`, and `endOf` for the other end of a link. The one table for all links, so none is built from a type by hand: `tests/opens.test.ts` refuses that in the sources, but for a screen's own folder, which knows what it lists. The type of what you give says what else has to be there: a document's `kind`, and the `status` of what opens by its name. `openNamed(level, type, name)` is for a text or a step that names a thing and has no id of it. One that is archived opens on its artifact page (a profile on its own, by its id: `byIdWhen`), and a design on its own. A new type gets its line in `PAGES`, or in `NO_PAGE` with why; the same test goes through the types of the server. |
+| `src/screens/artifacts/visit.ts` | `useVisit(level, id)`: the page of a thing says that it was opened, for Ctrl+K's list of what was used last. A page that can't know its artifact's id has `isBlind` in `PAGES`. |
+| `src/unsent.ts` | `useUnsent(name)`: a line that is typed and not sent yet, there again for who comes back to the page. In the page's memory only. Say what became of a line that was sent: `refused(line)` puts it back, also for who left meanwhile, and `taken(line)` forgets one that stayed in its field. `notAdded(line)` in `changes.ts` is the notice that says which it was. |
 | `src/behind.ts` | `useAsked`: what a page has asked for and not got yet, so that no key goes to a row that its filter leaves out. `useFilters`, `useList` and `useSortedList` say it for their page. |
 | `src/rows.ts` | The rows of every list, on the keyboard. A page marks each with `data-row`, and that is all: see "What every screen keeps to". `toRow` goes to one, `inRow` is for the key of a button that each row has, `rowKept` gives the focus back to one, or to its neighbour. `goOn` is for a page that knows better than its neighbour what has the focus after a change, as the trash of Storage does: nothing there takes a second press for half a second. |
 | `src/picker.ts` | One of a list that the arrows pick from a text field. |
@@ -88,6 +92,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/undos.ts` | The changes that `Ctrl+Z` goes back through, by their runs: this page's, and of the level it shows those of every tab (`GET …/changes`). They are in the page's memory, as their words may be a level's alone. |
 | `src/undoing.ts` | What a press of `Ctrl+Z` does, one after the other, and what it says: which change was taken back, why not, or what is newer and can't be. |
 | `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
+| `src/letters.ts` | Which letter is typed to nobody, and so is no key of a page: the cursor is on its way, its field is gone, or it follows another letter. A page that sends its reader to a text that takes a while calls `toText()`. |
 | `src/modal.ts` | The dialogs that are open over the page (`openOver`, `closeBox`). The notice of the last change goes into the one on top, as a browser lets nothing behind it be pressed: its Undo works with a form open too. |
 | `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers, and `tests/mentions.json` which `[[links]]` it sees in random texts, which the editor must see too. `tests/sqltokens.json` has how `toft.core.sql_text` splits random SQL, which `tokens.ts` must do too: write it again with `TOFT_WRITE_ANSWERS=1 uv run pytest tests/unit/core/test_sql_text.py -k console`. `tests/outline.json` has the list points and the headings that the server finds in random texts, which the editor must find too. `tests/cells.json` has a column of every type of data as the server says it, with its order and what Excel must get of each: write it again with `TOFT_WRITE_ANSWERS=1 uv run pytest tests/unit/console/test_rows.py`. `tests/binds.json` is typed by hand: the values of binds, which the server's test reads too. So is `tests/inputs.json`: what is said of a pipeline's inputs, which the command line must say in the same words. |
 
@@ -224,8 +229,11 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   again), `Ctrl+Z` (undo), `Alt+D` and `Alt+H` (a notice), `F1` (the sheet of keys). `?` opens that sheet
   too, and `Alt+Z` undoes too, which the sheet says and no button: it switches a Vietnamese keyboard. While there are
   tabs it has `Alt+PgUp`, `Alt+PgDn` and `Alt+End` too, and `Alt+V` with a page beside. A letter alone is
-  `F`, which follows a log, and those of a menu that is open. It does nothing while a field is typed
-  in.
+  `F`, which follows a log, and those of a menu that is open. `G`, on every page and on no button, waits for
+  the letters of a screen (`go` in `src/screens.ts`). A letter does nothing in a field, an editor or the
+  rows of a result (`isKept` in `src/keys.ts`), and G does nothing either while there is something that Esc
+  closes: a new part of a page that takes letters needs `role="grid"` or a field in it, or its own keys
+  (`useOwnKeys`).
   A key for two things in one view is an error the page shows, and `tests/everykey.test.ts` opens
   every address to find one, and any other letter alone. A form's keys, such as its Enter and Esc,
   are its own (`useOwnKeys()`), and a dialog over the page takes them all (`useOwnKeys(true)`;
@@ -306,7 +314,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   `preview.ts`, inside the line and never a block of its own (see the next point), and only where `isBare` says no.
   Going to a place in an open text: `Editor.goTo`, which takes a heading; a hit needs one that takes a
   place. As a text opens, `comeIn` in `EditorBox.vue` says which comes first: a heading that was asked for,
-  where this visit left it, then `startOf`. Something in `/`: a line in `BLOCKS` or `itemsAt`,
+  where this visit left it, then `startOf`. What brings the reader there says `toText()` (`letters.ts`), and takes
+  it back when no cursor comes. Something in `/`: a line in `BLOCKS` or `itemsAt`,
   and in the table of `src/toft/console/README.md`, which `tests/menu.test.ts` reads. Its text in full is `Editor.text`; a print shows
   the signs of no line, as none has the focus.
 - **CodeMirror reads a typed letter back from the page**, and 6.44.5 still forgets the line break

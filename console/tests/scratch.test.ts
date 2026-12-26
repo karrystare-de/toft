@@ -630,6 +630,11 @@ describe('production', () => {
   })
   it.each([
     ['another screen', (page: ShownPage) => page.click(page.the('nav a', 'Tasks')), 'You left the Scratch page: its cursor was closed, and erp-prod asks again.'],
+    ['another screen, by G and its letter', async (page: ShownPage) => {
+      page.all('#main')[0]?.focus()
+      await page.press('G')
+      await page.press('K')
+    }, 'You left the Scratch page: its cursor was closed, and erp-prod asks again.'],
     ['the other tab', (page: ShownPage) => page.click(page.the('.tabs a', 'Saved queries')), 'You left the Scratch page: its cursor was closed, and erp-prod asks again.'],
     ['another level', (page: ShownPage) => page.press('Alt+3'), 'You left the Scratch page of acme: its cursor was closed, and production asks again there.'],
   ])('leaving for %s ends the yes and the cursor, and a line says so', async (_, leave, words) => {

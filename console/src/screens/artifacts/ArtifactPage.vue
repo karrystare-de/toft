@@ -3,7 +3,7 @@
 // owner may change of it. Personal's is read-only in a tenant.
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { failureOf, get, inLevel, post } from '../../api'
+import { failureOf, get, inLevel } from '../../api'
 import { useChanges } from '../../changes'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
@@ -34,6 +34,7 @@ import type { ArtifactPage } from './shapes'
 import StageField from './StageField.vue'
 import SupersedeForm from './SupersedeForm.vue'
 import TouchedBy from './TouchedBy.vue'
+import { useVisit } from './visit'
 import { useWords } from './words'
 
 const props = defineProps<{ level: string; id: string }>()
@@ -52,10 +53,7 @@ useTitle(() => artifact.value?.name)
 
 const words = useWords(props.level)
 
-// first among the recent ones; a level that can't be changed keeps none, which is no failure
-watch(() => artifact.value?.id, (id) => {
-  if (id) post(inLevel(props.level, 'artifacts', id, 'visit')).catch(() => undefined)
-}, { immediate: true })
+useVisit(props.level, () => artifact.value?.id)
 
 const personal = computed(() => props.level !== 'personal' && !!artifact.value?.id.startsWith('personal:'))
 const bare = computed(() => artifact.value?.id.replace(/^personal:/, '') ?? '')
@@ -153,7 +151,6 @@ const facts = computed(() => {
           <StatusPill :status="artifact.status" />
         </div>
         <RouterLink v-if="page && hasPage(artifact)" class="button" :to="openIn(level, artifact)">Open the {{ artifact.type.replace('_', ' ') }}</RouterLink>
-        <RouterLink v-if="page && active && artifact.type === 'query'" class="button" :to="pageIn(level, 'queries', artifact.name)">Open the query</RouterLink>
         <KeyButton v-if="!adding" ref="addButton" act="addLink" look="main" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
         <KeyButton v-if="!superseding" ref="supersedeButton" act="supersede" :unavailable="fixed ?? (active ? null : `It is ${artifact.status}`)" @press="superseding = true">Supersede…</KeyButton>
         <KeyButton :act="active ? 'remove' : 'restore'" :unavailable="fixed ?? making ?? looking" @press="toggleArchive">{{ active ? 'Archive' : artifact.status === 'archived' ? 'Unarchive' : 'Make active' }}</KeyButton>
@@ -175,7 +172,7 @@ const facts = computed(() => {
           <dl>
             <template v-if="artifact.superseded_by">
               <dt>Superseded by</dt>
-              <dd><RouterLink :to="pageIn(level, 'artifacts', artifact.superseded_by)">{{ visible(page?.superseded_by?.name ?? artifact.superseded_by) }}</RouterLink></dd>
+              <dd><RouterLink :to="page?.superseded_by ? openIn(level, page.superseded_by) : pageIn(level, 'artifacts', artifact.superseded_by)">{{ visible(page?.superseded_by?.name ?? artifact.superseded_by) }}</RouterLink></dd>
             </template>
             <template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd :class="{ mono: fact === 'Id' }">{{ value }}</dd></template>
           </dl>

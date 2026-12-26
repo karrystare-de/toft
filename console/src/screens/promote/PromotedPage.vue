@@ -43,12 +43,12 @@ const idOf = (copy: string) => copy.replace(/^personal:/, '')
             <td>
               <span class="named">
                 <LevelDot personal read-only />
-                <RouterLink :class="{ mono: !isTitle(row.type) }" :to="openIn(level, { id: row.copy, type: row.type, name: row.name })">personal:{{ visible(row.name) }}</RouterLink>
+                <RouterLink :class="{ mono: !isTitle(row.type) }" :to="openIn(level, { ...row, id: row.copy, status: 'active' })">personal:{{ visible(row.name) }}</RouterLink>
               </span>
             </td>
             <td>{{ visible(typeOf(row)) }}</td>
             <td class="mono">{{ idOf(row.copy) }}</td>
-            <td><RouterLink :class="{ mono: !isTitle(row.type) }" :to="openIn(level, row)">{{ visible(row.original) }}</RouterLink></td>
+            <td><RouterLink :class="{ mono: !isTitle(row.type) }" :to="openIn(level, { ...row, name: row.original, status: 'active' })">{{ visible(row.original) }}</RouterLink></td>
           </tr>
         </tbody>
       </table>

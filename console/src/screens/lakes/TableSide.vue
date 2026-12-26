@@ -7,7 +7,7 @@ import { get, inLevel } from '../../api'
 import { labelOf, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { openIn } from '../artifacts/address'
+import { openIn, openNamed } from '../artifacts/address'
 import UsedIn from '../pipelines/UsedIn.vue'
 import { useUses } from '../pipelines/uses'
 import type { Link, Table } from './shapes'
@@ -52,7 +52,7 @@ const opened = (link: Link) => openIn(props.level, theirs.value && !link.id.star
       <p v-else-if="!part.links || part.none" class="muted small">{{ part.links ? part.none : '…' }}</p>
     </template>
     <dl>
-      <dt>Scope</dt><dd><RouterLink class="mono" :to="pageIn(level, 'storage', 'scopes', theirs ? `personal:${table.scope}` : table.scope)">{{ visible(table.scope) }}</RouterLink></dd>
+      <dt>Scope</dt><dd><RouterLink class="mono" :to="openNamed(level, 'scope', theirs ? `personal:${table.scope}` : table.scope)">{{ visible(table.scope) }}</RouterLink></dd>
       <dt>Level</dt><dd>{{ visible(labelOf(table.level)) }}</dd>
       <dt>Artifact</dt>
       <dd><RouterLink v-if="artifact" class="mono" :to="pageIn(level, 'artifacts', artifact)">{{ visible(artifact) }}</RouterLink><template v-else>none: toft dataset doctor --repair makes one</template></dd>

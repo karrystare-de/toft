@@ -125,7 +125,7 @@ describe('finding one', () => {
     expect(location.pathname).toBe('/l/acme/tools') // nothing was typed
     await find(page, 'csv')
     expect(shown(page)[0]).toBe('toolkit.csvdoctor')
-    expect(page.the('[role=status]', '').textContent).toContain('for “csv”. Enter opens the first.')
+    expect(page.the('main [role=status]', '').textContent).toContain('for “csv”. Enter opens the first.')
     document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await settled()
     expect(location.pathname).toBe('/l/acme/commands/toolkit.csvdoctor')
