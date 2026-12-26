@@ -7,16 +7,19 @@ import type { Failed as FailedRun } from '../today/shapes'
 export interface Done { tasks: Task[]; total: number; dropped: number; hint?: string }
 /** `steps`: its subtasks that are still to do, which are dropped with it. */
 export interface OpenTask extends Task { steps: { id: string; edit: number }[] }
+/** `time_block`: the day of the next one that the schedule has for it, when that plans it and its own day
+ * doesn't: it has none then, or that went by. */
+export interface PlannedTask extends Task { time_block: string | null }
 export interface Open {
-  /** Tasks with no day to come, and captures that are not sorted. */
+  /** Tasks with no day to come and no time block of the schedule, and captures that are not sorted. */
   to_decide: number
   tasks: OpenTask[]
   captures: Capture[]
   /** How many tasks count of which a half is lost, their title or all but that: they have no row, and
    * nobody knows that they are planned. */
   unlisted?: number
-  /** Those that have a day to come: how many, and the ones up to the day `last`. */
-  planned: { last: string; total: number; tasks: Task[] }
+  /** Those that are planned: how many, and the ones up to the day `last`. */
+  planned: { last: string; total: number; tasks: PlannedTask[] }
   hint?: string
 }
 /** `versions`: how many of those days; 0 when only a draft of it was typed then. */

@@ -34,7 +34,7 @@ def with_names(names) -> Held:
     return held(
         done={"tasks": [{"title": n, "part_of": n} for n in names], "total": len(names)},
         dropped=[{"title": n, "part_of": None} for n in names],
-        planned=[{"title": n, "due": "2026-12-24"} for n in names],
+        planned=[{"title": n, "due": "2026-12-24", "time_block": None} for n in names],
         written={
             "documents": [{"title": n, "kind": "note", "new": False} for n in names],
             "total": len(names), "logs": [],

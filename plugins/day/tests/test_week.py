@@ -12,7 +12,7 @@ import pytest
 from toft.contracts import Issue, Status
 from toft_day.asked import Asked
 
-from .conftest import after_a_look, new, ok, ran, refused, rows, runs
+from .conftest import after_a_look, damage, new, ok, ran, refused, rows, runs, time_block
 
 THIS, LAST = "2026-W52", "2026-W51"  # Monday 21 December 2026 is today
 
@@ -249,6 +249,73 @@ def test_a_step_with_no_day_goes_with_its_task_while_that_is_open(s):
     (step,) = report["tasks"][1]["steps"]  # what is dropped with it
     assert set(step) == {"id", "edit"}
     assert [len(one["steps"]) for one in report["tasks"]] == [0, 1, 0]
+
+
+def test_a_time_block_that_is_not_over_plans_the_task_it_is_about(s, clock):
+    """Whatever day the task has, or none, and whatever its status; and it alone."""
+    bare, late, waits, whole = (new(s, title) for title in ("bare", "late", "waits", "whole"))
+    ok(s.dispatch("work.set_due", due="18 Dec", tasks=[late]))
+    set_status(s, "waiting", waits, waiting_for="Anna")
+    step = new(s, "step", parent=whole, due="18 Dec")
+    new(s, "friday", due="fri")
+    time_block(s, bare, waits, day="24 Dec")
+    time_block(s, late, step, day="22 Dec")
+    time_block(s, whole, day="24 Dec", kind="meeting")
+    report = still_open(s)
+    assert (report["to_decide"], [one["title"] for one in report["tasks"]]) == (1, ["whole"])
+    said = [(one["title"], one["due"], one["time_block"]) for one in report["planned"]["tasks"]]
+    assert said == [
+        ("late", "2026-12-18", "2026-12-22"), ("step", "2026-12-18", "2026-12-22"),
+        ("bare", None, "2026-12-24"), ("waits", None, "2026-12-24"),
+        ("friday", "2026-12-25", None),
+    ]  # fmt: skip
+    at(clock, "2026-12-22T11:00")
+    assert sorted(to_decide(s)) == ["late", "step", "whole"]
+    at(clock, "2026-12-24T11:00")
+    assert sorted(to_decide(s)) == ["bare", "late", "step", "waits", "whole"]
+
+
+def test_what_a_time_block_plans_after_next_week_is_counted_as_planned(s):
+    time_block(s, new(s, "bare"), day="4 Jan 2027")
+    report = still_open(s)
+    assert (report["to_decide"], report["planned"]["total"], report["planned"]["tasks"]) == (
+        0, 1, [],
+    )  # fmt: skip
+
+
+def test_the_schedule_is_asked_only_of_what_has_no_day(s, breaks):
+    breaks("toft_schedule.free.SetAside")
+    new(s, "friday", due="fri")
+    assert still_open(s)["to_decide"] == 0
+
+
+def test_a_toft_without_the_schedule_has_its_review(s, without):
+    s = without("schedule")
+    new(s, "bare")
+    assert to_decide(s) == ["bare"]
+
+
+@pytest.mark.parametrize("how", ["the catalog", "one rule"])
+def test_a_schedule_that_cant_be_read_plans_nothing_and_that_is_told(s, how):
+    bare, sure = new(s, "bare"), new(s, "sure")
+    time_block(s, bare, day="24 Dec", repeat="weekly")
+    if how == "the catalog":
+        damage("schedule")
+    else:
+        rows("schedule", "UPDATE entries SET repeat = 'FREQ=SOMETIMES'")
+        time_block(s, sure, day="24 Dec")
+    result = s.dispatch("day.week", parts=["open"])
+    assert result.status is Status.SUCCESS and "not_whole" not in result.report
+    left = ["bare", "sure"] if how == "the catalog" else ["bare"]
+    assert [one["title"] for one in result.report["open"]["tasks"]] == left
+    (said,) = result.warnings
+    assert said.message.startswith(
+        "whether a time block plans more of the open tasks is not known: "
+    )
+    assert said.hint
+    set_status(s, "dropped", bare)
+    ok(s.dispatch("work.set_due", due="fri", tasks=[sure]))
+    assert still_open(s)["to_decide"] == 0  # nothing is asked of it any more
 
 
 def test_a_capture_is_to_decide_until_it_is_sorted(s):

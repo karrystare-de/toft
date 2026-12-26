@@ -125,7 +125,10 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 - **What is to decide** is a task with no day, or with one that has gone by, whatever its status: one
   that waits for somebody has no day to ask again. A subtask goes with its task while that is open,
   unless its own day has gone by. So is each capture that is not sorted; a task among them counts as a
-  task. **Planned** is a task with a day, today or later. A task of which a half is lost, its title or
+  task. **Planned** is a task with a day, today or later, or one that a time block of the schedule is
+  about, until that is over: `toft schedule create "Load it" --day fri --at 9:00 --kind time_block
+  --about TASK`. A meeting or a deadline plans nothing. When the schedule can't be read, a task that only
+  a time block would plan is to decide, and a warning says why. A task of which a half is lost, its title or
   all but that, counts too (`unlisted`): nobody knows that it is planned. A task that you archived is put
   away, and not to decide.
 - **A week is finished only once nothing is left to decide** (`toft day week-finish`). That is asked as

@@ -91,8 +91,8 @@ def how_to_decide(left: Open) -> str:
     how = []
     if left.tasks:
         how.append(
-            "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped "
-            "TASK)."
+            "Plan a task (toft work set-due mon TASK, or a time block of the schedule about it) or "
+            "drop it (toft work set-status dropped TASK)."
         )
     if left.captures:
         how.append(
@@ -118,7 +118,7 @@ def _task_open(one: Mapping[str, Any]) -> Report:
 
 
 def _task_planned(one: Mapping[str, Any]) -> Report:
-    return {key: one[key] for key in ("title", "due", "id")}
+    return {key: one[key] for key in ("title", "due", "time_block", "id")}
 
 
 def _capture(one: Mapping[str, Any]) -> Report:
@@ -237,11 +237,11 @@ class WeekParams(Params):
 class ShowWeek(Handler):
     """Show a week: what got done, what is still open, what was written and what failed.
 
-    What is still open is as it is now, and says how many of it have no day to come: those are to
-    plan or to drop before the week can be finished. A week that was finished has nothing left to
-    decide, and shows it only when it is asked for. Only this level's own things are here;
-    personal's are in personal. A part that can't be read is named under `not_known`, and one of
-    which something is missing under `not_whole`, with why."""
+    What is still open is as it is now, and says how many of it have no day to come and no time
+    block: those are to plan or to drop before the week can be finished. A week that was finished
+    has nothing left to decide, and shows it only when it is asked for. Only this level's own things
+    are here; personal's are in personal. A part that can't be read is named under `not_known`, and
+    one of which something is missing under `not_whole`, with why."""
 
     name = "day.week"
     module = "day"

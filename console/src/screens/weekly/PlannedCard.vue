@@ -1,17 +1,19 @@
 <script setup lang="ts">
-// What has a day to come, up to the end of next week: what the review plans shows here.
+// What has a day to come or a time block in the schedule, up to the end of next week: what the review plans
+// shows here.
 import { computed, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { near, shortDay } from '../../days'
 import { pageIn } from '../../levels'
 import { openIn } from '../artifacts/address'
 import { partOf, titleOf } from '../tasks/tasks'
-import type { Open } from './shapes'
+import type { Open, PlannedTask } from './shapes'
 import WeekRows from './WeekRows.vue'
 
-/** `whole`: all that is open was read, so what has no row has no day. */
+/** `whole`: all that is open was read, so what has no row is not planned. */
 const props = defineProps<{ level: string; planned: Open['planned']; whole: boolean; today: string }>()
 const title = computed(() => `Planned until ${shortDay(props.planned.last, props.today)}`)
+const day = ({ due, time_block: block }: PlannedTask) => (block ? `time block ${near(block, props.today)}` : near(due ?? '', props.today))
 const box = useTemplateRef('box')
 defineExpose({ box: () => box.value })
 </script>
@@ -26,7 +28,7 @@ defineExpose({ box: () => box.value })
             <RouterLink class="plain" :to="openIn(level, { id: task.id, type: 'task' })">{{ titleOf(task) }}</RouterLink>
             <div v-if="task.part_of" class="muted small">{{ partOf(task) }}</div>
           </div>
-          <span class="muted small">{{ near(task.due ?? '', today) }}</span>
+          <span class="muted small">{{ day(task) }}</span>
         </div>
       </template>
       <template #cut="{ many }">And <RouterLink :to="pageIn(level, 'tasks')">{{ many }} more</RouterLink>{{ planned.tasks.length ? ' after that' : ', after that' }}.</template>

@@ -21,7 +21,20 @@ from toft.testing import inline_session, tenant_command
 from toft_day import finishing
 from toft_day.asked import Asked
 
-from .conftest import MODULES, after_a_look, gone, new, ok, ran, refused, rows, runs, save_log
+from .conftest import (
+    MODULES,
+    after_a_look,
+    damage,
+    gone,
+    new,
+    ok,
+    ran,
+    refused,
+    rows,
+    runs,
+    save_log,
+    time_block,
+)  # fmt: skip
 
 THIS, LAST = "2026-W52", "2026-W51"  # Monday 21 December 2026 is today
 
@@ -239,6 +252,33 @@ def test_what_is_planned_or_dropped_or_done_lets_it_finish(s):
     ok(s.dispatch("work.set_status", status="done", tasks=[done]))
     report = finish(s)
     assert (report["planned"], report["dropped"], report["done"]) == (1, 1, 1)
+
+
+def test_a_task_that_a_time_block_is_about_is_planned_until_that_is_over(s, clock):
+    load = new(s, "Load", due="18 Dec")
+    time_block(s, load, day="21 Dec")
+    at(clock, "2026-12-21T11:00")
+    refused(s.dispatch("day.week_finish"), "WEEK_NOT_DECIDED")
+    next_ = time_block(s, load, day="22 Dec")
+    time_block(s, load, day="20 Jan 2027")
+    report = finish(s)
+    assert report["planned"] == 1
+    assert "- Load: a time block on Tue 22 Dec\n" in show(s, report["id"])["text"]
+    ok(s.dispatch("day.undo", run_id=report["undo"]))
+    ok(s.dispatch("schedule.remove", entry=next_))
+    text = show(s, finish(s)["id"])["text"]
+    assert "No task has a day soon.\n\nWith a later day: 1." in text
+
+
+def test_a_schedule_that_cant_be_read_is_said_as_the_finish_is_refused(s):
+    time_block(s, new(s, "Load"), day="22 Dec")
+    damage("schedule")
+    error = refused(s.dispatch("day.week_finish"), "WEEK_NOT_DECIDED")
+    assert "1 open entry is neither planned nor dropped" in error.message
+    assert "whether a time block plans more of the open tasks is not known: " in error.message
+    assert "toft work set-due" in error.hint and "For the time blocks: " in error.hint
+    ok(s.dispatch("work.set_due", due="fri", tasks=["Load"]))
+    assert finish(s)["planned"] == 1
 
 
 @pytest.mark.parametrize(
@@ -954,7 +994,10 @@ def test_the_cli_finishes_a_week_and_takes_it_back(cli):
     assert cli("work", "create", "Call Anna")[0] == 0
     code, out, err = cli("day", "week-finish")
     assert code != 0 and "1 open entry is neither planned nor dropped" in err
-    assert "hint: Plan a task (toft work set-due mon TASK)" in err
+    assert (
+        "hint: Plan a task (toft work set-due mon TASK, or a time block of the schedule about it)"
+        in err
+    )
     assert cli("work", "set-due", "mon", "Call Anna")[0] == 0
     code, out, err = cli("--json", "day", "week-finish", "--notes", "Mine.")
     assert code == 0, err

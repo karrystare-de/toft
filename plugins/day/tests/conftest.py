@@ -144,6 +144,12 @@ def new(s: Session, title: str, **given: Any) -> str:
     return ok(s.dispatch("work.create", title=title, **given))["id"]
 
 
+def time_block(s: Session, *about: str, day: str, at: str = "10:00", **given: Any) -> str:
+    """An hour of the schedule kept for these tasks."""
+    given = {"title": "Keep it free", "length": "1 h", "kind": "time_block"} | given
+    return ok(s.dispatch("schedule.create", day=day, at=at, about=list(about), **given))["id"]
+
+
 def save_log(s: Session, text: str) -> str:
     """Have `text` as today's log."""
     id_ = ok(s.dispatch("docs.daily"))["id"]

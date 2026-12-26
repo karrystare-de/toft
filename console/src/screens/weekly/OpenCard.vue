@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// What is still open and has no day to come: tasks to plan or to drop, and captures that nobody has
+// What is still open, with no day to come and no time block in the schedule: tasks to plan or to drop, and captures that nobody has
 // sorted. It is as things are now, whichever week the page shows. A row that was decided is gone from
 // here, and the notice of it has its Undo.
 //
@@ -92,7 +92,7 @@ defineExpose({ box: () => card.value?.box })
 
 <template>
   <PartCard ref="card" :part="part" title="Still open" :count="count" rows="open">
-    <p v-if="tasks.length" class="muted small">Plan each for a day, or drop it.</p>
+    <p v-if="tasks.length" class="muted small">Plan each for a day, or drop it. A time block in the schedule that is about it plans it too.</p>
     <div v-if="tasks.length > 1 && !fixed" class="row tight week-several" role="group" aria-label="Several at once">
       <template v-if="chosen.length">
         <span class="muted small" role="status">{{ theirs }}</span>

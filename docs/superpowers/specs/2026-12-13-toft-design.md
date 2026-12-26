@@ -3428,7 +3428,7 @@ to select which package to install")*.
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, name_version, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; the library's add, list, show, rename, set_source, delete, restore and put_back *(ticket 53)*; later context | DocsCatalog; `library` | document, library_file |
 | work | `work` (none) | none | list, search, show, counts, create, update, set_status, undo, doctor; initiatives, initiative_show, _create, _update, _set_status, _link, _unlink, _counts | WorkCatalog | task, initiative |
-| schedule | `schedule` (none) | none | list, show, create, update, remove, put_back, notes, import, free, unplanned, undo, doctor; names, read, undoable and import_sent (hidden) | ScheduleCatalog | schedule_entry |
+| schedule | `schedule` (none) | none | list, show, create, update, remove, put_back, notes, import, free, unplanned, undo, doctor; names, read, set_aside, undoable and import_sent (hidden) | ScheduleCatalog | schedule_entry |
 
 Six plugins (query, backup, lookups, docs, work and schedule) have no execution part of
 their own, so they never
@@ -10181,6 +10181,9 @@ starts that time again *(owner, ticket 56)*.
     changes of the tasks themselves, each one run with one Undo; a task that changed since its row was
     drawn is left as it is, and that is told. A task is dropped with its subtasks that are still to do.
     An archived task is put away: an open one is not to decide, and one that was done is told under Done.
+    A task that only a time block plans stands under Planned with the day of the next one. When the
+    schedule can't say, no task is called planned by it: those are to decide, with a warning that says
+    why, and the refusal of a finish says it too. toft without the schedule has its review.
     A day for several is for those that are ticked, and a press meant for them never takes others once the
     ticks went. All of them is a button of its own, which asks first and says how many that is.
   - **The server says whether all is decided,** as the week is finished, and never the page. A part that
@@ -10401,8 +10404,9 @@ Writing the tickets raised these questions; the owner accepted each answer.
   item. It is planned when it has a due date or a schedule entry, or is waiting on a date the
   owner sets; it is dropped by `dropped` (a task) or by deleting it (an inbox item). A day that has
   gone by plans nothing, and one that waits with no day is not planned: nothing would ask for it again
-  *(ticket 66)*. Each finished review is kept as a document of kind `review`. Schedule entries count once
-  there are any.
+  *(ticket 66)*. The schedule entry is a time block that is about the task and is not over, by the rule of
+  "time is set aside" (`schedule.set_aside`): a meeting about it plans nothing. Each finished review is kept
+  as a document of kind `review`.
 - **Starting a project from a design** is `docs.start_project`, which child-dispatches
   `storage.create`, `artifacts.relink`, `artifacts.set_stage`, `work.create_for` (all the tasks, or
   none) and `storage.context` under one run. Going on and Undo ask `storage.since_made` what the

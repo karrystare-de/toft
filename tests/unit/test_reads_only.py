@@ -202,6 +202,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "schedule.list": {"when": "2026-12-01..2027-01-31", "title": "raw"},
     "schedule.names": {},
     "schedule.read": {"entry": "{entry}", "every": True, "on": "2026-12-31", "day": "fri"},
+    "schedule.set_aside": {"tasks": ["{task}"]},
     "schedule.show": {"entry": "{entry}"},
     "schedule.undoable": {},
     "schedule.unplanned": {"when": "2027-01-31"},

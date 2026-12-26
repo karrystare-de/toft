@@ -121,13 +121,17 @@ class Read:
             try:
                 found = occurrences(row, days[row.id], self.start, self.end, self.here)
             except HandlerError as exc:
-                self.damaged += exc.code == "INVALID_PARAMS"
-                self.elsewhere += exc.code == "ZONE_UNKNOWN"
+                self.leaves_out(exc)
                 continue
             if is_series(row, days[row.id]):
                 self.series.add(row.id)
             for one in found:
                 yield one, str(about[row.id]["name"]), str(about[row.id]["id"])
+
+    def leaves_out(self, why: HandlerError) -> None:
+        """Count an entry of which nobody can say when it is."""
+        self.damaged += why.code == "INVALID_PARAMS"
+        self.elsewhere += why.code == "ZONE_UNKNOWN"
 
     def warnings(self) -> list[Issue]:
         """What was left out, and why: no entry is missing without a word."""

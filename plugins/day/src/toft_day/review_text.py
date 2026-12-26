@@ -22,6 +22,7 @@ from typing import Any
 from toft.core.days import WEEKDAYS, day_text, month_day
 from toft.core.markdown import outline_of, section_in
 from toft_day.asked import Report
+from toft_day.deciding import day_of
 from toft_day.weeks import Week
 
 type Line = Mapping[str, Any]
@@ -145,7 +146,8 @@ def _closed(one: Line) -> str:
 
 
 def _planned(one: Line) -> str:
-    return f"{as_text(one['title'])}: {_day(one['due'])}"
+    on = _day(day_of(one))
+    return f"{as_text(one['title'])}: {f'a time block on {on}' if one['time_block'] else on}"
 
 
 def _document(one: Line) -> str:

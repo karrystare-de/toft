@@ -147,7 +147,23 @@ describe('what a week holds', () => {
     week.open.open.planned.total = 40
     const page = await show()
     expect(said(page, 'What got done')).toContain('And 1,698 more in Tasks.')
-    expect(said(page, 'Planned until Sun 3 Jan')).toContain('And 38 more after that.')
+    expect(said(page, 'Planned until Sun 3 Jan')).toContain('And 37 more after that.')
+  })
+})
+
+describe('what is planned', () => {
+  it('is there with its own day, or with that of a time block', async () => {
+    const page = await show()
+    const planned = page.all('[data-rows=planned] .week-row').map((one) => [...one.children].map((part) => (part.textContent ?? '').trim()))
+    expect(planned).toEqual([['Write it up', 'time block tomorrow'], ['Cut over', 'Mon 28 Dec'], ['Send the figures', 'Tue 29 Dec']])
+    expect(rows(page, 'open').join()).not.toContain('Write it up')
+  })
+  it('may be more, when the schedule can’t say: nothing is called planned that may not be', async () => {
+    week.open.open.planned.tasks = week.open.open.planned.tasks.filter((one) => !one.time_block)
+    Object.assign(week.open, { warnings: [{ code: 'CATALOG_BROKEN', message: 'whether a time block plans more of the open tasks is not known: it is damaged', hint: 'Restore it.' }] })
+    const page = await show()
+    expect(said(page, 'Still open')).toContain('whether a time block plans more of the open tasks is not known')
+    expect(tiles(page)[1]).toEqual(['Still open', '5', 'to plan or drop'])
   })
 })
 

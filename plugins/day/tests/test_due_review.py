@@ -8,7 +8,7 @@ from toft.contracts import Issue, Status
 from toft.testing import inline_session, tenant_command
 from toft_day.asked import Asked
 
-from .conftest import MODULES, damage, new, ok, refused, runs, show
+from .conftest import MODULES, damage, new, ok, refused, runs, show, time_block
 from .test_week import LAST, THIS, at, capture, set_status
 from .test_week_finish import finish, held_since, type_
 
@@ -91,6 +91,18 @@ def test_what_is_left_is_what_a_finish_is_refused_for(s):
     new(s, "late", due="18 Dec")
     assert due(s) == (LAST, 2)
     assert "2 open entries" in refused(s.dispatch("day.week_finish"), "WEEK_NOT_DECIDED").message
+
+
+def test_what_a_time_block_plans_is_not_left(s):
+    held_since(s, "2026-12-18T10:00:00.000000+00:00")
+    load = new(s, "Load")
+    assert due(s) == (LAST, 1)
+    time_block(s, load, day="22 Dec")
+    assert due(s) == (LAST, 0)
+    damage("schedule")
+    result = s.dispatch("day.show", parts=["review"])
+    assert result.report["review"]["left"] == 1
+    assert "a time block" in result.warnings[0].message
 
 
 def test_what_is_not_known_is_never_none_left(s, breaks, clock):

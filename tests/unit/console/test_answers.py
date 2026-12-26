@@ -2027,7 +2027,7 @@ def week_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="harbour").raise_for_error()
     with monkeypatch.context() as patch, Session("harbour", "prod", opened_by="script") as s:
-        for module in ("day", "docs", "inbox"):
+        for module in ("day", "docs", "inbox", "schedule"):
             patch.setattr(f"toft_{module}.clock.now", lambda: now)
         patch.setattr("toft_work.clock.now", lambda: now.astimezone())
 
@@ -2058,6 +2058,9 @@ def week_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
         do("work.set_status", status="waiting", waiting_for="the <i>DBA</i> team", tasks=[waits])
         for title, due in (("Cut over", "28 Dec 2026"), ("Review", "2027-03-01")):
             task(title, due=due)
+        load = task("Write it up", due="17 Dec 2026")  # late, and with time set aside for it
+        do("schedule.create", title="Write", kind="time_block", day="23 Dec 2026", at="10:00",
+           length="1 h", about=[load])  # fmt: skip
         do("docs.save", doc=old, text="One\nTwo\n", name="after the <i>drill</i>")
         do("docs.new", title="Extract by SCN", kind="decision", text="We do.\n")
         do("docs.daily")

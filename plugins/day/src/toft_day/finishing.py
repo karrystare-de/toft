@@ -91,8 +91,9 @@ class FinishParams(Params):
 class FinishWeek(DayHandler):
     """Finish the review of a week, and keep it as a document: your notes, and what the week held.
 
-    Refused while an open task has no day to come or a capture is not sorted, with how many are
-    left. A week is finished once; toft day undo RUN_ID takes it back within the hour."""
+    Refused while an open task has neither a day to come nor a time block of the schedule, or a
+    capture is not sorted, with how many are left. A week is finished once; toft day undo RUN_ID
+    takes it back within the hour."""
 
     name = FINISH
     params_cls = FinishParams
@@ -255,14 +256,16 @@ def _stays_a_draft(week: Week, run_id: str) -> Issue:
 
 
 def _not_decided(week: Week, left: Open) -> HandlerError:
-    many = left.to_decide
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        NOT_DECIDED,
+    many, why = left.to_decide, left.not_known
+    said = (
         f"week {week.name} can't be finished: {many:,} open "
-        f"{'entry is' if many == 1 else 'entries are'} neither planned nor dropped",
-        f"{how_to_decide(left)} Which they are: toft day week --parts open",
+        f"{'entry is' if many == 1 else 'entries are'} neither planned nor dropped"
     )
+    hint = f"{how_to_decide(left)} Which they are: toft day week --parts open"
+    if why is not None:
+        said += f", and {why.message}"
+        hint += f". For the time blocks: {why.hint}" if why.hint else ""
+    return HandlerError(ErrorCategory.CONFLICT, NOT_DECIDED, said, hint)
 
 
 def _finished_already(week: Week, row: WeekRow) -> HandlerError:

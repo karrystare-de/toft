@@ -26210,7 +26210,7 @@
               "suggested": "reference",
               "initiative": null,
               "why": "it is a link",
-              "id": "01K00000000000000000000409",
+              "id": "01K00000000000000000000410",
               "type": "document",
               "initiative_id": null
             },
@@ -26224,15 +26224,37 @@
               "suggested": "idea",
               "initiative": null,
               "why": "it was captured as one",
-              "id": "01K00000000000000000000408",
+              "id": "01K00000000000000000000409",
               "type": "document",
               "initiative_id": null
             }
           ],
           "planned": {
             "last": "2027-01-03",
-            "total": 3,
+            "total": 4,
             "tasks": [
+              {
+                "title": "Write it up",
+                "status": "open",
+                "due": "2026-12-17",
+                "late": true,
+                "priority": "normal",
+                "repeats": null,
+                "waiting_for": null,
+                "subtasks": 0,
+                "subtasks_done": 0,
+                "part_of": null,
+                "parent_id": null,
+                "initiatives": [],
+                "initiative_ids": [],
+                "tags": [],
+                "closed_at": null,
+                "edit": 1,
+                "id": "01K00000000000000000000406",
+                "level": "tenant",
+                "read_only": false,
+                "time_block": "2026-12-23"
+              },
               {
                 "title": "Cut over",
                 "status": "open",
@@ -26252,7 +26274,8 @@
                 "edit": 1,
                 "id": "01K00000000000000000000405",
                 "level": "tenant",
-                "read_only": false
+                "read_only": false,
+                "time_block": null
               },
               {
                 "title": "Send the figures",
@@ -26273,11 +26296,12 @@
                 "edit": 1,
                 "id": "01K00000000000000000000402",
                 "level": "tenant",
-                "read_only": false
+                "read_only": false,
+                "time_block": null
               }
             ]
           },
-          "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK). File a capture (toft inbox sort CAPTURE) or delete it (toft inbox delete CAPTURE)."
+          "hint": "Plan a task (toft work set-due mon TASK, or a time block of the schedule about it) or drop it (toft work set-status dropped TASK). File a capture (toft inbox sort CAPTURE) or delete it (toft inbox delete CAPTURE)."
         },
         "warnings": []
       },
@@ -26304,7 +26328,7 @@
               "draft": false,
               "written": "2026-12-22T14:00:00.000+00:00",
               "status": "active",
-              "id": "01K00000000000000000000409"
+              "id": "01K00000000000000000000410"
             },
             {
               "title": "Why is <b>raw</b> so large",
@@ -26314,7 +26338,7 @@
               "draft": false,
               "written": "2026-12-22T14:00:00.000+00:00",
               "status": "active",
-              "id": "01K00000000000000000000408"
+              "id": "01K00000000000000000000409"
             },
             {
               "title": "Extract by SCN",
@@ -26324,7 +26348,7 @@
               "draft": false,
               "written": "2026-12-22T14:00:00.000+00:00",
               "status": "active",
-              "id": "01K00000000000000000000406"
+              "id": "01K00000000000000000000407"
             },
             {
               "title": "Runbook <b>slots</b>",
@@ -26341,7 +26365,7 @@
           "logs": [
             {
               "day": "2026-12-22",
-              "id": "01K00000000000000000000407"
+              "id": "01K00000000000000000000408"
             }
           ]
         },
@@ -26363,7 +26387,7 @@
         "failed": {
           "runs": [
             {
-              "run_id": "01K00000000000000000000410",
+              "run_id": "01K00000000000000000000411",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -26382,7 +26406,7 @@
               "ran_well": null
             },
             {
-              "run_id": "01K00000000000000000000411",
+              "run_id": "01K00000000000000000000412",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -26399,7 +26423,7 @@
               "error": "no scope 'raw'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
               "ran_well": {
-                "run_id": "01K00000000000000000000412",
+                "run_id": "01K00000000000000000000413",
                 "at": "2026-12-22T14:00:00.000+00:00"
               }
             }
@@ -26553,7 +26577,7 @@
               "suggested": "reference",
               "initiative": null,
               "why": "it is a link",
-              "id": "01K00000000000000000000409",
+              "id": "01K00000000000000000000410",
               "type": "document",
               "initiative_id": null
             },
@@ -26567,15 +26591,37 @@
               "suggested": "idea",
               "initiative": null,
               "why": "it was captured as one",
-              "id": "01K00000000000000000000408",
+              "id": "01K00000000000000000000409",
               "type": "document",
               "initiative_id": null
             }
           ],
           "planned": {
             "last": "2027-01-03",
-            "total": 3,
+            "total": 4,
             "tasks": [
+              {
+                "title": "Write it up",
+                "status": "open",
+                "due": "2026-12-17",
+                "late": true,
+                "priority": "normal",
+                "repeats": null,
+                "waiting_for": null,
+                "subtasks": 0,
+                "subtasks_done": 0,
+                "part_of": null,
+                "parent_id": null,
+                "initiatives": [],
+                "initiative_ids": [],
+                "tags": [],
+                "closed_at": null,
+                "edit": 1,
+                "id": "01K00000000000000000000406",
+                "level": "tenant",
+                "read_only": false,
+                "time_block": "2026-12-23"
+              },
               {
                 "title": "Cut over",
                 "status": "open",
@@ -26595,7 +26641,8 @@
                 "edit": 1,
                 "id": "01K00000000000000000000405",
                 "level": "tenant",
-                "read_only": false
+                "read_only": false,
+                "time_block": null
               },
               {
                 "title": "Send the figures",
@@ -26616,11 +26663,12 @@
                 "edit": 1,
                 "id": "01K00000000000000000000402",
                 "level": "tenant",
-                "read_only": false
+                "read_only": false,
+                "time_block": null
               }
             ]
           },
-          "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK). File a capture (toft inbox sort CAPTURE) or delete it (toft inbox delete CAPTURE)."
+          "hint": "Plan a task (toft work set-due mon TASK, or a time block of the schedule about it) or drop it (toft work set-status dropped TASK). File a capture (toft inbox sort CAPTURE) or delete it (toft inbox delete CAPTURE)."
         },
         "warnings": []
       },
@@ -26699,6 +26747,10 @@
         ],
         "next": [
           {
+            "title": "Write it up",
+            "id": "01K00000000000000000000406"
+          },
+          {
             "title": "Ask for the grant",
             "id": "01K00000000000000000000403"
           },
@@ -26711,7 +26763,7 @@
             "id": "01K00000000000000000000402"
           }
         ],
-        "text": "Done\n- Agree the columns\n\nWaiting\n- The slot’s owner\n\nNext\n- Ask for the grant\n- Cut over\n- Send the figures"
+        "text": "Done\n- Agree the columns\n\nWaiting\n- The slot’s owner\n\nNext\n- Write it up\n- Ask for the grant\n- Cut over\n- Send the figures"
       },
       "warnings": []
     },
@@ -26741,10 +26793,10 @@
           "repeats": null
         }
       ],
-      "undo": "01K00000000000000000000413",
+      "undo": "01K00000000000000000000414",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000413",
+          "run_id": "01K00000000000000000000414",
           "level": "harbour",
           "operation": "work.set_due",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -26785,10 +26837,10 @@
         }
       ],
       "note": "1 subtask(s) still open: toft work list --subtasks",
-      "undo": "01K00000000000000000000414",
+      "undo": "01K00000000000000000000415",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000414",
+          "run_id": "01K00000000000000000000415",
           "level": "harbour",
           "operation": "work.set_status",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -26803,7 +26855,7 @@
       "dry_run": false,
       "captures": [
         {
-          "id": "01K00000000000000000000408",
+          "id": "01K00000000000000000000409",
           "name": "Why is <b>raw</b> so large",
           "was": "idea",
           "now": "task",
@@ -26812,10 +26864,10 @@
           "why": null
         }
       ],
-      "undo": "01K00000000000000000000415",
+      "undo": "01K00000000000000000000416",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000415",
+          "run_id": "01K00000000000000000000416",
           "level": "harbour",
           "operation": "inbox.sort",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -26835,7 +26887,7 @@
       "error": {
         "code": "WEEK_NOT_DECIDED",
         "message": "week 2026-W52 can't be finished: 2 open entries are neither planned nor dropped",
-        "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK). File a capture (toft inbox sort CAPTURE) or delete it (toft inbox delete CAPTURE). Which they are: toft day week --parts open"
+        "hint": "Plan a task (toft work set-due mon TASK, or a time block of the schedule about it) or drop it (toft work set-status dropped TASK). File a capture (toft inbox sort CAPTURE) or delete it (toft inbox delete CAPTURE). Which they are: toft day week --parts open"
       }
     },
     "finish": {
@@ -26843,16 +26895,16 @@
       "first": "2026-12-21",
       "last": "2026-12-27",
       "title": "Weekly review 2026-W52",
-      "id": "01K00000000000000000000418",
+      "id": "01K00000000000000000000419",
       "done": 2,
       "dropped": 2,
-      "planned": 6,
+      "planned": 7,
       "written": 2,
       "failed": 2,
-      "undo": "01K00000000000000000000417",
+      "undo": "01K00000000000000000000418",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000417",
+          "run_id": "01K00000000000000000000418",
           "level": "harbour",
           "operation": "day.week_finish",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -26873,8 +26925,8 @@
           "at": "2026-12-22T14:00:00.000+00:00",
           "document": "Weekly review 2026-W52",
           "state": "there",
-          "id": "01K00000000000000000000418",
-          "hint": "Read it: toft docs show 01K00000000000000000000418"
+          "id": "01K00000000000000000000419",
+          "hint": "Read it: toft docs show 01K00000000000000000000419"
         },
         "before": {
           "week": "2026-W51",
@@ -26942,8 +26994,8 @@
           "at": "2026-12-22T14:00:00.000+00:00",
           "document": "Weekly review 2026-W52",
           "state": "there",
-          "id": "01K00000000000000000000418",
-          "hint": "Read it: toft docs show 01K00000000000000000000418"
+          "id": "01K00000000000000000000419",
+          "hint": "Read it: toft docs show 01K00000000000000000000419"
         },
         "before": {
           "week": "2026-W51",
@@ -26956,8 +27008,30 @@
           "captures": [],
           "planned": {
             "last": "2027-01-03",
-            "total": 6,
+            "total": 7,
             "tasks": [
+              {
+                "title": "Write it up",
+                "status": "open",
+                "due": "2026-12-17",
+                "late": true,
+                "priority": "normal",
+                "repeats": null,
+                "waiting_for": null,
+                "subtasks": 0,
+                "subtasks_done": 0,
+                "part_of": null,
+                "parent_id": null,
+                "initiatives": [],
+                "initiative_ids": [],
+                "tags": [],
+                "closed_at": null,
+                "edit": 1,
+                "id": "01K00000000000000000000406",
+                "level": "tenant",
+                "read_only": false,
+                "time_block": "2026-12-23"
+              },
               {
                 "title": "The slot’s owner",
                 "status": "waiting",
@@ -26977,7 +27051,8 @@
                 "edit": 3,
                 "id": "01K00000000000000000000404",
                 "level": "tenant",
-                "read_only": false
+                "read_only": false,
+                "time_block": null
               },
               {
                 "title": "Why is <b>raw</b> so large",
@@ -26996,9 +27071,10 @@
                 "tags": [],
                 "closed_at": null,
                 "edit": 1,
-                "id": "01K00000000000000000000416",
+                "id": "01K00000000000000000000417",
                 "level": "tenant",
-                "read_only": false
+                "read_only": false,
+                "time_block": null
               },
               {
                 "title": "Ask for the grant",
@@ -27019,7 +27095,8 @@
                 "edit": 2,
                 "id": "01K00000000000000000000403",
                 "level": "tenant",
-                "read_only": false
+                "read_only": false,
+                "time_block": null
               },
               {
                 "title": "Cut over",
@@ -27040,7 +27117,8 @@
                 "edit": 1,
                 "id": "01K00000000000000000000405",
                 "level": "tenant",
-                "read_only": false
+                "read_only": false,
+                "time_block": null
               },
               {
                 "title": "Send the figures",
@@ -27061,7 +27139,8 @@
                 "edit": 1,
                 "id": "01K00000000000000000000402",
                 "level": "tenant",
-                "read_only": false
+                "read_only": false,
+                "time_block": null
               }
             ]
           },
@@ -27080,8 +27159,8 @@
           "at": "2026-12-22T14:00:00.000+00:00",
           "document": "Weekly review 2026-W52",
           "state": "there",
-          "id": "01K00000000000000000000418",
-          "hint": "Read it: toft docs show 01K00000000000000000000418"
+          "id": "01K00000000000000000000419",
+          "hint": "Read it: toft docs show 01K00000000000000000000419"
         },
         "before": {
           "week": "2026-W51",
@@ -27098,7 +27177,7 @@
               "draft": false,
               "written": "2026-12-22T14:00:00.000+00:00",
               "status": "active",
-              "id": "01K00000000000000000000406"
+              "id": "01K00000000000000000000407"
             },
             {
               "title": "Runbook <b>slots</b>",
@@ -27115,7 +27194,7 @@
           "logs": [
             {
               "day": "2026-12-22",
-              "id": "01K00000000000000000000407"
+              "id": "01K00000000000000000000408"
             }
           ]
         },
@@ -27132,8 +27211,8 @@
           "at": "2026-12-22T14:00:00.000+00:00",
           "document": "Weekly review 2026-W52",
           "state": "there",
-          "id": "01K00000000000000000000418",
-          "hint": "Read it: toft docs show 01K00000000000000000000418"
+          "id": "01K00000000000000000000419",
+          "hint": "Read it: toft docs show 01K00000000000000000000419"
         },
         "before": {
           "week": "2026-W51",
@@ -27143,7 +27222,7 @@
         "failed": {
           "runs": [
             {
-              "run_id": "01K00000000000000000000410",
+              "run_id": "01K00000000000000000000411",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -27162,7 +27241,7 @@
               "ran_well": null
             },
             {
-              "run_id": "01K00000000000000000000411",
+              "run_id": "01K00000000000000000000412",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -27179,7 +27258,7 @@
               "error": "no scope 'raw'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
               "ran_well": {
-                "run_id": "01K00000000000000000000412",
+                "run_id": "01K00000000000000000000413",
                 "at": "2026-12-22T14:00:00.000+00:00"
               }
             }
@@ -27195,16 +27274,16 @@
       "at": "2026-12-22T14:00:00.000+00:00",
       "document": "Weekly review 2026-W52",
       "state": "trash",
-      "id": "01K00000000000000000000418",
+      "id": "01K00000000000000000000419",
       "until": "2026-12-29T14:00:00.000+00:00",
-      "restore": "toft docs restore 01K00000000000000000000418",
-      "hint": "Its document is in the trash: toft docs restore 01K00000000000000000000418"
+      "restore": "toft docs restore 01K00000000000000000000419",
+      "hint": "Its document is in the trash: toft docs restore 01K00000000000000000000419"
     },
     "gone": {
       "at": "2026-12-22T14:00:00.000+00:00",
       "document": null,
       "state": "gone",
-      "id": "01K00000000000000000000418",
+      "id": "01K00000000000000000000419",
       "hint": "Its document was deleted for good. The week stays finished."
     }
   }
