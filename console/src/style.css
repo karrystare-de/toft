@@ -1651,7 +1651,7 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
 .start-why { color: #8a4b00; }
 .start-command { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
 .start-command code { color: var(--ink-2); }
-.start-theirs { display: flex; flex-direction: column; max-height: 45vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.start-theirs { display: flex; flex-direction: column; max-height: 45vh; margin: 0; padding: 12px 0 0; overflow-y: auto; scroll-padding-top: 16px; list-style: none; }
 .start-theirs > li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 2px; border-top: 1px solid var(--line-soft); overflow-wrap: anywhere; }
 
 /* the row that has the focus */
