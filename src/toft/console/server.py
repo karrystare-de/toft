@@ -476,6 +476,13 @@ class _Handler(RequestHandler):
             self._file.stop(page_left())
         super().on_connection_close()
 
+    def _look_whether_gone(self) -> None:
+        """Tornado tells of a page that leaves while it reads the request, or while it waits for the
+        answer, but not of one that leaves between the two."""
+        connection: Any = self.request.connection
+        if connection.stream is not None and connection.stream.closed():
+            self.on_connection_close()
+
     def set_default_headers(self) -> None:
         self.clear_header("Server")
         for name, value in HEADERS.items():
@@ -618,6 +625,7 @@ class _Handler(RequestHandler):
         return await self._storing
 
     async def get(self) -> None:
+        self._look_whether_gone()
         path = self.request.path
         if self._is("gives"):
             await self._give()
@@ -647,6 +655,7 @@ class _Handler(RequestHandler):
         await self._send(page, "text/html")
 
     async def post(self) -> None:
+        self._look_whether_gone()
         if self._sends:
             await self._tell(await self._stored())
         elif self.request.path.startswith(API):
