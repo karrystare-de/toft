@@ -901,6 +901,28 @@ def test_a_short_value_is_redacted_as_a_whole_token_only():
     assert redact("xhunter2y", {"hunter2"}) == "x<redacted>y"
 
 
+@pytest.mark.parametrize(
+    ("values", "said"),
+    [
+        ({"12"}, "line 12: id <redacted>, 120 rows"),
+        ({"1"}, "line 12: id 12, 120 rows"),
+        ({"line"}, "<redacted> 12: id 12, 120 rows"),
+        # a value that is more than the number goes whole, and the number with it
+        ({"line 12"}, "<redacted>: id 12, 120 rows"),
+        ({"12: id"}, "line <redacted> 12, 120 rows"),
+        ({"12", "12: id"}, "line <redacted> <redacted>, 120 rows"),
+    ],
+)
+def test_a_number_of_toft_s_own_is_no_value_that_is_the_same(values, said):
+    """`own` is where it stands: that place alone, and no more than the number."""
+    assert Scrubber(values).scrub("line 12: id 12, 120 rows", (5, 7)) == said
+
+
+def test_a_part_of_a_long_number_of_toft_s_own_is_no_value_either():
+    scrubber = Scrubber({"1234"})
+    assert scrubber.scrub("line 12345: id 12345", (5, 10)) == "line 12345: id <redacted>5"
+
+
 def test_a_value_is_redacted_as_typed_percent_encoded_plus_encoded_and_decoded():
     secrets = {"p@ss word/1"}
     for form in ("p@ss word/1", "p%40ss%20word%2F1", "p%40ss+word%2F1"):
