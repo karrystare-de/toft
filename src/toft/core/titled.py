@@ -5,8 +5,9 @@ tenant, for one of personal's (to read only).
 Each is an artifact, which has its title, its tags and its links, and a row in its module's catalog
 under the artifact's id, which has the rest. A module brings the two together in one class, and
 says there what is its own: its type, its row and the `Words` that messages have for one. That class
-is over `Titled`, where a title is no key as several may have it (tasks, meetings), or over
-`Reached` alone, where a title is one's own and the module looks for it (documents).
+is over `Titled`, where a title need not be one's own (tasks, meetings), or over `Reached` alone,
+where it is and the module looks for it (documents). Initiatives are over `Titled` too, for what
+artifacts keep of them: their names are their own, so they have a `titled` of their own.
 
 An error never says a title in its message, and what a title is given to (another module's
 operation, a hint) is marked first, so run history keeps none (`Reached.unsaid`)."""
@@ -14,7 +15,7 @@ operation, a hint) is marked first, so run history keeps none (`Reached.unsaid`)
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, ClassVar, Protocol, Self
@@ -39,13 +40,29 @@ SHOWN = 10  # of those that a title names, how many a hint lists
 MAKING_S = 60  # far more than making one takes
 
 
+class Answer(Protocol):
+    """What is read of an operation's answer (`toft.contracts.ExecutionResult`). Each of its
+    `errors` has a `code`."""
+
+    @property
+    def ok(self) -> bool: ...
+
+    @property
+    def errors(self) -> Sequence[Any]: ...
+
+    @property
+    def report(self) -> Mapping[str, Any]: ...
+
+    def raise_for_error(self) -> Any: ...
+
+
 class Context(Protocol):
     """What is asked of the call's context (`toft.dispatch.HandlerContext`)."""
 
     @property
     def tenant(self) -> Any: ...
 
-    def dispatch(self, operation: str, /, *, check: bool = True, **params: Any) -> Any: ...
+    def dispatch(self, operation: str, /, *, check: bool = True, **params: Any) -> Answer: ...
 
     def mark_secret(self, value: str) -> None: ...
 
@@ -213,12 +230,12 @@ class Reached[T: Held, C: Catalog](ABC):
         """The one with the id `id_`, or None when no artifact has it: what is `said` of it, with
         its row."""
 
-    def got(self, id_: str, *, personal: bool = False) -> Any:
+    def got(self, id_: str, *, personal: bool = False) -> Answer:
         """The answer of artifacts to what it has under an id."""
         ref = PREFIX + id_ if personal else id_
         return self.context.dispatch("artifacts.get", check=False, id=ref)
 
-    def said(self, got: Any, id_: str, is_kept: Callable[[], bool]) -> Mapping[str, Any] | None:
+    def said(self, got: Answer, id_: str, is_kept: Callable[[], bool]) -> Mapping[str, Any] | None:
         """What the artifact that was `got` for `id_` says, or None when there is none. Refused when
         the module's catalog has one all the same (`is_kept`), and when it is of another type."""
         words = self.words
@@ -233,7 +250,7 @@ class Reached[T: Held, C: Catalog](ABC):
                     f"Bring it back into the lists: {words.repair}",
                 )
             return None
-        about: Mapping[str, Any] = got.report
+        about = got.report
         if own_part(str(about["id"])) != id_:
             return None  # it named another one, by the first part of its name
         if about["type"] != self.TYPE:
@@ -248,8 +265,8 @@ class Reached[T: Held, C: Catalog](ABC):
 
 
 class Titled[T: Held, C: Catalog](Reached[T, C]):
-    """Those whose title is no key, as several may have it: which one a title names, and what
-    artifacts keep of them."""
+    """Those that a title names too, and what artifacts keep of them. A title need not be one's own
+    here: a module whose titles are has a `titled` of its own."""
 
     NAMES: ClassVar[tuple[str, str]]  # what lists every title there is, and where in its report
 
@@ -294,7 +311,7 @@ class Titled[T: Held, C: Catalog](Reached[T, C]):
             return ids[0]
         first = sorted(ids, key=lambda id_: id_ in left, reverse=True)[:SHOWN]
         raise self.words.ambiguous(
-            f"{len(ids)} {self.words.many} have that title",
+            f"{len(ids)} {self.words.many} have that {self.words.called}",
             [(PREFIX if personal else "") + id_ + apart.get(id_, (False, ""))[1] for id_ in first],
         )
 

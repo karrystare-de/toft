@@ -5,9 +5,11 @@ Tasks, initiatives and entries have a row in their module's catalog, and a title
 artifacts' (`toft.core.titled`). So a change of one is written in two files that no transaction
 covers, and two tables say what became of it. `changes` keeps what the last changes replaced, each
 under its run's id, for the module's undo: the last `CHANGES_KEPT` of them, each once and for
-`UNDO_FOR`, as what one replaced may be a secret typed by mistake. `begun` keeps what a change does
-in the other catalog before it does it, and the transaction that writes the change's rows ends that
-record: while it is there, nothing was made.
+`UNDO_FOR`, as what one replaced may be a secret typed by mistake. `begun` keeps what a change has
+to do in the other catalog. A change writes that record before it does any of it, and the
+transaction that writes its rows ends the record: while it is there, no row was written. A record
+with `back` is of a change that is taken back, and stays until the other catalog is put back too: an
+undo writes it in the transaction that puts the rows back.
 
 An `UndoStore` is a catalog with both. What a change replaces, what is left to do with artifacts
 and how each is held against what is there now are the module's own: its `JOURNAL`, its `LEFT` and
@@ -101,8 +103,9 @@ class UndoStore[J: Replaced, L](Catalog):
     JOURNAL: type[J]
     LEFT: type[L]
     OF: str  # as a refusal says it: "the schedule"
-    # an operation whose changes the module takes back in its own way: neither the hour nor the
-    # other changes end them, and no undo by a run finds them
+    # an operation whose changes the module takes back in its own way: no undo by a run finds them,
+    # and neither the hour, nor the other changes, nor a restore erases them. So who sets it keeps
+    # no word of the owner's in such a change, only ids and times: a word may be a secret by mistake
     KEPT_APART: str = ""
     # what the call replaces, while one keeps it (`changing`): the catalog's writes add to it
     journal: J | None = None
@@ -112,11 +115,12 @@ class UndoStore[J: Replaced, L](Catalog):
         raise NotImplementedError
 
     def carry_over(self, today: Self | None) -> None:
-        """No change made before a restore can be undone after it: what one replaced may be a
-        secret by mistake, which is kept for an hour and not for as long as a backup. A change that
-        the backup caught halfway (`begun`) stays for the doctor to end: its other half is in the
-        artifacts catalog of the same moment. Nothing is taken from `today`, whose half-done changes
-        are in the level as it was."""
+        """No change made before a restore can be undone after it, but for those `KEPT_APART`: what
+        one replaced may be a secret by mistake, which is kept for an hour and not for as long as a
+        backup. Those kept apart stay, as they hold no word of the owner's. A change that the backup
+        caught halfway (`begun`) stays for the doctor to end: its other half is in the artifacts
+        catalog of the same moment. Nothing is taken from `today`, whose half-done changes are in
+        the level as it was."""
         self.execute("DELETE FROM changes WHERE operation != ?", (self.KEPT_APART,))
 
     # -- a change ----------------------------------------------------------------------------
@@ -130,7 +134,7 @@ class UndoStore[J: Replaced, L](Catalog):
         Dispatch nothing in it: it holds the catalog's lock."""
         now = self.now()
         with self.transaction():
-            erased = self.forget_changes()
+            erased = self._forget_changes()
             self.journal = journal = self.JOURNAL()
             try:
                 yield journal
@@ -139,7 +143,7 @@ class UndoStore[J: Replaced, L](Catalog):
             if making is not None:
                 making.end(self)
             if journal and run_id is not None:
-                self.keep_change(run_id, operation, stamp(now), journal)
+                self._keep_change(run_id, operation, stamp(now), journal)
         if erased:
             self.empty_log()
 
@@ -173,7 +177,7 @@ class UndoStore[J: Replaced, L](Catalog):
 
     # -- the last changes, for undo: each in its caller's transaction ----------------------------
 
-    def keep_change(self, run_id: str, operation: str, at: str, what: J) -> None:
+    def _keep_change(self, run_id: str, operation: str, at: str, what: J) -> None:
         """Keep what a change replaced, and drop the oldest past `CHANGES_KEPT`: of those that are
         `KEPT_APART`, and of the others, each."""
         self.execute(
@@ -188,7 +192,7 @@ class UndoStore[J: Replaced, L](Catalog):
             (self.KEPT_APART, apart, CHANGES_KEPT),
         )
 
-    def forget_changes(self) -> bool:
+    def _forget_changes(self) -> bool:
         """Erase the changes that can't be undone any more, as what they replaced is kept for
         nothing else; whether there were any. A change does it: a read writes nothing, and so waits
         for no writer."""
@@ -200,15 +204,15 @@ class UndoStore[J: Replaced, L](Catalog):
         sql = f"SELECT * FROM changes WHERE {where} ORDER BY run_id DESC"
         return self.query(sql, args, row=self._change)
 
-    def kept_change(self, run_id: str) -> ChangeRow[J] | None:
+    def _kept_change(self, run_id: str) -> ChangeRow[J] | None:
         """What the run `run_id` replaced; None when it can't be undone any more, erased by now or
         not."""
         where = "run_id = ? AND made_at > ? AND operation != ?"
         return next(iter(self.changes(where, (run_id, *self._undoable()))), None)
 
     def change_to_undo(self, run_id: str) -> ChangeRow[J]:
-        """The same, and `no_change` when it can't be undone any more."""
-        if (kept := self.kept_change(run_id)) is None:
+        """What the run `run_id` replaced; `no_change` when it can't be undone any more."""
+        if (kept := self._kept_change(run_id)) is None:
             raise no_change(self.OF)
         return kept
 
@@ -219,7 +223,7 @@ class UndoStore[J: Replaced, L](Catalog):
     def keep_times(self, run_id: str, times: Mapping[str, list[str]]) -> None:
         """Keep with a change when the artifacts of what it changed were last changed, before it
         and by it: that is told once the change is made."""
-        kept = self.kept_change(run_id)
+        kept = self._kept_change(run_id)
         if kept is None:  # it changed nothing, or can't be undone
             return
         what = kept.journal

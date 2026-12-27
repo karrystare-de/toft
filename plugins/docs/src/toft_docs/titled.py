@@ -128,7 +128,7 @@ class Titled[T: Named](Reached[T, DocsCatalog]):
     def new_title(self, title: str, operation: str, field: str = "title") -> str:
         """`checked_title` of what `operation` was given: from a tenant, `personal:TITLE` is
         PERSONAL_READ_ONLY, as it is where one is named."""
-        refuse_change(self.is_personal(title.strip()), operation)
+        self.refuse_personal(title, operation)
         return checked_title(title, field, self.words.example)
 
     def named(self, given: str, *, trashed: bool = False) -> T:

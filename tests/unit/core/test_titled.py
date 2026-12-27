@@ -198,7 +198,7 @@ def test_several_that_nothing_tells_apart_are_listed_those_to_read_first(books):
     put(books, ATLAS, "Dune")
     error = refused(lambda: books.named("Dune"), "BOOK_AMBIGUOUS")
     assert (error.category, error.message) == (
-        ErrorCategory.INVALID_INPUT, "3 books have that title",
+        ErrorCategory.INVALID_INPUT, "3 books have that name",
     )  # fmt: skip
     assert error.hint == f"Pass the id of the one you mean: {EMMA}, {ATLAS}, {DUNE} (read)"
 
@@ -218,7 +218,7 @@ def test_a_hint_lists_ten_of_many(books):
     for _ in range(SHOWN + 2):
         put(books, new_id(), "Dune")
     error = refused(lambda: books.named("Dune"), "BOOK_AMBIGUOUS")
-    assert error.message == "12 books have that title" and error.hint.count(", ") == SHOWN - 1
+    assert error.message == "12 books have that name" and error.hint.count(", ") == SHOWN - 1
 
 
 def test_a_wrong_title_is_answered_with_the_closest(books):
@@ -239,8 +239,8 @@ def test_a_title_that_only_personal_has_is_told_with_its_prefix(books):
 
 
 def test_from_a_tenant_one_of_personal_s_is_named_and_not_changed(books, calls):
-    home = TenantContext.at(toft_home(), "personal")
-    with Shelf.for_tenant(home) as catalog:
+    personal = TenantContext.at(toft_home(), "personal")
+    with Shelf.for_tenant(personal) as catalog:
         catalog.execute("INSERT INTO books VALUES (?, 0)", (DUNE,))
     put(books, f"personal:{DUNE}", "Dune", read=None)
     for given in (f"personal:{DUNE}", "personal:dune"):
@@ -252,9 +252,9 @@ def test_from_a_tenant_one_of_personal_s_is_named_and_not_changed(books, calls):
     assert (books.level(True), books.level(False)) == ("personal", "tenant")
     assert books.read_only(True) and not books.read_only(False)
     # at personal itself the prefix is its own
-    at_home = Books(Calls(home))
-    assert not at_home.is_personal("personal:dune") and at_home.level(False) == "personal"
-    at_home.refuse_personal("personal:dune", "books.read")
+    there = Books(Calls(personal))
+    assert not there.is_personal("personal:dune") and there.level(False) == "personal"
+    there.refuse_personal("personal:dune", "books.read")
 
 
 def test_a_title_that_is_given_is_checked_and_kept_out_of_run_history(books, calls):
@@ -305,6 +305,19 @@ def test_any_other_refusal_of_artifacts_is_the_answer(books, calls):
     refused(lambda: books.by_id(DUNE), "CATALOG_BUSY")
 
 
+def test_one_that_goes_between_the_two_reads_is_not_found(books, calls, monkeypatch):
+    put(books, DUNE, "Dune", read=None)
+
+    def find(**params: Any) -> Any:
+        found = Calls.find(calls, **params)
+        calls.kept.clear()  # another process removes it, once its title was looked up
+        return found
+
+    monkeypatch.setattr(calls, "find", find)
+    error = refused(lambda: books.named("Dune"), "BOOK_NOT_FOUND")
+    assert error.hint == "List them: toft books list (--read for those too)."
+
+
 def test_an_answer_about_another_artifact_is_none(books, calls):
     calls.kept[DUNE] = ("book", "Dune", "active")
     calls.get = lambda id: _answer(calls.about(DUNE))  # by the start of its name
@@ -318,6 +331,14 @@ def test_one_is_left_halfway_once_making_it_would_be_over():
 
 
 # -- what artifacts keep of them -------------------------------------------------------------------
+
+
+def test_a_title_that_is_looked_for_is_kept_out_of_run_history(books, calls):
+    put(books, DUNE, "Dune")
+    assert [one["id"] for one in books.find(False, name="dune", exact=True)] == [DUNE]
+    assert books.find(True, name="Emma", exact=True) == []
+    assert calls.secrets == ["dune", "Emma"]
+    assert calls.made[-1][1]["name"] == "personal:Emma"
 
 
 def test_what_artifacts_say_of_several_is_by_their_ids(books, calls):

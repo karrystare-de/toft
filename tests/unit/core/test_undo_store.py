@@ -102,7 +102,7 @@ def test_what_a_change_replaced_is_kept_under_its_run_the_newest_first(books):
         ChangeRow("R2", "books.move", stamp(NOON), second),
         ChangeRow("R1", "books.move", stamp(NOON), first),
     ]
-    assert books.kept_change("R1") == books.change_to_undo("R1") == books.kept_changes()[1]
+    assert books.change_to_undo("R1") == books.kept_changes()[1]
     assert books.changes("run_id > ?", ("R1",)) == books.kept_changes()[:1]
     assert books.journal is None  # nothing is added to it once the change is made
 
@@ -158,9 +158,10 @@ def test_the_line_of_a_change_names_the_first_thing_of_it():
 def test_a_change_can_be_undone_for_an_hour(books):
     move(books, "R1", "a")
     books.time = NOON + HOUR - timedelta(milliseconds=1)
-    assert kept(books) == ["R1"] and books.kept_change("R1") is not None
+    assert kept(books) == ["R1"] == [books.change_to_undo("R1").run_id]
     books.time = NOON + HOUR
-    assert (kept(books), books.kept_change("R1")) == ([], None)
+    assert kept(books) == []
+    assert raised(lambda: books.change_to_undo("R1")).code == "CHANGE_NOT_FOUND"
     assert len(books.changes()) == 1  # a read erases nothing
 
 
@@ -176,7 +177,7 @@ def test_the_next_change_erases_what_an_old_one_replaced_from_the_file_too(books
 
 def test_the_last_hundred_are_kept(books):
     for n in range(CHANGES_KEPT + 2):
-        books.keep_change(f"R{n:03}", "books.move", stamp(NOON), Journal({"dune": ["", "a"]}))
+        move(books, f"R{n:03}", str(n))
     assert (len(kept(books)), kept(books)[-1]) == (CHANGES_KEPT, "R002")
 
 
@@ -217,7 +218,8 @@ def test_what_was_changed_again_is_refused_with_why():
 def test_what_is_kept_apart_is_no_change_to_undo_and_outlives_the_others(lending):
     move(lending, "R1", "a", LENT)
     move(lending, "R2", "b")
-    assert (kept(lending), lending.kept_change("R1")) == (["R2"], None)
+    assert kept(lending) == ["R2"]
+    assert raised(lambda: lending.change_to_undo("R1")).code == "CHANGE_NOT_FOUND"
     lending.time = NOON + 2 * HOUR
     move(lending, "R3", "c")
     assert [change.run_id for change in lending.changes()] == ["R3", "R1"]
@@ -228,7 +230,7 @@ def test_what_is_kept_apart_is_no_change_to_undo_and_outlives_the_others(lending
 def test_the_last_hundred_of_each_kind_are_kept(lending):
     for n in range(CHANGES_KEPT + 1):
         for operation, run_id in ((LENT, f"A{n:03}"), ("books.move", f"B{n:03}")):
-            lending.keep_change(run_id, operation, stamp(NOON), Journal())
+            move(lending, run_id, run_id, operation)
     assert (len(kept(lending)), kept(lending)[-1]) == (CHANGES_KEPT, "B001")
     apart = lending.changes("operation = ?", (LENT,))
     assert (len(apart), apart[-1].run_id) == (CHANGES_KEPT, "A001")
@@ -275,6 +277,12 @@ def test_what_is_taken_back_can_t_be_written_any_more(books):
     assert books.take_back("R1") is not None  # again, after it stopped once more
     books.forget_begun("R1")
     assert (books.begun(), books.take_back("R1")) == ([], None)
+
+
+def test_what_a_run_begins_again_takes_the_place_of_what_it_began(books):
+    books.begin("R1", "1", Left(["dune"]))
+    books.begin("R1", "2", Left(["emma"]), back=True)
+    assert books.begun() == [BegunRow("R1", "2", 1, Left(["emma"]))]
 
 
 def test_a_restore_ends_every_undo_and_keeps_what_is_half_done(books):

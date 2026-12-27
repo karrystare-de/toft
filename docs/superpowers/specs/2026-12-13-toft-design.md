@@ -573,6 +573,12 @@ toft code a module or plugin may import.
     be that date's. Its caller says which day today is: the computer's own.
   - **`toft.core.repeats`:** a repeat rule (`parse_repeat`, `Repeat`; see "Repeat rules"), with its
     dates of a span (`between`) and its last one (`last`) *(ticket 65)*.
+  - **`toft.core.titled`:** which one a call names, by its id or its title in any case, at its own
+    level or personal's, and what it is told when there is none, in each kind's own words *(after
+    ticket 65)*.
+  - **`toft.core.undo_store`:** a catalog that keeps what its last changes replaced, for an undo, and
+    which of them a kill stopped halfway. Work and the schedule are on it; docs has a store of its own
+    and takes its `CHANGED_SINCE` *(after ticket 65)*.
 - **Shared by dataset and pipeline** *(owner)*, built in Phase 6 and ported from the old code.
   They are pure Python and import no driver. Both plugins import them from core, which the
   import boundary allows; neither imports the other.
