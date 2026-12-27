@@ -215,7 +215,7 @@ class TenantStatus(StrEnum):
 
 class TenantColour(StrEnum):
     """The colours that tell tenants apart, in the order toft gives them: a new tenant gets the
-    first that no other one has. What each looks like is the console's `style.css`."""
+    first that no other one has. What each looks like is the console's `colours.css`."""
 
     BLUE = "blue"
     BROWN = "brown"

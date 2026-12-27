@@ -16,8 +16,9 @@ import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { marked, wordsOf } from '../../marks'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
-import { PLACES, safetyOf } from '../search/form'
+import { PLACES } from '../search/form'
 import SafetyPill from '../search/SafetyPill.vue'
+import SafetySign from './SafetySign.vue'
 import { ABOUT, ALONE, grouped, groupOf, labelOfGroup, screenFor } from './groups'
 import PresetCards from './PresetCards.vue'
 import { DOES_IT, isAlone, isKit, matching, shortOf, type Tool, useTools } from './tools'
@@ -114,7 +115,7 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
       <template v-if="tools">
         <div class="row">
           <h2>Everything toft can do</h2>
-          <span class="muted small"><span class="safety changes" /> changes things, <span class="safety twice" /> asks twice, no dot: keeps your data as it is</span>
+          <span class="muted small"><ShapeIcon shape="pen" class="changing" /> changes things, no sign: keeps your data as it is. What <span class="twice">asks twice</span> says so.</span>
         </div>
         <div class="card tool-groups">
           <section v-for="group in groups" :key="group.id" :data-row="group.id" :aria-label="visible(group.label)">
@@ -124,8 +125,7 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
             </div>
             <ul>
               <li v-for="tool in group.named" :key="tool.name">
-                <RouterLink class="mono" :to="to(tool)" :title="visible(tool.help)">{{ visible(shortOf(tool)) }}</RouterLink>
-                <span v-if="!isAlone(tool) && safetyOf(tool).mark" class="safety" :class="safetyOf(tool).mark" :title="safetyOf(tool).said"><span class="hidden">{{ safetyOf(tool).said }}</span></span>
+                <RouterLink class="mono" :to="to(tool)" :title="visible(tool.help)">{{ visible(shortOf(tool)) }}</RouterLink>{{ ' ' }}<SafetySign v-if="!isAlone(tool)" :of="tool" />
               </li>
               <li v-if="group.tools.length > group.named.length"><RouterLink :to="moduleAt(group.id)">and {{ group.tools.length - group.named.length }} more</RouterLink></li>
             </ul>

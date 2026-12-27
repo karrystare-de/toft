@@ -12,6 +12,7 @@ import LevelDot from '../../components/LevelDot.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { choicesFrom } from '../../counts'
 import { useFilters } from '../../filters'
@@ -20,7 +21,6 @@ import { labelOf, notActive } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { usePoll } from '../../poll'
 import { inWords, visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import { countIn, scopeOf } from '../artifacts/filters'
@@ -160,7 +160,7 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
               <tr v-for="line in rows" :key="line.id" :data-row="line.id">
                 <td>
                   <div class="named">
-                    <LevelDot :personal="line.level === 'personal'" :read-only="inTenant && line.level === 'personal'" />
+                    <LevelDot :personal="line.level === 'personal'" />
                     <RouterLink class="strong" :title="line.title.length > 60 ? visible(titleOf(line)) : undefined" :to="openIn(level, { ...line, type: 'document' })">{{ visible(titleOf(line)) }}</RouterLink>
                     <StatusPill v-if="line.status !== 'active' && line.status !== 'trashed'" :status="line.status" />
                   </div>
@@ -170,10 +170,10 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
                 <td><TagsCell :tags="line.tags" /></td>
                 <td>{{ line.links }}</td>
                 <td v-if="isTrash">
-                  <span class="muted" :title="wholeMoment(line.restore_by)">{{ wholeMoment(line.restore_by).slice(0, 10) }}</span>
+                  <TimeOf class="muted" :at="line.restore_by" />
                   <KeyButton v-if="!(inTenant && line.level === 'personal')" alike small :unavailable="notActive(level) ?? makingOf(line.id)" @press="restore(line)">Restore <span class="hidden">{{ visible(line.title) }}</span></KeyButton>
                 </td>
-                <td v-else><span class="muted" :title="wholeMoment(line.updated)">{{ ago(line.updated) }}</span></td>
+                <td v-else><TimeOf class="muted" :at="line.updated" /></td>
               </tr>
             </tbody>
           </table>
@@ -204,7 +204,7 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
           <ul class="recent">
             <li v-for="line in recent" :key="line.id">
               <RouterLink :to="openIn(level, { ...line, type: 'document' })">{{ visible(titleOf(line)) }}</RouterLink>
-              <span class="muted small">{{ visible(line.kind) }} Â· {{ ago(line.updated) }}{{ line.draft ? ' Â· a draft' : '' }}</span>
+              <span class="muted small">{{ visible(line.kind) }} Â· <TimeOf :at="line.updated" />{{ line.draft ? ' Â· a draft' : '' }}</span>
             </li>
           </ul>
         </section>

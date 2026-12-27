@@ -3,10 +3,10 @@
 // where it is restored, as making the artifact active would bring nothing back.
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
+import TimeOf from '../../components/TimeOf.vue'
 import { pageIn } from '../../levels'
 import { lookingFor } from '../../looking'
 import { visible } from '../../text'
-import { wholeMoment } from '../../time'
 import { openIn } from './address'
 import type { Artifact, Whereabouts } from './shapes'
 
@@ -25,7 +25,7 @@ const isPast = computed(() => !!props.at.until && Date.parse(props.at.until) < D
       <span class="grow"><b>In the trash.</b>
         <template v-if="!at.restore"> It can’t be restored any more.</template>
         <template v-else-if="isPast"> Its days there are over: it goes for good when the trash is emptied.</template>
-        <template v-else> It is kept until {{ wholeMoment(at.until) }}.</template>
+        <template v-else> It is kept until <TimeOf :at="at.until" />.</template>
       </span>
       <RouterLink v-if="at.restore" class="button main" :to="place">{{ own ? 'Restore it on its page' : 'Restore it from the trash' }}</RouterLink>
     </template>

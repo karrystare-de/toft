@@ -1,7 +1,7 @@
 // What the server says of Use here (`toft.console.screens.use`).
 import type { Issue } from '../../api'
 import { inWords } from '../../text'
-import { startedAt } from '../../time'
+import { timed } from '../../time'
 import type { Told } from '../../undos'
 
 /** The types of what a tenant takes a copy of; a design is a document. */
@@ -54,9 +54,9 @@ export interface Original {
 
 export const bare = (name: string): string => name.replace(/^personal:/, '')
 
-/** One of its revisions, in words: `rev 2`, `version 3`; a preset has only when it was saved. */
+/** One of its revisions, in words: `rev 2`, `version 3`; a preset has only when it was saved, for `TimedWords`. */
 export function revisionOf(type: string | null, revision: string): string {
-  if (type === 'preset') return `as it was saved ${startedAt(revision)}`
+  if (type === 'preset') return `as it was saved ${timed(revision)}`
   return `${type === 'document' || type === 'lake_table' || type === 'template' ? 'version' : 'rev'} ${revision}`
 }
 /** `the lake table orders` */

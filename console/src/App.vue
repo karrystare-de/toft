@@ -41,6 +41,7 @@ import TabStrip from './shell/TabStrip.vue'
 import TopBar from './shell/TopBar.vue'
 import { beside, current, forgetTabs, nameTab, openTab } from './tabs'
 import { visible } from './text'
+import { followClock } from './time'
 import { title } from './title'
 import { showIcon } from './tones'
 import { present } from './visits'
@@ -101,6 +102,7 @@ watchPostEffect(() => {
 })
 onUnmounted(() => sized.disconnect())
 onUnmounted(forgetTabs)
+onUnmounted(followClock())
 onUnmounted(followFocus(router, () => main.value, () => present.value))
 
 // two pages side by side

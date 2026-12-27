@@ -3,11 +3,12 @@
 // size of each scope is on the scopes' own page.
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
+import TimeOf from '../../components/TimeOf.vue'
 import { labelOf, notActive, pageIn, start } from '../../levels'
 import { asItIs } from '../../looking'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
+import { wholeMoment } from '../../time'
 import CommandLine from './CommandLine.vue'
 import { useLook } from './doctor'
 import { countAgain, KINDS, oldestOf, useScopes } from './scopes'
@@ -79,7 +80,7 @@ const gc = computed(() => `${start.value?.toft ?? 'toft'} --tenant ${props.level
         <section class="card" aria-label="Trash">
           <h2>Trash <span class="count">{{ humanSize(found.trash.bytes) }}</span></h2>
           <p v-if="found.trash.entries" class="muted" :title="wholeMoment(found.trash.oldest)">
-            {{ found.trash.entries }} trashed {{ found.trash.entries === 1 ? 'entry' : 'entries' }}, the oldest from {{ ago(found.trash.oldest) }}.
+            {{ found.trash.entries }} trashed {{ found.trash.entries === 1 ? 'entry' : 'entries' }}, the oldest from <TimeOf :at="found.trash.oldest" />.
           </p>
           <p v-else class="muted">Nothing is in the trash. What <code>toft storage trash</code> takes away waits here until it is emptied.</p>
           <template v-if="!notActive(level)">

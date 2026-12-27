@@ -4,10 +4,10 @@ import { shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import StatusPill from '../../components/StatusPill.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { pageIn, withQuery } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import type { RunRow } from '../runs/shapes'
 
@@ -38,7 +38,7 @@ usePoll<{ runs: RunRow[]; more: boolean }>({
               <RouterLink class="mono strong" :to="pageIn(level, 'runs', run.run_id)">{{ visible(run.operation) }}</RouterLink>
               <div v-if="run.about && run.about !== id && run.about !== name" class="muted under">{{ visible(run.about) }}</div>
             </td>
-            <td :title="wholeMoment(run.started_at)">{{ startedAt(run.started_at) }}</td>
+            <td><TimeOf :at="run.started_at" /></td>
             <td>{{ visible(run.duration ?? '–') }}</td>
           </tr>
         </tbody>

@@ -6,6 +6,7 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import SaidWords from '../../components/SaidWords.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useOneAtATime } from '../../changes'
 import { copyText } from '../../copy'
@@ -14,7 +15,6 @@ import { labelOf, pageIn, start as console_ } from '../../levels'
 import { asItIs, type Place } from '../../looking'
 import { attempt, changed, tell } from '../../notices'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
 import { inPage } from '../../undos'
 import CallBox from '../search/CallBox.vue'
 import BackupPlan from '../storage/BackupPlan.vue'
@@ -106,7 +106,7 @@ const dismiss = () => alone(async () => {
       <div v-for="one in part.is.lines" :key="one.line" class="start-line" :class="{ 'is-done': one.state === 'there' }" :data-row="one.line">
         <span class="start-sign" role="img" :aria-label="SIGN[one.state]"><template v-if="one.state === 'not_known'">?</template></span>
         <template v-if="one.state === 'there'">
-          <div class="start-text"><b>{{ OF[one.line].title }}</b> <span class="mono small" :title="one.at ? wholeMoment(one.at) : undefined">{{ one.at ? `${ago(one.at)}, ${one.size}` : visible(thereOf(one)) }}</span></div>
+          <div class="start-text"><b>{{ OF[one.line].title }}</b> <span class="mono small"><template v-if="one.at"><TimeOf :at="one.at" />, {{ one.size }}</template><template v-else>{{ visible(thereOf(one)) }}</template></span></div>
           <RouterLink class="button small" :to="screenOf(one).at">Open {{ screenOf(one).called }}</RouterLink>
         </template>
         <template v-else>

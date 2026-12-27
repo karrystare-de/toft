@@ -229,7 +229,7 @@ describe('a dry run', () => {
     expect(copyLines(page)[1]).toBe('2Ask the team first.')
     expect(verdict(page)).toContain('scan again1 copy changed since the last scan.')
     expect(things(page)).toEqual(['Order rulesdocument · design changed: scan again'])
-    expect(findings(page).map((row) => row.classList.contains('stale'))).toEqual([true, false, true])
+    expect(findings(page).map((row) => row.classList.contains('is-past'))).toEqual([true, false, true])
     expect(page.the('.card-head', 'at the last scan').textContent).toContain('3 findings at the last scan')
     await page.click(page.the('.notice button', 'Undo'))
     expect(copyLines(page)[1]).toBe('2Ask KOBOLT-ops first.')

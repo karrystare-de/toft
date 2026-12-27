@@ -12,6 +12,8 @@ import LevelDot from '../../components/LevelDot.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimeOf from '../../components/TimeOf.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useDraft } from '../../drafts'
 import { useFilters } from '../../filters'
@@ -21,7 +23,7 @@ import { holds, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { statusLabel } from '../../status'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
+import { timed, when, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { openNamed } from '../artifacts/address'
 import { many, number } from '../lakes/words'
@@ -70,7 +72,7 @@ const besides = computed(() => (filters.value.show === NEWER ? besidesNewer(own.
 /** The first of the level's own that failed: what is wrong stands above the list. */
 const bad = computed(() => (filtered.value ? undefined : own.value.find(({ last }) => last?.status === 'failed')))
 const at = (line: Line) => pageIn(props.level, 'pipelines', line.name)
-const when = (last: LastRun) => [startedAt(last.started_at), isRunning(last) ? 'now' : tookOf(last)].filter(Boolean).join(' · ')
+const ranAt = (last: LastRun) => [timed(last.started_at), isRunning(last) ? 'now' : tookOf(last)].filter(Boolean).join(' · ')
 const before = (line: Line) => [...line.before].reverse()
 
 const stopped = computed(() => notActive(props.level))
@@ -83,7 +85,7 @@ async function opened(): Promise<void> {
   if (router.currentRoute.value.path === pageIn(props.level, 'pipelines')) await router.push(pageIn(props.level, 'notebooks'))
 }
 
-const barsSaid = (line: Line) => before(line).map(({ started_at: moment, status }) => `${startedAt(moment)} ${statusLabel(status)}`).join(', ')
+const barsSaid = (line: Line) => before(line).map(({ started_at: moment, status }) => `${when(moment)} ${statusLabel(status)}`).join(', ')
 </script>
 
 <template>
@@ -106,7 +108,7 @@ const barsSaid = (line: Line) => before(line).map(({ started_at: moment, status 
       <section v-if="bad?.last" class="card run-told is-failed" aria-label="What needs a look">
         <div class="row">
           <div class="stack grow">
-            <span><b><span class="mono">{{ visible(bad.name) }}</span> failed <span :title="wholeMoment(bad.last.started_at)">{{ startedAt(bad.last.started_at) }}</span></b> <template v-if="bad.last.failed">in step <span class="mono">{{ visible(bad.last.failed) }}</span></template><template v-else>{{ whereOf(bad.last) }}</template></span>
+            <span><b><span class="mono">{{ visible(bad.name) }}</span> failed <TimeOf :at="bad.last.started_at" /></b> <template v-if="bad.last.failed">in step <span class="mono">{{ visible(bad.last.failed) }}</span></template><template v-else>{{ whereOf(bad.last) }}</template></span>
             <span v-if="bad.last.error"><SaidWords :text="bad.last.error.message" /></span>
             <b v-if="bad.last.writes.length">Already written: {{ visible(bad.last.writes.map(versionOf).join(', ')) }}</b>
           </div>
@@ -132,7 +134,7 @@ const barsSaid = (line: Line) => before(line).map(({ started_at: moment, status 
             <tr v-for="line in rows" :key="line.id" :data-row="line.id">
               <td>
                 <div class="named">
-                  <LevelDot :personal="theirs(line) || level === 'personal'" :read-only="theirs(line)" />
+                  <LevelDot :personal="theirs(line) || level === 'personal'" said />
                   <RouterLink class="mono strong" :to="at(line)">{{ visible(line.name) }}</RouterLink>
                   <span class="muted small">rev {{ line.rev }}</span>
                 </div>
@@ -142,17 +144,17 @@ const barsSaid = (line: Line) => before(line).map(({ started_at: moment, status 
               <td>
                 <template v-if="line.last">
                   <StatusPill :status="line.last.status" />
-                  <span class="after small" :title="wholeMoment(line.last.started_at)">{{ when(line.last) }}</span>
+                  <span class="after small"><TimedWords :text="ranAt(line.last)" /></span>
                 </template>
                 <span v-else class="pill is-quiet">never run</span>
-                <div v-if="noteOf(line).text" class="small" :class="`went-${noteOf(line).look}`">{{ visible(noteOf(line).text) }}</div>
+                <div v-if="noteOf(line).text" class="small" :class="`went-${noteOf(line).look}`"><TimedWords :text="visible(noteOf(line).text)" /></div>
               </td>
               <td class="small" :title="line.inputs.last_good_at ? `Compared with what the run of ${wholeMoment(line.inputs.last_good_at)} read` : undefined">
-                <div v-for="{ text: said, look } in inputsOf(line.inputs)" :key="said" :class="`went-${look}`">{{ visible(said) }}</div>
+                <div v-for="{ text: said, look } in inputsOf(line.inputs)" :key="said" :class="`went-${look}`"><TimedWords :text="visible(said)" /></div>
               </td>
               <td>
                 <span v-if="line.before.length" class="ran-bars" role="img" :aria-label="barsSaid(line)">
-                  <span v-for="one in before(line)" :key="one.run_id" class="ran-bar" :class="`ran-${one.status}`" :title="`${startedAt(one.started_at)}: ${visible(statusLabel(one.status))}`" />
+                  <span v-for="one in before(line)" :key="one.run_id" class="ran-bar" :class="`ran-${one.status}`" :title="`${wholeMoment(one.started_at)}: ${visible(statusLabel(one.status))}`" />
                 </span>
                 <span v-else class="muted small">none</span>
               </td>

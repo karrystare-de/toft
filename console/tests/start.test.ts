@@ -66,7 +66,7 @@ describe('what a new tenant is told first', () => {
     expect(cards(page)).toEqual([]) // the server says whether it shows
     close()
     const shown = await show({ ...ALL, start: { ...ALL.start, shows: true } })
-    expect(words(row(shown, 'backup'))).toMatch(/The first backup .*ago, 214\.0 MiB/)
+    expect(words(row(shown, 'backup'))).toMatch(/The first backup .*\d\d:\d\d, 214\.0 MiB/)
     expect(row(shown, 'backup').querySelector('a')?.getAttribute('href')).toBe('/l/acme/storage/backups')
   })
   it('never ticks what nobody can tell, and says why', async () => {
@@ -92,7 +92,7 @@ describe('what a new tenant is told first', () => {
     page.answers[`${AT}/today/start`] = refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.')
     await later(120_000)
     expect(rows(page)).toHaveLength(4)
-    expect(words(cards(page)[0])).toContain('As it was at')
+    expect(words(cards(page)[0])).toContain('As it was today')
   })
   it('is nothing while it is asked for, nor once all is there', async () => {
     const page = await show(() => new Promise(() => undefined))

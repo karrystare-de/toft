@@ -14,13 +14,13 @@ import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
 import NeighboursGraph from '../../graph/NeighboursGraph.vue'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
@@ -160,7 +160,7 @@ const size = computed(() => {
       <TrashNote v-else-if="trashed" ref="trashNote" :title="title" :until="document.restore_by" :unavailable="notActive(level) ?? making" @restore="acts.restore" />
       <div class="row" data-del>
         <div class="row grow">
-          <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
+          <LevelDot :personal="personal || level === 'personal'" said />
           <NameForm v-if="renaming" label="Its title" does="Rename" :begin="title" @save="rename" @cancel="renamed" />
           <h1 v-else>{{ visible(title) }}</h1>
           <StatusPill v-if="document.status !== 'active'" :status="document.status" />
@@ -178,7 +178,7 @@ const size = computed(() => {
         <KindRow :document="document" :kinds="words.kinds" :without="isDesign ? 'stage' : undefined" :fixed="fixed" :making="making" @kind="acts.setKind" @fields="acts.setFields" />
         <TagsRow :id="document.id" :level="level" :tags="document.tags" :fixed="fixed" :changes="changes" />
         <InitiativeField v-if="isDesign" :id="document.id" :level="level" :page="artifact" :fixed="fixed" :making="linking" :changes="changes" />
-        <span class="muted">Created {{ wholeMoment(document.created_at).slice(0, 10) }} · {{ size }}</span>
+        <span class="muted">Created <TimeOf :at="document.created_at" /> · {{ size }}</span>
       </div>
       <DesignBar v-if="isDesign" :level="level" :document="document" :acts="design" :fixed="fixed" :making="making" :projects="projects" :move-to="acts.moveTo" :keyless="comparesElsewhere || panel === 'versions'" @checklist="showPanel('checklist')" />
     </template>

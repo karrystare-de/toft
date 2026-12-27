@@ -6,11 +6,12 @@ import { useRouter } from 'vue-router'
 import { type Failure, failureOf, get, inLevel, post, warningsIn } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
 import { changed, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
+import { wholeMoment } from '../../time'
 import { takenBack, type Told } from '../../undos'
 import type { Settings, Tenant, WordsChanged } from './shapes'
 import { counted, isActive, openRun } from './tenants'
@@ -73,7 +74,7 @@ async function save(words: string[], base: number): Promise<Failure | null> {
   <div class="row">
     <h2>Promote word list</h2>
     <span v-if="settings" class="grow muted small" :title="settings.changed_at ? wholeMoment(settings.changed_at) : undefined">
-      {{ settings.changed_at ? `Saved ${startedAt(settings.changed_at)}` : 'Never set' }}
+      <template v-if="settings.changed_at">Saved <TimeOf :at="settings.changed_at" /></template><template v-else>Never set</template>
     </span>
     <KeyButton v-if="settings?.promote_words.length && isActive(tenant) && !editing" ref="editButton" act="edit" small @press="edit">Edit</KeyButton>
   </div>

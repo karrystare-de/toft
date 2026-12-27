@@ -4,6 +4,7 @@
 import { computed, shallowRef } from 'vue'
 import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
+import ShapeIcon from '../../components/ShapeIcon.vue'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import type { Keeper } from '../documents/keeper'
@@ -35,7 +36,7 @@ const SAID: Record<State, string> = { written: 'written', empty: 'empty', gone: 
     <b class="muted small">Sections</b>
     <div v-for="{ title, about, state } in sections" :key="title" class="design-section" :class="`is-${state}`">
       <KeyButton alike look="bare" :unavailable="state === 'gone' ? 'The text has no section of that name any more' : null" @press="emit('go', title)">
-        <span class="dot" aria-hidden="true" />{{ visible(title) }}{{ ' ' }}<span :class="state === 'written' ? 'hidden' : 'muted small'">{{ SAID[state] }}</span>
+        <span class="design-sign"><ShapeIcon v-if="state === 'written'" shape="tick" /></span>{{ visible(title) }}{{ ' ' }}<span :class="state === 'written' ? 'hidden' : 'muted small'">{{ SAID[state] }}</span>
       </KeyButton>
       <span v-if="state === 'empty'" class="muted small">{{ visible(about) }}</span>
     </div>

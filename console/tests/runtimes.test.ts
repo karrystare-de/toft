@@ -92,8 +92,8 @@ describe('the list', () => {
   it('one past its expiry is expired, whatever its row says', async () => {
     const expired = { kind: 'warning', code: 'RUNTIME_EXPIRED', message: 'it expired', hint: null, fixes: [] }
     const page = await open('/l/acme/runtimes', listOf(lineOf('dev', { status: 'ready', findings: [expired], expires_at: '2026-12-19T15:00:00Z' }), lineOf('default', { expires_at: '2027-02-21T16:00:00Z' })))
-    expect(rowsOf(page)[0]).toMatch(/expired .*3 days ago$/)
-    expect(rowsOf(page)[1]).toMatch(/in 61 days$/)
+    expect(rowsOf(page)[0]).toMatch(/expired .*19 Dec \d\d:00$/)
+    expect(rowsOf(page)[1]).toMatch(/2[12] Feb \d\d:00$/)
   })
   it('Doctor is a run whose findings show with their fixes, and which can find nothing', async () => {
     const calls = new Calls()

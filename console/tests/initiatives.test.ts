@@ -1,7 +1,7 @@
 // Screen 8: a level's initiatives by status, and the page of one: what comes next in it, what
 // moved it and what belongs to it. The page's clock says Tuesday 22 December 2026.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { aboutThing, days, fixedAt, isEnded, type Line, movedWhen, saidOfLink, saidOfStatus, type Whole } from '../src/screens/initiatives/initiatives'
+import { aboutThing, days, fixedAt, isEnded, type Line, quietFor, saidOfLink, saidOfStatus, type Whole } from '../src/screens/initiatives/initiatives'
 import type { Form } from '../src/screens/search/form'
 import { taskOf, INITIATIVES, initiativeOf, REAL } from './answers'
 import { type Answers, close, focused, later, madeBy, open, refused, START } from './page'
@@ -31,8 +31,9 @@ describe('the words', () => {
       'Since 1 Dec, no end set', '1 Dec to 31 Mar 2027', 'From 4 Jan 2027, no end set', 'Until 31 Dec', 'No days set',
     ])
   })
-  it('say when it moved last by the day the server counts', () => {
-    expect([0, 1, 2, 9].map((quiet_days) => movedWhen({ quiet_days }))).toEqual(['Today', 'Yesterday', '2 days ago', '9 days ago'])
+  it('say how long one is quiet, by the days the server counts, and nothing of one that moves or is over', () => {
+    const said = [['active', true], ['paused', true], ['active', false], ['done', true]] as const
+    expect(said.map(([status, quiet]) => quietFor({ status, quiet, quiet_days: 9 }))).toEqual(['nothing for 9 days', 'nothing for 9 days', '', ''])
   })
   it('say what its status is', () => {
     expect(saidOfStatus({ name: 'personal:A', status: 'paused' })).toBe('“A” is paused (work.initiative_set_status).')
@@ -67,18 +68,18 @@ describe('the list', () => {
   })
   it('says when each moved last, what that was, and what comes next in it', async () => {
     const page = await list([
-      line('a', { quiet: true, quiet_days: 9, moved: '“Old” is done', next: 'Copy it', next_id: 'T', next_status: 'open', next_due: '2026-12-20', next_late: true, tasks_open: 3, tasks_waiting: 1, tasks_late: 2, things: 4 }),
-      line('b', { quiet_days: 1, next: 'Ask', next_id: 'U', next_status: 'waiting', waiting_for: 'Ana', tasks_open: 1, tasks_waiting: 1, things: 1 }),
+      line('a', { quiet: true, quiet_days: 9, moved_at: '2026-12-13T12:00:00.000+00:00', moved: '“Old” is done', next: 'Copy it', next_id: 'T', next_status: 'open', next_due: '2026-12-20', next_late: true, tasks_open: 3, tasks_waiting: 1, tasks_late: 2, things: 4 }),
+      line('b', { quiet_days: 1, moved_at: '2026-12-21T12:00:00.000+00:00', next: 'Ask', next_id: 'U', next_status: 'waiting', waiting_for: 'Ana', tasks_open: 1, tasks_waiting: 1, things: 1 }),
       line('c', { things: 0 }), line('d', { things: 2 }),
       line('e', { status: 'done', closed_at: '2026-12-18T12:00:00.000+00:00', start: '2026-12-01', things: 2 }),
     ])
-    expect(rowOf(page, 'Goal of a')).toMatch(/Moved last ?9 days ago ?“Old” is done ?Next ?Copy it ?2 days late 3 open tasks, 1 waiting, 2 late/)
-    expect(page.all('.when.quiet').map((e) => e.textContent)).toEqual(['9 days ago'])
+    expect(rowOf(page, 'Goal of a')).toMatch(/Moved last ?13 Dec \d\d:\d\d ?nothing for 9 days: “Old” is done ?Next ?Copy it ?2 days late 3 open tasks, 1 waiting, 2 late/)
+    expect(page.all('.quiet').map((e) => e.textContent)).toEqual(['nothing for 9 days'])
     expect(page.link('Copy it').getAttribute('href')).toBe('/l/acme/tasks/T')
-    expect(rowOf(page, 'Goal of b')).toMatch(/Yesterday.*Waiting ?Ask ?for Ana/)
+    expect(rowOf(page, 'Goal of b')).toMatch(/Moved last ?yesterday \d\d:\d\d.*Waiting ?Ask ?for Ana/)
     expect(rowOf(page, 'Goal of c')).toContain('Nothing is linked to it yet. Add its first task')
     expect(rowOf(page, 'Goal of d')).toContain('Nothing is open. Add its next task')
-    expect(rowOf(page, 'Goal of e')).toMatch(/Done ?Fri 18 Dec ?Since 1 Dec ?Next ?Nothing is open\.\s*$/)
+    expect(rowOf(page, 'Goal of e')).toMatch(/Done ?18 Dec \d\d:\d\d ?Since 1 Dec ?Next ?Nothing is open\.\s*$/)
     expect(page.the('section[aria-label=Done]', '').textContent).toContain('archive one to take it off this list')
   })
   it('offers nothing to add to one of Personal’s', async () => {
@@ -233,7 +234,7 @@ describe('the page of one', () => {
     expect(nexts(page)).toHaveLength(5)
     await page.click(page.button('Show 2 more and 1 done or dropped'))
     expect(nexts(page)).toHaveLength(8)
-    expect(nexts(page).at(-1)).toMatch(/Old.*done Fri 18 Dec/)
+    expect(nexts(page).at(-1)).toMatch(/Old.*done 18 Dec \d\d:\d\d/)
     await page.click(page.button('Show only what is next'))
     expect(nexts(page)).toHaveLength(5)
   })
@@ -448,7 +449,7 @@ describe('the page of one', () => {
     expect(page.all('.when.quiet').map((e) => e.textContent)).toEqual(['nothing for 9 days'])
     close()
     const over = await show({ ...billing, status: 'done', quiet_days: 9 })
-    expect(over.text).not.toContain('last 9 days ago')
+    expect(over.text).not.toContain('nothing for 9 days')
   })
   it('says a run is not in history any more, and which links say something else', async () => {
     const [run] = billing.runs

@@ -9,12 +9,12 @@ import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import CallBox from '../search/CallBox.vue'
 import { useLook } from './doctor'
@@ -81,9 +81,9 @@ const making = ref(false)
           <tr v-for="{ scope, theirs, fixed } in rows" :key="scope.id" :data-row="scope.id">
             <td>
               <div class="named">
-                <LevelDot v-if="theirs" personal />
+                <LevelDot v-if="theirs" personal said />
                 <RouterLink class="mono" :title="scope.name.length > 60 ? visible(scope.name) : undefined" :to="pageIn(level, 'storage', 'scopes', addressOf(scope.name, theirs))">{{ visible(scope.name) }}</RouterLink>
-                <span v-if="fixed" class="lock" :title="fixed"><ShapeIcon shape="lock" /><span class="hidden">read-only here</span></span>
+                <span v-if="fixed && !theirs" class="lock" :title="fixed"><ShapeIcon shape="lock" /><span class="hidden">read-only here</span></span>
                 <span v-if="scope.discard_problem" class="pill is-failed" title="toft could not remove it: its page and Doctor say how it goes">{{ visible(scope.discard_problem) }}</span>
               </div>
               <div v-if="scope.purpose" class="muted under clamped">{{ visible(scope.purpose) }}</div>
@@ -93,7 +93,7 @@ const making = ref(false)
             <td><ScopeTags :scope="scope" only="classification" /></td>
             <td>{{ theirs ? 'Personal' : visible(ownerOf(scope)) }}</td>
             <td><ScopeSize :size="scope" /></td>
-            <td class="muted" :title="wholeMoment(scope.updated_at)">{{ ago(scope.updated_at) }}</td>
+            <td class="muted"><TimeOf :at="scope.updated_at" /></td>
           </tr>
         </tbody>
       </table>

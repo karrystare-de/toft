@@ -3,7 +3,7 @@
 import type { Issue } from '../../api'
 import { breaksRule } from '../../brokenrows'
 import { statusLabel } from '../../status'
-import { startedAt } from '../../time'
+import { timed } from '../../time'
 import { many, number } from '../lakes/words'
 import type { Answer, Inputs, LastRun, Line, NotKnown, Run, Step, Verdict, Went, Wrote } from './shapes'
 
@@ -85,18 +85,16 @@ const NOT_KNOWN: Record<string, (name: string) => string> = {
   step: (name) => `step ${name}, which this toft can’t read`, steps: () => 'its steps can’t be read',
 }
 const notKnown = ({ kind, name }: NotKnown): string => (NOT_KNOWN[kind] ?? ((of: string) => `step ${of}`))(name)
-/** `09:02` for one of today. */
-const timeOf = (at: string | null, now: Date): string => (at ? startedAt(at, now).replace(/^(\d\d:\d\d):\d\d$/, '$1') : 'at a time not known')
 const SOME = 3
 const few = (all: readonly string[]): string => [...all.slice(0, SOME), ...(all.length > SOME ? [`and ${number(all.length - SOME)} more`] : [])].join('; ')
 /** What the list says of a pipeline's inputs, a line for each thing, as `toft pipeline list` does
  * (`in_words` of the pipeline plugin's `inputs.py`): `tests/inputs.json` holds both to the same words.
- * What is not known is said beside what is newer; no line says that a pipeline is up to date. */
-export function inputsOf({ state, last_good_rev, newer, not_known, after }: Inputs, now = new Date()): { text: string; look: string }[] {
+ * Its moments are for `TimedWords`. What is not known is said beside what is newer; no line says that a pipeline is up to date. */
+export function inputsOf({ state, last_good_rev, newer, not_known, after }: Inputs): { text: string; look: string }[] {
   const other = state === OTHER_REVISION
   const said = [
     { text: other ? `Its last good run was of revision ${last_good_rev}` : STATES[state] ?? '', look: other ? 'warned' : 'quiet' },
-    { text: newer.length ? `Inputs newer: ${few(newer.map(({ table, at }) => `${table}, ${timeOf(at, now)}`))}` : '', look: 'warned' },
+    { text: newer.length ? `Inputs newer: ${few(newer.map(({ table, at }) => `${table}, ${at ? timed(at) : 'at a time not known'}`))}` : '', look: 'warned' },
     { text: after.length ? `Run first: ${few(after)}` : '', look: 'warned' },
     { text: not_known.length ? `Not known: ${few(not_known.map(notKnown))}` : '', look: 'quiet' },
   ].filter(({ text }) => text)
@@ -201,10 +199,10 @@ export function toldOf(run: Run | null, { steps, rev, level }: { steps: readonly
     const now = steps[done]
     return dry
       ? { ...told, head: `The dry run is going. ${known.usual ?? ''}`.trim(), text: `It ${FIRST_ROWS}. What each step did shows once it ends.` }
-      : { ...told, head: `Running since ${startedAt(run.started_at)}. ${known.usual ?? ''}`.trim(), text: now ? `Step ${done + 1} of ${steps.length}: ${now.id}.` : '', wrote: run.writes ?? [], wroteSaid: 'Written so far:' }
+      : { ...told, head: `Running since ${timed(run.started_at)}. ${known.usual ?? ''}`.trim(), text: now ? `Step ${done + 1} of ${steps.length}: ${now.id}.` : '', wrote: run.writes ?? [], wroteSaid: 'Written so far:' }
   }
   const took = tookOf(run)
-  const when = `${dry ? 'Dry run of' : 'Started'} ${startedAt(run.started_at)}${took ? `, took ${took}` : ''}.`
+  const began = `${dry ? 'Dry run of' : 'Started'} ${timed(run.started_at)}${took ? `, took ${took}` : ''}.`
   const wrote = dry ? [] : run.writes ?? []
   const at = steps[cutOffAt(run)]
   const wroteNone = (): string => {
@@ -218,16 +216,16 @@ export function toldOf(run: Run | null, { steps, rev, level }: { steps: readonly
   if (run.status === 'failed') {
     const failed = known.failed ?? run.steps?.find((one) => one.error)?.id
     return {
-      ...told, head: failed ? `Step ${failed} failed.` : endOf(run, at), text: `${when}${wroteNone()}`,
+      ...told, head: failed ? `Step ${failed} failed.` : endOf(run, at), text: `${began}${wroteNone()}`,
       wrote, wroteSaid: 'Already written, and kept:',
     }
   }
   if (isStopped(run)) {
     const head = run.status === 'cancelled' ? 'It was cancelled.' : 'It was cut off: the process it ran in went away.'
-    return { ...told, head, text: `${when}${wroteNone()}`, wrote, wroteSaid: 'Already written, and kept:' }
+    return { ...told, head, text: `${began}${wroteNone()}`, wrote, wroteSaid: 'Already written, and kept:' }
   }
-  if (dry) return { ...told, status: 'dry_run', head: 'Every step ran, and nothing was written.', text: when }
-  return { ...told, head: run.steps && run.status === 'success' ? 'Every step ended well.' : `It ended: ${statusLabel(run.status)}.`, text: run.writes ? when : `${when}${wroteNone()}`, wrote, wroteSaid: 'Wrote' }
+  if (dry) return { ...told, status: 'dry_run', head: 'Every step ran, and nothing was written.', text: began }
+  return { ...told, head: run.steps && run.status === 'success' ? 'Every step ended well.' : `It ended: ${statusLabel(run.status)}.`, text: run.writes ? began : `${began}${wroteNone()}`, wrote, wroteSaid: 'Wrote' }
 }
 /** Whether rows broke a rule in it: a rule that could not run says of none. */
 const brokeRows = ({ steps }: Run, { errors: failed, warnings }: Besides): boolean =>

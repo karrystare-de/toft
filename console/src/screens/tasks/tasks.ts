@@ -3,7 +3,6 @@
 import { daysTo, monday, monthDay, near, plus } from '../../days'
 import { labelOf, notActive } from '../../levels'
 import { visible } from '../../text'
-import { midnight } from '../../time'
 import type { Link } from '../artifacts/shapes'
 
 export const STATUSES = ['open', 'in_progress', 'waiting', 'done', 'dropped'] as const
@@ -270,11 +269,6 @@ export function saidOfUpdate(asked: Partial<Record<string, string>>, { title, du
     waiting_for: () => (asked.waiting_for ? `Waiting for ${visible(asked.waiting_for)}` : 'It no longer says what it waits for'),
   }
   return `${said[what]?.() ?? `Changed ${quoted(title)}`} ${by}`
-}
-
-/** When it was closed: `today`, `Fri 18 Dec`. A moment is the server's, in UTC; its day the reader's. */
-export function closedDay({ closed_at }: { closed_at: string | null }, today: string): string {
-  return closed_at ? near(midnight(new Date(closed_at)), today) : ''
 }
 
 /** A repeat rule's parts, as the server writes it: `FREQ=WEEKLY;BYDAY=MO,TH;COUNT=6`. */

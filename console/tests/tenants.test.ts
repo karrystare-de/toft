@@ -4,7 +4,7 @@ import type { Held, Numbers } from '../src/screens/global/shapes'
 import type { Settings, Tenant } from '../src/screens/tenants/shapes'
 import { between, merged, wordsIn } from '../src/screens/tenants/words'
 import { REAL } from './answers'
-import { startedAt } from '../src/time'
+import { when } from '../src/time'
 import { type Answers, type Asked, close, focused, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 afterEach(close)
@@ -178,7 +178,7 @@ describe('when a tenant was last active, and what it holds', () => {
   it('stands in the list, and beside the day an archived one was archived', async () => {
     const page = await open('/l/personal/tenants', { ...server().answers, [ALL]: every })
     expect([heads(page, 'Active')[4], heads(page, 'Archived')[4], heads(page, 'Your own level')[4]]).toEqual(['Last active', 'Archived', 'Last active'])
-    expect(cells(page, 'acme')[4]).toBe(startedAt('2026-12-22T09:04:00Z'))
+    expect(cells(page, 'acme')[4]).toBe(when('2026-12-22T09:04:00Z'))
     expect(cells(page, 'borealis')[4]).toBe('not known')
     expect(cells(page, 'personal')[4]).toBe('not yet')
     expect(cells(page, 'dunmore')[4]).toMatch(/^30 Nov.*last active: 29 Nov/)
@@ -190,14 +190,14 @@ describe('when a tenant was last active, and what it holds', () => {
     expect([cells(page, 'acme')[0], cells(page, 'acme')[4]]).toEqual([expect.stringContaining('Acme Retail'), '…'])
     answer(every)
     await settled()
-    expect(cells(page, 'acme')[4]).toBe(startedAt('2026-12-22T09:04:00Z'))
+    expect(cells(page, 'acme')[4]).toBe(when('2026-12-22T09:04:00Z'))
   })
   it('stands on the tenant’s own page, with what its files take as soon as that is known', async () => {
     let answer: (now: Numbers) => void = () => undefined
     const page = await open('/l/personal/tenants/acme', {
       ...server().answers, [ALL]: every, [`${ALL}/levels/acme`]: () => new Promise<Numbers>((done) => { answer = done }),
     })
-    expect(fact(page, 'Last active')).toBe(startedAt('2026-12-22T09:04:00Z'))
+    expect(fact(page, 'Last active')).toBe(when('2026-12-22T09:04:00Z'))
     expect(fact(page, 'Holds')).toBe('3 scopes, 1 profile, 1 document, 2 tasks, 1 project, 1 lake table, 3 schedule entries')
     answer(told([some('acme', { bytes: 3_145_728, size: '3.0 MiB' })]))
     await settled()

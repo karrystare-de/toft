@@ -6,9 +6,9 @@ import { RouterLink } from 'vue-router'
 import type { Issue } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusDot from '../../components/StatusDot.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { statusLabel } from '../../status'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import RunLog from '../runs/RunLog.vue'
 import { gives } from './layout'
 import type { Answer, Pipeline, Run } from './shapes'
@@ -83,7 +83,7 @@ watch(() => props.step, () => {
   <div class="stack">
     <div v-if="chips.length" class="row tight run-chips" role="group" aria-label="Which run to show">
       <KeyButton v-for="each in chips" :key="each.run_id" alike look="chip" :current="isShown(each)" @press="emit('show', each.run_id)">
-        <StatusDot :status="each.dry_run && each.status === 'success' ? 'dry_run' : each.status" /><span :title="wholeMoment(each.started_at)">{{ startedAt(each.started_at) }}</span><span class="count">{{ visible(saidOf(each)) }}</span>
+        <StatusDot :status="each.dry_run && each.status === 'success' ? 'dry_run' : each.status" /><TimeOf :at="each.started_at" /><span class="count">{{ visible(saidOf(each)) }}</span>
       </KeyButton>
       <RouterLink v-if="older || runs.length > chips.length" class="small" :to="toRuns">Older runs</RouterLink>
     </div>

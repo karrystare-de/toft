@@ -4,6 +4,7 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { type CountLevel, useAcross } from '../across'
+import TimedWords from '../components/TimedWords.vue'
 import { labelOf, start } from '../levels'
 import { asItIs, type Place } from '../looking'
 import { visible } from '../text'
@@ -32,7 +33,7 @@ const said = useAcross((...asked) => props.count(...asked), () => props.asked ??
       <slot />
       <div class="levels">
         <RouterLink v-for="level in levels" :key="level.name" :data-row="level.name" class="button level" :to="there(level.name)">
-          <b>{{ visible(labelOf(level.name)) }}</b><span class="muted">{{ visible(said[level.name] ?? '…') }}</span>
+          <b>{{ visible(labelOf(level.name)) }}</b><span class="muted"><TimedWords :text="visible(said[level.name] ?? '…')" /></span>
         </RouterLink>
       </div>
     </div>

@@ -34,6 +34,19 @@ it('says of a task that waits since when it is to chase, and not that it is late
   expect(link.className).not.toContain('is-late')
 })
 
+it('Personal’s entries and tasks have a lock in a tenant, and none in Personal, where they are its own', async () => {
+  const locked = (page: ShownPage) => page.all('.entry-link').filter((one) => one.querySelector('.icon')).map((one) => /^[^,]*/.exec(one.getAttribute('aria-label') ?? '')?.[0])
+  const [task] = week.tasks
+  const theirs = { ...task, id: 'personal:T1', title: 'personal:Pay the rent' }
+  for (const address of [WEEK, `${WEEK}&view=month`]) {
+    const page = await open(address, { ...SCHEDULED, [AT]: (asked: Asked) => ({ ...daysAsked(asked), tasks: [task, theirs] }) })
+    expect(new Set(locked(page)), address).toEqual(new Set(['Dentist', 'Pay the rent']))
+    close()
+  }
+  const own = await open(WEEK.replace('acme', 'personal'), Object.fromEntries(Object.entries(SCHEDULED).map(([path, answer]) => [path.replace('/acme/', '/personal/'), answer])))
+  expect([own.all('.entry-link').length > 5, locked(own)]).toEqual([true, []])
+})
+
 it('Ctrl+K says of each act of the page what it is of', async () => {
   const page = await open(WEEK, SCHEDULED)
   await page.press('Ctrl+K')

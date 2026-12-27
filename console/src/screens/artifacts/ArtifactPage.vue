@@ -8,6 +8,7 @@ import { useChanges } from '../../changes'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import TypedForGone from '../../components/TypedForGone.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import SaidWords from '../../components/SaidWords.vue'
@@ -18,7 +19,7 @@ import { lookingFor } from '../../looking'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { wholeMoment } from '../../time'
+import { timed } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import UnsortedLine from '../inbox/UnsortedLine.vue'
@@ -100,7 +101,7 @@ const facts = computed(() => {
   return ([
     ['Type', of.type], ['Kind', of.kind], ['Module', of.module],
     ['Level', personal.value ? 'Personal' : labelOf(props.level)], ['Classification', of.classification],
-    ['Made in', of.made_in], ['Created', wholeMoment(of.created_at)], ['Updated', wholeMoment(of.updated_at)], ['Id', of.id],
+    ['Made in', of.made_in], ['Created', timed(of.created_at)], ['Updated', timed(of.updated_at)], ['Id', of.id],
   ] as const).map(([fact, value]) => [fact, visible(value || '–')] as const)
 })
 </script>
@@ -129,7 +130,7 @@ const facts = computed(() => {
       </div>
       <div class="row" data-del>
         <div class="row grow">
-          <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
+          <LevelDot :personal="personal || level === 'personal'" said />
           <h1>{{ visible(artifact.name) }}</h1>
           <span class="pill is-quiet">{{ visible(artifact.type) }}</span>
           <StatusPill :status="artifact.status" />
@@ -160,7 +161,7 @@ const facts = computed(() => {
               <dt>Superseded by</dt>
               <dd><RouterLink :to="page?.superseded_by ? openIn(level, page.superseded_by) : pageIn(level, 'artifacts', artifact.superseded_by)">{{ visible(page?.superseded_by?.name ?? artifact.superseded_by) }}</RouterLink></dd>
             </template>
-            <template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd :class="{ mono: fact === 'Id' }">{{ value }}</dd></template>
+            <template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd :class="{ mono: fact === 'Id' }"><TimedWords :text="value" /></dd></template>
           </dl>
         </section>
       </div>

@@ -1,6 +1,6 @@
 // How the pages of the runtimes say what they show.
 import { humanSize } from '../../size'
-import { ago } from '../../time'
+import { when } from '../../time'
 import type { Call } from '../calls/calls'
 import { many } from '../lakes/words'
 import type { Line, Runtime, Size } from './shapes'
@@ -18,13 +18,8 @@ export function madeOf({ made_by: by, owner }: Pick<Line, 'made_by' | 'owner'>):
   if (owner.state === 'draft') return `made for ${owner.name}, a pipeline that was only tried`
   return owner.state === 'gone' ? 'made for a pipeline that is gone' : `made for the pipeline ${owner.name}${owner.state === 'archived' ? ', which is archived' : ''}`
 }
-export const usedOf = ({ last_used_at: used }: Pick<Line, 'last_used_at'>): string => (used ? ago(used) : 'not yet')
-/** `never`, `in 61 days`, `3 days ago`. */
-export function expiresOf({ expires_at: at }: Pick<Line, 'expires_at'>, now = Date.now()): string {
-  if (!at) return 'never'
-  const days = (Date.parse(at) - now) / 86_400_000
-  return days < 0 ? ago(at) : days < 1 ? 'within a day' : `in ${many(Math.floor(days), 'day')}`
-}
+export const usedOf = ({ last_used_at: used }: Pick<Line, 'last_used_at'>): string => (used ? when(used) : 'not yet')
+export const expiresOf = ({ expires_at: at }: Pick<Line, 'expires_at'>): string => (at ? when(at) : 'never')
 /** `1.4 GiB`; `…` while it is counted. */
 export function sizeOf(size: Size | undefined, left: number): string {
   if (!size) return left ? '…' : 'not counted'

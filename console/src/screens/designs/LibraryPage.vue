@@ -13,15 +13,14 @@ import LevelDot from '../../components/LevelDot.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
-import { monthDay } from '../../days'
 import { useFilters } from '../../filters'
 import { useFilterKey, useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { usePoll } from '../../poll'
 import { inWords, visible } from '../../text'
-import { ago, midnight, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import { titleOf } from '../documents/shapes'
@@ -103,8 +102,6 @@ const initiatives = computed(() => {
 const LEVELS = computed((): Choice[] => [{ value: '', label: 'All' }, { value: 'tenant', label: name.value }, { value: 'personal', label: 'Personal' }])
 
 const HEADS = [['Design', 'title', 'ascending'], ['Stage', 'stage', 'ascending'], ['Initiative', null], ['Project', null], ['Baseline', null], ['Checklist', 'checklist', 'descending'], ['Updated', '', 'descending']] as const
-const isPersonals = (line: Line) => inTenant.value && line.level === 'personal'
-const day = (iso: string | null) => monthDay(wholeMoment(iso).slice(0, 10), midnight())
 const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` : 'the last version')
 </script>
 
@@ -166,10 +163,10 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
             <tr v-for="line in rows" :key="line.id" :data-row="line.id">
               <td>
                 <div class="named">
-                  <LevelDot :personal="line.level === 'personal'" :read-only="isPersonals(line)" />
+                  <LevelDot :personal="line.level === 'personal'" />
                   <span class="design-name">
                     <RouterLink class="strong" :title="line.title.length > 60 ? visible(titleOf(line)) : undefined" :to="pageIn(level, 'design', line.id)">{{ visible(titleOf(line)) }}</RouterLink>
-                    <span class="muted small">{{ visible(line.template) }}{{ isPersonals(line) ? ' · Personal, read-only' : '' }}</span>
+                    <span class="muted small">{{ visible(line.template) }}</span>
                   </span>
                   <StatusPill v-if="line.status !== 'active'" :status="line.status" />
                 </div>
@@ -180,9 +177,9 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
                 <span v-if="!line.initiatives?.length" class="muted">{{ line.initiatives ? 'none' : 'not known' }}</span>
               </td>
               <td><span v-if="line.projects.length">{{ visible(line.projects.join(', ')) }}</span><span v-else class="muted">none yet</span></td>
-              <td><span v-if="line.baseline" :title="`${wholeMoment(line.baseline_saved_at)}, ${sinceOf(line)}`">v{{ line.baseline }} · {{ day(line.baseline_saved_at) }}</span><span v-else class="muted">none yet</span></td>
+              <td><span v-if="line.baseline" :title="sinceOf(line)">v{{ line.baseline }} · <TimeOf :at="line.baseline_saved_at" /></span><span v-else class="muted">none yet</span></td>
               <td><ChecklistBar :ticked="line.ticked" :lines="line.lines" /></td>
-              <td><span class="muted" :title="wholeMoment(line.updated)">{{ ago(line.updated) }}</span></td>
+              <td><TimeOf class="muted" :at="line.updated" /></td>
             </tr>
           </tbody>
         </table>
@@ -192,12 +189,12 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
           <div class="row"><b class="grow"><StagePill :stage="stage" /></b><span class="count">{{ count }}</span></div>
           <div v-for="line in cards" :key="line.id" class="card design-card" :data-row="line.id">
             <div class="named">
-              <LevelDot :personal="line.level === 'personal'" :read-only="isPersonals(line)" />
+              <LevelDot :personal="line.level === 'personal'" />
               <RouterLink class="strong" :to="pageIn(level, 'design', line.id)">{{ visible(titleOf(line)) }}</RouterLink>
             </div>
             <span class="muted small">{{ visible(line.template) }}</span>
             <ChecklistBar :ticked="line.ticked" :lines="line.lines" />
-            <span class="muted small">{{ line.baseline ? `baseline v${line.baseline} · ${day(line.baseline_saved_at)}` : 'no baseline yet' }}</span>
+            <span class="muted small"><template v-if="line.baseline">baseline v{{ line.baseline }} · <TimeOf :at="line.baseline_saved_at" /></template><template v-else>no baseline yet</template></span>
           </div>
           <span v-if="count > cards.length" class="muted small">{{ count - cards.length }} more</span>
         </section>

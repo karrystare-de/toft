@@ -5,10 +5,9 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
-import { monthDay } from '../../days'
+import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
 import { inWords, visible } from '../../text'
-import { midnight, wholeMoment } from '../../time'
 import CompareBox from '../documents/CompareBox.vue'
 import type { Link } from '../artifacts/shapes'
 import type { Document } from '../documents/shapes'
@@ -99,7 +98,7 @@ followLost(() => design.value?.baseline, () => compare.value ?? mark.value)
   <div v-if="design" class="row design-base">
     <template v-if="design.baseline">
       <span class="pill stage-designed">baseline v{{ design.baseline }}</span>
-      <span class="muted" :title="wholeMoment(design.baseline_saved_at)">{{ design.baseline_name ? `${visible(design.baseline_name)}, ` : '' }}{{ monthDay(wholeMoment(design.baseline_saved_at).slice(0, 10), midnight()) }} · {{ since }}</span>
+      <span class="muted">{{ design.baseline_name ? `${visible(design.baseline_name)}, ` : '' }}<TimeOf :at="design.baseline_saved_at" /> · {{ since }}</span>
       <KeyButton ref="compare" v-bind="keyless ? { alike: true as const } : { act: 'compare' as const }" small :unavailable="acts.since.value ? null : nothing" @press="comparing = true">See what changed</KeyButton>
     </template>
     <template v-else>

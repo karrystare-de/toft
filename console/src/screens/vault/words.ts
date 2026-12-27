@@ -1,7 +1,7 @@
 // How the vault's pages say what a profile is: where it is, how its last test went, what is known
 // of its secret, and what needs a look.
 import { visible } from '../../text'
-import { startedAt } from '../../time'
+import { when } from '../../time'
 import { many, number } from '../lakes/words'
 import type { Profile, SecretState, Settings } from './shapes'
 
@@ -39,12 +39,12 @@ export const needsALook = (one: Profile): boolean =>
 export interface Verdict { pill: string; look: 'success' | 'failed' | 'partial' | 'quiet' | 'running'; text: string }
 export function verdictOf(one: Profile, testing: boolean): Verdict {
   const last = one.last_test
-  if (one.archived_at) return { pill: 'archived', look: 'quiet', text: startedAt(one.archived_at) }
+  if (one.archived_at) return { pill: 'archived', look: 'quiet', text: when(one.archived_at) }
   if (testing || isBeingTested(one)) return { pill: 'testing…', look: 'running', text: 'a few seconds' }
   if (one.changed) return { pill: 'test again', look: 'partial', text: 'changed since its last test' }
-  if (!last) return { pill: 'never tested', look: 'quiet', text: `added ${startedAt(one.created_at)}` }
-  if (last.status === 'success') return { pill: 'ok', look: 'success', text: startedAt(last.started_at) }
-  return { pill: 'failed', look: 'failed', text: [last.code ?? last.status, startedAt(last.started_at)].map(visible).join(' · ') }
+  if (!last) return { pill: 'never tested', look: 'quiet', text: `added ${when(one.created_at)}` }
+  if (last.status === 'success') return { pill: 'ok', look: 'success', text: when(last.started_at) }
+  return { pill: 'failed', look: 'failed', text: [last.code ?? last.status, when(last.started_at)].map(visible).join(' · ') }
 }
 
 export const SECRETS: Record<SecretState, { said: string; look: string }> = {

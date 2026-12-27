@@ -14,6 +14,7 @@ import KeyButton from '../components/KeyButton.vue'
 import KeyHint from '../components/KeyHint.vue'
 import MarkedText from '../components/MarkedText.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
+import TimedWords from '../components/TimedWords.vue'
 import WarningList from '../components/WarningList.vue'
 import { giveBack } from '../focus'
 import { levelsLike, openLevel, screensLike, type Way } from '../goto'
@@ -367,7 +368,7 @@ const said = computed(() => {
           Nothing {{ warnings.length ? 'that could be looked into ' : '' }}matches “{{ visible(looked) }}”. Try part of a name, a tag, a word of a document or of a query’s SQL, or an operation such as artifacts.link.
         </p>
         <div v-for="(group, place) in groups" :key="`${group.name} ${place}`" role="group" :aria-labelledby="`${id}-group-${place}`">
-          <div :id="`${id}-group-${place}`" class="palette-group">{{ group.name }}<span v-if="group.old && group.picks.length">: looking…</span><span v-if="group.besides" class="palette-as-of">{{ group.besides }}</span></div>
+          <div :id="`${id}-group-${place}`" class="palette-group">{{ group.name }}<span v-if="group.old && group.picks.length">: looking…</span><span v-if="group.besides" class="palette-as-of"><TimedWords :text="group.besides" /></span></div>
           <div
             v-for="pick in group.picks" :id="optionId(pick)" :key="pick.key" class="palette-pick" :class="{ 'is-old': group.old || pick.why }" role="option"
             :aria-selected="pick === active" :aria-disabled="pick.why ? 'true' : undefined" @click="openAt($event, pick)"
@@ -383,7 +384,7 @@ const said = computed(() => {
           <KeyHint keys=">" /> for the operations.
         </p>
         <p v-if="stillIn" class="palette-none">Still looking in {{ stillIn }}…</p>
-        <p v-if="asOf" class="palette-none">{{ asOf }}</p>
+        <p v-if="asOf" class="palette-none"><TimedWords :text="asOf" /></p>
       </div>
       <div
         :id="optionId(note)" class="palette-pick palette-last" :class="{ 'is-old': note.why }" role="option"

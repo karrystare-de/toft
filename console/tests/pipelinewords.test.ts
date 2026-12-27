@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { type Mine, runOf } from '../src/screens/pipelines/mine'
 import type { Answer, Inputs, Line, Run, Step, Went } from '../src/screens/pipelines/shapes'
 import { besidesNewer, groupOf, inOrder, inputsOf, isIn, noteOf, resultOf, seconds, stepsOf, toldOf, tookOf, warningsOf } from '../src/screens/pipelines/words'
+import { plainly } from '../src/time'
 import cases from './inputs.json'
 
 const step = (id: string, op: string, more: Partial<Step> = {}): Step => ({ id, op, inputs: [], sql_sha256: null, args: [], reads: null, writes: null, query: null, makes: null, ...more })
@@ -47,7 +48,7 @@ it('a step that could still say that it was stopped is the one the run stopped i
   const writing = went('kept', { rows: null, error: { code: 'LAKE_FAILED' } })
   const all = (writes: Run['writes']) => toldOf(run({ status: 'interrupted', steps: [went('orders'), went('sane'), writing], writes }), doc, nothing).text
   expect(all([])).toContain('Whether step kept wrote sales.big is not known here')
-  expect(all([{ step: 'kept', table: 'sales.big', version: 3, rows: 1 }])).toBe('Started 4 Mar 2025, took 1 min 20 s.')
+  expect(plainly(all([{ step: 'kept', table: 'sales.big', version: 3, rows: 1 }]))).toBe('Started 4 Mar 2025, took 1 min 20 s.')
 })
 it('a run that failed though no step of it did stopped in the one after the last that ended', () => {
   const crashed = (steps: Went[], more: Partial<Run> = {}) => saidOf(run({ status: 'failed', steps, ...more })).map((each) => each.split('|')[1])
@@ -80,7 +81,7 @@ it('the card says how a run went, what it wrote, and what is lost', () => {
   const wrote = [{ step: 'kept', table: 'sales.big', version: 3, rows: 1 }]
   const head = (of: Run | null, known = {}, more = {}) => {
     const { head: said, text, wrote: tables, wroteSaid, rowsLost, status } = toldOf(of, { ...doc, ...more }, { ...nothing, ...known })
-    return [status, said, text, tables.length ? wroteSaid : '', rowsLost].join('|')
+    return plainly([status, said, text, tables.length ? wroteSaid : '', rowsLost].join('|'))
   }
   expect(head(null)).toContain('never|It has never run in acme.|Start with a dry run')
   expect(head(null, {}, { rev: 3 })).toContain('Rev 3 has not run in acme.')
@@ -102,7 +103,7 @@ it('the card says where a run stopped, and that nothing was written, only when t
   const wrote = [{ step: 'kept', table: 'sales.big', version: 3, rows: 1 }]
   const said = (of: Partial<Run>) => {
     const { head, text, wrote: tables, wroteSaid } = toldOf(run({ status: 'failed', ...of }), doc, nothing)
-    return `${head}${text.replace(/^(Started|Dry run of) 4 Mar 2025, took 1 min 20 s\./, '')}${tables.length ? ` ${wroteSaid} ${tables.map(({ table }) => table).join()}` : ''}`
+    return `${head}${plainly(text).replace(/^(Started|Dry run of) 4 Mar 2025, took 1 min 20 s\./, '')}${tables.length ? ` ${wroteSaid} ${tables.map(({ table }) => table).join()}` : ''}`
   }
   const [one, two] = [[went('orders')], [went('orders'), went('sane')]]
   const three = [...two, went('kept')]
@@ -167,7 +168,7 @@ it('what rules of level warn found is said of a run whose warnings nobody kept',
 })
 it('of a run that may have been a dry one nobody says that it was real', () => {
   const old = run({ status: 'failed', steps: null, writes: null, dry_run: null })
-  expect(toldOf(old, doc, nothing).text).toBe('Started 4 Mar 2025, took 1 min 20 s. Whether it was a dry run, which writes nothing, is not known here.')
+  expect(plainly(toldOf(old, doc, nothing).text)).toBe('Started 4 Mar 2025, took 1 min 20 s. Whether it was a dry run, which writes nothing, is not known here.')
   expect(resultOf(old).text).toBe('failed; whether it was a dry run is not known here')
 })
 it('the list of runs says what came of each', () => {
@@ -189,16 +190,16 @@ const inputs = (state = 'never_ran', more: Partial<Inputs> = {}): Inputs => ({ s
 describe('what is newer than a pipeline’s last good run read', () => {
   const now = new Date()
   const today = (hour: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, 2, 33).toISOString()
-  const saidOf = (...given: Parameters<typeof inputs>) => inputsOf(inputs(...given)).map(({ text }) => text)
+  const saidOf = (...given: Parameters<typeof inputs>) => inputsOf(inputs(...given)).map(({ text }) => plainly(text))
   const orders = { table: 'sales.orders', at: today(9) }
   const database = { kind: 'database', name: 'erp', version: null }
   it('is said with the time, or the day, of each table, and how many more there are', () => {
-    expect(saidOf('newer', { newer: [orders] })).toEqual(['Inputs newer: sales.orders, 09:02'])
+    expect(saidOf('newer', { newer: [orders] })).toEqual(['Inputs newer: sales.orders, today 09:02'])
     expect(saidOf('newer', { newer: [{ table: 'a.b', at: new Date(2025, 2, 4, 5, 6).toISOString() }, { table: 'a.c', at: null }] })).toEqual(['Inputs newer: a.b, 4 Mar 2025; a.c, at a time not known'])
-    expect(saidOf('newer', { newer: [1, 2, 3, 4, 5].map((n) => ({ ...orders, table: `s.t${n}` })) })[0]).toMatch(/s\.t3, 09:02; and 2 more$/)
+    expect(saidOf('newer', { newer: [1, 2, 3, 4, 5].map((n) => ({ ...orders, table: `s.t${n}` })) })[0]).toMatch(/s\.t3, today 09:02; and 2 more$/)
   })
   it('never hides what is not known, nor says that all is well', () => {
-    expect(saidOf('newer', { newer: [orders], not_known: [database], after: ['load'] })).toEqual(['Inputs newer: sales.orders, 09:02', 'Run first: load', 'Not known: database erp'])
+    expect(saidOf('newer', { newer: [orders], not_known: [database], after: ['load'] })).toEqual(['Inputs newer: sales.orders, today 09:02', 'Run first: load', 'Not known: database erp'])
     expect(saidOf('not_known', { not_known: [database, { kind: 'files', name: 'raw', version: null }, { kind: 'steps', name: '', version: null }, database] })).toEqual(['Not known: database erp; files in raw; its steps can’t be read; and 1 more'])
     expect(saidOf('not_known', { not_known: [{ kind: 'of a newer toft', name: 's1', version: null }] })).toEqual(['Not known: step s1'])
     expect(['none_newer', 'never_ran', 'no_good_run', 'in_personal'].flatMap((state) => saidOf(state))).toEqual(['No input is newer', 'Never ran', 'No run ended well', 'Shown in Personal'])
@@ -206,10 +207,10 @@ describe('what is newer than a pipeline’s last good run read', () => {
   })
   it('is said in the same words as `toft pipeline list` says it', () => { // the server's test reads the same cases
     const moment = (at: string | null) => at && new Date(at).toISOString() // of the clock of who reads them
-    for (const { said, inputs: given } of cases.cases) {
+    for (const { said, inputs: given, now = cases.now } of cases.cases) {
       const { newer = [], ...rest } = given as Partial<Inputs>
-      const told = inputsOf(inputs(given.state, { ...rest, newer: newer.map(({ table, at }) => ({ table, at: moment(at) })) }), new Date(cases.now))
-      expect(told.map(({ text }) => text).join('. ').replaceAll('’', "'")).toBe(said)
+      const told = inputsOf(inputs(given.state, { ...rest, newer: newer.map(({ table, at }) => ({ table, at: moment(at) })) }))
+      expect(plainly(told.map(({ text }) => text).join('. '), new Date(now)).replaceAll('’', "'")).toBe(said)
     }
     expect(cases.cases.length).toBeGreaterThan(10)
   })

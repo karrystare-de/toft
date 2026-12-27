@@ -4,8 +4,8 @@
 import { computed, ref } from 'vue'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { visible } from '../../text'
-import { ago } from '../../time'
 import type { Capture, Sorted } from './shapes'
 import SortPart from './SortPart.vue'
 import SortWords from './SortWords.vue'
@@ -60,7 +60,7 @@ const ending = computed(() => [...words.ending.value, pick.value.initiative && `
     </div>
     <div v-if="one" class="stack tight">
       <b v-if="!inRow" class="sort-name">{{ visible(one.name) }}</b>
-      <span v-if="!inRow" class="muted small">Captured {{ ago(one.captured) }} as {{ a(one.kind) }}</span>
+      <span v-if="!inRow" class="muted small">Captured <TimeOf :at="one.captured" /> as {{ a(one.kind) }}</span>
       <span v-if="!stays" class="small">{{ suggestion ?? 'Nothing is suggested for it: it stays what it is, unless you pick a kind.' }}</span>
     </div>
     <span v-if="stays" class="muted small">{{ stays }}</span>

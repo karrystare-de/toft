@@ -5,11 +5,12 @@ import { computed, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { pageIn } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
+import { wholeMoment } from '../../time'
 import { carry } from '../queries/carried'
 import type { Table, Version, Versions } from './shapes'
 import { inSql, whyNoSql } from './statement'
@@ -45,7 +46,7 @@ function read({ version, at }: Version): Promise<void> {
         <tbody>
           <tr v-for="one in rows" :key="one.version" :data-row="one.version">
             <td><b>{{ one.version }}</b> <span v-if="one.version === table.version" class="pill is-running">now</span></td>
-            <td :title="wholeMoment(one.at)">{{ startedAt(one.at) }}</td>
+            <td><TimeOf :at="one.at" /></td>
             <td class="mono">{{ visible(one.operation ?? '–') }}</td>
             <td class="amount">{{ one.rows === null ? '–' : number(one.rows) }}</td>
             <td><template v-if="one.run_id">{{ one.maker ? `${visible(maker(one.maker))} ` : '' }}</template><RouterLink v-if="one.run_id" class="mono" :to="pageIn(table.level, 'runs', one.run_id)">{{ visible(one.run_id) }}</RouterLink><span v-else>outside toft: no run made it</span></td>

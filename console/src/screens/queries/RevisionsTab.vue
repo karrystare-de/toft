@@ -5,11 +5,11 @@ import { RouterLink } from 'vue-router'
 import { type Failure, failureOf, get, inLevel, post } from '../../api'
 import DiffTable from '../../components/DiffTable.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import WarningList from '../../components/WarningList.vue'
 import { changeSaid } from '../../diff'
 import { pageIn, withQuery } from '../../levels'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import type { Diff, Query } from './shapes'
 
 const props = defineProps<{
@@ -73,7 +73,7 @@ const said = (which: string) => (which === EDITED ? 'the edited text' : `rev ${w
           <span class="row tight">
             <RouterLink class="mono strong" :to="withQuery(pageIn(level, 'queries', query.name), revision.rev === query.latest && edited === undefined ? {} : { rev: revision.rev })">rev {{ revision.rev }}</RouterLink>
             <span v-if="revision.rev === query.latest" class="pill is-quiet">latest</span>
-            <span class="muted small" :title="wholeMoment(revision.saved_at)">{{ startedAt(revision.saved_at) }}</span>
+            <TimeOf class="muted small" :at="revision.saved_at" />
           </span>
           <span class="muted small">{{ changeSaid(revision.added, revision.removed) || (revision.rev === 1 ? 'the first text' : '') }}</span>
           <code v-if="revision.changed" class="clamped">{{ revision.added ? '+' : '−' }} {{ visible(revision.changed) }}</code>

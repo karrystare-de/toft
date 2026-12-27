@@ -2,9 +2,9 @@
 // A design's review checklist: its template's lines and its own, each ticked when it holds.
 import { computed, ref, useTemplateRef } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { focusedNow } from '../../keys'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
 import { useUnsent } from '../../unsent'
 import type { DesignActs } from './design'
 import { aOf, byTopic, type ChecklistLine } from './shapes'
@@ -42,7 +42,7 @@ async function remove(one: ChecklistLine): Promise<void> {
       <div v-for="one in lines" :key="one.line" class="row checklist-line">
         <label class="grow" :title="fixed ?? undefined">
           <input type="checkbox" :checked="acts.isTicked(one)" :disabled="!!fixed" @change="acts.tick(one)">
-          <span>{{ visible(one.text) }} <span v-if="one.ticked_at && acts.isTicked(one)" class="muted small" :title="wholeMoment(one.ticked_at)">ticked {{ ago(one.ticked_at) }}</span></span>
+          <span>{{ visible(one.text) }} <span v-if="one.ticked_at && acts.isTicked(one)" class="muted small">ticked <TimeOf :at="one.ticked_at" /></span></span>
         </label>
         <KeyButton v-if="one.own && !fixed" alike small look="bare" @press="remove(one)">Remove{{ ' ' }}<span class="hidden">{{ visible(one.text) }}</span></KeyButton>
       </div>

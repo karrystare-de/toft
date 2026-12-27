@@ -55,7 +55,7 @@ it('a log is laid out as a whole while a line of it is found: a part that is not
 it('the row that has the focus is marked, stops clear of what stays in sight over it, and shows the keys of its buttons', () => {
   const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector = '', body = '']) => ({ selector: selector.trim(), body }))
   const of = (property: string, ...parts: string[]) => rules.filter(({ selector, body }) => parts.every((part) => selector.includes(part)) && new RegExp(`(^|;|\\s)${property}:`).test(body))
-  expect(of('background', 'tr[data-row]', ':focus-visible', ':has(:focus-visible)').map(({ body }) => body.trim())).toEqual([expect.stringMatching(/#[0-9a-f]{6}/)])
+  expect(of('background', 'tr[data-row]', ':focus-visible', ':has(:focus-visible)').map(({ body }) => body.trim())).toEqual(['background: var(--tint);'])
   expect(of('background', '[data-row]:not(tr)', ':focus-visible')).toHaveLength(1)
   const room = of('scroll-margin', '[data-row]', 'input[type=search]')
   expect(room.map(({ body }) => ['--header', '--list-head'].every((one) => body.includes(one)))).toEqual([true])
