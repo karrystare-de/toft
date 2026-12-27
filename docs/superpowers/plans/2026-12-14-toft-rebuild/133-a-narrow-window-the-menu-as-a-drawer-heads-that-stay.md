@@ -5,7 +5,7 @@ table keeps its filters and its head in sight.
 
 **Blocked by:** 112 Mockups: what the screen review adds
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Console QoL", "What the screen review settled"
 
