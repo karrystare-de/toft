@@ -404,6 +404,12 @@ it('whatever is printed is light, and what is picked for the page changes nothin
   expect(paper.split('}')[0]).toContain('color-scheme: only light;') // whose names have two colours take the light one
   expect(css.match(/[\s;{]color-scheme: (?!only light|light;)/g)).toBeNull() // and no other rule gives a page or a part of it a look
 })
+it('a graph that is dark has its shapes on paper too', () => {
+  // it is drawn again in `beforeprint`, and what is drawn then Edge does again on the paper step by step: the
+  // wipe that each layer begins with would take what is under it, unless the layer is a group of its own
+  const [, paper = ''] = css.split('\n@media print {\n  :root {')
+  expect(paper.split('\n}\n')[0]).toMatch(/\n {2}\.graph canvas \{ opacity: 0\.999; \}/)
+})
 it('on paper there is the document alone, and no heading at the foot of a page', () => {
   const part = css.split('\n/* a document on paper */\n')[1]?.split(/\n\/\* [^\n]*\*\/\n/)[0] ?? ''
   expect(part).toMatch(/^\.printed \{ display: none; \}/)

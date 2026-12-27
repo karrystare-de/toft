@@ -1708,6 +1708,7 @@ tr[data-row]:is(:focus-visible, :has(:focus-visible)) > *, [data-row]:not(tr):is
    which is light whatever is picked. The page itself says its look in its <meta name="color-scheme"> */
 @media print {
   :root { color-scheme: only light; }
+  .graph canvas { opacity: 0.999; } /* a group of its own: Edge does its steps again on paper, and its wipe would take the layers under it */
 }
 .look-switch { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
 .look-name { padding: 0 8px; font-size: 11.5px; color: var(--muted); }
