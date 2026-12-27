@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+import pytest
+
+from toft_schedule.catalog import ScheduleCatalog
+from toft_schedule.written import Notes
+
 from .conftest import listed, new, ok, refused, remove, rows, show, undo, update, warned
 
 
@@ -70,6 +77,22 @@ def test_notes_that_a_stopped_call_left_or_the_owner_wrote_are_taken(full):
     left = ok(full.dispatch("docs.new", title="Grants review, 24 Dec 2026", kind="meeting notes"))
     done = notes(full, new(full))
     assert (done["document"], done["made"]) == (left["id"], False)
+    assert titles(full) == ["Grants review, 24 Dec 2026"]
+
+
+@pytest.mark.parametrize("step", ["document", "keep_notes", "link"])
+def test_notes_of_a_call_that_was_killed_are_linked_by_the_next(full, monkeypatch, step):
+    id_ = new(full)
+
+    def killed(*_: Any) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ScheduleCatalog if step == "keep_notes" else Notes, step, killed)
+        with pytest.raises(KeyboardInterrupt):
+            full.dispatch("schedule.notes", entry=id_)
+    made = notes(full, id_)
+    assert [one["id"] for one in show(full, id_)["links"]] == [made["document"]]
     assert titles(full) == ["Grants review, 24 Dec 2026"]
 
 

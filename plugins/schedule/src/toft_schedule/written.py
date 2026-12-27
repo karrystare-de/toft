@@ -61,9 +61,10 @@ class Notes(ScheduleChange):
         title = title_of(own or entry.title, day)
         its.unsaid(title)
         document, made = self.document(title, entry)
+        # before it is kept as that day's: after a kill between the two, the next call does both
+        warnings += self.link(document["id"], entry)
         with its.to_write() as catalog, catalog.transaction():
             catalog.keep_notes(NotesRow(document=document["id"], entry=entry.id, day=str(one.key)))
-        warnings += self.link(document["id"], entry)
         report |= {"document": document["id"], "title": document["title"], "made": made}
         return Outcome(
             report=report, warnings=tuple(warnings), artifacts=(entry.id, document["id"])

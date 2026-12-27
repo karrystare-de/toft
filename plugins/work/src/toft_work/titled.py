@@ -5,7 +5,7 @@ named)."""
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -82,16 +82,6 @@ class Titled[One: Held[Any]](titled.Titled[One, WorkCatalog]):
     def register(self, title: str, tags: str = "", *, unsorted: bool = False) -> str:
         """Make an artifact, with one text of tags, in the inbox or not; its id."""
         return super().register(title, tags=[tags] if tags else None, unsorted=unsorted)
-
-    def unregister(self, ids: Iterable[str]) -> list[Issue]:
-        """Remove the artifacts of those that have no row (any more); why one can't be."""
-        gone = [self.context.dispatch("artifacts.remove", check=False, id=id_) for id_ in ids]
-        words = self.words
-        return [
-            Issue(e.code, f"{words.a} that was taken away still has its {words.called}: "
-                  f"{e.message}", f"Take that away too: {REPAIR}", e.category)
-            for one in gone for e in one.errors
-        ]  # fmt: skip
 
     def tell(
         self, ids: Sequence[str], run_id: str, takes_back: Mapping[str, list[str]] | None = None

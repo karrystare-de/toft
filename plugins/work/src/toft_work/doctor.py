@@ -10,13 +10,13 @@ from typing import Any
 from toft.core.errors import HandlerError
 from toft.core.personal import from_tenant
 from toft.core.repeats import parse_repeat
+from toft.core.titled import stopped
 from toft.core.undo_store import BegunRow
 from toft.dispatch import Outcome, Request, refuse_changes
 from toft.dispatch.doctor import Finding, of_personal, report_of
 from toft_work import clock
 from toft_work.base import WorkHandler
 from toft_work.catalog import InitiativeRow, Left, TaskRow, WorkCatalog
-from toft_work.halfway import stopped
 from toft_work.initiative_params import INITIATIVE
 from toft_work.params import TASK, DoctorParams
 from toft_work.tasks import Tasks
@@ -33,8 +33,9 @@ class Doctor(WorkHandler):
     it an open task. TASK_UNREGISTERED: a task's artifact is gone, and its title with it; repair
     lists it again as "Recovered task ID". TASK_DAMAGED: a task has a repeat rule toft can't read;
     repair takes the rule away. INITIATIVE_UNFINISHED and INITIATIVE_UNREGISTERED: the same of an
-    initiative, which is active again with its goal to write, or keeps what belongs to it. From a
-    tenant, also why personal's tasks can't be read, such as CATALOG_OUTDATED."""
+    initiative or of what was linked to it. One that lost its row is active again with its goal to
+    write, and one that lost its artifact keeps what belongs to it. From a tenant, also why
+    personal's tasks can't be read, such as CATALOG_OUTDATED."""
 
     name = "work.doctor"
     params_cls = DoctorParams
@@ -59,7 +60,7 @@ class Doctor(WorkHandler):
                 rules, begun = catalog.rules(), catalog.begun()
         rowed = {id_ for each in ids.values() for id_ in each}
         without = [one for each in found.values() for one in each if one["id"] not in rowed]
-        half = list(stopped(begun, without))
+        half = list(stopped(begun, without, clock.now()))
         for one in half:
             kind = self.initiatives if one.row.left.of == INITIATIVE else tasks
             yield Finding(

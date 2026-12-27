@@ -17,6 +17,7 @@ from .conftest import (
     initiative,
     initiatives,
     killed_adding,
+    killed_linking,
     link,
     new,
     ok,
@@ -140,6 +141,21 @@ def test_an_initiative_whose_row_is_lost_is_active_again_with_its_goal_to_write(
     assert "write it again" in one["goal"]
 
 
+def test_what_was_linked_halfway_is_found_and_taken_back(s):
+    id_, other, task = start(s, "Billing"), start(s, "Payroll"), new(s, "Load erp")
+    link(s, other, task)
+
+    def tasks() -> list[list[str]]:
+        return [[one["title"] for one in initiative(s, ref)["tasks"]] for ref in (id_, other)]
+
+    killed_linking("work.initiative_link", initiative=id_, things=[task], instead=True)
+    assert tasks() == [["Load erp"], []]
+    (line,) = ok(s.dispatch("work.doctor"))["findings"]
+    assert line["code"] == "INITIATIVE_UNFINISHED" and "stopped halfway: the run" in line["what"]
+    found(s, repair=True)
+    assert found(s) == [] and tasks() == [[], ["Load erp"]]
+
+
 def test_an_initiative_whose_artifact_is_gone_keeps_what_belongs_to_it(s):
     id_, task = start(s, "Billing", end="2027-03-31"), new(s, "Load erp")
     ok(s.dispatch("storage.create", scope="erp"))
@@ -178,14 +194,15 @@ def test_an_undo_of_an_initiative_s_making_that_stopped_halfway_is_ended(s, cloc
         raise RuntimeError("the power went")
 
     with monkeypatch.context() as patch:
-        patch.setattr("toft_work.undo.settle", stops)
+        patch.setattr("toft_work.undo.end_undo", stops)
         assert not s.dispatch("work.undo", run_id=made["undo"]).ok
+    ok(s.dispatch("work.initiative_update", initiative=start(s, "Payroll"), name="Wages"))
     clock.at += timedelta(minutes=2)
     (line,) = ok(s.dispatch("work.doctor"))["findings"]
     assert line["code"] == "INITIATIVE_UNFINISHED"
     assert line["what"].startswith("an undo of initiatives stopped halfway: the run ")
     found(s, repair=True)
-    assert found(s) == [] and initiatives(s) == []
+    assert found(s) == [] and [one["name"] for one in initiatives(s)] == ["Wages"]
     start(s, "Billing")
 
 

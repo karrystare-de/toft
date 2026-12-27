@@ -25,7 +25,7 @@ from toft_work.base import WorkChange
 from toft_work.belonging import link_of
 from toft_work.catalog import CREATE_FOR, Journal, Left, TaskRow
 from toft_work.changes import checked_description
-from toft_work.halfway import Making, end_stopped, settle
+from toft_work.halfway import Making, end_stopped, end_undo
 from toft_work.params import AT_ONCE, invalid
 from toft_work.undo import changed_ones, changing, worked_on
 
@@ -163,4 +163,4 @@ class UndoFor(WorkChange):
         report = {"change": p.change, "removed": gone, "stay": stay, "dry_run": p.dry_run}
         if not made or p.dry_run:
             return Outcome(report=report)
-        return Outcome(report=report, warnings=settle(tasks, request.run_id, left))
+        return Outcome(report=report, warnings=end_undo(tasks, request.run_id, left))

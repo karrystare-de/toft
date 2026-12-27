@@ -5,17 +5,30 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from toft.core.ages import stamp
 from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
-from toft.core.titled import MAKING_S, SHOWN, Held, HeldRow, Titled, Words, left_halfway
+from toft.core.titled import (
+    MAKING_S,
+    SHOWN,
+    Held,
+    HeldRow,
+    Stopped,
+    Titled,
+    Words,
+    is_over,
+    left_halfway,
+    stopped,
+)
+from toft.core.undo_store import BegunRow
 
 DUNE, EMMA, ATLAS = new_id(), new_id(), new_id()
 
@@ -328,6 +341,42 @@ def test_one_is_left_halfway_once_making_it_would_be_over():
     made = "2026-12-14T12:00:00.000Z"
     assert not left_halfway(made, datetime(2026, 12, 14, 12, 0, MAKING_S - 1, tzinfo=UTC))
     assert left_halfway(made, datetime(2026, 12, 14, 12, 1, 1, tzinfo=UTC))
+
+
+# -- a change in two catalogs that stopped ---------------------------------------------------------
+# what is taken back of one is in the modules' own tests, which end a call at each of its steps
+
+
+def test_a_change_that_stopped_has_what_it_made_and_leaves_what_may_be_another_s():
+    noon = datetime(2026, 12, 14, 12, tzinfo=UTC)
+
+    def at(seconds: int) -> str:
+        return stamp(noon + timedelta(seconds=seconds))
+
+    def made(name: str, seconds: int) -> dict[str, str]:
+        return {"id": f"{name} at {seconds}", "name": name, "created_at": at(seconds)}
+
+    row = BegunRow("R1", at(0), False, SimpleNamespace(making=["Dune"]))
+    lost, its, young = made("Dune", -5), made("Dune", 1), made("Dune", 90)
+    without = [lost, its, made("Emma", 1)]
+    assert list(stopped([row], without, noon + timedelta(seconds=MAKING_S))) == []
+    after = noon + timedelta(seconds=100)
+    assert list(stopped([row], without, after)) == [Stopped(row, ("Dune at 1",))]
+    assert list(stopped([row], [*without, young], after)) == [
+        Stopped(row, ("Dune at 1",), all_=False)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("code", "over"),
+    [
+        ("BOOK_RENAMED", True), ("BOOK_EXISTS", True), ("LINKS_CHANGED", True),
+        ("ARTIFACT_EXISTS", True), ("ARTIFACT_NOT_FOUND", True),
+        ("BOOK_BUSY", False), ("CATALOG_BUSY", False), ("TASK_RENAMED", False),
+    ],
+)  # fmt: skip
+def test_what_someone_else_changed_since_is_not_asked_for_again(code, over):
+    assert is_over(Book.words, code) is over
 
 
 # -- what artifacts keep of them -------------------------------------------------------------------
