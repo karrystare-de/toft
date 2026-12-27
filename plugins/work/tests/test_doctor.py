@@ -17,6 +17,7 @@ from .conftest import (
     initiative,
     initiatives,
     killed_adding,
+    killed_linking,
     link,
     new,
     ok,
@@ -138,6 +139,21 @@ def test_an_initiative_whose_row_is_lost_is_active_again_with_its_goal_to_write(
     one = initiative(s, "Billing")
     assert (one["id"], one["status"], one["tasks_open"]) == (id_, "active", 1)
     assert "write it again" in one["goal"]
+
+
+def test_what_was_linked_halfway_is_found_and_taken_back(s):
+    id_, other, task = start(s, "Billing"), start(s, "Payroll"), new(s, "Load erp")
+    link(s, other, task)
+
+    def tasks() -> list[list[str]]:
+        return [[one["title"] for one in initiative(s, ref)["tasks"]] for ref in (id_, other)]
+
+    killed_linking("work.initiative_link", initiative=id_, things=[task], instead=True)
+    assert tasks() == [["Load erp"], []]
+    (line,) = ok(s.dispatch("work.doctor"))["findings"]
+    assert line["code"] == "INITIATIVE_UNFINISHED" and "stopped halfway: the run" in line["what"]
+    found(s, repair=True)
+    assert found(s) == [] and tasks() == [[], ["Load erp"]]
 
 
 def test_an_initiative_whose_artifact_is_gone_keeps_what_belongs_to_it(s):

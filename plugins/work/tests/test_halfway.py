@@ -22,22 +22,39 @@ from toft.testing import act_before, inline_session
 from toft_work.catalog import WorkCatalog
 from toft_work.tasks import Tasks
 
-from .conftest import MAKER, initiatives, link, listed, new, ok, refused, start, titles
+from .conftest import (
+    MAKER,
+    initiative,
+    initiatives,
+    link,
+    listed,
+    new,
+    ok,
+    refused,
+    start,
+    titles,
+    undoable,
+)
 
 
 def state(s: Session) -> tuple[Any, ...]:
-    """The tasks there are, with all that a person sees of each, and their artifacts."""
+    """The tasks there are, with all that a person sees of each, the initiatives with what their
+    pages list, the artifacts, what waits in the inbox, and the changes that Undo is offered for."""
     tasks = [
         (one["title"], one["status"], one["due"], one["part_of"], one["tags"], one["repeats"])
         for one in listed(s, status="all", subtasks=True)
     ]
     larger = [
-        (one["name"], one["goal"], one["status"], one["start"], one["end"], one["things"])
+        (one["name"], one["goal"], one["status"], one["start"], one["end"],
+         sorted(task["title"] for task in initiative(s, one["id"])["tasks"]))
         for one in initiatives(s)
-    ]
+    ]  # fmt: skip
     found = ok(s.dispatch("artifacts.find", status="all", wide=True))["artifacts"]
     kept = sorted((one["type"], one["name"], one["tags"], one["links"]) for one in found)
-    return sorted(tasks, key=str), sorted(larger), kept
+    waiting = ok(s.dispatch("artifacts.find", unsorted=True))["artifacts"]
+    offered = [one["operation"] for one in undoable(s)]
+    waits = sorted(one["name"] for one in waiting)
+    return sorted(tasks, key=str), sorted(larger), kept, waits, offered
 
 
 @contextmanager
@@ -154,11 +171,21 @@ def another_name(s: Session) -> tuple[str, dict[str, Any]]:
 
 
 def some_links(s: Session) -> tuple[str, dict[str, Any]]:
+    """One that is taken out of another initiative, one that waits in the inbox, and one that
+    belongs to none."""
     id_, others = start(s, "Billing"), [new(s, title) for title in ("a", "b")]
     link(s, id_, others[0])
+    waits = {"op": "work.add", "args": {"line": "c", "unsorted": True}}
+    others.append(ok(s.dispatch("maker.call", **waits))["id"])
     return "work.initiative_link", {
         "initiative": start(s, "Payroll"), "things": others, "instead": True,
     }  # fmt: skip
+
+
+def links_away(s: Session) -> tuple[str, dict[str, Any]]:
+    operation, params = some_links(s)
+    ok(s.dispatch(operation, **params))
+    return "work.initiative_unlink", {k: params[k] for k in ("initiative", "things")}
 
 
 CHANGES = {
@@ -171,6 +198,7 @@ CHANGES = {
     "an initiative": an_initiative,
     "a new name and date": another_name,
     "links": some_links,
+    "links taken away": links_away,
 }
 UNDONE = [(name, undone) for name in CHANGES for undone in (False, True)]
 
@@ -271,6 +299,54 @@ def test_after_a_kill_at_any_step_the_module_goes_on_or_takes_it_back_itself(
             ok(killed.dispatch(operation, **(params if then == "again" else back)))
             assert state(killed) == (after if then == "again" else before)
             assert ok(killed.dispatch("work.doctor"))["findings"] == []
+
+
+def each_kill(
+    s: Session, monkeypatch: pytest.MonkeyPatch, homes: Homes, operation: str, params: Any
+) -> Iterator[Session]:
+    """A session in each home that a kill of the call leaves, and the first in that of none."""
+    homes.keep()
+    with at_each_step(monkeypatch, homes.keep):
+        ok(s.dispatch(operation, **params))
+    s.close()
+    for home in homes.kept:
+        with session_in(monkeypatch, home) as killed:
+            yield killed
+
+
+@pytest.mark.parametrize("changed", [some_links, links_away], ids=["made", "taken away"])
+def test_after_a_kill_the_next_undo_of_links_ends_the_one_that_stopped(
+    s, monkeypatch, tmp_path, changed
+):
+    """At once, and with no repair: once the links are back, that change can't be undone again."""
+    operation, params = changed(s)
+    before, run_id = state(s), ok(s.dispatch(operation, **params))["undo"]
+    offered = []
+    for killed in each_kill(
+        s, monkeypatch, Homes(tmp_path / "kills"), "work.undo", {"run_id": run_id}
+    ):
+        offered.append(run_id in [one["run_id"] for one in undoable(killed)])
+        if offered[-1]:
+            ok(killed.dispatch("work.undo", run_id=run_id))
+        assert state(killed) == before
+        refused(killed.dispatch("work.undo", run_id=run_id), "CHANGE_NOT_FOUND")
+        assert ok(killed.dispatch("work.doctor"))["findings"] == []
+    assert offered.count(True) >= 3 and not offered[-1]
+
+
+@pytest.mark.parametrize("changed", [some_links, links_away], ids=["made", "taken away"])
+def test_after_a_kill_and_repair_the_same_call_changes_the_links_with_an_undo(
+    s, monkeypatch, tmp_path, clock, changed
+):
+    operation, params = changed(s)
+    before, homes = state(s), Homes(tmp_path / "kills")
+    for killed in each_kill(s, monkeypatch, homes, operation, params):
+        repaired(killed, clock)
+        ok(killed.dispatch(operation, **params))
+        after = state(killed)
+        assert after != before
+        ok(killed.dispatch("work.undo", run_id=undoable(killed)[0]["run_id"]))
+        assert state(killed) == before
 
 
 def test_the_call_that_was_slow_makes_none_beside_the_one_that_took_its_place(
