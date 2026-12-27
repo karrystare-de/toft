@@ -52,7 +52,9 @@ export function useDocumentChanges(level: () => string, then: () => Promise<unkn
         if (same) tell(text)
         else changed(text, takenBack(answer, undefined, (undo) => within(() => undo().finally(then))))
       }
-      await then()
+      const looked = then()
+      // one that was refused at its field changed nothing: its reader may go on while the page looks again
+      if (done || !refused) await looked
       return done
     }))
   }

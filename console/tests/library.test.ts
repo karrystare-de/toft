@@ -876,6 +876,18 @@ describe('the page of a file', () => {
     expect(bodies(page, '/rename')).toHaveLength(2)
   })
 
+  it('takes another title while the page still looks what there is after a refusal', async () => {
+    const { code, message, hint } = said.taken.error
+    const page = await view(PDF, { [post(PDF, 'rename')]: ({ body }: Asked) => ((body as { to: string }).to === 'taken.png' ? refused(400, code, message, hint ?? '') : said.renamed), ...planning(() => ({ free: null })) })
+    page.answers[`${AT}/${PDF.id}`] = () => new Promise(() => undefined) // a console that takes its time
+    await page.press('F2')
+    for (const title of ['taken.png', 'free.png']) {
+      await page.fill('Title', title)
+      await page.press('Enter')
+    }
+    expect(bodies(page, '/rename')).toEqual([{ to: 'taken.png' }, { to: 'free.png' }])
+  })
+
   it('takes a title that documents show another file by when its reader means that, and offers no Undo then', async () => {
     const page = await view(PDF, {
       [post(PDF, 'rename')]: ({ body }: Asked) => ((body as { take_over?: boolean }).take_over ? said.renamed : refused(400, 'LIBRARY_FILE_TITLE_SHOWN', '2 documents show another library file by that title', 'If so: --take-over.')),
