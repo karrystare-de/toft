@@ -149,7 +149,7 @@ describe('the colour of the level', () => {
     beside.value = { level: 'acme', place: '/l/acme/artifacts' }
     await later(100)
     expect(signs('.beside-page')).toEqual(ofAcme)
-    expect(page.all('td .hidden').map((one) => one.textContent)).toContain('Personal') // the colour is never the only sign
+    expect(page.all('td .hidden').map((one) => one.textContent?.trim())).toContain('Personal') // the colour is never the only sign
   })
   it('changes on the page as soon as the level says another', async () => {
     const answers = having()
