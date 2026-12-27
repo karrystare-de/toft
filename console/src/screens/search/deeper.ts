@@ -17,7 +17,7 @@ export type From = (typeof FROM)[number]
 const SOURCES: Record<From, { name: string; what: string }> = {
   sql: { name: 'In the SQL of queries', what: 'the SQL of the queries' },
   tasks: { name: 'Tasks', what: 'the tasks' },
-  columns: { name: 'Tables with such a column', what: 'the tables’ columns' },
+  columns: { name: 'Tables in the lakes', what: 'the tables’ columns' },
 }
 /** `id` is null for a table that toft did not write, and `updated_at` for every table. */
 export interface DeepHit extends Omit<Hit, 'id' | 'updated_at'> {
@@ -26,7 +26,7 @@ export interface DeepHit extends Omit<Hit, 'id' | 'updated_at'> {
   /** The number of the line of its SQL that `snippet` is. */
   line?: number
   task?: { status: Status; due: string | null; late: boolean }
-  /** The first of its columns that match, and how many more do. */
+  /** The first of its columns that match, and how many more do; of one that was found by its name, the first it has. */
   columns?: { name: string; type: string }[]
   more_columns?: number
 }
@@ -199,9 +199,10 @@ export function lineOf(hit: DeepHit, words: readonly string[]): Piece[] {
   const pieces = piecesOf(hit.snippet)
   return hit.line ? [plain(`Line ${hit.line}: `), ...pieces] : pieces
 }
-/** How far a task is: `3 days late`, `waiting · to chase since yesterday`, `done`; '' for one that is open and has no day. */
-export function howFar({ task }: DeepHit): string {
-  if (!task) return ''
+/** How far a task is: `3 days late`, `waiting · to chase since yesterday`, `done`; '' for one that is open and has no
+ * day. Of a table, that toft did not write it: it has no artifact then, so no tags, no links and no day. */
+export function howFar({ id, task }: DeepHit): string {
+  if (!task) return id === null ? 'no artifact' : ''
   const { status, due } = task
   return isClosed(task) ? lower(status) : [status === 'open' ? '' : lower(status), due ? dueText({ status, due }, midnight()) : ''].filter(Boolean).join(' · ')
 }

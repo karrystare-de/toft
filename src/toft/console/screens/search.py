@@ -216,10 +216,12 @@ def _line(asked: Asked, type_: str, one: Mapping[str, Any], snippet: str | None)
 
 
 def in_columns(asked: Asked) -> Report:
-    """The lakes' tables that have a column which holds the words, each with those columns, as far
-    as is known: `left` tables are still to be looked into (null: how many is not known yet), `lost`
-    could not be, and the last look at all of them began `at`. Asked again until `left` is 0, it
-    knows them all. With no text it only looks."""
+    """The lakes' tables that have a column which holds the words, each with those columns; and by
+    its name alone one that no artifact names, as toft did not write it: nothing else finds that.
+
+    As far as is known: `left` tables are still to be looked into (null: how many is not known yet),
+    `lost` could not be, and the last look at all of them began `at`. Asked again until `left` is 0,
+    it knows them all. With no text it only looks."""
     if asked.given.get("type") not in (None, "", TABLE):
         return {"artifacts": [], "more": False, "left": 0, "lost": 0, "at": None}
     level = asked.given.get("level") or None
@@ -281,10 +283,12 @@ def _tables(asked: Asked, level: str, prefix: str) -> Rows:
 
 
 def _table(asked: Asked, found: Found, words: list[str], prefix: str) -> Report:
-    table, shown = found.table, found.columns[:COLUMNS]
+    table = found.table
+    columns = found.columns or table.columns  # what it has, when it was found by its name alone
+    shown = columns[:COLUMNS]
     # a table that toft did not write has no artifact, and is opened by its name
     id_ = None if table.artifact_id is None else prefix + own_part(table.artifact_id)
-    name = shown[0][0]
+    name = found.columns[0][0] if found.columns else ""
     return _line(
         asked,
         TABLE,
@@ -292,7 +296,7 @@ def _table(asked: Asked, found: Found, words: list[str], prefix: str) -> Report:
         highlighted(name, words, starts=True) or name,
     ) | {
         "columns": [{"name": name, "type": type_} for name, type_ in shown],
-        "more_columns": len(found.columns) - len(shown),
+        "more_columns": len(columns) - len(shown),
     }
 
 

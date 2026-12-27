@@ -349,6 +349,18 @@ def test_a_table_is_found_by_a_column_and_says_its_type(start):
     assert one["more_columns"] == 1 and said["more"] is True
 
 
+@pytest.mark.parametrize("typed", ["sales.other", "other", "Sales.Oth", "other sales"])
+def test_a_table_that_toft_did_not_write_is_found_by_its_name_and_says_its_first_columns(
+    start, typed
+):
+    """No artifact names it, so nothing else finds it by that."""
+    said = told(start(LAKE), "columns", f"text={quote(typed)}&part=true")
+    (one,) = said["artifacts"]
+    assert (one["id"], one["name"], one["type"]) == (None, "sales.other", "lake_table")
+    assert [column["name"] for column in one["columns"]] == ["id", "customer_id", "customer"]
+    assert (one["more_columns"], one["snippet"]) == (2, "")
+
+
 def test_the_columns_are_looked_at_before_anything_is_typed(start):
     up = start(LAKE)
     said = told(up, "columns", "")

@@ -56,7 +56,8 @@ class Table:
 
 @dataclass(frozen=True)
 class Found:
-    """A table that holds every word, one at least in a column: those columns, the best first."""
+    """A table that holds every word: the columns that do, the best first; none when its name alone
+    does, which finds a table that no artifact names."""
 
     table: Table
     columns: tuple[tuple[str, str], ...]
@@ -183,7 +184,9 @@ class Columns:
 
     def find(self, level: str, words: Sequence[str]) -> list[Found]:
         """The tables of `level` that hold every one of `words` (`folded`), in their own name or a
-        column's, one of them at least in a column's; the best first."""
+        column's; the best first. One that an artifact names is found by its name among those, so
+        here only when one of the words at least is in a column's; any other (toft did not write
+        it) is found by its name too, and that comes before a column."""
         mine = self._levels.get(level)
         if mine is None or not words:
             return []
@@ -191,11 +194,11 @@ class Columns:
         ranked = []
         for table in [*mine.tables.values()]:
             in_name = {word for word in words if word in folded(table.name)}
-            if all(word in in_name or word in table.plain for word in words) and any(
-                word in table.plain for word in words
-            ):
+            in_columns = {word for word in words if word in table.plain}
+            is_called = table.artifact_id is None and in_name.issuperset(words)
+            if is_called or (in_columns and in_name.union(in_columns).issuperset(words)):
                 rank, columns = _best(table, words, whole)
-                ranked.append((rank, table.name, Found(table, columns)))
+                ranked.append(((not is_called, *rank), table.name, Found(table, columns)))
         ranked.sort(key=lambda one: one[:2])
         return [found for _, _, found in ranked]
 
@@ -232,4 +235,4 @@ def _best(
 
     held = [one for one in table.columns if any(word in folded(one[0]) for word in words)]
     held.sort(key=rank)
-    return rank(held[0]), tuple(held)
+    return rank(held[0]) if held else (0, True), tuple(held)

@@ -80,7 +80,10 @@ address for good, stop the console and delete `console.json`.
     rest, up to four of each, and one that comes late goes under what is there, so no line moves
     under your hand. A place that can't be looked into, as when its search index was damaged, is named with how
     to mend it, and the others show. An edit of a query that you did not save is not looked into. At most 500,000
-    columns are kept: past that it says how many tables were not looked into.
+    columns are kept: past that it says how many tables were not looked into. A table that was just written is
+    found within 2 seconds; with thousands of tables, or on a slow disk, it can take up to 30, and as long as it
+    isn't found a line says as of when the tables are known. One that toft did not write is found by its name as
+    well: it says "no artifact", and opens on its page under Lakes.
   - *When nothing matches*, what is called nearly so is offered, for three letters or more. Only the arrows
     pick one, never `Enter` by itself.
   - *It begins things in plain words*: New task, New note, New document, New design, New query, New initiative,
@@ -115,8 +118,10 @@ address for good, stop the console and delete `console.json`.
 - **Search and commands** (screen 4) is the same on a page of its own, with filters. It shows the
   best 200 matches, then as many each of the SQL, the tasks and the columns with the line that matched, and
   its filters say how many each leaves (`35+`: that many or more, when there are more than were counted). A table
-  that toft did not write has no tags and no day here, so such a filter leaves it out, and the page says so. A query, a task and a table have no kind and no stage, so none of them
-  stands there while one of those is picked; the page says so. What you type to look for something is in
+  that toft did not write is found by its name and by its columns, and says that it has no artifact: so it
+  has no tags and no day, a filter by one of these leaves it out, and the page says so. A query, a task and
+  a table have no kind and no stage, so none of them stands there while one of those is picked; the page
+  says so. What you type to look for something is in
   no address, here and on every other screen, as it may be words of a text that is yours alone. It
   is kept with the page's step in the browser's history, so back, forward and a reload find it
   again, and a bookmark opens the page without it. The filters you pick are in the address.

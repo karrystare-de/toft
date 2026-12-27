@@ -56,7 +56,7 @@ function heldOf(all: Answers, ...ends: string[]) {
 it('shows the line of the SQL, how far a task is and what a column holds, with what matched, and opens each', async () => {
   const page = await box()
   await look(page, 'orders')
-  expect(groups(page)).toEqual(['In the SQL of queries', 'Tasks', 'Tables with such a column as of 15:55'].map((name) => expect.stringContaining(name.split(' as of')[0] ?? '')))
+  expect(groups(page)).toEqual(['In the SQL of queries', 'Tasks', 'Tables in the lakes as of 15:55'].map((name) => expect.stringContaining(name.split(' as of')[0] ?? '')))
   expect(lines(page)).toEqual([
     expect.stringMatching(/^late rates ?Line 12: JOIN sales\.orders o ON o\.id = 1 ?query$/),
     expect.stringMatching(/^Call the shop ?ask about the orders ?task$/),
@@ -80,13 +80,27 @@ it('says when a task is due, that one is over, and what a table has besides', as
     [`${LEVEL}/search/columns`]: columns([table('sales.lines', { more_columns: 2 }), table('raw.orders', { id: null, columns: [{ name: 'orders', type: 'string' }, { name: 'orders_at', type: 'timestamp' }] })], { left: 0, lost: 1 }),
   })
   await look(page, 'orders')
-  expect(said(page.all('.palette-list .palette-hint'))).toEqual(['query', 'task · 3 days late', 'task · tomorrow', 'task · waiting', 'task · done', 'table', 'table'])
+  expect(said(page.all('.palette-list .palette-hint'))).toEqual(['query', 'task · 3 days late', 'task · tomorrow', 'task · waiting', 'task · done', 'table', 'table · no artifact'])
   expect(lines(page).at(-2)).toContain('orders_id int64 and 2 more')
   expect(lines(page).at(-1)).toContain('orders string · orders_at timestamp')
   expect(groups(page).at(-1)).toContain('1 table can’t be read')
   while (!marked(page).includes('raw.orders')) await page.press('ArrowUp')
   await page.press('Enter')
   expect(at()).toBe('/l/acme/lakes/raw.orders') // no artifact, but a table
+})
+it('says of a table that toft did not write what it has, that it has no artifact, and leads to its page', async () => {
+  const odd = table('raw.orders', { id: null, snippet: '', columns: [{ name: 'id', type: 'int64' }, { name: 'day', type: 'date' }], more_columns: 3 })
+  const none = { [`${LEVEL}/search/sql`]: found(), [`${LEVEL}/search/tasks`]: found(), [`${LEVEL}/search/columns`]: columns([odd]) }
+  const page = await box(none)
+  await look(page, 'raw.orders')
+  expect(groups(page)).toEqual([expect.stringMatching(/^Tables in the lakes/)])
+  expect(lines(page)).toEqual([expect.stringMatching(/^raw\.orders ?id int64 · day date and 3 more ?table · no artifact$/)])
+  await page.press('Enter')
+  expect(at()).toBe('/l/acme/lakes/raw.orders')
+  close()
+  const other = await open('/l/acme/search', { ...ANSWERS, ...none }, { text: 'raw.orders' })
+  await later(1500)
+  expect(said(other.all('main .result'))).toEqual([expect.stringMatching(/^raw\.orders ?lake_table ?no artifact.*id int64 · day date and 3 more$/)])
 })
 it('marks what was found of a word that was pasted with its signs', async () => {
   const page = await box({ [`${LEVEL}/search/sql`]: found(query('orders_id by hand', { snippet: '' })) })
@@ -291,7 +305,7 @@ describe('one that is slow', () => {
       // four of a kind in the box: a better one that comes later pushes none away
       expect(names()).toEqual(['a.1', 'a.2', 'Call', ...(isBox ? ['a.0', 'a.3'] : ['a.0', 'a.3', 'a.4'])])
       const heads = said(isBox ? page.all('.palette-group') : page.all('main h2'))
-      expect(heads.filter((head) => /such a column/.test(head))).toEqual([expect.stringMatching(/^Tables with/), expect.stringMatching(/^More tables with/)])
+      expect(heads.filter((head) => /in the lakes/.test(head))).toEqual([expect.stringMatching(/^Tables/), expect.stringMatching(/^More tables/)])
       close()
     }
   })

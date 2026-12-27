@@ -8681,6 +8681,9 @@ marked line says, and who types a name gets what they got before.
   as the box opens, and the box says how far it is. At most 500,000 columns are kept, some 80 MB: a level that nobody
   asked of for a minute gives its room to the one that is looked at, and of one that is larger by itself the box
   says how many tables were not looked into.
+- **A table that toft did not write** has no artifact, so nothing else knows it by its name: it is found among the
+  tables by that alone, before those with such a column, says "no artifact" and its first columns, and opens on its
+  page under Lakes, as any table does.
 - **Called nearly so** is offered only when nothing at all matches, at most two, and never marked by itself.
 - **The acts** are one table (`console/src/begins.ts`). Each goes to its page's address and presses that page's own
   button as soon as it can be pressed, so a form is the same from here as from there, and nothing is made by the

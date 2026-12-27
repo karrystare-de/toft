@@ -19,13 +19,15 @@ class Lakes:
 
     def __init__(self, tables: dict[str, list[str]], at_once: int = 500) -> None:
         self.tables, self.at_once = tables, at_once
+        self.unnamed: set[str] = set()  # those that no artifact names
         self.marks = dict.fromkeys(tables, "1")
         self.asked: list[tuple[str, dict[str, Any]]] = []
 
     def __call__(self, operation: str, **params: Any) -> dict[str, Any]:
         self.asked.append((operation, params))
         if operation == "dataset.tables":
-            rows = [{"table": name, "artifact_id": f"id of {name}"} for name in self.tables]
+            ids = {name: f"id of {name}" for name in self.tables if name not in self.unnamed}
+            rows = [{"table": name, "artifact_id": ids.get(name)} for name in self.tables]
             return {"tables": rows}
         told = []
         for name, mark in list(zip(params["tables"], params["marks"], strict=True))[: self.at_once]:
@@ -76,6 +78,22 @@ def test_a_table_is_found_by_a_column_and_not_by_its_name_alone():
     assert found(known) == {} and found(known, "customer", level="beta") == {}
     (one, _) = known.find("acme", ["customer"])
     assert (one.table.artifact_id, one.columns[0]) == ("id of sales.visits", ("customer", "int64"))
+
+
+def test_a_table_without_an_artifact_is_found_by_its_name_alone_before_what_has_such_a_column():
+    """Nothing else knows it by its name; one with an artifact is found by that."""
+    known = Columns()
+    lakes = Lakes({**SALES, "sales.odd": [], "raw.visitors": ["customers", "id"]})
+    lakes.unnamed = {"sales.customers", "sales.odd"}
+    known.look("acme", lakes)
+    assert found(known, "customers") == {"sales.customers": [], "raw.visitors": ["customers"]}
+    assert found(known, "sales.cust") == {"sales.customers": []}
+    assert found(known, "cust", "sales") == {
+        "sales.customers": [], "sales.orders": ["customer_id"],
+        "sales.visits": ["customer", "old_customer_id"],
+    }  # fmt: skip
+    assert found(known, "odd") == {"sales.odd": []}  # which can not be looked into
+    assert found(known, "orders") == {} and found(known, "sales.customers", "zzyzx") == {}
 
 
 def test_a_look_goes_on_where_the_last_one_stopped():
