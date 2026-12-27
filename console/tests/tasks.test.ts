@@ -827,6 +827,16 @@ describe('the filters', () => {
     await page.press('Alt+X')
     expect(window.location.search).toBe('?show=list')
   })
+  it('have a task that waits until today not among those due today, as Next has it, but in this week', async () => {
+    const page = await show([task('mine', { due: TODAY }), task('waits', { status: 'waiting', due: TODAY, waiting_for: 'Bo' })], {}, '?show=list')
+    const pick = (name: string) => page.click(page.the('.choice', name).querySelector('input') as HTMLElement)
+    expect(page.the('section[aria-label=Next]', '').textContent).toContain('1 due today, 1 to chase')
+    expect([page.the('.choice', 'Today').textContent, page.the('.choice', 'This week').textContent]).toEqual(['Today1', 'This week2'])
+    await pick('Today')
+    expect(rows(page)).toEqual(['mine'])
+    await pick('This week')
+    expect(rows(page)).toEqual(['mine', 'waits'])
+  })
   it('have a task that waits among the late in no list, and its card says since when it is to chase', async () => {
     const waits = task('past', { status: 'waiting', due: '2026-12-18', waiting_for: 'Bo' })
     const page = await show([...SOME, waits])
