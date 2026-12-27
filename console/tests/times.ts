@@ -18,9 +18,10 @@ export function oddTimes(root: ParentNode & Node, exact = false): string[] {
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   for (let node = walk.nextNode(); node; node = walk.nextNode()) {
     const [text, holds] = [node.nodeValue ?? '', node.parentElement]
+    if (LEFT.test(text)) odd.push(`“${text.trim()}” is not drawn`)
     if (!holds || holds.closest(NOT_OURS)) continue
     const wrong = [
-      [AGO, 'is no moment'], [LEFT, 'is not drawn'], [BY_HAND, 'is written by hand'], ...(exact ? [] : [[SECONDS, 'has seconds']]),
+      [AGO, 'is no moment'], [BY_HAND, 'is written by hand'], ...(exact ? [] : [[SECONDS, 'has seconds']]),
     ] as [RegExp, string][]
     for (const [looks, why] of wrong) if (looks.test(text)) odd.push(`“${text.trim()}” ${why}`)
     if (FORM.test(text) && !WHOLE.test(holds.closest('[title]')?.getAttribute('title') ?? '')) odd.push(`“${text.trim()}” has no whole moment on hover`)

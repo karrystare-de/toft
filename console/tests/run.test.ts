@@ -52,6 +52,7 @@ describe('a run’s page', () => {
     expect(said(page)).toMatchObject({
       Run: 'R', Module: 'dataset', Tenant: 'acme', 'Runs in': 'runtime spark', Environment: 'prod', Took: '7s',
       'Started from': 'orders.ipynb', Session: 'S',
+      Started: expect.stringMatching(/^today \d\d:00:00$/), Ended: expect.stringMatching(/^today \d\d:00:07$/), // this page alone has the seconds
     })
     expect(page.the('dd span', 'orders.ipynb').title).toBe('D:\\work\\orders.ipynb') // whole, in its tip
     expect(page.the('dd a', 'S').getAttribute('href')).toBe('/l/acme/sessions')

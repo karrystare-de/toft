@@ -8,6 +8,7 @@ import { createApp, h, nextTick } from 'vue'
 import TimedWords from '../src/components/TimedWords.vue'
 import TimeOf from '../src/components/TimeOf.vue'
 import { clockOf, followDay, midnight, plainly, timed, when, wholeMoment } from '../src/time'
+import { REAL } from './answers'
 import { later, open, settled } from './page'
 import { FURTHER, leave } from './states'
 import { oddTimes } from './times'
@@ -99,6 +100,18 @@ it.each(FURTHER)('$name: each moment has the one form', { timeout: 30_000 }, asy
   await go(page)
   await later(500)
   expect(oddTimes(document.body, /\/runs\/[^/?]+/.test(address))).toEqual([])
+})
+
+it('a page that is open over midnight says yesterday of what was today', async () => {
+  const page = await open('/l/acme/presets', { '/api/levels/acme/presets': REAL.presets })
+  await settled()
+  const said = () => page.all('main time').map((one) => one.textContent?.split(' ')[0])
+  expect(said()).toEqual(expect.arrayContaining(['today']))
+  vi.setSystemTime(Date.now() + 86_400_000)
+  document.dispatchEvent(new Event('visibilitychange'))
+  await nextTick()
+  expect(said()).toEqual(expect.arrayContaining(['yesterday']))
+  expect(said()).not.toContain('today')
 })
 
 it('no page reads the hours of a moment itself, or cuts them out of a text', () => {

@@ -585,9 +585,9 @@ aside.document-panel { width: 320px; padding: 12px; gap: 10px; border-left: 1px 
 .version.on { border-color: var(--accent); }
 .version:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* the design space */
-.designs { min-width: 800px; table-layout: fixed; }
+.designs { min-width: 760px; table-layout: fixed; }
 .designs th:nth-child(2) { width: 104px; }
-.designs th:nth-child(3) { width: 14%; }
+.designs th:nth-child(3) { width: 12%; }
 .designs th:nth-child(4) { width: 9%; }
 .designs th:nth-child(5), .designs th:nth-child(7) { width: var(--moment); }
 .designs th:nth-child(6) { width: 118px; }
