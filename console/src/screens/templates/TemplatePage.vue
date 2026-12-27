@@ -120,7 +120,7 @@ async function useHere(): Promise<void> {
       <div class="row top">
         <div class="grow">
           <div class="row tight">
-            <LevelDot :personal="working.isTheirs || level === 'personal'" :read-only="working.isTheirs" />
+            <LevelDot :personal="working.isTheirs || level === 'personal'" said />
             <h1>{{ capital(called) }}</h1>
             <span class="pill is-quiet">template</span>
             <span v-if="page.own" class="pill template-own">{{ working.isTheirs ? 'Personal' : here }}’s own</span><span v-else class="pill is-quiet">built in</span>

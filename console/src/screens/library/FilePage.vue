@@ -185,7 +185,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
             <StatusPill v-if="file.status !== 'active'" :status="file.status" />
           </div>
           <div class="row tight muted">
-            <LevelDot :personal="theirs || level === 'personal'" :read-only="theirs" />
+            <LevelDot :personal="theirs || level === 'personal'" said />
             <span>{{ theirs ? 'Personal' : name }} · {{ visible(file.type) }} · {{ file.size }}<template v-if="picture"> · {{ picture }}</template></span>
           </div>
         </div>

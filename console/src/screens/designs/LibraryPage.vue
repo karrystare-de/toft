@@ -103,7 +103,6 @@ const initiatives = computed(() => {
 const LEVELS = computed((): Choice[] => [{ value: '', label: 'All' }, { value: 'tenant', label: name.value }, { value: 'personal', label: 'Personal' }])
 
 const HEADS = [['Design', 'title', 'ascending'], ['Stage', 'stage', 'ascending'], ['Initiative', null], ['Project', null], ['Baseline', null], ['Checklist', 'checklist', 'descending'], ['Updated', '', 'descending']] as const
-const isPersonals = (line: Line) => inTenant.value && line.level === 'personal'
 const day = (iso: string | null) => monthDay(wholeMoment(iso).slice(0, 10), midnight())
 const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` : 'the last version')
 </script>
@@ -166,10 +165,10 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
             <tr v-for="line in rows" :key="line.id" :data-row="line.id">
               <td>
                 <div class="named">
-                  <LevelDot :personal="line.level === 'personal'" :read-only="isPersonals(line)" />
+                  <LevelDot :personal="line.level === 'personal'" />
                   <span class="design-name">
                     <RouterLink class="strong" :title="line.title.length > 60 ? visible(titleOf(line)) : undefined" :to="pageIn(level, 'design', line.id)">{{ visible(titleOf(line)) }}</RouterLink>
-                    <span class="muted small">{{ visible(line.template) }}{{ isPersonals(line) ? ' · Personal, read-only' : '' }}</span>
+                    <span class="muted small">{{ visible(line.template) }}</span>
                   </span>
                   <StatusPill v-if="line.status !== 'active'" :status="line.status" />
                 </div>
@@ -192,7 +191,7 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
           <div class="row"><b class="grow"><StagePill :stage="stage" /></b><span class="count">{{ count }}</span></div>
           <div v-for="line in cards" :key="line.id" class="card design-card" :data-row="line.id">
             <div class="named">
-              <LevelDot :personal="line.level === 'personal'" :read-only="isPersonals(line)" />
+              <LevelDot :personal="line.level === 'personal'" />
               <RouterLink class="strong" :to="pageIn(level, 'design', line.id)">{{ visible(titleOf(line)) }}</RouterLink>
             </div>
             <span class="muted small">{{ visible(line.template) }}</span>

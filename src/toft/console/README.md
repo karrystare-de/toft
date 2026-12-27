@@ -54,7 +54,9 @@ address for good, stop the console and delete `console.json`.
   runs.
   - *Which one you are in* shows in its colour: on the square with its number, on its name, on the line
     under the header, and on the browser tab's icon, which is the tenant's first letter. The name
-    stands beside the colour everywhere. A square is a level; a round dot says how a run is.
+    stands beside the colour everywhere. A square is a level; a round dot says how a run went, or that it
+    goes on, and nothing else has one. What is Personal's has a lock and its name in a tenant, as it can
+    only be read there.
   - *Its number is its key*: `Alt`+`1` is personal, `Alt`+`2` the first tenant, `Alt`+`0` Global. A
     tenant keeps its number for good, so a tenant that comes or is archived moves no key. From 10 on
     there is none, and Ctrl+K finds the level by part of its name.
@@ -130,8 +132,8 @@ address for good, stop the console and delete `console.json`.
   no address, here and on every other screen, as it may be words of a text that is yours alone. It
   is kept with the page's step in the browser's history, so back, forward and a reload find it
   again, and a bookmark opens the page without it. The filters you pick are in the address.
-- **Tools** (screen 26) lists every operation by module, and every kit, with a mark on what changes
-  things or asks twice; one that changes something only when a param asks it to says which ("reads;
+- **Tools** (screen 26) lists every operation by module, and every kit, with a pen on what changes
+  things and the words on what asks twice; one that changes something only when a param asks it to says which ("reads;
   --repair changes"). `Alt`+`Q` finds one by its name, a kit's subject, what its module is about, or
   its help; `Enter` opens the first. Above it are the level's presets, the one that ran last first,
   with what each asks for and how it went, and the operations that were used lately.

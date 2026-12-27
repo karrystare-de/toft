@@ -32,7 +32,7 @@ const closed = computed(() => (props.one.closed_at ? near(midnight(new Date(prop
   <div class="initiative">
     <div class="what">
       <div class="named">
-        <LevelDot :personal="one.level === 'personal'" :read-only="personal" />
+        <LevelDot :personal="one.level === 'personal'" />
         <RouterLink class="strong" :to="page">{{ nameOf(one) }}</RouterLink>
       </div>
       <div class="goal">{{ visible(one.goal) }}</div>

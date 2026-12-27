@@ -3,6 +3,7 @@
 import { shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
+import StatusDot from '../../components/StatusDot.vue'
 import { pageIn, withQuery } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -23,7 +24,7 @@ usePoll<RunPage>({
   <section class="card">
     <h2>Running jobs</h2>
     <div v-for="run in said?.runs.slice(0, SHOWN)" :key="run.run_id" class="row tight">
-      <span class="dot on" />
+      <StatusDot status="running" />
       <RouterLink class="grow" :to="pageIn(level, 'runs', run.run_id)">{{ visible(run.operation) }}<template v-if="run.about"> {{ visible(run.about) }}</template></RouterLink>
       <span class="muted small" :title="wholeMoment(run.started_at)">began {{ ago(run.started_at) }}</span>
     </div>

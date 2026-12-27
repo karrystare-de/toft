@@ -91,7 +91,7 @@ const shown = computed({
         v-for="one in picks" :id="optionId(one)" :key="one.key" class="palette-pick" :class="{ 'is-old': waiting }" role="option" :aria-disabled="waiting || undefined" :aria-selected="one === active"
         @mousedown.prevent @click="pick(one)"
       >
-        <LevelDot :personal="one.read_only" />
+        <LevelDot :personal="one.read_only" said />
         <span class="palette-label"><MarkedText :pieces="marked(one.name, wordsOf(typed))" /></span>
         <span class="palette-hint">{{ visible(one.type) }}</span>
       </span>

@@ -39,8 +39,8 @@ it('lists every design with its stage, its initiative, its project, its baseline
   expect(lines(page, 'tbody tr').map((said) => said?.replace(/\d+ h ago$/, ''))).toEqual([
     'Lake layoutdata modelcapturednonenone yetnone yet0 of /10 ticked',
     'Orders <b>extract</b>data pipelinedesignednoneorders-lakev2 · 22 Dec1 of /13 ticked',
-    'Personal read-only here Watermarkssystem · Personal, read-onlycapturednonenone yetnone yet1 of /12 ticked',
-    'Personal read-only here Refundssystem · Personal, read-onlycapturednonenone yetnone yet0 of /12 ticked',
+    'Personal read-only here Watermarkssystemcapturednonenone yetnone yet1 of /12 ticked',
+    'Personal read-only here Refundssystemcapturednonenone yetnone yet0 of /12 ticked',
     'Refunds at Contososystemcapturednonenone yetnone yet0 of /12 ticked',
     'Billing on ORA7systemcapturedMove <b>billing</b>none yetnone yet0 of /12 ticked',
   ])
@@ -82,7 +82,7 @@ it('says which initiatives a design belongs to, each a link, and when that is no
   expect(page.all('tbody td:nth-child(3) a').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
     ['Audit', '/l/acme/initiatives/A'], ['Audit', '/l/acme/initiatives/personal%3AB'],
   ])
-  expect(lines(page, 'tbody td:nth-child(3)')).toEqual(['Audit, Personal Audit', 'not known']) // a dot tells the two apart
+  expect(lines(page, 'tbody td:nth-child(3)')).toEqual(['Audit, Personal read-only here Audit', 'not known']) // the sign tells the two apart
 })
 
 it('is filtered by an initiative, or by none, and keeps one that is not there any more', async () => {

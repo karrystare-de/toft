@@ -171,7 +171,7 @@ async function begun(): Promise<void> {
                     <div>
                       <div class="row tight">
                         <RouterLink class="strong" :to="pageIn(level, 'library', line.id)">{{ visible(bareOf(line.title)) }}</RouterLink>
-                        <LevelDot v-if="isPersonals(line)" personal read-only />
+                        <LevelDot v-if="isPersonals(line)" personal />
                         <span v-if="line.missing" class="pill is-failed">file missing</span>
                         <StatusPill v-if="line.status !== 'active' && line.status !== 'trashed'" :status="line.status" />
                       </div>

@@ -344,7 +344,7 @@ async function copyEdited(): Promise<void> {
       <div class="row">
         <div class="stack grow query-head">
           <div class="row">
-            <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
+            <LevelDot :personal="personal || level === 'personal'" said />
             <h1 class="mono">{{ visible(query.name) }}</h1>
             <span class="pill is-quiet">query</span>
             <span class="pill is-quiet">{{ query.engine }}</span>

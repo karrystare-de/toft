@@ -128,7 +128,7 @@ const facts = computed(() => {
       </div>
       <div class="row" data-del>
         <div class="row grow">
-          <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
+          <LevelDot :personal="personal || level === 'personal'" said />
           <h1>{{ visible(artifact.name) }}</h1>
           <span class="pill is-quiet">{{ visible(artifact.type) }}</span>
           <StatusPill :status="artifact.status" />

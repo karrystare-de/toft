@@ -226,7 +226,7 @@ const said = computed(() => {
                 <span v-if="hit.status !== 'active'" class="pill" :class="`is-${hit.status}`">{{ visible(hit.status) }}</span>
                 <span v-if="far" class="muted small">{{ far }}</span>
                 <span class="result-where muted small" :title="hit.updated_at ? wholeMoment(hit.updated_at) : undefined">
-                  <LevelDot :personal="hit.read_only || props.level === 'personal'" :read-only="hit.read_only" />{{ levelName(hit.level) }}{{ hit.updated_at ? ` · ${ago(hit.updated_at)}` : '' }}
+                  <LevelDot :personal="hit.read_only || props.level === 'personal'" said />{{ levelName(hit.level) }}{{ hit.updated_at ? ` · ${ago(hit.updated_at)}` : '' }}
                 </span>
               </div>
               <div v-if="under.length" class="snippet"><MarkedText :pieces="under" /></div>

@@ -231,7 +231,7 @@ const openRun = () => run.value && router.push(pageIn(runsIn.value, 'runs', run.
       <div class="row">
         <div class="stack grow query-head">
           <div class="row">
-            <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
+            <LevelDot :personal="personal || level === 'personal'" said />
             <h1 class="mono">{{ visible(page.name) }}</h1>
             <span class="pill is-quiet">pipeline</span>
             <span class="pill is-quiet">rev {{ page.latest }}</span>

@@ -13,6 +13,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeptBox from '../../components/KeptBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
+import SavedSign from '../../components/SavedSign.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useKey } from '../../keys'
@@ -380,7 +381,7 @@ onBeforeUnmount(() => {
           <select aria-label="Rows at a time" :value="given.size" @change="setSize(Number(($event.target as HTMLSelectElement).value))"><option v-for="n in SIZES" :key="n" :value="n">{{ n }}</option></select>
         </label>
         <span class="scratch-acts">
-          <span class="save-line muted small" role="status" :title="keeper.state.keptAt ? wholeMoment(keeper.state.keptAt) : undefined"><span class="dot" :class="kept[0]" />{{ kept[1] }}</span>
+          <span class="save-line muted small" role="status" :title="keeper.state.keptAt ? wholeMoment(keeper.state.keptAt) : undefined"><SavedSign :look="kept[0]" />{{ kept[1] }}</span>
           <KeyButton act="keepVersion" :unavailable="whyNoName" @press="nameIt">Save as query…</KeyButton>
           <KeyButton act="doIt" look="main" :unavailable="whyNot ?? (starting ? 'It is being started' : null)" @press="run">{{ does }}</KeyButton>
         </span>

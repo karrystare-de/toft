@@ -20,7 +20,7 @@ const emit = defineEmits<{ saved: [] }>()
 <template>
   <div class="preset">
     <div class="named">
-      <LevelDot :personal="isPersonals(one) || level === 'personal'" :read-only="isPersonals(one)" />
+      <LevelDot :personal="isPersonals(one) || level === 'personal'" said />
       <RouterLink class="mono strong" :to="openNamed(level, 'preset', one.name)">{{ visible(one.name) }}</RouterLink>
     </div>
     <span v-if="one.description" class="clamped">{{ visible(one.description) }}</span>

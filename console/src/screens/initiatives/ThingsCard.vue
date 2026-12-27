@@ -64,7 +64,7 @@ const openThing = (thing: Thing) => openIn(props.level, thing)
         <div v-for="thing in kind.things" :key="thing.id" class="belongs">
           <span class="grow">
             <RouterLink :to="openThing(thing)">{{ nameOf(thing) }}</RouterLink>
-            <template v-if="isPersonals(thing) && !isPersonals(one)">{{ ' ' }}<LevelDot personal read-only /></template>
+            <template v-if="isPersonals(thing) && !isPersonals(one)">{{ ' ' }}<LevelDot personal /></template>
             {{ ' ' }}<span class="muted small">{{ aboutThing(thing) }}</span>
           </span>
           <KeyButton v-if="!fixed" alike look="bare" :label="`Take ${nameOf(thing)} out of this initiative`" :unavailable="going ? 'It is being taken out' : null" @press="drop(thing.id)">×</KeyButton>

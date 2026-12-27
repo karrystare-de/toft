@@ -160,7 +160,7 @@ const restore = (line: Line) => change(line.id, ['restore'], () => ({ text: `“
               <tr v-for="line in rows" :key="line.id" :data-row="line.id">
                 <td>
                   <div class="named">
-                    <LevelDot :personal="line.level === 'personal'" :read-only="inTenant && line.level === 'personal'" />
+                    <LevelDot :personal="line.level === 'personal'" />
                     <RouterLink class="strong" :title="line.title.length > 60 ? visible(titleOf(line)) : undefined" :to="openIn(level, { ...line, type: 'document' })">{{ visible(titleOf(line)) }}</RouterLink>
                     <StatusPill v-if="line.status !== 'active' && line.status !== 'trashed'" :status="line.status" />
                   </div>

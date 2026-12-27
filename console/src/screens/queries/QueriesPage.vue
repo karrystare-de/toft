@@ -127,7 +127,7 @@ const unlisted = computed(() => (library.value?.drafts ?? []).filter(({ of, stat
           <tr v-for="line in rows" :key="line.id" :data-row="line.id">
             <td>
               <div class="named">
-                <LevelDot :personal="isPersonals(line) || !inTenant" :read-only="isPersonals(line)" />
+                <LevelDot :personal="isPersonals(line) || !inTenant" said />
                 <RouterLink class="mono strong" :to="pageIn(level, 'queries', line.name)">{{ visible(line.name) }}</RouterLink>
                 <span v-if="hasDraft(line.id)" class="pill is-partial">edited, not saved</span>
                 <TagsCell v-if="line.tags.length" :tags="line.tags" />

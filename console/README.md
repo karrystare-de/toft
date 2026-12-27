@@ -282,6 +282,10 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 - **A text is read, and a sign seen**: 4.5 to 1 for a text on its ground, 3 to 1 for a dot, a line of a
   diagram and an edge that says a state. `tests/contrast.test.ts` takes the pairs from the rules in
   `style.css` and in the editor's looks, so a new rule needs no line there.
+- **A round dot is a run's**: `StatusDot` alone draws one, and `tests/dots.test.ts` refuses another. Anything
+  else is said by a word, or by a sign of its own shape (`ShapeIcon`), and nothing by its colour alone. Whose a
+  row is says `LevelDot`: Personal's has a lock and its name in a tenant, or with `said` the lock alone, where the
+  words beside it have the name (`personal:orders`). `SavedSign` says whether what was typed is kept.
 - **A button is a `KeyButton`**, and shows its key. It names its act, never a key: `act="rename"` has
   F2 from `src/acts.ts`, the one place where keys stand, so one act has one key on every screen. A
   button in every row is `alike` and has none, or `in-row="tomorrow"`: the key of that act presses the

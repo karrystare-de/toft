@@ -2,6 +2,7 @@
 // Whether what was typed is kept, in a line that is always there.
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { awayIn, isAwayNow } from '../../api'
+import SavedSign from '../../components/SavedSign.vue'
 import { UNTAKEN } from '../../editor/load'
 import { ago } from '../../time'
 import type { Keeper } from './keeper'
@@ -34,5 +35,5 @@ const line = computed<[look: 'good' | 'busy' | 'bad', text: string]>(() => {
 </script>
 
 <template>
-  <span class="save-line muted small"><span class="dot" :class="line[0]" />{{ line[1] }}</span>
+  <span class="save-line muted small"><SavedSign :look="line[0]" />{{ line[1] }}</span>
 </template>

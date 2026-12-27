@@ -159,7 +159,7 @@ const size = computed(() => {
       <TrashNote v-else-if="trashed" ref="trashNote" :title="title" :until="document.restore_by" :unavailable="notActive(level) ?? making" @restore="acts.restore" />
       <div class="row" data-del>
         <div class="row grow">
-          <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
+          <LevelDot :personal="personal || level === 'personal'" said />
           <NameForm v-if="renaming" label="Its title" does="Rename" :begin="title" @save="rename" @cancel="renamed" />
           <h1 v-else>{{ visible(title) }}</h1>
           <StatusPill v-if="document.status !== 'active'" :status="document.status" />

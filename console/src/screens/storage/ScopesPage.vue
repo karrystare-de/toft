@@ -81,9 +81,9 @@ const making = ref(false)
           <tr v-for="{ scope, theirs, fixed } in rows" :key="scope.id" :data-row="scope.id">
             <td>
               <div class="named">
-                <LevelDot v-if="theirs" personal />
+                <LevelDot v-if="theirs" personal said />
                 <RouterLink class="mono" :title="scope.name.length > 60 ? visible(scope.name) : undefined" :to="pageIn(level, 'storage', 'scopes', addressOf(scope.name, theirs))">{{ visible(scope.name) }}</RouterLink>
-                <span v-if="fixed" class="lock" :title="fixed"><ShapeIcon shape="lock" /><span class="hidden">read-only here</span></span>
+                <span v-if="fixed && !theirs" class="lock" :title="fixed"><ShapeIcon shape="lock" /><span class="hidden">read-only here</span></span>
                 <span v-if="scope.discard_problem" class="pill is-failed" title="toft could not remove it: its page and Doctor say how it goes">{{ visible(scope.discard_problem) }}</span>
               </div>
               <div v-if="scope.purpose" class="muted under clamped">{{ visible(scope.purpose) }}</div>

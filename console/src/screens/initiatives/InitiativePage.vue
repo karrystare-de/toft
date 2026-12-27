@@ -135,7 +135,7 @@ const facts = computed(() => {
       <div class="row top" data-del>
         <div class="stack grow heading">
           <div class="row">
-            <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
+            <LevelDot :personal="personal || level === 'personal'" said />
             <h1>{{ title }}</h1>
             <span class="pill is-quiet">initiative</span>
             <span class="pill" :class="`initiative-${one.status}`">{{ NAMES[one.status].toLowerCase() }}</span>

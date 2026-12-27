@@ -59,7 +59,7 @@ onMounted(() => { if (wasMadeNow(props.one.id)) focusFrom(adds.value?.field ?? n
       >
       <div class="grow">
         <RouterLink class="plain strong" :class="{ muted: isClosed(task) }" :to="openIn(level, { id: task.id, type: 'task' })">{{ titleOf(task) }}</RouterLink>
-        <template v-if="isPersonals(task) && !isPersonals(one)">{{ ' ' }}<LevelDot personal read-only /></template>
+        <template v-if="isPersonals(task) && !isPersonals(one)">{{ ' ' }}<LevelDot personal /></template>
         <div v-if="about(task)" class="muted small">{{ about(task) }}</div>
       </div>
       <span v-if="isClosed(task)" class="muted small">{{ lower(task.status) }} {{ closedDay(task, today) }}</span>

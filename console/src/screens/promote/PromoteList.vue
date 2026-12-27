@@ -158,7 +158,7 @@ const cannot = computed(() => {
             <tr v-for="copy in past.copies" :key="copy.id" :data-row="copy.id">
               <td>
                 <span class="named">
-                  <LevelDot personal :read-only="copy.name !== null" />
+                  <LevelDot personal said />
                   <RouterLink v-if="copy.name !== null" :class="{ mono: !isTitle(copy.type) }" :to="openIn(level, copy)">{{ visible(copy.name) }}</RouterLink>
                   <span v-else class="muted mono">{{ visible(copy.id) }}</span>
                 </span>

@@ -156,7 +156,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
       <div class="row top">
         <div class="stack grow query-head">
           <div class="row">
-            <LevelDot :personal="theirs || level === 'personal'" :read-only="theirs" />
+            <LevelDot :personal="theirs || level === 'personal'" said />
             <h1 class="mono">{{ visible(name) }}</h1>
             <span class="pill is-quiet">lake table</span>
             <span class="pill" :class="`class-${table.classification}`">{{ table.classification }}</span>

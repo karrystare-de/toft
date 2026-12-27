@@ -145,7 +145,7 @@ const facts = computed(() => {
       </div>
       <div class="row">
         <div class="row grow">
-          <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
+          <LevelDot :personal="personal || level === 'personal'" said />
           <NameForm v-if="renaming" label="Title" does="Rename" :begin="title" @save="rename" @cancel="close('rename')" />
           <h1 v-else>{{ title }}</h1>
           <span class="pill is-quiet">{{ task.part_of ? 'subtask' : 'task' }}</span>

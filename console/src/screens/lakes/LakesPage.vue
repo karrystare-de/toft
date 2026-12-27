@@ -132,7 +132,7 @@ function goesBy({ fact, judged }: Line): string {
       <p v-if="left" class="muted small" role="status">Asking about {{ many(left, 'more table') }}…</p>
       <section v-for="part in parts" :key="part.lake.alias" class="lake" :aria-label="visible(part.lake.alias)">
         <div class="row tight">
-          <LevelDot :personal="part.lake.personal || level === 'personal'" :read-only="part.lake.personal" />
+          <LevelDot :personal="part.lake.personal || level === 'personal'" said />
           <h2 class="mono">{{ visible(part.lake.alias) }}</h2>
           <span class="pill" :class="`class-${part.lake.classification}`">{{ part.lake.classification }}</span>
           <span v-if="part.lake.archived" class="pill is-quiet">archived</span>

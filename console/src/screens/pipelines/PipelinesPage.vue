@@ -132,7 +132,7 @@ const barsSaid = (line: Line) => before(line).map(({ started_at: moment, status 
             <tr v-for="line in rows" :key="line.id" :data-row="line.id">
               <td>
                 <div class="named">
-                  <LevelDot :personal="theirs(line) || level === 'personal'" :read-only="theirs(line)" />
+                  <LevelDot :personal="theirs(line) || level === 'personal'" said />
                   <RouterLink class="mono strong" :to="at(line)">{{ visible(line.name) }}</RouterLink>
                   <span class="muted small">rev {{ line.rev }}</span>
                 </div>

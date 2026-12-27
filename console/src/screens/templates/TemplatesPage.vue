@@ -68,7 +68,7 @@ function besides({ fields, fill_ins: fillIns }: Line): string {
           <thead><tr><th v-for="head in ['Kind', 'A new one starts with', 'Whose', 'Use here']" :key="head" scope="col">{{ head }}</th></tr></thead>
           <tbody data-rows="personals">
             <tr v-for="one in found.personal" :key="one.name" :data-row="one.name">
-              <td><LevelDot personal read-only /> <RouterLink class="strong" :to="addressOf(one)">{{ visible(capital(bare(one.name))) }}</RouterLink></td>
+              <td><LevelDot personal /> <RouterLink class="strong" :to="addressOf(one)">{{ visible(capital(bare(one.name))) }}</RouterLink></td>
               <td>{{ startsOf(one) || 'no section' }}<div v-if="besides(one)" class="muted small">{{ besides(one) }}</div></td>
               <td><span class="muted">Personal’s own</span></td>
               <td><span v-if="one.here?.is_copy" class="muted">copied here</span><KeyButton v-else alike small :unavailable="cannot(one.here) ?? making" @press="use(one.id ?? '', one.name)">Use here<span class="hidden">: {{ visible(bare(one.name)) }}</span></KeyButton></td>
