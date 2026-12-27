@@ -122,6 +122,7 @@ class List(BackupHandler):
             "left_out": int,
             "replaced": bool,
             "elsewhere": bool,
+            "needs_passphrase": bool,
         }
     }
 

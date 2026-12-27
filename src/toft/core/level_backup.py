@@ -102,6 +102,7 @@ FORMAT, SCHEMA = "toft-backup", 1
 MANIFEST_MAX = 8 * 1024 * 1024  # bytes; a manifest names scopes and profiles, never files
 SECRETS_MAX = 64 * 1024 * 1024  # more than the vault takes back
 SETTINGS_MAX = 8 * 1024 * 1024
+CATALOG_MAX = 64 * 1024 * 1024  # of a catalog that is read into memory: a small module's
 MARK_MAX = 20  # characters of a tenant's number or colour
 NAMED = 200  # how many of the things left out a manifest names; it counts them all
 SPARE = 32 * 1024 * 1024  # room a copy wants beside its own size
@@ -148,7 +149,7 @@ class Manifest:
     needs_secret: tuple[str, ...]
     settings: Mapping[str, int]  # how many values each setting has: what they are is told nowhere
     settings_sha256: str
-    secrets_sha256: str | None  # None: a replaced level whose vault could not be read
+    secrets_sha256: str | None  # None: a replaced level that was set aside without its secrets
     listing_sha256: str | None  # None: a replaced level that was not read through yet
     left_out: tuple[LeftOut, ...] = ()
     left_out_count: int = 0
@@ -159,6 +160,12 @@ class Manifest:
     @property
     def whole(self) -> bool:
         return self.left_out_count == 0
+
+    @property
+    def has_secrets(self) -> bool:
+        """Whether the vault's export is in it, which its passphrase opens. A replaced level may
+        be without: its secrets are in the OS keyring alone."""
+        return self.secrets_sha256 is not None
 
     def text(self) -> bytes:
         body = asdict(self)
@@ -842,7 +849,7 @@ class Level:
 
 
 def read_secrets(backup: Backup) -> bytes | None:
-    """The vault's export in `backup`, or None for a replaced level that has none.
+    """The vault's export in `backup`, or None when it has none (`Manifest.has_secrets`).
     BACKUP_DAMAGED unless it is the one that was made."""
     digest = backup.manifest.secrets_sha256
     return None if digest is None else _read(backup, SECRETS, digest, SECRETS_MAX, "secrets")
@@ -854,14 +861,25 @@ def read_settings(backup: Backup) -> bytes:
     return _read(backup, SETTINGS, backup.manifest.settings_sha256, SETTINGS_MAX, "settings")
 
 
-def _read(backup: Backup, file: str, digest: str, most: int, what: str) -> bytes:
+def read_catalog(backup: Backup, name: str) -> bytes | None:
+    """The bytes of catalog `name` in `backup`, for a look into it that changes nothing
+    (`Catalog.in_memory`), or None when it has none. BACKUP_DAMAGED unless they are the ones that
+    were backed up; of a replaced level that was not read through yet, nothing tells."""
+    held = next((c for c in backup.manifest.catalogs if c.name == name), None)
+    if held is None:
+        return None
+    file, what = f"{CATALOGS}/{name}{SUFFIX}", f"{name} catalog's bytes"
+    return _read(backup, file, held.sha256 or None, CATALOG_MAX, what)
+
+
+def _read(backup: Backup, file: str, digest: str | None, most: int, what: str) -> bytes:
     try:
         with open_plain(long_form(backup.folder / file)) as fh:
             data = fh.read(most + 1)
     except OSError as exc:
         failed = damaged(f"its {what} can't be read ({type(exc).__name__})")
         raise not_read(exc, file, failed) from None
-    if hashlib.sha256(data).hexdigest() != digest:
+    if len(data) > most or digest not in (None, hashlib.sha256(data).hexdigest()):
         raise damaged(f"its {what} are not the ones that were backed up")
     return data
 

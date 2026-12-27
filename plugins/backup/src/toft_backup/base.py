@@ -110,6 +110,15 @@ def skips_of(scopes: Mapping[str, Sequence[str]]) -> Skips:
     )
 
 
+def without_them(backup: str) -> str:
+    """The way to restore `backup` for who lost its passphrase, and what it costs."""
+    return (
+        "To restore everything but the logins' passwords and keys, without a passphrase: toft "
+        f"backup restore {backup} --without-secrets. A login whose secret is not in this "
+        "computer's keyring then needs it set again."
+    )
+
+
 def needed(passphrase: str | None, operation: str) -> str:
     """The passphrase, or PASSPHRASE_REQUIRED."""
     if passphrase:
@@ -142,6 +151,7 @@ def line(backup: Backup, level: Level) -> dict[str, Any]:
         "left_out": m.left_out_count,
         "replaced": m.replaced,
         "elsewhere": not level.is_from_here(backup),
+        "needs_passphrase": m.has_secrets,  # else there is nothing in it to open
     }
 
 

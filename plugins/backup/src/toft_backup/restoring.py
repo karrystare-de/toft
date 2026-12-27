@@ -6,14 +6,23 @@ is set aside, never deleted."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
 from toft.contracts import Issue, Status
-from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.level_backup import Backup, Holds, Level, read_secrets, read_settings
+from toft.core.errors import ErrorCategory, HandlerError, add_hint
+from toft.core.level_backup import (
+    Backup,
+    Holds,
+    Level,
+    read_catalog,
+    read_secrets,
+    read_settings,
+)
 from toft.core.level_copy import UNREADABLE, Skips, carry_over
+from toft.core.level_swap import Unfinished
 from toft.core.personal import MISSING
 from toft.core.sizes import Progress
 from toft.dispatch import Outcome, Request
@@ -25,20 +34,22 @@ from toft_backup.base import (
     now,
     refuse_lacking,
     skips_of,
+    without_them,
 )
 from toft_backup.holders import holders, in_use
 from toft_backup.params import RestoreParams, TakeSecretParams
 
 SECRETS, SETTINGS = "vault.restore_secrets", "tenant.restore_settings"
+SECRETS_HERE = "vault.secrets_here"
 
 
 @dataclass(frozen=True)
 class Checked:
-    """A backup that can be restored: the passphrase that opens its `secrets` (None without a
-    vault), its settings, and the tenant's number and colour (`mark`)."""
+    """A backup that can be restored: the passphrase that opens its `secrets`, which are None when
+    the restore brings none back; its settings, and the tenant's number and colour (`mark`)."""
 
     backup: Backup
-    passphrase: str
+    passphrase: str | None
     secrets: bytes | None
     settings: bytes
     mark: Mapping[str, Any]
@@ -49,7 +60,8 @@ class Restore(BackupHandler):
 
     The level as it is now is kept: toft backup list shows it as `replaced`, and restoring that
     one undoes this. Runtimes are built again from their runtime.toml when they are next used.
-    Nobody else may have the level open: another session, a job, JupyterLab."""
+    Nobody else may have the level open: another session, a job, JupyterLab. Without the
+    passphrase, --without-secrets restores everything but the logins' passwords and keys."""
 
     name = "backup.restore"
     asks_first = (
@@ -61,21 +73,34 @@ class Restore(BackupHandler):
     needs_level_alone = True
     level_may_be_gone = True
     history_keys = (
-        "name", "replaced", "replaced_level", "catalogs", "files", "secrets", "size", "dry_run",
+        "name", "replaced", "replaced_level", "catalogs", "files", "secrets", "without_secrets",
+        "size", "dry_run",
     )  # fmt: skip
 
     def on_handle(self, request: Request[RestoreParams]) -> Outcome:
         p = request.params
+        if p.passphrase and p.without_secrets:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "pass a passphrase or without_secrets, not both",
+                "Leave --without-secrets out to have the logins' passwords and keys back too, or "
+                "--passphrase to restore without them.",
+            )
         level = self.level()
         backup = level.get(p.name)
         if not (p.dry_run or p.incomplete):
             refuse_lacking(backup)
-        passphrase = p.passphrase if p.dry_run else needed(p.passphrase, "restore NAME")
-        blob = read_secrets(backup)
+        passphrase, blob = p.passphrase or None, None
         stay: list[str] = []
-        if passphrase and blob is not None:  # a wrong one ends it here
-            tried = self.context.dispatch(SECRETS, blob, passphrase=passphrase, dry_run=True)
-            stay = tried.report["kept"]
+        if not p.without_secrets and backup.manifest.has_secrets:
+            with _or_without_them(backup):
+                if not p.dry_run:
+                    passphrase = needed(passphrase, f"restore {backup.name}")
+                blob = read_secrets(backup)
+                if passphrase:  # a wrong one ends it here
+                    args = {"passphrase": passphrase, "dry_run": True}
+                    stay = self.context.dispatch(SECRETS, blob, **args).report["kept"]
         settings = read_settings(backup)
         mark = {"number": backup.manifest.number, "colour": backup.manifest.colour}
         would = self.context.dispatch(SETTINGS, settings, name=level.name, **mark, dry_run=True)
@@ -84,12 +109,17 @@ class Restore(BackupHandler):
             raise in_use(found)
         level.refuse_blocked()
         level.room_to_restore(backup)
-        report = self.report(backup, level, dry_run=p.dry_run)
-        if p.dry_run or passphrase is None:
+        report = self.report(backup, level, dry_run=p.dry_run) | {"without_secrets": blob is None}
+        if p.dry_run:
             busy = (Issue.from_error(in_use(found)),) if found else ()
             gone = (*_taken_off(would.report["removed"], None), *would.warnings)
             known = (*self.of_backup(backup), *_unchecked(backup))
             kept = _kept(stay, backup.name, restored=False)
+            if blob is None:
+                logins, kept = self.logins(backup, restored=False)
+                report |= {"secrets": 0, **logins}
+                if passphrase is None:
+                    kept = (*kept, *self.left_here(restored=False))
             return Outcome(report=report, warnings=(*busy, *known, *gone, *kept))
         checked = Checked(backup, passphrase, blob, settings, mark)
         return self.restore(request, level, checked, report)
@@ -147,7 +177,7 @@ class Restore(BackupHandler):
         """Stage the backup, close the level, set aside what it is now, swap, put the settings
         and secrets back, and read through what was set aside. An error before the swap leaves
         the level as it was."""
-        backup, passphrase = checked.backup, checked.passphrase
+        backup, brings = checked.backup, checked.secrets is not None
         classes, skips = self.classes(), self.skips()
         size = backup.manifest.bytes + level.measure(skips).bytes
         progress, unchecked = Progress(size), _unchecked(backup)
@@ -157,15 +187,15 @@ class Restore(BackupHandler):
                 if not request.params.incomplete:
                     refuse_lacking(backup)  # only now it is known
             level.stage(swap, backup, classes, progress.add)
-            swap.close(backup.name)
+            swap.close(backup.name, secrets=brings)
             if found := holders(self.context, request):  # again: nobody can come in now
                 raise in_use(found)
-            holds, noted = self.today(passphrase, skips)
+            holds, noted = self.today(checked.passphrase, skips)
             aside = level.set_aside(swap, holds, now())
             unread = carry_over(swap.catalogs, swap.today, classes)
             swap.swap(holds.skips.stores)
-            gone, refused = self.put_settings_back(checked.settings, checked.mark)
-            secrets, problems = self.put_secrets_back(checked.secrets, holds.secrets, passphrase)
+            gone, refused = self.put_settings_back(checked)
+            secrets, problems = self.put_secrets_back(checked, holds.secrets)
             problems = [*refused, *problems]
             if problems:
                 swap.stop()
@@ -173,9 +203,14 @@ class Restore(BackupHandler):
                 swap.finish()
             unread_through = self.read_through(level, aside, progress)
             progress.finish()
+        logins: tuple[Issue, ...] = ()
+        if not brings:  # last: a keyring that asks its owner something holds nobody up
+            found_here, logins = self.logins(backup, restored=True)
+            secrets |= found_here
         # the words first: the console's notice has the first alone, and they can wait an hour
         warnings = [
-            *gone, *self.of_backup(backup), *unchecked, *noted, *secrets.pop("warnings", ()),
+            *gone, *self.of_backup(backup), *unchecked, *logins, *noted,
+            *secrets.pop("warnings", ()),
             *_kept(secrets["kept_secrets"], backup.name, restored=True),
             *_unread(unread), *unread_through,
         ]  # fmt: skip
@@ -217,49 +252,91 @@ class Restore(BackupHandler):
                 raise
             return Skips()
 
-    def today(self, passphrase: str, skips: Skips) -> tuple[Holds, tuple[Issue, ...]]:
+    def today(self, passphrase: str | None, skips: Skips) -> tuple[Holds, tuple[Issue, ...]]:
         """What makes the level as it is now a backup too. A catalog that can't be read is no
         reason to stop: it may be why the level is restored. Nor is a profile of it that has lost
         its secret one to warn of: the command to set it would write over the restored one's. Of a
-        level that is gone there are the settings, which the tenant list has."""
+        level that is gone there are the settings, which the tenant list has. Without a passphrase
+        its secrets are in no copy: they stay where they are, and nothing writes over them."""
+        if passphrase is not None:
+            try:
+                return self.holds(passphrase, skips)[0], ()
+            except HandlerError as exc:
+                if exc.code not in UNREADABLE:
+                    raise
+        return Holds(secrets=b"", skips=skips, **self.settings()), self.left_here(restored=True)
+
+    def left_here(self, *, restored: bool) -> tuple[Issue, ...]:
+        """SECRETS_NOT_SET_ASIDE: the level as it is now is kept without a copy of the secrets that
+        its profiles have, and where they are. Nothing of a level that has none, or is gone."""
         try:
-            return self.holds(passphrase, skips)[0], ()
+            names = self.with_secret()
         except HandlerError as exc:
             if exc.code not in UNREADABLE:
                 raise
             if exc.code == MISSING:
-                return Holds(secrets=b"", skips=skips, **self.settings()), ()
-        lost = Issue(
-            "SECRETS_NOT_SET_ASIDE",
-            "the vault's catalog can't be read, so the level as it was is kept without its secrets",
-            "They stay in the OS keyring, under the ids of its profiles: the restore writes over "
-            "none that is not the backup's own.",
+                return ()
+            why = "the vault's catalog can't be read, so the level as it was is kept without its"
+            stay = "They stay in the OS keyring, under the ids of its profiles: the restore writes "
+            stay += "over none that is not the backup's own."
+            return (Issue("SECRETS_NOT_SET_ASIDE", f"{why} secrets", stay),)
+        if not names:
+            return ()
+        return (
+            Issue(
+                "SECRETS_NOT_SET_ASIDE",
+                f"the level as it was {'is' if restored else 'would be'} kept without a copy of "
+                f"the secrets that {len(names)} of its profile(s) have",
+                "They stay in the OS keyring of this computer, and this restore changes none of "
+                "them. So here it needs no passphrase to go back to that level: toft backup list "
+                "shows it as replaced.",
+            ),
         )
-        return Holds(secrets=b"", skips=skips, **self.settings()), (lost,)
 
-    def put_settings_back(
-        self, settings: bytes, mark: Mapping[str, Any]
-    ) -> tuple[tuple[Issue, ...], list[Issue]]:
+    def logins(self, backup: Backup, *, restored: bool) -> tuple[dict[str, Any], tuple[Issue, ...]]:
+        """What a restore that brings no secret back leaves its profiles with: which have theirs in
+        this computer's keyring, and the command that sets each other's. Before the restore the
+        backup's own catalog says whose they are, as the level may have others by the same names."""
+        none = {"secrets_here": [], "without_secret": [], "set_secret": [], "secrets_untold": []}
+        image = None if restored else read_catalog(backup, "vault")
+        if image is None and not restored:
+            return none, ()
+        got = self.context.dispatch(SECRETS_HERE, image, check=False)
+        if not got.ok:  # a damaged catalog: the restore says so, or has said it
+            return none, got.errors
+        here, lacks, untold = (got.report[key] for key in ("here", "lacks", "untold"))
+        found = {
+            "secrets_here": here,
+            "without_secret": list(lacks),
+            "set_secret": [{"profile": n, "command": c} for n, c in lacks.items()],
+            "secrets_untold": untold,
+        }
+        said = tuple(_untold(w, untold) for w in got.warnings)
+        return found, (*_to_set(lacks, backup, restored=restored), *said)
+
+    def put_settings_back(self, checked: Checked) -> tuple[tuple[Issue, ...], list[Issue]]:
         """The settings, number and colour as the backup has them: what to know of it, and what
         failed, which is told, not raised, as for the secrets."""
-        got = self.context.dispatch(SETTINGS, settings, check=False, name=self.tenant.name, **mark)
+        args = {"name": self.tenant.name, **checked.mark}
+        got = self.context.dispatch(SETTINGS, checked.settings, check=False, **args)
         if not got.ok:
-            return (), [_again(e) for e in got.errors]
+            return (), _again(got.errors, checked)
         command = f"toft tenant undo-settings {self.tenant.name} {got.report['undo']}"
         return (*_taken_off(got.report["removed"], command), *got.warnings), []
 
     def put_secrets_back(
-        self, blob: bytes | None, before: bytes, passphrase: str
+        self, checked: Checked, before: bytes
     ) -> tuple[dict[str, Any], list[Issue]]:
         """Each secret under its profile's id, but over none that isn't in the export of the level
         as it was (`before`): what came of it, and what failed. The level is the backup's by now,
         so a failure is told, not raised."""
         none = {"secrets": 0, "kept_secrets": []}
-        if blob is None:
+        if checked.secrets is None:
             return none, []
-        got = self.context.dispatch(SECRETS, (blob, before), check=False, passphrase=passphrase)
+        args = {"passphrase": checked.passphrase}
+        got = self.context.dispatch(SECRETS, (checked.secrets, before), check=False, **args)
         if not got.ok:
-            return none, [_again(e) for e in got.errors]
+            return none, _again(got.errors, checked)
         found = {
             "secrets": len(got.report["restored"]),
             "kept_secrets": got.report["kept"],
@@ -267,18 +344,21 @@ class Restore(BackupHandler):
             "without_secret": got.report["without_secret"],
             "warnings": got.warnings,
         }
-        return found, [_again(e) for e in got.errors]
+        return found, _again(got.errors, checked)
 
 
 class TakeSecret(BackupHandler):
-    """Take one profile's secret from a backup, in place of the one the OS keyring has now.
+    """Take one profile's secret from a backup, in place of the one the OS keyring has now; or,
+    without a profile, those of every profile that has none.
 
     A restore writes over no secret that the level as it was had not: it names the profile, and
-    this takes the backup's."""
+    this takes the backup's. After a restore --without-secrets it has all that are missing back,
+    once the passphrase is found."""
 
     name = "backup.take_secret"
     asks_first = (
-        "The secret that the OS keyring has for the profile now is replaced, and can't be had back."
+        "The secret that the OS keyring has for the profile now is replaced, and can't be had "
+        "back. Without a profile, only those that have none get the backup's."
     )
     params_cls = TakeSecretParams
     safety_tier = "S2"
@@ -287,17 +367,68 @@ class TakeSecret(BackupHandler):
     def on_handle(self, request: Request[TakeSecretParams]) -> Outcome:
         p = request.params
         backup = self.level().get(p.name)
-        passphrase = needed(p.passphrase, "take-secret NAME PROFILE")
+        passphrase = needed(p.passphrase, "take-secret NAME")
         blob = read_secrets(backup)
         if blob is None:
             raise HandlerError(
                 ErrorCategory.NOT_FOUND,
                 "SECRET_NOT_IN_BACKUP",
-                "the backup has no secrets: the level's vault could not be read when it was made",
-                "They are in the OS keyring. Take a secret from another backup: toft backup list.",
+                "the backup has no secrets in it: a restore set that level aside without them",
+                "They stayed in the OS keyring of the computer it was on. Take a secret from "
+                "another backup: toft backup list.",
             )
-        self.context.dispatch(SECRETS, blob, passphrase=passphrase, profile=p.profile)
-        return Outcome(report={"name": backup.name, "profile": p.profile})
+        if p.profile is not None:
+            self.context.dispatch(SECRETS, blob, passphrase=passphrase, profile=p.profile)
+            return Outcome(report={"name": backup.name, "profile": p.profile})
+        # beside no other export: what the keyring has is then newer for all toft knows, and stays
+        got = self.context.dispatch(SECRETS, (blob, b""), check=False, passphrase=passphrase)
+        report = {"name": backup.name}
+        if got.report:
+            report |= {"restored": got.report["restored"], "kept_secrets": got.report["kept"]}
+        kept = _kept(report.get("kept_secrets", ()), backup.name, restored=True)
+        return Outcome(got.status, report, (*got.warnings, *kept), got.errors)
+
+
+@contextmanager
+def _or_without_them(backup: Backup) -> Iterator[None]:
+    """A refusal over the backup's secrets says how to restore the rest without them."""
+    try:
+        yield
+    except HandlerError as exc:
+        add_hint(exc, without_them(backup.name))
+        raise
+
+
+def _to_set(lacks: Mapping[str, str], backup: Backup, *, restored: bool) -> tuple[Issue, ...]:
+    """NEEDS_SECRET: the profiles whose secret is not on this computer, by the command that sets
+    each."""
+    if not lacks:
+        return ()
+    commands = "; ".join([*lacks.values()][:3]) + (" (and so on)" if len(lacks) > 3 else "")
+    found = (
+        f". Once the passphrase is found, this takes all that are missing: toft backup "
+        f"take-secret {backup.name}"
+    )
+    return (
+        Issue(
+            "NEEDS_SECRET",
+            f"{len(lacks)} profile(s) {'are' if restored else 'would be'} left without the secret "
+            f"they need: {', '.join(lacks)}",
+            f"Set each one's secret: {commands}{found if backup.manifest.has_secrets else ''}",
+        ),
+    )
+
+
+def _untold(warning: Issue, names: Sequence[str]) -> Issue:
+    """The keyring's own refusal, with the profiles that it leaves in doubt."""
+    if not names:
+        return warning
+    return Issue(
+        warning.code,
+        f"{warning.message}, so toft can't tell whether {len(names)} profile(s) have their secret "
+        f"on this computer: {', '.join(names)}",
+        f"{warning.hint} Then toft vault doctor names those that need it set again.",
+    )
 
 
 def _kept(names: Sequence[str], backup: str, *, restored: bool) -> tuple[Issue, ...]:
@@ -333,12 +464,13 @@ def _unchecked(backup: Backup) -> tuple[Issue, ...]:
     )
 
 
-def _again(error: Issue) -> Issue:
+def _again(errors: Sequence[Issue], checked: Checked) -> list[Issue]:
+    left = Unfinished(checked.backup.name, checked.secrets is not None)
     fix = (
-        "The catalogs and files are restored. Once it is fixed, restore again to put the secrets "
-        "and settings back too."
+        "The catalogs and files are restored. Once it is fixed, restore again to put the "
+        f"{left.waits_for} back too: {left.command}"
     )
-    return Issue(error.code, error.message, f"{error.hint or ''} {fix}".strip())
+    return [Issue(e.code, e.message, f"{e.hint or ''} {fix}".strip()) for e in errors]
 
 
 def _taken_off(count: int, undo: str | None) -> tuple[Issue, ...]:

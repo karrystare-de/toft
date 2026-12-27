@@ -226,6 +226,7 @@ class SecretsHere(StoreHandler):
     name = "vault.secrets_here"
     params_cls = NoParams
     safety_tier = "S0"
+    level_may_be_gone = True
     reads_only = True
     hidden = True
     child_only = True

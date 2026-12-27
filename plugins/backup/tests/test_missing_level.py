@@ -235,6 +235,7 @@ def test_no_other_operation_says_that_it_runs_in_a_missing_level():
     every: list[type[Handler]] = [h for spec in MODULES for h in spec.handlers]
     assert sorted(h.name for h in every if h.level_may_be_gone) == [
         "backup.list", "backup.restore", "storage.temp_held", "vault.restore_secrets",
+        "vault.secrets_here",
     ]  # fmt: skip
 
 
