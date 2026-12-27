@@ -6,7 +6,9 @@ import { failureOf, get, inLevel, type Issue } from '../../api'
 import { besidesReport, hadRows } from '../../brokenrows'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import LevelDot from '../../components/LevelDot.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import WarningList from '../../components/WarningList.vue'
 import { runKey, useClaims } from '../../following'
@@ -14,7 +16,7 @@ import { notActive, pageIn } from '../../levels'
 import { tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { wholeMoment } from '../../time'
+import { timed } from '../../time'
 import { useTitle } from '../../title'
 import { undoRun } from '../../undoing'
 import { useKept } from '../../visits'
@@ -62,8 +64,8 @@ const summary = computed(() => {
     ['Run', of.run_id],
     ['Module', of.module],
     ['Tenant', of.level === 'personal' ? 'personal' : (of.tenant ?? '–')],
-    ['Started', wholeMoment(of.started_at)],
-    ['Ended', of.finished_at ? wholeMoment(of.finished_at) : '–'],
+    ['Started', timed(of.started_at)],
+    ['Ended', timed(of.finished_at)],
     ['Took', of.duration ?? '–'],
     ['Runs in', ranIn(of)],
     ['Environment', of.environment ?? '–'],
@@ -164,7 +166,7 @@ async function copy(): Promise<void> {
         <section class="card" aria-label="Summary">
           <h2>Summary</h2>
           <dl>
-            <template v-for="[name, value] in summary" :key="name"><dt>{{ name }}</dt><dd>{{ value }}</dd></template>
+            <template v-for="[name, value] in summary" :key="name"><dt>{{ name }}</dt><dd><TimedWords :text="value ?? ''" exact /></dd></template>
             <dt>Started from</dt>
             <dd>
               <StartedFrom :of="run" />
@@ -234,7 +236,7 @@ async function copy(): Promise<void> {
               <span class="muted">{{ visible(artifact.type ?? 'artifact') }}</span>
               <RouterLink v-if="artifact.name !== null" :to="openIn(level, artifact)">{{ visible(artifact.name) }}</RouterLink>
               <template v-else>{{ visible(artifact.id) }}</template>
-              <span v-if="artifact.read_only" class="muted">personal, read-only</span>
+              <LevelDot v-if="artifact.read_only" personal />
               <span v-else-if="artifact.name === null" class="muted">gone</span>
             </span>
           </div>

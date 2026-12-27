@@ -7,6 +7,7 @@ import { useKey } from '../src/keys'
 import { GLOBAL } from '../src/screens'
 import { addresses, all, SAMPLES, SCREENS } from './addresses'
 import { addressesSeen, close, later, open, settled } from './page'
+import { oddTimes } from './times'
 
 afterEach(close)
 /** What a person may write in: not a day, a number or a choice. */
@@ -41,13 +42,14 @@ const [, letters = ''] = /A letter alone is ([^.]*)\./.exec(readme.replace(/\s+/
 const LETTERS = [...letters.matchAll(/`([A-Z])`/g)].map(([, key]) => key).sort()
 const isLetter = (key: string) => /^[A-Z]$/.test(key)
 
-it.each(addresses)('$address: every button shows its key, no key is twice, and a letter alone is one the README names', async ({ path, address, typed, answers }) => {
+it.each(addresses)('$address: every button shows its key, no key is twice, a letter alone is one the README names, and each moment has the one form', async ({ path, address, typed, answers }) => {
   const built = SCREENS.some((screen) => screen.pages?.some((page) => page.path === path))
   expect(!built || path in SAMPLES, `give ${path} its line in SAMPLES`).toBe(true)
   const page = await all(address, answers, typed)
   const buttons = page.all('button')
   expect(buttons.length).toBeGreaterThan(5)
   for (const button of buttons) expect(button.querySelector('kbd'), button.textContent ?? '').not.toBeNull()
+  expect(oddTimes(document.body, path === 'runs/:runId'), 'a moment is shown by TimeOf').toEqual([])
   const keys = keysOf(page)
   expect(keys.filter((key, at) => keys.indexOf(key) < at)).toEqual([])
   expect(keys.filter((key) => isLetter(key) && !LETTERS.includes(key))).toEqual([])

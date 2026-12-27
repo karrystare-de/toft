@@ -7,13 +7,13 @@ import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { useKey } from '../../keys'
 import { pageIn } from '../../levels'
 import { asItIs } from '../../looking'
 import { usePoll } from '../../poll'
 import { inRow } from '../../rows'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
 import OnWhat from './OnWhat.vue'
 import { runsKnown } from './rows'
 import type { LastText } from './shapes'
@@ -53,7 +53,7 @@ const line = (sql: string) => visible(sql.slice(0, 500).replace(/\s+/g, ' ').tri
               <KeyButton in-row="open" look="bare" :unavailable="text.whole ? null : 'A password was left out of it: type it anew'" @press="emit('put', text)"><span class="mono ran-line" :title="visible(text.sql.slice(0, 2000))">{{ line(text.sql) }}</span></KeyButton>
             </td>
             <td><template v-if="text.profile">{{ visible(text.profile) }}{{ ' ' }}</template><OnWhat :lakes="!text.profile" :environment="text.environment" :production="text.environment === 'prod'" /></td>
-            <td :title="wholeMoment(text.started_at)">{{ ago(text.started_at) }}</td>
+            <td><TimeOf :at="text.started_at" /></td>
             <td><StatusPill :status="text.status" /></td>
           </tr>
         </tbody>

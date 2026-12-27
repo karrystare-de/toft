@@ -9,6 +9,7 @@ import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { Failure } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useKey } from '../../keys'
 import { notActive, pageIn } from '../../levels'
@@ -16,7 +17,6 @@ import { asItIs } from '../../looking'
 import { MOMENT } from '../../moment'
 import { inRow } from '../../rows'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
 import { openIn } from '../artifacts/address'
 import { canBeOther } from '../inbox/sorting'
 import type { Capture } from '../inbox/shapes'
@@ -126,7 +126,7 @@ defineExpose({ box: () => card.value?.box })
           <div :key="one.id" class="week-row" :data-row="one.id" data-del="row">
             <div class="grow">
               <RouterLink class="plain strong" :to="openIn(level, { ...one, status: 'active' })">{{ visible(one.name) }}</RouterLink>
-              <div class="muted small" :title="wholeMoment(one.captured)">{{ visible(one.kind) }}, captured {{ ago(one.captured) }}</div>
+              <div class="muted small">{{ visible(one.kind) }}, captured <TimeOf :at="one.captured" /></div>
             </div>
             <KeyButton in-row="giveDay" small :unavailable="canBeOther(one) ? stopped(one.id) : 'A file stays a file: sort it in the Inbox'" @press="askTaskDay(one)">Plan…<span class="hidden">: make {{ visible(one.name) }} a task for a day</span></KeyButton>
             <KeyButton in-row="remove" small :unavailable="stopped(one.id)" @press="emit('remove', one)">Delete <span class="hidden">{{ visible(one.name) }}</span></KeyButton>

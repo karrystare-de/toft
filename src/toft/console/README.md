@@ -50,11 +50,13 @@ address for good, stop the console and delete `console.json`.
 
 - **Levels.** The switcher has personal, every tenant, and Global. The page's address names the
   level (`/l/acme/runs`), and everything a page asks is asked of that level's session. A personal
-  artifact seen from a tenant says `personal, read-only`. Global shows counts, never a tenant's
+  artifact seen from a tenant says **Personal**, with a lock. Global shows counts, never a tenant's
   runs.
   - *Which one you are in* shows in its colour: on the square with its number, on its name, on the line
     under the header, and on the browser tab's icon, which is the tenant's first letter. The name
-    stands beside the colour everywhere. A square is a level; a round dot says how a run is.
+    stands beside the colour everywhere. A square is a level; a round dot says how a run went, or that it
+    goes on, and nothing else has one. What is Personal's has a lock and its name in a tenant, as it can
+    only be read there.
   - *Its number is its key*: `Alt`+`1` is personal, `Alt`+`2` the first tenant, `Alt`+`0` Global. A
     tenant keeps its number for good, so a tenant that comes or is archived moves no key. From 10 on
     there is none, and Ctrl+K finds the level by part of its name.
@@ -63,6 +65,10 @@ address for good, stop the console and delete `console.json`.
     screen you are on. The key of the level you are in goes to the screen's list.
   - *Archived tenants* stand under **More**, with the day they were archived. Their keys and Ctrl+K
     open them too, and the one you are in stands in the row.
+- **Times.** A moment is written one way on every page: `today 09:58`, `yesterday 17:52`, `24 Dec 06:30`,
+  and `24 Dec 2025` when it is of another year and half a year away or more. Rest the mouse on it for the
+  whole of it, with its seconds. They stand on the page of a run alone. What goes on says how long
+  (`began today 15:29, for 3h07m`), and an open session what it has left. The clock is your computer's.
 - **Ctrl+K**, on every page, opens any artifact, screen or other level by part of its name, any
   document by the words of its text, and any operation. What a name matches comes first; of the
   eight it shows, at least four are for texts that match, each with the words around them. When one
@@ -131,8 +137,8 @@ address for good, stop the console and delete `console.json`.
   no address, here and on every other screen, as it may be words of a text that is yours alone. It
   is kept with the page's step in the browser's history, so back, forward and a reload find it
   again, and a bookmark opens the page without it. The filters you pick are in the address.
-- **Tools** (screen 26) lists every operation by module, and every kit, with a mark on what changes
-  things or asks twice; one that changes something only when a param asks it to says which ("reads;
+- **Tools** (screen 26) lists every operation by module, and every kit, with a pen on what changes
+  things and the words on what asks twice; one that changes something only when a param asks it to says which ("reads;
   --repair changes"). `Alt`+`Q` finds one by its name, a kit's subject, what its module is about, or
   its help; `Enter` opens the first. Above it are the level's presets, the one that ran last first,
   with what each asks for and how it went, and the operations that were used lately.
@@ -974,7 +980,7 @@ address for good, stop the console and delete `console.json`.
   tenant: the latest revision, how the last run went and the ones before it, and the tables each writes.
   What failed is first, and the newest of those stands above the list with why. The filter
   (`Alt`+`Q`) finds part of a name, a description, a table or a saved query. **Inputs** says what is
-  newer than the last good run read, as `Inputs newer: sales.orders, 09:02`, and **Inputs newer**
+  newer than the last good run read, as `Inputs newer: sales.orders, today 09:02`, and **Inputs newer**
   shows those alone. toft can't tell it of a database, an address or a file: the list says so, and the
   filter says how many it leaves out ([pipeline](../../../plugins/pipeline/README.md) has every case).
   Nothing is started.

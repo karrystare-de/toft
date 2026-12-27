@@ -4,11 +4,11 @@ import { computed, shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { labelOf, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import RunsTabs from './RunsTabs.vue'
 import type { PresetLine } from './shapes'
@@ -43,7 +43,7 @@ const isPersonals = (one: PresetLine) => one.name.startsWith('personal:')
               <div v-if="one.about" class="muted under">{{ visible(one.about) }}</div>
             </td>
             <td>{{ visible(one.description ?? '–') }}</td>
-            <td :title="wholeMoment(one.saved_at)">{{ startedAt(one.saved_at) }}</td>
+            <td><TimeOf :at="one.saved_at" /></td>
           </tr>
         </tbody>
       </table>

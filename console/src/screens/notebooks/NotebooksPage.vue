@@ -10,6 +10,7 @@ import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { followLost } from '../../focus'
 import { usePartKeys } from '../../keys'
@@ -17,7 +18,7 @@ import { labelOf, notActive, pageIn } from '../../levels'
 import { tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
+import { wholeMoment } from '../../time'
 import { make } from '../search/started'
 import { enter, follow, labs, places, saveAll, wanted } from './frames'
 import NotebookJobs from './NotebookJobs.vue'
@@ -153,7 +154,7 @@ usePartKeys({
       <div class="grow">
         <h1 ref="heading" tabindex="-1">Notebooks</h1>
         <div class="muted" :title="server ? wholeMoment(server.since) : undefined">
-          <template v-if="server">JupyterLab for {{ name }} · running since {{ startedAt(server.since) }} · rooted at the notebooks scope · kernels on main’s Python, locked to {{ name }}</template>
+          <template v-if="server">JupyterLab for {{ name }} · running since <TimeOf :at="server.since" /> · rooted at the notebooks scope · kernels on main’s Python, locked to {{ name }}</template>
           <template v-else-if="server === undefined">Asking whether JupyterLab runs for {{ name }}…</template>
         </div>
       </div>

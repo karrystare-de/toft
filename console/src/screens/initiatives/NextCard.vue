@@ -4,12 +4,13 @@ import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { focusFrom } from '../../focus'
 import { visible } from '../../text'
 import { openIn } from '../artifacts/address'
 import AddLine from '../tasks/AddLine.vue'
 import DuePill from '../tasks/DuePill.vue'
-import { closedDay, fixedAt, isClosed, isPersonals, lower, many, titleOf, type Typed } from '../tasks/tasks'
+import { fixedAt, isClosed, isPersonals, lower, many, titleOf, type Typed } from '../tasks/tasks'
 import { wasMadeNow } from './fresh'
 import { isEnded, tally, type TaskLine, type Whole } from './initiatives'
 
@@ -59,10 +60,10 @@ onMounted(() => { if (wasMadeNow(props.one.id)) focusFrom(adds.value?.field ?? n
       >
       <div class="grow">
         <RouterLink class="plain strong" :class="{ muted: isClosed(task) }" :to="openIn(level, { id: task.id, type: 'task' })">{{ titleOf(task) }}</RouterLink>
-        <template v-if="isPersonals(task) && !isPersonals(one)">{{ ' ' }}<LevelDot personal read-only /></template>
+        <template v-if="isPersonals(task) && !isPersonals(one)">{{ ' ' }}<LevelDot personal /></template>
         <div v-if="about(task)" class="muted small">{{ about(task) }}</div>
       </div>
-      <span v-if="isClosed(task)" class="muted small">{{ lower(task.status) }} {{ closedDay(task, today) }}</span>
+      <span v-if="isClosed(task)" class="muted small">{{ lower(task.status) }} <TimeOf :at="task.closed_at" /></span>
       <DuePill v-else :task="task" :today="today" />
     </div>
     <p v-if="!shown.length">{{ none }}</p>

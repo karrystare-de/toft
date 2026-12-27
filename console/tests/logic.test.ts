@@ -5,7 +5,6 @@ import {
 } from '../src/screens/runs/log'
 import { bare, folded, holds, marked, wordsOf } from '../src/marks'
 import { visible } from '../src/text'
-import { startedAt } from '../src/time'
 import words from './words.json'
 
 describe('visible: text of another program, shown as it is', () => {
@@ -80,17 +79,6 @@ describe('the stretch of a log the page holds', () => {
     expect(at(now)).toEqual([0, 10 * lines.length])
     now = appended(now, part(lines, 10 * lines.length))
     expect(at(now)).toEqual([lines.length, 11 * lines.length])
-  })
-})
-
-describe('when a run started', () => {
-  const now = new Date('2026-12-22T15:00:00')
-  it('says the time for one of today, and the day for another', () => {
-    expect(startedAt('2026-12-22T09:05:07', now)).toBe('09:05:07')
-    expect(startedAt('2026-12-21T09:05:07', now)).toBe('21 Dec 09:05')
-    expect(startedAt('2025-12-21T09:05:07', now)).toBe('21 Dec 2025')
-    expect(startedAt(null, now)).toBe('–')
-    expect(startedAt('nonsense', now)).toBe('–')
   })
 })
 

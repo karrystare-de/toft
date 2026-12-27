@@ -2,10 +2,11 @@
 // What the parts of screen 33 share: the level's storage and Doctor in one line, and the tabs.
 import { computed, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
+import TimedWords from '../../components/TimedWords.vue'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
-import { startedAt } from '../../time'
+import { timed } from '../../time'
 import { useBackups } from './backups'
 import type { useLook } from './doctor'
 import type { useScopes } from './scopes'
@@ -28,7 +29,7 @@ const line = computed(() => {
     `${humanSize(props.storage.used.value ?? 0)} used${scopes.value?.left ? ' so far' : ''}`,
   ]
   if (going.value) said.push('Doctor is looking')
-  else if (look.value) said.push(`Doctor found ${found.value || 'nothing'} at ${startedAt(look.value.at)}`)
+  else if (look.value) said.push(`Doctor found ${found.value || 'nothing'}, ${timed(look.value.at)}`)
   return said.join(' · ')
 })
 const heading = useTemplateRef('heading')
@@ -39,7 +40,7 @@ defineExpose({ focus: () => heading.value?.focus() })
   <div class="row">
     <div class="grow">
       <h1 ref="heading" tabindex="-1">Storage, Doctor and backups</h1>
-      <div class="muted">{{ line || `Asking for the scopes of ${name}…` }}</div>
+      <div class="muted"><TimedWords :text="line || `Asking for the scopes of ${name}…`" /></div>
     </div>
     <slot />
   </div>

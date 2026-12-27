@@ -5,11 +5,12 @@ import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import { useFilters } from '../../filters'
 import { labelOf, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { wholeMoment } from '../../time'
+import { timed } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import CallBox from '../search/CallBox.vue'
@@ -48,7 +49,7 @@ const facts = computed(() => {
   return [
     ['Owner', of.owner ?? 'you (no module)'], ['Purpose', of.purpose ?? '–'], ...(of.alias ? [['Alias', of.alias]] : []),
     ...(of.made_for ? [['Made for', of.made_for]] : []), ['Level', labelOf(page.value?.level ?? props.level)],
-    ['Made', wholeMoment(of.created_at)], ['Updated', wholeMoment(of.updated_at)], ['In commands', of.scoped_path + (page.value && page.value.level !== props.level ? ` with --tenant ${page.value.level}` : '')],
+    ['Made', timed(of.created_at)], ['Updated', timed(of.updated_at)], ['In commands', of.scoped_path + (page.value && page.value.level !== props.level ? ` with --tenant ${page.value.level}` : '')],
   ].map(([fact, value]) => [fact, visible(value ?? '')] as const)
 })
 
@@ -96,7 +97,7 @@ async function changed(ended?: Started): Promise<void> {
           <h2>Scope</h2>
           <dl>
             <dt>Size</dt><dd><ScopeSize :size="one" /></dd>
-            <template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd>{{ value }}</dd></template>
+            <template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd><TimedWords :text="value" /></dd></template>
           </dl>
           <SizesNote :left="page?.left ?? 0" :at="one.sized_at" @again="countAgain(level, scope)" />
         </section>

@@ -7,6 +7,7 @@ import { notice } from '../src/notices'
 import type { Capture } from '../src/screens/inbox/shapes'
 import { groupsOf, linked, rowsOf, ticked, whatIs, whenOf } from '../src/screens/review/queue'
 import type { Asks, Found, Stale, Why } from '../src/screens/review/shapes'
+import { plainly } from '../src/time'
 import { beside } from '../src/tabs'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
@@ -87,11 +88,11 @@ describe('the list', () => {
     expect(page.all('.to-review h2').map((one) => one.textContent)).toEqual(['Unsorted', 'With open questions', 'Not looked at for 90 days'])
     expect(links(page)).toEqual(['Load failed', 'Thought B', 'Lake Q', 'Lake R', 'Old S', 'Old T', 'orders'])
     expect(page.text).toContain('7 artifacts in acme to put in order.')
-    expect(rowOf(page, 'Load failed')).toContain('captured 1 day agoSuggested: a problem')
+    expect(rowOf(page, 'Load failed')).toMatch(/captured yesterday \d\d:\d\dSuggested: a problem/)
     expect(rowOf(page, 'Thought B')).toContain('Suggested: keep it a note, in DWH Exit')
-    expect(rowOf(page, 'Lake Q')).toContain('decisionLake Q changed 3 days ago · 1 of 4 answeredWho owns it?Until when?Which reader?')
-    expect(rowOf(page, 'Old S')).toMatch(/runbookOld S changed 4 months ago, 24 Aug2 artifacts are linked to it\./)
-    expect(rowOf(page, 'Old T')).toContain('said to be right 3 months ago')
+    expect(rowOf(page, 'Lake Q')).toMatch(/decisionLake Q changed \d\d Dec \d\d:\d\d · 1 of 4 answeredWho owns it\?Until when\?Which reader\?/)
+    expect(rowOf(page, 'Old S')).toMatch(/runbookOld S changed 24 Aug \d\d:\d\d.*2 artifacts are linked to it\./)
+    expect(rowOf(page, 'Old T')).toMatch(/ · said to be right \d+ Sep \d\d:\d\d/)
     expect(rowOf(page, 'orders')).toMatch(/^queryorders/)
     expect(page.all('.to-review [data-row] a').map((one) => one.getAttribute('href'))).toEqual([
       '/l/acme/documents/A', '/l/acme/documents/B', '/l/acme/documents/Q', '/l/acme/documents/R', '/l/acme/documents/S', '/l/acme/documents/T', '/l/acme/queries/orders',
@@ -525,7 +526,7 @@ it('the server’s own answers show as they are', async () => {
 it('says of each what it is, and since when', () => {
   const [first] = rowsOf({ ...ALL, stale: [old('S', { type: 'library_file', kind: null })], unsorted: [], questions: [], counts: total(ALL), days: 1, kinds: [] })
   if (!first) throw new Error('no row')
-  expect([whatIs(first), whenOf(first).startsWith('changed 4 months ago, ')]).toEqual(['file', true])
+  expect([whatIs(first), plainly(whenOf(first))]).toEqual(['file', expect.stringMatching(/^changed 24 Aug \d\d:\d\d/)])
   expect(linked(old('S', { links: 1 }))).toBe('One artifact is linked to it.')
   expect(groupsOf(1)[2]?.name).toBe('Not looked at for 1 day')
 })

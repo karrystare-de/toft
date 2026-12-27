@@ -148,9 +148,9 @@ describe('Global', () => {
     expect(page.the('h1', '').textContent).toBe('Global schedule and metrics')
     expect(cells(page, '.every-facts')).toEqual([
       ['Fact', 'Personal', 'acme', 'borealis', 'dunmore'],
-      ['Status', 'active', 'active', 'archived 30 Nov', 'active'],
-      ['Created', '2 Mar', '2 Mar', '2 Mar', '22 Dec'],
-      ['Last active', expect.stringMatching(/^\d\d:41:00$/), expect.stringMatching(/^\d\d:41:00$/), expect.stringMatching(/^28 Nov /), 'not yet'],
+      ['Status', 'active', 'active', expect.stringMatching(/^archived 30 Nov \d\d:\d\d$/), 'active'],
+      ['Created', ...[2, 2, 2].map((day) => expect.stringMatching(new RegExp(`^${day} Mar \\d\\d:\\d\\d$`)) as string), expect.stringMatching(/^today \d\d:\d\d$/)],
+      ['Last active', expect.stringMatching(/^today \d\d:41$/), expect.stringMatching(/^today \d\d:41$/), expect.stringMatching(/^28 Nov /), 'not yet'],
       ['Storage used', '1.0 GiB', '3.0 GiB', 'nothing yet', 'nothing yet'],
       ['Documents', '41', '1,204', '0', '0'],
       ['Tasks', '0', '214, 12 open', '1, none open', '0'],

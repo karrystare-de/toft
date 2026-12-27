@@ -11,10 +11,11 @@ import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import { followLost } from '../../focus'
 import { changed } from '../../notices'
 import { visible } from '../../text'
-import { startedAt } from '../../time'
+import { timed } from '../../time'
 import { takenBack } from '../../undos'
 import { carry } from '../queries/carried'
 import CallBox from '../search/CallBox.vue'
@@ -166,10 +167,10 @@ const checkButton = useTemplateRef('checkButton')
 followLost(running, () => checkButton.value)
 const brokenRows = useTemplateRef('brokenRows')
 const said = computed(() => {
-  if (verdicts.value) return `Checked ${startedAt(kept.value?.at)} at version ${now.value?.version}.`
-  if (older.value) return `The last check, ${startedAt(kept.value?.at)}, was of another version or of other rules.`
+  if (verdicts.value) return `Checked ${timed(kept.value?.at)} at version ${now.value?.version}.`
+  if (older.value) return `The last check, ${timed(kept.value?.at)}, was of another version or of other rules.`
   const { tested } = props.judged
-  if (tested?.by === 'check') return `Checked ${startedAt(tested.at)} at version ${props.table.version}. The rows that break a rule show here only right after a check.`
+  if (tested?.by === 'check') return `Checked ${timed(tested.at)} at version ${props.table.version}. The rows that break a rule show here only right after a check.`
   return 'Every write through toft tests its rows by it. A check tests the rows that are there now, in a job.'
 })
 </script>
@@ -178,7 +179,7 @@ const said = computed(() => {
   <div class="stack">
     <template v-if="has">
       <p class="muted small">
-        {{ said }}
+        <TimedWords :text="said" />{{ ' ' }}
         <KeyButton v-if="samples.length" alike look="link" @press="brokenRows?.go()">{{ areBelow(samples) }}</KeyButton>
       </p>
       <div class="row" data-del>

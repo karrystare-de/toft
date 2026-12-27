@@ -519,7 +519,7 @@ describe('the page of one', () => {
     const page = await show('vault/shop', server())
     expect(page.the('h1', '').textContent).toBe('shop')
     expect(page.text).toContain('This is acme’s live system. Only a session opened in prod can use it.')
-    expect(page.the('.vault-verdict', '').textContent).toMatch(/okIt answered 22 Dec|okIt answered \d\d:/)
+    expect(page.the('.vault-verdict', '').textContent).toMatch(/okIt answered today \d\d:\d\d\./)
     expect(page.the('.vault-verdict', '').textContent).toContain('It took 7.0 s.')
     expect(page.the('.card', 'What names it').querySelector('a')?.getAttribute('href')).toBe('/l/acme/presets/one')
     expect(page.the('.card', 'Latest runs').textContent).toContain('vault.test')

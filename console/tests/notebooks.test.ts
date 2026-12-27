@@ -165,7 +165,7 @@ describe('opening it', () => {
     const page = await go()
     expect(starts(page, 'notebook.start')).toEqual([])
     expect(frames(page)).toHaveLength(1)
-    expect(page.text).toMatch(/JupyterLab for acme · running since \d\d:12/)
+    expect(page.text).toMatch(/JupyterLab for acme · running since today \d\d:12/)
   })
   it('starts none that was stopped, however often it is opened, until the reader says so', async () => {
     const { answers } = levels({ more: { [`${at()}/notebooks`]: STOPPED } })
@@ -626,6 +626,7 @@ describe('beside it', () => {
     const page = await go('/l/acme/notebooks', levels({ on: ['acme'], jobs: { ...BESIDE, jobs: [] }, more: { [`POST ${at()}/sessions/${token}/finish`]: refused(409, 'SESSION_LIVE', 'it is open in a live process', 'Close it where it runs.') } }))
     await lab(page).says({ notebook: 'q3/orders.ipynb', unsaved: [] })
     expect(card(page, 'Jobs of this notebook').textContent).toMatch(/dev.*No jobs yet\./s)
+    expect(card(page, 'Jobs of this notebook').textContent).toMatch(/Expires(today|tomorrow) \d\d:00, 11h00m left/)
     await page.click(page.button('Finish session now'))
     const { textContent: asks } = page.the('[role=alertdialog]', '')
     expect(asks).toContain('Only a session whose process is gone is finished')

@@ -11,13 +11,13 @@ import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { choicesFrom } from '../../counts'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { pageIn, start } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import type { Listed, Past } from './shapes'
@@ -135,7 +135,7 @@ const cannot = computed(() => {
               <div v-if="thing.description" class="muted under clamped">{{ visible(thing.description) }}</div>
             </td>
             <td>{{ visible(typeOf(thing)) }}</td>
-            <td :title="wholeMoment(thing.updated_at)">{{ startedAt(thing.updated_at) }}</td>
+            <td><TimeOf :at="thing.updated_at" /></td>
           </tr>
         </tbody>
       </table>
@@ -158,13 +158,13 @@ const cannot = computed(() => {
             <tr v-for="copy in past.copies" :key="copy.id" :data-row="copy.id">
               <td>
                 <span class="named">
-                  <LevelDot personal :read-only="copy.name !== null" />
+                  <LevelDot personal said />
                   <RouterLink v-if="copy.name !== null" :class="{ mono: !isTitle(copy.type) }" :to="openIn(level, copy)">{{ visible(copy.name) }}</RouterLink>
                   <span v-else class="muted mono">{{ visible(copy.id) }}</span>
                 </span>
               </td>
               <td>{{ visible(typeOf(copy)) }}</td>
-              <td><span :title="wholeMoment(copy.made_at)">{{ startedAt(copy.made_at) }}</span> · <RouterLink :to="pageIn(level, 'runs', copy.run_id)">its run</RouterLink></td>
+              <td><TimeOf :at="copy.made_at" /> · <RouterLink :to="pageIn(level, 'runs', copy.run_id)">its run</RouterLink></td>
             </tr>
           </tbody>
         </table>

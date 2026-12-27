@@ -55,6 +55,11 @@ describe('the list', () => {
     expect(mark('runtimes.remove')).toBe('asks twice')
     expect(mark('notebook.stop')).toBe('asks first') // S0, and what the kernels hold is gone
     expect(mark('toolkit.kafka')).toBeNull() // toft can't run it
+    // for the eye: what asks twice says so in words, and what changes things has a pen
+    const seen = (name: string) => [...page.all(`.tool-groups a[href$="/${name}"]`)[0]?.parentElement?.querySelector('.safety')?.childNodes ?? []].filter((one) => !(one instanceof HTMLElement && one.classList.contains('hidden'))).map((one) => (one instanceof Element ? one.tagName : one.textContent)).join()
+    expect([seen('runtimes.remove'), seen('storage.create')]).toEqual(['asks twice', 'svg'])
+    const line = (name: string) => page.all(`.tool-groups a[href$="/${name}"]`)[0]?.parentElement?.textContent.trim()
+    expect([line('runtimes.remove'), line('storage.create'), line('storage.list')]).toEqual(['remove asks twice', 'create changes things', 'list']) // as it is read out, and copied
   })
   it('says of one that changes something when it is asked to what asks it, and counts it with those that change', async () => {
     const page = await list(only(tool('work.doctor', { does: 'changes', changes_with: ['--repair'] }), tool('db.list', { does: 'keeps' }), tool('storage.list')))

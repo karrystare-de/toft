@@ -1,6 +1,6 @@
 // How the pages of the lakes say a number, a moment, and who wrote a version.
 import { visible } from '../../text'
-import { startedAt } from '../../time'
+import { timed } from '../../time'
 import { madeBy, openedBy } from '../runs/filters'
 import type { Maker, Ran, Written } from './shapes'
 
@@ -19,9 +19,9 @@ export function maker(made: Maker | null): string {
   if (parent) return parent === 'pipeline.run' && of ? `pipeline ${of}` : parent
   return opener === 'notebook' && notebook ? `notebook ${notebook}` : opener ? openedBy(opener) : ''
 }
-/** `yesterday 06:31 by pipeline.run`. */
+/** `yesterday 06:31 by pipeline.run`, for `TimedWords`. */
 export const written = (of: Pick<Written, 'at' | 'outside' | 'run_id'>, write: Ran | undefined): string =>
-  [startedAt(of.at), writer(of, write)].filter(Boolean).join(' ')
+  [timed(of.at), writer(of, write)].filter(Boolean).join(' ')
 /** The first sentence of a note, for a list. */
 export const firstOf = (note: string): string => /^.*?[.!?](?=\s|$)/s.exec(note.trim())?.[0] ?? note.trim()
 /** A table of personal's, as a tenant names it, by its own name. */

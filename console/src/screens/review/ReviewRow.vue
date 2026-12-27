@@ -5,11 +5,11 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import { visible } from '../../text'
-import { wholeMoment } from '../../time'
 import { openIn } from '../artifacts/address'
 import { a } from '../inbox/sorting'
-import { linked, momentOf, type Row, whatIs, whenOf } from './queue'
+import { linked, type Row, whatIs, whenOf } from './queue'
 import type { Question } from './shapes'
 
 const props = defineProps<{
@@ -38,7 +38,7 @@ const more = computed(() => (props.row.why === 'questions' ? props.row.asks.open
       <div class="stack tight grow">
         <div>
           <RouterLink class="strong" :to="openIn(level, { id: row.id, type: row.type, name: row.name, kind: row.kind, status: 'active' })">{{ visible(row.name) }}</RouterLink>{{ ' ' }}
-          <span class="muted small" :title="wholeMoment(momentOf(row))">{{ whenOf(row) }}</span>
+          <span class="muted small"><TimedWords :text="whenOf(row)" /></span>
         </div>
         <div v-if="suggested" class="row tight small">
           <span><span class="muted">Suggested:</span> {{ suggested }}</span>

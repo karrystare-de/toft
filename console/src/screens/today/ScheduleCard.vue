@@ -49,7 +49,7 @@ useKey(() => 'join', joins.press, { ...joins, spare: true }) // in a row of the 
         <span class="day-when small">{{ one.when.replace('-', '–') }}</span>
         <div class="grow">
           <RouterLink class="plain strong" :to="withQuery(openIn(level, { id: one.id, type: 'schedule_entry' }), { on: one.on })">{{ titleOf(one) }}</RouterLink>
-          <template v-if="isPersonals(one)">{{ ' ' }}<LevelDot personal read-only /></template>
+          <template v-if="isPersonals(one)">{{ ' ' }}<LevelDot personal /></template>
           <template v-if="one.state">{{ ' ' }}<span class="pill" :class="{ 'is-on': one.state === 'on now' }">{{ one.state }}</span></template>
           <div v-if="about(one)" class="muted small">{{ about(one) }}</div>
           <p v-for="note in one.notes" :key="note" class="small">{{ sentence(visible(note)) }}</p>

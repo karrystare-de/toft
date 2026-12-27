@@ -3,11 +3,11 @@
 // itself, as a link in it followed a new title, is none of them.
 import { computed, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
+import TimeOf from '../../components/TimeOf.vue'
 import { stripDay } from '../../days'
 import { pageIn } from '../../levels'
 import { asItIs } from '../../looking'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import { openIn } from '../artifacts/address'
 import { many } from '../tasks/tasks'
 import PartCard from '../today/PartCard.vue'
@@ -33,7 +33,7 @@ defineExpose({ box: () => card.value?.box })
             <RouterLink class="plain strong" :to="openIn(level, { id: one.id, type: 'document', kind: one.kind })">{{ visible(one.title) }}</RouterLink>
             <div class="muted small">{{ [visible(one.kind), how(one), one.status === 'archived' ? 'archived' : ''].filter(Boolean).join(' · ') }}</div>
           </div>
-          <span class="muted small" :title="wholeMoment(one.written)">{{ startedAt(one.written) }}</span>
+          <TimeOf class="muted small" :at="one.written" />
         </div>
       </template>
       <template #cut="{ many: more }">And <RouterLink :to="asItIs(pageIn(level, 'knowledge'))">{{ more }} more in the knowledge base</RouterLink>.</template>

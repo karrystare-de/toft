@@ -3,8 +3,9 @@
 import { computed, useId, useTemplateRef } from 'vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import { visible } from '../../text'
-import { startedAt } from '../../time'
+import { timed } from '../../time'
 import CopyText from './CopyText.vue'
 import FindingsTable from './FindingsTable.vue'
 import type { Finding, Thing } from './shapes'
@@ -34,7 +35,7 @@ const files = computed(() => {
 })
 const typeLine = computed(() => [
   typeOf(props.thing), ...(props.thing.type === 'project' && files.value ? [counted(files.value, 'tracked file')] : []),
-  `last changed ${startedAt(props.thing.updated_at)}`,
+  `last changed ${timed(props.thing.updated_at)}`,
 ].join(' · '))
 
 const text = useTemplateRef('text')
@@ -48,7 +49,7 @@ defineExpose({ heading })
     <div class="row">
       <div class="grow">
         <h2 ref="heading" class="copy-name" tabindex="-1" :class="{ mono: !isTitle(thing.type) }">{{ visible(thing.name) }}</h2>
-        <div class="muted small">{{ visible(typeLine) }}</div>
+        <div class="muted small"><TimedWords :text="visible(typeLine)" /></div>
       </div>
       <!-- one button for both, so the focus stays on it -->
       <KeyButton act="leaveOut" :unavailable="running === 'copy' ? 'They are being copied' : null" @press="promote.toggle(thing.id)">{{ out ? 'Take it along after all' : 'Leave it out' }}</KeyButton>

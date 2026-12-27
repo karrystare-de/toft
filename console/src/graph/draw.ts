@@ -2,6 +2,7 @@
 // first graph (`load.ts`). The names are written over it by this file, in a canvas of its own:
 // Cytoscape would write each one, over each other, and smaller the further out one is.
 import cytoscape, { type StylesheetJson } from 'cytoscape'
+import { valueOf } from '../colours'
 import type { Places, Point } from './layout'
 import { degreesOf, type Lit } from './lit'
 import { besideName, calledOf, colourOf, isRound, lineOf, nameOf, sizeOf } from './look'
@@ -9,27 +10,26 @@ import { type Box, directionOf, fitting, shortened } from './names'
 import type { GraphLink, GraphNode } from './shapes'
 import { visible } from '../text'
 
-const INK = '#1d1f22'
-const MUTED = '#5e6066'
 const PALE = 0.25
 const LINE = 14 // px between two lines of a name
 const AROUND = 44 // px left free around a picture that is all in sight
 const RING = 8 // what its border and its ring add around the sign of the picked one
 const CLOSEST = 1.25 // how large a small picture is shown, at most
 
-const STYLE: StylesheetJson = [
+/** What Cytoscape draws by. It takes no name of a colour, so it gets their values. */
+const styleOf = (): StylesheetJson => [
   { selector: 'core', style: { 'active-bg-opacity': 0, 'selection-box-opacity': 0 } as never },
   {
     selector: 'node',
     style: {
       width: 'data(size)', height: 'data(size)', shape: 'round-rectangle', 'background-color': 'data(colour)',
-      'border-width': 2, 'border-color': '#fff', 'overlay-opacity': 0,
+      'border-width': 2, 'border-color': valueOf('--paper'), 'overlay-opacity': 0,
     },
   },
   { selector: '.round', style: { shape: 'ellipse' } },
-  { selector: '.personal', style: { 'border-width': 4, 'border-style': 'double', 'border-color': '#7a4fc8' } },
-  { selector: '.away', style: { 'background-opacity': 0.25, 'border-width': 2, 'border-style': 'dashed', 'border-color': MUTED } },
-  { selector: '.middle', style: { 'border-width': 3, 'border-style': 'solid', 'border-color': INK } },
+  { selector: '.personal', style: { 'border-width': 4, 'border-style': 'double', 'border-color': valueOf('--kind-purple') } },
+  { selector: '.away', style: { 'background-opacity': 0.25, 'border-width': 2, 'border-style': 'dashed', 'border-color': valueOf('--muted') } },
+  { selector: '.middle', style: { 'border-width': 3, 'border-style': 'solid', 'border-color': valueOf('--ink') } },
   {
     selector: 'edge',
     style: {
@@ -42,7 +42,7 @@ const STYLE: StylesheetJson = [
   { selector: 'node.pale', style: { opacity: PALE } },
   { selector: 'edge.pale', style: { opacity: 0.12 } },
   { selector: 'edge.lit', style: { width: 2.5 } },
-  { selector: 'node.picked', style: { opacity: 1, 'z-index': 1, 'border-width': 4, 'border-style': 'solid', 'border-color': INK, 'outline-width': 3, 'outline-color': '#9db2ee', 'outline-offset': 2 } },
+  { selector: 'node.picked', style: { opacity: 1, 'z-index': 1, 'border-width': 4, 'border-style': 'solid', 'border-color': valueOf('--ink'), 'outline-width': 3, 'outline-color': valueOf('--accent-line'), 'outline-offset': 2 } },
 ]
 
 export interface Opening {
@@ -91,11 +91,12 @@ function keepItsStyleOut(): void {
 export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed, tip }: Opening): Drawing {
   keepItsStyleOut()
   const cy = cytoscape({
-    container: box, style: STYLE, layout: { name: 'preset' }, minZoom: 0.05, maxZoom: 3, autoungrabify: true, autounselectify: true,
+    container: box, style: styleOf(), layout: { name: 'preset' }, minZoom: 0.05, maxZoom: 3, autoungrabify: true, autounselectify: true,
     boxSelectionEnabled: false, userZoomingEnabled: wheel,
   })
   const pen = names.getContext('2d')
   const font = getComputedStyle(names).fontFamily
+  const [ink, muted, halo] = [valueOf('--ink'), valueOf('--muted'), valueOf('--halo')]
   let named: Named[] = []
   let types = new Map<string, { link: GraphLink; text: string }>()
   let lit: Lit | null = null
@@ -155,8 +156,8 @@ export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed, 
         yield [at.y + below, at.y - below - tall].map((y) => ({ // under it; or over it
           x: at.x - one.width / 2 - 4, y, width: one.width + 8, height: tall,
           say: () => {
-            say(one.text, at.x, y, INK, one.id === picked ? 600 : 500, one.direction)
-            if (one.under) say(one.under, at.x, y + LINE, MUTED, 400)
+            say(one.text, at.x, y, ink, one.id === picked ? 600 : 500, one.direction)
+            if (one.under) say(one.under, at.x, y + LINE, muted, 400)
           },
           ...(one.under ? {} : { more: kindOf(one, at.x, y > at.y ? y + LINE : y - LINE) }),
         }))
@@ -168,7 +169,7 @@ export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed, 
         if (!from || !to) continue
         const at = seen({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 })
         const long = text.length * 6
-        yield [{ x: at.x - long / 2, y: at.y - LINE / 2, width: long, height: LINE, say: () => say(text, at.x, at.y - LINE / 2, MUTED, 500) }]
+        yield [{ x: at.x - long / 2, y: at.y - LINE / 2, width: long, height: LINE, say: () => say(text, at.x, at.y - LINE / 2, muted, 500) }]
       }
     })()
     const on = named.find(({ id }) => id === picked)
@@ -180,13 +181,13 @@ export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed, 
   }
   /** What kind it is, in words, as a line of its own by its name. */
   function kindOf({ kind, kindWidth }: Named, x: number, y: number): Said {
-    return { x: x - kindWidth / 2 - 4, y, width: kindWidth + 8, height: LINE, say: () => say(kind, x, y, MUTED, 400) }
+    return { x: x - kindWidth / 2 - 4, y, width: kindWidth + 8, height: LINE, say: () => say(kind, x, y, muted, 400) }
   }
   function say(text: string, x: number, y: number, colour: string, weight: number, direction: 'rtl' | 'ltr' = 'ltr'): void {
     if (!pen) return
     pen.font = `${weight} 11.5px ${font}`
     pen.direction = direction
-    pen.strokeStyle = 'rgb(255 255 255 / .85)' // a name is read over a line too
+    pen.strokeStyle = halo // a name is read over a line too
     pen.lineWidth = 3
     pen.strokeText(text, x, y)
     pen.fillStyle = colour
@@ -218,6 +219,8 @@ export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed, 
       places = where
       const degrees = degreesOf(links)
       const wide = (id: string) => sizeOf(degrees.get(id) ?? 0)
+      const values = new Map<string, string>()
+      const drawnIn = (name: string) => values.get(name) ?? values.set(name, valueOf(name)).get(name)
       if (pen) pen.font = `500 11.5px ${font}`
       named = nodes.map((node) => {
         const [text, kind] = [shortened(nameOf(node)), shortened(visible(calledOf(node)))]
@@ -235,7 +238,7 @@ export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed, 
         cy.add([
           ...nodes.map((node) => ({
             group: 'nodes' as const,
-            data: { id: node.id, colour: colourOf(calledOf(node)), size: wide(node.id) },
+            data: { id: node.id, colour: drawnIn(colourOf(calledOf(node))), size: wide(node.id) },
             position: { ...(places.get(node.id) ?? { x: 0, y: 0 }) },
             classes: [
               ...(isRound(node) ? ['round'] : []), ...(node.id.startsWith('personal:') ? ['personal'] : []),
@@ -244,7 +247,7 @@ export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed, 
           })),
           ...links.map((link) => {
             const { colour, line } = lineOf(link.type)
-            return { group: 'edges' as const, data: { id: `link ${link.id}`, source: link.source, target: link.target, colour }, classes: [line] }
+            return { group: 'edges' as const, data: { id: `link ${link.id}`, source: link.source, target: link.target, colour: drawnIn(colour) }, classes: [line] }
           }),
         ])
       })

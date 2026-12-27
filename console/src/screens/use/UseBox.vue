@@ -8,6 +8,7 @@ import { useOneAtATime } from '../../changes'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { labelOf } from '../../levels'
 import { inWords, visible } from '../../text'
@@ -82,7 +83,7 @@ const theirPage = ({ type, name, get }: Look['names'][number]) =>
 <template>
   <FormBox :title="`Use ${visible(of.name)} in ${here}`" @cancel="emit('cancel')">
     <p class="muted">
-      {{ here }} gets its own {{ inWords(of.type) }}, a copy of Personal’s<template v-if="look"> ({{ visible(revisionOf(look.type, look.revision)) }})</template>. A change of one is no change of the other.
+      {{ here }} gets its own {{ inWords(of.type) }}, a copy of Personal’s<template v-if="look"> (<TimedWords :text="visible(revisionOf(look.type, look.revision))" />)</template>. A change of one is no change of the other.
     </p>
     <div class="param">
       <div class="param-name"><label :for="id"><b>{{ of.type === 'document' ? 'Its title here' : 'Its name here' }}</b></label></div>
@@ -110,7 +111,7 @@ const theirPage = ({ type, name, get }: Look['names'][number]) =>
         <b>It keeps to a revision of Personal’s, and the copy runs the newest of {{ here }}’s own, which may differ:</b>
         <ul>
           <li v-for="one in look.pins" :key="`${one.type} ${one.name} ${one.revision}`">
-            {{ visible(revisionOf(one.type, one.revision)) }} of {{ one.name ? visible(theOne(one.type, one.name)) : `a ${inWords(one.type)} that it does not name` }}.
+            <TimedWords :text="visible(revisionOf(one.type, one.revision))" /> of {{ one.name ? visible(theOne(one.type, one.name)) : `a ${inWords(one.type)} that it does not name` }}.
             <span class="small">{{ visible(one.how) }}<template v-if="one.command">: <TypedCommand :command="typedHere(one.command)" /></template></span>
           </li>
         </ul>
@@ -118,7 +119,7 @@ const theirPage = ({ type, name, get }: Look['names'][number]) =>
       <p v-for="{ note } in look.notes" :key="note" class="small">{{ visible(note) }}</p>
       <p v-if="look.earlier.length" class="small">
         {{ here }} has {{ look.earlier.length === 1 ? 'a copy' : `${look.earlier.length} copies` }} of it already, which this one does not change:
-        <template v-for="(one, at) in look.earlier" :key="one.id">{{ at ? ', ' : '' }}<RouterLink :to="openIn(level, { ...one, type: look.type, kind: of.kind })">{{ visible(one.name) }}</RouterLink> ({{ visible(revisionOf(look.type, one.revision)) }}{{ one.status === 'active' ? '' : `, ${one.status}` }})</template>.
+        <template v-for="(one, at) in look.earlier" :key="one.id">{{ at ? ', ' : '' }}<RouterLink :to="openIn(level, { ...one, type: look.type, kind: of.kind })">{{ visible(one.name) }}</RouterLink> (<TimedWords :text="visible(revisionOf(look.type, one.revision))" />{{ one.status === 'active' ? '' : `, ${one.status}` }})</template>.
       </p>
       <ErrorBox v-if="problem" :issue="problem" />
     </template>

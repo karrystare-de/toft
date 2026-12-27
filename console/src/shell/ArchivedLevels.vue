@@ -5,7 +5,7 @@ import { ref, useTemplateRef } from 'vue'
 import { LEVELS } from '../acts'
 import KeyButton from '../components/KeyButton.vue'
 import PopList from '../components/PopList.vue'
-import { dayOfMoment } from '../days'
+import TimeOf from '../components/TimeOf.vue'
 import { useKey } from '../keys'
 import type { Level } from '../levels'
 import { visible } from '../text'
@@ -36,7 +36,7 @@ for (const act of LEVELS.slice(1)) { // the first is personal's, which is never 
     <PopList v-if="open" name="Archived tenants" @close="close">
       <div class="pop-name">Archived</div>
       <LevelButton v-for="one in levels" :key="one.name" :of="one" :current="one.name === current" @go="go">
-        <span class="muted">{{ visible(one.status) === 'archived' ? `since ${dayOfMoment(one.archived_at)}` : visible(one.status) }}</span>
+        <span class="muted"><template v-if="visible(one.status) === 'archived'">since <TimeOf :at="one.archived_at" /></template><template v-else>{{ visible(one.status) }}</template></span>
       </LevelButton>
       <p class="pop-note">Each keeps its number: Alt and the number opens it, and Ctrl+K finds it.</p>
     </PopList>

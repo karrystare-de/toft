@@ -6,8 +6,8 @@ export const GROUPS = {
 export type Group = keyof typeof GROUPS
 /** What each sign is drawn on, and with. */
 export const COLOURS: Record<Group, readonly [ground: string, ink: string]> = {
-  pdf: ['#fdecec', '#b42318'], image: ['#f3f0fa', '#5338b0'], text: ['#e5f4ea', '#1b6e3d'],
-  slides: ['#fcf1e1', '#8a4b00'], sheet: ['#e0f2ef', '#0f5f58'], other: ['#efefec', '#45474d'],
+  pdf: ['var(--bad-soft)', 'var(--bad)'], image: ['var(--dry-soft)', 'var(--dry-ink)'], text: ['var(--good-soft)', 'var(--good-ink)'],
+  slides: ['var(--warn-soft)', 'var(--warn-ink)'], sheet: ['var(--teal-soft)', 'var(--teal-ink)'], other: ['var(--inset)', 'var(--ink-2)'],
 }
 
 const BY_ENDING: Record<string, Group> = Object.fromEntries([

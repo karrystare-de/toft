@@ -9,7 +9,7 @@ export interface Level {
   display_name: string | null
   /** Its key: Alt and the number, to nine. Personal is 1, and Global, which is no level, 0. */
   number: number
-  /** Of a tenant alone: one of `TONES`. */
+  /** Of a tenant alone: one of `COLOURS`. */
   colour: string | null
   status: string
   archived_at: string | null
