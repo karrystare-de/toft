@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, ClassVar, Protocol, Self
@@ -452,14 +453,17 @@ class Making[Its: Titled[Any, Any]]:
     run_id: str
     ids: list[str] = field(default_factory=list)
     links: dict[str, list[Any]] = field(default_factory=dict)  # as they were changed
-    begun: bool = False
+    left: Any = None  # what is kept to do if the call stops
+    # the parts of that which were not done: not come to yet, or refused, as someone else changed
+    # the same meanwhile. So theirs is not taken back
+    not_done: set[str] = field(default_factory=lambda: {"titles", "links"})
     # a call that takes far too long looks like one that was killed, and repair took it back
     refused: bool = False
     stopped_making: bool = False  # Ctrl-C came while one was made: it may be there or not
 
     def keep(self, left: Any) -> None:
         """Keep what is to come, before any of it is done: `left` to do if the call stops."""
-        self.begun = True
+        self.left = left
         with self.its.to_write() as catalog, catalog.transaction():
             catalog.begin(self.run_id, stamp(catalog.now()), left)
 
@@ -485,14 +489,30 @@ class Making[Its: Titled[Any, Any]]:
         links = {"wanted": wanted, "dropped": would["dropped"], "sorted": would["sorted"]}
         return links if any(links.values()) else {}
 
+    @contextmanager
+    def doing(self, part: str) -> Iterator[None]:
+        """The one step that does this `part` of what is kept, or, refused, none of it."""
+        self.not_done.discard(part)
+        try:
+            yield
+        except HandlerError:
+            self.not_done.add(part)
+            raise
+
+    def rename(self, id_: str, title: str, was: str) -> list[str]:
+        """Give one another title, as `Titled.rename` does."""
+        with self.doing("titles"):
+            return self.its.rename(id_, title, was)
+
     def relink(self, **asked: Sequence[Any]) -> None:
         """Change links as `artifacts.relink` is `asked`, all of them or none."""
-        done = self.its.context.dispatch("artifacts.relink", **asked).report
-        self.links = {name: done[name] for name in ("added", "dropped", "sorted")}
+        with self.doing("links"):
+            done = self.its.context.dispatch("artifacts.relink", **asked).report
+            self.links = {name: done[name] for name in ("added", "dropped", "sorted")}
 
     def end(self, catalog: UndoStore[Any, Any]) -> None:
         """The change is made, once the transaction that writes its rows ends: call it there."""
-        if self.begun and not catalog.end(self.run_id):
+        if self.left is not None and not catalog.end(self.run_id):
             self.refused = True
             raise busy(self.its.words)
 
@@ -500,14 +520,14 @@ class Making[Its: Titled[Any, Any]]:
         """Take back what was begun. Nothing when its rows are written by now: then the change is
         made, whatever ended the call."""
         ids, self.ids = self.ids, []
-        if not self.begun:
+        if self.left is None:
             return
         with self.its.to_write() as catalog, catalog.transaction():
             row = catalog.take_back(self.run_id)
         if row is not None or self.refused:
-            left = self.its.CATALOG.LEFT() if row is None else row.left
-            settle(self.its, self.run_id, replace(left, gone=[*left.gone, *ids]),
-                   all_=not self.stopped_making)  # fmt: skip
+            done = {"links": self.links or self.left.links, **dict.fromkeys(self.not_done, {})}
+            left = replace(self.left, gone=ids, **done)
+            settle(self.its, self.run_id, left, all_=not self.stopped_making)
 
 
 def busy(words: Words) -> HandlerError:

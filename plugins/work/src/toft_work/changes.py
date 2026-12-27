@@ -425,7 +425,7 @@ class Update(WorkChange):
         try:
             if title is not None:  # the artifact's; put back if the rest can't be changed
                 making.begin(renaming={found.id: [title, found.title]})
-                at = tasks.rename(found.id, title, found.title)
+                at = making.rename(found.id, title, found.title)
             row, report = self.changed(request, making, found, parent, title, at)
         except BaseException:
             making.take_back()

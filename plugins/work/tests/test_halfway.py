@@ -21,6 +21,7 @@ from toft.session import Session
 from toft.testing import act_before, inline_session
 from toft_work.catalog import WorkCatalog
 from toft_work.halfway import Making
+from toft_work.initiatives import Initiatives
 from toft_work.tasks import Tasks
 
 from .conftest import (
@@ -420,3 +421,48 @@ def test_repair_spares_a_task_of_the_same_title_that_is_just_being_made(s, monke
     ok(s.dispatch("work.doctor", repair=True))
     assert titled() == ["Load erp"] and [one["id"] for one in listed(s)] == [id_]
     assert ok(s.dispatch("work.doctor"))["findings"] == []
+
+
+def in_another_window(operation: str, **params: Any) -> Callable[[], None]:
+    def act() -> None:
+        with inline_session(modules=(toft_work.MODULE,)) as other:
+            ok(other.dispatch(operation, **params))
+
+    return act
+
+
+def test_a_title_that_another_window_gave_it_first_stays(s, monkeypatch):
+    """The same one: what was refused here is not taken back there."""
+    task, id_ = new(s, "Load erp"), start(s, "Billing")
+    given = {"task": task, "title": "Load the erp"}
+    act_before(monkeypatch, Tasks, "rename", in_another_window("work.update", **given))
+    refused(s.dispatch("work.update", **given), "TASK_RENAMED")
+    given = {"initiative": id_, "name": "Payroll"}
+    act_before(
+        monkeypatch, Initiatives, "rename", in_another_window("work.initiative_update", **given)
+    )
+    refused(s.dispatch("work.initiative_update", **given), "INITIATIVE_RENAMED")
+    assert titles(s) == ["Load the erp"]
+    assert [one["name"] for one in initiatives(s)] == ["Payroll"]
+
+
+def test_links_that_another_window_changed_first_stay(s, monkeypatch):
+    billing, payroll, task = start(s, "Billing"), start(s, "Payroll"), new(s, "Load erp")
+    link(s, payroll, task)
+    given = {"initiative": billing, "things": [task], "instead": True}
+    meanwhile = in_another_window("work.initiative_link", **given)
+    act_before(monkeypatch, Making, "relink", meanwhile)
+    refused(s.dispatch("work.initiative_link", **given), "LINK_GONE")
+    assert [len(initiative(s, ref)["tasks"]) for ref in (billing, payroll)] == [1, 0]
+
+
+def test_a_title_given_by_a_call_that_repair_took_for_a_killed_one_goes_back(s, monkeypatch, clock):
+    task = new(s, "Load erp")
+
+    def meanwhile() -> None:
+        with inline_session(modules=(toft_work.MODULE,)) as other:
+            repaired(other, clock)
+
+    act_before(monkeypatch, Tasks, "rename", meanwhile)
+    refused(s.dispatch("work.update", task=task, title="Load the erp"), "TASK_BUSY")
+    assert titles(s) == ["Load erp"]

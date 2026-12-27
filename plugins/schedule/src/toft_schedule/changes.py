@@ -420,7 +420,7 @@ class Update(ScheduleChange):
                 renaming = {} if title is None else {entry.id: [title, entry.title]}
                 making.begin(renaming=renaming, linking=links)
             if title is not None:
-                times = its.rename(entry.id, title, entry.title)
+                times = making.rename(entry.id, title, entry.title)
             if links and asked:
                 making.relink(**asked)
             with its.to_write() as catalog, changing(catalog, request, making) as journal:

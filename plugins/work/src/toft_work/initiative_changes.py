@@ -153,7 +153,7 @@ class Update(WorkChange):
         try:
             if name is not None:  # the artifact's; put back if the rest can't be changed
                 making.begin(renaming={found.id: [name, found.title]})
-                at = its.rename(found.id, name, found.title)
+                at = making.rename(found.id, name, found.title)
             with its.to_write() as catalog, changing(catalog, request, making) as journal:
                 row = catalog.initiative(found.id)
                 if row is None:  # undone just now

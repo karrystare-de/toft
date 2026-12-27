@@ -256,6 +256,29 @@ def test_an_entry_that_was_changed_in_between_is_not_written_over(s, monkeypatch
     assert ok(s.dispatch("schedule.doctor"))["findings"] == []
 
 
+@pytest.mark.parametrize(
+    ("given", "step", "code", "left"),
+    [
+        ({"title": "Grants"}, (Entries, "rename"), "ENTRY_RENAMED", ("Grants", ["Dinner"])),
+        ({"about": ["Talk"]}, (Making, "relink"), "LINK_GONE", ("Review", ["Talk"])),
+    ],
+    ids=["title", "links"],
+)
+def test_what_another_window_changed_first_stays(s, monkeypatch, given, step, code, left):
+    """The same change: what was refused here is not taken back there."""
+    new(s, "Talk"), new(s, "Dinner")
+    id_ = new(s, "Review", about=["Dinner"])
+
+    def meanwhile() -> None:
+        with inline_session(modules=MODULES) as other:
+            update(other, id_, **given)
+
+    act_before(monkeypatch, *step, meanwhile)
+    refused(s.dispatch("schedule.update", entry=id_, **given), code)
+    now = show(s, id_)
+    assert (now["title"], [one["name"] for one in now["links"]]) == left
+
+
 def killed(s: Session, monkeypatch: pytest.MonkeyPatch, title: str) -> None:
     """What a kill leaves of a create: its artifact and its record, and no row."""
 
