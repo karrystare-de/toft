@@ -336,6 +336,7 @@ export class ShownPage {
     if (answer === undefined && name.endsWith('/runs')) answer = NO_RUNS
     if (answer === undefined && name.endsWith('/runs/counts')) answer = NO_COUNTS
     if (answer === undefined && name.endsWith('/sessions')) answer = { sessions: [] }
+    if (answer === undefined && name.endsWith('/backlinks')) answer = { sources: {} }
     if (answer === undefined && name.includes('/made-from/')) answer = { original: null }
     if (answer === undefined && name.includes('/initiatives/of/')) answer = { initiatives: [] }
     if (answer === undefined && name.startsWith('/api/global/levels/')) answer = NOTHING['/api/global']

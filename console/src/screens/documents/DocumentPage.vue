@@ -194,7 +194,7 @@ const size = computed(() => {
           </div>
           <ErrorBox v-if="panel !== 'versions' && panel !== 'checklist' && notLinked" :issue="notLinked" />
           <ChecklistPanel v-if="panel === 'checklist'" :acts="design" :fixed="fixed" />
-          <BacklinksPanel v-else-if="panel === 'backlinks' && (artifact || !notLinked)" :level="level" :links="artifact?.links ?? null" />
+          <BacklinksPanel v-else-if="panel === 'backlinks' && (artifact || !notLinked)" :id="document.id" :level="level" :links="artifact?.links ?? null" />
           <VersionsPanel v-else-if="panel === 'versions'" :id="document.id" :level="level" :latest="Math.max(document.latest, keeper.state.latest)" :fixed="fixed" :bring-back="acts.restoreVersion" :baseline="isDesign ? design : undefined" :keyless="comparesElsewhere" />
           <LinksPanel v-else-if="panel === 'links'" :level="level" :page="artifact" :fixed="fixed" :changes="changes" />
           <NeighboursGraph v-else-if="panel === 'graph'" :id="document.id" :level="level" :name="title" :links="artifact?.links ?? null" />

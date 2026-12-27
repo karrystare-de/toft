@@ -76,6 +76,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "day.week": {"wide": True},
     "db.connector_schema": {"platform": "oracle"},
     "db.screen": {"sql": "SELECT 1", "platform": "oracle"},
+    "docs.backlinks": {"of": "{document}", "sources": ["{document}"]},
     "docs.daily_days": {},
     "docs.daily_lines": {},
     "docs.daily_show": {},

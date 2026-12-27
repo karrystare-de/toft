@@ -96,6 +96,17 @@ def follow(asked: Action) -> Report:
     return {"names": texts[0]["means"][target] if texts else None}
 
 
+def backlinks(asked: Action) -> Report:
+    """Where the texts of `sources`, documents that link to this one, say it. It only reads: a POST,
+    as they may be a hundred."""
+    return asked.read(
+        "docs.backlinks",
+        from_cli=False,
+        of=asked.path["id"],
+        sources=asked.given.get("sources", []),
+    )
+
+
 def linkable(asked: Action) -> Report:
     """What the `[[` that is typed in the text may go on with, by the `text` behind it. It only
     reads, as `follow`, and the document itself is not among it."""
@@ -241,6 +252,7 @@ ROUTES = (
     Route("POST", "documents/{id}/draft", draft, takes=WRITING, body=BODY),
     Route("POST", "documents/{id}/place", place, takes=("line", "letter")),
     Route("POST", "documents/{id}/follow", follow, takes=("target",)),
+    Route("POST", "documents/{id}/backlinks", backlinks, takes=("sources",)),
     Route("POST", "documents/{id}/linkable", linkable, takes=("text", "shown")),
     Route("POST", "documents/{id}/shown", shown, takes=("links",)),
     Route("POST", "documents/{id}/aside", aside, takes=("text",), body=BODY),

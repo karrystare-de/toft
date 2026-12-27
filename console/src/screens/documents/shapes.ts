@@ -88,6 +88,8 @@ export interface Saved extends Version, Merged { new: boolean; kept: boolean; ed
 export interface Renamed { changed: number }
 /** What a `[[link]]` names. */
 export interface Named { id: string; type: string; name: string; status: string; kind: string | null; heading: string | null }
+/** Where the text of each document says a link to this one: the first of them, and how many there are. */
+export interface Backlinks { sources: Record<string, { places: { before: string; link: string; after: string; shows: boolean }[]; times: number }> }
 /** What a `[[` may go on with: each with what is between the brackets of the link that leads to it; and
  * the title of the document that would be made, when nothing is called what is typed. */
 export interface Linkable {
