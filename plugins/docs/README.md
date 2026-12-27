@@ -16,6 +16,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 |---|---|---|---|
 | `docs.add` | main | S1 | Make a document of a text file from outside toft: a copy of it, or the file moved in. |
 | `docs.archive` | main | S1 | Hide a document from lists, without deleting it; docs unarchive shows it again. |
+| `docs.backlinks` | main | S0 | Say where the texts of these documents link to one, with the sentence around each link. |
 | `docs.daily` | main | S1 | Open today's daily log, made from its template the first time you ask for it. |
 | `docs.daily_carry` | main | S1 | Carry unticked checklist lines of your last daily log over into today's plan. |
 | `docs.daily_days` | main | S0 | List the last days, each with its daily log, and say what there is of one of them. |
