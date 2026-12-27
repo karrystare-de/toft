@@ -794,19 +794,25 @@ address for good, stop the console and delete `console.json`.
   - **What is offered,** with what it is beside it: the SQL words and functions of the engine that is picked,
     the tables and aliases of your text, the values it names (`:region`, never what you gave for one), and
     the columns of the last result. On the lakes also every lake table of this level that is not in an
-    archived lake, and its columns with their types. On a profile no table of the database is offered yet.
+    archived lake, and its columns with their types: first the tables that the text names already. A column
+    that two tables of the statement have goes with its table's name or alias (`o.customer_id`). On a
+    profile no table of the database is offered yet.
   - **A few letters are enough.** `khach` finds `Tên khách`, also in capitals. A name that SQL would not read
     as it stands is written in quotes. Nothing is offered inside a text or a comment, nor behind the dot of
-    something that the box doesn't know, such as a `WITH`.
+    something that the box doesn't know, such as a `WITH`. The list closes by itself at a word of SQL that
+    is typed out (`or`, `from`), unless one of your names begins so.
   - **An older version** (`sales."orders@3"`) offers the columns that the table has now, and the list says so.
   - **The line under the box** says what is known: "Names of 214 lake tables", or how far it is while the
-    console reads them, the first time in a level. A new table is offered within a minute, or when you
-    come back to the page. No database is asked for a name, and nothing is recorded in run history.
-  - **The columns of the last result** are offered as long as the box is on what the rows came from. Pick
-    another profile and they are gone, as its tables have others; pick the first again and they are back.
-  - **With an input method** (Vietnamese, Chinese, Japanese) no list opens while you compose a word. On some
-    computers `Ctrl`+`Space` switches the input method, and the page never hears it: two letters and `↓` do
-    the same.
+    console reads them, the first time in a level. The tables are offered at once then, and their columns
+    when all are read. A new table is offered within a minute, or when you come back to the page. No
+    database is asked for a name, and nothing is recorded in run history.
+  - **The columns of the last result** are offered as long as the box is on what the rows came from, also
+    after a run that was refused. Pick another profile and they are gone, as its tables have others; pick
+    the first again and they are back.
+  - **With an input method** that composes a word (Chinese, Japanese, the Vietnamese keyboard of Windows) the
+    list opens when the word is put in the text, with no name marked, and never while you compose it. One
+    that sends letters, as UniKey does, is like any keyboard. On some computers `Ctrl`+`Space` switches
+    the input method, and the page never hears it: two letters and `↓` do the same.
   - A text of over 100,000 letters is offered nothing, and the line under the box says so.
 - **SQL you type is kept as you go,** two seconds after the last letter, as the query's draft: the line
   above the text says when, and `edited, not saved` stands beside the name, in the list too. It is

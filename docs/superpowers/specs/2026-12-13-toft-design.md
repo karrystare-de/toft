@@ -9265,18 +9265,31 @@ A box that SQL is written in offers names after two letters, after a dot, and wi
   marked one is taken, by Enter or Tab. So a text that is typed without those keys comes out as it was
   typed. Measured on eleven real statements: a list that marks its first name by itself, as many editors
   do, writes something else at 16 of 70 line ends (`from orders` becomes `from sales.orders`).
+- **No list stands over a word that is done.** By itself it closes at a word of the engine that is typed
+  out, unless a name begins so, as Down is most often meant for the next line there. Of 122 such line ends
+  in eleven real statements, 13 still have a list, where 34 had. Ctrl+Space opens it there too. Words that
+  go together (`order by`) are offered with what is left of them, and nothing twice (`left left join`).
 - **The page has the names, and no letter asks for one.** The console says the lake tables with all their
-  columns in one answer, and after that only whether they are the same. 2,000 tables of 40 columns are
-  2.7 MB, once. Rejected: a question at each dot, which waits for the server just where one types on.
-  They come from what the Search has read already (`toft.console.columns`), 0.3 seconds at a time.
+  columns in one answer, and after that only whether they are the same. Rejected: a question at each dot,
+  which waits for the server just where one types on. They come from what the Search has read already
+  (`toft.console.columns`), 0.3 seconds at a time. While tables are still to be read, the first time in a
+  level, the answer has their names alone, once, and the columns come when the last one is read:
+  2,000 tables of 40 columns are 2.7 MB in 34 to 43 seconds, the time that the Search's own look takes.
+  With all columns in every answer it was 107 MB and 49 seconds. Rejected: only what is new at each look,
+  for which the console would have to remember what each page knows. After a restart of the console the
+  page keeps the columns that it knew until all are read again.
 - **What a dot offers is sure, or nothing is.** The columns of a table or alias of the same SELECT, by the
-  brackets it stands in; the tables of a lake. Behind the name of a `WITH`, of a sub-select or of a table
+  brackets it stands in; the tables of a lake. A sub-select in a FROM and an ON see the tables before them
+  alone, and the text of a `WITH` none of its statement's. A column that two tables have goes with the name
+  of each (`o.customer_id`), as the bare one is refused. Behind the name of a `WITH`, of a sub-select or of a table
   that is not known nothing is offered. An older version of a table offers the columns of today and says
   so *(call)*, as those of each version would be read from its log.
 - **Never offered:** a value that was given for a variable, a cell, a table of an archived lake, and
   personal's or another tenant's tables, as a statement reads the lakes of its own level.
-- **The last result's columns** go when another profile is picked *(call)*, as another database has others.
-- **While an input method composes** there is no list, and no key of the list is taken.
+- **The last result's columns** go when another profile is picked *(call)*, as another database has others,
+  or with a new result. A run that is refused leaves them: that is when one looks for the right name.
+- **While an input method composes** there is no list, and no key of the list is taken. It opens when the
+  word is put in the text, with no name marked, as for letters.
 - **The words of an engine** are kept in the page (`editor/sqlwords.ts`), from the documentation of each.
   Those of DuckDB are compared with DuckDB's own list by a test.
 

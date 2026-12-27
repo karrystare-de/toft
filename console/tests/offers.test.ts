@@ -123,8 +123,10 @@ describe('the list opens', () => {
   it('draws a row anew when its name has another type by now', () => {
     const view = box('select o.¦ from sales.orders o')
     pressIn(view, 'Ctrl+Space')
-    editorNow()?.names({ ...LAKES, tables: [{ lake: 'sales', name: 'orders', columns: [['order_id', 'VARCHAR']] }] })
-    expect(rows(view).map((row) => row.lastChild?.textContent)).toEqual(['VARCHAR'])
+    const types = () => rows(view).map((row) => row.lastChild?.textContent)
+    const was = types()
+    editorNow()?.names({ ...LAKES, tables: LAKES.tables.map((table) => ({ ...table, columns: table.columns.map(([name]) => [name, 'VARCHAR'] as const) })) })
+    expect([was.length, new Set(was).has('VARCHAR'), types()]).toEqual([4, false, ['VARCHAR', 'VARCHAR', 'VARCHAR', 'VARCHAR']])
   })
   it('brings the marked row into sight', () => {
     const came: (string | null | undefined)[] = []
