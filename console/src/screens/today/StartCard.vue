@@ -32,14 +32,15 @@ const { level } = props // the page is made anew for each
 const emit = defineEmits<{ made: [] }>()
 const name = computed(() => visible(labelOf(level)))
 const part = useStart(level)
-/** Also while nobody can tell what is there: then it says why, and ticks nothing. */
-const shows = computed(() => (part.is ? part.is.shows && !part.is.put_away : !!part.failure))
+/** While something is missing. What nobody can tell brings no card: the cards of the day say that already, and
+ * doctor does. Nor does it stand in a tenant whose folder is gone, where nothing can be made. */
+const shows = computed(() => !!part.is?.shows && !part.is.put_away && part.failure?.code !== 'LEVEL_MISSING')
 
 const OF: Record<StartLine['line'], { title: string; about: string }> = {
   profile: { title: 'A profile', about: 'How toft logs in to a source, such as a database. Its password goes to the keyring of this computer.' },
   lake: { title: 'A lake', about: 'Where pipelines and notebooks write their tables.' },
   personal: { title: 'What you bring from Personal', about: `Your own queries, pipelines, presets and templates. ${name.value} gets copies of its own.` },
-  backup: { title: 'The first backup', about: 'Its catalogs, files and logins, encrypted with a passphrase you choose.' },
+  backup: { title: 'The first backup', about: 'Its catalogs, its files and its logins. Only the logins are encrypted, with a passphrase you choose: whoever can read the folder can read the rest.' },
 }
 const SIGN = { there: 'done', missing: 'not yet', not_known: 'not known' }
 /** The screens that have what comes from Personal, by its type. */
@@ -63,7 +64,9 @@ async function copy(line: StartLine): Promise<void> {
 
 const box = ref<StartLine['line'] | null>(null)
 const ready = ref(false) // whether what a backup would hold can be read
+const opened = ref(0) // a form that never came, as its question was refused, is asked for again
 function open(line: StartLine['line']): void {
+  opened.value += 1
   ready.value = false
   box.value = line
 }
@@ -84,9 +87,12 @@ const backingUp = computed(() => goingOn(level, name.value))
 
 // -- once it has no use any more ----------------------------------------------------------------------
 
-const done = ref(false)
-watch(shows, (now, was) => {
-  done.value = was && !now && part.is?.there === part.is?.total
+const lacked = ref(false) // this page showed it, with something missing, and nobody put it away
+watch(() => part.is, (now) => { if (now?.shows || now?.put_away) lacked.value = !now.put_away }, { immediate: true, flush: 'sync' })
+const done = computed(() => lacked.value && !!part.is && part.is.there === part.is.total)
+/** The one that is there and not ready: a profile without its host, say. */
+const needs = computed(() => part.is?.lines.find(({ lacks }) => lacks))
+watch(shows, (now) => {
   if (!now) giveBack(null) // the page has the focus that a button of it had
 })
 const { alone, making: dismissing } = useOneAtATime()
@@ -106,7 +112,7 @@ const dismiss = () => alone(async () => {
       <div v-for="one in part.is.lines" :key="one.line" class="start-line" :class="{ 'is-done': one.state === 'there' }" :data-row="one.line">
         <span class="start-sign" role="img" :aria-label="SIGN[one.state]"><template v-if="one.state === 'not_known'">?</template></span>
         <template v-if="one.state === 'there'">
-          <div class="start-text"><b>{{ OF[one.line].title }}</b> <span class="mono small"><template v-if="one.at"><TimeOf :at="one.at" />, {{ one.size }}</template><template v-else>{{ visible(thereOf(one)) }}</template></span></div>
+          <div class="start-text"><b>{{ OF[one.line].title }}</b> <span class="mono small"><template v-if="one.at"><TimeOf :at="one.at" />, {{ one.size }}<template v-if="one.note">, {{ visible(one.note) }}</template></template><template v-else>{{ visible(thereOf(one)) }}</template></span></div>
           <RouterLink class="button small" :to="screenOf(one).at">Open {{ screenOf(one).called }}</RouterLink>
         </template>
         <template v-else>
@@ -114,7 +120,7 @@ const dismiss = () => alone(async () => {
             <b>{{ OF[one.line].title }}</b>
             <span class="muted">{{ OF[one.line].about }}</span>
             <span v-if="one.why" class="start-why">Not known: <SaidWords :text="one.why" /></span>
-            <span v-else-if="one.note" class="start-why"><SaidWords :text="sentence(one.note)" /></span>
+            <span v-else-if="one.note" class="start-why"><SaidWords :text="sentence(one.note)" /><template v-if="one.scope">{{ ' ' }}<RouterLink :to="pageIn(level, 'storage', 'scopes', one.scope)">See it in Storage</RouterLink></template></span>
             <span class="start-command"><span><TypedCommand :command="typed(one)" /></span><KeyButton alike small @press="copy(one)">Copy<span class="hidden"> the command of {{ OF[one.line].title.toLowerCase() }}</span></KeyButton></span>
           </div>
           <KeyButton v-if="one.line === 'profile'" act="newProfile" @press="open('profile')">Add a profile…</KeyButton>
@@ -125,10 +131,13 @@ const dismiss = () => alone(async () => {
       </div>
     </template>
   </PartCard>
-  <p v-if="done" class="muted" role="status">That was the last of the four: {{ name }} is ready for work.</p>
-  <AddProfile v-if="box === 'profile'" :level="level" @cancel="box = null" @kept="kept" />
+  <p v-if="done" class="muted" role="status">
+    <template v-if="needs">That was the last of the four. Still to do: {{ visible(needs.lacks ?? '') }}. <RouterLink :to="screenOf(needs).at">Open {{ screenOf(needs).called }}</RouterLink></template>
+    <template v-else>That was the last of the four: {{ name }} is ready for work.</template>
+  </p>
+  <AddProfile v-if="box === 'profile'" :key="opened" :level="level" @cancel="box = null" @kept="kept" />
   <CallBox
-    v-if="box === 'lake'" :level="level" operation="storage.create" :title="`Make a lake in ${name}`" does="Make it" :filled="{ kind: 'lake' }" fixed :then="called"
+    v-if="box === 'lake'" :level="level" operation="storage.create" :title="`Make a lake in ${name}`" does="Make it" :filled="{ kind: 'lake' }" fixed stays :then="called"
     :said="({ name: lake }) => `Made the lake ${visible(String(lake))} (storage.create).`" @done="box = null"
   />
   <BringBox v-if="box === 'personal'" :level="level" @made="made" @close="box = null" />

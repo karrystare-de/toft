@@ -670,7 +670,7 @@ describe('the word list', () => {
     expect(world.settings.promote_words).toEqual([SECRET, 'ORA7'])
     expect(page.all('ul.words li').map((one) => one.textContent)).toEqual([SECRET, 'ORA7'])
   })
-  it('says of a save what the page did not', async () => {
+  it('says of a save what the page did not, and has the page count the words at once', async () => {
     const { answers, world } = server([])
     const page = await open('/l/acme/tenants/acme', answers)
     const save = answers[`POST ${WORDS}/words`] as (asked: Asked) => object
@@ -683,8 +683,10 @@ describe('the word list', () => {
     })
     await page.press('Alt+E')
     await page.fill(FIELD, 'x1')
+    const asked = page.of('/api/tenants').length
     await page.press('Ctrl+Enter')
     expect(world.settings.promote_words).toEqual(['x1'])
+    expect(page.of('/api/tenants')).toHaveLength(asked + 1) // which has how many there are
     const notice = page.the('.notice', '').textContent
     expect(notice).toContain('its run history was not saved')
     expect(notice).not.toContain('under 3 characters')

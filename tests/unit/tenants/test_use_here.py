@@ -1226,3 +1226,9 @@ def test_copies_are_listed_when_personal_can_t_be_read(s, personal):
     used(s, "personal:orders")
     (toft_home() / "tenants" / "personal" / "catalogs" / "artifacts.sqlite").unlink()
     assert [one["name"] for one in copies(s)["copies"]] == ["orders"]
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_a_limit_that_would_list_none_is_refused(s, limit):
+    refused = s.dispatch("artifacts.copies", limit=limit)
+    assert [one.code for one in refused.errors] == ["INVALID_PARAMS"] and refused.errors[0].hint

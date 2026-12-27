@@ -68,6 +68,16 @@ describe('the scopes of a level', () => {
     expect(archived.text).toContain('acme is archived: nothing in it can be changed')
     expect(archived.text).not.toContain('storage create NAME')
   })
+  it('keeps the name of a new scope that was refused, with why', async () => {
+    const taken = { code: 'SCOPE_EXISTS', message: 'there is a scope raw', hint: 'Give another name.', field: null }
+    const page = await open('/l/acme/storage', { [`${AT}/scopes`]: LISTED, ...started('storage.create', () => ({ status: 'failed', errors: [taken] })) })
+    await page.press('Alt+N')
+    await page.fill('scope', 'raw')
+    await page.press('Ctrl+Enter')
+    await later(3000)
+    expect(page.the('.form-box', '').textContent).toContain('there is a scope raw')
+    expect(page.all<HTMLInputElement>('.form-box .run-form input')[0]?.value).toBe('raw')
+  })
   it('gives each of its tables a name', async () => {
     const page = await open('/l/acme/storage', { [`${AT}/scopes`]: LISTED })
     expect(page.the('table', 'Scopes of acme')).toBeTruthy()

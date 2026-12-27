@@ -197,10 +197,13 @@ address for good, stop the console and delete `console.json`.
   - **Start here** stands over all of it in a tenant that is not set up yet: a profile (`Alt`+`P`), a lake
     (`Alt`+`L`), what you bring from Personal (`Alt`+`G`) and the first backup. Each opens its form over the
     day. A line is ticked when the thing is there, whoever made it, and not because you pressed something; it
-    says then what there is, and leads to its screen. One that can't be read says **not known**, and why. What
-    is missing has its command, whole, to copy. *From Personal* lists your queries, pipelines, presets and
-    templates, and each has **Use here**: one copy, with one **Undo**. The card goes once all four are there, or
-    with **Dismiss** (`Alt`+`W`), which **Undo** takes back. Later the tenant's page, under Tenants and settings,
+    says then what there is and what that still lacks (a profile that was never tested), and leads to its
+    screen. A lake whose folder is gone is not ticked, nor a backup that is not whole: the line says why. One
+    that can't be read says **not known**. What is missing has its command, whole, to copy: a terminal asks for
+    the names it needs. *From Personal* lists your queries, pipelines, presets and templates, and its search
+    finds those that are not listed too. Each has **Use here**: one copy, with one **Undo**. The card shows
+    while something is missing. When the last of the four comes, it says that the tenant is ready for work, or
+    what is still to do. **Dismiss** (`Alt`+`W`) puts it away, which **Undo** takes back. Later the tenant's page, under Tenants and settings,
     has **Show it again** (`Alt`+`S`). Personal and an archived tenant have no such card.
   - *A part that is not known says so* in its own place, and the line under the title names the tasks,
     failures or jobs that are not known. "Nothing" is said only when that was the answer. What stood there
@@ -1093,7 +1096,8 @@ address for good, stop the console and delete `console.json`.
   its fix in words. A doctor that takes over 15 s shows as running, and the others go on. It never
   runs by itself. What the last look found stands beside the screen in the navigation.
 - **Backups** lists the level's backups with their size and what they hold, and says where they
-  go and how many are kept. **Back up now** (`Alt`+`B`), **Restore…** and **Prune…**
+  go and how many are kept. Only the logins in one are encrypted: whoever can read the folder can read
+  the rest. One whose folder lost a part says **not whole any more**. **Back up now** (`Alt`+`B`), **Restore…** and **Prune…**
   each show first what they would do; the form below has the passphrase, which goes to that call
   and is kept nowhere. A restore, a prune and a delete ask twice. After a backup, **Undo** deletes
   it. The operations have their own forms in Tools too, and those say the same. A restore keeps the level as it was: it
@@ -1528,7 +1532,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET /api/levels/LEVEL/promote`, `…/promote/count` | `tenant.promote_kinds`, and `artifacts.find` and `artifacts.counts` of those: what the owner wrote; `tenant.settings` for how many words the scan has |
 | `GET …/promote/before` | `runs.list`, `runs.show` and `artifacts.named`: the last 20 copies that were made |
 | `POST …/promote/scan`, `…/promote/copy` | `tenant.promote`, started beside the page: a dry run with the copies' texts; confirmed |
-| `GET …/use/theirs` | `artifacts.find` of personal's queries, pipelines, presets and templates, 200 of each at most (`more`), each with the copy of it that is here (`artifacts.copies`). No run |
+| `GET …/use/theirs` | `artifacts.find` of personal's queries, pipelines, presets and templates, 200 of each at most (`more`; with `words`, of those that have them in their name or type), each with the copy of it that is here (`artifacts.copies`). No run |
 | `POST …/use/look`, `…/use` | `tenant.use_here` of something of personal's (`of`: `personal:ID`), under the name `to`: a dry run; the copy. A name that is taken is refused with a free one |
 | `GET …/made-from/ID` | `tenant.made_from`: what of personal's an artifact was copied from, and whether that changed since |
 | `GET …/promote/calls/ID`, `POST …/promote/calls/ID/left` | How that call goes, and what it found or made: its answer once; the page goes before it came |
@@ -1546,7 +1550,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/artifacts`, `…/artifacts/counts` | `artifacts.find`, `artifacts.counts` |
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
 | `GET …/today/PART` | `day.show` of one part: `tasks`, `log`, `running`, `failures`, `inbox`, `pipelines` or `backup`. Each is answered beside the level's session, so that one which waits holds up no other. No run |
-| `GET …/today/start`, `…/today/start/counts` | `day.show` of the part `start`, a tenant's first things, with whether the card was dismissed (`put_away`, which the level keeps as it keeps how its screens were left: `artifacts.screen`); how many of them are there, and never what, for the tenant's page. No run |
+| `GET …/today/start`, `…/today/start/counts` | `day.show` of the part `start`, a tenant's first things, with whether the card was dismissed (`put_away`, which the level keeps as it keeps how its screens were left: `artifacts.screen`); how many of them are there, lack something or can't be told, and never what, for the tenant's page. Both are `apart`, as they look into folders. No run |
 | `POST …/today/start` | `artifacts.keep_screen`: the card is `put_away`, or shows again. No run |
 | `GET …/today/counts` | How many of each, for Global; null for what is not known. No run |
 | `POST …/today/visit` | `day.visit`: when the failures that the reader saw were read (`at`). No run |

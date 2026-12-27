@@ -37,6 +37,7 @@ from toft.console.transfers import SENT
 from toft.console.yeses import Yeses
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
+from toft.dispatch import Outcome
 from toft.dispatch.jobs import LOG_FILE
 from toft.runtimes.catalog import RuntimeCatalog
 from toft.session import Session, TenantCommands
@@ -53,6 +54,7 @@ from toft.testing import (
 )
 from toft.vault import portable
 from toft.vault.configs import VaultConfig
+from toft.vault.handlers import Test as ProfileTest
 from toft_day.show import PARTS
 
 from ..runtimes.conftest import STORE, FakeStorage
@@ -2120,8 +2122,9 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
 
 def start_of(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """What is said of the first things of a tenant ("Start here"): of a new one, of one that has
-    all but its backup, and once that is there; how much of it once it is dismissed; and what it can
-    pick from personal."""
+    all but its backup, and once that is there; once its profile was tested (`ready`), and with the
+    folder of its lake gone; how much of it once it is dismissed; and what it can pick from
+    personal, also when that can't be read."""
     at = "/api/levels/mill"
 
     def start() -> Any:
@@ -2151,9 +2154,24 @@ def start_of(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
             browser.post(f"{at}/today/start", {"put_away": False})
             ok(s.dispatch("backup.create", passphrase="a passphrase"))
             said["all"] = start()
-        for line in said["all"]["start"]["lines"]:  # what a catalog takes differs by SQLite
-            line["size"] = line["size"] and "214.0 MiB"
+            patch.setattr(ProfileTest, "on_handle", lambda self, request: Outcome())
+            ok(s.dispatch("vault.edit", name="erp", secret="not a real one"))
+            ok(s.dispatch("vault.test", name="erp"))
+            said["ready"] = start()
+            folder = Path(ok(s.dispatch("storage.path", scope="sales")).report["path"])
+            folder.rename(tmp_path / "moved")
+            said["lake_gone"] = start()
+        for name in ("all", "ready", "lake_gone"):
+            for line in said[name]["start"]["lines"]:  # what a catalog takes differs by SQLite
+                line["size"] = line["size"] and "214.0 MiB"
         said["theirs"] = browser.get(f"{at}/use/theirs").json()
+        with closing(
+            sqlite3.connect(toft_home() / "tenants/personal/catalogs/artifacts.sqlite")
+        ) as con:
+            (version,) = con.execute("PRAGMA user_version").fetchone()
+            con.execute("PRAGMA user_version = 1")
+            said["theirs_unread"] = browser.get(f"{at}/use/theirs").json()
+            con.execute(f"PRAGMA user_version = {version}")
         said["lake"] = {key: lake.report[key] for key in ("name", "kind")}
     return said
 

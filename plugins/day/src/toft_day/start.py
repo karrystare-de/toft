@@ -87,7 +87,7 @@ def _profile(read: Read, tenant: TenantContext) -> Found:
     ]
     active.sort(key=lambda each: each[0] is None)  # what is not ready is named first
     names = tuple(_profile_name(one, lacks) for lacks, one in active[:NAMED])
-    lacking = [f"{one['name']}: {lacks}" for lacks, one in active if lacks]
+    lacking = [f"{one['name']} ({lacks})" for lacks, one in active if lacks]
     more = f", and {len(lacking) - 1} more" if len(lacking) > 1 else ""
     return Found(total=len(active), names=names, lacks=f"{lacking[0]}{more}" if lacking else None)
 

@@ -7881,6 +7881,12 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   `restore(name, passphrase, incomplete=False, dry_run=False)` (S2), `prune(dry_run=False)` (S2), which keeps
   `keep_last`, `delete(name, dry_run=False)` (S2), which deletes the one named,
   `take_secret(name, profile, passphrase)` (S2), which puts one secret back, and `doctor`.
+- **Only the secrets are encrypted** *(owner, 27 December 2026)*. Whoever can read the folder of a backup
+  can read the rest of it: the files, each query's SQL, the hosts and users of the profiles. The other way
+  was to encrypt all of it. A lost passphrase then costs the whole backup, and now only the passwords: the
+  catalogs and files lie there as they are. The pages and the README say so. `restore` still wants the
+  passphrase and puts back nothing without it, so today the rest is then copied out by hand; a restore that
+  leaves the secrets out would be a ticket of its own.
 - **What a backup holds.** One level's folder:
   - catalogs are copied with SQLite's backup API, which is safe while they are open;
   - keyring entries are exported encrypted through `vault.export` (child); restore copies
@@ -7913,7 +7919,10 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   it. The manifest is written last, and then the folder is renamed to its name. So a backup
   cut short is never listed; the next `create` or `prune` of the level removes what a dead
   one left, and the doctor names it. `delete` and `prune` rename a backup to
-  `.deleting-<name>/` before they empty it, for the same reason.
+  `.deleting-<name>/` before they empty it, for the same reason. One that lost a part since is not
+  whole any more: `list`, `prune` and the doctor see that a catalog, the list of files, their folder, the
+  settings or the secrets that the manifest names are not there, by two looks at the folder and with no
+  file opened *(call, ticket 142)*.
 - **Others go on working meanwhile** *(call, after the review of losses)*. One pass over a level
   misses what is moved from a place it has still to see to one it has seen: a scope renamed, a file
   taken out of the trash, an Office save. So the files are **gone over again until nothing in them
@@ -9079,15 +9088,19 @@ criteria of the tickets that were still open.
   do first" on the tenant's own page goes *(owner, ticket 112)*. *(calls, ticket 142)* It has four lines: a
   profile, a lake, what you bring from Personal, the first backup.
   - **A line is ticked by what is there,** never by a press. It says what there is and leads to its screen; one
-    that is missing opens its form over the day and names the whole command. One that can't be read is neither:
-    it says why, and the card stays. An active profile counts, also without its secret or a test, and says so;
-    a lake that is not archived; an active copy that Use here made; and a backup only when it is whole, and of
-    this level.
+    that is missing opens its form over the day and names the whole command, which asks in a terminal for the
+    names it needs, so that pasting it makes nothing that nobody named. One that can't be read is neither, and
+    says why. An active profile counts, and says what it still lacks: a setting, its secret, a test that went
+    through as it is now. A lake counts while its folder is there; an active copy that Use here made; and a
+    backup only when it is whole, of this level, not dated later than now, and made since the tenant was. After
+    a restore into a new tenant that is so too, until its next backup.
   - It is the part `start` of `day.show`, which is in no day unless it is asked for by its name
     (`toft today start`). It reads, leaves no run and makes no catalog.
-  - The card shows until all four are there, or until it is dismissed (Alt+W, with an Undo). The level keeps that
-    as it keeps how its screens were left, so a backup has it, and it is no run. The tenant's page says in every
-    level how much is there, never what, and shows the card again (Alt+S).
+  - The card shows while something is missing, until it is dismissed (Alt+W, with an Undo). What can't be told
+    does not bring it, as the rest of Today and doctor say that. When the last of the four comes it says that
+    the tenant is ready for work, or what one of them still lacks. The level keeps a dismissal as it keeps how
+    its screens were left, so a backup has it, and it is no run. The tenant's page says in every level how much
+    is there, never what, and shows the card again (Alt+S).
   - Personal, Global and an archived tenant have none. An older tenant that lacks one of the four has it too.
   - The promote word list is no line of it: the list of tenants, and the tenant's own page, say who has none.
 - **A console without a level** has one page, at every address: "New tenant", which makes Personal with it, and

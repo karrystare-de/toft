@@ -82,7 +82,7 @@ def test_a_profile_is_there_once_it_was_added_and_says_what_it_lacks(s):
     add_profile(s, "erp", "oracle", environment="dev", settings={"host": "db", "service_name": "x"})
     said = line(s, "profile")
     assert (said["state"], said["names"]) == ("there", ["erp (oracle, dev, no secret yet)"])
-    assert said["lacks"] == "erp: no secret yet"
+    assert said["lacks"] == "erp (no secret yet)"
     ok(s.dispatch("vault.edit", name="erp", secret="not a real one"))
     assert line(s, "profile")["names"] == ["erp (oracle, dev, never tested)"]
     add_profile(s, "bank", "postgres")
@@ -90,7 +90,7 @@ def test_a_profile_is_there_once_it_was_added_and_says_what_it_lacks(s):
     said = line(s, "profile")
     lacks = "no host, database, user or secret yet"
     assert said["names"] == [f"bank (postgres, {lacks})", "crm (sftp, no user yet)"]
-    assert (said["total"], said["lacks"]) == (3, f"bank: {lacks}, and 2 more")
+    assert (said["total"], said["lacks"]) == (3, f"bank ({lacks}), and 2 more")
     assert "not a real one" not in json.dumps(start(s)) + json.dumps(show(s, "start"))
 
 
@@ -107,12 +107,12 @@ def test_a_profile_lacks_nothing_once_a_test_went_through(s, monkeypatch):
     went_through(s, monkeypatch, "bank", "crm")
     said = line(s, "profile")  # what is not ready is named, though it is the last by its name
     assert said["names"] == ["erp (sqlite, never tested)", "bank (sqlite)"]
-    assert said["lacks"] == "erp: never tested"
+    assert said["lacks"] == "erp (never tested)"
     went_through(s, monkeypatch, "erp")
     said = line(s, "profile")
     assert (said["names"], said["lacks"]) == (["bank (sqlite)", "crm (sqlite)"], None)
     ok(s.dispatch("vault.edit", name="erp", settings={"path": "files:y.db"}))
-    assert line(s, "profile")["lacks"] == "erp: changed since its last test"
+    assert line(s, "profile")["lacks"] == "erp (changed since its last test)"
 
 
 def test_a_history_that_can_t_be_read_is_not_said_to_have_no_test(s, breaks, monkeypatch):
@@ -121,7 +121,7 @@ def test_a_history_that_can_t_be_read_is_not_said_to_have_no_test(s, breaks, mon
     breaks(LatestRuns)
     said = line(s, "profile")
     assert said["state"] == "there"
-    assert said["lacks"] == "erp: whether a test went through can't be read"
+    assert said["lacks"] == "erp (whether a test went through can't be read)"
 
 
 def test_a_profile_whose_secret_is_gone_or_whose_test_failed_says_so():
@@ -228,7 +228,11 @@ def test_a_backup_that_failed_is_none(s, backups):
 
 def test_a_backup_that_lacks_something_does_not_count_and_says_so(s, backups):
     name = back_up(s)
-    changed(backups, name, left_out=[{"path": "files/big.bin", "why": "x"}], left_out_count=3)
+    left = [{"path": "files/big.bin", "why": "x"}]
+    changed(backups, name, left_out=left, left_out_count=1)
+    note = line(s, "backup")["note"]
+    assert note == "the last one is not whole: 1 file or folder is not in it"
+    changed(backups, name, left_out=left, left_out_count=3)
     said = line(s, "backup")
     assert said["state"] == "missing"
     assert said["note"] == "the last one is not whole: 3 files or folders are not in it"
@@ -402,7 +406,7 @@ def test_all_of_it_there_says_what_one_of_them_still_needs(s, personal, backups,
     everything(s, personal)
     ok(s.dispatch("vault.archive", name="erp"))
     add_profile(s, "crm", "sqlite", settings={"path": "files:x.db"})
-    said = "All of it is there. Still to do: crm: never tested"
+    said = "All of it is there. Still to do: crm (never tested)"
     assert show(s, "start")["start"]["hint"] == said
     went_through(s, monkeypatch, "crm")
     assert show(s, "start")["start"]["hint"] == "All of it is there."

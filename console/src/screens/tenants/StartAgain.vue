@@ -27,10 +27,11 @@ const { failure } = usePoll<StartCounts>({
 })
 const isAway = computed(() => card.value?.shows && card.value.put_away)
 const said = computed(() => {
-  const { shows, there, total, not_known: unknown } = card.value ?? {}
-  if (!shows) return `All ${total} are there, so there is nothing to show.`
-  const lacks = unknown ? `, and ${unknown === 1 ? 'one' : unknown} can’t be told now` : ''
-  return `${isAway.value ? 'You put this card away' : 'It stands on Today'}. ${there} of ${total} done${lacks}.`
+  const { shows, there = 0, total = 0, not_known: unknown = 0, lacking } = card.value ?? {}
+  if (there === total) return `All ${total} are there, so there is nothing to show.${lacking ? ' One of them still needs something before it is of use: its own page says what.' : ''}`
+  const done = `${there} of ${total} done${unknown ? `, and ${unknown === 1 ? 'one' : unknown} can’t be told now` : ''}.`
+  if (shows) return `${isAway.value ? 'You put this card away' : 'It stands on Today'}. ${done}`
+  return `${done} ${there + unknown === total ? 'Nothing is known to be missing, so it doesn’t show.' : 'It shows in an active tenant only.'}`
 })
 
 const { alone, making } = useOneAtATime()

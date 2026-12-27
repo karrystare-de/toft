@@ -106,15 +106,16 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 
   | Line | It is there with |
   |---|---|
-  | A profile | an active one. One without its secret, or whose last test failed, counts, and the line says what it lacks |
-  | A lake | one that is not archived. While no lake has a table, the line says so |
+  | A profile | an active one. The line says what it still lacks: a setting that its platform needs, its secret, or a test that went through with it as it is now |
+  | A lake | one that is not archived and whose folder is there. With none such the line names the one whose folder is gone. While no lake has a table, the line says so |
   | What you bring from Personal | an active copy that `toft use` or Use here made. A project or a document that was only started from personal's is none |
-  | The first backup | a whole one of this level. Not one that lacks a file, not what a restore set aside, and not one of another level |
+  | The first backup | a whole one of this level, made since the tenant was. Not one that lacks a file or lost a part, not one dated later than now, not what a restore set aside, and not one of another level. Then the line says why the last one does not count |
 
   What can't be read is neither there nor missing: the line says `not_known` and why, and the part is not
-  whole. It is in no day by itself, as a tenant is ready after its first hours, so it is asked for by its
-  name. What is missing has its whole command, with this tenant's name. Personal has none (`START_IN_TENANT`),
-  and an archived tenant shows none. Whether the card was dismissed is the console's to keep, and changes
+  whole. It `shows` while something is missing. What can't be read of a thing beside the one that counts is
+  the line's `note`. It is in no day by itself, as a tenant is ready after its first hours, so it is asked
+  for by its name. What is missing has its whole command, with this tenant's name: in a terminal that asks
+  for the names it needs. Personal has none (`START_IN_TENANT`), and an archived tenant shows none. Whether the card was dismissed is the console's to keep, and changes
   nothing here.
 - **Which review waits** (`review`). From Monday it is last week's, until that is finished; none, when
   the level held nothing before this week. This week's waits from Friday, or as soon as notes are

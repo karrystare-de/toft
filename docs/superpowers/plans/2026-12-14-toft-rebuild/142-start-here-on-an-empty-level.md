@@ -46,6 +46,11 @@ tenant and global"
   6. The differences from the board are listed in the PR, each with its reason.
 - 2026-12-27, for tickets that add a line to the card: it is an entry of `LINES` in `plugins/day/src/toft_day/start.py`
   and of `OF` in `console/src/screens/today/StartCard.vue`. A read that fails must raise or warn: the line then says
-  "Not known", and the card stays.
+  "Not known". What is there and not ready yet says so in `Found.lacks`.
 - 2026-12-27: whether the card was dismissed is kept as how a screen was left (`artifacts.keep_screen`, screen `today`),
   so it is no run and goes with a backup.
+- 2026-12-27, from the two reviews: a line says of what it ticks what that lacks, and ticks no lake without its
+  folder and no backup that lost a part, is dated later than now or is older than the tenant. The card shows
+  while something is missing, not for what can't be told. Its commands ask for the names they need. Only a
+  backup's secrets are encrypted, which the board had otherwise: the owner's choice of that day is to keep it so,
+  and the pages, the README and the design say it.

@@ -33,10 +33,14 @@ def test_each_part_is_read_by_itself_with_recording_off(start, part):
 
 
 START = {
-    "shows": True, "there": 1, "total": 4,
-    "lines": [{"line": "profile", "state": "there", "names": ["erp"], "lacks": "erp: never tested"},
-              {"line": "backup", "state": "not_known", "names": [], "lacks": None}],
-}  # fmt: skip
+    "shows": True,
+    "there": 1,
+    "total": 4,
+    "lines": [
+        {"line": "profile", "state": "there", "names": ["erp"], "lacks": "erp (never tested)"},
+        {"line": "backup", "state": "not_known", "names": [], "lacks": None},
+    ],
+}
 
 
 @pytest.mark.parametrize(

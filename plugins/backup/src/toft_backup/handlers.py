@@ -29,8 +29,10 @@ LIST = "toft backup list"
 
 
 class Create(BackupHandler):
-    """Back up the level: its catalogs, its files and its secrets, encrypted with a passphrase.
+    """Back up the level: its catalogs, its files and its secrets. Only the secrets are encrypted.
 
+    The passphrase encrypts them, and toft keeps it nowhere. Whoever can read the backup's folder
+    can read the rest: the files, each query's SQL, and the hosts and users of the profiles.
     Its settings (the promote word list) are in it too. What toft or a project's own tools make
     again is skipped: runtimes (but for their runtime.toml), the package store, temp scopes,
     .venv, node_modules and __pycache__. What is in the trash is left out too."""

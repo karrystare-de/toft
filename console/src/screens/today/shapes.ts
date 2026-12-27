@@ -133,16 +133,20 @@ export interface StartLine {
   total: number
   /** What else to say of it, or why what there is does not count. */
   note: string | null
+  /** What one of them still needs before it is of use, with its name. */
+  lacks: string | null
+  /** The lake whose folder is gone, when there is no other. */
+  scope: string | null
   /** A backup's. */
   at: string | null
   size: string | null
   why: string | null
 }
-/** "Start here": no part of a day either, but asked for by itself. `shows`: whether there is a use for it. */
+/** "Start here": no part of a day either, but asked for by itself. `shows`: whether something is missing. */
 export interface Start { shows: boolean; there: number; total: number; lines: StartLine[]; /** It was dismissed. */ put_away: boolean; hint?: string }
 /** How much of it is there, for the tenant's page, which other levels show too; empty in a toft that has no such
- * card. `not_known`: how many lines nobody can tell of now. */
-export type StartCounts = Partial<Pick<Start, 'shows' | 'there' | 'total' | 'put_away'> & { not_known: number }>
+ * card. `not_known`: how many lines nobody can tell of now. `lacking`: how many are there and need something. */
+export type StartCounts = Partial<Pick<Start, 'shows' | 'there' | 'total' | 'put_away'> & { not_known: number; lacking: number }>
 export type StartAnswer = Answer<never> & { start?: Start }
 
 /** What a tick of a line came to. */
