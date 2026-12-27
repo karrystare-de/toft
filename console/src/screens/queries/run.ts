@@ -3,9 +3,10 @@
 // why nothing began is told where its reader is.
 import { nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { failureOf, type Issue, post } from '../../api'
+import { bindIn } from '../../editor/sqlwords'
 import { asJson, saidOf, type Sent as Bind } from './binds'
 import { type Everything, useRows } from './rows'
-import { type BegunRows, bindIn } from './shapes'
+import type { BegunRows } from './shapes'
 
 /** What the binds are asked for of. While they can't be told it keeps those of the one before, when
  * that was the same (`which`), else it has `none`. */

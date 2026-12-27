@@ -159,10 +159,11 @@ def test_a_title_that_is_there_may_get_a_number_instead_of_a_refusal(s, maker):
 @pytest.mark.parametrize("begun", ["by us", "by them"])
 def test_one_that_another_window_finished_first_is_as_that_one_made_it(s, monkeypatch, begun):
     """Both windows make the same title. The kind, the links and the rest are not those of this
-    call, which is refused."""
+    call, which is refused; and a link that both ask for stays, as it is the other one's."""
     ok(s.dispatch("work.initiative_create", name="Billing", goal="x"))
     new(s, "Why")
     theirs = {"title": "Late orders", "text": "theirs\n", "kind": "decision", "tags": ["ops"]}
+    theirs |= {"derived_from": "Why"} if begun == "by them" else {}
     ours = {"title": "Late orders", "text": "ours\n", "kind": "idea", "tags": ["mine"],
             "description": "Mine", "initiative": "Billing", "derived_from": "Why"}  # fmt: skip
     real, held = making.add_text, []
@@ -183,8 +184,9 @@ def test_one_that_another_window_finished_first_is_as_that_one_made_it(s, monkey
     monkeypatch.setattr(making, "add_text", theirs_first)
     refused(s.dispatch("docs.new", **ours), "DOCUMENT_EXISTS")
     shown = show(s, "Late orders")
-    links = ok(s.dispatch("artifacts.related", id=shown["id"]))["links"]
-    assert (shown["text"], shown["kind"], links) == ("theirs\n", "decision", [])
+    links = [one["type"] for one in ok(s.dispatch("artifacts.related", id=shown["id"]))["links"]]
+    its = ["derived_from"] if begun == "by them" else []
+    assert (shown["text"], shown["kind"], links) == ("theirs\n", "decision", its)
     if begun == "by them":
         assert (shown["tags"], shown["description"]) == (["ops"], None)
 
@@ -198,7 +200,10 @@ def test_one_that_was_made_halfway_is_finished_where_it_was_to_wait(s, maker, mo
     with monkeypatch.context() as patch:
         patch.setattr("toft_docs.making.add_text", lambda *_: (_ for _ in ()).throw(SystemExit))
         with pytest.raises(SystemExit):
-            s.dispatch("docs.new", title="Call Anna")
-    done = ok(maker("docs.new", title="Call Anna", text="now", unsorted=True, numbered=True, **its))
-    assert done["title"] == "Call Anna" and show(s, done["id"])["text"] == "now"
+            s.dispatch("docs.new", title="Call Anna", tags=["phone"])
+    asked = {"title": "Call Anna", "text": "now", "tags": ["today"], **its}
+    done = ok(maker("docs.new", **asked, unsorted=True, numbered=True))
+    shown = show(s, done["id"])
+    assert (done["title"], shown["text"]) == ("Call Anna", "now")
+    assert sorted(shown["tags"]) == ["phone", "today"]  # those that it had stay
     assert in_the_inbox(s) == ([] if its else ["Call Anna"])

@@ -228,10 +228,10 @@ def in_columns(asked: Asked) -> Report:
     level = asked.given.get("level") or None
     looks, levels = [], []
     if asked.level == PERSONAL or level != PERSONAL:
-        looks.append(_look(asked, asked.level, asked.read))
+        looks.append(look_at_lakes(asked, asked.level, asked.read))
         levels.append(asked.level)
     if asked.level != PERSONAL and level in (None, PERSONAL):
-        theirs = of_personal(asked, lambda read: [_look(asked, PERSONAL, read)])
+        theirs = of_personal(asked, lambda read: [look_at_lakes(asked, PERSONAL, read)])
         looks += theirs
         levels += [PERSONAL] if theirs else []
     names, is_condition = _asked_names(asked)
@@ -268,7 +268,7 @@ def _all_of[T](some: list[T | None], fold: Callable[[list[T]], T]) -> T | None:
     return fold(known) if len(known) == len(some) else None
 
 
-def _look(asked: Asked, level: str, read: Callable[..., Report]) -> Known:
+def look_at_lakes(asked: Asked, level: str, read: Callable[..., Report]) -> Known:
     """Look a moment at what changed in the lakes of `level`. What else is wrong with one of them
     is said on the Lakes page: here it names what nobody asked for."""
     before = [*asked.warnings]

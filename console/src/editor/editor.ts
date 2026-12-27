@@ -27,6 +27,8 @@ import { arrive, held } from './held'
 import { goOn } from './lists'
 import { look, marked } from './look'
 import { slash } from './menu'
+import type { Known as Names } from './names'
+import { knows, offers } from './offers'
 import { peeking, type Peeks, unpeek } from './peek'
 import { picked, words } from './picked'
 import { preview } from './preview'
@@ -73,6 +75,8 @@ export interface Editor {
   draw: (known: Known) => void
   /** Say which engine's SQL it is. */
   written: (engine: string) => void
+  /** Say which names there are to offer in SQL, besides its words (`offers.ts`). */
+  names: (known: Names) => void
   /** What a run would send now. */
   part: () => Part
   /** Remember that `part` is sent, for `wrong`; the word that was wrong before is no longer. */
@@ -109,7 +113,7 @@ export interface Opening {
   /** Called with a link the reader follows (`links.ts`). Without it, and in SQL, there are none. */
   follow?: (target: string | null) => void
   /** Finds what a link may lead to as it is typed (`linknames.ts`). */
-  names?: Naming
+  naming?: Naming
   /** Shows what a link leads to, before it is followed (`peek.ts`). */
   peeks?: Omit<Peeks, 'open'>
   /** Hears which `![[links]]` are in sight (`embeds.ts`), to have them drawn. */
@@ -183,7 +187,13 @@ const forNobody = EditorView.updateListener.of(({ view }) => {
   for (const field of view.dom.querySelectorAll('.cm-panels input')) field.setAttribute('autocomplete', 'one-time-code')
 })
 
-export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, start, moved, typed, untaken: missed, follow, names, peeks, sees, takes, asks, copies, moves }: Opening): Editor {
+/** Where Tab goes, for who can't see the line under the text. */
+const tabDoes = (language: string, isFixed: boolean): string => {
+  if (language !== 'sql') return 'Tab leaves the text. In a table it goes to the next cell: there press Esc, then Tab'
+  return isFixed ? 'Tab leaves the text' : 'Ctrl+Space offers names. Tab takes the marked one, else it leaves the text'
+}
+
+export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, start, moved, typed, untaken: missed, follow, naming, peeks, sees, takes, asks, copies, moves }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -199,11 +209,11 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       doc,
       selection: { anchor: cursor },
       extensions: [
-        exact(ends), history(), standing, language === 'sql' ? [words, sql(engine), sqlBox(!!chooses)] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], names ? linkNames(names) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
+        exact(ends), history(), standing, language === 'sql' ? [words, sql(engine), sqlBox(!!chooses), offers, held] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], naming ? linkNames(naming) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
         takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
-        EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': language === 'sql' ? 'Tab leaves the text' : 'Tab leaves the text. In a table it goes to the next cell: there press Esc, then Tab' }),
+        EditorView.contentAttributes.of({ 'aria-label': name }), EditorView.contentAttributes.compute([EditorState.readOnly], ({ readOnly: isFixed }) => ({ 'aria-description': tabDoes(language, isFixed) })),
         EditorView.updateListener.of(({ docChanged, selectionSet, startState, state }) => {
           if (docChanged && own) typed()
           if ((docChanged || selectionSet) && own) moved?.()
@@ -260,6 +270,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
     unpeek: () => { unpeek(view) },
     draw: (known) => { view.dispatch({ effects: draws.of(known) }) },
     written: (now) => { view.dispatch({ effects: writtenFor.of(now) }) },
+    names: (known) => { view.dispatch({ effects: knows.of(known) }) },
     part: () => partOf(view.state),
     sends: ({ from, to }) => { send(view, from, to) },
     wrong: (at) => markWrong(view, at),

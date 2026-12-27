@@ -135,6 +135,7 @@ describe('Enter', () => {
     expect(foot(view)).toBeNull()
     const said = () => ['aria-haspopup', 'aria-controls', 'aria-activedescendant'].map((name) => view.contentDOM.getAttribute(name))
     expect(said()).toEqual(['listbox', 'cm-menu', 'cm-menu-8'])
+    expect(view.dom.querySelector('.cm-menu')?.classList.contains('cm-names')).toBe(false) // which are wider, and in the letters of SQL
     pressIn(view, 'Enter')
     expect([now(view), ...said()]).toEqual(['[[¦', null, null, null])
   })

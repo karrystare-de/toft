@@ -3,7 +3,7 @@ import type { EditorView } from '@codemirror/view'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Put } from '../src/editor/files'
 import type { Offered } from '../src/editor/linknames'
-import { editorNow, now, opened, pressIn, typeIn, useEditors } from './hands'
+import { editorNow, now, opened, pressIn, putIn, typeIn, useEditors } from './hands'
 
 useEditors()
 const NAMES = ['Orders', 'Orders by month', 'Đối soát', 'Stock']
@@ -18,7 +18,7 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers() })
 const box = (text: string, more = {}) => opened(text, {
-  names: {
+  naming: {
     find: (typed, shown) => { asked.push([typed, shown]); return answer(typed) },
     make: (title, link) => { makes.push([title, link]) },
   },
@@ -53,6 +53,22 @@ describe('it opens', () => {
     await typeIn(view, 'orders')
     await came()
     expect(asked.map(([one]) => one)).toEqual(['orders'])
+  })
+  it('while an input method makes a word too, which has its keys: a name in Vietnamese is found as it is made', async () => {
+    const view = box('¦')
+    await typeIn(view, '[[')
+    view.contentDOM.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+    await putIn(view, 'đối')
+    await came()
+    expect([rows(view), chosen(view)]).toEqual([['Đối soát', 'New note “đối”'], 'Đối soát'])
+    pressIn(view, 'Enter', { keyCode: 229, isComposing: true } as KeyboardEventInit)
+    pressIn(view, 'ArrowDown', { keyCode: 229, isComposing: true } as KeyboardEventInit)
+    expect([now(view), chosen(view)]).toEqual(['[[đối¦', 'Đối soát'])
+    view.contentDOM.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
+  })
+  it('with the letters bold that a name was found by', async () => {
+    const view = await typed('¦', '[[ord')
+    expect([...view.dom.querySelectorAll('.cm-links b')].map((one) => one.textContent)).toEqual(['Ord', 'Ord'])
   })
   it('behind ![[ it asks for files', async () => {
     await typed('¦', '![[pl')

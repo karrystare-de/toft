@@ -87,8 +87,10 @@ export const look = EditorView.theme({
   '.cm-peek pre': { margin: '3px 0', font: 'inherit', whiteSpace: 'pre-wrap' },
   '.cm-peek .is-code': { fontFamily: 'var(--mono)', fontSize: '11.5px' },
   '.cm-peek .is-note': { color: 'var(--ink-2)' },
-  '.cm-links [role=option]': { overflowWrap: 'anywhere' },
   '.cm-links code': { flex: 'none' },
+  '.cm-tooltip.cm-names': { zIndex: '61', maxWidth: 'min(560px, calc(100vw - 32px))' }, // over a notice, which stands at the end of the window for a while
+  ':is(.cm-links, .cm-names) [role=option]': { overflowWrap: 'anywhere' },
+  '.cm-names code': { flex: 'none', maxWidth: '50%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   '.cm-line.cm-row': { display: 'table-row', position: 'relative', left: '10px' },
   '.cm-cell': { display: 'table-cell', padding: '3px 8px 3px 4px', borderRight: '1px solid var(--line)', borderBottom: '1px solid var(--line)', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', fontSize: '13px' },
   '.cm-cell:first-child': { borderLeft: '1px solid var(--line)' },

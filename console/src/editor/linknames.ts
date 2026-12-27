@@ -8,6 +8,7 @@
 import { isolateHistory } from '@codemirror/commands'
 import { type EditorState, Facet, Prec, StateEffect, StateField } from '@codemirror/state'
 import { type Command, EditorView, keymap, showTooltip, type Tooltip, ViewPlugin, type ViewUpdate } from '@codemirror/view'
+import { folded } from '../marks'
 import type { Put } from './files'
 import { chosen } from './held'
 import { drawing, type Listed, type Row, saysOf, turned } from './listbox'
@@ -148,7 +149,8 @@ async function answerTo(find: Naming['find'], { typed, shown }: Open, signal: Ab
   try {
     const { names, new: title } = await find(typed, shown, signal)
     const makes = title === null ? [] : [{ name: `New note “${title}”`, sign: 'Inbox', link: typed.trim(), makes: title }]
-    return { of: typed, rows: [...names, ...makes], foot: '' }
+    const hit = folded(typed).trim()
+    return { of: typed, rows: [...names.map((one) => (hit.length > 1 ? { ...one, hit } : one)), ...makes], foot: '' }
   } catch (error) {
     return { of: typed, rows: [], foot: `What there is could not be asked for: ${error instanceof Error ? error.message : 'no answer came'}` }
   }
