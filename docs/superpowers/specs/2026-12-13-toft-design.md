@@ -9061,7 +9061,23 @@ criteria of the tickets that were still open.
   are shown as chips, and one press puts them back into the title. A note that ends in a day or `!high`
   stays a note, with the words in its title; Alt+T makes it a task *(owner, ticket 112)*.
 - **Start here** stands on Today of an empty tenant. "New tenant" opens that page, and "Three things to
-  do first" on the tenant's own page goes *(owner, ticket 112)*.
+  do first" on the tenant's own page goes *(owner, ticket 112)*. *(calls, ticket 142)* It has four lines: a
+  profile, a lake, what you bring from Personal, the first backup.
+  - **A line is ticked by what is there,** never by a press. It says what there is and leads to its screen; one
+    that is missing opens its form over the day and names the whole command. One that can't be read is neither:
+    it says why, and the card stays. An active profile counts, also without its secret or a test, and says so;
+    a lake that is not archived; an active copy that Use here made; and a backup only when it is whole, and of
+    this level.
+  - It is the part `start` of `day.show`, which is in no day unless it is asked for by its name
+    (`toft today start`). It reads, leaves no run and makes no catalog.
+  - The card shows until all four are there, or until it is dismissed (Alt+W, with an Undo). The level keeps that
+    as it keeps how its screens were left, so a backup has it, and it is no run. The tenant's page says in every
+    level how much is there, never what, and shows the card again (Alt+S).
+  - Personal, Global and an archived tenant have none. An older tenant that lacks one of the four has it too.
+  - The promote word list is no line of it: the list of tenants, and the tenant's own page, say who has none.
+- **A console without a level** has one page, at every address: "New tenant", which makes Personal with it, and
+  the command beside it. Its Today opens then; a tenant made elsewhere opens too, but not while a name is
+  typed here *(owner, ticket 112; built in ticket 142)*.
 - **Copy as update** gives plain lines under Done, In progress, Waiting and Next, titles as they are
   written; lines can be unticked first. *(calls, ticket 66)* It stands on Today and in the weekly review, and
   `toft today --standup` prints Today's as a text alone. Today's Done is since the working day before this

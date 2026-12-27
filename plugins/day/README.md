@@ -42,6 +42,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   toft today                         # everything below; `toft day show` in full
   toft today tasks failures          # those parts alone, sooner
   toft today --standup               # what to tell others, as plain lines to paste
+  toft today start                   # what a new tenant has of its first four things, and the commands
   toft --json today                  # the result contract: each part by its name
   toft day seen RUN_ID               # you have seen this failure
   toft day tick 7 a3f2c1             # tick line 7 of today's plan, and mark its task done
@@ -99,6 +100,22 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   A week's Done is that week's, and its Next is until the end of next week. It is of the level's own tasks
   alone: Personal's never go out with a tenant's. A subtask goes with its task when both stand under the
   same head. `toft today update`, and `toft day week last --parts update`, give the lines of each head.
+- **The first four things of a tenant** (`toft today start`, and the card "Start here" on Today): a
+  profile, a lake, something of personal's, and a backup. Each is there by what the level has, and never
+  by what was pressed (`start.py`):
+
+  | Line | It is there with |
+  |---|---|
+  | A profile | an active one. One without its secret, or whose last test failed, counts, and the line says what it lacks |
+  | A lake | one that is not archived. While no lake has a table, the line says so |
+  | What you bring from Personal | an active copy that `toft use` or Use here made. A project or a document that was only started from personal's is none |
+  | The first backup | a whole one of this level. Not one that lacks a file, not what a restore set aside, and not one of another level |
+
+  What can't be read is neither there nor missing: the line says `not_known` and why, and the part is not
+  whole. It is in no day by itself, as a tenant is ready after its first hours, so it is asked for by its
+  name. What is missing has its whole command, with this tenant's name. Personal has none (`START_IN_TENANT`),
+  and an archived tenant shows none. Whether the card was dismissed is the console's to keep, and changes
+  nothing here.
 - **Which review waits** (`review`). From Monday it is last week's, until that is finished; none, when
   the level held nothing before this week. This week's waits from Friday, or as soon as notes are
   typed for it. Finishing this week's ends both, as all that is open was decided then.

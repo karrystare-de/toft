@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import textwrap
@@ -27,6 +28,7 @@ def test_the_python_runs(s):
 
 
 def test_the_commands_run(cli):
+    Path(os.environ["TOFT_BACKUP_DIR"]).mkdir()  # one that was named and isn't there is an error
     assert cli("docs", "archive", "no such document")[0] == 3
     report = json.loads(cli("today", "--json")[1])["report"]
     run_id = report["failures"]["runs"][0]["run_id"]
@@ -36,7 +38,7 @@ def test_the_commands_run(cli):
     plan = json.loads(cli("today", "log", "--json")[1])["report"]["log"]["plan"]
     (key,) = [one["key"] for one in plan if one["line"] == 7]
     of_day, of_week = re.findall(r"(?s)```sh\n(.*?)```", README)
-    assert run_all(cli, of_day, run_id, a3f2c1=key) == 7
+    assert run_all(cli, of_day, run_id, a3f2c1=key) == 8
     assert cli("capture", "Not sorted")[0] == 0
     left = cli("day", "week-finish")[2]
     assert "WEEK_NOT_DECIDED" in left
