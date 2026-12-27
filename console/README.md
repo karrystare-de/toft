@@ -51,7 +51,8 @@ A part has five minutes, and should stay well under 200 seconds on a slow runner
 | `src/shell/` | What is around every page: the navigation, the header, Ctrl+K, the tabs, the page beside, Global. |
 | `src/tabs.ts` | The pages that are open, by level: in the page's memory only. A tab is of one level, so `goToLevel` leads back to where the reader was. The page beside has a router of its own (`shell/SidePane.vue`), so a page asks `useRoute` and `useRouter`, never `window.location`. |
 | `src/levels.ts` | The levels there are. `pageIn(level, 'runs', id)`: every page's address (ESLint refuses one built by hand). |
-| `src/colours.css` | Every colour by its name, and what it is for: the one file that has a colour written out. `src/colours.ts` gives the value of a name to what can't take the name: a canvas (`valueOf`), and the tab's icon (`lightOf`). |
+| `src/colours.css` | Every colour by its name, light and dark (`light-dark(…)`), and what it is for: the one file that has a colour written out. `src/colours.ts` gives the value of a name to what can't take the name: a canvas (`valueOf`, of either look), and the tab's icon (`lightOf`). |
+| `src/look.ts` | The look: light, dark, or as the computer. `look`, `pick`, and `isDark` for what draws by itself. It stands in the page's `<meta name="color-scheme">`, where the server wrote it before the page came. `shell/LookSwitch.vue` is the switch. |
 | `src/tones.ts` | The colour of a level. `toneOf`: the class (`tone-blue`) that gives an element and what is in it `--tone`, whose two values, light and dark, are in `colours.css` (`--tone-blue`). `iconOf`: the browser tab's icon. A new colour needs its name there, its class in `style.css`, and its line here and in `TenantColour` (`toft/core/tenant.py`), at the same place: `tests/contrast.test.ts` and `tests/unit/console/test_tenants_screen.py` hold them together, and the first refuses one that is hard to read, or too near another for eyes that see no red or no green. The tenant list needs no migration for it, and the one that gave the colours stays as it is: a toft that doesn't know the colour goes on with the list, and draws that tenant in grey (`tone-none`) under the colour's name. |
 | `src/othertabs.ts` | Tells the other tabs of the browser that the levels changed, as a tab that nobody sees asks for nothing and still shows its icon. |
 | `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `load.ts` does that. `exact.ts`: a text in, and the same one out. `links.ts`: where a `[[link]]` is, and following one; what it names is the server's to say. `linknames.ts`: the names behind a `[[`, and `peek.ts` the look at what a link leads to; both ask the page (`naming`, `peeks`). `stands.ts`: a part of the text that was put there, wherever it is by now: for an Undo from outside the text, and `swap`. `sections.ts`: where a section and a code block start. `starts.ts`: where a text opens. `near.ts`: which lines show their Markdown signs, `preview.ts` what the others show instead, with `tables.ts`, `ticks.ts` and `code.ts`. What a key writes: `lists.ts` (Enter), `ticks.ts`, `emphasis.ts` (bold, italic), `cells.ts` (Tab, rows, columns), `menu.ts` (the `/` menu), `sheets.ts` (cells from Excel, and what is pasted into a cell). `held.ts`: what a held or a second Enter must not write. `picked.ts`: what is picked over several lines is taken out by the editor, never by the browser. `diagrams.ts`: the drawing under a Mermaid block. `untaken.ts`: says when an exception kept a letter out of the text. `language`: Markdown (`look.ts`) or SQL (`sql.ts`). For SQL, `tokens.ts` splits a text as its engine does, `statements.ts` cuts it into statements, and `box.ts` has the keys, what a run would send, and the word that is wrong. `names.ts` says which names a text could go on with, `offers.ts` shows them as they are typed, and `sqlwords.ts` has the words of each engine and says when a name needs quotes. `listbox.ts` draws that list, the `/` menu's and that of `[[`. |
@@ -280,12 +281,19 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   gave, also as a text in a script (`'--kind-blue'`), or that nobody uses. Take the name by what it says, as
   stands beside each: an error is `--bad`, on `--bad-soft` in a pill and on `--bad-paper` in a box; `--picked` is what is picked, `--tint` the row under
   the mouse. White text stands on `--fill`, `--fill-bad`, `--ink` or `--notice`, each with its own `--on-…`,
-  never on `--accent` or `--bad`: those are text and signs, which get light in a dark look. A colour that says
-  something new gets a new name there. `transparent`, `currentcolor` and the system's own (`Highlight`) are
+  never on `--accent` or `--bad`: those are text and signs, which are light in the dark. A colour that says
+  something new gets a new name there, with a value for each look. `transparent`, `currentcolor` and the system's own (`Highlight`) are
   no colours of the page's.
-- **A text is read, and a sign seen**: 4.5 to 1 for a text on its ground, 3 to 1 for a dot, a line of a
+- **A text is read, and a sign seen**, in both looks: 4.5 to 1 for a text on its ground, 3 to 1 for a dot, a line of a
   diagram and an edge that says a state. `tests/contrast.test.ts` takes the pairs from the rules in
-  `style.css` and in the editor's looks, so a new rule needs no line there.
+  `style.css` and in the editor's looks, so a new rule needs no line there. It refuses a name that has one value for both,
+  unless `ALIKE` there says why.
+- **Both looks come of the names alone.** A rule for the dark (`prefers-color-scheme`, `isDark` in a page) is never
+  needed: a name has both values, and the browser takes the one of the element's `color-scheme`. So a part that has to stay
+  light says `color-scheme: light` and nothing else, as a picture does, which stands on `--paper`, and the whole page
+  when it is printed. Only what has no names takes `isDark` (`src/look.ts`): the graph's canvas is painted again
+  (`Drawing.recolour`), and a diagram is drawn in both looks at once and shows the one. What prints takes the light one of each.
+  Look at a new part in a real browser in the dark, not only at the numbers.
 - **A round dot is a run's**: `StatusDot` alone draws one, and `tests/dots.test.ts` refuses another. Only the card
   of a preset in a text has a copy (`.cm-dot` in `editor/look.ts`), as no style of the page reaches in there; the test holds both to the same colours. Anything
   else is said by a word, or by a sign of its own shape (`ShapeIcon`), and nothing by its colour alone. Whose a

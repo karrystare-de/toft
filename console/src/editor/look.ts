@@ -140,6 +140,7 @@ export const look = EditorView.theme({
   '.cm-search': { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 8px', padding: '8px 34px 8px 12px !important', fontSize: '12.5px' },
   '.cm-search br': { flexBasis: '100%', content: '""' },
   '.cm-textfield': { height: '28px', margin: '0 !important', padding: '0 8px', border: '1px solid var(--line-strong)', borderRadius: '6px', backgroundColor: 'var(--paper)', font: 'inherit' },
+  '.cm-textfield::placeholder': { color: 'var(--muted)', opacity: '1' },
   '.cm-button': { height: '28px', margin: '0 !important', padding: '0 10px', border: '1px solid var(--line-strong)', borderRadius: '6px', backgroundImage: 'none', backgroundColor: 'var(--paper)', color: 'var(--ink)', font: 'inherit', cursor: 'pointer' },
   '.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: '4px', margin: '0 !important', fontSize: 'inherit !important' },
   '.cm-search button[name=close]': { width: '24px', height: '24px', top: '8px !important', right: '6px !important', fontSize: '16px' },

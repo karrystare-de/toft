@@ -11,6 +11,7 @@ h1 { margin: 0; font-size: 22px; letter-spacing: -.01em; overflow-wrap: anywhere
 h1.mono { font-size: 20px; font-weight: 500; }
 h2 { margin: 0; font-size: 13px; }
 p { margin: 0; }
+::placeholder { color: var(--muted); opacity: 1; } /* a browser's own grey is the same in both looks */
 a { color: var(--accent); }
 a:hover { color: var(--accent-strong); }
 code, .mono { font-family: var(--mono); font-size: 12px; }
@@ -1361,7 +1362,6 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
 .capture-kinds .button { gap: 4px; padding: 0 8px; }
 .capture-kinds .button > .keys > kbd:first-child { display: none; } /* “Alt +” stands before them all */
 .capture-text { min-height: 92px; padding: 9px 11px; font-size: 14px; line-height: 1.5; }
-.capture-text::placeholder { color: var(--muted); }
 .capture-drop { justify-content: center; padding: 14px; border: 2px dashed var(--accent-line); border-radius: 8px; background: var(--accent-paper); color: var(--ink-2); }
 .capture-form:has(.capture-drop.over) .capture-drop { border-color: var(--accent); background: var(--run-soft); }
 .capture-file { flex-wrap: nowrap; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }

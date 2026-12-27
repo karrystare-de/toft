@@ -105,6 +105,12 @@ describe('the names of the colours', () => {
     expect(given('color').length).toBeGreaterThan(20)
     expect(given('background').length).toBeGreaterThan(35)
   })
+  it('colour the hint in an empty field too, on a page and in an editor: a browser’s own grey is one for both looks', () => {
+    for (const sheet of [inSheet, inEditor]) {
+      const hint = sheet.find(({ of }) => ['::placeholder', '.cm-textfield::placeholder'].includes(of))
+      expect(hint?.body).toMatch(/color: var\(--muted\);.* opacity: 1/)
+    }
+  })
   it.each(LOOKS)('can be read in the %s look: each text on the ground that its rule gives, else on each that a page has', (look) => {
     const pairs = rules.flatMap(({ gives: { color, background } }) => {
       if (!color || (onDark.test(color) && !background)) return []
