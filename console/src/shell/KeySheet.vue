@@ -4,6 +4,7 @@
 import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
 import KeyButton from '../components/KeyButton.vue'
 import KeyHint from '../components/KeyHint.vue'
+import { giveBack } from '../focus'
 import { focusedNow, type KeyGroup, useOwnKeys } from '../keys'
 import { closeBox, openOver } from '../modal'
 import GoList from './GoList.vue'
@@ -20,7 +21,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   closeBox(box.value)
-  if (before instanceof HTMLElement && before.isConnected) before.focus()
+  giveBack(before)
 })
 </script>
 

@@ -369,7 +369,7 @@ const own = computed(() => found.value?.days ?? [])
         <div v-for="about in abouts" :key="about.id" class="row">
           <RouterLink class="grow" :to="openIn(level, { ...about, type: about.type || null, status: 'active', kind: null })">{{ visible(about.name) }}</RouterLink>
           <span class="muted small">{{ visible(about.type) }}</span>
-          <KeyButton alike small @press="form.about = form.about.filter((one) => one !== about.id)">Take it off<span class="hidden"> {{ visible(about.name) }}</span></KeyButton>
+          <KeyButton alike small @press="form.about = form.about.filter((one) => one !== about.id)">Take it off <span class="hidden">{{ visible(about.name) }}</span></KeyButton>
         </div>
         <div v-for="link in others" :key="link.link_id" class="row"><RouterLink class="grow" :to="endOf(level, link)">{{ visible(link.name || link.id) }}</RouterLink><span class="muted small">{{ visible(link.type) }}, {{ visible(link.end_type) }}</span></div>
         <OwnKeys v-if="picking"><div class="row"><ArtifactPicker v-model="picked" :level="level" label="A task, a document or an initiative, by part of its name" :except="found?.id ?? ''" /><KeyButton act="cancel" small @press="stopPicking">Leave it</KeyButton></div></OwnKeys>

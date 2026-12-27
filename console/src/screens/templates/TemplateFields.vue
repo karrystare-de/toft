@@ -48,7 +48,7 @@ const takeOut = (field: Own) => have(own.value.filter(({ name }) => name !== fie
     </div>
     <div v-if="names.length" class="scroll">
       <table class="template-fields" aria-label="Fields">
-        <thead><tr><th v-for="head in ['Field', 'One of', 'Starts as', '']" :key="head" scope="col">{{ head }}<span v-if="!head" class="hidden">Change it</span></th></tr></thead>
+        <thead><tr><th v-for="head in ['Field', 'One of', 'Starts as', '']" :key="head" scope="col"><span :class="{ hidden: !head }">{{ head || 'Change it' }}</span></th></tr></thead>
         <tbody>
           <tr v-for="field in builtin" :key="field.name">
             <td><b>{{ visible(field.name) }}</b><div class="muted small">{{ visible(field.help) }}</div></td><td>{{ visible(field.choices.join(', ')) }}</td><td>{{ visible(field.default) }}</td>

@@ -112,6 +112,9 @@ address for good, stop the console and delete `console.json`.
   tác" before "Đồi chè"); here, what is called so is before the documents that say it, each in that order.
   A filter keeps the order of its list. A sign between the words, such as the dash of a title you pasted,
   asks for nothing.
+- **A field of one line** takes several lines that you paste as one: a space stands where a line ended,
+  and a comma in a list of tags. The page says how many lines it was, and `Ctrl`+`Z` in the field takes it
+  back. A param of a call and a secret keep their lines.
 - **Search and commands** (screen 4) is the same on a page of its own, with filters. It shows the
   best 200 matches, then as many each of the SQL, the tasks and the columns with the line that matched, and
   its filters say how many each leaves (`35+`: that many or more, when there are more than were counted). A table
@@ -237,8 +240,8 @@ address for good, stop the console and delete `console.json`.
     captures are sorted at Personal. Global shows how many wait in each level.
 - **Tasks** (screen 6) starts with what is late or due today, beside what waits on others, sorted by the
   day to ask for it again. Once that day has come, the task stands in Next too, as **Chase: WHO**, and once
-  it has passed the task says since when it is **to chase**, wherever another says how late it is. Under it
-  is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
+  it has passed the task says since when it is **to chase**, wherever another says how late it is. The
+  filter **Today** leaves such a task out, as others have it to do. Under it is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
   change its status; by keyboard `Space` picks it up, the arrows move it, `Space` sets it down and
   `Esc` puts it back. A card set down on Waiting asks what it waits for. In the list, tick several
   tasks and give them one status, day or priority, and see what would change first. One that somebody
@@ -249,7 +252,8 @@ address for good, stop the console and delete `console.json`.
   By keyboard, `Alt`+`F` goes to the first of what is late or due today. There `Space` marks a task done,
   **Tomorrow** (`Alt`+`O`) moves it and **Day…** (`Alt`+`G`) asks for another day. Each leaves an
   **Undo**, and the next task has the focus. For half a second that one takes none of these keys, so
-  pressing twice changes one task, and `↓` stays on it: the step was taken already. A key that is held
+  pressing twice changes one task, and `↓` stays on it: the step was taken already. `Space`, `↓`, `Space`
+  marks two done, however quick. A key that is held
   changes one task too. A task that is still due after you gave it a day keeps the focus: there an `Enter`
   too many opens its page.
 - **A task's page** has its status, day, priority, repeat rule, description, subtasks, tags, links
@@ -1046,6 +1050,8 @@ address for good, stop the console and delete `console.json`.
 - **Undo** (`Ctrl`+`Z`) takes back the last change, also when its notice has gone, and says which.
   Again takes back the one before, up to ten and for an hour. In a field `Ctrl`+`Z` is the field's own, as
   in any program. `Alt`+`Z` does the same outside a field, and in one only while a notice offers it.
+  On a Mac toft's keys are the same, with the control key. A field's own is `Cmd`+`Z` there, and the
+  editors of a text and of SQL take both.
   - *Which changes:* in a level all of that level's that were made in the console, by any tab and before
     a reload too, and what this tab changed anywhere. In another level, and in Global, only what this tab
     changed; the notice then says which operation, in which level and when, and no name. What a terminal

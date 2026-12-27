@@ -18,7 +18,7 @@ import type { Part } from './parts'
 import { alone, known, leads, standing, unknown, wordsOf } from './plan'
 import SaidLine from './SaidLine.vue'
 import type { PlanLine } from './shapes'
-import { goOnFrom, isSecond, type OnTheWay } from './ticks'
+import { goOnFrom, type OnTheWay } from './ticks'
 
 const props = defineProps<{
   level: string; part: Part<'log'>; today: string; making: string | null
@@ -36,7 +36,7 @@ const fixed = computed(() => notActive(props.level) ?? (log.value?.read_only ? '
 const cannot = (line: PlanLine) => (line.ticked ? 'It is ticked: take that back in the log' : fixed.value ?? unknown(line))
 async function press(event: MouseEvent, line: PlanLine): Promise<void> {
   const row = (event.target as HTMLElement).closest<HTMLElement>('[data-row]')
-  if (!isSecond(event) && await props.tick(line)) await goOnFrom(row)
+  if (await props.tick(line)) await goOnFrom(row)
 }
 const does = (line: PlanLine) => (line.closes ? 'Tick it, and mark its task done' : 'Tick it')
 /** What of the plan is not here. */

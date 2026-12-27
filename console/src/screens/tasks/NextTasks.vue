@@ -23,6 +23,8 @@ const props = defineProps<{
   /** Why nothing of it can be changed here. */
   fixed: (task: Task) => string | null
   making: string | null
+  /** The same for one of them. */
+  makingOf: (id: string) => string | null
   /** Give one a day: whether it was done. Why not goes to `refused`. */
   give: (task: Task, day: string, refused: (failure: Failure) => void) => Promise<boolean>
 }>()
@@ -78,8 +80,8 @@ const asked = shallowRef<Task | null>(null) // which day?
           <div v-if="about(task)" class="muted small">{{ about(task) }}</div>
         </div>
         <DuePill :task="task" :today="today" />
-        <KeyButton in-row="tomorrow" small :unavailable="fixed(task) ?? making" @press="emit('later', task)">Tomorrow<span class="hidden">: move {{ titleOf(task) }} to tomorrow</span></KeyButton>
-        <KeyButton in-row="giveDay" small :unavailable="fixed(task) ?? making" @press="asked = task">Day…<span class="hidden">: give {{ titleOf(task) }} a day</span></KeyButton>
+        <KeyButton in-row="tomorrow" small :unavailable="fixed(task) ?? makingOf(task.id)" @press="emit('later', task)">Tomorrow<span class="hidden">: move {{ titleOf(task) }} to tomorrow</span></KeyButton>
+        <KeyButton in-row="giveDay" small :unavailable="fixed(task) ?? makingOf(task.id)" @press="asked = task">Day…<span class="hidden">: give {{ titleOf(task) }} a day</span></KeyButton>
       </div>
       <div v-if="next.length > FIRST" :data-rest="all.next ? undefined : ''"><KeyButton alike small @press="all = { ...all, next: !all.next }">{{ all.next ? 'Show fewer' : `Show ${next.length - FIRST} more` }}</KeyButton></div>
       <p v-if="!next.length">

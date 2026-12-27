@@ -15,7 +15,7 @@ async function copy(): Promise<void> {
 <template>
   <div class="command">
     <code class="grow">{{ visible(command) }}</code>
-    <KeyButton alike small @press="copy">Copy<span class="hidden"> {{ visible(command) }}</span></KeyButton>
+    <KeyButton alike small @press="copy">Copy <span class="hidden">{{ visible(command) }}</span></KeyButton>
     <slot />
   </div>
 </template>

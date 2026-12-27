@@ -33,9 +33,11 @@ const letters = EditorView.domEventHandlers({
 /** The word of an input method can't be kept from the page. So what is picked is taken out as the word
  * begins, also within one line: the browser would write the word into what is left of the signs there.
  * It has counted by then where its cursor will be behind the first letters, by the lines as they were: when
- * that is another place now, the cursor is put back behind them, before CodeMirror reads the page. */
-const words = ViewPlugin.define((view) => {
+ * that is another place now, or before them, the cursor is put back behind them, before CodeMirror reads the
+ * page. A box for SQL has this part alone: in it a bracket goes around what is picked. */
+export const words = ViewPlugin.define((view) => {
   let seen: MutationObserver | null = null
+  let told: MutationRecord[] = []
   const ends = () => {
     window.removeEventListener('input', came, true)
     seen?.disconnect()
@@ -43,19 +45,24 @@ const words = ViewPlugin.define((view) => {
   }
   const came = (event: Event) => {
     const letters = (event as InputEvent).data ?? ''
-    const nodes = (seen?.takeRecords() ?? []).flatMap(({ addedNodes, target }) => [target, ...addedNodes]).filter((node) => node instanceof Text && node.isConnected)
+    const nodes = [...told, ...seen?.takeRecords() ?? []].flatMap(({ addedNodes, target }) => [target, ...addedNodes]).filter((node) => node instanceof Text && node.isConnected)
     ends()
     const node = letters ? nodes.find((one) => one.nodeValue?.includes(letters)) : undefined
     const root = view.root as Document // Edge and Chrome tell of the selection in a shadow tree there alone
     const selection = root.getSelection ? root.getSelection() : document.getSelection()
-    if (node && selection && !nodes.includes(selection.focusNode as Node)) selection.collapse(node, (node.nodeValue?.lastIndexOf(letters) ?? 0) + letters.length)
+    if (!node || !selection) return
+    const begin = node.nodeValue?.lastIndexOf(letters) ?? 0
+    const isBefore = selection.focusNode === node && selection.focusOffset <= begin
+    if (isBefore || !nodes.includes(selection.focusNode as Node)) selection.collapse(node, begin + letters.length)
   }
   return {
     begins() {
       const { readOnly, selection: { main: { empty, from, to } } } = view.state
       if (empty || readOnly) return
       view.dispatch({ changes: { from, to }, selection: { anchor: from }, userEvent: 'input' })
-      seen = new MutationObserver(() => undefined)
+      ends()
+      told = []
+      seen = new MutationObserver((more) => { told.push(...more) }) // before `came`, when another one listens too
       seen.observe(view.contentDOM, { subtree: true, childList: true, characterData: true })
       window.addEventListener('input', came, true) // before all others: CodeMirror reads the page as the first of them is done
     },
