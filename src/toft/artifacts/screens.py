@@ -92,7 +92,7 @@ class KeepScreen(ArtifactsHandler):
             if now and not was and cat.screens() >= SCREENS_MAX:
                 raise HandlerError(
                     ErrorCategory.INVALID_INPUT, "TOO_MANY_SCREENS",
-                    f"a level keeps how at most {SCREENS_MAX} screens were left",
+                    f"a level keeps at most {SCREENS_MAX} screens as they were left",
                     "The console has fewer: reload its page, which may be older than the console.",
                 )  # fmt: skip
             if now != was:

@@ -155,7 +155,7 @@ it.each(HIDING.filter((path) => !path.includes('/')))('%s shows all of a level t
   expect([location.pathname, location.search, page.all('.as-left').length]).toEqual([`/l/acme/${path === 'queries' ? 'scratch' : path}`, '', 0])
 })
 /** Every way to a screen in the sources that opens it as it was left, by its file, with how many there are and
- * why. One that says how many there are, or that all of them are there, goes by `asItIs`: a kept filter would
+ * why. (What asks where the page is, `path === pageIn(…)`, is none.) One that says how many there are, or that all of them are there, goes by `asItIs`: a kept filter would
  * hide some of them. */
 const AS_LEFT: Record<string, Record<string, string>> = {
   'the way back from a page to the list it is of': {
@@ -175,7 +175,7 @@ const AS_LEFT: Record<string, Record<string, string>> = {
     'screens/today/TasksCard.vue': 'tasks', 'screens/tools/NoForm.vue': '?, runs', 'screens/tools/ToolsPage.vue': '?', 'shell/SearchPalette.vue': 'artifacts',
   },
   'the menu, a letter after G, Ctrl+K, another level, and what a command begins': { 'goto.ts': '? 2', 'begins.ts': '?', 'App.vue': '? 2', 'shell/LaterPage.vue': '?', 'shell/OpeningPage.vue': '?' },
-  'no way to a list: a thing’s own page, or a look at where the page is': { 'screens/artifacts/address.ts': '? 4', 'screens/initiatives/InitiativesPage.vue': 'initiatives' },
+  'no way to a list: a thing’s own page': { 'screens/artifacts/address.ts': '? 4' },
 }
 /** What `AcrossLevels.vue` makes a way to all of: each `Across` page gives it a bare one. */
 const ACROSS = /Across\.vue$/
@@ -185,7 +185,7 @@ it('opens a screen as it was left by no link that speaks of all there is', () =>
   for (const [path, source] of Object.entries(sources)) {
     const file = path.slice('../src/'.length)
     const ways = new Map<string, number>()
-    for (const { 1: around, 2: given = '' } of source.matchAll(/(asItIs\(|withQuery\(|filteredBy\(|lookingFor\(|path: )?\bpageIn\(((?:[^()]|\([^()]*\))*)\)/g)) {
+    for (const { 1: around, 2: given = '' } of source.matchAll(/(asItIs\(|withQuery\(|filteredBy\(|lookingFor\(|path: |=== )?\bpageIn\(((?:[^()]|\([^()]*\))*)\)/g)) {
       const [, ...parts] = given.split(/,\s*/)
       const words = parts.map((part) => /^'(.*)'$/.exec(part)?.[1])
       // `?`: which screen is only known as it runs; what comes after a name is of one thing there
