@@ -276,6 +276,7 @@ def other_keys(hand: Hand) -> Iterator[Until]:
     yield lambda: hand.box == "One"
     hand.press("ctrl+alt+l")  # ł in Poland
     hand.press("ctrl+alt+1")
+    hand.press("ctrl+alt+z")  # ż there
     hand.saw["with AltGr"] = [hand.screen.window.thought.picked, hand.words()[1]]
     hand.root.tk.call(hand.screen._box, "mark", "set", "insert", "1.0")
     hand.press("ctrl+k")

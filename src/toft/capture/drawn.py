@@ -38,7 +38,7 @@ ACCENT, ACCENT_DARK, BAD, GOOD, WAITS = "#2c5bd8", "#1e44a8", "#b42318", "#1b8a4
 BAD_GROUND, FIX_GROUND, READ_GROUND = "#fff6f5", "#f3f5fb", "#f6f8fd"
 
 KEYS = "toft-keys"  # the bind tag of the window's keys: they come before a box's own
-_SHIFT, _CTRL = 0x1, 0x4  # of an event's state
+_SHIFT = 0x1  # of an event's state
 
 
 class Root(tk.Tk):
@@ -154,6 +154,9 @@ class Drawn:
         root.bind_class(KEYS, "<Control-KP_Enter>", lambda _: self._do(self._window.save))
         root.bind_class(KEYS, "<Alt-KeyPress>", self._alt)
         root.bind_class(KEYS, "<Control-KeyPress>", self._ctrl)
+        # both are AltGr. A letter that it types comes as itself, and any other is no key of ours,
+        # nor of Tk's, which takes it as Ctrl and that letter
+        root.bind_class(KEYS, "<Control-Alt-KeyPress>", lambda _: "break")
         root.bind("<Configure>", self._moved)
         self._signs = _signs(root)
         root.iconphoto(True, *self._signs)
@@ -373,10 +376,9 @@ class Drawn:
         return "break"
 
     def _alt(self, event: Any) -> str | None:
-        """Alt and a letter or a number. Not with Ctrl, which is AltGr, nor with Shift, by which
-        Windows changes the keyboard."""
+        """Alt and a letter or a number. Not with Shift, by which Windows changes the keyboard."""
         letter = _letter(event)
-        if event.state & (_SHIFT | _CTRL) or not letter:
+        if event.state & _SHIFT or not letter:
             return None
         if letter.isdigit():
             self._window.pick_number(int(letter))

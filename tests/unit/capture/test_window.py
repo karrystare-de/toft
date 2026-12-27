@@ -117,6 +117,7 @@ def test_esc_after_ctrl_z_loses_nothing_however_far_that_is(desk, answered):
     desk.answer(answered)
     desk.window.close()
     assert not desk.screen.visible
+    assert not desk.screen.ended  # until all of it is done
     desk.answer()
     assert desk.screen.ended and not desk.screen.visible
     assert ("undo", "acme") in desk.toft.did
@@ -172,6 +173,19 @@ def test_ctrl_z_is_never_about_one_that_does_not_show(desk):
     desk.window.undo()
     desk.answer()
     assert desk.toft.undone == [("acme", "Two")]
+
+
+def test_the_one_before_can_no_longer_be_taken_back_once_the_next_is_sent(desk):
+    saved(desk, "One")
+    assert desk.view.can_undo
+    desk.toft.report = {"added": False}  # the Library has it
+    desk.window.take([PICTURE])
+    desk.window.save()
+    assert not desk.view.can_undo
+    desk.answer()
+    desk.window.undo()  # nothing was captured, so there is nothing to take back
+    desk.answer()
+    assert desk.toft.undone == []
 
 
 def test_one_that_is_refused_is_not_taken_back_when_it_is_captured_later(desk):
@@ -520,6 +534,19 @@ def test_esc_again_while_it_finishes_out_of_sight_lets_nothing_go(desk):
     desk.answer()
     assert (desk.screen.visible, desk.screen.ended) == (True, False)
     assert desk.view.wrong.code == "DISK_FULL"
+
+
+def test_what_was_let_go_stays_so_however_often_esc_is_pressed(desk):
+    desk.toft.refuses["keep"] = refused("DISK_FULL")
+    desk.type("Call Anna")
+    desk.wait(1100)
+    desk.window.close()
+    desk.answer()
+    assert (desk.screen.visible, desk.view.wrong.code) == (True, "DISK_FULL")
+    desk.window.close()  # that lets it go, and is tried once more all the same
+    desk.window.close()
+    desk.answer()
+    assert (desk.screen.visible, desk.screen.ended) == (False, True)
 
 
 def test_what_is_typed_while_its_draft_is_written_is_written_too(desk):

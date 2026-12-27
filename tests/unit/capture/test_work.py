@@ -243,6 +243,20 @@ def test_a_draft_that_was_written_later_elsewhere_is_not_ours(home):
     assert [one["texts"]["text"] for one in drafts()] == ["Call Anna"]
 
 
+def test_a_draft_that_another_wrote_over_is_not_ours_and_stays(home):
+    thought = Thought(text="Call Anna")
+    home.keep("acme", thought)
+    (there,) = drafts()
+    with Session("acme", record=False) as page:
+        texts = {"text": "Call Anna and Bo"}
+        what = {"save": "inbox.capture", "of": there["of"], "texts": texts}
+        page.dispatch(
+            "artifacts.draft", **what, base=there["edit"], writer="page", number=1
+        ).raise_for_error()
+    assert not home.keep("acme", thought.changed(text="Call Anne")).ours
+    assert [one["texts"]["text"] for one in drafts()] == ["Call Anna and Bo"]
+
+
 def test_a_large_file_is_captured_once_it_is_said_so(home, tmp_path):
     assert StorageConfig().copy_warn_bytes == ASKS_ABOVE
     path = tmp_path / "dump.zip"
