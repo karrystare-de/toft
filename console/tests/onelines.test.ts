@@ -46,6 +46,12 @@ it('has a comma for each line break where the words of a list have one between t
   expect(field.value).toBe('oracle, dwh, lake')
   expect(notice(page)).toContain('3 lines were pasted as one, with commas between them.')
 })
+it('leaves it to a field that takes the lines itself, as one of a call does', async () => {
+  const page = await open('/l/acme/artifacts')
+  page.the('input[type=search]', 'Filter artifacts').addEventListener('paste', (event) => event.preventDefault())
+  const { field } = await paste(page, 'Filter artifacts', 'a\nb')
+  expect([field.value, notice(page)]).toEqual(['', ''])
+})
 it('leaves a field that can’t be typed in, and a text of several lines, as they are', async () => {
   const page = await open('/l/acme/artifacts')
   const { field } = await paste(page, 'Filter artifacts', 'a')

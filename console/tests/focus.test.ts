@@ -2,6 +2,7 @@
 import { afterEach, expect, it } from 'vitest'
 import { createApp, h, nextTick, ref } from 'vue'
 import FormBox from '../src/components/FormBox.vue'
+import { followLost, isNobodys } from '../src/focus'
 import { artifactOf, REAL } from './answers'
 import { type Answers, close, focused, open } from './page'
 
@@ -76,17 +77,21 @@ it.each([['Ctrl+K', 'dialog.palette', 'main'], ['F1', 'dialog.key-sheet', 'main'
   if (!has) expect(focused()).toContain('Capture')
 })
 
-it('goes to the page as a box closes and what opened it is gone', async () => {
-  const [shown, by] = [ref(false), ref<'here' | 'gone'>('here')]
+it('goes to the page as a box closes and what opened it is gone, unless the list that it was in knows better', async () => {
+  const [shown, by, next] = [ref(false), ref<'here' | 'gone'>('here'), ref(false)]
   const host = document.body.appendChild(document.createElement('div'))
   const app = createApp({
-    setup: () => () => h('main', { id: 'main', tabindex: -1 }, [
-      by.value === 'gone' ? null : h('button', { id: 'by' }, 'Open'), shown.value ? h(FormBox, { title: 'A box' }, () => h('input')) : null,
-    ]),
+    setup: () => {
+      followLost(by, () => (next.value ? document.getElementById('next') : null))
+      return () => h('main', { id: 'main', tabindex: -1 }, [
+        by.value === 'gone' ? null : h('button', { key: 'by', id: 'by' }, 'Open'), h('button', { key: 'next', id: 'next' }, 'The next one'),
+        shown.value ? h(FormBox, { title: 'A box' }, () => h('input')) : null,
+      ])
+    },
   })
   app.mount(host)
-  for (const [then, has] of [['here', 'by'], ['gone', 'main']] as const) {
-    by.value = 'here'
+  for (const [then, has, knows] of [['here', 'by', false], ['gone', 'main', false], ['gone', 'next', true]] as const) {
+    ;[by.value, next.value] = ['here', knows]
     await nextTick()
     document.getElementById('by')?.focus()
     shown.value = true
@@ -94,6 +99,7 @@ it('goes to the page as a box closes and what opened it is gone', async () => {
     ;[shown.value, by.value] = [false, then]
     for (let i = 0; i < 6; i += 1) await nextTick()
     expect(document.activeElement?.id, then).toBe(has)
+    expect(isNobodys(), has).toBe(has === 'main') // a list that comes back later may still take it from the page
   }
   app.unmount()
   host.remove()

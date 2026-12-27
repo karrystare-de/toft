@@ -5,7 +5,7 @@ import { longDay, monday, monthDay, monthsOf, near, plus, shortDay, stripDay, wh
 import { chase, dueText, type DueSet, dueWords, kindOf, partsOf, type PrioritySet, ruleOf, saidOfMany, saidOfOne, saidOfStatus, type Status, type StatusSet, type Task } from '../src/screens/tasks/tasks'
 import { keysNow } from '../src/keys'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled, START } from './page'
+import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled, START, undoneBy } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -417,6 +417,23 @@ describe('Next, with the keys', () => {
     answer?.()
     await later(1000)
     expect(marked(page)).toEqual([['T1'], ['T2']])
+  })
+  it('while one is moved its own buttons say so and the others’ are free, and none is while all the late ones are moved', async () => {
+    const answers: (() => void)[] = []
+    const on = (answer: unknown) => () => new Promise((done) => { answers.push(() => done(answer)) })
+    const page = await show([1, 2].map((n) => task(`T${n}`, { due: '2026-12-18' })), { [`POST ${TASKS}/T1/update`]: on({ id: 'T1', changed: ['due'], ...undoneBy() }), [`POST ${TASKS}/due`]: on(dueTo(TODAY, ['T1', 'T2'])) })
+    const why = () => ['T1', 'T2'].map((id) => page.the(`.next[data-row=${id}] button`, 'Tomorrow')).map((button) => [button.getAttribute('aria-disabled'), button.textContent?.includes('A change of it is being made') || button.title.includes('A change of it is being made')])
+    const [free, taken] = [[null, false], ['true', true]]
+    await page.click(page.the('.next[data-row=T1] button', 'Tomorrow'))
+    expect(why()).toEqual([taken, free])
+    answers.shift()?.()
+    await later(1000)
+    expect(why()).toEqual([free, free])
+    await page.click(page.the('.all-late button', 'Today'))
+    expect(why()).toEqual([taken, taken])
+    answers.shift()?.()
+    await later(1000)
+    expect(why()).toEqual([free, free])
   })
   it('leaves Space to a button in a row, and shows the key of each', async () => {
     const page = await show()
