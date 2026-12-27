@@ -6,6 +6,7 @@ import { type EditorState, type Extension, StateEffect, StateField } from '@code
 import { Decoration, type DecorationSet, EditorView, type PluginValue, ViewPlugin, type ViewUpdate, WidgetType } from '@codemirror/view'
 import { watch } from 'vue'
 import { draw, type Drawn, drawnBefore, type Picture } from '../diagrams/draw'
+import { isDark } from '../look'
 import { isThere } from '../recognise'
 import { visible } from '../text'
 import { type Fence, isHeading, partsOf } from './sections'
@@ -26,15 +27,16 @@ interface Shown {
 
 class Diagram extends WidgetType {
   readonly shown: Shown
+  readonly isDark = isDark.value
 
   constructor(shown: Shown) {
     super()
     this.shown = shown
   }
 
-  override eq({ shown }: Diagram): boolean {
+  override eq({ shown, isDark: its }: Diagram): boolean {
     const { picture, old, said, under } = this.shown
-    return shown.picture?.src === picture?.src && shown.old === old && shown.under === under && shown.said.join('\n') === said.join('\n')
+    return its === this.isDark && shown.picture?.src === picture?.src && shown.old === old && shown.under === under && shown.said.join('\n') === said.join('\n')
   }
 
   override toDOM(view: EditorView): HTMLElement {
@@ -43,16 +45,15 @@ class Diagram extends WidgetType {
     place.className = 'cm-diagram'
     const box = place.appendChild(document.createElement('div'))
     if (picture) {
-      const image = document.createElement('img')
+      const drawing = box.appendChild(document.createElement('div'))
+      drawing.className = old ? 'is-old' : ''
+      const image = drawing.appendChild(imageOf(picture, picture.src))
       image.alt = `${under ? `${visible(under)}: ` : ''}${old ? 'the last drawing' : 'a drawing'} of the ${picture.kind} that is written above`
-      image.width = picture.width
-      image.height = picture.height
-      image.style.minWidth = `${Math.round(picture.width * SMALLEST)}px`
-      image.className = old ? 'is-old' : ''
       image.onload = () => view.requestMeasure()
-      image.onerror = () => { image.replaceWith(line('The browser can’t show this drawing. Its text is kept.')) }
-      image.src = picture.src
-      box.append(image)
+      image.onerror = () => { drawing.replaceWith(line('The browser can’t show this drawing. Its text is kept.')) }
+      // the dark one lies over it. The light one is there all the same: paper shows it, and who copies or saves
+      // the picture gets it, as neither has the dark ground
+      if (this.isDark && picture.dark) drawing.append(Object.assign(imageOf(picture, picture.dark), { className: 'is-dark' }))
     }
     box.append(...said.map(line))
     // it is no text: a cursor in it is nowhere, and what is typed then would be lost. So a press on
@@ -73,6 +74,12 @@ class Diagram extends WidgetType {
   override get estimatedHeight(): number {
     return (this.shown.picture?.height ?? 0) + 24 * this.shown.said.length + 16
   }
+}
+function imageOf({ width, height }: Picture, src: string): HTMLImageElement {
+  const image = Object.assign(document.createElement('img'), { width, height, alt: '' })
+  image.src = src
+  image.style.minWidth = `${Math.round(width * SMALLEST)}px`
+  return image
 }
 function line(said: string): HTMLElement {
   const words = document.createElement('p')
@@ -109,6 +116,7 @@ class Drawer implements PluginValue {
   private typed = false // since the text was last looked through
   /** What could not be drawn while the console was away is, as soon as it is back. */
   private readonly unwatch = watch(isThere, (is) => { if (is) for (const text of [...this.later.keys()]) this.ask(text) })
+  private readonly unlook = watch(isDark, () => this.look())
 
   constructor(view: EditorView) {
     this.view = view
@@ -124,6 +132,7 @@ class Drawer implements PluginValue {
   destroy(): void {
     clearTimeout(this.timer)
     this.unwatch()
+    this.unlook()
     for (const [, one] of this.asked) one.abort()
   }
 

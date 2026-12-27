@@ -27,6 +27,7 @@ vi.doMock('../src/graph/draw', () => ({
     drawings.push(one)
     return {
       show: (nodes, links, places, middle, anew) => one.shown.push({ nodes: nodes.map(({ id }) => id), links: links.map(({ id }) => id), places, middle, anew }),
+      recolour: (isDark) => one.calls.push(isDark ? 'dark' : 'light'),
       light: (lit, picked, over) => Object.assign(one, { lit, picked, over }),
       zoom: (times) => one.calls.push(`zoom ${times}`),
       fit: () => one.calls.push('fit'),

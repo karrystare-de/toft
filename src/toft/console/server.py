@@ -58,7 +58,8 @@ from toft.console.levels import (
     stopping,
 )
 from toft.console.listener import Listener, listen
-from toft.console.pages import Pages
+from toft.console.look import Look, kept_in
+from toft.console.pages import AS_THE_COMPUTER, Pages
 from toft.console.screens import ROUTES, Action, Asked, Place, Route
 from toft.console.sizes import Sizes
 from toft.console.starts import Starts
@@ -209,6 +210,7 @@ class Console:
         at: Address | None = None,  # where it answers, else on a port the system picks
         answered: Answered | None = None,
         worked: Callable[[str], bool] = lambda level: True,  # notes one that its owner works in
+        look: Look | None = None,  # of its pages, else the one that Personal keeps
     ) -> None:
         self.pages, self.selected, self.limits, self.routes = pages, selected, limits, routes
         self.at = at or Address(listen())
@@ -218,6 +220,7 @@ class Console:
         self.toft = toft  # what a command line starts with, as the owner types it
         waits = {"busy_s": limits.busy_s, "alone_s": limits.alone_s}
         self.levels = Levels(open_session, open_reader, open_passing, open_commands, **waits)
+        self.look = look or Look(kept_in(self.levels))
         self.answered = answered or Answered()
         self.worked = Worked(worked)
         self.backs = Backs()
@@ -637,7 +640,8 @@ class _Handler(RequestHandler):
         elif path.startswith(LAB):
             await self._lab(path.removeprefix(LAB))
         elif path == "/" or path.startswith(APP_PATHS):
-            await self._send(*self.console.pages.index)
+            await self.console.look.now()
+            await self._send(*self.console.pages.page_in(self.console.look.last))
         elif path in self.console.pages.files:
             await self._send(*self.console.pages.files[path])
         else:
@@ -781,7 +785,7 @@ class _Handler(RequestHandler):
 
     async def _start(self) -> dict[str, Any]:
         """What the page starts from: the levels there are, and the one asked for."""
-        listed = await self.console.levels.listed()
+        listed, look = await asyncio.gather(self.console.levels.listed(), self.console.look.now())
         return {
             "levels": [{key: level.get(key) for key in LEVEL_KEYS} for level in listed],
             "selected": self.console.selected,
@@ -791,6 +795,7 @@ class _Handler(RequestHandler):
             "built": self.console.pages.built,
             "page": self.console.at.new_page(),
             "address": self.console.at.told(),
+            "look": look,
         }
 
     async def _insisted(
@@ -927,7 +932,10 @@ class _Handler(RequestHandler):
                 json.dumps({"error": problem_shown(refusal)}).encode(), "application/json"
             )
         else:
-            page = f"<!doctype html><title>toft</title><p>{refusal.message}. {refusal.hint}</p>"
+            page = (
+                f'<!doctype html><meta name="color-scheme" content="{AS_THE_COMPUTER}">'
+                f"<title>toft</title><p>{refusal.message}. {refusal.hint}</p>"
+            )
             if refusal is PASSED_ON:
                 # not with this answer: a service worker that waits for it would wait for its own
                 # end. A picture may never come, and the page shows all the same

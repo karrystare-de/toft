@@ -8688,6 +8688,8 @@ criteria come from this text and its mockup.
 
 ### Console QoL
 
+- **Light, dark, or as the computer** *(owner; ticket 132)*: a switch at the foot of the menu, for every level. See
+  "What the screen review settled".
 - **Ctrl+K** opens search and commands from anywhere: any artifact by part of its name, any
   operation, recent and pinned items. An operation whose params or answer are rows for code
   is not offered *(call, ticket 47)*: a notebook runs it. A screen that what is typed begins comes
@@ -9197,10 +9199,39 @@ criteria of the tickets that were still open.
     keeps nothing. A test opens every screen, and fails for one that is in neither and for a filter that
     is not in the table.
 - **The dark look follows the computer,** with a switch (light, dark, as the computer). JupyterLab
-  inside the console follows it. A page of a document that is printed stays light.
+  inside the console follows it. A page of a document that is printed stays light. *(calls, ticket 132)*
+  - **The switch** stands at the foot of the menu, and Ctrl+K has its three as plain words (`Look: dark`), which
+    `dark` and `theme` find too. One pick is for every level: Personal keeps it, beside whether the menu is
+    folded, so a backup has it and a browser's storage has not. It needs no operation and is no run. One that
+    can't be kept counts in the page where it was picked, which says so, once.
+  - **The server writes it into the page** (`<meta name="color-scheme">`), as a browser paints a page's ground
+    before any script or style of it came. It reads Personal for each page it serves, for 0.3 s at most, and for
+    1.5 s after its start: that first page is blank for some 0.8 s longer than it would be, and has its content
+    no later. Past that a page has the look that was read last, and takes the kept one with its first question.
+    Other tabs have a pick at once, another console of the same home within half a minute. Personal is read as
+    it stands: after an update of toft only who opens Personal brings its catalog up to date, and a console that
+    started since has the computer's look until then.
+  - **Every colour has its two values at its name** (`light-dark()`), so no rule of the page speaks of a look. The
+    system's own colours (`forced-colors`) go before both. Only what paints by itself is told: the graph's
+    canvas is painted again where it stands, and a diagram is drawn in both looks, so that neither a change
+    nor the printer waits for it. The dark drawing lies over the light one: on paper, copied and saved it is
+    light, in every editor.
+  - **What is somebody's own stays as it is:** a picture, an SVG with a rule for the dark in it, a PDF's page (whose
+    viewer, the browser's own, shows its own pale ground for a moment as it opens), and a diagram whose
+    text brings a colour of its own, by a theme, a style, a class or a coloured block: that was chosen for a light
+    ground, and half of it would turn. A picture stands on white, as one that lets its ground through was drawn
+    for that; the frame round it is dark.
+  - **JupyterLab follows until its owner picks a theme in it**, and that pick is its own: written whole, by
+    JupyterLab, at the first try, and there in a browser of its own too. As long as none is picked, the
+    console's script in its page says that the look's theme is set, has JupyterLab take the other as the look
+    turns, and takes that theme out again of whatever JupyterLab writes: so nothing of the look is on disk. Its own
+    setting for this (`adaptive-theme`) was tried and refused: it writes each theme that it takes as if it were
+    picked, and while it is on, the first pick only switches it off.
+  - **The words found in a list** stand on a quieter yellow than the mockup's, as grey text on that one had 3.5 to 1.
 - **Colours have names** *(ticket 131)*, all in one file of the console, each with what it is for, and a
   test refuses one that is written out anywhere else. Near-equal ones became one name. A text has a
-  contrast of 4.5 to 1 on its ground, and a sign 3 to 1. The dark look gives the same names other colours.
+  contrast of 4.5 to 1 on its ground, and a sign 3 to 1, in both looks. The dark look gives the same names
+  other colours; a test lists the few that are the same in both, and why *(ticket 132)*.
 - **A round dot is a run's** *(ticket 131)*: how it went, or that it goes on. What is Personal's has a lock
   and its name in a tenant, an operation that changes things has a pen, one that asks twice says so in
   words, and what was typed is kept (a tick), changed (a pen) or refused (a warning). So nothing is said
@@ -10944,7 +10975,8 @@ starts that time again *(owner, ticket 56)*.
     runs until it is pressed. toft refuses a key that another shortcut has, in the Start menus and on the
     desktops, and takes away only the one of its own `TOFT_HOME`. A program of toft's that listens for a key was refused: it would run all day.
   - **Left out:** files dropped on the window (Tk has no way for it, and one of toft's own could crash the
-    window with a thought in it), a dark look, and a picture or a file pasted on Linux and macOS.
+    window with a thought in it), a dark look (the console's switch is about its pages, and the window is light
+    whatever it says *(ticket 132)*), and a picture or a file pasted on Linux and macOS.
 - **Sorting** *(calls, ticket 59)*:
   - **A suggestion** is made by rules, on this computer, from the kind and the first line; the
     plugin's README lists them. The row says what and why. An initiative that the line names whole is

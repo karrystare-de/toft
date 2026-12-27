@@ -14,6 +14,10 @@ console's address, and every other level's, refuse it (`toft.console.guard`).
   (`_page_of`), and a page where that can't be done is not shown. In every other answer it is
   covered, JupyterLab's own login cookie is left out, and nothing the browser sends as a login
   goes on.
+- **Its look**: the page around it says that it can be light and dark, as every page of the console
+  does, and so JupyterLab's page is told the look that the console has. `lab.js` makes that look's
+  theme the default there. A theme that its owner picks in it is written by JupyterLab as ever and
+  stays; for the look nothing is written, and outside the console JupyterLab is as it was.
 - **What the page tells the console**: `lab.js` (`console/public/`) is put into JupyterLab's page.
   It hands over the console's keys, and says which notebook is open and what is not saved.
 - **Which JupyterLab**: the level's running one, asked for as its page is opened, and when one that
@@ -63,6 +67,7 @@ LAB = "/lab/"  # LEVEL: the console's page around that level's JupyterLab
 SCRIPT = "/toft/lab.js"  # on JupyterLab's address: no path of its own begins so
 SCRIPT_FILE = "/lab.js"  # of the built front end
 ANNOUNCES = "@jupyterlab/apputils-extension:announcements"  # it asks the internet for news
+LOOKS = '<meta name="color-scheme" content="light dark">'  # as the page around it has it
 STYLE = "html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}"
 # All that a page may do, but one thing: take the place of the console in its tab, which code that
 # a cell shows could do as its notebook is opened.
@@ -132,7 +137,7 @@ class Labs:
         assert lab.guard is not None
         origin = lab.guard.origin
         page = (
-            '<!doctype html><html lang="en"><meta charset="utf-8"><title>JupyterLab</title>'
+            f'<!doctype html><html lang="en"><meta charset="utf-8">{LOOKS}<title>JupyterLab</title>'
             f'<style>{STYLE}</style><iframe src="{origin}/lab" title="JupyterLab" '
             f'sandbox="{SANDBOX}" '
             'allow="clipboard-read; clipboard-write; fullscreen"></iframe></html>'
@@ -276,7 +281,7 @@ def _page_of(data: bytes, token: str, console: str) -> bytes | None:
     }
     said = json.dumps(config).replace("<", "\\u003c")  # no text of it ends the script
     text = text[: found.start(2)] + said + text[found.end(2) :]
-    ours = f'<head><script src="{SCRIPT}" data-console="{html.escape(console)}"></script>'
+    ours = f'<head>{LOOKS}<script src="{SCRIPT}" data-console="{html.escape(console)}"></script>'
     text = text.replace("<head>", ours, 1)
     return None if token in text else text.encode()
 
@@ -399,7 +404,7 @@ class _Handler(WebSocketHandler):
         self.set_status(status)
         self.set_header("Content-Type", "text/html; charset=utf-8")
         self.set_policy("default-src 'none'")
-        page = f"<!doctype html><title>toft</title><p>{message}. {hint}</p>"
+        page = f"<!doctype html>{LOOKS}<title>toft</title><p>{message}. {hint}</p>"
         await self.finish(page)
 
     async def prepare(self) -> None:

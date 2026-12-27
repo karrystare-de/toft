@@ -22,6 +22,7 @@ import pytest
 
 from toft import modules
 from toft.console.levels import passing, reader
+from toft.console.look import Look
 from toft.console.pages import Pages
 from toft.console.server import Console, Limits
 from toft.console.tidy import Tidy
@@ -308,7 +309,24 @@ TENANTS = {
         for n in ("personal", "acme", "beta")
     ]
 }
-PAGES = Pages({"/index.html": (b"<!doctype html><title>toft</title>", "text/html"),
+
+
+@pytest.fixture(autouse=True)
+def patient(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A page goes without its look when a busy machine reads that slowly, as it should. No test
+    counts on how fast this one is but those of the wait itself (`test_look.py`)."""
+    for wait in ("FIRST_S", "LATER_S"):
+        monkeypatch.setattr(f"toft.console.look.{wait}", 30)
+
+
+async def _as_the_computer() -> str:
+    """The look of the pages, for a test that doesn't ask for it: the console reads the kept one in
+    a session of its own, which no other test counts on."""
+    return ""
+
+
+INDEX = b'<!doctype html><meta name="color-scheme" content="light dark"><title>toft</title>'
+PAGES = Pages({"/index.html": (INDEX, "text/html"),
                "/assets/app-1.js": (b"export {}", "text/javascript"),
                "/lab.js": (b"/* asks */", "text/javascript")})  # fmt: skip
 
@@ -367,6 +385,7 @@ def start() -> Iterator[Callable[..., Setup]]:
                 open_in=fields.pop("open_in", lambda level, _: open_fake(level)),
                 tidy=_tidy(tidies, **openers),
                 pages=fields.pop("pages", PAGES),
+                look=fields.pop("look", None) or Look(_as_the_computer),
                 limits=limits or Limits(),
                 unkept=tells,
                 **fields,

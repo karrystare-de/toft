@@ -7,6 +7,7 @@ import { draftOf } from './drafts'
 import { single } from './goto'
 import { type Wanted } from './keys'
 import { notActive, pageIn } from './levels'
+import { type Look, look as now, LOOKS, pick } from './look'
 import { folded } from './marks'
 import type { Words } from './notices'
 import { takeNote } from './screens/inbox/capturing'
@@ -56,6 +57,11 @@ export const BEGINS: readonly Begin[] = [
   { name: 'Back up now', path: 'storage/backups', press: { act: 'backUp', does: 'Back up now' }, hint: 'asks first', thing: 'backup', also: 'save copy' },
   { name: 'New tenant', path: 'tenants', press: add('New tenant'), hint: 'a form', thing: 'tenant', also: `${MAKE} level`, isAnywhere: true },
 ]
+const ALSO: Record<Look, string> = { '': 'system automatic appearance', light: 'day bright white appearance', dark: 'night black appearance' }
+/** Not begun but done, in Global too: another look of the console (`look.ts`). */
+const LOOKING: readonly (Begin & { look: Look })[] = LOOKS.map(({ look, label }) => ({
+  look, name: `Look: ${label.toLowerCase()}`, hint: 'for all levels', thing: `look ${look} mode theme`, alone: look, also: ALSO[look],
+}))
 
 /** One as Ctrl+K lists it. */
 export interface Beginning {
@@ -86,8 +92,13 @@ export function beginsLike(words: readonly string[], level: string | null): Begi
     ? asked.some((word) => has(thing, word)) && asked.every((word) => has(thing, word) || word === 'a' || VERBS.split(' ').includes(word))
     : single(typed) === alone)
   const near = ({ isCalled, isNamed }: Beginning) => (isCalled ? 2 : isNamed ? 1 : 0)
+  const isLike = (one: Begin) => names(one) || asked.every((word) => has(`${folded(one.name)} ${one.thing} ${one.also}`, word))
+  const looks = LOOKING.filter(isLike).map((one): Beginning => ({
+    name: one.name, hint: one.look === now.value ? `${one.hint} · on now` : one.hint, why: null, begin: () => pick(one.look),
+    isCalled: folded(one.name).startsWith(typed), isNamed: names(one) || ['look', 'theme'].includes(single(typed)),
+  }))
   return BEGINS.filter((one) => level !== null || one.isAnywhere || one === NOTE)
-    .filter((one) => names(one) || asked.every((word) => has(`${folded(one.name)} ${one.thing} ${one.also}`, word)))
+    .filter(isLike)
     .map((one): Beginning => {
       const { name, path, press, hint, isAnywhere, isPage } = one
       const which = { name, isCalled: folded(name).startsWith(typed), isNamed: names(one) }
@@ -97,6 +108,7 @@ export function beginsLike(words: readonly string[], level: string | null): Begi
         hint: level === null ? `${hint}, from Personal` : hint, why: level === null || isAnywhere || isPage ? null : notActive(level),
       }
     })
+    .concat(looks)
     .sort((a, b) => near(b) - near(a))
 }
 

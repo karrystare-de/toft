@@ -20,6 +20,9 @@ TYPES = {
     ".svg": "image/svg+xml",
     ".woff2": "font/woff2",
 }
+AS_THE_COMPUTER = "light dark"  # a page that has both, of which the browser takes the computer's
+# each look as Personal keeps it, and as a page has it (CSS `color-scheme`); '' is the default
+LOOKS: Mapping[str, str] = {"": AS_THE_COMPUTER, "light": "light", "dark": "dark"}
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,13 @@ class Pages:
     @property
     def index(self) -> tuple[bytes, str]:
         return self.files[INDEX]
+
+    def page_in(self, look: str) -> tuple[bytes, str]:
+        """The page in a look of `LOOKS`. It names its own in one place, its `color-scheme`, which
+        is as the computer has it as it is built (`console/index.html`)."""
+        page, kind = self.index
+        its, now = (f'content="{one}"'.encode() for one in (AS_THE_COMPUTER, LOOKS[look]))
+        return page.replace(its, now), kind
 
     @cached_property
     def built(self) -> str:

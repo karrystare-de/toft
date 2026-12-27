@@ -74,6 +74,23 @@ address for good, stop the console and delete `console.json`.
   and `24 Dec 2025` when it is of another year and half a year away or more. Rest the mouse on it for the
   whole of it, with its seconds. They stand on the page of a run alone. What goes on says how long
   (`began today 15:29, for 3h07m`), and an open session what it has left. The clock is your computer's.
+- **Light or dark.** The page looks as your computer does, and changes with it. At the foot of the menu you
+  pick **Light**, **Dark** or **As the computer**; Ctrl+K has the three as well (`dark`, `theme`). One pick is
+  for every level, and the next start, another browser and a backup have it, as it is kept with Personal.
+  - *All of it is dark then*, the editor, diagrams, the graph and JupyterLab too. **A picture and the pages of a
+    PDF stay as they are**: one that lets its ground through stands on white, as it was drawn for. So does a diagram
+    whose text has a colour of its own (`theme`, `style`, `classDef`, `linkStyle`, `rect`, `box`). **What you print
+    is light**, and what you save as a PDF, whatever the page looks like; so is a diagram that you copy out of it.
+  - *JupyterLab goes with the console* only here, and only until you pick a theme in it yourself (Settings, Theme):
+    then it has that one, here and in a browser of its own. toft writes nothing into its settings. To have it follow
+    again, pick **Synchronize with System Settings** there.
+  - *When it can't be kept*, as another program has Personal's catalog, say, or there is no Personal yet, the page
+    turns all the same and says so once: another page, or this one loaded again, has the look from before.
+  - *After an update of toft* the look is your computer's until you open Personal once.
+  - *The colours that your system gives* (Windows' contrast themes) go before both.
+  - While `TOFT_TENANT` holds the console to a tenant, it has the look that is kept, and a pick counts in the open
+    page alone. The page that says that a link was used is as your computer is, and the window of
+    `toft capture --window` is light.
 - **Ctrl+K**, on every page, opens any artifact, screen or other level by part of its name, any
   document by the words of its text, and any operation. What a name matches comes first; of the
   eight it shows, at least four are for texts that match, each with the words around them. When one
@@ -1581,7 +1598,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 
 | Request | Operation |
 | --- | --- |
-| `GET /api/start` | `tenant.list`: the levels with their numbers and colours, the one to open at, and the tenant that `TOFT_TENANT` holds the console to (`held_to`); which toft it is (`version`, and `built` of its page), what a page knows this console again by, and why it is not at its usual address |
+| `GET /api/start` | `tenant.list`: the levels with their numbers and colours, the one to open at, and the tenant that `TOFT_TENANT` holds the console to (`held_to`); which toft it is (`version`, and `built` of its page), what a page knows this console again by, and why it is not at its usual address; and the `look` that is kept with Personal (`light`, `dark`, or empty: as the computer), null when that can't be told now |
 | `GET /api/tenants` | `tenant.list`: every tenant and personal, with how many promote words each has; and the number and colour that the `next` one gets, by the rule that `tenant.create` has |
 | `POST /api/tenants`, `GET /api/tenants/command` | `tenant.create`; none: the same as a command |
 | `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
@@ -1810,7 +1827,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `server.py` | The HTTP server (Tornado): one handler, which asks the guard first. |
 | `guard.py` | Which requests are answered, the link and the cookie; and which on JupyterLab's addresses. |
 | `levels.py` | A session and a thread for each level, opened again when its tenant is archived or brought back; and the tenant commands. |
-| `labs.py` | The address of each level's JupyterLab: what it hands on, and what it takes out. |
+| `labs.py` | The address of each level's JupyterLab: what it hands on, what it takes out, and how it takes the console's look. |
 | `address.py` | The port that the home keeps, what takes its place while it is taken, and the proof by which a page knows its console again. |
 | `listener.py` | How the console listens, on its own address and on those. |
 | `sizes.py` | What each scope takes, counted beside the page. |
@@ -1822,5 +1839,6 @@ It is for the console's own page, which is built with it, and changes with it.
 | `transfers.py` | Files that go through the console: one that a page sends, and one that it is given. |
 | `tidy.py` | `docs.gc` as the console starts, in a thread of its own: looked at first, and a run only where something goes. |
 | `screens/` | What each screen may ask: its routes. |
-| `pages.py` | The built page, read once at the start and answered by exact path. |
+| `pages.py` | The built page, read once at the start and answered by exact path; and the look that is written into it. |
+| `look.py` | Which look a page gets, before it is drawn. |
 | `web/` | The built page. Never edit it: build it from `console/`. |

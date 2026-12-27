@@ -3,7 +3,6 @@
 :root {
   --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, monospace;
   --moment: 116px; /* a table's column of times: `yesterday 17:52` in one line */
-  color-scheme: light;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--ground); color: var(--ink); font: 13px/1.45 Inter, system-ui, 'Segoe UI', sans-serif; overflow-wrap: break-word; }
@@ -12,6 +11,7 @@ h1 { margin: 0; font-size: 22px; letter-spacing: -.01em; overflow-wrap: anywhere
 h1.mono { font-size: 20px; font-weight: 500; }
 h2 { margin: 0; font-size: 13px; }
 p { margin: 0; }
+::placeholder { color: var(--muted); opacity: 1; } /* a browser's own grey is the same in both looks */
 a { color: var(--accent); }
 a:hover { color: var(--accent-strong); }
 code, .mono { font-family: var(--mono); font-size: 12px; }
@@ -310,7 +310,7 @@ mark { padding: 0 1px; border-radius: 2px; background: var(--found); color: inhe
 .graph-picked { flex: 1 1 260px; min-width: 0; }
 .graph-box { position: relative; height: max(420px, calc(100vh - 290px)); border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
 .graph-box.is-local { height: 290px; }
-.graph { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 7px; }
+.graph { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 7px; forced-color-adjust: none; background: var(--paper); }
 .graph:focus-visible { outline-offset: 1px; }
 .graph-drawn { position: relative; width: 100%; height: 100%; cursor: grab; } /* what Cytoscape says of its box */
 .graph-drawn.over { cursor: pointer; }
@@ -1105,7 +1105,7 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
 .pdf { display: block; width: 100%; height: max(420px, calc(100vh - 260px)); border: 0; background: var(--pdf); }
 .pdf:focus { box-shadow: inset 0 0 0 3px var(--accent); }
 .picture { max-height: 620px; padding: 14px; overflow: auto; background: var(--inset); }
-.picture img { display: block; max-width: 100%; max-height: 592px; margin: 0 auto; background: var(--paper); }
+.picture img { display: block; max-width: 100%; max-height: 592px; margin: 0 auto; color-scheme: light; forced-color-adjust: none; background: var(--paper); color: var(--ink); }
 .picture.real img { max-width: none; max-height: none; margin: 0; }
 .no-preview { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 32px 20px; text-align: center; overflow-wrap: anywhere; }
 .no-preview > span:not(.type-sign) { max-width: 420px; }
@@ -1132,7 +1132,6 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
 .printed { display: none; }
 @media print {
   :root:has(> body > .printed), body:has(> .printed) { height: auto; overflow: visible; background: none; }
-  :root:has(> body > .printed) { color-scheme: light; } /* paper is light, whatever look the page has */
   body:has(> .printed) > :not(.printed) { display: none !important; }
   .printed { display: block; page: document; color: var(--ink); font-size: 11pt; line-height: 1.5; overflow-wrap: anywhere; }
   .printed > :first-child { margin-top: 0; }
@@ -1364,7 +1363,6 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
 .capture-kinds .button { gap: 4px; padding: 0 8px; }
 .capture-kinds .button > .keys > kbd:first-child { display: none; } /* “Alt +” stands before them all */
 .capture-text { min-height: 92px; padding: 9px 11px; font-size: 14px; line-height: 1.5; }
-.capture-text::placeholder { color: var(--muted); }
 .capture-drop { justify-content: center; padding: 14px; border: 2px dashed var(--accent-line); border-radius: 8px; background: var(--accent-paper); color: var(--ink-2); }
 .capture-form:has(.capture-drop.over) .capture-drop { border-color: var(--accent); background: var(--run-soft); }
 .capture-file { flex-wrap: nowrap; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
@@ -1706,3 +1704,14 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
 .beside-page :where([data-row]:not(.task-card), input[type=search]) { scroll-margin-top: calc(var(--list-head, 0px) + 54px); }
 tr[data-row]:is(:focus-visible, :has(:focus-visible)) > *, [data-row]:not(tr):is(:focus-visible, :has(:focus-visible)) { background: var(--tint); }
 :root:has(main [data-row]:focus-within), .beside-page:has([data-row]:focus-within) { overflow-anchor: none; } /* `rows.ts` keeps it in its place */
+
+/* the look of the console (`look.ts`): its switch at the foot of the menu (`shell/LookSwitch.vue`), and paper,
+   which is light whatever is picked. The page itself says its look in its <meta name="color-scheme"> */
+@media print {
+  :root { color-scheme: only light; }
+  .graph canvas { opacity: 0.999; } /* a group of its own: Edge does its steps again on paper, and its wipe would take the layers under it */
+}
+.look-switch { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
+.look-name { padding: 0 8px; font-size: 11.5px; color: var(--muted); }
+.look { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--hover-side); }
+.look .button.segment { flex: 1 1 auto; justify-content: center; height: 24px; padding: 0 5px; font-size: 11.5px; }

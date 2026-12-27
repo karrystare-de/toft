@@ -8,8 +8,10 @@ import { state } from '@mermaid-js/diagram-state'
 import { createMermaid, MermaidError } from '@mermaid-js/mermaid-base'
 
 export interface Picture {
-  /** The address of the picture, which holds all of it: `data:`. */
+  /** The address of the picture, which holds all of it: `data:`. It is the one for the light look, and for paper. */
   src: string
+  /** That of the same for the dark one; null when it brings colours of its own, and stays light there too. */
+  dark: string | null
   width: number
   height: number
   /** What kind of diagram it is, in words. */
@@ -30,6 +32,8 @@ export type Drawn = Picture | Fault
 const KINDS: Record<string, string> = {
   'flowchart-v2': 'flowchart', sequence: 'sequence diagram', er: 'ER diagram', stateDiagram: 'state diagram',
 }
+type Draws = ReturnType<typeof createMermaid>['render'] extends (id: string, text: string) => infer Answer ? (text: string) => Answer : never
+type Svg = Awaited<ReturnType<Draws>>
 const DO_NOTHING = 'Links and clicks do nothing here: it is a picture.'
 /** What Mermaid's warnings mean here, by the beginning of their codes. Its own words tell a
  * programmer what to install, so none of them is shown, also of a code that is not known here. */
@@ -51,23 +55,44 @@ const NOT_XML = /[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]|\p{Surrogate}/gu
  * same, so that its picture opened by itself asks for none. */
 const PICTURE = /<image\b[^>]*>/g
 
-const mermaid = createMermaid()
-const ready = mermaid.registerPlugins([flowchart, sequence, er, state])
-mermaid.initialize({ securityLevel: 'strict', theme: 'neutral', fontFamily: 'Arial, Helvetica, sans-serif' })
+/** The colours that a drawing says: its theme's, each once and by its name, and one that stands on a thing itself.
+ * That of the marks at a line's end is white in both themes, and is no one's choice. */
+const COLOUR = /(?:var\(--mermaid-(?!font|\w*Width,|erMarkerFill,)\w+,|\b(?:fill|stroke|color)=")(?!var\(|color\(|none|transparent)[^")]+/g
+const coloursIn = (drawn: string): string[] => drawn.match(COLOUR) ?? []
+/** Whether its text brings colours of its own, by a theme, a class, a style or a block: these are the same in both
+ * looks. They were chosen for a light ground, with what Mermaid put beside them there. So it is left as it is, a
+ * picture like others: in the dark the half that is Mermaid's would turn, and its words be gone on the other half. */
+const bringsColours = (one: string, other: string): boolean => {
+  const its = new Set(coloursIn(other))
+  return coloursIn(one).some((colour) => its.has(colour))
+}
+
+/** Mermaid's quiet theme and its counterpart in the dark: both lay a diagram out alike, so nothing moves
+ * when the look changes. */
+const [light, dark] = (['neutral', 'classic-dark'] as const).map((theme) => {
+  const mermaid = createMermaid()
+  const ready = mermaid.registerPlugins([flowchart, sequence, er, state])
+  mermaid.initialize({ securityLevel: 'strict', theme, fontFamily: 'Arial, Helvetica, sans-serif' })
+  return async (text: string) => { await ready; return mermaid.render('diagram', text) }
+}) as [Draws, Draws]
 
 export async function render(text: string): Promise<Drawn> {
   if (!text.trim()) return { fault: 'Nothing is written in it yet.' }
-  await ready
   try {
-    const { svg, width, height, diagramType, warnings } = await mermaid.render('diagram', text.replace(NOT_XML, ' '))
+    // at once in both looks: the second takes a few milliseconds, and paper is light under a dark page
+    const [{ svg, width, height, diagramType, warnings }, other] = await Promise.all([light, dark].map((draws) => draws(text.replace(NOT_XML, ' ')))) as [Svg, Svg]
     const said = new Set(warnings.map(({ code }) => inOurWords(code)))
-    const own = svg.replace(PICTURE, (its) => {
-      said.add(/href="data:/.test(its) ? 'A picture in it is not drawn here.' : 'A picture in it is at another address, which is not asked for.')
-      return ''
-    })
-    if (own.includes('<a ')) said.add(DO_NOTHING)
+    const addressOf = (drawn: string) => {
+      const own = drawn.replace(PICTURE, (its) => {
+        said.add(/href="data:/.test(its) ? 'A picture in it is not drawn here.' : 'A picture in it is at another address, which is not asked for.')
+        return ''
+      })
+      if (own.includes('<a ')) said.add(DO_NOTHING)
+      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(own)}`
+    }
     return {
-      src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(own)}`,
+      src: addressOf(svg),
+      dark: bringsColours(svg, other.svg) ? null : addressOf(other.svg),
       width: Math.ceil(width),
       height: Math.ceil(height),
       kind: KINDS[diagramType] ?? 'diagram',

@@ -3,13 +3,15 @@
 // both looks, as `colours.css` has them.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it } from 'vitest'
 import { type App, createApp, h } from 'vue'
+import { openEditor } from '../src/editor/editor'
 import editorLook from '../src/editor/look.ts?raw'
 import sqlLook from '../src/editor/sql.ts?raw'
 import css from '../src/style.css?raw'
 import { COLOURS, iconOf } from '../src/tones'
-import { giveNames, LIGHT, type Look, NAMES, valueIn } from './coloured'
+import { giveNames, type Look, LOOKS, NAMES, stylesIn, valueIn, valuesOf } from './coloured'
 import { level } from './page'
 import KeyButton from '../src/components/KeyButton.vue'
 import WarningList from '../src/components/WarningList.vue'
@@ -41,8 +43,9 @@ function between(one: string, other: string): number {
 }
 const contrast = (el: Element): number => between(getComputedStyle(el).color, behind(el))
 
-it.each(['page', 'notice', 'notice failed', 'form-box', 'palette', 'confirm'])('every word of a warning can be read in a box of the class %s', (where) => {
-  style.textContent = LIGHT
+const inEach = (boxes: string[]) => LOOKS.flatMap((look) => boxes.map((where) => [look, where] as const))
+it.each(inEach(['page', 'notice', 'notice failed', 'form-box', 'palette', 'confirm']))('in the %s look every word of a warning can be read in a box of the class %s', (look, where) => {
+  style.textContent = stylesIn(look)
   document.head.append(style)
   const box = document.body.appendChild(document.createElement('div'))
   const warnings = [{ code: 'TITLE_TAKEN', message: 'why', hint: 'so' }]
@@ -53,8 +56,8 @@ it.each(['page', 'notice', 'notice failed', 'form-box', 'palette', 'confirm'])('
   expect(poor.map((el) => `${el.className || el.tagName} ${contrast(el).toFixed(1)}`)).toEqual([])
 })
 
-it.each(['page', 'card', 'notice', 'notice failed'])('a button that looks like a link can be read in a box of the class %s', (where) => {
-  style.textContent = LIGHT
+it.each(inEach(['page', 'card', 'notice', 'notice failed']))('in the %s look a button that looks like a link can be read in a box of the class %s', (look, where) => {
+  style.textContent = stylesIn(look)
   document.head.append(style)
   const box = document.body.appendChild(document.createElement('div'))
   app = createApp(() => h('div', { class: where }, h(KeyButton, { alike: true, look: 'link' }, () => 'The rows that break it are below')))
@@ -63,7 +66,6 @@ it.each(['page', 'card', 'notice', 'notice failed'])('a button that looks like a
 })
 
 describe('the names of the colours', () => {
-  const LOOKS: Look[] = ['light'] // the dark look comes with ticket 132
   type Rule = { of: string; gives: Record<string, string> }
   /** Each rule with the names it gives: `{ color: '--ink' }`; an edge of one side is `border-left`. */
   const inSheet = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, of = '', body = '']) => ({ of: of.trim(), body }))
@@ -82,11 +84,34 @@ describe('the names of the colours', () => {
       return between(valueIn(look, text), valueIn(look, ground)) < least
     })
 
+  /** What is the same in both looks, and why. Each other name has a value of its own for the dark: one that
+   * was forgotten is as bright there as in the light, or as dark. */
+  const ALIKE: Record<string, string> = {
+    '--on-fill': 'white on the blue and the red of a button, which are dark enough in both', '--on-notice': 'a notice is dark in both', '--on-notice-2': 'on it',
+    '--notice-bad': 'its edge', '--on-log': 'a log is dark in both', '--log-note': 'on it', '--log-found': 'in it', '--pdf': 'round a PDF, which stays as it is',
+    '--wash': 'half clear: it is as light as what it stands on',
+  }
+  it('have a value for each look, but for those that are the same in both', () => {
+    const alike = NAMES.filter((name) => valuesOf(name).light === valuesOf(name).dark)
+    expect(alike, 'give it a dark value too: `light-dark(#…, #…)`').toEqual(Object.keys(ALIKE).filter((name) => alike.includes(name)).sort((a, b) => NAMES.indexOf(a) - NAMES.indexOf(b)))
+    expect(Object.keys(ALIKE).filter((name) => !alike.includes(name))).toEqual([])
+  })
+  it('are turned about in the dark: its grounds are dark, its text and its signs are light', () => {
+    const lit = (look: Look, name: string) => brightness(valueIn(look, name))
+    for (const ground of [...PLAIN, '--side', '--inset', '--hover', '--hover-side', '--picked']) expect([lit('light', ground) > 0.7, lit('dark', ground) < 0.06], ground).toEqual([true, true])
+    for (const text of ['--ink', '--ink-2', '--muted', '--accent', '--bad', '--good-ink', '--warn-ink']) expect(lit('dark', text) > 0.3, text).toBe(true)
+  })
   it('are found in the rules, those of the editor too', () => {
     expect(rules.find(({ of }) => of === '.is-failed')?.gives).toEqual({ background: '--bad-soft', color: '--bad' })
     expect(rules.find(({ of }) => of === '.cm-gutterElement.is-wrong')?.gives).toEqual({ background: '--bad-soft', color: '--bad' })
     expect(given('color').length).toBeGreaterThan(20)
     expect(given('background').length).toBeGreaterThan(35)
+  })
+  it('colour the hint in an empty field too, on a page and in an editor: a browser’s own grey is one for both looks', () => {
+    for (const sheet of [inSheet, inEditor]) {
+      const hint = sheet.find(({ of }) => ['::placeholder', '.cm-textfield::placeholder'].includes(of))
+      expect(hint?.body).toMatch(/color: var\(--muted\);.* opacity: 1/)
+    }
   })
   it.each(LOOKS)('can be read in the %s look: each text on the ground that its rule gives, else on each that a page has', (look) => {
     const pairs = rules.flatMap(({ gives: { color, background } }) => {
@@ -99,7 +124,7 @@ describe('the names of the colours', () => {
       ...['--log', '--log-found'].flatMap((ground) => ['--on-log', '--log-note', '--notice-link'].map((text) => [text, ground]))] as [string, string][]
     expect(poor(look, boxes, 4.5)).toEqual([])
   })
-  it.each(LOOKS)('let the page’s own text be read on every light ground of the %s look', (look) => {
+  it.each(LOOKS)('let the page’s own text be read on every ground of the %s look', (look) => {
     const signs = /^--(bar|sign$|good$|bad$|warn$|warn-ink$|dry$|accent$|muted$|fill|ink$|log|notice|pdf|line)/ // a dot, a bar, a line, or a ground with a text of its own
     const grounds = given('background').filter((name) => !signs.test(name) && valueIn(look, name).startsWith('#'))
     expect(grounds.length).toBeGreaterThan(20)
@@ -134,17 +159,76 @@ describe('the names of the colours', () => {
     expect(poor(look, states.map((one) => [one, ring ?? '--ink'] as const), 3)).toEqual([])
     expect(poor(look, ring ? [[ring, '--ink']] : [], 3)).toEqual([])
   })
+  it('stand apart from what they are on, in the dark about as far as in the light: a ground, an edge, a line that came, a word that was found', () => {
+    /** On what one is seen that is not on a card. */
+    const ON: Record<string, string> = { '--paper': '--ground', '--side': '--ground', '--hover-side': '--side', '--log-found': '--log', '--found-now': '--found', '--line-hover': '--line-strong' }
+    const APART: Record<string, string> = { '--log': 'dark in both, and darker than a card that is dark too' }
+    const names = [...new Set([...given('background'), ...given('border'), ...NAMES.filter((name) => /^--line|-line$/.test(name))])]
+      .filter((name) => valueIn('dark', name).startsWith('#') && !/^--on-|-paper$/.test(name)) // a mark on a dark ground; a paper of its own, which its edge tells (`--bad-line`)
+    expect(names).toEqual(expect.arrayContaining(['--picked', '--tint', '--added', '--removed', '--found', '--same', '--line', '--line-soft', '--line-strong', '--inset', '--hover']))
+    const far = (look: Look, name: string) => between(valueIn(look, name), valueIn(look, ON[name] ?? '--paper')) - 1
+    const near = names.filter((name) => far('light', name) < 0.04 || far('dark', name) < Math.min(0.6 * far('light', name), 0.5))
+    expect(near).toEqual(Object.keys(APART))
+    expect(far('dark', '--log')).toBeGreaterThan(0.15)
+  })
+  it.each(LOOKS)('dim the page under a dialog, and have a sheen of the card’s own colour round a name, in the %s look', (look) => {
+    const clear = (name: string) => {
+      const [, red, green, blue, much] = /^rgb\((\d+) (\d+) (\d+) \/ (\.\d+)\)$/.exec(valueIn(look, name)) ?? []
+      return { colour: `#${[red, green, blue].map((one) => Number(one).toString(16).padStart(2, '0')).join('')}`, much: Number(much) }
+    }
+    const [veil, halo, ground, paper] = [clear('--veil'), clear('--halo'), valueIn(look, '--ground'), valueIn(look, '--paper')]
+    expect(between(paper, faded(veil.colour, ground, veil.much))).toBeGreaterThan(between(paper, ground) + 0.05)
+    expect(brightness(faded(veil.colour, ground, veil.much))).toBeLessThan(brightness(ground) * 0.75)
+    expect([between(paper, halo.colour) < 1.05, halo.much > 0.8]).toEqual([true, true])
+  })
+  it.each(['markdown', 'sql'] as const)('stand over each colour that CodeMirror has by itself, which are for a light page: in an editor for %s', (language) => {
+    /** What it colours that no editor here has, and why. */
+    const APART: Record<string, string> = {
+      '.cm-selectionBackground': 'the browser draws what is picked', '.cm-cursor': 'and the cursor, where a letter goes', '.cm-panels-bottom': 'the panel to find is at the top',
+      '.cm-tooltip-section': 'one tip at a time', '.cm-tooltip-arrow': 'and without an arrow', '.cm-placeholder': 'none has a hint', '.cm-highlightSpace': 'none shows its spaces',
+      '.cm-highlightTab': 'nor its tabs', '.cm-trailingSpace': 'nor those at an end',
+    }
+    const box = document.body.appendChild(document.createElement('div'))
+    const editor = openEditor({ box, text: 'a', name: 'Text', language, readOnly: false, typed: () => undefined, untaken: () => undefined, follow: () => undefined })
+    const view = EditorView.findFromDOM(box.shadowRoot?.querySelector('.cm-content') as HTMLElement)
+    // once more on the page, which has its sheets as a text
+    const plain = new EditorView({ parent: document.body, extensions: view?.state.facet(EditorView.styleModule).map((one) => EditorView.styleModule.of(one)) })
+    const all = [...document.querySelectorAll('style')].map(({ textContent }) => textContent).join('\n')
+    const [, base = '', light = '', ...own] = [...view?.dom.classList ?? []]
+    const parts = [...all.matchAll(/^(\.\S.*?) \{(.*)\}$/gm)].flatMap(([, of = '', body = '']) => of.split(', ').flatMap((one) =>
+      [...body.matchAll(/([\w-]+): ([^;]*);/g)].map(([, what = '', said = '']) => ({ in: one.split(/[ .]/)[1] ?? '', of: one.replace(/^\.[^ .]+/, '').trim(), what, said }))))
+    plain.destroy()
+    editor.close()
+    const has = (where: string, what: string) => parts.some((one) => own.includes(one.in) && `${what}-`.startsWith(`${one.what}-`) && [where, `.cm-panels${where}`].includes(one.of))
+    const theirs = parts.filter((one) => [base, light].includes(one.in) && /#[\da-f]{3}|\b(rgba?\(|black|white|red|silver)/.test(one.said))
+    expect(theirs.length).toBeGreaterThan(20)
+    const bare = theirs.filter(({ of, what }) => !has(of, what) && !Object.keys(APART).some((one) => of.includes(one)))
+    expect(bare.map(({ of, what, said }) => `${of} { ${what}: ${said} }`)).toEqual([])
+  })
+  it('what is drawn stands on a ground of its own where the computer sets the colours (forced colours): a picture, a diagram, a graph', () => {
+    // the computer's ground may be black, and a picture that is drawn on nothing would be gone on it
+    const grounds: Record<string, string> = { '.picture img': 'background: var(--paper);', '.graph': 'background: var(--paper);', '.cm-shows-picture img': 'background-color: var(--paper);', '.cm-diagram img': 'background-color: var(--drawing);' }
+    for (const [of, ground] of Object.entries(grounds)) {
+      const body = [...inSheet, ...inEditor].filter((one) => one.of === of).map((one) => one.body).join(' ')
+      expect([of, body]).toEqual([of, expect.stringContaining('forced-color-adjust: none')])
+      expect([of, `${body};`]).toEqual([of, expect.stringContaining(ground)])
+      // and what was made for a white page has the light one in the dark look too
+      expect([of, / color-scheme: light;/.test(` ${body}`)]).toEqual([of, of !== '.graph'])
+    }
+    // the dark drawing lies over the light one, which a press on it finds; on paper there is the light one alone
+    expect(inEditor.find(({ of }) => of === '.cm-diagram .is-dark')?.body).toMatch(/color-scheme: dark;.* pointer-events: none/)
+    expect(editorLook).toMatch(/\n {2}'@media print': \{ '\.cm-diagram \.is-dark': \{ display: 'none' \} \},\n/)
+  })
 })
 
 describe('the colours of the levels', () => {
-  const LOOKS: Look[] = ['light', 'dark']
   const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split('}')[0] ?? ''
   const inBoth = (name: string): Record<Look, string> => ({ light: valueIn('light', name), dark: valueIn('dark', name) })
   const all = [...css.matchAll(/^\.tone-(\w+) \{ --tone: var\((--tone-\1)\); \}$/gm)].map(([, name = '', its = '']) => ({ name, ...inBoth(its) }))
   const onIt = inBoth('--on-tone')
   /** What a level's name stands on: the paper of a table and of the header, the switcher, the page, and a
-   * row under the mouse. The dark ones are the design's: no page has them yet. */
-  const GROUNDS: Record<Look, string[]> = { light: ['--paper', '--side', '--ground', '--tint'].map((name) => valueIn('light', name)), dark: ['#1f2125', '#101114', '#17181b'] }
+   * row under the mouse. */
+  const grounds = (look: Look) => ['--paper', '--side', '--ground', '--tint'].map((name) => valueIn(look, name))
 
   // -- how far apart two are for an eye: OKLab, for who sees red, or green, not at all (Machado and others, 2009)
   type Triple = [number, number, number]
@@ -188,10 +272,10 @@ describe('the colours of the levels', () => {
     expect(rule('.level-square.tone-global')).toContain('forced-color-adjust: auto;') // a ring, in the system's
   })
   it.each(LOOKS)('are read in the %s look: the number on each, and each as a name on what it stands on', (look) => {
-    expect([...GROUNDS[look], onIt[look]].filter((one) => !/^#\w{3,6}$/.test(one))).toEqual([])
+    expect([...grounds(look), onIt[look]].filter((one) => !/^#\w{3,6}$/.test(one))).toEqual([])
     const poor = all.flatMap((one) => [
       ...(one.name === 'global' ? [] : [[one.name, 'its number', between(one[look], onIt[look])] as const]),
-      ...GROUNDS[look].map((ground) => [one.name, ground, between(one[look], ground)] as const),
+      ...grounds(look).map((ground) => [one.name, ground, between(one[look], ground)] as const),
     ]).filter(([, , found]) => found < 4.5)
     expect(poor).toEqual([])
   })
