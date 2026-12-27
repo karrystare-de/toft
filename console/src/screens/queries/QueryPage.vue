@@ -16,6 +16,7 @@ import KeysWhile from '../../components/KeysWhile.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
+import type { Known } from '../../editor/names'
 import { useFilters } from '../../filters'
 import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
@@ -306,6 +307,8 @@ const run = (given: Given, before?: Pressed, confirmed?: string[]) => atOnce(asy
 watch(() => query.value?.id, () => { asks.value = null })
 // a run says so before the page's own look does: nothing ran, and the one that has the name shows
 watch(() => shown.value?.error?.code, (code) => { if (code === 'QUERY_REPLACED') void now() })
+/** What the box offers besides SQL's own words and the names in the text. */
+const names = computed<Known>(() => ({ tables: [], binds: binds.value, last: (shown.value?.columns ?? []).map(({ name, type }) => [name, type]) }))
 const act = computed(() => {
   if (!sure.value) return 'Run'
   if (part.value) return part.value.picked ? 'Run the picked text' : `Run statement ${part.value.no}`
@@ -403,7 +406,7 @@ async function copyEdited(): Promise<void> {
               <KeyButton v-if="editing" act="compare" @press="pick({ tab: 'revisions', to: 'edited' })">See the change</KeyButton>
               <KeyButton v-if="editing || !isLatest" :act="editing ? 'keepVersion' : 'restore'" :look="editing ? 'main' : 'plain'" :unavailable="fixed" @press="save">{{ editing ? `Save as rev ${nextRev}` : `Make rev ${query.rev} the latest` }}</KeyButton>
             </div>
-            <SqlEditor ref="sqlBox" v-model="text" :label="`The SQL of ${visible(query.name)}`" :engine="query.engine" :read-only="readOnly" :runs="!personal" @chooses="hears" @to-rows="toRows" />
+            <SqlEditor ref="sqlBox" v-model="text" :label="`The SQL of ${visible(query.name)}`" :engine="query.engine" :read-only="readOnly" :runs="!personal" :known="names" :says="names.last.length ? 'SQL words, the names in the text, and the columns of the last result' : undefined" @chooses="hears" @to-rows="toRows" />
             <p v-if="bindsIssue" class="problem"><SaidWords :text="bindsIssue.message" />. <SaidWords :text="bindsIssue.hint ?? ''" /></p>
             <ErrorBox v-if="saveFailure" :issue="saveFailure" />
           </section>

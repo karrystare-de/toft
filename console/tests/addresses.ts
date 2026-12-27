@@ -211,7 +211,7 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
   scratch: {
     at: 'scratch',
     answers: {
-      '/api/levels/acme/scratch': REAL.scratch.page, '/api/levels/acme/scratch/ran': REAL.scratch.ran, 'POST /api/levels/acme/scratch/binds': REAL.scratch.binds,
+      '/api/levels/acme/scratch': REAL.scratch.page, '/api/levels/acme/scratch/ran': REAL.scratch.ran, '/api/levels/acme/scratch/names': REAL.scratch.names, 'POST /api/levels/acme/scratch/binds': REAL.scratch.binds,
       '/api/levels/acme/queries/scratch/typed': { typed: { ...REAL.queries.typed.none.typed, of: 'scratch', name: null, status: null, engine: null, sql: 'select 1;\nselect :day', edit: 1, run: { profile: 'erp-prod', size: 50, kinds: {} } } },
     },
   },
