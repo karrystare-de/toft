@@ -528,6 +528,18 @@ describe('what was changed by another tab, or before the page was loaded again',
     await page.press('Ctrl+Z')
     expect(world.back).toEqual(['R1'])
   })
+  it('says on the page of its run what Ctrl+Z takes back, which is the last change and not the one before it', async () => {
+    await shown()
+    make('One.')
+    const two = make('Two.')
+    change({ about: 'theirs' }) // which this page has not heard of
+    await later(1000)
+    refuse(two, 'CHANGED_SINCE', 'something changed it since', true)
+    await undoRun({ ...two, level: 'acme' }, 'sales', () => undefined)
+    expect(text(page)).toMatch(/^Not undone: Two\..* Ctrl\+Z takes back the last change\./)
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R3'])
+  })
   it('goes back without those of its runs that were taken back on their own pages', async () => {
     await shown()
     const [one, two] = [change(), change()]

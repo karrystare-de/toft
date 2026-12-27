@@ -61,11 +61,17 @@ async function askFor({ level, runs }: Change): Promise<Record<string, unknown>>
   return report ?? {}
 }
 
-/** What the next press is for once `change` is over. */
-const nextIs = (change: Change): string =>
-  ({ before: 'Ctrl+Z again takes back the change before it.', last: 'Ctrl+Z again takes back the last change.', none: '' })[nextAfter(change) ?? 'none']
+/** What the next press is for once `change` is over. On a run's page (`Undo`) others may have been
+ * made after it that this page has not heard of. */
+function nextIs(change: Change, press: string): string {
+  const next = nextAfter(change)
+  if (!next) return ''
+  if (press === 'Undo') return 'Ctrl+Z takes back the last change.'
+  return `${press} again takes back ${next === 'last' ? 'the last change' : 'the change before it'}.`
+}
 
-async function takeBack(change: Change): Promise<void> {
+/** `press`: what its reader pressed, and presses again. */
+async function takeBack(change: Change, press: 'Ctrl+Z' | 'Undo' = 'Ctrl+Z'): Promise<void> {
   const its = { ...change } // as it is before its runs are taken back
   told = undefined
   const words = (how: string, hint: string | null, away: string | null, warnings: Issue[] = []) => (here: string | null): Words => ({
@@ -93,7 +99,8 @@ async function takeBack(change: Change): Promise<void> {
       const on = words('Undone', besides, null, warnings)
       return show({ ...on(change.level), on })
     }
-    const on = words('Undone already', [besides, nextIs(change)].filter(Boolean).join(' '), nextIs(change))
+    const next = nextIs(change, press)
+    const on = words('Undone already', [besides, next].filter(Boolean).join(' '), next)
     toRead += 1 // the next press is for another change
     told = asOfNow()
     return show({ ...on(change.level), on, stays: true })
@@ -106,8 +113,8 @@ async function takeBack(change: Change): Promise<void> {
   if (failure.unsure) doubt(change)
   else if (change.over) change.asked = undefined
   told = asOfNow()
-  const again = failure.code === 'TYPED_SINCE' ? 'Ctrl+Z again undoes it all the same.' : 'Ctrl+Z again tries it once more.'
-  const next = !change.over && !change.waits ? again : nextIs(change)
+  const again = `${press} again ${failure.code === 'TYPED_SINCE' ? 'undoes it all the same' : 'tries it once more'}.`
+  const next = !change.over && !change.waits ? again : nextIs(change, press)
   const on = words(how, failure.code === UNDONE ? next : why(failure, next), [`A page of ${labelOf(change.level ?? '')} can show why.`, next].filter(Boolean).join(' '))
   refuse(on(change.level), on)
 }
@@ -122,7 +129,7 @@ export function undoNow(here: string | null, then: () => void): Promise<void> {
 
 /** Take back the change of a run, from that run's page. */
 export function undoRun(run: Run, about: string | null, then: () => unknown): Promise<void> {
-  return inTurn(() => takeBack(ofRun(run, about)).finally(then))
+  return inTurn(() => takeBack(ofRun(run, about), 'Undo').finally(then))
 }
 
 /** Take back the newest change that can be, wherever this page made it, or anyone in the level of the
