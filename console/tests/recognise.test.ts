@@ -289,10 +289,10 @@ it('sends no file to a stranger, and believes none that says it has one', async 
   })
   proof = 'f'.repeat(64)
   expect(await codeOf(sendFile('acme', new Blob(['x']), { name: 'x.txt' }).answer)).toBe('NOT_THE_CONSOLE')
-  expect(sent).toEqual(['Content-Type', 'Toft-Page', 'the file'])
+  expect(sent).toEqual(['Content-Type', 'Toft-Page', 'Toft-Once', 'the file'])
   here.at = stranger
   expect(await codeOf(sendFile('acme', new Blob(['x']), { name: 'x.txt' }).answer)).toBe('NOT_THE_CONSOLE')
-  expect(sent).toHaveLength(3)
+  expect(sent).toHaveLength(4)
 })
 
 // -- on the page ----------------------------------------------------------------------------------

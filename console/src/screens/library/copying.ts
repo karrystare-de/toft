@@ -155,8 +155,9 @@ export async function addFiles(level: string, files: readonly Coming[], details:
   const why = whyNot(outcomes)
   const moved = all.some((one) => one.moved)
   const library = `${labelOf(level)}’s library`
+  const isKnown = !outcomes.some(({ failure }) => failure?.unsure)
   const text = [
-    made.length ? `Added ${made.length === 1 ? briefly(made[0]?.title ?? '') : counted(made.length, 'file')} to ${library}.` : back.length ? '' : `Nothing was added to ${library}.`,
+    made.length ? `Added ${made.length === 1 ? briefly(made[0]?.title ?? '') : counted(made.length, 'file')} to ${library}.` : back.length ? '' : isKnown ? `Nothing was added to ${library}.` : `What was added to ${library} is not known.`,
     ...back.map(({ title }) => `${briefly(title)} has its file again.`),
     ...there.map(({ title, status }) => `${briefly(title)} is here already${status === 'trashed' ? ', in the trash' : ''}.`).slice(0, 3),
     there.length > 3 ? `${there.length - 3} more are here already.` : '',
@@ -183,8 +184,8 @@ export function whyNot(outcomes: readonly Outcome[]): Issue[] {
     by.set(`${failure.code} ${failure.message}`, same)
     same.titles.push(briefly(file.title))
   }
-  return [...by.values()].map(({ failure: { code, message, hint }, titles }) => {
+  return [...by.values()].map(({ failure: { code, message, hint, unsure }, titles }) => {
     const more = titles.length > 3 ? ` and ${titles.length - 3} more` : ''
-    return { code, message: `${titles.slice(0, 3).join(', ')}${more}: ${message}`, hint }
+    return { code, message: `${titles.slice(0, 3).join(', ')}${more}: ${message}`, hint, unsure }
   })
 }

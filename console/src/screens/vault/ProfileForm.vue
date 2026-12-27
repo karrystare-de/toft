@@ -77,10 +77,10 @@ async function show(what: Wrong): Promise<void> {
   box.value?.querySelector<HTMLElement>('.vault-field.wrong :is(input, select, textarea)')?.focus()
 }
 /** Why it was not done, at the field that it is about, or below them all. */
-function say(failure: Failure, what: string): void {
+function say(failure: Failure, what: string, done: string): void {
   const at = partOf(failure, form.value)
   if (at) void show({ at, message: failure.message, hint: failure.hint ?? '' })
-  else refuse(failure, what)
+  else refuse(failure, what, done)
 }
 function forget(): void {
   wrong.value = null
@@ -127,7 +127,7 @@ async function send(what: Record<string, unknown>): Promise<void> {
   busy.value = true
   const said = await props.keep(what, was)
   busy.value = false
-  if (said instanceof Failure) say(said, was ? `${called} was not changed` : `${visible(typed.name.trim())} was not added`)
+  if (said instanceof Failure) say(said, was ? called : visible(typed.name.trim()), was ? 'changed' : 'added')
   else emit('kept', said)
 }
 
@@ -158,7 +158,7 @@ async function copy(): Promise<void> {
       ...(secret ? ['It asks for the secret, typed hidden.'] : []),
     ].join(' ') })
   } catch (error) {
-    say(failureOf(error), 'The command was not made')
+    say(failureOf(error), 'The command', 'made')
   } finally {
     copying.value = false
   }

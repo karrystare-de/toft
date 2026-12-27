@@ -3,6 +3,7 @@
 // is Thursday 24 December 2026, 09:12, in Oslo. Where an entry stands is in tests/timetable.test.ts.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { notice } from '../src/notices'
 import { entryOf, REAL, weekOf } from './answers'
 import { type Answers, type Asked, close, hand, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 import { daysAsked, REVIEW, SCHEDULED } from './scheduling'
@@ -528,6 +529,20 @@ describe('the form of an entry', () => {
     await later(1500)
     expect(page.the('.notice', '').textContent).toContain('The entry was not saved: something else keeps changing the same entries')
   })
+  it('that is closed before its answer got lost says that it can’t tell, and has the page look again', async () => {
+    let breaks = () => {}
+    const page = await open(ENTRY, { ...SCHEDULED, [`POST ${AT}/${REVIEW}/update`]: () => new Promise((_, failed) => { breaks = () => failed(new TypeError('Failed to fetch')) }) })
+    await page.fill('At', '15:00')
+    await later(200)
+    await page.press('Ctrl+Enter')
+    await page.press('Escape')
+    const before = page.asked.length
+    breaks()
+    await settled()
+    expect(page.the('.notice', '').textContent).toContain('The entry may be saved or not: the connection broke before the console said what came of this')
+    const looked = page.asked.slice(before).filter(({ method }) => method === 'GET').map(({ path }) => path)
+    expect(looked).toContain(AT)
+  })
   it('sends a field that was emptied as it is, so that nobody takes it for unchanged', async () => {
     const page = await open(ENTRY, { ...SCHEDULED, [`POST ${AT}/${REVIEW}/update`]: refused(400, 'INVALID_PARAMS', '`at` is empty', 'Say when it begins.') })
     await page.fill('At', '')
@@ -864,6 +879,17 @@ describe('a calendar file', () => {
     answer({ ...REAL.schedule.brought, dry_run: false, ...undoneBy() })
     await later(100)
     expect(page.the('.notice', '').textContent).toContain('Added 2 entries from invitation.ics (schedule.import).')
+  })
+  it.each([
+    [() => refused(503, 'CATALOG_BUSY', 'why', 'how'), 'Nothing was added from invitation.ics: why'],
+    [() => { throw new TypeError('Failed to fetch') }, 'What invitation.ics holds may be added or not: the connection broke before the console said what came of this'],
+  ])('that was closed before the answer says whether anything may be added: %#', async (answer, says) => {
+    const page = await open(WEEK, { ...SCHEDULED, [`POST ${AT}/import`]: async ({ body }: Asked) => ((body as { dry_run?: boolean }).dry_run ? REAL.schedule.brought : later(50).then(answer)) })
+    await look(page)
+    await page.press('Ctrl+Enter')
+    await page.click(page.button('Close'))
+    await later(500)
+    expect(notice.value).toMatchObject({ failed: true, text: says })
   })
   it('is shown again when it was changed since, and nothing is added', async () => {
     let changed = false
