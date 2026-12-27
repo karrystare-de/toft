@@ -388,7 +388,7 @@ class TickQuestion(DocsChange):
             ticked[:] = [
                 one
                 for one, _ in asked_in(now.text).open
-                if (one.line == p.line if p.key is None else p.key in (one.seen, one.key))
+                if (one.line == p.line if p.key is None else one.seen == p.key)
             ][:1]
             done = tick_all(now.text, ticked[0].key) if ticked else None
             if done is None:
