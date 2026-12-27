@@ -72,7 +72,7 @@ class Create(BackupHandler):
             left = [*self.waiting(), *measured.files.left_out]
             warnings = (left_out_issue(left, len(left)),) if left else ()
             return Outcome(report={"name": None, **report, "whole": not left}, warnings=warnings)
-        passphrase = needed(p.passphrase, "create")
+        passphrase = needed(p.passphrase, "toft backup create --passphrase -")
         level.clear_leftovers()
         holds, warnings = self.holds(passphrase, skips)
         progress = Progress(measured.bytes)

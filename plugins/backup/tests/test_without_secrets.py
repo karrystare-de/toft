@@ -12,6 +12,7 @@ import pytest
 
 from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import describe
 from toft.dispatch import asked_first
 from toft.session import operations
 from toft.testing import MemorySecrets, add_profile
@@ -97,8 +98,9 @@ def warned(result, code: str):
 
 def works(s, profile: str) -> bool:
     """Whether a call finds the profile's secret."""
-    findings = ok(s.dispatch("vault.doctor"))["findings"]
-    return profile not in [f["profile"] for f in findings if f["code"] == "SECRET_UNAVAILABLE"]
+    said = ok(s.dispatch("vault.doctor"))
+    lost = [f["profile"] for f in said["findings"] if f["code"] == "SECRET_UNAVAILABLE"]
+    return profile not in lost and profile not in str(said["notes"])
 
 
 # -- what comes back -------------------------------------------------------------------------------
@@ -153,6 +155,46 @@ def test_on_another_computer_every_login_needs_its_secret(filled, name, secrets)
     report = ok(without(filled, name))
     assert (report["secrets_here"], report["without_secret"]) == ([], ["crm", "erp"])
     assert secrets.entries == {}
+
+
+def said_of(s, profile: str) -> tuple[bool, str]:
+    """What the vault lists of a profile's secret, and the word its page and Start here have."""
+    [listed] = [p for p in ok(s.dispatch("vault.list"))["profiles"] if p["name"] == profile]
+    [shown] = [p for p in ok(s.dispatch("vault.overview"))["profiles"] if p["name"] == profile]
+    return listed["has_secret"], shown["secret"]
+
+
+def test_a_login_without_its_secret_does_not_look_ready_anywhere(filled, name, secrets):
+    del secrets.entries[entry(filled, secrets, "crm")]
+    without(filled, name, dry_run=True)
+    assert said_of(filled, "crm") == (True, "set")  # a dry run changes nothing
+    ok(without(filled, name))
+    assert said_of(filled, "crm") == (False, "not_set")
+    assert said_of(filled, "erp") == (True, "set")
+    assert "crm" in str(ok(filled.dispatch("vault.doctor"))["notes"])
+    ok(take(filled, name))
+    assert said_of(filled, "crm") == (True, "set")
+    assert "crm" not in str(ok(filled.dispatch("vault.doctor"))["notes"])
+
+
+def test_a_stop_while_the_keyring_asks_loses_no_answer(filled, name, secrets, monkeypatch):
+    """The restore is through by then, and whoever stopped the look is told what came of it."""
+
+    def stopped(self, service, key):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as asks:
+        asks.setattr(Watched, "get", stopped)
+        done = without(filled, name)
+        with pytest.raises(KeyboardInterrupt):  # nothing is done yet
+            without(filled, name, dry_run=True)
+    report = ok(done)
+    assert report["replaced_level"] and report["secrets_untold"] == ["crm", "erp"]
+    assert (report["secrets_here"], report["without_secret"]) == ([], [])
+    said = warned(done, "KEYRING_NOT_ASKED")
+    assert "crm, erp" in said.message and "toft vault doctor" in said.hint
+    assert ok(filled.dispatch("lookups.get", name="currency"))["value"] == "VND"
+    assert said_of(filled, "crm") == (True, "set")
 
 
 def test_a_computer_without_a_keyring_restores_all_the_same(filled, name):
@@ -350,15 +392,24 @@ def test_a_backup_with_its_own_secrets_is_not_told_of_another_s(filled, name):
     assert "SECRET_MAY_BE_OLDER" not in [w.code for w in done.warnings]
 
 
-def test_a_passphrase_on_the_way_back_keeps_a_copy_of_what_there_is_today(filled, name, secrets):
+def test_a_passphrase_typed_on_the_way_back_is_not_used(filled, name, secrets):
+    """Nothing in that level tells whether it is the right one, and a copy of today's secrets that
+    a slip of the hand locks for good is worse than none: this restore writes over none of them."""
     aside = ok(without(filled, name))["replaced_level"]
-    ok(filled.dispatch("vault.edit", name="erp", secret=NEWER))
-    done = restore(filled, aside)
+    planned = restore(filled, aside, "a sl1p", dry_run=True)
+    kept = dict(secrets.entries)
+    secrets.done.clear()
+    done = restore(filled, aside, "a sl1p")
     again = ok(done)["replaced_level"]
-    assert "SECRETS_NOT_SET_ASIDE" not in [w.code for w in done.warnings]
-    ok(filled.dispatch("vault.edit", name="erp", secret="yet another"))
-    assert ok(restore(filled, again))["secrets"] == 2
-    assert secrets.entries[entry(filled, secrets, "erp")] == NEWER
+    assert [w.code for w in planned.warnings] == [w.code for w in done.warnings]
+    assert warned(done, "SECRETS_NOT_SET_ASIDE")
+    assert not (level() / "replaced" / again / "secrets.tftvault").exists()
+    assert secrets.entries == kept and secrets.done == ["get", "get"]  # to see that each is there
+
+
+def test_the_passphrase_s_own_words_say_who_needs_none():
+    [asked] = [f for f in describe(RestoreParams) if f.name == "passphrase"]
+    assert "set aside without its secrets has none" in asked.help
 
 
 def test_a_login_that_lost_its_secret_since_is_named_on_the_way_back(filled, name, secrets):
@@ -446,11 +497,45 @@ def test_all_that_are_missing_can_be_taken_at_once(filled, name, secrets):
     done = take(filled, name)
     report = ok(done)
     assert (report["restored"], report["kept_secrets"]) == (["crm"], ["erp"])
+    assert (ok(take(filled, name))["restored"], secrets.done[-1]) == ([], "get")  # it has it now
     assert secrets.entries[entry(filled, secrets, "erp")] == NEWER
     assert secrets.entries[entry(filled, secrets, "crm")] == "the crm's"
     assert f"take-secret {name} erp" in warned(done, "SECRET_KEPT").hint
     ok(take(filled, name, profile="erp"))
     assert secrets.entries[entry(filled, secrets, "erp")] == SECRET
+
+
+def test_a_secret_whose_profile_is_gone_is_told_for_what_it_is(filled, name, secrets):
+    ok(without(filled, name))
+    ok(filled.dispatch("vault.archive", name="erp"))
+    add_profile(filled, "erp", "echo")  # another one, that only has its name
+    done = take(filled, name)
+    assert ok(done)["restored"] == []
+    said = warned(done, "SECRET_WITHOUT_PROFILE")
+    assert "no longer" in said.message and "erp" in said.message and "crm" not in said.message
+    assert "while the backup was made" not in str(said) and "toft vault add" in said.hint
+    assert SECRET not in secrets.entries.values()
+
+
+def test_a_keyring_that_refuses_one_has_the_others_all_the_same(filled, name, secrets, monkeypatch):
+    """What it said is told, and so is who still has none."""
+    crm = entry(filled, secrets, "crm")
+    secrets.entries.clear()
+    ok(without(filled, name))
+    put = Watched.set
+
+    def refuse(self, service, key, value):
+        if (service, key) == crm:
+            raise HandlerError(ErrorCategory.RESOURCE, "KEYRING_UNAVAILABLE", "locked", "Unlock")
+        put(self, service, key, value)
+
+    with monkeypatch.context() as locked:
+        locked.setattr(Watched, "set", refuse)
+        done = take(filled, name)
+    assert done.status is Status.PARTIAL and done.report["restored"] == ["erp"]
+    [error] = done.errors
+    assert (error.code, "crm" in error.message) == ("KEYRING_UNAVAILABLE", True)
+    assert said_of(filled, "crm") == (False, "not_set") and works(filled, "erp")
 
 
 def test_a_level_that_was_set_aside_without_them_has_none_to_take(filled, name):
@@ -463,9 +548,35 @@ def test_a_level_that_was_set_aside_without_them_has_none_to_take(filled, name):
 
 
 def test_a_backup_that_is_not_whole_needs_both_words(filled, lacking):  # noqa: F811
-    failed(without(filled, lacking), "BACKUP_NOT_WHOLE")
+    """Each refusal's command has the words that the call had, so nobody is sent in a circle."""
+    call = f"toft backup restore {lacking}"
+    plain = failed(filled.dispatch("backup.restore", name=lacking), "BACKUP_NOT_WHOLE")
+    assert f"{call} --incomplete." in plain.hint
+    given = failed(restore(filled, lacking), "BACKUP_NOT_WHOLE")
+    assert f"{call} --incomplete --passphrase -." in given.hint
+    asked = filled.dispatch("backup.restore", name=lacking, incomplete=True)
+    needs = failed(asked, "PASSPHRASE_REQUIRED")
+    assert f"{call} --incomplete --passphrase - " in needs.hint
+    assert f"{call} --incomplete --without-secrets." in needs.hint
+    wrong = failed(restore(filled, lacking, "WRONG", dry_run=True), "EXPORT_NOT_DECRYPTED")
+    assert f"{call} --without-secrets --dry-run." in wrong.hint  # which still changes nothing
+    left = failed(without(filled, lacking), "BACKUP_NOT_WHOLE")
+    assert f"{call} --incomplete --without-secrets." in left.hint
     done = without(filled, lacking, incomplete=True)
     assert done.status is Status.PARTIAL and done.report["secrets_here"] == ["erp"]
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_backup_that_lost_its_vault_too_is_sent_no_way_that_is_refused(filled, name, dry_run):
+    for file in ("secrets.tftvault", "catalogs/vault.sqlite"):
+        (place() / name / file).unlink()
+    for call in (
+        filled.dispatch("backup.restore", name=name, dry_run=dry_run),
+        restore(filled, name, dry_run=dry_run),
+        without(filled, name, dry_run=dry_run),
+    ):
+        hint = failed(call, "BACKUP_DAMAGED").hint
+        assert WAY not in hint and "--passphrase" not in hint and "toft backup list" in hint
 
 
 def test_another_home_on_this_computer_uses_the_same_entries(

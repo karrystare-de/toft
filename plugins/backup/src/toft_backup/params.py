@@ -53,8 +53,8 @@ class RestoreParams(Params):
     name: str = _name()
     passphrase: str | None = _passphrase(
         "The passphrase the backup was made with. Needed unless --without-secrets, or --dry-run, "
-        "which tries it when it is given. A level that was set aside without its secrets needs "
-        "none.",
+        "which tries it when it is given. A level that was set aside without its secrets has none: "
+        "leave it empty.",
         confirm=False,  # a wrong one restores nothing
         unless=("dry_run", "without_secrets"),
     )
@@ -63,7 +63,8 @@ class RestoreParams(Params):
         metadata={
             "help": "Restore everything but the logins' passwords and keys, and ask for no "
             "passphrase: for a backup whose passphrase is lost. A login whose secret is in this "
-            "computer's keyring goes on working; each of the others needs its secret set again.",
+            "computer's keyring keeps that one, and works if its user is still the backup's (toft "
+            "vault test NAME); each of the others needs its secret set again.",
             "asks_first": {
                 True: "The logins' passwords and keys do not come back: a login whose secret is "
                 "not in this computer's keyring needs it set again."

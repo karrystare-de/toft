@@ -18,12 +18,15 @@ Another one that is in it is written over, and named too (`replaced`): that expo
 `vault.secrets_here` is for a restore that leaves the secrets out: it says which profiles have
 theirs in the store on this computer, writes nothing there and gives no value away. A keyring has
 no other way to say that an entry is there than to give it, so each one read is marked, as every
-secret is that toft reads."""
+secret is that toft reads. `vault.note_secrets` asks the same of the level after that restore, and
+has its catalog say of each profile without one that it has none: the vault's list and page, and a
+call that needs it, go by that, and would take such a login for one that works."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
@@ -174,6 +177,7 @@ class RestoreSecrets(StoreHandler):
         """Each secret under its profile's id, but over none that `before`, the secrets of the
         level as it was by their profiles' ids, does not have."""
         restored: list[str] = []
+        had: list[str] = []
         replaced: list[str] = []
         kept: list[str] = []
         no_profile: list[str] = []
@@ -195,6 +199,8 @@ class RestoreSecrets(StoreHandler):
                             replaced.append(row.name)
                     elif there != entry.secret:
                         kept.append(row.name)
+                    if there == entry.secret:
+                        had.append(row.name)
                 except HandlerError as exc:
                     errors.append(Issue(exc.code, f"{row.name}: {exc.message}", exc.hint))
                     continue
@@ -207,6 +213,7 @@ class RestoreSecrets(StoreHandler):
             "dry_run": False,
             "profiles": len(entries),
             "restored": restored,
+            "had": had,  # of those: the store had the very one
             "replaced": replaced,
             "kept": kept,
             "no_profile": no_profile,
@@ -225,8 +232,8 @@ class RestoreSecrets(StoreHandler):
 
 
 class SecretsHere(StoreHandler):
-    """Say which profiles have their secret in the OS keyring: the level's, or those of a backup's
-    vault catalog, whose bytes are the call's value (a step of toft backup restore).
+    """Say which profiles of a backup have their secret in the OS keyring (for a dry run of toft
+    backup restore). Its vault catalog's bytes are the call's value.
 
     `here` names them, `lacks` has the command that sets each one that is not there, and `untold`
     names those that the keyring would not tell of. It never fails for the keyring's sake: its
@@ -248,18 +255,7 @@ class SecretsHere(StoreHandler):
             ("backup",),
             "To see how the level's own logins are: toft vault doctor.",
         )
-        image = request.value
-        if not (image is None or isinstance(image, bytes)):
-            raise HandlerError(
-                ErrorCategory.INTERNAL,
-                "INVALID_PARAMS",
-                "the call's value is not a catalog's bytes",
-                "This is a bug in toft: a restore gives the vault catalog of its backup, or "
-                "nothing for the level's own.",
-            )
-        catalog = VaultCatalog.for_tenant(self.tenant) if image is None else None
-        with catalog or VaultCatalog.in_memory(image) as cat:
-            rows = [row for row in cat.all() if row.has_secret]
+        rows = self.with_secret(request.value)
         here, lacks, why = self.told(rows)
         named = {*here, *lacks}
         return Outcome(
@@ -270,6 +266,18 @@ class SecretsHere(StoreHandler):
             },
             warnings=() if why is None else (why,),
         )
+
+    def with_secret(self, image: Any) -> list[ProfileRow]:
+        """The profiles that say they have a secret, in the catalog whose bytes are `image`."""
+        if not isinstance(image, bytes):
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "INVALID_PARAMS",
+                "the call's value is not a catalog's bytes",
+                "This is a bug in toft: a restore gives the vault catalog of its backup.",
+            )
+        with VaultCatalog.in_memory(image) as cat:
+            return [row for row in cat.all() if row.has_secret]
 
     def told(self, rows: Sequence[ProfileRow]) -> tuple[list[str], list[str], Issue | None]:
         """The names of those that have their secret here, of those that have not, and what the
@@ -286,6 +294,33 @@ class SecretsHere(StoreHandler):
         except HandlerError as exc:
             return here, lacks, Issue.from_error(exc)
         return here, lacks, None
+
+
+class NoteSecrets(SecretsHere):
+    """Say which profiles of the level have their secret in the OS keyring, and note which have none
+    (a step of toft backup restore).
+
+    Nothing is noted when the keyring keeps no secrets, or would not tell of one of them: then
+    they may be there none the less."""
+
+    name = "vault.note_secrets"
+    safety_tier = "S1"
+    level_may_be_gone = False
+    reads_only = False
+
+    def with_secret(self, image: Any) -> list[ProfileRow]:
+        with VaultCatalog.for_tenant(self.tenant) as cat:
+            return [row for row in cat.all() if row.has_secret]
+
+    def told(self, rows: Sequence[ProfileRow]) -> tuple[list[str], list[str], Issue | None]:
+        here, lacks, why = super().told(rows)
+        if why is None and lacks:
+            now = profiles.timestamp()  # its last test was of one that had a secret
+            with VaultCatalog.for_tenant(self.tenant) as cat:
+                for row in rows:
+                    if row.name in lacks:
+                        cat.update(row.id, has_secret=False, updated_at=now)
+        return here, lacks, why
 
 
 def _warnings(no_profile: list[str], left: list[str]) -> tuple[Issue, ...]:
@@ -312,4 +347,4 @@ def _warnings(no_profile: list[str], left: list[str]) -> tuple[Issue, ...]:
     return tuple(found)
 
 
-HANDLERS = (RestoreSecrets, SecretsHere)
+HANDLERS = (RestoreSecrets, SecretsHere, NoteSecrets)

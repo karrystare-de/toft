@@ -63,6 +63,20 @@ def test_a_clean_vault_finds_nothing():
         assert report["secret_store"] == {"usable": True, "code": None, "why": None, "fix": None}
 
 
+def test_a_profile_without_a_secret_is_noted_where_its_platform_may_ask_for_one():
+    """A restore without the secrets leaves one behind, say. No finding: the system may ask for
+    none, and `toft doctor` exits 5 on each."""
+    with session() as s:
+        three_profiles(s)
+        add_profile(s, "files", "sqlite", settings={"path": "x.sqlite"})
+        report, found = doctor(s)
+        (note,) = report["notes"]
+        assert found == {} and note["code"] == "NO_SECRET"
+        assert "plain" in note["message"]
+        assert "erp" not in note["message"] and "files" not in note["message"]
+        assert "toft vault edit plain --secret -" in note["hint"]
+
+
 @pytest.mark.parametrize("plain", [0, 2])
 def test_an_unusable_store_with_no_secret_to_keep_is_a_note_not_a_finding(plain):
     """A fresh headless machine (keyring's fail backend) whose profiles hold no secret: the

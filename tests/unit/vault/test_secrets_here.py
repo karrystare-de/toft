@@ -1,5 +1,6 @@
-"""`vault.secrets_here`: which profiles have their secret in the OS keyring, asked by the backup
-module: of a level that a restore put back without its secrets, and of a backup before that."""
+"""`vault.secrets_here` and `vault.note_secrets`: which profiles have their secret in the OS
+keyring, asked by the backup module: of a backup before it is restored without its secrets, and of
+the level after that, whose catalog then says so too."""
 
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ from .conftest import (
 )
 
 OP = "vault.secrets_here"
+NOTE = "vault.note_secrets"
 
 
 class AsBackup(Ask):
@@ -76,7 +78,13 @@ def s(secrets):
 
 
 def look(s, catalog=None):
-    return s.dispatch("backup.call", catalog, op=OP)
+    """Ask of a backup's vault catalog, or of the level's own."""
+    return s.dispatch("backup.call", catalog, op=NOTE if catalog is None else OP)
+
+
+def said(s) -> dict[str, bool]:
+    """Which profiles have a secret, as the vault lists them."""
+    return {p["name"]: p["has_secret"] for p in ok(s.dispatch("vault.list"))["profiles"]}
 
 
 def held(s) -> bytes:
@@ -105,6 +113,27 @@ def test_the_levels_profiles_are_told_apart(s, secrets):
         "lacks": {"mail": "toft vault edit mail --secret -"},
         "untold": [],
     }
+
+
+def test_the_level_says_from_then_on_which_have_none(s, secrets):
+    """Its list, its page and a call that needs one go by what the catalog says."""
+    before = {p["name"]: p for p in ok(s.dispatch("vault.list"))["profiles"]}
+    drop(secrets, ids(s)["mail"])
+    ok(look(s))
+    assert said(s) == {"erp": True, "mail": False, "plain": False}
+    after = {p["name"]: p for p in ok(s.dispatch("vault.list"))["profiles"]}
+    assert after["mail"]["updated_at"] > before["mail"]["updated_at"]  # its last test is of before
+    assert after["erp"] == before["erp"]
+    assert ok(look(s)) == {"here": ["erp"], "lacks": {}, "untold": []}
+    ok(s.dispatch("vault.edit", name="mail", secret="again"))
+    assert said(s)["mail"] is True
+
+
+def test_the_look_before_a_restore_writes_nothing_down(s, secrets):
+    backup = held(s)
+    secrets.entries.clear()
+    assert list(ok(look(s, backup))["lacks"]) == ["erp", "mail"]
+    assert said(s) == {"erp": True, "mail": True, "plain": False}
 
 
 def test_a_backups_catalog_is_asked_for_by_its_ids_and_not_by_its_names(s, secrets):
@@ -143,6 +172,21 @@ def test_a_locked_keyring_is_asked_once_and_the_profiles_are_untold(s):
     (warned,) = result.warnings
     assert warned.code == "KEYRING_UNAVAILABLE" and warned.hint
     assert locked.asked == 1  # each time may ask its owner for a password
+    assert said(s) == {"erp": True, "mail": True, "plain": False}  # nobody said that it is gone
+
+
+def test_a_keyring_that_stops_telling_has_nothing_written_down(s, secrets):
+    """What it said before that is told, and not taken for a fact: it may be locking itself."""
+
+    class Closing(MemorySecrets):
+        def get(self, service, key):
+            if key != first:
+                raise HandlerError(ErrorCategory.RESOURCE, "KEYRING_UNAVAILABLE", "shut", "Open it")
+
+    first = ids(s)["erp"]
+    with session("t", secrets=Closing()) as other:
+        assert ok(look(other)) | {"lacks": None} == {"here": [], "lacks": None, "untold": ["mail"]}
+    assert said(s)["erp"] is True
 
 
 def test_a_secret_that_was_read_is_in_no_run_whatever_the_keyring_says_next(s, secrets):
@@ -176,6 +220,7 @@ def test_a_store_that_keeps_nothing_has_none_of_them(s):
     assert list(ok(result)["lacks"]) == ["erp", "mail"]
     (warned,) = result.warnings
     assert warned.code == "SECRET_STORE_UNUSABLE" and "toft vault doctor" in warned.hint
+    assert said(s) == {"erp": True, "mail": True, "plain": False}
 
 
 def test_a_level_with_no_logins_asks_the_store_nothing():
@@ -188,7 +233,12 @@ def test_a_level_with_no_logins_asks_the_store_nothing():
         assert ok(look(bare)) == {"here": [], "lacks": {}, "untold": []}
 
 
-def test_only_the_backup_module_asks(s):
-    failed(ask(s, OP), "NOT_FOR_CALLER")
-    failed(s.dispatch(OP), "CHILD_ONLY")
-    failed(look(s, "text"), "INVALID_PARAMS")
+@pytest.mark.parametrize("op", [OP, NOTE])
+def test_only_the_backup_module_asks(s, op):
+    failed(ask(s, op), "NOT_FOR_CALLER")
+    failed(s.dispatch(op), "CHILD_ONLY")
+
+
+@pytest.mark.parametrize("value", ["text", None])
+def test_what_is_no_catalog_is_refused(s, value):
+    failed(s.dispatch("backup.call", value, op=OP), "INVALID_PARAMS")
