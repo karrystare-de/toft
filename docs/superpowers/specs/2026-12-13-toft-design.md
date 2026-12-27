@@ -9195,7 +9195,8 @@ kept with it, never a value.
   the lakes. A profile that turns production while the page is open is seen as that within 15 seconds; its
   next run asks at once, as the server looks at the vault for each. The answer to a run says what the
   profile is now, and the page goes by that: the pill, the band, the question and the line over the rows.
-- **The page names what runs.** The button and the line over the rows say which statement it is. In a
+- **The page names what runs.** The button and the line over the rows say which statement it is, and over
+  rows of the lakes the line says which version of each table they are of *(ticket 124)*. In a
   text of more than 100,000 letters the box does not read the statements at each step of the cursor. The
   button says "Run" alone then, until the cursor has stood still for 0.3 s; what runs is read as it is
   pressed, and the rows have its name.

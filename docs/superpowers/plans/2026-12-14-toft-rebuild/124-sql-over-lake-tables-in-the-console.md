@@ -45,4 +45,9 @@ older version can be read.
   were tested by them. A new contract is refused with one, and says to write it as a text (`'NaN'`). One that
   was kept before means what it meant.
 - 2026-12-27, for ticket 125: older versions are offered as `LAKE."TABLE@N"`; `dataset.history` says which can
-  still be read (`readable`); `console/src/screens/lakes/statement.ts` knows which names need quotes.
+  still be read (`readable`); `console/src/screens/lakes/statement.ts` knows which names need quotes, and
+  which table no statement reads (`whyNoSql`: its lake is archived). A query's report says what it read
+  (`read`), also while its cursor is open.
+- 2026-12-27, from both reviews: Cancel stops a query over the lakes (`toft.core.interrupts.stopped_by`), as it
+  only said so before; a refused write's count stands beside that of the table's own rows; a table of an
+  archived lake has no statement, and says why.
