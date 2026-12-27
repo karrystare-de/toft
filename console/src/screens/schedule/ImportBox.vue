@@ -12,7 +12,7 @@ import LevelDot from '../../components/LevelDot.vue'
 import { copyText } from '../../copy'
 import { useDrops } from '../../drops'
 import { labelOf, start } from '../../levels'
-import { attempt, changed, tell, tellFailure } from '../../notices'
+import { attempt, changed, tell, tellNotDone } from '../../notices'
 import { visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
 import { quoted } from '../library/command'
@@ -111,7 +111,7 @@ const add = () => alone(async () => {
     emit('done')
   } catch (error) {
     const why = failureOf(error)
-    if (left) return tellFailure({ ...why, message: `Nothing was added from ${visible(nameOf(what))}: ${why.message}` })
+    if (left) return tellNotDone(why, `What ${visible(nameOf(what))} holds`, 'added', `Nothing was added from ${visible(nameOf(what))}`)
     if (why.code === 'FILE_CHANGED') await lookAt(what) // what it would add by now, below why
     refused.value ??= why
   }

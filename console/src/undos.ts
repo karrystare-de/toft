@@ -37,6 +37,9 @@ export interface Change extends Undo {
   told: boolean
   /** Something else is typed in its place now: a press goes past it until that went too. */
   waits: boolean
+  /** When its undo was asked for whose answer got lost. Until the console says what came of that, a
+   * press is about this change and no other, but for one that was made since. */
+  asked?: number
   /** Its reader was told what may be lost with it, and that the next press takes it back all the same. */
   sure: boolean
 }
@@ -103,13 +106,21 @@ export async function changesFrom(here: string | null): Promise<Change[]> {
     const before = new Set(known) // one that is made meanwhile may be missing in the answer
     const { changes } = await get<{ changes: Listed[] }>(inLevel(here, 'changes'))
     for (const one of changes) listed.set(one.run_id, one)
-    for (const one of known) if (one.level === here && one.runs.length && before.has(one)) learn(one, listed)
+    for (const one of known) if (one.level === here && one.runs.length && before.has(one) && !one.asked) learn(one, listed)
     const found = changes.filter(({ run_id }) => !known.some((one) => has(one, run_id)))
     known = [...known, ...found.map(({ about, ...run }): Change => (
       { ...unsaid, level: here, runs: [{ ...run, level: here }], undoable: run.undoable, back: alone, about, at: Date.parse(run.at), own: false }))]
   }
-  known = known.filter(({ at }) => Date.now() - at < HOUR)
-  return known.filter((one) => one.own || idsOf(one).some((run) => listed.has(run))).sort((a, b) => b.at - a.at)
+  known = known.filter(({ at, asked }) => asked || Date.now() - at < HOUR)
+  return known.filter((one) => one.own || one.asked || idsOf(one).some((run) => listed.has(run))).sort((a, b) => (b.asked ?? b.at) - (a.asked ?? a.at))
+}
+/** Now, and no earlier than any change that the page knows: what is newer was made after this. */
+export const asOfNow = (): number => Math.max(Date.now(), ...known.map(({ at }) => at))
+/** Nobody can tell whether `change` was taken back: the next press is about it, wherever its undo was
+ * asked for. */
+export function doubt(change: Change): void {
+  change.asked = asOfNow()
+  if (!known.includes(change)) known = [change, ...known]
 }
 /** Have a change as its level says it is: one that is not listed was taken back. */
 function learn(one: Change, listed: ReadonlyMap<string, Listed>): void {
@@ -136,9 +147,12 @@ export function nextOf(changes: readonly Change[]): { next?: Change; newer: Chan
   }
   return { newer }
 }
-/** Whether something older than `change` may still be taken back. */
-export const isAnyBefore = (change: Change): boolean =>
-  known.some(({ over, waits, undoable, at }) => !over && !waits && undoable && at <= change.at && Date.now() - at < HOUR)
+/** What the next press takes back once `change` is over: the change before it, or one that was made
+ * after it, when it was not the last. */
+export function nextAfter(change: Change): 'before' | 'last' | null {
+  const at = Math.max(...known.filter((one) => !one.over && !one.waits && one.undoable && Date.now() - one.at < HOUR).map((one) => one.at))
+  return at > change.at ? 'last' : at > 0 ? 'before' : null
+}
 /** These runs were taken back: whatever else was made with one of them goes back without it. */
 export function areBack(runs: readonly Run[]): void {
   const gone = new Set(runs.map(({ run_id }) => run_id))

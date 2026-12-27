@@ -4,7 +4,7 @@
 import type { Router } from 'vue-router'
 import { type Failure, failureOf, get, inLevel } from '../../api'
 import { pageIn } from '../../levels'
-import { show, tell, tellFailure } from '../../notices'
+import { show, tell, tellFailure, tellNotDone } from '../../notices'
 import { statusLabel } from '../../status'
 import { visible } from '../../text'
 import { shortId } from '../runs/again'
@@ -52,7 +52,7 @@ export async function sayEnd(level: string, startedId: string, { type, name, tas
   const title = titleOf(task)
   const offer = {
     label: 'Mark it done',
-    run: () => finish(task, ({ code, message, hint }) => tellFailure({ code, message: `“${title}” is not marked done: ${message}`, hint }, offer)),
+    run: () => finish(task, (failure) => tellNotDone(failure, `“${title}”`, 'marked done', `“${title}” is not marked done`, offer)),
   }
   show({ text: `${called} ran well. Is “${title}” done?`, hint: 'Its task stays open until you say so.', act: offer, warnings, stays: true })
 }

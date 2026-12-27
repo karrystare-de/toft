@@ -3,7 +3,7 @@
 import { onBeforeUnmount, ref, shallowReactive, shallowRef } from 'vue'
 import { type Failure, inLevel, post, warningsIn } from './api'
 import { changes } from './moment'
-import { attempt, changed, partly, tell, tellFailure } from './notices'
+import { attempt, changed, partly, tell, tellNotDone } from './notices'
 import { visible } from './text'
 import { takenBack, type Told } from './undos'
 
@@ -61,13 +61,13 @@ export function useInTurn() {
 }
 
 /** What a form says of a change of it that was `refused`: beside its fields while it is on the
- * page. Once it was left, a notice says it, and `what` did not come of it. */
+ * page. Once it was left, a notice says it (`tellNotDone`). */
 export function useRefused() {
   const refused = shallowRef<Failure | null>(null)
   let left = false
   onBeforeUnmount(() => { left = true })
-  function refuse(failure: Failure, what: string): void {
-    if (left) tellFailure({ code: failure.code, message: `${what}: ${failure.message}`, hint: failure.hint })
+  function refuse(failure: Failure, what: string, done: string, not?: string): void {
+    if (left) tellNotDone(failure, what, done, not)
     else refused.value = failure
   }
   return { refused, refuse }
@@ -76,7 +76,7 @@ export function useRefused() {
 /** The notice of a line that was refused: it says which, as its reader may be on another page by then
  * (`unsent.ts` has it there again for them). */
 export const notAdded = (line: string) => (failure: Failure): void =>
-  tellFailure({ code: failure.code, message: `“${visible(line)}” was not added: ${failure.message}`, hint: failure.hint })
+  tellNotDone(failure, `“${visible(line)}”`, 'added')
 
 /** Changes made in `level`, after each of which `then` shows what there is now. */
 export function useChanges(level: () => string, then: () => Promise<unknown>) {

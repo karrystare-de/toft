@@ -80,7 +80,7 @@ const clear = () => alone(async () => {
     const cleared = await clearContract(level, table, was.id)
     changed(saysCleared(table), takenBack(cleared, () => emit('changed')), { warnings: cleared.warnings })
   } catch (error) {
-    refuse(failureOf(error), `The contract of ${visible(table)} was not cleared`)
+    refuse(failureOf(error), `The contract of ${visible(table)}`, 'cleared')
   }
   emit('changed')
 })

@@ -228,10 +228,9 @@ def test_a_restore_is_taken_back_to_the_trash(page, hand, path, as_):  # noqa: F
     run = change(page, "storage.restore", trash_id=its_id(page), as_=as_)
     back = folder("raw") if path is None else at(as_ or path)
     assert back.exists() and got(page, "storage/trash")["entries"] == 0
-    assert undo(page, run) is None
-    assert not back.exists() and got(page, "storage/trash")["entries"] == 1
-    again = undo(page, run)
-    assert again is not None and again["code"] == "CHANGE_NOT_FOUND"
+    for _ in range(2):  # the answer to the first may be lost
+        assert undo(page, run) is None
+        assert not back.exists() and got(page, "storage/trash")["entries"] == 1
 
 
 def trashed(s: Session, path: str | None) -> None:

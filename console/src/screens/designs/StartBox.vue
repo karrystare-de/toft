@@ -94,7 +94,7 @@ async function make(): Promise<void> {
   await props.change<ProjectMade>(['designs', id, 'start'], asked, made, (failure) => {
     busy.value = null
     void read() // it may say something else by now, or be halfway
-    refuse(failure.code === 'TEXT_CHANGED' ? new Failure({ ...failure, message: failure.message, hint: SEE }) : failure, `No project was started from “${title}”`)
+    refuse(failure.code === 'TEXT_CHANGED' ? new Failure({ ...failure, message: failure.message, hint: SEE }) : failure, 'A project', `started from “${title}”`, `No project was started from “${title}”`)
   }, halfway.value ? [...STILL_OPEN, 'START_RESUMED'] : SAID_HERE)
   await ended()
 }
@@ -116,7 +116,7 @@ async function takeBack(): Promise<void> {
   }
   await props.change(['changes', run_id, 'undo'], {}, back, (failure) => {
     void read()
-    refuse(failure, `The project ${visible(project)} is not taken back`)
+    refuse(failure, `The project ${visible(project)}`, 'taken back', `The project ${visible(project)} is not taken back`)
   })
   await ended()
 }

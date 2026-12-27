@@ -14,7 +14,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import { copyText } from '../../copy'
 import { type Draft, savedUndo } from '../../drafts'
 import { labelOf, pageIn } from '../../levels'
-import { changed, tell, tellFailure } from '../../notices'
+import { changed, tell, tellNotDone } from '../../notices'
 import { isNotRun } from '../../sending'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
@@ -158,7 +158,7 @@ async function notMade(why: Failure, saves: NonNullable<ReturnType<Draft['saves'
     emit('made', { name, notebook, table: table.value.trim() })
     return
   }
-  if (left) return tellFailure({ ...why, message: `No notebook was made: ${why.message}` })
+  if (left) return tellNotDone(why, 'The notebook', 'made', 'No notebook was made')
   const now = await look().catch(() => null) // what is wrong now is said at its field
   if (now?.problems.length) await toWrong()
   else refused.value = why

@@ -6,7 +6,7 @@ import { Failure, failureOf, get, inLevel, type Issue, post, warningsIn } from '
 import { useOneAtATime } from '../../changes'
 import { savedUndo, settle, type Texts, useDraft } from '../../drafts'
 import { labelOf, notActive } from '../../levels'
-import { changed, tell, tellFailure } from '../../notices'
+import { changed, tell, tellNotDone } from '../../notices'
 import { usePoll } from '../../poll'
 import { isNotRun } from '../../sending'
 import { visible } from '../../text'
@@ -126,7 +126,7 @@ export function useWorking(level: string, name: string) {
         tell(`${capital(called)} was saved after all.`)
         await reload()
       })
-      if (left) tellFailure({ ...why, message: `${capital(called)} was not saved: ${why.message}` })
+      if (left) tellNotDone(why, capital(called), 'saved')
       else refused.value = why
     } finally {
       saving.value = false
@@ -142,7 +142,7 @@ export function useWorking(level: string, name: string) {
       changed(`New ${documents()}s in ${here} start from the built-in template again (docs.template_reset).`, takenBack(answer, reload), { hint: 'What was there is kept among its earlier versions.' })
     } catch (error) {
       const why = failureOf(error)
-      if (left) tellFailure({ ...why, message: `${capital(called)} is still used: ${why.message}` })
+      if (left) tellNotDone(why, capital(called), 'dropped', `${capital(called)} is still used`)
       else refused.value = why
     }
     await reload()

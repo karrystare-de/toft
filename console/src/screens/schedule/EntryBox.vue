@@ -19,7 +19,7 @@ import { copyText } from '../../copy'
 import { near, shortDay } from '../../days'
 import { savedUndo, type Texts, type Typing, useDraft } from '../../drafts'
 import { labelOf, pageIn, start } from '../../levels'
-import { attempt, changed, tell, tellFailure } from '../../notices'
+import { attempt, changed, tell, tellNotDone } from '../../notices'
 import { usePoll } from '../../poll'
 import { isNotRun } from '../../sending'
 import { visible } from '../../text'
@@ -256,7 +256,7 @@ const save = () => alone(async () => {
       await then()
       if (!left) emit('done')
     })
-    if (left) tellFailure({ ...why, message: `The entry was not saved: ${why.message}` })
+    if (left) tellNotDone(why, 'The entry', 'saved')
     else refused.value = why
     if (why.code === 'ENTRY_CHANGED') await look()
   }

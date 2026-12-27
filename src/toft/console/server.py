@@ -8,6 +8,9 @@ answered by the `Route` that takes it, in that level's session. Tornado reads an
 A file comes and goes in parts (`toft.console.transfers`): the call that stores one begins as soon
 as the request says what it is, and reads it as it comes.
 
+A request that changes something may arrive twice, when the connection broke before its answer came:
+it is done once, by the key that its page gave it (`toft.console.answered`).
+
 The handler takes GET and POST, and no web socket. A level's JupyterLab needs both more methods and
 web sockets, and has an address of its own for them, with a guard of its own (`toft.console.labs`):
 here is only the page that shows that address in a frame."""
@@ -15,6 +18,7 @@ here is only the page that shows that address in a frame."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import math
@@ -35,6 +39,7 @@ from tornado.web import Application, RequestHandler, stream_request_body
 
 from toft import __version__
 from toft.console.address import ASKS, PROVES, Address
+from toft.console.answered import NOW, ONCE, Answered, Said
 from toft.console.backs import Backs
 from toft.console.columns import Columns
 from toft.console.cursors import Cursors, OpenIn
@@ -111,6 +116,7 @@ STATUS_OF_CODE = {
     "BODY_TOO_LARGE": 413,
     "CONSOLE_BUSY": 503,
 }
+PAGE_WENT = ("PAGE_LEFT", "FILE_NOT_SENT")  # what was not done, as its connection broke before
 LAST_ANSWERS_S = 1.0  # for the answers that are ready when the sessions are closed, to be sent
 
 
@@ -200,6 +206,7 @@ class Console:
         tidy: Tidy | None = None,
         unkept: Callable[[str, str, Issue], None] = _nothing,
         at: Address | None = None,  # where it answers, else on a port the system picks
+        answered: Answered | None = None,
     ) -> None:
         self.pages, self.selected, self.limits, self.routes = pages, selected, limits, routes
         self.at = at or Address(listen())
@@ -209,6 +216,7 @@ class Console:
         self.toft = toft  # what a command line starts with, as the owner types it
         waits = {"busy_s": limits.busy_s, "alone_s": limits.alone_s}
         self.levels = Levels(open_session, open_reader, open_passing, open_commands, **waits)
+        self.answered = answered or Answered()
         self.backs = Backs()
         self.starts = Starts(open_session, open_in, self.backs)
         self.cursors = Cursors(open_in)
@@ -450,9 +458,11 @@ class _Handler(RequestHandler):
         self.console = console
         self._body = bytearray()
         self._read: dict[str, Any] | HandlerError | None = None  # what it gives, once read
+        self._sum = hashlib.sha256()  # of its body; of a file's, of the line that says what it is
+        self._changes = threading.Event()  # set once it did anything but read
         self._sends = False  # whether it sends a file
         self._file: Coming | None = None  # that file, once it said what it is
-        self._storing: asyncio.Task[dict[str, Any]] | None = None  # the call that takes the file
+        self._storing: asyncio.Task[Said] | None = None  # the call that takes the file
         self._silent: asyncio.TimerHandle | None = None  # ends a request that sends nothing more
         self._gone: asyncio.Future[None] = asyncio.get_running_loop().create_future()
 
@@ -485,6 +495,7 @@ class _Handler(RequestHandler):
         if refusal in (None, NO_TOKEN):  # the console's own page asks, let in or not
             if proof := self.console.at.proof(request.headers.get(ASKS, "")):
                 self.set_header(PROVES, proof)
+            self.set_header(NOW, self.console.answered.now())
             if request.path == LEFT:
                 self.set_header("Clear-Site-Data", FORGET)
         if refusal is not None:
@@ -549,6 +560,7 @@ class _Handler(RequestHandler):
         if self._sends:
             return self._came(chunk)
         self._body += chunk  # at most `Limits.body`, or what `_large` took: Tornado stops there
+        self._sum.update(chunk)
         return None
 
     # -- a file that a page sends -----------------------------------------------------------------
@@ -578,6 +590,7 @@ class _Handler(RequestHandler):
             if not ends and len(said) <= SAID_MAX:
                 self._listen(True)
                 return
+            self._sum.update(said)
             self._file = Coming(self._length() - len(said) - 1)
             self._storing = asyncio.create_task(self._store(self._file))
             # a page that left asks no more how it ended: its run says so
@@ -586,19 +599,21 @@ class _Handler(RequestHandler):
             await self._file.give(chunk)
         self._listen(True)
 
-    async def _store(self, file: Coming) -> dict[str, Any]:
+    async def _store(self, file: Coming) -> Said:
+        """What the call says that takes the file; or what it said before of the same file, which
+        then goes nowhere."""
         self.console.coming.add(file)
         try:
-            return await self._asked()
+            return await self._once(self._asked)
         finally:
             self.console.coming.discard(file)
             file.drop()
 
-    async def _stored(self) -> dict[str, Any]:
-        """What the call says that took the file, now that it is all here."""
+    async def _stored(self) -> Said:
+        """What is said of the file, now that it is all here."""
         self._listen(False)
         if self._file is None or self._storing is None:  # its line had no end
-            raise NO_LINE
+            return self._refused(NO_LINE)
         self._file.end()
         return await self._storing
 
@@ -607,7 +622,7 @@ class _Handler(RequestHandler):
         if self._is("gives"):
             await self._give()
         elif path.startswith(API):
-            await self._answer(self._asked)
+            await self._tell(await self._said(self._asked))
         elif path.startswith(LAB):
             await self._lab(path.removeprefix(LAB))
         elif path == "/" or path.startswith(APP_PATHS):
@@ -633,9 +648,9 @@ class _Handler(RequestHandler):
 
     async def post(self) -> None:
         if self._sends:
-            await self._answer(self._stored)
+            await self._tell(await self._stored())
         elif self.request.path.startswith(API):
-            await self._answer(self._asked)
+            await self._tell(await self._once(self._asked))
         else:
             await self._fail(WRONG_METHOD)
 
@@ -682,13 +697,33 @@ class _Handler(RequestHandler):
 
     # -- what the page asks -------------------------------------------------------------------
 
-    async def _answer(self, answer: Callable[[], Any]) -> None:
+    async def _once(self, answer: Callable[[], Awaitable[Mapping[str, Any]]]) -> Said:
+        """What `answer` says of a request that may change something, or what it said when this
+        request came before. One without a key is done each time it comes."""
+        key = self.request.headers.get(ONCE)
+        if key is None:
+            return await self._said(answer)
+        asks = self._sum.copy()
+        asks.update(f"\n{self.request.uri}\n{self._length()}".encode())
         try:
-            body = await answer()
+            return await self.console.answered.once(key, asks.digest(), lambda: self._said(answer))
         except HandlerError as exc:
-            await self._fail(exc)
-        else:
-            await self._json(200, body)
+            return self._refused(exc)
+
+    async def _said(self, answer: Callable[[], Awaitable[Mapping[str, Any]]]) -> Said:
+        """What `answer` says, as it is sent, or why it says nothing."""
+        try:
+            body = self._written(await answer())
+        except HandlerError as exc:
+            return self._refused(exc)
+        except Exception as exc:  # a boundary: a bug is said by its kind
+            return self._refused(bug(exc))
+        return Said(200, body, again=not self._changes.is_set())
+
+    def _refused(self, exc: HandlerError) -> Said:
+        status = STATUS_OF_CODE.get(exc.code) or STATUS.get(exc.category, 500)
+        body = self._written({"error": problem_shown(exc)})
+        return Said(status, body, again=exc.code in PAGE_WENT)
 
     async def _asked(self) -> dict[str, Any]:
         if self.request.path == API + "start":
@@ -704,6 +739,7 @@ class _Handler(RequestHandler):
                 and route.insists
                 and await self._insisted(level, route, named, exc)
             ):
+                self._changes.set()
                 return {"kept": "later", "warnings": []}
             raise
 
@@ -811,13 +847,15 @@ class _Handler(RequestHandler):
         """What answers the request, in a session of the level. It may be done after the request
         has ended, so it holds nothing of that."""
         console, kind = self.console, Asked if route.method == "GET" else Action
-        file = self._file
+        file, changes = self._file, self._changes
 
         def work(session: Any) -> dict[str, Any]:
             asked = kind(session, named, given, console.place(level))
             if file is not None and isinstance(asked, Action):
                 asked.file = file
             report = route.answer(asked)
+            if isinstance(asked, Action) and asked.changes:
+                changes.set()
             if isinstance(asked, Action) and asked.runs_made:
                 report = {**report, "runs_made": asked.runs_made}
             return {**report, "warnings": [problem_shown(w) for w in asked.warnings]}
@@ -880,13 +918,15 @@ class _Handler(RequestHandler):
             await self._send(page.encode(), "text/html")
 
     async def _fail(self, exc: HandlerError) -> None:
-        status = STATUS_OF_CODE.get(exc.code) or STATUS.get(exc.category, 500)
-        await self._json(status, {"error": problem_shown(exc)})
+        await self._tell(self._refused(exc))
 
-    async def _json(self, status: int, body: Mapping[str, Any]) -> None:
-        self.set_status(status)
+    async def _tell(self, said: Said) -> None:
+        self.set_status(said.status)
+        await self._send(said.body, "application/json")
+
+    def _written(self, body: Mapping[str, Any]) -> bytes:
         text = json.dumps(_readable(body), allow_nan=False)  # ASCII: a lone surrogate too
-        await self._send(self.console.guard.redacted(text).encode("ascii"), "application/json")
+        return self.console.guard.redacted(text).encode("ascii")
 
     async def _send(self, body: bytes, kind: str) -> None:
         """Answer, and wait until the client has read it, only so long: what it leaves unread

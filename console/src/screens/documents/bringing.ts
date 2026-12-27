@@ -120,7 +120,8 @@ export function useBringing(level: string, id: string, fixed: () => string | nul
       }
     } }
     if (!ready.length) {
-      if (issues.length) return partly(`Nothing was added to ${library}, and the text is as it was.`, issues)
+      const what = issues.some(({ unsure }) => unsure) ? `What was added to ${library} is not known` : `Nothing was added to ${library}`
+      if (issues.length) return partly(`${what}, and the text is as it was.`, issues)
       return tell(left.signal.aborted ? 'The page was left before a file was added: nothing was kept.' : 'Stopped: nothing was added, and the text is as it was.')
     }
     const all = ready.map(({ title }) => title)
@@ -147,8 +148,9 @@ export function useBringing(level: string, id: string, fixed: () => string | nul
       const { runs_made } = await post<Told>(inLevel(level, 'library', id, 'restore'), {})
       return { id, title, embed, came: 'restored', runs_made }
     } catch (error) {
-      const { code, message, hint } = failureOf(error)
-      issues.push({ code, message: `${briefly(title)} is in the trash, and could not be restored: ${message}`, hint })
+      const failure = failureOf(error)
+      const is = failure.unsure ? 'was in the trash, and may be restored or not' : 'is in the trash, and could not be restored'
+      issues.push({ ...failure, message: `${briefly(title)} ${is}: ${failure.message}` })
       return null
     }
   }

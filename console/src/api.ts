@@ -2,7 +2,7 @@
 // the page never reads the token. No answer is believed that is not of this page's own console, and
 // nothing is sent to anybody else (`recognise.ts`).
 import { ref } from 'vue'
-import { isPassing, isSure, isThere, lost, PROOF, question, sure, Unknown } from './recognise'
+import { isOfBefore, isPassing, isSure, isThere, lost, newKey, ONCE, question, sure, Unknown } from './recognise'
 
 export interface Issue {
   code: string
@@ -11,6 +11,8 @@ export interface Issue {
   /** Of a change that is not taken back: whether it can't be any more. The server says which of its
    * refusals are such an end; after any other one it can be tried again. */
   over?: boolean
+  /** Of a change: whether nobody can tell that it was not made, as what the console answered got lost. */
+  unsure?: boolean
   /** Where in the text it was given, such as SQL, the words are that it is about: both from 1, and
    * the column and how many they are in characters, line ends too. */
   at?: { line: number; column: number; length: number } | null
@@ -22,20 +24,22 @@ export class Failure extends Error implements Issue {
   readonly code: string
   readonly hint: string | null
   readonly over: boolean
+  readonly unsure: boolean
   readonly at: Issue['at']
 
-  constructor({ code, message, hint, over, at }: Issue) {
+  constructor({ code, message, hint, over, unsure, at }: Issue) {
     super(message)
     this.code = code
     this.hint = hint ?? null
     this.over = over ?? false
+    this.unsure = unsure ?? false
     this.at = at ?? null
   }
 }
 
-const AGAIN = 'Start it again with toft console (or run.bat, run.sh), and open its link in this browser: '
+const AGAIN = ' it again with toft console (or run.bat, run.sh), and open its link in this browser: '
 /** What to do about a console that is gone: a tab at its usual address goes on. */
-const reopen = (): string => AGAIN + (isPassing.value
+const reopen = (start = 'Start'): string => start + AGAIN + (isPassing.value
   ? 'it answers at another address then, so copy to that page what is typed here and not kept yet.'
   : 'this page then goes on, and sends what is typed here and not kept yet.')
 const STOPPED = (): Issue => ({ code: 'CONSOLE_STOPPED', message: 'the console does not answer', hint: reopen() })
@@ -54,7 +58,14 @@ export const UNREADABLE: Issue = {
   code: 'UNREADABLE_ANSWER',
   message: 'the console answered with something this page cannot read',
   hint: 'Reload the page: it may be older than the console.',
+  unsure: true,
 }
+const LOST = 'the connection broke before the console said what came of this'
+const LOOK = 'It may be done or not: look at what shows here before you do it again.'
+const RESTARTED: Issue = {
+  code: NOT_LET_IN.code, message: 'the console was started again before it said what came of this', hint: `${NOT_LET_IN.hint} ${LOOK}`, unsure: true,
+}
+const UNKNOWN = 'ANSWER_UNKNOWN' // the console says itself that it can't tell
 
 /** Whether the console is away: this page goes on once it is back. */
 const AWAY = new Set(['CONSOLE_STOPPED', 'NOT_THE_CONSOLE', 'NO_TOKEN'])
@@ -101,7 +112,16 @@ export function post<T>(path: string, body: object = {}, how: Pick<RequestInit, 
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  return how.signal ? answer : sending(answer) // one that can be given up changes nothing
+  if (how.signal) return answer // one that can be given up changes nothing
+  lookWhen(answer)
+  return sending(answer)
+}
+/** Has the page look at what there is now: a change was sent, and nobody can say what came of it. */
+let lookAgain: () => void = () => undefined
+export const onUnsure = (look: typeof lookAgain): void => { lookAgain = look }
+/** Have it do so when the answer to `change` is lost. */
+export function lookWhen(change: Promise<unknown>): void {
+  change.catch((error: unknown) => { if (error instanceof Failure && error.unsure) lookAgain() })
 }
 
 // -- what is on its way to change something ------------------------------------------------------
@@ -149,27 +169,60 @@ export async function beSure(): Promise<void> {
     throw unknownTo(error)
   }
 }
-/** What the server answers. It is asked who it is first, and its answer is believed only when it
- * proves that as well. */
-async function answerOf(path: string, init: RequestInit): Promise<Response> {
-  const { body, keepalive, signal } = init
+/** Why nobody knows what came of a change that was sent. `gives`: it is one that can be given up,
+ * which its own screen sends again or that only reads, so it has the words of any that failed. */
+export function unsureOf(error: unknown, gives = false): unknown {
+  if (!(error instanceof Unknown)) return error
+  const said = error.stranger ? STRANGER() : STOPPED()
+  if (gives) return new Failure({ ...said, unsure: true })
+  return new Failure(error.stranger
+    ? { code: said.code, message: `${LOST}, and another program answers at its address now`, hint: `${LOOK} Stop that one first, and don't open its page. ${reopen()}`, unsure: true }
+    : { code: said.code, message: LOST, hint: `${LOOK} ${reopen('If the console is gone, start')}`, unsure: true })
+}
+
+interface Answer { ok: boolean; text: string | null; key?: string }
+/** What the server answers. A change has a key of its own: when the answer to it gets lost, it is
+ * asked for once more with the same one, and the server does nothing twice. */
+async function answerOf(path: string, init: RequestInit): Promise<Answer> {
+  let isSent = false
   try {
-    // a page that closes has no time to ask: a proof of the last second does, and without one nothing goes
-    if (keepalive && !isSure()) throw new Unknown(false)
-    const first = keepalive ? undefined : sure(!!body) // a body may hold what was typed
-    if (first) await Promise.race([first, ...(signal ? [aborted(signal)] : [])])
-    signal?.throwIfAborted()
-    const { headers, check } = question()
-    const answer = await fetch(path, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', ...init, headers: { ...init.headers, ...headers } }).catch(() => {
-      signal?.throwIfAborted()
-      lost()
-      throw new Unknown(false)
-    })
-    await check?.(answer.headers.get(PROOF))
-    return answer
+    const first = proven(init)
+    if (first) await first // else it goes in this very moment: a browser's page that closes has no other
+    if (init.method !== 'POST') return await send(path, init)
+    const key = newKey()
+    isSent = true
+    try {
+      return await send(path, init, key)
+    } catch (error) {
+      if (!key || !(error instanceof Unknown)) throw error
+      await proven(init) // one of a page that closes ends here
+      return await send(path, init, key)
+    }
   } catch (error) {
-    throw unknownTo(error)
+    throw isSent ? unsureOf(error, !!init.signal) : unknownTo(error)
   }
+}
+/** Ask the server who it is, before anything goes to it: undefined when that is known. */
+function proven({ body, keepalive, signal }: RequestInit): Promise<void> | undefined {
+  // a page that closes has no time to ask: a proof of the last second does, and without one nothing goes
+  if (keepalive && !isSure()) throw new Unknown(false)
+  const first = keepalive ? undefined : sure(!!body) // a body may hold what was typed
+  signal?.throwIfAborted()
+  return first && signal ? Promise.race([first, aborted(signal)]) : first
+}
+/** Ask it. Its answer is believed only when it proves who it is as well. */
+async function send(path: string, init: RequestInit, key?: string): Promise<Answer> {
+  const { headers, check } = question()
+  const gone = () => {
+    init.signal?.throwIfAborted()
+    lost()
+    throw new Unknown(false)
+  }
+  const said = { ...init.headers, ...headers, ...(key && { [ONCE]: key }) }
+  const answer = await fetch(path, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', ...init, headers: said }).catch(gone)
+  await check?.((name) => answer.headers.get(name))
+  const text = await answer.text().catch(() => (init.method === 'POST' ? gone() : null))
+  return { ok: answer.ok, text, key }
 }
 const aborted = (signal: AbortSignal) => new Promise<never>((_, failed) => {
   const now = () => failed(signal.reason as Error)
@@ -203,7 +256,7 @@ export function forgetToft(): void {
 }
 const NOT_OF_ITS_OWN = new Set(['NOT_FOUND', 'METHOD_NOT_ALLOWED', 'INVALID_REQUEST', UNREADABLE.code])
 export const OLDER = 'PAGE_IS_OLDER'
-const older = (message: string) => new Failure({ code: OLDER, message, hint: 'Reload the page. Its top says whether what you typed is kept.' })
+const older = (message: string, unsure = false) => new Failure({ code: OLDER, message, hint: 'Reload the page. Its top says whether what you typed is kept.', unsure })
 /** Why `what`, a part of the page, could not be loaded: `error` says it, or an update of toft. */
 export async function notLoaded(what: string, error: unknown, { code, hint }: { code: string; hint: string }): Promise<Failure> {
   if (await isUpdated()) return older(`${what} could not be loaded: toft was updated, and this page is of the one before`)
@@ -216,33 +269,35 @@ async function ask<T>(path: string, init: RequestInit): Promise<T> {
     return await askOnce(path, init)
   } catch (error) {
     if (path === START || !(error instanceof Failure) || !NOT_OF_ITS_OWN.has(error.code) || !await isUpdated()) throw error
-    throw older('toft was updated, and this page is of the one before: it asks for what is not there any more')
+    throw older('toft was updated, and this page is of the one before: it asks for what is not there any more', error.unsure)
   }
 }
 async function askOnce<T>(path: string, init: RequestInit): Promise<T> {
   let said: unknown
-  const answer = await answerOf(path, init)
+  const { ok, text, key } = await answerOf(path, init)
   try {
-    said = await answer.json()
+    said = JSON.parse(text ?? '')
   } catch {
     init.signal?.throwIfAborted()
     throw new Failure(UNREADABLE)
   }
-  if (answer.ok && init.signal) besides.set(init.signal, [...warningsOf(init.signal), ...warningsIn(said)])
-  return heard<T>(answer.ok, said)
+  if (ok && init.signal) besides.set(init.signal, [...warningsOf(init.signal), ...warningsIn(said)])
+  return heard<T>(ok, said, key)
 }
 
 /** Told of each answer: what was changed for it is kept for Ctrl+Z (`undos.ts`). */
 let hear: (said: unknown) => void = () => undefined
 export const onAnswer = (told: typeof hear): void => { hear = told }
 
-/** What the server said, or why it did not do it. */
-export function heard<T>(ok: boolean, said: unknown): T {
+/** What the server said, or why it did not do it. `key`: that of the change it was asked for. One
+ * that lets nobody in and was started again since then may have done it before. */
+export function heard<T>(ok: boolean, said: unknown, key?: string): T {
   const error = ok ? undefined : (said as { error?: Issue } | null)?.error
   isThere.value = error?.code !== NOT_LET_IN.code
   if (ok) {
     hear(said)
     return said as T
   }
-  throw new Failure(error?.code === NOT_LET_IN.code ? NOT_LET_IN : error?.code ? error : UNREADABLE)
+  if (error?.code === NOT_LET_IN.code) throw new Failure(key && isOfBefore(key) ? RESTARTED : NOT_LET_IN)
+  throw new Failure(error?.code ? { ...error, unsure: error.code === UNKNOWN } : UNREADABLE)
 }

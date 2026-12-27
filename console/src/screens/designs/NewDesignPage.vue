@@ -12,7 +12,7 @@ import StagePill from '../../components/StagePill.vue'
 import { useKey } from '../../keys'
 import { toText } from '../../letters'
 import { labelOf, notActive, pageIn } from '../../levels'
-import { changed, tellFailure } from '../../notices'
+import { changed, tellNotDone } from '../../notices'
 import type { Told } from '../../undos'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -106,7 +106,7 @@ async function make(): Promise<void> {
     notMade()
     const failure = failureOf(error)
     if (left) {
-      tellFailure({ code: failure.code, message: `“${asked.title}” was not made: ${failure.message}`, hint: failure.hint })
+      tellNotDone(failure, `“${asked.title}”`, 'made')
       return
     }
     refused.value = failure
