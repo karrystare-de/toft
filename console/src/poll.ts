@@ -1,5 +1,5 @@
 import { onBeforeUnmount, onMounted, shallowReactive, shallowRef, watch } from 'vue'
-import { type Failure, failureOf, type Issue, warningsOf } from './api'
+import { type Failure, failureOf, type Issue, onUnsure, warningsOf } from './api'
 
 const AFTER_FAILURE = 5000 // ms, at least
 const REST = 10 // a question that takes a second is asked every ten: at most a tenth of the time
@@ -47,6 +47,7 @@ export const warned = shallowReactive(new Map<object, Issue[]>())
 const polls = new Map<object, () => Promise<void>>() // those that ask again by themselves
 /** Ask all that the page asks again by itself, now: something changed that the page did not do. */
 export const askAgain = (): void => { for (const now of [...polls.values()]) void now() }
+onUnsure(askAgain)
 
 /** Ask the server now and again while the component is on the page: never twice at once, and
  * not while nobody sees the page. */

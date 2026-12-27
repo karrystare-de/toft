@@ -254,12 +254,20 @@ class Action(Asked):
     """A request that changes something, or starts a job. `run_id`: the last run it made. `file`:
     the one the page sends (`Route.brings`), which the operation it does gets as its value.
     `runs_made`: the changes it made, which its page is told of for Ctrl+Z. `undoing`: the runs
-    that it takes back itself, which is no change to go back through."""
+    that it takes back itself, which is no change to go back through. `changes`: whether it did
+    anything but read, so that a request that arrives twice does it once (`toft.console.answered`):
+    every way there is to do something says so first."""
 
     run_id: str | None = None
     file: Coming | None = None
     runs_made: list[Report] = field(default_factory=list)
     undoing: tuple[str, ...] | None = None
+    changes: bool = False
+
+    @property
+    def session(self) -> LevelSession:
+        self.changes = True  # what is done with it is not seen here
+        return super().session
 
     def do(
         self, operation: str, /, *, from_cli: bool = True, personal: bool = False, **params: Any
@@ -269,6 +277,7 @@ class Action(Asked):
         as the level reaches it, where a change is PERSONAL_READ_ONLY."""
         session = self._session.personal if personal else self._session
         given = params if self.file is None else params | {"value": self.file}
+        self.changes = True
         backs = self.backs
         result = backs.call(
             self.kept_as, operation, params, reads_in(session),
@@ -300,6 +309,7 @@ class Action(Asked):
         and it is made in the level's own session. `alike`: a call that still runs and was
         started with the same words is this one (`Starts.start`). `dry`: it only says what it would
         do, which its `dry_run` says too. `saves`: the draft that it saves."""
+        self.changes = True
         starts = self._place.starts
         dry = bool(params.get("dry_run")) if dry is None else dry
         saves = None if dry else saves
@@ -344,6 +354,7 @@ class Action(Asked):
         nothing: its id, for `cursors/ID`. The same `once` again opens no other. `personal`: it
         reads personal, and is a run of the level's. `still`: whether what it reads is what the
         page was asked about (`production.unchanged`)."""
+        self.changes = True
         environment = environment or self.environment
         return self._place.cursors.start(
             self._place.level, environment, operation, params, once, personal=personal, still=still
@@ -351,6 +362,7 @@ class Action(Asked):
 
     def look(self, ops: Sequence[OperationInfo], once: str, tell: Tell) -> Look:
         """Run every doctor among `ops`, each a recorded run, and wait for none of them."""
+        self.changes = True
         return self._place.doctors.look(self.level, ops, once, tell)
 
 

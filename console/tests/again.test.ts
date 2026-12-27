@@ -264,7 +264,7 @@ describe('a run again', () => {
   it('asks for the same call again when the answer got lost, and for a new one after it came', async () => {
     const page = await show({ [`POST ${AT}/rerun`]: () => { throw new TypeError('Failed to fetch') } })
     await page.press('Alt+R')
-    expect(notice(page)).toContain('the console does not answer')
+    expect(notice(page)).toContain('the connection broke before the console said what came of this')
     page.answers[`POST ${AT}/rerun`] = BEGUN
     await later(800)
     await page.press('Alt+R')

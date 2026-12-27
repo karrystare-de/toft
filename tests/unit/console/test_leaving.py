@@ -74,6 +74,15 @@ def test_what_fails_for_now_is_kept_later(start, fails):
     assert all(s.closed for s in up.opened[1:] if s.level == "acme")  # each try has its own
 
 
+def test_what_is_kept_later_is_not_kept_twice_when_it_arrives_twice(start, monkeypatch):
+    monkeypatch.setattr(leaving, "PAUSES", (60.0,))  # it is tried by those that arrive alone
+    up = start({"docs.draft": BUSY})
+    key = f"{up.browser.get('/api/start').headers['Toft-Now']}.{'0' * 32}"
+    said = [up.browser.post(f"{AT}/left", LEFT, toft_once=key) for _ in range(2)]
+    assert [(one.status, one.json()["kept"]) for one in said] == [(200, "later")] * 2
+    assert [op for _, op, _ in up.calls].count("docs.draft") == 1
+
+
 def test_what_was_typed_for_a_query_is_kept_later_too(start):
     may, kept, lost = threading.Event(), [], Lost()
 
