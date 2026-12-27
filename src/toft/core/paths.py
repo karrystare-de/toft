@@ -68,6 +68,10 @@ DENIED_POLL_S = 0.005
 # seconds, every other file system finer; and some more, as a clock is read in steps.
 RESTS_S = 3.0
 OTHER_CLOCK_S = 600.0  # the same on a server, whose clock may be slow (Windows lets in 5 minutes)
+# How long after a write a later one has another time (`at_rest`): every clock but FAT's and an old
+# server's has steps finer than the first; theirs are of 1 or 2 s, so show no part of a second.
+STEP_S = 0.02
+WHOLE_STEP_S = 2.0
 _WINDOWS = sys.platform == "win32"  # which system this is, however a test names it later
 _LOOKS = 10  # how often `real_path` looks up a file that moves at each look
 _WIN_LINK_LOOP = 1921  # Windows' "can't resolve the name": a link that leads to itself
@@ -100,12 +104,18 @@ def home_hidden(text: str) -> str:
 
 def path_too_long(exc: OSError, path: str | os.PathLike[str] | None = None) -> bool:
     """Whether `exc` failed because a path is too long: Windows' "filename or extension is
-    too long" (206), a name too long on POSIX, or Windows' "path not found" (3) for a `path`
-    past MAX_PATH, which is what a deep folder gives while long paths are off."""
+    too long" (206), or a name too long on POSIX. While long paths are off, Windows says of most
+    paths past MAX_PATH that they are not found (3; `open` gives no Windows error at all): `path`,
+    or without it one that `exc` names itself. While they are on, such a one is just not there."""
     winerror = getattr(exc, "winerror", None)
     if winerror == 206 or exc.errno == errno.ENAMETOOLONG:
         return True
-    return winerror == 3 and path is not None and len(os.fspath(path)) >= MAX_PATH
+    if winerror != 3 and not (_WINDOWS and winerror is None and exc.errno == errno.ENOENT):
+        return False
+    named = [os.fspath(p) for p in ((exc.filename, exc.filename2) if path is None else (path,))
+             if isinstance(p, str | os.PathLike)]  # fmt: skip
+    past = any(len(p) >= MAX_PATH and not str(p).startswith("\\\\?\\") for p in named)
+    return past and not (_WINDOWS and _takes_long_paths())
 
 
 def held_open(exc: BaseException) -> bool:
@@ -172,6 +182,21 @@ def seen(look: Callable[[], os.stat_result], *, rests_s: float = RESTS_S) -> See
     rests = max(found.st_mtime_ns, changed) <= began - int(rests_s * 1_000_000_000)
     which = (found.st_dev, found.st_ino, changed)
     return Seen(found.st_size, found.st_mtime_ns, which, rests)
+
+
+def at_rest(look: Callable[[], os.stat_result]) -> Seen:
+    """`seen`, once a write that comes later will show in the file's time: one that comes within
+    the same step of its disk's clock does not. It waits for that where the file was written a
+    moment ago, 20 ms or, where times are whole seconds, 2 s; so for many files that were written
+    before the first is looked at it waits once. A server's clock that is ahead by more is not
+    waited for."""
+    now = seen(look)
+    step = STEP_S if now.modified_ns % 1_000_000_000 else WHOLE_STEP_S
+    left = step - (time.time_ns() - now.modified_ns) / 1_000_000_000
+    if not 0 < left <= 2 * step:  # FAT rounds a time up
+        return now
+    time.sleep(left)
+    return seen(look)
 
 
 def _open_error(path: str) -> int | None:

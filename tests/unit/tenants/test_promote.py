@@ -777,6 +777,18 @@ def test_the_dry_run_says_what_a_copy_names_and_does_not_bring(s, personal):
     assert set(notes.values()) >= {"document:Order rules", "pipeline:daily", "preset:get_orders"}
 
 
+def test_a_table_that_a_copy_makes_is_not_asked_for_first(s):
+    """Its first run in personal makes it, in a lake that has to be there."""
+    pipeline(s, op="write", inputs=["s1"], args={"table": "out.daily"})
+    ok(s.dispatch("runs.preset_save", name="get", operation="dataset.fetch_all",
+                  params={"table": "raw.orders", "to": "out.daily"}))  # fmt: skip
+    for picked in ("pipeline:daily", "preset:get"):
+        (first, second) = [n for n in one_copy(s, picked)["notes"] if "lake table" in n]
+        assert "raw.orders, which stays. Personal has none" in first
+        assert "out.daily, which stays. The copy's first run makes one in personal's lake" in second
+        assert "toft --tenant personal storage create out --kind lake" in second
+
+
 def test_a_preset_s_lookups_and_scope_are_told(s):
     call = {"profile": "shop", "path": "v1/{{lookup:branch}}", "to_scope": "raw"}
     ok(s.dispatch("runs.preset_save", name="day", operation="httpapi.download", params=call))

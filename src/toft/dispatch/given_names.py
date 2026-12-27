@@ -3,8 +3,9 @@ the same params as a level calls its own things, for what takes a call from one 
 (promote, Use here), or tells what a call kept for later will need.
 
 **A field says it itself**, in its metadata (`toft.core.params.Params`): `complete` is the type of
-the name it takes, `revision_of` the field whose thing it gives a revision of, and `lookups` that a
-text in it may read a lookup, as `{{lookup:NAME}}`. A pipeline's ops say it of their args the same
+the name it takes, `revision_of` the field whose thing it gives a revision of, `makes` that the call
+makes the thing when there is none, and `lookups` that a text in it may read a lookup, as
+`{{lookup:NAME}}`. A pipeline's ops say it of their args the same
 way (`toft_pipeline.touches`). So nobody who asks keeps a list of fields, and a new one is known
 by what it says.
 
@@ -32,7 +33,7 @@ _READS = f"{LOOKUP}:"  # how a hole that is filled from a lookup starts; any oth
 class GivenName:
     """Something a call names: its type, as a field's `complete` has it, its name, and the revision
     of it that the call keeps to, a number of the level it was written at (None: the newest).
-    `made`: a lake table that the call makes when it isn't there, as a pipeline says of its own."""
+    `made`: a lake table that the call makes when it isn't there."""
 
     type: str
     name: str
@@ -62,7 +63,7 @@ def named_by(cls: type[Params], given: Mapping[str, Any]) -> list[GivenName]:
             for text in _names(value):
                 name, version = _apart(one.complete, text)
                 of = revisions.get(one.name, [None]) if version is None else [version]
-                found |= dict.fromkeys(GivenName(one.complete, name, rev) for rev in of)
+                found |= dict.fromkeys(GivenName(one.complete, name, rev, one.makes) for rev in of)
         elif one.lookups:
             found |= dict.fromkeys(GivenName(LOOKUP, name) for name in _lookups(value))
     return list(found)

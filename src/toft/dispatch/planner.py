@@ -49,7 +49,6 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -73,6 +72,7 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.interrupts import finishes, interruptible
 from toft.core.params import Params, day_fields, on_day, parse, secret_values
+from toft.core.paths import Seen, at_rest, seen
 from toft.core.personal import from_tenant, personal_part, personal_read_only
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.tenant import tenant_required
@@ -465,12 +465,14 @@ class Planner:
     def _run_hook(self, handler: type[Handler], params: Params) -> None:
         """Run `handler`'s plan hook. A bug in it (any exception but a HandlerError) becomes
         UNEXPECTED_ERROR naming its type only, as the Dispatcher reports a handler's: its
-        message can hold a secret or a bound value."""
+        message can hold a secret or a bound value. A path past the system's limit is no bug."""
         try:
             handler.plan(params, self)
         except HandlerError:
             raise
         except Exception as exc:
+            if long := files.too_long(exc, f"{handler.name} needs a file that can't be used"):
+                raise long from None
             report = f" with run id {self.run_id}" if self.run_id else ""
             raise HandlerError(
                 ErrorCategory.INTERNAL,
@@ -883,7 +885,7 @@ class Planner:
         holder = self._context.dispatcher.executor_module()
         if holder is None:
             raise no_executor(None)
-        before = path.stat()
+        before = at_rest(path.stat)
         # the bound, absolute path, so a file named like SCOPE:PATH (raw:a.csv) is never read
         # in a scope: copy_in takes that form, and `outside` never does
         with self._contexts(holder).at_home() as home:  # the temp scope is the session's own
@@ -1060,18 +1062,14 @@ class Planner:
         return cls, on_day(parsed, self.planned_at.date())[0]
 
 
-def _changed(path: OutsidePath, before: os.stat_result, copied: Any) -> bool:
+def _changed(path: OutsidePath, before: Seen, copied: Any) -> bool:
     """Whether the file `path` is not the one read when its copy began: another file (its
     identity), or another size or change time; or the copy holds another size."""
     try:
-        after = path.stat()
+        after = seen(path.stat)
     except OSError:  # gone, or moved away
         return True
-
-    def stamp(found: os.stat_result) -> tuple[int, int, int, int]:
-        return found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns
-
-    return stamp(after) != stamp(before) or copied != before.st_size
+    return before.moved(after) or before.which != after.which or copied != before.size
 
 
 def _runs_elsewhere(verb: _Verb, operation: str) -> HandlerError:

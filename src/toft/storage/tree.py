@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from toft.core.paths import path_too_long
 from toft.core.scoped_paths import ScopedPath, as_named
 
 
@@ -92,7 +93,9 @@ def _empty(folder: ScopedPath, deadline: Deadline) -> None:
                 e.name for e in listing if e.is_dir(follow_symlinks=False) and not e.is_junction()
             }
         found = list(folder.iterdir())
-    except FileNotFoundError:
+    except FileNotFoundError as exc:
+        if path_too_long(exc):
+            raise
         return  # removed meanwhile
     for entry in found:
         if entry.name in folders:
@@ -115,7 +118,8 @@ def _delete(entry: ScopedPath, act: Callable[[], None]) -> None:
     `act()` runs once more after making `entry` writable, when it is a file with no other
     name or a folder: a hard link's read-only mark is its other names' too (`ReadOnlyLink`),
     and a link is never changed, as that would change what it leads to. On POSIX a mode
-    never stops a deletion, so none is changed. An entry that is gone already is fine."""
+    never stops a deletion, so none is changed. An entry that is gone already is fine; one past the
+    limit of a path only looks so to Windows, and raises."""
     try:
         try:
             act()
@@ -131,5 +135,7 @@ def _delete(entry: ScopedPath, act: Callable[[], None]) -> None:
                 ) from None  # fmt: skip
             os.chmod(entry.os_path_to_write(), stat.S_IMODE(found.st_mode) | stat.S_IWRITE)
             act()
-    except FileNotFoundError:
-        pass  # removed meanwhile, or the folder holding it was
+    except FileNotFoundError as exc:
+        if path_too_long(exc):
+            raise
+        # removed meanwhile, or the folder holding it was

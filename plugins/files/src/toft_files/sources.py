@@ -25,7 +25,7 @@ from toft.core.classification import Classification, strictest
 from toft.core.config import Config
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import name_problem
-from toft.core.paths import LONG_PATHS_HINT, path_too_long
+from toft.core.paths import LONG_PATHS_HINT, Seen, path_too_long
 from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft.dispatch import Request
 from toft.dispatch.fetch import Ask
@@ -57,8 +57,8 @@ class Input:
     outside: bool = False  # a copy of a file from outside toft, in the call's temp scope
     # a look at it (files.show) needs no whole file; an archive's own end tells a part of one
     may_change: bool = False
-    # its size and time as a read first opened it (`reading.refuse_changed`)
-    read_as: list[tuple[int, int]] = field(default_factory=list, compare=False, repr=False)
+    # as a read first opened it (`reading.refuse_changed`)
+    read_as: list[Seen] = field(default_factory=list, compare=False, repr=False)
 
     @classmethod
     def of(cls, path: ScopedPath, label: str, *, outside: bool = False) -> Input:

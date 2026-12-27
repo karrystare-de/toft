@@ -646,6 +646,17 @@ def test_history_does_not_say_which_value_stands_in_a_file_s_name(s, to_dir, to_
         assert "orders" not in kept and "in/" not in kept, run["operation"]
 
 
+def test_history_does_not_say_which_value_stands_in_a_name_only_the_job_knew(s):
+    """`b-<redacted>.csv` beside `{stem}-{date}{ext}` would. The person is told it."""
+    to_name = "{stem}-{date}{ext}"
+    today = {"x": f"{datetime.now():%Y-%m-%d}"}
+    res = get_named(s, "x", to_name=to_name, found=("b.csv",), binds=today)
+    (error,) = res.errors
+    assert error.code == "VALUE_IN_FILE_NAME" and "`b-<redacted>.csv` is made" in error.message
+    for run in runs_of(s, res.run_id):
+        assert "b-" not in json.dumps(run), run["operation"]
+
+
 def test_history_shows_a_file_s_name_no_value_stands_in(s):
     res = ok(get_named(s, "orders.csv", binds={"x": "elsewhere"}))
     (write,) = writes_of(s, res.run_id)

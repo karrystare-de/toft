@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import sys
 import types
+from datetime import timedelta
 
 import pyarrow as pa
 import pytest
 
 from toft.api import Item, Rows, wrap
-from toft.api.rows import is_records
+from toft.api.rows import is_records, table_text
 from toft.contracts import ExecutionResult, Status
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -140,6 +141,15 @@ def test_rows_are_a_sequence_of_records_with_a_plain_table():
 def test_plain_cells_show_control_characters_as_escapes():
     rows = Rows([{"v": "a\nb\x1b[31mc"}])
     assert "a\\nb\\x1b[31mc" in repr(rows) and "\x1b" not in repr(rows)
+
+
+def test_a_length_of_time_shows_in_words_as_the_console_has_it():
+    interval = pa.MonthDayNano((1, 2, 0))
+    table = pa.table({"i": pa.array([interval]), "d": [timedelta(days=-1)], "l": [[interval]]})
+    assert table_text(table).splitlines()[1].split("  ") == [
+        "1 month 2 days", "-1 day", '["1 month 2 days"]',
+    ]  # fmt: skip
+    assert "<td>1 month 2 days</td><td>-1 day</td>" in Rows(table.to_pylist())._repr_html_()
 
 
 def test_rows_turn_into_arrow():

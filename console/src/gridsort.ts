@@ -26,14 +26,14 @@ const byNumber: Compare<Numeral> = (one, other) => one.rank - other.rank || one.
   || (one.rank ? byText(one.text, other.text) : one.sign * (one.high - other.high || byText(one.digits, other.digits)))
 
 const MOMENT = /^(-?\d{4,})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d):(\d\d)(?:\.(\d{1,9}))?(?:([+-])(\d\d):?(\d\d)(?::(\d\d))?)?)?$/
-const LENGTH = /^(-?)(?:(\d+) days? )?(\d\d):(\d\d):(\d\d)(?:\.(\d{1,9}))?$/ // and a time of day
+// a length of time, whose parts have each their own sign, and a time of day
+const LENGTH = /^(?:(-?\d+) years? ?)?(?:(-?\d+) months? ?)?(?:(-?\d+) days? ?)?(?:(-?)(\d{2,}):(\d\d):(\d\d)(?:\.(\d{1,9}))?)?$/
 const COUNTED = /^(-?\d+) (days|s|ms|us|ns) from 1970-01-01$/ // one that no calendar holds
-const INTERVAL = /^MonthDayNano\(months=(-?\d+), days=(-?\d+), nanoseconds=(-?\d+)\)$/ // a month is 30 days, as databases sort them
 const NANO = { days: 86_400_000_000_000n, s: 1_000_000_000n, ms: 1_000_000n, us: 1000n, ns: 1n }
 const nanoOf = (seconds: number, part = '') => BigInt(seconds) * NANO.s + BigInt(part.padEnd(9, '0'))
 const clock = (hours = '0', minutes = '0', seconds = '0') => Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)
-/** A moment, with its zone's offset taken off, or a length of time, in billionths of a second; null for
- * a text that is neither. */
+/** A moment, with its zone's offset taken off, or a length of time, whose months have 30 days, as
+ * databases sort them, in billionths of a second; null for a text that is neither. */
 function instant(text: string): bigint | null {
   const at = MOMENT.exec(text)
   if (at) {
@@ -41,10 +41,12 @@ function instant(text: string): bigint | null {
     const midnight = new Date(0).setUTCFullYear(Number(year), Number(month) - 1, Number(day)) / 1000
     return nanoOf(midnight + clock(h, m, s) - (sign === '-' ? -1 : 1) * clock(oh, om, os), part)
   }
-  const [, minus, days = '0', h, m, s, part] = LENGTH.exec(text) ?? []
-  if (h !== undefined) return nanoOf(Number(days) * 86_400 + clock(h, m, s), part) * (minus ? -1n : 1n)
-  const [, months, more = '0', nano = '0'] = INTERVAL.exec(text) ?? []
-  if (months !== undefined) return (BigInt(months) * 30n + BigInt(more)) * NANO.days + BigInt(nano)
+  const long = text ? LENGTH.exec(text) : null
+  if (long) {
+    const [, years = '0', months = '0', days = '0', minus, h, m, s, part] = long
+    const rest = nanoOf(clock(h, m, s), part)
+    return ((BigInt(years) * 12n + BigInt(months)) * 30n + BigInt(days)) * NANO.days + (minus ? -rest : rest)
+  }
   const [, count, unit] = COUNTED.exec(text) ?? []
   return count === undefined ? null : BigInt(count) * NANO[unit as keyof typeof NANO]
 }
