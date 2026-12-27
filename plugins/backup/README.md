@@ -20,7 +20,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 | `backup.list` | main | S0 | List the level's backups, newest first: when each was made, its size and what it holds. |
 | `backup.prune` | main | S2 | Delete the level's oldest backups, and keep the newest ones (`keep_last`, 10). |
 | `backup.restore` | main | S2 | Put the level back as a backup has it: its catalogs, files, secrets and settings. |
-| `backup.take_secret` | main | S2 | Take one profile's secret from a backup, in place of the one the OS keyring has now. |
+| `backup.take_secret` | main | S2 | Take one profile's secret from a backup, or those of all the profiles that have none now. |
 
 ## Features
 
@@ -44,13 +44,33 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   toft --tenant acme backup list                 # newest first; --json too
   toft --tenant acme backup restore acme-2026-12-23T0805 --dry-run
   toft --tenant acme backup restore acme-2026-12-23T0805
+  toft --tenant acme backup restore acme-2026-12-23T0805 --without-secrets   # its passphrase is lost
   toft --tenant acme backup prune                # keeps the newest 10
   toft --tenant acme backup delete acme-2026-12-23T0805
   ```
 
   With `--tenant personal` it is personal's. The console has the same on its page Storage,
   Doctor and backups. **Keep the passphrase somewhere safe:** toft keeps it nowhere, and
-  without it no backup can be restored.
+  without it no login of the backup comes back with its password or key.
+
+- **The passphrase is lost.** `toft backup restore NAME --without-secrets` restores everything else:
+  the catalogs, the files and the settings. You ask for it: a missing or wrong passphrase alone still
+  restores nothing (`PASSPHRASE_REQUIRED`, `EXPORT_NOT_DECRYPTED`).
+  - **What it costs.** A login whose secret is in this computer's keyring goes on with that one, which
+    may be newer than the backup's. Any other needs its secret set again: `NEEDS_SECRET` names them, and
+    the report has the command for each (`set_secret`). On another computer that is all of them.
+    `--dry-run` says it beforehand.
+  - **The keyring** is asked only whether each entry is there, and nothing in it is written or
+    deleted. One that is locked, or that this computer has not at all, stops nothing: the report names
+    the profiles it could not tell of (`secrets_untold`).
+  - **The way back.** The level as it was is kept as after any restore, but without a copy of its
+    secrets, as there is no passphrase to encrypt one with (`SECRETS_NOT_SET_ASIDE`). They stay in the keyring.
+    So `toft backup restore` of that level needs no passphrase on this computer, and its logins work
+    again. `toft backup list` shows such a one with `needs_passphrase` false. Give a passphrase on the way
+    back, and the level that goes is kept with its secrets.
+  - **The passphrase turns up later:** `toft backup take-secret NAME` puts back the secrets of
+    all the profiles that have none, and replaces none that is there. A second restore would take
+    away what you did since.
 
 - **Where backups go.** `~/.toft-backups`, or the folder `TOFT_BACKUP_DIR` names; from Python,
   `BackupConfig(dir=..., keep_last=10, old_days=7)`. A folder inside a git worktree is refused
@@ -92,7 +112,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   each file held to its SHA-256, and then swaps the folders. Killed at any moment, it leaves the
   level as it was or as the backup has it: the next toft call undoes or finishes it, and says so.
 - **Nothing is lost by it.** The level as it was before stays, as a backup marked `replaced`,
-  with the passphrase you gave; what you made since the backup is in there. Restore that one
+  with the passphrase you gave, if you gave one; what you made since the backup is in there. Restore that one
   to go back. It takes room until you delete it (`toft backup delete NAME`): `prune` never
   touches one.
 - **Documents** come back as they were, with their versions, drafts and trash. A page that is
@@ -124,7 +144,8 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   a vault that can't be read, may find a secret there that is newer than the backup's. A restore
   writes over a secret only when it has just set it aside with the level as it was. Any other
   stays, for both homes, and `SECRET_KEPT` names its profile and the command that takes the backup's
-  instead: `toft backup take-secret NAME PROFILE`. A dry run with the passphrase says so before.
+  instead: `toft backup take-secret NAME PROFILE`. A dry run with the passphrase says so before. (A
+  restore `--without-secrets` writes over none at all.)
   From then on the profile has one secret in both homes. A new one that you set in one home is
   the other's too, and a profile that you archive in one home (or replace by an import) has no
   secret in the other any more: `toft vault doctor` says so there.
@@ -144,7 +165,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   kept; the time of the last change is.
 - **`toft backup doctor`** (part of `toft doctor`) finds a folder that is no place for backups or
   is not there though the level was backed up (`BACKUPS_NOT_THERE`; `list` and `prune` say it too), a
-  restore whose secrets are not all back, a backup that can't be read, and what a backup that
+  restore whose secrets or settings are not all back (one `--without-secrets` waits for no secret), a backup that can't be read, and what a backup that
   was cut short left behind (`BACKUP_LEFTOVER`: the next `create` or `prune` removes it).
 - **It asks for a backup** (`BACKUP_OLD`, once a level, personal too) when no whole one was made in
   the last seven days (`BackupConfig(old_days=...)`), or none at all. What counts is a backup that
@@ -161,7 +182,8 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 
 | Code | What to do |
 |---|---|
-| `EXPORT_NOT_DECRYPTED` | Another passphrase. Nothing was restored: type the one the backup was made with. |
+| `PASSPHRASE_REQUIRED`, `EXPORT_NOT_DECRYPTED` | No passphrase, or another one. Nothing was restored: type the one the backup was made with. When it is lost, `--without-secrets` restores the rest. |
+| `NEEDS_SECRET` | These profiles are there without the secret they need: `toft vault edit NAME --secret -` sets one, and `toft backup take-secret NAME` takes them all from the backup, with its passphrase. |
 | `LEVEL_IN_USE` | Close what the message names, then restore again. Nothing was changed. |
 | `SETTINGS_UNREADABLE` | A newer toft may have made the backup: update toft here. Nothing was restored. |
 | `LEVEL_BEING_RESTORED`, `RESTORE_RUNNING` | A restore of this level runs. Wait for it to end. |

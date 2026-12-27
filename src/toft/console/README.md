@@ -1082,7 +1082,9 @@ address for good, stop the console and delete `console.json`.
 - **Backups** lists the level's backups with their size and what they hold, and says where they
   go and how many are kept. **Back up now** (`Alt`+`B`), **Restore…** and **Prune…**
   each show first what they would do; the form below has the passphrase, which goes to that call
-  and is kept nowhere. A restore, a prune and a delete ask twice. After a backup, **Undo** deletes
+  and is kept nowhere. When a backup's passphrase is lost, tick `without_secrets` in the restore's form: the
+  passphrase goes away, and the plan above names the profiles that go on with the secret this
+  computer has, and those that need theirs set again. A restore, a prune and a delete ask twice. After a backup, **Undo** deletes
   it. The operations have their own forms in Tools too, and those say the same. A restore keeps the level as it was: it
   shows as *replaced by a restore*, and **Delete…** is there when you don't need it any more. How
   far a copy is shows while it runs, also when you left the page and came back. A restore needs the

@@ -308,7 +308,9 @@ backup's restore, which puts each secret back under the profile's id
 (`vault.restore_secrets`, for the backup module alone, `NOT_FOR_CALLER` for another: it reports
 the entries whose profile is not there, `no_profile`, the profiles left without a secret, and
 those whose secret in the store it did not write over, `kept`: one that neither the backup nor the
-level as it was has a copy of); `vault import` adds new profiles with new ids and ignores it. A reader ignores fields it does not know and refuses
+level as it was has a copy of). A restore that leaves the secrets out asks `vault.secrets_here`
+instead, which that module alone may too: which profiles have an entry in the store, by their ids, and the
+command that sets each other's. It gives no value away and writes nothing. `vault import` adds new profiles with new ids and ignores it. A reader ignores fields it does not know and refuses
 other schema versions. `cryptography` (main's extra) is imported only when a file is sealed
 or opened.
 

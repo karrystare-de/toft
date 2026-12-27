@@ -348,12 +348,12 @@ class Restore(BackupHandler):
 
 
 class TakeSecret(BackupHandler):
-    """Take one profile's secret from a backup, in place of the one the OS keyring has now; or,
-    without a profile, those of every profile that has none.
+    """Take one profile's secret from a backup, or those of all the profiles that have none now.
 
     A restore writes over no secret that the level as it was had not: it names the profile, and
-    this takes the backup's. After a restore --without-secrets it has all that are missing back,
-    once the passphrase is found."""
+    this takes the backup's, in place of the one that the OS keyring has. Without a profile it
+    replaces none: after a restore --without-secrets it has all that are missing back, once the
+    passphrase is found."""
 
     name = "backup.take_secret"
     asks_first = (
