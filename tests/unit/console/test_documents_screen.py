@@ -51,6 +51,7 @@ WRITES = {"text": "a\r\nb", "base": 3, "writer": "w", "number": 4}
         (f"documents/{D}/versions?limit=100", [("docs.versions", {"doc": D, "limit": 101})]),
         (f"documents/{D}/diff?a=1&b=3", [("docs.diff", {"doc": D, "a": "1", "b": "3"})]),
         (f"documents/{D}/unlinked", [("docs.unlinked", {"of": D})]),
+        (f"documents/{D}/broken_links", [("docs.broken_links", {"doc": D})]),
     ],
 )  # fmt: skip
 def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, calls):

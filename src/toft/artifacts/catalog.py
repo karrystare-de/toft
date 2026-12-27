@@ -747,6 +747,18 @@ class ArtifactCatalog(IndexedCatalog):
         )
         return [NearRow(_row(r), r["near"]) for r in rows]
 
+    def active_names(self, type_: str | None) -> list[tuple[str, str]]:
+        """The id and the name of each active artifact, or of each of `type_`."""
+        rows = self.query(
+            "SELECT id, name FROM artifacts WHERE status = 'active' AND (? IS NULL OR type = ?) "
+            "ORDER BY id",
+            (type_, type_),
+        )
+        return [(row["id"], row["name"]) for row in rows]
+
+    def with_ids(self, ids: Collection[str]) -> list[ArtifactRow]:
+        return self._rows("id IN (SELECT value FROM json_each(?))", (json.dumps(list(ids)),))
+
     def of_module(self, module: str) -> list[ArtifactRow]:
         return self._rows("module = ?", (module,))
 

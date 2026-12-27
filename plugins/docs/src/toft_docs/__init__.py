@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource, Staged
 from toft_docs.backlinks import HANDLERS as BACKLINKS
+from toft_docs.broken import HANDLERS as BROKEN
 from toft_docs.carrying import HANDLERS as CARRYING
 from toft_docs.catalog import DocsCatalog
 from toft_docs.configs import DocsConfig
@@ -70,6 +71,7 @@ MODULE = ModuleSpec(
         *BACKLINKS,
         *UNLINKED,
         *FIRST_LINES,
+        *BROKEN,
         Undo,
         Undoable,
         UndoRefused,

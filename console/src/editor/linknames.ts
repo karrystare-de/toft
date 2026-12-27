@@ -13,6 +13,7 @@ import { chosen } from './held'
 import { drawing, type Listed, type Row, saysOf, turned } from './listbox'
 import { isCode } from './lists'
 import { isOpenCode } from './menu'
+import { standsAt } from './stands'
 
 /** What a link may lead to: `link` is between the brackets of the one that does. */
 export interface Offer extends Row { link: string }
@@ -93,37 +94,19 @@ const list = StateField.define<Open | null>({
   ],
 })
 
-/** The links whose document was made here, each where it stands by now: the Undo of that takes the
- * brackets away too, and leaves the words that were typed. */
-const made = ViewPlugin.define((view) => {
-  const ranges = new Set<{ from: number; to: number }>()
-  let closed = false
+/** The link whose document was made here: the Undo of that takes the brackets away too, and leaves the
+ * words that were typed. */
+function made(view: EditorView, from: number, link: string, words: string): Put {
+  const { now, line, put } = standsAt(view, from, from + link.length)
   return {
-    keep(from: number, link: string, words: string): Put {
-      const held = { from, to: from + link.length }
-      ranges.add(held)
-      const now = () => (closed || view.state.readOnly ? null : view.state.sliceDoc(held.from, held.to))
-      const write = (insert: string) => {
-        const { from } = held
-        view.dispatch({ changes: { ...held, insert }, annotations: isolateHistory.of('full'), userEvent: 'input.unlink' });
-        [held.from, held.to] = [from, from + insert.length]
-      }
-      return {
-        out() {
-          if (now() === null) return false
-          if (now() === link) write(words)
-          const line = view.state.doc.lineAt(held.from).text
-          return ![']]', '|', '#'].some((end) => line.includes(link.slice(0, -2) + end)) // it leads there still
-        },
-        again() { if (now() === words) write(link) },
-      }
+    out() {
+      if (now() === null) return false
+      if (now() === link) put(words)
+      return ![']]', '|', '#'].some((end) => line().includes(link.slice(0, -2) + end)) // it leads there still
     },
-    update({ docChanged, changes }: ViewUpdate) {
-      if (docChanged) for (const one of ranges) [one.from, one.to] = [changes.mapPos(one.from, 1), Math.max(changes.mapPos(one.from, 1), changes.mapPos(one.to, -1))]
-    },
-    destroy() { closed = true },
+    again() { if (now() === words) put(link) },
   }
-})
+}
 
 const page = Facet.define<Naming, Naming | null>({ combine: ([first = null]) => first })
 
@@ -138,8 +121,7 @@ function choose(view: EditorView, at: number): boolean {
     changes: { from: now.from, to: view.state.selection.main.head, insert: `${one.link}]]` }, selection: { anchor: to },
     effects: closes.of(null), annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.link',
   })
-  const link = one.makes !== undefined && view.plugin(made)?.keep(now.from - 2, `[[${one.link}]]`, one.makes)
-  if (one.makes !== undefined && link) view.state.facet(page)?.make(one.makes, link)
+  if (one.makes !== undefined) view.state.facet(page)?.make(one.makes, made(view, now.from - 2, `[[${one.link}]]`, one.makes))
   return true
 }
 const turn = (by: number): Command => (view) => {
@@ -201,4 +183,4 @@ const tooltip = ({ from }: Open): Tooltip => ({ pos: from, create, above: false,
 const create = drawing({ id: ID, label: 'What to link to', now: (state) => state.field(list), take: choose })
 
 /** `naming`: what the page finds and makes. */
-export const linkNames = (naming: Naming) => [page.of(naming), list, made, keys, asks, left]
+export const linkNames = (naming: Naming) => [page.of(naming), list, keys, asks, left]

@@ -94,10 +94,10 @@ def test_looking_is_no_run_and_one_in_the_trash_says_so(things, real):
     here = new(real, "Reader")["id"]
     before = len(history("acme"))
     said = ok(real.post(f"/api/levels/acme/documents/{here}/preview", {"target": "Plan"}))
-    assert said["names"]["status"] == "active" and len(history("acme")) == before
+    assert not said["names"]["gone"] and len(history("acme")) == before
     ok(real.post(f"/api/levels/acme/documents/{plan}/delete", {}))
     away = ok(real.post(f"/api/levels/acme/documents/{here}/preview", {"target": "Plan"}))
-    assert away["names"] is None or away["names"]["status"] == "trashed"
+    assert away["names"]["gone"] and away["text"].startswith("First.")
 
 
 def test_what_cannot_be_read_says_why_beside_what_it_is(things, real):

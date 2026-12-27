@@ -241,9 +241,10 @@ describe('a letter that is typed stays where it is typed', () => {
       expect(await key('q', { on: field }), name).toBe(false)
       expect([location.href, going.value], name).toEqual([was, null])
     }
-    // and nowhere while Esc closes something: a question, a box, an open menu, a form in the page
+    // and nowhere while Esc closes something: a question, a box, an open menu, a form in the page; but not
+    // a preview, which the pointer may have opened by the way
     away()
-    const esc = keysNow().flatMap(({ lines }) => lines).some((line) => line.keys.split(' | ').includes('Escape'))
+    const esc = keysNow().flatMap(({ lines }) => lines).some((line) => line.keys.split(' | ').includes('Escape') && line.does !== 'Close the preview')
     await key('g')
     expect(going.value === null, state.name).toBe(esc)
   })

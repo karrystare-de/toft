@@ -114,6 +114,12 @@ def unlinked(asked: Asked) -> Report:
     return asked.read("docs.unlinked", of=asked.path["id"])
 
 
+def broken_links(asked: Asked) -> Report:
+    """The links of its text that lead nowhere, as the text is now, each with what it may have been
+    meant to be."""
+    return asked.read("docs.broken_links", doc=asked.path["id"])
+
+
 def link_mention(asked: Action) -> Report:
     """Make a link of the title of the document `to` where this one says it in plain words: at the
     place that was shown, in the text that was (`edit`)."""
@@ -268,6 +274,7 @@ ROUTES = (
     Route("POST", "documents/{id}/preview", preview, takes=("target",), apart=True),
     Route("POST", "documents/{id}/backlinks", backlinks, takes=("sources",)),
     Route("GET", "documents/{id}/unlinked", unlinked, apart=True),
+    Route("GET", "documents/{id}/broken_links", broken_links, apart=True),
     Route(
         "POST", "documents/{id}/link_mention", link_mention, takes=("to", "edit", "start", "end")
     ),

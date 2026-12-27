@@ -49,9 +49,7 @@ class FirstLines(DocsRead):
         if now is None:  # deleted for good just now
             raise documents.not_found("", personal=found.personal)
         text, more, is_there = first_lines(now.text, own_part(found.title), p.heading)
-        return Outcome(
-            report={"text": text, "more": more, "found": is_there, "trashed": found.trashed}
-        )
+        return Outcome(report={"text": text, "more": more, "found": is_there})
 
 
 def first_lines(text: str, title: str, heading: str | None = None) -> tuple[str, bool, bool | None]:

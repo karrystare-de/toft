@@ -6,7 +6,7 @@ import { near } from '../../days'
 import type { Look, Peeks } from '../../editor/peek'
 import { inWords } from '../../text'
 import { midnight } from '../../time'
-import type { Preview } from './shapes'
+import { goneIs, type Preview } from './shapes'
 
 const CODE = ['query', 'lake_table']
 const PRESET = /^!\[\[\s*preset:/i // which no thing of the level is
@@ -34,7 +34,7 @@ export function lookOf(link: string, { names, text, more, section, facts, proble
   if (waits && facts.waiting_for) about.push(`for ${facts.waiting_for}`)
   if (names.id.startsWith('personal:')) about.push('Personal')
   const notes = [
-    status === 'trashed' ? 'It is in the trash.' : '',
+    names.gone ? `It ${goneIs(type)}.` : '',
     section === false ? `It has no section “${heading ?? ''}” any more: this is how it begins.` : '',
     problem ? `The rest of it can’t be read: ${problem.message}.` : '',
     type === 'document' && !text && !problem ? (section ? 'That section has no text yet.' : 'It has no text yet.') : '',

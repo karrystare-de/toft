@@ -18,7 +18,7 @@ afterEach(() => {
   close()
 })
 
-const named = (more: Partial<Named> = {}): Named => ({ id: '01K00000000000000000000001', type: 'document', name: 'Plan', status: 'active', kind: 'design', heading: null, ...more })
+const named = (more: Partial<Named> = {}): Named => ({ id: '01K00000000000000000000001', type: 'document', name: 'Plan', status: 'active', kind: 'design', heading: null, gone: false, ...more })
 const preview = (names: Partial<Named> | null, more: Partial<Preview> = {}): Preview => ({ names: names && named(names), text: 'First.', more: false, section: null, facts: {}, ...more })
 const said = (of: Preview, link = 'Plan') => Object.values(lookOf(link, of, '2026-12-27'))
 
@@ -31,7 +31,7 @@ describe('what it says', () => {
     ['a section', preview({ heading: 'Then' }, { section: true }), ['Plan › Then', 'design', 'First.', false, '']],
     ['a section with no text', preview({ heading: 'Then' }, { section: true, text: '' }), ['Plan › Then', 'design', '', false, 'That section has no text yet.']],
     ['a section that is gone', preview({ heading: 'Then' }, { section: false }), ['Plan', 'design', 'First.', false, 'It has no section “Then” any more: this is how it begins.']],
-    ['Personal’s, in the trash', preview({ id: 'personal:01K', name: 'personal:Plan', status: 'trashed' }), ['Plan', 'design · trashed · Personal', 'First.', false, 'It is in the trash.']],
+    ['Personal’s, in the trash', preview({ id: 'personal:01K', name: 'personal:Plan', status: 'archived', gone: true }), ['Plan', 'design · archived · Personal', 'First.', false, 'It is in the trash.']],
     ['a task', preview({ type: 'task', kind: null }, { text: '', facts: { status: 'open', due: '2026-12-28', priority: 'high' } }), ['Plan', 'task · open · high priority · due tomorrow', '', false, '']],
     ['a task that waits', preview({ type: 'task', kind: null }, { text: '', facts: { status: 'waiting', due: '2026-12-26', waiting_for: 'the DBA' } }), ['Plan', 'task · waiting · to chase yesterday · for the DBA', '', false, '']],
     ['a query', preview({ type: 'query', kind: null, status: 'archived' }, { text: 'SELECT 1', facts: { engine: 'sqlite' } }), ['Plan', 'query · archived · sqlite', 'SELECT 1', true, '']],

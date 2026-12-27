@@ -41,6 +41,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.drafts": {"save": "artifacts.describe"},
     "artifacts.graph_filters": {},
     "artifacts.linkable": {"text": "raw"},
+    "artifacts.near_names": {"names": ["raw"]},
     "artifacts.linked": {"ids": ["{artifact}"]},
     "artifacts.mentioned": {
         "texts": {"{document}": ["raw", "Plan#x"]},
@@ -84,6 +85,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.design_list": {"stages": ["captured", "archived"], "sort": "checklist"},
     "docs.design_show": {"doc": "{design}"},
     "docs.diff": {"doc": "{document}"},
+    "docs.broken_links": {"doc": "{document}"},
     "docs.first_lines": {"doc": "{document}"},
     "docs.kinds": {},
     "docs.library_list": {"status": "all"},

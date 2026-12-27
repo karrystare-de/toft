@@ -574,11 +574,17 @@ def documents(browser: Browser) -> dict[str, Any]:
     unlinked = get(f"/{slot}/unlinked")
     place = unlinked["documents"][0]["places"][0]
     words = {"to": slot, "edit": 1, "start": place["start"], "end": place["end"]}
+    lost = (
+        "[[Keep <b>ordres</b>#Keep|so]], [[Keep <b>orders</b>#Kept]], [[Nobody]], [[Old <i>x</i>]]"
+    )
+    post(f"{post('new', title='Old <i>x</i>')['id']}/delete")
+    wrong = post("new", title="On links", text=f"# On links\n\nSee {lost} and ![[plan.png]].\n")
     return {
         **said,
         "renamed": renamed,
         "reworded": drafted,
         "unlinked": unlinked,
+        "broken": get(f"/{wrong['id']}/broken_links"),
         "mentioned": post(f"{says}/link_mention", **words),
         "mention_changed": post(f"{says}/link_mention", **words),
     }

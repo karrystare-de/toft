@@ -20,7 +20,7 @@ import { tabs } from './cells'
 import { type Known, draws, embeds } from './embeds'
 import { exact, opening, showing, textOf } from './exact'
 import { bold, italic } from './emphasis'
-import { type Asks, files, type Takes } from './files'
+import { type Asks, files, type Put, type Takes } from './files'
 import { links } from './links'
 import { linkNames, type Naming } from './linknames'
 import { arrive, held } from './held'
@@ -34,6 +34,7 @@ import { sectionAt } from './sections'
 import { sheets } from './sheets'
 import { sql, writtenFor } from './sql'
 import { type Spot, spotAt, type Start, startOf } from './starts'
+import { standing, swap } from './stands'
 import { tick } from './ticks'
 import { untaken } from './untaken'
 
@@ -61,6 +62,11 @@ export interface Editor {
   place: () => Place
   /** Go to the section called `heading`; false when there is none. */
   goTo: (heading: string) => boolean
+  /** Put `to` where `was` stands, at `spot`, as its reader would: what takes that back, or null when the
+   * text says something else there. */
+  swap: (spot: Spot, was: string, to: string) => Put | null
+  /** Show what stands at `spot`, and go on from there. */
+  goToSpot: (spot: Spot) => void
   /** Close the look at a link that shows. */
   unpeek: () => void
   /** Draw what is known of the links that show something (`embeds.ts`). */
@@ -193,7 +199,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       doc,
       selection: { anchor: cursor },
       extensions: [
-        exact(ends), history(), language === 'sql' ? [words, sql(engine), sqlBox(!!chooses)] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], names ? linkNames(names) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
+        exact(ends), history(), standing, language === 'sql' ? [words, sql(engine), sqlBox(!!chooses)] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], names ? linkNames(names) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
         takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
@@ -244,6 +250,12 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 0 }) })
       view.focus()
       return true
+    },
+    swap: (at, was, to) => swap(view, startOf(view.state.doc, { kept: at }), was, to),
+    goToSpot(at) {
+      const anchor = startOf(view.state.doc, { kept: at })
+      view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) })
+      view.focus()
     },
     unpeek: () => { unpeek(view) },
     draw: (known) => { view.dispatch({ effects: draws.of(known) }) },

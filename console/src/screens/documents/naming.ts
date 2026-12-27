@@ -5,11 +5,16 @@ import { Failure, inLevel, post } from '../../api'
 import type { Naming, Offered } from '../../editor/linknames'
 import { attempt, changed } from '../../notices'
 import { inWords, visible } from '../../text'
-import type { Told } from '../../undos'
+import type { Told, Undo } from '../../undos'
 import { inboxOf } from '../inbox/capturing'
 import { unmake } from './changes'
 import type { Linkable } from './shapes'
 
+/** Make the note that a link leads to by its title; what takes it back, and its words. */
+export async function makeNote(level: string, title: string): Promise<{ said: string; undo: Undo }> {
+  const made = await post<{ id: string; title: string } & Told>(inLevel(level, 'documents', 'new'), { title, kind: 'note', unsorted: true })
+  return { said: `Made the note “${made.title}” in ${inboxOf(level)}`, undo: unmake(made, level, made.id) }
+}
 /** Of the document `id` of `level`, whose text is written. */
 export function namingFor(level: string, id: string): Naming {
   return {
@@ -24,9 +29,8 @@ export function namingFor(level: string, id: string): Naming {
     },
     async make(title, link) {
       await attempt(async () => {
-        const made = await post<{ id: string; title: string } & Told>(inLevel(level, 'documents', 'new'), { title, kind: 'note', unsorted: true })
-        const undo = unmake(made, level, made.id)
-        changed(`Made the note “${made.title}” in ${inboxOf(level)}, and linked it (docs.new).`, { ...undo, async back(step) {
+        const { said, undo } = await makeNote(level, title)
+        changed(`${said}, and linked it (docs.new).`, { ...undo, async back(step) {
           if (!link.out()) {
             throw new Failure({
               code: 'TEXT_CHANGED', over: true, message: 'Nothing was undone: the link to it was changed since, or the page with it is closed',

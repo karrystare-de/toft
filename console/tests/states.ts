@@ -201,6 +201,10 @@ export const FURTHER: State[] = [
     await settled()
     expect(text?.querySelector('.cm-peek')).toBeTruthy()
   }, { timeout: 5000 }) },
+  { name: 'the broken links of a document', address: DOC_AT, answers: oneDocument({ [`${DOC}/broken_links`]: { ...DOCS.broken, edit: DOCS.document.edit } }), go: async (page) => {
+    await page.press('Alt+L')
+    expect(page.all('.broken-links li')).toHaveLength(5)
+  } },
   { name: 'another kind picked for a document', address: DOC_AT, answers: oneDocument(), go: (page) => page.fill('Kind', 'idea') },
   { name: 'an initiative that is archived', address: '/l/acme/initiatives/I', answers: { [`${AT}/initiatives/I`]: initiativeOf('archived') }, go: () => undefined },
   { name: 'no initiative of the status that is asked for', address: '/l/acme/initiatives?status=active', answers: { [`${AT}/initiatives`]: { ...NONE, total: 1 } }, go: () => undefined },

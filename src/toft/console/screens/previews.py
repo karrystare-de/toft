@@ -47,10 +47,7 @@ def _described(asked: Action, named: Named) -> Report:
 def _document(asked: Action, named: Named) -> Report:
     heading = named["heading"]
     said = asked.read("docs.first_lines", from_cli=False, doc=named["id"], heading=heading)
-    named = {**named, "status": "trashed"} if said["trashed"] else named
-    return {
-        "names": named, "text": said["text"], "more": said["more"], "section": said["found"],
-    }  # fmt: skip
+    return {"text": said["text"], "more": said["more"], "section": said["found"]}
 
 
 def _task(asked: Action, named: Named) -> Report:

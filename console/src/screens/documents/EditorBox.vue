@@ -7,7 +7,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import { copyText } from '../../copy'
 import type { Editor, Place } from '../../editor/editor'
 import type { Known } from '../../editor/embeds'
-import type { Spot } from '../../editor/files'
+import type { Put, Spot } from '../../editor/files'
 import { openWhenLoaded } from '../../editor/load'
 import type { Spot as Cursor } from '../../editor/starts'
 import { useKey, usePartKeys } from '../../keys'
@@ -159,7 +159,10 @@ usePartKeys({
     ['Go to a line', 'Ctrl+Alt+G'], ['Leave it; in a table press Esc first', 'Tab'],
   ],
 })
-defineExpose({ focus, goTo })
+/** Put `to` where `was` stands, at `spot`; null when it doesn't any more. */
+const swap = (spot: Cursor, was: string, to: string): Put | null => editor?.swap(spot, was, to) ?? null
+const goToSpot = (spot: Cursor): void => editor?.goToSpot(spot)
+defineExpose({ focus, goTo, goToSpot, swap })
 </script>
 
 <template>
