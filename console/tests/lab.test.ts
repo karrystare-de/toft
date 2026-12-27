@@ -1,13 +1,13 @@
 // The script that the console's server puts into JupyterLab's page (public/lab.js): which keys it
 // hands over and which it leaves, what it says of the notebooks, and to whom.
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import script from '../public/lab.js?raw'
 
 const CONSOLE = 'http://127.0.0.1:8700'
 type Heard = (event: Record<string, unknown>) => void
-interface Document { path: string; model: { dirty: boolean; readOnly?: boolean }; contentsModel?: { writable: boolean }; save: () => Promise<void> }
+interface Document { path: string; isReady: boolean; model: { dirty: boolean; readOnly?: boolean }; contentsModel?: { writable: boolean }; save: () => Promise<void> }
 const file = (path: string, dirty = false, more: Partial<Document> = {}): Document => {
-  const one: Document = { path, model: { dirty }, save: () => { one.model.dirty = false; return Promise.resolve() }, ...more }
+  const one: Document = { path, isReady: true, model: { dirty }, save: () => { one.model.dirty = false; return Promise.resolve() }, ...more }
   return one
 }
 
@@ -93,14 +93,14 @@ it('a key that is held down is handed over once, and never reaches JupyterLab', 
   expect(lab.told).toHaveLength(1)
 })
 
-it('it says which notebook is in front and what is not saved, and says it again only when that changes', () => {
+it('it says which notebook is in front, what is open and what is not saved, and says it again only when that changes', () => {
   const [a, b] = [file('q3/orders.ipynb'), file('notes.md', true)]
   const lab = labPage([a, b, b]) // one of them in two of its tabs
   vi.advanceTimersByTime(3000)
-  expect(said(lab)).toEqual([{ toft: 'lab', notebook: 'q3/orders.ipynb', unsaved: ['notes.md'] }])
+  expect(said(lab)).toEqual([{ toft: 'lab', notebook: 'q3/orders.ipynb', open: ['q3/orders.ipynb', 'notes.md'], unsaved: ['notes.md'] }])
   a.model.dirty = true
   vi.advanceTimersByTime(600)
-  expect(said(lab).at(-1)).toEqual({ toft: 'lab', notebook: 'q3/orders.ipynb', unsaved: ['q3/orders.ipynb', 'notes.md'] })
+  expect(said(lab).at(-1)).toEqual({ toft: 'lab', notebook: 'q3/orders.ipynb', open: ['q3/orders.ipynb', 'notes.md'], unsaved: ['q3/orders.ipynb', 'notes.md'] })
   lab.shell.currentWidget = { context: b, activate: vi.fn() } // a file that is no notebook
   vi.advanceTimersByTime(600)
   expect(said(lab).at(-1)).toMatchObject({ notebook: null })
@@ -132,6 +132,63 @@ it('it saves what is not saved when the console asks, and says what still is not
   expect(others.save).not.toHaveBeenCalled()
 })
 
+describe('a notebook that the console names', () => {
+  const withCommands = (open: Document[], execute = vi.fn(() => Promise.resolve())) => {
+    const lab = labPage(open)
+    let there: () => void = () => undefined
+    Object.assign((lab.page as unknown as { jupyterapp: object }).jupyterapp, { restored: new Promise<void>((ok) => { there = ok }), commands: { execute } })
+    return { ...lab, execute, there: async () => { there(); await vi.advanceTimersByTimeAsync(0) } }
+  }
+  it('is opened once JupyterLab is all there, and it says so', async () => {
+    const lab = withCommands([])
+    lab.say({ toft: 'console', open: 'orders.ipynb' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(lab.execute).not.toHaveBeenCalled()
+    await lab.there()
+    expect(lab.execute.mock.calls).toEqual([['docmanager:open', { path: 'orders.ipynb' }]])
+    expect(said(lab)).toEqual([{ toft: 'lab', opened: 'orders.ipynb' }])
+  })
+  it('that it can’t open is said', async () => {
+    const lab = withCommands([], vi.fn(() => Promise.reject(new Error('gone'))))
+    lab.say({ toft: 'console', open: 'orders.ipynb' })
+    await lab.there()
+    expect(said(lab)).toEqual([{ toft: 'lab', notOpened: 'orders.ipynb' }])
+  })
+  it('is closed with its kernel when it was taken back, but not with something written in it', async () => {
+    const shutdown = vi.fn(() => Promise.resolve())
+    const [mine, other] = [file('orders.ipynb', true), file('b.ipynb')]
+    for (const one of [mine, other]) Object.assign(one, { sessionContext: { shutdown } })
+    const lab = labPage([mine, other])
+    const widgets = [mine, other].map((context) => ({ context, close: vi.fn() }))
+    lab.shell.widgets = () => widgets[Symbol.iterator]() as never
+    lab.say({ toft: 'console', close: 'orders.ipynb' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect([shutdown, ...widgets.map((one) => one.close)].map((one) => one.mock.calls.length)).toEqual([0, 0, 0])
+    mine.model.dirty = false
+    lab.say({ toft: 'console', close: 'orders.ipynb' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect([shutdown, ...widgets.map((one) => one.close)].map((one) => one.mock.calls.length)).toEqual([1, 1, 0])
+  })
+  it('has nothing that is not saved while it is still read, though JupyterLab counts it as changed', async () => {
+    const mine = Object.assign(file('orders.ipynb', true, { isReady: false }), { sessionContext: { shutdown: () => Promise.resolve() } })
+    const lab = labPage([mine])
+    vi.advanceTimersByTime(500)
+    expect(said(lab).at(-1)).toMatchObject({ open: ['orders.ipynb'], unsaved: [] })
+    const its = { context: mine, close: vi.fn() }
+    lab.shell.widgets = () => [its][Symbol.iterator]() as never
+    lab.say({ toft: 'console', close: 'orders.ipynb' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(its.close).toHaveBeenCalledOnce()
+  })
+  it('shows in front without the keyboard: what had it before is behind it', () => {
+    const lab = labPage([file('a.ipynb')])
+    const [behind, front] = [{ context: file('a.ipynb'), isVisible: false }, { context: file('orders.ipynb'), isVisible: true }]
+    Object.assign(lab.shell, { currentWidget: behind, widgets: () => [behind, front][Symbol.iterator]() })
+    vi.advanceTimersByTime(500)
+    expect(said(lab).at(-1)).toMatchObject({ notebook: 'orders.ipynb' })
+  })
+})
+
 it('it goes to the notebook in front when the console gives it the keyboard, unless something has it', () => {
   const lab = labPage([file('a.ipynb')])
   const { activate } = lab.shell.currentWidget as { activate: ReturnType<typeof vi.fn> }
@@ -147,7 +204,7 @@ it('the notebook in front is the one that shows, before the reader was in there'
   const shown = { context: lab.open[1], isVisible: true, activate: vi.fn() }
   Object.assign(lab.shell, { currentWidget: null, widgets: () => [{ context: lab.open[0], isVisible: false }, shown][Symbol.iterator]() })
   await vi.advanceTimersByTimeAsync(600)
-  expect(said(lab)).toEqual([{ toft: 'lab', notebook: 'shown.ipynb', unsaved: [] }])
+  expect(said(lab)).toEqual([{ toft: 'lab', notebook: 'shown.ipynb', open: ['behind.ipynb', 'shown.ipynb'], unsaved: [] }])
   lab.say({ toft: 'console', focus: true })
   expect(shown.activate).toHaveBeenCalledTimes(1)
 })

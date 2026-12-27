@@ -81,7 +81,7 @@ address for good, stop the console and delete `console.json`.
   - *When nothing matches*, what is called nearly so is offered, for three letters or more. Only the arrows
     pick one, never `Enter` by itself.
   - *It begins things in plain words*: New task, New note, New document, New design, New query, New initiative,
-    New project, New scope, New runtime, Add a profile, Add files, Today's log, Back up now and New tenant. `new`
+    New pipeline, New project, New scope, New runtime, Add a profile, Add files, Today's log, Back up now and New tenant. `new`
     shows all that are new, and other words find them too (`upload`, `journal`). What you would say for one marks
     it, in any order and number: `new tasks`, `tasks new`, `add a document`, `to do`, `notes`; an operation's own
     name, such as `docs.new`, stays the operation. Each opens the page and the form that its button opens (a note:
@@ -877,6 +877,18 @@ address for good, stop the console and delete `console.json`.
   shows those alone. toft can't tell it of a database, an address or a file: the list says so, and the
   filter says how many it leaves out ([pipeline](../../../plugins/pipeline/README.md) has every case).
   Nothing is started.
+- **New pipeline** (`Alt`+`N`) asks for a name, what it reads and the table it writes, and makes a notebook with
+  those steps in it. It saves no pipeline and runs nothing. What it reads is **A saved query** (`Alt`+`S`)
+  with a profile, or **A file** (`Alt`+`F`) of a scope: each field finds what there is as you type. It
+  says what is known of an answer, and what is wrong at its field, with a name that would do. The table
+  follows the name until you change it, and one that is there gets more rows. For a profile of
+  production it says that the notebook opens a session there. **Make the notebook** (`Ctrl`+`Enter`)
+  then opens it on Notebooks, and **Undo** puts it into the trash. It stays when it was changed since, or
+  has cells in JupyterLab here that are not saved. When another tab or browser has it open, toft can't
+  tell whether something there is not saved: the first press says so, and the second takes it all the
+  same. toft doesn't see what is not saved in VS Code, or in a notebook that is open without a kernel.
+  When the connection drops while it is made, the form asks again and goes on to the notebook.
+  `Esc` keeps what you typed. **Copy as command** (`Alt`+`G`) has `toft pipeline new` with the same.
 - **A pipeline's page** draws the steps of a revision as a diagram, as the last run left them: the rows
   of each step, how long it took, and the rules that rows broke. Pick another run above it, or a step in
   it for all there is to say of that step; the arrows go through the diagram. A run that failed opens
@@ -908,8 +920,8 @@ address for good, stop the console and delete `console.json`.
   with its result. Of a notebook that is open here and in VS Code it is the newest session.
 - **JupyterLab stays as you leave it** while you look at other screens and levels: a cell runs on, and
   what you typed is there. **Stop** (`Alt`+`P`) asks, has it save your notebooks, names what it could
-  not save, and ends every kernel; none starts again until you say so (`Alt`+`S`), or until the next
-  console opens the screen. When it ended by itself, the page keeps what was not saved, and goes on
+  not save, and ends every kernel; none starts again until you say so (`Alt`+`S`), until a
+  notebook that was just made is to open in it, or until the next console opens the screen. When it ended by itself, the page keeps what was not saved, and goes on
   with the next one. **When it does not answer** (a busy computer, or one that was asleep) the page
   says so and stays, and goes on once it does. The browser asks before a reload or a closed tab loses
   something that is not saved. Ctrl-C at the console leaves JupyterLab and its kernels running, for the
@@ -1523,6 +1535,8 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/runtimes/runtime/NAME` | `runtimes.show`, with what Doctor finds wrong with it (`runtimes.overview`) |
 | `GET …/runs/about` | `runs.list`: the last 20 of a `module` about the thing called `name`, or without one about none: what a project's or a runtime's page finds again |
 | `GET …/pipelines`, `…/pipelines/count` | `pipeline.overview`: each pipeline with its last runs, personal's too; `pipeline.list`: how many, and how many failed, for Global |
+| `GET …/pipelines/new` | `pipeline.new_look`: what is known of the answers so far, what is wrong with each, and the `command` that does the same. `reads=file` when the form asks for a file; with `whole`, what is missing is wrong too |
+| `POST …/pipelines/new` | `pipeline.new`, a started call: makes the notebook, and drops the form's draft. The same `once` finds what an earlier request started |
 | `GET …/pipelines/uses` | `pipeline.uses`: the pipelines that use the `table` or the `query`, those that may, and the same in sentences (`said`) |
 | `GET …/pipelines/pipeline/NAME` | `pipeline.show`, at the revision `rev`: `REVISION_NOT_FOUND` when the pipeline has no such one. Personal's is `personal:NAME` |
 | `GET …/pipelines/pipeline/NAME/revisions` | its newest revisions, `limit` of them |
@@ -1575,7 +1589,9 @@ It is for the console's own page, which is built with it, and changes with it.
 | `LAST_TEXT_NOT_KEPT` (a warning) | It can't be kept at all. Look what is missing in the document, and type it again: then the warning goes. |
 | `TRASH_NOT_EMPTIED` (a warning) | Do what it says, then `toft docs gc` in that level. |
 | `STARTED_NOT_FOUND` | The console was started again, or 50 later calls ended: the call's run is in Runs and jobs. |
+| `NOTEBOOK_OPEN` | Undo of a new pipeline: another tab or browser has its notebook open in JupyterLab, or JupyterLab gives no answer. What is not saved there would be lost. Look there; Undo again takes it all the same. |
 | `NOTEBOOK_SILENT` | JupyterLab runs and does not answer now. Wait a moment, or press **Stop** on the Notebooks screen, which ends it. |
+| `NOTEBOOK_UNSAVED` | Undo of a new pipeline: its notebook has cells in JupyterLab here that are not saved, so it stays. Save it, or close it there without them. |
 | `NOTEBOOK_NOT_RUNNING` | JupyterLab ended meanwhile. **Start JupyterLab** on the Notebooks screen, or `toft --tenant NAME notebook start`. |
 | `NOT_INSTALLED` (Notebooks) | JupyterLab, or VS Code's `code` command, is not there: the hint has the command that installs it. |
 | `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |

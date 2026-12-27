@@ -170,6 +170,14 @@ describe('a run form', () => {
     expect(page.all('datalist option').map((e) => e.getAttribute('value'))).toEqual(['raw'])
     expect(page.of('/names').at(-1)?.query).toMatchObject({ field: 'scope', typed: 'r' })
   })
+  it('asks for no names of a field that has none', async () => {
+    const page = await show('storage.create')
+    expect(formOf('storage.create').fields.find(({ name }) => name === 'scope')?.names).toBe(false)
+    await page.fill('scope', 'raw')
+    page.all<HTMLInputElement>('.run-form input')[0]?.dispatchEvent(new Event('focus'))
+    await later(300)
+    expect(page.of('/names')).toEqual([])
+  })
   it('keeps what was typed for a reader who comes back, and drops it for a new one', async () => {
     const page = await show('storage.create')
     await page.fill('scope', 'raw')

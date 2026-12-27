@@ -6,7 +6,7 @@ cells.
 **Blocked by:** 48 Notebooks in the console, 88 Pipeline: shape and analytics, 112 Mockups: what
 the screen review adds
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Design:** "Pipeline (`toft-pipeline`)", "Notebooks", "What the screen review settled"
 
@@ -14,14 +14,14 @@ the screen review adds
 
 ## Acceptance criteria
 
-- [ ] "New pipeline" asks for a name, a source (a saved query and a profile, or a scope and a
+- [x] "New pipeline" asks for a name, a source (a saved query and a profile, or a scope and a
       file) and a target table, and offers what is there.
-- [ ] It writes a notebook with `toft.init()`, the source, a place for steps, a rule on the
+- [x] It writes a notebook with `toft.init()`, the source, a place for steps, a rule on the
       data, a dry run and the save, and opens it on screen 25; it runs top to bottom as it is.
-- [ ] A name that is taken, or a notebook that is there, is refused before anything is written.
-- [ ] `toft pipeline new` does the same. It saves no pipeline and starts nothing.
-- [ ] Matches the approved mockup (ticket 112).
-- [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria
+- [x] A name that is taken, or a notebook that is there, is refused before anything is written.
+- [x] `toft pipeline new` does the same. It saves no pipeline and starts nothing.
+- [x] Matches the approved mockup (ticket 112).
+- [x] The README, the help text and this ticket's status are updated (`Status: done`, criteria
       ticked).
 
 ## Comments

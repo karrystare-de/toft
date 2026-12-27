@@ -218,6 +218,8 @@ class Processes(Protocol):
 
     def alive(self, server: Server) -> bool: ...
 
+    def opened(self, server: Server) -> dict[str, int]: ...
+
     def shutdown(self, server: Server) -> None: ...
 
     def started(self, pid: int) -> str: ...
@@ -250,14 +252,15 @@ def popen(argv: list[str], *, cwd: Path, env: Mapping[str, str], log: Path | Non
         return subprocess.Popen(argv, stdout=out, stderr=subprocess.STDOUT, **kwargs)
 
 
-def _call(server: Server, path: str, method: str = "GET") -> None:
+def _call(server: Server, path: str, method: str = "GET") -> bytes:
     request = urllib.request.Request(
         server.url.rstrip("/") + path,
         method=method,
         headers={"Authorization": f"token {server.token}"},
     )
-    with _NO_PROXY.open(request, timeout=5):  # the server's own local address
-        pass
+    with _NO_PROXY.open(request, timeout=5) as answer:  # the server's own local address
+        said: bytes = answer.read()
+    return said
 
 
 def alive(server: Server) -> bool:
@@ -270,6 +273,18 @@ def alive(server: Server) -> bool:
     except OSError:
         return False
     return True
+
+
+def opened(server: Server) -> dict[str, int]:
+    """The notebooks that have a kernel, by their paths in the folder, each with how many pages
+    have it open: a page keeps one line to its kernel, and none within seconds once it is closed.
+    What is typed in one and not saved is known to that page alone. A notebook that is open without
+    a kernel is not among them. OSError or ValueError when the server gives no such answer."""
+    pages: dict[str, int] = {}
+    for one in json.loads(_call(server, "/api/sessions")):
+        lines = (one.get("kernel") or {}).get("connections") or 0
+        pages[one["path"]] = pages.get(one["path"], 0) + lines
+    return pages
 
 
 def shutdown(server: Server) -> None:
@@ -287,6 +302,9 @@ class _Local:
 
     def alive(self, server: Server) -> bool:
         return alive(server)
+
+    def opened(self, server: Server) -> dict[str, int]:
+        return opened(server)
 
     def shutdown(self, server: Server) -> None:
         shutdown(server)
