@@ -212,8 +212,8 @@ QoL as a finding.**
 - A test that stands still for three minutes is ended (`faulthandler_timeout`): a parallel run says
   "worker crashed while running" with its name, and above that where each thread was. Find what it
   waited for; give waits in tests a limit of their own.
-- CI runs the unit tests in parts, each on a runner of its own: twelve for Windows, ten
-  for macOS, six for Linux. `--part I/N` (the root `conftest.py`) runs only the test files dealt to
+- CI runs the unit tests in parts, each on a runner of its own: thirteen for Windows, ten
+  for macOS, seven for Linux. `--part I/N` (the root `conftest.py`) runs only the test files dealt to
   part I of N by their stored times in `tests/durations.json` (a file longer than a part's share
   has its tests dealt one by one), so a test must not rely on another test running in the same
   run. A new test file is dealt by its size until it has a stored time, so don't add one by
@@ -308,7 +308,7 @@ uv run python scripts/gen_kit_extras.py --check                                #
 sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   uv run pytest -m "not integration and not e2e" -n logical --dist worksteal $sel  # with no pull request yet
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     # every unit test
-uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/12  # one CI part
+uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/13  # one CI part
 uv run toft --version
 uv run pytest -m e2e                       # end to end, on its own: needs the network once and builds a runtime's venv
 # front end changes, from console/ (Node 22.18 or later); commit what the build writes:
