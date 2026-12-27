@@ -76,7 +76,8 @@ class Diagram extends WidgetType {
   }
 }
 function imageOf({ width, height }: Picture, src: string): HTMLImageElement {
-  const image = Object.assign(document.createElement('img'), { width, height, alt: '', src })
+  const image = Object.assign(document.createElement('img'), { width, height, alt: '' })
+  image.src = src
   image.style.minWidth = `${Math.round(width * SMALLEST)}px`
   return image
 }
