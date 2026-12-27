@@ -356,6 +356,17 @@ describe('making it', () => {
     expect(location.pathname).toBe('/l/acme/pipelines')
     expect(noticed(page)).toContain('Made notebooks/orders_month.ipynb')
   })
+  it('tells its reader that none was made when they went on before that was known', async () => {
+    let end: (said: unknown) => void = () => undefined
+    const page = await show({ [`${AT}/started/NEW`]: () => new Promise((done) => { end = done }) })
+    await fill(page)
+    await page.press('Ctrl+Enter')
+    await later(300)
+    await page.press('Escape')
+    end(none('DISK_FULL', 'the disk is full', 'Make room.'))
+    await later(500)
+    expect(noticed(page)).toContain('No notebook was made: the disk is full')
+  })
   it('knows by its draft that one was made whose answer was lost, and goes on to it', async () => {
     let lose = () => undefined as unknown
     const page = await show({ [`${AT}/started/NEW`]: () => lose() })
