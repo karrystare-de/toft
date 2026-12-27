@@ -8760,6 +8760,11 @@ criteria of the tickets that were still open.
     operation itself takes what it replaces (a note, a contract), it is given that too. After an undo, what
     it brought back counts as what the change before it left, so two changes of one thing go back one
     after the other.
+  - **What this toft can't write is not offered** *(2026-12-27)*: a colour, a kind, a title, a view, a
+    preset's call or a contract that only a later toft knows. Its operation would refuse it, or something
+    else would stand there and be called undone. The read of the thing says so (`artifacts.saved` with
+    `valid`, `runs.preset_show` without `asks_for`, `dataset.show` with `unreadable`), so no rule stands
+    twice. A module's own `undo` puts back what its catalog had, as it was, so there nothing is left out.
   - **An undo is no change to go back through.** `<module>.undo` is told by its name, and any other call
     that takes one back by the console's memory.
   - **An end, or tried again.** Some refusals are an end: `CHANGED_SINCE` and its kin (the thing is in the

@@ -999,7 +999,9 @@ address for good, stop the console and delete `console.json`.
     changed; the notice then says which operation, in which level and when, and no name. What a terminal
     or a notebook changed is not among them: its run's page has **Undo**.
   - *One that can't be undone* (a secret, a finished load, a new version of a document) is said first: the
-    press changes nothing, names it, and says what the next press takes back.
+    press changes nothing, names it, and says what the next press takes back. So is a change that replaced
+    something which only another version of toft knows: a tenant's colour, a document's kind or title, a
+    view's filter, a preset's call, a contract. This toft can't write that again.
   - *It takes back that very thing as it was left.* When a terminal has renamed or changed it since, the
     press says so and changes nothing, and the next one goes on to the change before. A document that was
     written in since it was made or restored is never moved to the trash, nor is a new query archived
@@ -1300,7 +1302,8 @@ There are two ways to have one undone:
   which call puts back what was. The console reads it before and after the change, and once more
   right before the undo. When what the change changed is not as it left it, that is `CHANGED_SINCE`;
   with `whole=True` nothing at all of it may have changed, as for what then goes to the trash. It is kept
-  in memory, for an hour and never on disk.
+  in memory, for an hour and never on disk. Where the call would refuse what was, as a later toft wrote it,
+  `calls` gives None, and no Undo is offered: what the thing's own read says of that is in `Thing.more`.
 
 `tests/unit/console/test_backs.py` has one table of the rows, and each is tried with the thing changed
 since, and with another of its name in its place (what comes back from the trash and goes there
