@@ -6,7 +6,7 @@ pinned, and lists of documents are worked on many at once.
 **Blocked by:** 58 The editor's full QoL, 113 One set of keys, and F1 shows them, 117 One rule
 for finding words, with or without marks
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The editor" (Finding and moving around), "One set of keys", "Console QoL"
 
