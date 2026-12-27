@@ -4,7 +4,7 @@
 
 **Blocked by:** 59 Quick capture and the inbox, 112 Mockups: what the screen review adds
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What the screen review settled", "Capture, the inbox and the day", "The CLI"
 
