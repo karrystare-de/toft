@@ -235,12 +235,17 @@ describe('a form that was opened from another page', () => {
     expect(at()).toBe(`/l/acme/${DOC.at}`)
     close()
     const other = await begun('New document', 'knowledge')
+    await other.page.press('F1')
+    expect(other.page.all('.key-sheet')).toHaveLength(1)
+    await other.page.press('Escape') // the keys only: the form is still there, and Esc is what was pressed last
+    await arrive()
+    expect([other.page.all('.key-sheet').length, other.page.all('dialog.form-box').length]).toEqual([0, 1])
     window.history.back()
     await arrive()
-    expect(at()).toBe('/l/acme/runs') // one step, though Esc may be what closed the form
+    expect([at(), window.history.state?.position]).toEqual(['/l/acme/runs', other.from]) // one step, not two
     await other.page.press('Escape')
     await arrive()
-    expect(at()).toBe('/l/acme/runs')
+    expect([at(), window.history.state?.position]).toEqual(['/l/acme/runs', other.from])
   })
   it('and nothing leads back from a form that its reader opened there by hand, as the first did not come', async () => {
     let form: unknown = refused(500, 'LEVEL_BUSY', 'the level is busy', 'Try again.')
