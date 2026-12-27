@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -12,10 +13,12 @@ import pytest
 
 from toft.core import paths
 from toft.core.paths import (
+    at_rest,
     case_insensitive,
     has_streams,
     home_hidden,
     locate,
+    path_too_long,
     same_name_key,
     seen,
     shown_home,
@@ -294,6 +297,90 @@ def test_the_clock_is_read_before_the_file_is_looked_at(monkeypatch):
 
     before = seen(late)
     assert not before.surely(before)
+
+
+@pytest.mark.parametrize(
+    ("ago_s", "waited"),
+    [
+        (0.0001234, 0.02),  # a fine clock: its steps are shorter than that
+        (0.0300001, 0),
+        (-0.0100001, 0.03),  # this computer's clock is read in steps too
+        (-7.0000001, 0),  # a server's clock is ahead: a wait that long is worth nothing
+        (0, 2),  # no part of a second: a disk with steps of a second or two
+        (1, 1),
+        (2, 0),
+        (-1, 3),  # FAT rounds a time up
+        (-3, 0),
+    ],
+)
+def test_a_file_that_was_just_written_is_waited_for(monkeypatch, ago_s, waited):
+    clock, waits = [NOW], []
+    monkeypatch.setattr(time, "time_ns", lambda: clock[0])
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        clock[0] += round(seconds * S)
+
+    monkeypatch.setattr(time, "sleep", sleep)
+    at = NOW - round(ago_s * S)
+
+    def look() -> SimpleNamespace:  # its size is how often a wait let it be written to
+        return SimpleNamespace(
+            st_size=len(waits), st_mtime_ns=at, st_ctime_ns=0, st_dev=1, st_ino=1
+        )
+
+    assert at_rest(look).size == len(waits)  # it is looked at again after the wait
+    assert sum(waits) == pytest.approx(waited, abs=0.001)
+    at_rest(look)
+    assert len(waits) == (waited > 0)  # and is at rest now
+
+
+def test_the_wait_for_many_files_is_paid_once(coarse_disk, tmp_path):
+    files = [tmp_path / f"{n}.csv" for n in range(20)]
+    for file in files:
+        coarse_disk.save(file, b"x")
+    before = [at_rest(file.stat) for file in files]
+    assert coarse_disk.waited == [1.5]
+    for file, was in zip(files, before, strict=True):
+        coarse_disk.save(file, b"y")
+        assert was.moved(seen(file.stat))
+
+
+def writes(file: Path) -> None:
+    file.write_bytes(b"")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="how Windows says it")
+@pytest.mark.parametrize("on", [False, True], ids=["long paths off", "long paths on"])
+@pytest.mark.parametrize(
+    "act", [writes, os.mkdir, os.listdir, lambda file: shutil.copy(__file__, file),
+            lambda file: os.replace(__file__, file)],
+    ids=["open", "mkdir", "listdir", "copy", "replace"],
+)  # fmt: skip
+def test_a_path_past_the_limit_is_told_from_one_that_is_not_there(tmp_path, monkeypatch, act, on):
+    """With long paths off Windows says of it what it says of a folder that is not there, and
+    `open` not even that: no error of Windows' at all."""
+    monkeypatch.setattr(paths, "_takes_long_paths", lambda: on)
+    for name, long in (("d" * 200, True), ("d", False)):
+        with pytest.raises(FileNotFoundError) as refused:
+            act(tmp_path / name / ("x" * 60 if long else "x"))
+        assert path_too_long(refused.value) is (long and not on)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' long form")
+def test_a_path_in_the_long_form_is_never_too_long(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "_takes_long_paths", lambda: False)
+    with pytest.raises(FileNotFoundError) as refused:
+        writes(paths.long_form(tmp_path / ("d" * 200) / ("x" * 60)))
+    assert not path_too_long(refused.value)
+
+
+def test_a_name_longer_than_the_disk_takes_is_too_long(tmp_path):
+    if sys.platform == "win32":
+        pytest.skip("Windows has a limit for the whole path")
+    with pytest.raises(OSError) as refused:
+        writes(tmp_path / ("x" * 300))
+    assert path_too_long(refused.value)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="how Windows says where a file is")

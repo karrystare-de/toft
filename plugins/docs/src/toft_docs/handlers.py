@@ -19,6 +19,7 @@ from typing import Any
 
 from toft.contracts import Issue, Status
 from toft.core.ages import stamp
+from toft.core.catalog import brief_waits
 from toft.core.diff import text_diff
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import from_tenant, personal_part, refuse_change
@@ -90,6 +91,8 @@ from toft_docs.writing import (
 )
 
 type Report = dict[str, Any]
+
+PLACE_WAIT_MS = 100  # long enough for another's short write, and nobody notices it
 
 
 # -- making one -------------------------------------------------------------------------------
@@ -461,7 +464,8 @@ class Place(DocsChange):
     """Keep where the cursor of a document is, so that its page opens there the next time.
 
     As docs draft, it takes the id alone, adds nothing to run history and changes one row: two
-    numbers, and nothing of the text."""
+    numbers, and nothing of the text. One that can't be kept is given up almost at once: a page
+    sends the next one as the cursor rests again."""
 
     name = "docs.place"
     params_cls = PlaceParams
@@ -473,7 +477,7 @@ class Place(DocsChange):
         personal = personal_part(p.id)
         refuse_change(personal is not None and from_tenant(documents.tenant), self.name)
         id_ = p.id if personal is None else personal
-        with documents.to_write() as catalog:
+        with brief_waits(PLACE_WAIT_MS), documents.to_write() as catalog:
             if not catalog.set_place(id_, p.line, p.letter):
                 raise documents.not_found("", personal=False)
         return Outcome(report={"id": id_, "line": p.line, "letter": p.letter})

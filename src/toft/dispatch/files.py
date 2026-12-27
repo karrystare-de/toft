@@ -51,6 +51,7 @@ from toft.core.names import (
     name_problem,
 )
 from toft.core.params import Params
+from toft.core.paths import LONG_PATHS_HINT, path_too_long
 from toft.core.scoped_paths import OutsidePath, ScopedPath, relative_parts, scope_path
 from toft.dispatch.values import temp_scope
 
@@ -1075,15 +1076,17 @@ def staging_file(request: Request, name: str) -> ScopedPath:
 
 @contextmanager
 def onto_disk(staged: ScopedPath, name: str | None = None) -> Iterator[IO[bytes]]:
-    """`staged`, a file in the call's temp scope, open to write; a full disk is DISK_FULL,
-    naming the file (`name`: what the caller calls it, when that is not its own)."""
+    """`staged`, a file in the call's temp scope, open to write; a full disk is DISK_FULL, and a
+    path the system finds too long PATH_TOO_LONG, naming the file (`name`: what the caller calls
+    it, when that is not its own)."""
+    called = staged.name if name is None else name
     try:
         with staged.open("wb") as sink:
             yield sink
     except OSError as exc:
-        if exc.errno != errno.ENOSPC:
-            raise
-        raise disk_full(staged.name if name is None else name) from None
+        if exc.errno == errno.ENOSPC:
+            raise disk_full(called) from None
+        raise too_long(exc, f"{called} can't be written") or exc from None
 
 
 def disk_full(name: str) -> HandlerError:
@@ -1093,6 +1096,20 @@ def disk_full(name: str) -> HandlerError:
         "DISK_FULL",
         f"the disk filled up while writing {name}, which was not kept",
         "Free space on the disk that holds TOFT_HOME, then try again.",
+    )
+
+
+def too_long(exc: BaseException, said: str) -> HandlerError | None:
+    """PATH_TOO_LONG when `exc` is a path longer than the system allows (`path_too_long`: a deep
+    folder while Windows' long paths are off), None when it is anything else. `said`: what can't be
+    done for it."""
+    if not isinstance(exc, OSError) or not path_too_long(exc):
+        return None
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "PATH_TOO_LONG",
+        f"{said}: its path is longer than the system allows",
+        LONG_PATHS_HINT,
     )
 
 

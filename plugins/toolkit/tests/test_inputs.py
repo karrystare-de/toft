@@ -8,6 +8,9 @@ import sys
 
 import pytest
 
+from toft.core.errors import HandlerError
+from toft_toolkit import inputs
+
 from .toolkit_helpers import (
     error,
     folder,
@@ -69,6 +72,20 @@ def test_a_kit_that_changed_its_input_fails_with_nothing_placed(kits, start, nee
         assert "raw:in/a.csv" in e.message and "another program" in e.hint, how
         assert tree(folder(s, "work")) == {} and temp_scopes(s) == [], how
     left_nothing(s, "hunter2")
+
+
+def test_a_large_input_changed_within_a_step_of_its_disk_s_clock_is_told(tmp_path, coarse_disk):
+    """It has the size and the time it had, on a disk that keeps times in whole seconds; and only
+    a small one is compared by its content."""
+    paths = [tmp_path / name for name in ("a", "b")]
+    for path in paths:
+        coarse_disk.save(path, b"x" * (inputs.SMALL + 1))
+    given, level = inputs.Given("file", "name"), inputs.DEFAULT_LEVEL
+    files = [inputs.File(given, path, f"raw:{path.name}", path.name, level) for path in paths]
+    with pytest.raises(HandlerError) as told, inputs.kept(files, "reader"):
+        coarse_disk.save(paths[1], b"y" * (inputs.SMALL + 1))
+    assert told.value.code == "KIT_CHANGED_INPUT" and "raw:b changed" in told.value.message
+    assert coarse_disk.waited == [1.5]
 
 
 @PLACES
