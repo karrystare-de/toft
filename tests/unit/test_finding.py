@@ -26,6 +26,7 @@ FINDS: dict[str, dict[str, Any]] = {
     "artifacts.counts.text": {},
     "artifacts.find.name": {},
     "artifacts.find.text": {},
+    "artifacts.linkable.text": {},
     "artifacts.search.text": {},
     "docs.design_list.title": {},
     "docs.library_list.title": {},
@@ -48,7 +49,8 @@ FINDS: dict[str, dict[str, Any]] = {
     "work.search.text": {},
 }
 # where more than one thing is called so
-MANY = {"artifacts.counts": 6, "artifacts.find": 6, "artifacts.search": 6, "docs.list": 2}
+MANY = {"artifacts.counts": 6, "artifacts.find": 6, "artifacts.linkable": 6, "artifacts.search": 6,
+        "docs.list": 2}  # fmt: skip
 # and each that only looks as if it did: the name of one thing, or a pattern of names that another
 # system keeps, which has its own rule
 OTHERS = {

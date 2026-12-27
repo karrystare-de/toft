@@ -4,10 +4,6 @@ from __future__ import annotations
 
 import time
 
-import pytest
-
-from toft_docs.library_uses import AROUND, sentence
-
 from .conftest import new, ok
 from .library import PDF, PNG, put
 
@@ -63,24 +59,6 @@ def test_a_file_that_is_shown_many_times_says_how_often(s):
     new(s, "Plan", text="![[paper.pdf]]\n" * 50)
     ((one,),) = uses(s, paper, sentences=True).values()
     assert (one["times"], len(one["places"])) == (50, 20)
-
-
-@pytest.mark.parametrize(
-    ("before", "after", "said"),
-    [
-        ("One. Two of ", " here! Three.", ("Two of ", " here!")),
-        ("above\n- [ ] ask of ", "\nbelow", ("ask of ", "")),
-        ("> ## About ", " it", ("About ", " it")),
-        ("1. ", "", ("", "")),
-        ("v1.2 of ", " v1.3 ok", ("v1.2 of ", " v1.3 ok")),
-        ("x" * AROUND + "y", "z" * AROUND, ("..." + "x" * (AROUND - 1) + "y", "z" * AROUND)),
-        ("", "z" * (AROUND + 1), ("", "z" * AROUND + "...")),
-        ("- " * 40, "", ("", "")),
-    ],
-)
-def test_a_sentence_is_what_is_around_a_link_in_its_line(before, after, said):
-    text = f"{before}![[a]]{after}"
-    assert sentence(text, len(before), len(before) + 6) == said
 
 
 def test_a_list_of_many_files_is_read_at_once(s):

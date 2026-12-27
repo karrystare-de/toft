@@ -22,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, NamedTuple, Self, get_args
 
 from toft.artifacts.fields import has_tags
+from toft.artifacts.nearness import name_near
 from toft.core.ages import stamp
 from toft.core.catalog import Row
 from toft.core.search import (
@@ -525,6 +526,7 @@ MAY_BE_NONE = (
 )  # fmt: skip
 FUNCTIONS = (
     ("folded", 1, _folded), ("holds_tags", 2, _holds_tags), ("holds_words", 4, _holds_words),
+    ("name_near", 2, name_near),
 )  # fmt: skip
 
 
@@ -599,6 +601,14 @@ class Called:
 
     row: ArtifactRow
     had: bool
+
+
+@dataclass(frozen=True)
+class NearRow:
+    """An artifact whose name holds what is typed of one, and how near it is to that."""
+
+    row: ArtifactRow
+    near: int
 
 
 def _node(*, tags: str, **columns: Any) -> NodeRow:
@@ -720,6 +730,34 @@ class ArtifactCatalog(IndexedCatalog):
         )
         found = [SearchHit(_row(r), bool(r["as_typed"]), r["search_rank"]) for r in rows]
         return self.sure(found, typed)
+
+    def near(self, typed: str, f: Filter, limit: int) -> list[NearRow]:
+        """At most `limit` of the artifacts `f` narrows to whose name holds the words that are
+        `typed` of one, the nearest first (`toft.artifacts.nearness`), a document before another
+        type, then the newest change. It looks at each name there is."""
+        where, values = f.where()
+        order = "near, a.type != 'document', a.updated_at DESC, a.id DESC"
+        rows = self.query(  # most names are near when one letter is typed: few are read whole
+            "WITH named AS MATERIALIZED (SELECT id, type, updated_at, name_near(name, ?) AS near "
+            f"FROM artifacts WHERE {where}), "
+            f"first AS (SELECT * FROM named AS a WHERE near IS NOT NULL ORDER BY {order} LIMIT ?) "
+            f"SELECT {', '.join(f'a.{c}' for c in COLUMNS)}, near FROM first "
+            f"JOIN artifacts AS a ON a.id = first.id ORDER BY {order}",
+            (json.dumps(typed), *values, limit),
+        )
+        return [NearRow(_row(r), r["near"]) for r in rows]
+
+    def active_names(self, type_: str | None) -> list[tuple[str, str]]:
+        """The id and the name of each active artifact, or of each of `type_`."""
+        rows = self.query(
+            "SELECT id, name FROM artifacts WHERE status = 'active' AND (? IS NULL OR type = ?) "
+            "ORDER BY id",
+            (type_, type_),
+        )
+        return [(row["id"], row["name"]) for row in rows]
+
+    def with_ids(self, ids: Collection[str]) -> list[ArtifactRow]:
+        return self._rows("id IN (SELECT value FROM json_each(?))", (json.dumps(list(ids)),))
 
     def of_module(self, module: str) -> list[ArtifactRow]:
         return self._rows("module = ?", (module,))

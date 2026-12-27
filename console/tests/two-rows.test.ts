@@ -13,6 +13,8 @@ interface List {
   name: string
   at: string
   answers: Answers
+  /** What shows the list on that page. */
+  go?: (page: ShownPage) => Promise<unknown>
   /** What the buttons of two rows say. */
   says: [string, string]
   /** What each sends, and what is said to it. */
@@ -50,7 +52,10 @@ const given = (type: string, more: object = {}): Answers => ({
 })
 const theTasks = (body: object) => (body as { tasks: string[] }).tasks[0]
 const theThings = (body: object) => (body as { things: string[] }).things[0]
+const lost = REAL.documents.broken.places.find(({ why }) => why === 'trash')
 const secrets = ['dwh', 'partner']
+const PAPER = REAL.documents.document
+const [saying] = REAL.documents.unlinked.documents
 
 const LISTS: List[] = [
   {
@@ -88,6 +93,23 @@ const LISTS: List[] = [
     sends: [`${LEVEL}/tasks/status`, `${LEVEL}/tasks/status`], of: theTasks, told: REAL.tasks.done,
   },
   {
+    name: 'the texts that say a document’s title', at: `documents/${PAPER.id}`, answers: {
+      [`${LEVEL}/documents/words`]: REAL.documents.words, [`${LEVEL}/documents/${PAPER.id}`]: PAPER, [`${LEVEL}/artifacts/${PAPER.id}`]: REAL.documents.linked,
+      [`POST ${LEVEL}/artifacts/${PAPER.id}/visit`]: {}, [`${LEVEL}/documents/${PAPER.id}/unlinked`]: { ...REAL.documents.unlinked, documents: ['Plan', 'Runbook'].map((title, at) => ({ ...saying, title, id: `U${at}`, places: saying?.places.slice(0, 1) })) },
+    },
+    go: (page) => page.press('Alt+P'), says: ['Link it in Plan', 'Link it in Runbook'], sends: [`${LEVEL}/documents/U0/link_mention`, `${LEVEL}/documents/U1/link_mention`], told: REAL.documents.mentioned,
+  },
+  ...[
+    { name: 'the notes that a document’s links would lead to', says: ['New note “Ana”', 'New note “Bo”'], sends: [`${LEVEL}/documents/new`, `${LEVEL}/documents/new`], of: (body: object) => (body as { title: string }).title, broken: ['Ana', 'Bo'].map((title, letter) => ({ ...lost, letter, why: 'nobody', of: null, fixes: [], new: title })) },
+    { name: 'the documents in the trash that a document’s links lead to', says: ['Restore “Ana”', 'Restore “Bo”'], sends: [`${LEVEL}/documents/B0/restore`, `${LEVEL}/documents/B1/restore`], broken: ['Ana', 'Bo'].map((name, letter) => ({ ...lost, letter, why: 'trash', of: { ...lost?.of, name, id: `B${letter}`, type: 'document' }, fixes: [], new: null })) },
+  ].map(({ broken, says: [first = '', second = ''], sends: [one = '', other = ''], ...list }): List => ({
+    ...list, says: [first, second], sends: [one, other], at: `documents/${PAPER.id}`, answers: {
+      [`${LEVEL}/documents/words`]: REAL.documents.words, [`${LEVEL}/documents/${PAPER.id}`]: { ...PAPER, draft: false }, [`${LEVEL}/artifacts/${PAPER.id}`]: REAL.documents.linked,
+      [`POST ${LEVEL}/artifacts/${PAPER.id}/visit`]: {}, [`${LEVEL}/documents/${PAPER.id}/broken_links`]: { edit: PAPER.edit, places: broken, more: 0 },
+    },
+    go: (page) => page.press('Alt+L'), told: REAL.documents.made,
+  })),
+  {
     name: 'the subtasks of a task', at: `tasks/${steps.id}`, answers: { [`${LEVEL}/tasks/${steps.id}`]: { ...steps, subtasks: subs } }, says: ['Mark done: Ask Ana', 'Mark done: Ask Bo'],
     sends: [`${LEVEL}/tasks/status`, `${LEVEL}/tasks/status`], of: theTasks, told: REAL.tasks.done,
   },
@@ -115,7 +137,7 @@ const LISTS: List[] = [
 ]
 
 /** The list on a server that says of each change that it is done only when it is let (`go`). */
-async function slowly({ at, answers, sends, of = () => '', told = {} }: List) {
+async function slowly({ at, answers, go: show, sends, of = () => '', told = {} }: List) {
   const sent: string[] = []
   const waits: (() => void)[] = []
   const held = Object.fromEntries(sends.map((path) => [`POST ${path}`, ({ body }: Asked) => new Promise((done) => {
@@ -124,6 +146,7 @@ async function slowly({ at, answers, sends, of = () => '', told = {} }: List) {
   })]))
   const ended = { [`${LEVEL}/started/Z`]: { ended: true, run_id: 'R', status: 'success', report: { scope: 'old', path: null, kind: 'scope' }, errors: [], warnings: [], cut: {}, ...undoneBy() } }
   const page = await open(`/l/acme/${at}`, { ...answers, ...ended, ...held })
+  await show?.(page)
   return { page, sent, go: async () => { waits.shift()?.(); await settled() } }
 }
 const PRESSED = 'main button, main input[type=checkbox]'

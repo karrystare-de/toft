@@ -182,6 +182,25 @@ def test_searching_as_the_owner_types_and_following_a_link_add_no_run(real, made
     assert runs("acme") == before
 
 
+def test_what_a_link_may_name_is_asked_as_it_is_typed_and_adds_no_run(real, made):
+    before = runs("acme")
+
+    def offered(text: str, level: str = "acme", **more: Any) -> tuple[list[str], str | None]:
+        at = f"/api/levels/{level}/documents/{made['A']}/linkable"
+        said = real.post(at, {"text": text, **more})
+        assert said.status == 200, said.text
+        new = said.json()["new"]
+        return [one["link"] for one in said.json()["names"]], new and new["title"]
+
+    assert offered("") == (["Orders", "personal:Mine"], None)  # and not A itself, whose text it is
+    assert offered("o") == (["Orders"], "o")
+    assert offered("ORDERS") == (["Orders"], None)
+    assert offered("O", shown=True) == ([], None)
+    assert offered("Order", level="beta") == ([], "Order")
+    assert offered("@last") == ([], None)  # it is text, and never a word of a console: no title
+    assert runs("acme") == before
+
+
 def test_a_link_says_what_it_names(real, made):
     def names(target: str, doc: str = made["A"], level: str = "acme") -> Any:
         said = real.post(f"/api/levels/{level}/documents/{doc}/follow", {"target": target})

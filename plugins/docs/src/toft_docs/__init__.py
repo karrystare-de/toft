@@ -4,6 +4,8 @@ in the docs catalog with every version of it, written, compared, archived and de
 from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource, Staged
+from toft_docs.backlinks import HANDLERS as BACKLINKS
+from toft_docs.broken import HANDLERS as BROKEN
 from toft_docs.carrying import HANDLERS as CARRYING
 from toft_docs.catalog import DocsCatalog
 from toft_docs.configs import DocsConfig
@@ -14,6 +16,7 @@ from toft_docs.designs import HANDLERS as DESIGNS
 from toft_docs.doctor import Doctor
 from toft_docs.editing import Edit
 from toft_docs.entries import HANDLERS as ENTRIES
+from toft_docs.first_lines import HANDLERS as FIRST_LINES
 from toft_docs.handlers import HANDLERS
 from toft_docs.kinds import KINDS, STAGE
 from toft_docs.level_templates import TEMPLATE_TYPE
@@ -35,6 +38,7 @@ from toft_docs.tally import TALLIED, TallyDocuments
 from toft_docs.trash import HANDLERS as TRASH
 from toft_docs.undoing import Undo, Undoable, UndoRefused
 from toft_docs.unfinished import Unfinished
+from toft_docs.unlinked import HANDLERS as UNLINKED
 from toft_docs.unsaved import LIBRARY as SCOPE
 from toft_docs.whereabouts import WhereIs
 from toft_docs.written import HANDLERS as WRITTEN
@@ -64,6 +68,10 @@ MODULE = ModuleSpec(
         *LIBRARY_SHOWN,
         *LIBRARY_TRASH,
         *LIBRARY_USES,
+        *BACKLINKS,
+        *UNLINKED,
+        *FIRST_LINES,
+        *BROKEN,
         Undo,
         Undoable,
         UndoRefused,

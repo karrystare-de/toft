@@ -565,12 +565,35 @@ def documents(browser: Browser) -> dict[str, Any]:
         "linked": browser.get(f"/api/levels/acme/artifacts/{doc}").json(),
         "followed": post(f"{naming['id']}/follow", target=link[2:-2]),
         "named_nothing": post(f"{naming['id']}/follow", target="Nobody"),
+        "preview": post(f"{naming['id']}/preview", target=link[2:-2]),
+        "preview_nothing": post(f"{naming['id']}/preview", target="Nobody"),
+        "backlinks": post(f"{doc}/backlinks", sources=[naming["id"]]),
+        "linkable": post(f"{naming['id']}/linkable", text="keep"),
         "named": post(f"{doc}/name_version", of_version=1, name="as sent"),
     }
     renamed = post(f"{doc}/rename", to="Keep orders")
     writing = {"base": naming["edit"], "writer": "w", "number": 1}
     drafted = post(f"{naming['id']}/draft", text=f"See {link}. More.", **writing)
-    return {**said, "renamed": renamed, "reworded": drafted}
+    slot = post("new", title="Restart slot")["id"]
+    text = "First the restart slot. Then <i>restart slot</i>, and more.\n"
+    says = post("new", title="On <i>call</i>", text=text)["id"]
+    unlinked = get(f"/{slot}/unlinked")
+    place = unlinked["documents"][0]["places"][0]
+    words = {"to": slot, "edit": 1, "start": place["start"], "end": place["end"]}
+    lost = (
+        "[[Keep <b>ordres</b>#Keep|so]], [[Keep <b>orders</b>#Kept]], [[Nobody]], [[Old <i>x</i>]]"
+    )
+    post(f"{post('new', title='Old <i>x</i>')['id']}/delete")
+    wrong = post("new", title="On links", text=f"# On links\n\nSee {lost} and ![[plan.png]].\n")
+    return {
+        **said,
+        "renamed": renamed,
+        "reworded": drafted,
+        "unlinked": unlinked,
+        "broken": get(f"/{wrong['id']}/broken_links"),
+        "mentioned": post(f"{says}/link_mention", **words),
+        "mention_changed": post(f"{says}/link_mention", **words),
+    }
 
 
 def designs_of(browser: Browser) -> dict[str, Any]:

@@ -96,6 +96,30 @@ describe('what links to a document', () => {
     await page.press('Alt+M')
     expect(page.all('.backlinks li')).toHaveLength(1000)
   })
+  it('has the sentence around each link, two of them on two lines, and only of what a text says', async () => {
+    const SAID = `POST ${LEVEL}/documents/${ID}/backlinks`
+    const place = (before: string, link: string, after: string) => ({ before, link, after, shows: false })
+    const page = await show({
+      [`${LEVEL}/artifacts/${ID}`]: linked([link('A'), link('B', { type: 'related_to' }), link('T', { type: 'explains', end_type: 'task', kind: null }), link('personal:P', { status: 'unread' })]),
+      [SAID]: { sources: { A: { places: [place('It reads ', '[[Keep\u202e]]', ' at night.'), place('', '[[Keep|it]]', ' too')], times: 25 } } },
+    })
+    expect(page.of('/backlinks', 'POST').map(({ body }) => body)).toEqual([{ sources: ['A'] }])
+    expect(page.all('.backlinks .place').map((one) => one.textContent)).toEqual(['It reads [[Keep⟨202E⟩]] at night.', '[[Keep|it]] too'])
+    expect(page.all('.backlinks mark').map((one) => one.textContent)).toEqual(['[[Keep⟨202E⟩]]', '[[Keep|it]]'])
+    expect(page.all('.backlinks li')[0]?.textContent).toContain('and 23 more times in it')
+  })
+  it('is asked for its sentences a hundred at a time, for those that show', async () => {
+    const page = await show({ [`${LEVEL}/artifacts/${ID}`]: linked(Array.from({ length: 1000 }, (_, i) => link(`D${i}`))) })
+    const many = () => page.of('/backlinks', 'POST').map(({ body }) => (body as { sources: string[] }).sources.length)
+    expect(many()).toEqual([100])
+    await page.press('Alt+M')
+    await settled()
+    expect(many()).toEqual([100, ...Array<number>(10).fill(100)])
+  })
+  it('has the server’s own words for it', async () => {
+    const page = await show({ [`POST ${LEVEL}/documents/${ID}/backlinks`]: DOCS.backlinks })
+    expect(page.all('.backlinks .place').map((one) => one.textContent)).toEqual(['See [[Keep <b>orders</b>#Keep]].'])
+  })
   it('says that there is none yet, and why it can’t be told', async () => {
     const page = await show({ [`${LEVEL}/artifacts/${ID}`]: linked([]) })
     expect(page.the('.document-panel', '').textContent).toContain('Nothing links here yet')
@@ -279,7 +303,7 @@ it('lines that were carried over into a log while its page was typed in are told
   editor(page).dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' })
   await later(2500)
   expect(editor(page).state.doc.line(1).text).toBe('- [ ] Ask Ana')
-  expect(page.the('.notice', '').textContent).toContain('A line was carried over into this text, taken out of it or ticked, elsewhere: what you typed has that too.')
+  expect(page.the('.notice', '').textContent).toContain('A line was carried over into this text, taken out of it or ticked, or a name in it was made a link, elsewhere: what you typed has that too.')
   expect(page.text).not.toContain('another title now')
 })
 

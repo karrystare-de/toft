@@ -580,6 +580,12 @@ aside.document-panel { width: 320px; padding: 12px; gap: 10px; border-left: 1px 
 .backlinks { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .backlinks li { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); overflow-wrap: anywhere; }
 .backlinks .grow { flex: 1 1 140px; }
+.backlinks .place { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.backlinks mark { padding: 0; background: none; color: var(--accent-strong); font-weight: 600; }
+.unlinked mark { color: var(--ink); text-decoration: underline dotted; text-underline-offset: 3px; }
+.broken-links { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.broken-links mark { color: var(--bad); }
+.broken-links .button.small { height: auto; min-height: 24px; white-space: normal; text-align: left; }
 .version { padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); overflow-wrap: anywhere; }
 .version > label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
 .version-mark { padding: 4px 0 0 22px; }
