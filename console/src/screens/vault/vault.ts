@@ -53,7 +53,7 @@ export const isTesting = (level: string, name: string): boolean => testing.has(k
 /** What is done with a profile of `level`; `then` shows what there is now. */
 export function useActs(level: () => string, then: () => Promise<unknown>) {
   const router = useRouter()
-  const { alone, making } = useOneAtATime()
+  const { aloneOf, makingOf } = useOneAtATime()
   /** A test that uses production is asked about, with what the server says it uses. That takes a
    * moment, after which nobody knows any more what was pressed (`by`): it has the focus after. */
   const asking = shallowRef<{ one: Profile; asks: string[]; by: HTMLElement | null } | null>(null)
@@ -96,8 +96,9 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
     else tell(`${name} is good: it ${{ set: 'logged in and ', needs_none: 'opened and ' }[one.secret as string] ?? ''}answered`, { act, warnings })
   }
 
-  /** Put its secret on the clipboard of the computer that the console runs on, which is this one. */
-  const copy = (one: Profile) => alone(async () => {
+  /** Put its secret on the clipboard of the computer that the console runs on, which is this one. Of two that
+   * are pressed quickly, it holds the second. */
+  const copy = (one: Profile) => aloneOf(one.name, async () => {
     const there = level()
     let said: Copied | undefined
     const done = await attempt(async () => (said = await post<Copied>(inVault(there, 'profile', one.name, 'copy'))), (failure) => {
@@ -109,7 +110,7 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
 
   /** Whether it was archived: its name has no profile then. Its secret goes with it, so nothing brings
    * it back. Its id says which one is meant: this page may be older than what has the name now. */
-  const archive = (one: Profile) => alone(async () => {
+  const archive = (one: Profile) => aloneOf(one.name, async () => {
     const there = level()
     let said: (Changed & Told) | undefined
     const done = await attempt(async () => (said = await post<Changed & Told>(inVault(there, 'profile', one.name, 'archive'), { id: one.id })))
@@ -138,5 +139,5 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
     else tell(`Added ${name}${said.has_secret === false ? ', with no secret: give it one if it needs one' : '. Test it to see that it answers'}`, { act, warnings })
     return said
   }
-  return { test, asking, unask, copy, archive, keep, making }
+  return { test, asking, unask, copy, archive, keep, makingOf }
 }

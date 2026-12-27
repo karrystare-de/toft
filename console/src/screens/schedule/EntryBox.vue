@@ -403,7 +403,7 @@ const own = computed(() => found.value?.days ?? [])
       <KeyButton v-if="found && !fixed" act="remove" look="danger" :unavailable="making" @press="isSeries && found.on ? (removing = true) : take(isSeries ? 'every' : null)">Remove</KeyButton>
       <span class="grow" />
       <KeyButton v-if="draft.text && isOpen && !fixed" act="discard" @press="discard">Discard</KeyButton>
-      <KeyButton v-if="picking" alike @press="leave">Close</KeyButton>
+      <KeyButton v-if="picking" alike data-way-out @press="leave">Close</KeyButton>
       <KeyButton v-else act="cancel" @press="leave">Close</KeyButton>
       <KeyButton v-if="isOpen && !fixed" act="doIt" look="main" :unavailable="cannot" @press="save">{{ isNew ? 'Add it' : 'Save' }}</KeyButton>
     </div>

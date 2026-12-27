@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // What belongs to an initiative besides its tasks, by what it is, and a line that links more.
-import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
@@ -19,6 +19,7 @@ const props = defineProps<{
   /** Why nothing of it can be changed here. */
   fixed: string | null
   making: string | null
+  makingOf: (id: string) => string | null
   link: (thing: { id: string; name: string }) => Promise<boolean>
   unlink: (thing: { id: string }) => Promise<boolean>
 }>()
@@ -37,12 +38,6 @@ async function add(thing: { id: string; name: string }): Promise<void> {
   if (await props.link(thing)) await close()
 }
 const box = useTemplateRef('box')
-const going = shallowRef<string | null>(null)
-async function drop(id: string): Promise<void> {
-  going.value = id
-  await props.unlink({ id })
-  going.value = null
-}
 followLost(() => props.one, () => box.value) // the button goes with its line
 const openThing = (thing: Thing) => openIn(props.level, thing)
 </script>
@@ -67,7 +62,7 @@ const openThing = (thing: Thing) => openIn(props.level, thing)
             <template v-if="isPersonals(thing) && !isPersonals(one)">{{ ' ' }}<LevelDot personal /></template>
             {{ ' ' }}<span class="muted small">{{ aboutThing(thing) }}</span>
           </span>
-          <KeyButton v-if="!fixed" alike look="bare" :label="`Take ${nameOf(thing)} out of this initiative`" :unavailable="going ? 'It is being taken out' : null" @press="drop(thing.id)">×</KeyButton>
+          <KeyButton v-if="!fixed" alike look="bare" :label="`Take ${nameOf(thing)} out of this initiative`" :unavailable="makingOf(thing.id)" @press="unlink(thing)">×</KeyButton>
         </div>
       </div>
     </div>
@@ -84,7 +79,7 @@ const openThing = (thing: Thing) => openIn(props.level, thing)
                 <span v-else class="mono">{{ run.run_id }}</span>{{ ' ' }}<span class="muted">{{ visible(run.about ?? '') }}</span>
               </td>
               <td :title="wholeMoment(run.started_at)">{{ startedAt(run.started_at) }}</td>
-              <td><KeyButton v-if="!fixed" alike look="bare" :label="`Take the run ${visible(run.operation ?? run.run_id)} out of this initiative`" :unavailable="going ? 'It is being taken out' : null" @press="drop(`run:${run.run_id}`)">×</KeyButton></td>
+              <td><KeyButton v-if="!fixed" alike look="bare" :label="`Take the run ${visible(run.operation ?? run.run_id)} out of this initiative`" :unavailable="makingOf(`run:${run.run_id}`)" @press="unlink({ id: `run:${run.run_id}` })">×</KeyButton></td>
             </tr>
           </tbody>
         </table>

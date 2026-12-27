@@ -612,6 +612,7 @@ class ResolvePath(StorageHandler):
     params_cls = PathParams
     safety_tier = "S0"  # a read; a path to write is refused below where the tenant is
     changes_with = ("--write",)
+    warns_caller = True  # that the scope it made has no artifact: its caller asked for a folder
 
     def on_handle(self, request: Request) -> Outcome:
         p: PathParams | ReadPathParams = request.params

@@ -3,15 +3,16 @@
 import { nextTick, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
-import type { Change } from '../../changes'
+import type { Changes } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
+import { focusIfLost } from '../../focus'
 import { attempt } from '../../notices'
 import { visible } from '../../text'
 import NameForm from './NameForm.vue'
 import type { ArtifactCount } from './shapes'
 
 const props = defineProps<{
-  level: string; id: string; tags: string[]; fixed: string | null; change: Change
+  level: string; id: string; tags: string[]; fixed: string | null; changes: Changes
   /** The address of all there is with a tag, where a page has one. */
   of?: (tag: string) => string
 }>()
@@ -33,11 +34,12 @@ async function start(): Promise<void> {
 }
 async function tag(text: string): Promise<void> {
   const name = text.replace(/^#/, '')
-  if (await props.change(['artifacts', props.id, 'tag'], { tags: [name] }, `Tagged #${name} (artifacts.tag).`)) await close()
+  if (await props.changes.change(['artifacts', props.id, 'tag'], { tags: [name] }, `Tagged #${name} (artifacts.tag).`)) await close()
 }
 async function untag(name: string): Promise<void> {
-  await props.change(['artifacts', props.id, 'untag'], { tags: [name] }, `Removed the tag #${name} (artifacts.untag).`)
-  tagButton.value?.focus()
+  await props.changes.changeOf(`#${name}`, ['artifacts', props.id, 'untag'], { tags: [name] }, `Removed the tag #${name} (artifacts.untag).`)
+  await nextTick()
+  focusIfLost(tagButton.value) // the button is gone with its tag
 }
 </script>
 
@@ -46,7 +48,7 @@ async function untag(name: string): Promise<void> {
     <span class="muted">Tags</span>
     <span v-for="name in tags" :key="name" class="tag">
       {{ of ? '' : `#${visible(name)}` }}<RouterLink v-if="of" :to="of(name)">#{{ visible(name) }}<span class="hidden">: every file with this tag</span></RouterLink>
-      <KeyButton v-if="!fixed" alike look="bare" :label="`Remove the tag ${visible(name)}`" @press="untag(name)">×</KeyButton>
+      <KeyButton v-if="!fixed" alike look="bare" :label="`Remove the tag ${visible(name)}`" :unavailable="changes.makingOf(`#${name}`)" @press="untag(name)">×</KeyButton>
     </span>
     <span v-if="!tags.length && !tagging" class="muted">none</span>
     <NameForm v-if="tagging" label="A tag; it may be nested: orders/daily" does="Add tag" :suggestions="known" :maxlength="100" @save="tag" @cancel="close" />

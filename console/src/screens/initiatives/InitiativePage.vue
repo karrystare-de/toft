@@ -60,18 +60,19 @@ const fixed = computed(() => (one.value ? fixedAt(props.level, one.value) : null
 /** The same of what is done to one that is archived too: bringing it back. */
 const stopped = computed(() => (one.value ? fixedAt(props.level, { ...one.value, archived: false }) : null))
 
-const { change, inTurn, making } = useChanges(() => props.level, now)
+const changes = useChanges(() => props.level, now)
+const { change, changeOf, inTurn, making, makingOf } = changes
 const at = (...path: string[]) => ['initiatives', one.value?.id ?? props.id, ...path]
 const setStatus = (to: Status) => change<StatusSet>(at('status'), { status: to }, saidOfStatus)
 const toggle = (task: TaskLine) =>
-  change<TasksSet>(['tasks', 'status'], { status: isClosed(task) ? 'open' : 'done', tasks: [task.id] }, (answer) => saidOfTasks(answer, today.value))
+  changeOf<TasksSet>(task.id, ['tasks', 'status'], { status: isClosed(task) ? 'open' : 'done', tasks: [task.id] }, (answer) => saidOfTasks(answer, today.value))
 /** One that is refused is named: its reader may have left the field it would come back to. */
 const add = (typed: Typed) => inTurn<Added>(
   ['tasks', 'add'], { ...typed, initiative: one.value?.id }, (answer) => saidOfAdded(answer, today.value),
   notAdded(typed.line),
 )
 const link = (thing: { id: string }) => change<Linked>(at('link'), { things: [thing.id] }, saidOfLink)
-const unlink = (thing: { id: string }) => change<Linked>(at('unlink'), { things: [thing.id] }, saidOfUnlink)
+const unlink = (thing: { id: string }) => changeOf<Linked>(thing.id, at('unlink'), { things: [thing.id] }, saidOfUnlink)
 const archive = () => change(
   ['artifacts', one.value?.id ?? '', 'status'], { status: one.value?.archived ? 'active' : 'archived' },
   one.value?.archived ? `${quoted(title.value)} is back in the list (artifacts.set_status).` : `Archived ${quoted(title.value)}: it is out of the list, and its links stay (artifacts.set_status).`,
@@ -153,7 +154,7 @@ const facts = computed(() => {
       </div>
       <div class="cards">
         <div class="stack double-card">
-          <ThingsCard :level="level" :one="one" :fixed="fixed" :making="making" :link="link" :unlink="unlink" />
+          <ThingsCard :level="level" :one="one" :fixed="fixed" :making="making" :making-of="makingOf" :link="link" :unlink="unlink" />
         </div>
         <div class="stack">
           <section class="card" aria-label="Status and dates">
@@ -168,7 +169,7 @@ const facts = computed(() => {
           <section class="card" aria-label="Details">
             <h2>Details</h2>
             <dl><template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd :class="{ mono: fact === 'Id' }">{{ value }}</dd></template></dl>
-            <TagsRow :id="one.id" :level="level" :tags="one.tags" :fixed="fixed" :change="change" />
+            <TagsRow :id="one.id" :level="level" :tags="one.tags" :fixed="fixed" :changes="changes" />
           </section>
         </div>
       </div>

@@ -70,7 +70,8 @@ const lost = computed(() => ({
   there: null, trash: 'It is in the trash: restore it first', gone: 'It is gone for good', away: 'It is not there any more',
 }[at.value?.state ?? 'there']))
 
-const { change, making } = useChanges(() => props.level, now)
+const changes = useChanges(() => props.level, now)
+const { change, making } = changes
 const superseding = ref(false)
 const supersedeButton = useTemplateRef('supersedeButton')
 const adding = ref(false)
@@ -145,14 +146,14 @@ const facts = computed(() => {
       <SupersedeForm v-if="superseding" :level="level" :artifact="artifact" @pick="supersede" @cancel="superseding = false" />
       <div class="cards">
         <div class="stack double-card">
-          <DescriptionCard :level="level" :artifact="artifact" :fixed="fixed" :change="change" :then="now" />
-          <LinksCard v-model:adding="adding" :level="level" :artifact="artifact" :links="page?.links ?? []" :types="words.links" :fixed="fixed" :change="change" />
+          <DescriptionCard :level="level" :artifact="artifact" :fixed="fixed" :changes="changes" :then="now" />
+          <LinksCard v-model:adding="adding" :level="level" :artifact="artifact" :links="page?.links ?? []" :types="words.links" :fixed="fixed" :changes="changes" />
           <GraphCard :id="artifact.id" :level="level" :name="artifact.name" :links="page?.links ?? null" />
           <TouchedBy :id="artifact.id" :level="level" :name="artifact.name" />
         </div>
         <section class="card" aria-label="Details">
           <h2>Details</h2>
-          <InitiativeField v-if="artifact.type !== 'initiative'" :id="artifact.id" :level="level" :page="page" :fixed="fixed" :making="making" :change="change" />
+          <InitiativeField v-if="artifact.type !== 'initiative'" :id="artifact.id" :level="level" :page="page" :fixed="fixed" :making="making" :changes="changes" />
           <StageField :artifact="artifact" :stages="words.stages" :unfinished="page?.unfinished ?? []" :fixed="fixed ?? (active ? null : lost)" :change="change" :making="making" />
           <dl>
             <template v-if="artifact.superseded_by">

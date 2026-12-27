@@ -309,7 +309,9 @@ class _Frame:
     called at. `bounds`: what main's plan of the call allows its handler
     (`Handler.planned_in_main`); None when it had none. `telling`: how telling of its end goes.
     `at`: the call's one time (`Dispatcher.call_time`), and `days`: its params that have a day
-    nobody gave it now: that one (`toft.core.params.on_day`), or the one it had before."""
+    nobody gave it now: that one (`toft.core.params.on_day`), or the one it had before. `notes`:
+    warnings for its result that its handler does not give: what went wrong around the call, though
+    not in it, and what a child told its caller of (`Handler.warns_caller`)."""
 
     runs: tuple[str, ...]
     recorded: tuple[str, ...]
@@ -326,6 +328,7 @@ class _Frame:
     telling: _Telling = field(default_factory=_Telling, compare=False)
     at: datetime = field(default_factory=local_now)
     days: frozenset[str] = frozenset()
+    notes: list[Issue] = field(default_factory=list, compare=False)
 
     def log(self) -> RunLog | None:
         """The call's log, for the run that keeps it."""
@@ -1334,7 +1337,7 @@ class Dispatcher:
         token = self._frame.set(frame)
         try:
             with contextlib.nullcontext() if own is not None else _caught(frame, joined=True):
-                return self._dispatch(
+                result = self._dispatch(
                     operation,
                     value,
                     caller=caller,
@@ -1344,6 +1347,9 @@ class Dispatcher:
                     quiet=quiet,
                     kept_days=kept_days,
                 )
+            if result.warnings and frame is not None and self.handler_for(operation).warns_caller:
+                frame.notes.extend(result.warnings)
+            return result
         finally:
             self._frame.reset(token)
 
@@ -1370,7 +1376,9 @@ class Dispatcher:
         """The result of running the request, a failure included; the end of a planned call
         written (`_end`), whatever ended it."""
         run_id, operation = request.run_id, request.operation
-        notes: list[Issue] = []  # what went wrong around the call, though not in it
+        frame = self._frame.get()
+        assert frame is not None  # `_dispatch` runs every call in one
+        notes = frame.notes
         ending = Ending()  # what its plan says its end is told, when it says so
         if cls.ends_with is not None:
             ending.begin = functools.partial(self._begin, cls, request, ending, notes)

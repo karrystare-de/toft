@@ -72,6 +72,7 @@ export interface Whole extends Known {
   updated_at: string
   description: string
 }
+export type Sub = Whole['subtasks'][number]
 /** What a change to many says, and what a dry run says it would. */
 interface ManySet<Line> {
   changed: number

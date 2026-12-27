@@ -47,7 +47,7 @@ useTitle(() => one.value?.name)
 useVisit(props.level, () => one.value?.artifact_id)
 const { forms } = useForms(level)
 useClipboard(level)
-const { test, asking, unask, copy, archive, keep, making } = useActs(level, now)
+const { test, asking, unask, copy, archive, keep, makingOf } = useActs(level, now)
 
 const fixed = computed(() => notActive(props.level))
 const prod = computed(() => !!one.value && isProd(one.value))
@@ -151,7 +151,7 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
         </div>
         <template v-if="!one.archived_at && !fixed">
           <KeyButton act="edit" :unavailable="cannotForm" @press="form = { was: one }">Edit</KeyButton>
-          <KeyButton act="remove" look="danger" :unavailable="making" @press="archiving = true">Archive</KeyButton>
+          <KeyButton act="remove" look="danger" :unavailable="makingOf(one.name)" @press="archiving = true">Archive</KeyButton>
         </template>
       </div>
       <section v-if="!one.archived_at && verdict" class="card vault-verdict" :class="`told-${verdict.look}`" aria-label="Its last test">
@@ -193,7 +193,7 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
           </section>
         </div>
         <div class="stack">
-          <SecretCard :level="level()" :one="one" :what="platform?.form.secret ?? null" :fixed="fixed" :making="making" :cannot-give="cannotForm" @copy="copy(one)" @give="form = { was: one, secret: true }" />
+          <SecretCard :level="level()" :one="one" :what="platform?.form.secret ?? null" :fixed="fixed" :making="makingOf(one.name)" :cannot-give="cannotForm" @copy="copy(one)" @give="form = { was: one, secret: true }" />
           <section class="card flush" aria-label="Latest runs">
             <div class="card-head"><h2>Latest runs</h2></div>
             <ul v-if="page.runs.length" class="vault-list">

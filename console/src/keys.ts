@@ -370,7 +370,8 @@ function endNext(): void {
   was?.end()
 }
 let wayOut = false
-/** Whether the last thing that the reader pressed is what leaves a box as it is: Esc, or the button that has it. */
+/** Whether the last thing that the reader pressed is what leaves a box as it is: Esc, or the button that has it.
+ * One that does so while Esc is another's is marked with `data-way-out`. */
 export const isWayOut = (): boolean => wayOut
 function heard(event: KeyboardEvent): void {
   if (/^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/.test(event.key)) return // not pressed for itself
@@ -396,14 +397,15 @@ function heard(event: KeyboardEvent): void {
   if (was === 'none') unheard(event)
 }
 function clickedTwice(event: MouseEvent): void {
-  if (!isSecondClick(event)) return void (wayOut = event.target instanceof Element && !!event.target.closest('[aria-keyshortcuts=Escape]'))
+  if (!isSecondClick(event)) {
+    presses += 1 // the mouse's, and that of Enter on a button, which no pointer goes before
+    wayOut = event.target instanceof Element && !!event.target.closest('[aria-keyshortcuts=Escape], [data-way-out]')
+    return
+  }
   event.preventDefault()
   event.stopImmediatePropagation()
 }
-const pointed = (event: Event) => {
-  presses += 1
-  clicked(event.composedPath()[0])
-}
+const pointed = (event: Event) => clicked(event.composedPath()[0])
 function moved(event: FocusEvent): void {
   cameTo(event.composedPath()[0])
   if (next && (!isAble(next.by) || isKept(next.by, event.composedPath()[0]))) endNext()

@@ -381,6 +381,27 @@ describe('an entry whose place is taken', () => {
     await page.click(document.activeElement as HTMLElement)
     expect(names(page)).toHaveLength(0)
   })
+  it('waits for its scope when that is on its way by its own row', async () => {
+    const start = `POST ${LEVEL}/commands/storage.restore/start`
+    const { now, calls, answers } = consoleWith([{ ...OLD, name: 'work/raw/a.csv' }, SCOPE], { [`${TRASH}/T1/place`]: { free: null, scope_trash_id: 'T2' } },
+      ({ params }) => (params.trash_id === 'T1' && now.trash.some(({ trash_id }) => trash_id === 'T2') ? MISSING : undefined))
+    const page = await open(AT, answers)
+    await page.click(restoreOf(page, 'work/raw/a.csv'))
+    await later(500)
+    const answer = answers[start] as (asked: Asked) => unknown
+    let done = () => {}
+    page.answers[start] = async (asked: Asked) => { await new Promise<void>((give) => { done = give }); return answer(asked) }
+    const [own] = page.all('.trash-entry').filter((one) => one.textContent?.includes('5.0 KiB')).map((one) => one.querySelector('button'))
+    await page.click(own as HTMLElement)
+    const scopeFirst = page.the('.trash-refused button', 'Restore the scope first')
+    expect(scopeFirst.getAttribute('aria-disabled')).toBe('true')
+    await page.click(scopeFirst)
+    done()
+    await settled()
+    expect(calls.map(({ params }) => params.trash_id)).toEqual(['T1', 'T2'])
+    expect(names(page)).toEqual(['work/raw/a.csv'])
+    expect(page.all('.trash-refused')).toHaveLength(0)
+  })
   it('says so when its scope was restored by somebody else, and offers that no more', async () => {
     const gone = { code: 'TRASH_NOT_FOUND', message: 'nothing in the trash has this id', hint: 'toft storage trash lists it.' }
     const { now, answers } = consoleWith([{ ...OLD, name: 'work/raw/a.csv' }, SCOPE], { [`${TRASH}/T1/place`]: { free: null, scope_trash_id: 'T2' } }, ({ params }) => (params.trash_id === 'T1' ? MISSING : gone))
@@ -404,6 +425,29 @@ describe('an entry whose place is taken', () => {
     await page.press('Enter')
     expect(calls.at(-1)?.params).toEqual({ trash_id: 'T1' })
     expect(notice.value?.text).toBe('old-exports/november.csv is back where it was (storage.restore).')
+  })
+  it('is still asked about when another row was pressed right after it, and came back', async () => {
+    const { calls, answers } = taken()
+    const page = await open(AT, answers)
+    restoreOf(page, OLD.name).click()
+    await page.click(restoreOf(page, LINK.name))
+    expect(calls.map(({ params }) => params.trash_id)).toEqual(['T1', 'T4'])
+    expect(names(page)).toEqual([OLD.name, SCOPE.name, TABLE.name])
+    expect(page.the('.trash-refused', 'RESTORE_CONFLICT').textContent).toContain(TAKEN.message)
+    expect((document.activeElement as HTMLInputElement).value).toBe('november-2.csv')
+    await later(500)
+    await page.click(restoreOf(page, SCOPE.name)) // its reader goes on with another one
+    expect(page.all('.trash-refused')).toHaveLength(0)
+  })
+  it('asks about the first of two, and says by name that the other was not restored either', async () => {
+    const { calls, answers } = consoleWith(FOUR, { [`${TRASH}/T1/place`]: REAL.trash.place }, ({ params }) => (params.trash_id === 'T1' ? TAKEN : MISSING))
+    const page = await open(AT, answers)
+    restoreOf(page, OLD.name).click()
+    await page.click(restoreOf(page, LINK.name))
+    expect(calls).toHaveLength(2)
+    expect(page.all('.trash-refused')).toHaveLength(1)
+    expect(page.all('.trash-refused')[0]?.textContent).toContain(TAKEN.message)
+    expect(notice.value).toMatchObject({ text: `files/december was not restored: ${MISSING.message}`, failed: true })
   })
   it('says why without help when no other name or scope would help', async () => {
     const { answers } = consoleWith(FOUR, { [`${TRASH}/T3/place`]: refused(403, 'PATH_OUTSIDE_SCOPE', 'it leads out', 'Look at it.') }, () => TAKEN)

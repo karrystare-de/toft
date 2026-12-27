@@ -3,14 +3,14 @@
 import { computed, ref, useTemplateRef } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
 import TextForm from '../../components/TextForm.vue'
-import type { Change } from '../../changes'
+import type { Changes } from '../../changes'
 import { focusIfLost } from '../../focus'
 import { visible } from '../../text'
 import { describing } from './describing'
 import type { Artifact } from './shapes'
 import TagsRow from './TagsRow.vue'
 
-const props = defineProps<{ level: string; artifact: Artifact; fixed: string | null; change: Change; then: () => unknown }>()
+const props = defineProps<{ level: string; artifact: Artifact; fixed: string | null; changes: Changes; then: () => unknown }>()
 const editing = ref(false)
 const editButton = useTemplateRef('editButton')
 const place = computed(() => describing(props.level, props.artifact.id, props.artifact.name))
@@ -30,6 +30,6 @@ const place = computed(() => describing(props.level, props.artifact.id, props.ar
       <p v-if="artifact.description" class="described">{{ visible(artifact.description) }}</p>
       <p v-else class="muted">No description yet{{ fixed ? '' : ': Edit adds one, and search finds its words' }}.</p>
     </template>
-    <TagsRow :id="artifact.id" :level="level" :tags="artifact.tags" :fixed="fixed" :change="change" />
+    <TagsRow :id="artifact.id" :level="level" :tags="artifact.tags" :fixed="fixed" :changes="changes" />
   </section>
 </template>

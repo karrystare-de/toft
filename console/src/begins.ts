@@ -3,11 +3,15 @@
 // nothing is made by the Enter that picks one, and what a form asks for, it asks here too. One that has no
 // `press` only opens its page.
 // To add one, give its line here: `tests/begins.test.ts` holds each to its page.
+import { draftOf } from './drafts'
 import { single } from './goto'
 import { type Wanted } from './keys'
 import { notActive, pageIn } from './levels'
 import { folded } from './marks'
+import type { Words } from './notices'
 import { takeNote } from './screens/inbox/capturing'
+import { newOf } from './screens/queries/keeper'
+import type { Keeper } from './typed'
 
 interface Begin {
   name: string
@@ -26,20 +30,23 @@ interface Begin {
   isAnywhere?: true
   /** It changes nothing by itself, and so an archived level has it too. */
   isPage?: true
+  /** What keeps the text that is typed in its form and not saved: a draft on the server, in a level. */
+  draft?: (level: string) => Pick<Keeper<object>, 'state' | 'fails'>
 }
 const VERBS = 'new add create make'
 const MAKE = `${VERBS} start`
 const add = (does: string): Wanted => ({ act: 'add', does })
+const draft = (save: string) => (level: string) => draftOf({ level, save })
 const NOTE: Begin = { name: 'New note', hint: 'quick capture', thing: 'note', alone: 'note', also: `${MAKE} write capture thought idea` }
 export const BEGINS: readonly Begin[] = [
-  { name: 'New task', path: 'tasks', press: add('New task…'), hint: 'a form', thing: 'task todo', alone: 'todo', also: MAKE },
+  { name: 'New task', path: 'tasks', press: add('New task…'), draft: draft('work.create'), hint: 'a form', thing: 'task todo', alone: 'todo', also: MAKE },
   NOTE,
-  { name: 'New entry', path: 'schedule', press: add('New entry…'), hint: 'a form', thing: 'entry meeting deadline', also: `${MAKE} schedule calendar appointment event time block` },
+  { name: 'New entry', path: 'schedule', press: add('New entry…'), draft: draft('schedule.create'), hint: 'a form', thing: 'entry meeting deadline', also: `${MAKE} schedule calendar appointment event time block` },
   { name: 'New document', path: 'knowledge', press: add('New document'), hint: 'a form', thing: 'document doc', also: `${MAKE} write note page` },
   { name: 'New design', path: 'designs/new', hint: 'its page', thing: 'design', also: `${MAKE} draw` },
-  { name: 'New query', path: 'queries', press: add('New query…'), hint: 'a form', thing: 'query', also: `${MAKE} write` },
-  { name: 'New pipeline', path: 'pipelines', press: add('New pipeline…'), hint: 'a form', thing: 'pipeline', also: `${MAKE} load etl` },
-  { name: 'New initiative', path: 'initiatives', press: add('New initiative…'), hint: 'a form', thing: 'initiative', also: `${MAKE} goal` },
+  { name: 'New query', path: 'queries', press: add('New query…'), draft: newOf, hint: 'a form', thing: 'query', also: `${MAKE} write` },
+  { name: 'New pipeline', path: 'pipelines', press: add('New pipeline…'), draft: draft('pipeline.new'), hint: 'a form', thing: 'pipeline', also: `${MAKE} load etl` },
+  { name: 'New initiative', path: 'initiatives', press: add('New initiative…'), draft: draft('work.initiative_create'), hint: 'a form', thing: 'initiative', also: `${MAKE} goal` },
   { name: 'New project', path: 'projects', press: add('New project'), hint: 'a form', thing: 'project', also: `${MAKE} repository package` },
   { name: 'New scope', path: 'storage', press: add('New scope'), hint: 'a form', thing: 'scope', also: `${MAKE} folder lake` },
   { name: 'New runtime', path: 'runtimes', press: add('New runtime'), hint: 'a form', thing: 'runtime', also: `${MAKE} venv python` },
@@ -91,6 +98,16 @@ export function beginsLike(words: readonly string[], level: string | null): Begi
       }
     })
     .sort((a, b) => near(b) - near(a))
+}
+
+/** What to tell who typed in the form that `press` opened on `page`, and is led back from it: its page says
+ * that the text is kept, and they are not there. Null when nothing is typed, and when it is not kept: that
+ * is said on every page. */
+export function keptIn(press: Wanted, level: string, page: string): Words | null {
+  const one = BEGINS.find((begin) => begin.press?.act === press.act && begin.press.does === press.does)
+  const keeper = one?.draft?.(level)
+  if (!one || !keeper?.state.text || keeper.fails()) return null
+  return { text: `What you typed for a ${one.name.toLowerCase()} is kept, and not saved.`, hint: `“${one.name}” on the ${page} page has it.` }
 }
 
 // -- a note

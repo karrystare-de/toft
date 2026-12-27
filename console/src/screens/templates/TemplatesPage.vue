@@ -22,7 +22,7 @@ const { failure, now } = usePoll<Templates>({
   got: (answer) => { found.value = answer },
   every: () => 15_000,
 })
-const { use, cannot, making } = useCopying(() => props.level, now)
+const { use, cannot, makingOf } = useCopying(() => props.level, now)
 const ours = computed(() => found.value?.templates ?? [])
 const says = computed(() => {
   const own = ours.value.filter((one) => one.own).length
@@ -71,7 +71,7 @@ function besides({ fields, fill_ins: fillIns }: Line): string {
               <td><LevelDot personal /> <RouterLink class="strong" :to="addressOf(one)">{{ visible(capital(bare(one.name))) }}</RouterLink></td>
               <td>{{ startsOf(one) || 'no section' }}<div v-if="besides(one)" class="muted small">{{ besides(one) }}</div></td>
               <td><span class="muted">Personal’s own</span></td>
-              <td><span v-if="one.here?.is_copy" class="muted">copied here</span><KeyButton v-else alike small :unavailable="cannot(one.here) ?? making" @press="use(one.id ?? '', one.name)">Use here<span class="hidden">: {{ visible(bare(one.name)) }}</span></KeyButton></td>
+              <td><span v-if="one.here?.is_copy" class="muted">copied here</span><KeyButton v-else alike small :unavailable="cannot(one.here) ?? makingOf(one.id ?? '')" @press="use(one.id ?? '', one.name)">Use here<span class="hidden">: {{ visible(bare(one.name)) }}</span></KeyButton></td>
             </tr>
           </tbody>
         </table>

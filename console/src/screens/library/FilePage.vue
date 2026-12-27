@@ -176,7 +176,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
         A newer one took its place<template v-if="newer">: <RouterLink :to="pageIn(level, 'library', newer.id)">{{ visible(bareOf(newer.name ?? newer.id)) }}</RouterLink></template>. Documents that name this one still show this one.
       </p>
       <p v-else-if="file.status === 'archived'" class="warnings"><b>Archived.</b> It is out of the list; the documents that name it still show it.</p>
-      <UnsortedLine v-if="artifact?.artifact.unsorted && !theirs && !trashed" :level="level" :of="artifact.artifact" :fixed="fixed" :change="acts.changeArtifact" />
+      <UnsortedLine v-if="artifact?.artifact.unsorted && !theirs && !trashed" :level="level" :of="artifact.artifact" :fixed="fixed" :change="acts.artifact.change" />
       <div class="row top" data-del>
         <div class="stack of-file grow">
           <div class="row">
@@ -219,11 +219,11 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
           <UsesCard :level="level" :file="file" :links="artifact?.links ?? []" :keyless="file.kind === 'text' && !file.missing && !trashed" />
           <div v-if="artifact" class="stack">
             <div v-if="!linking" class="row ends"><KeyButton ref="linkButton" act="addLink" small :unavailable="fixed" @press="linking = true">Add a link</KeyButton></div>
-            <LinksCard v-model:adding="linking" :level="level" :artifact="artifact.artifact" :links="links" :types="words.links" :fixed="fixed" :change="acts.changeArtifact" />
+            <LinksCard v-model:adding="linking" :level="level" :artifact="artifact.artifact" :links="links" :types="words.links" :fixed="fixed" :changes="acts.artifact" />
           </div>
         </div>
         <div class="stack">
-          <DetailsCard :level="level" :file="file" :fixed="fixed" :picture="picture || null" :change="acts.changeArtifact" :keep="acts.setSource" />
+          <DetailsCard :level="level" :file="file" :fixed="fixed" :picture="picture || null" :changes="acts.artifact" :keep="acts.setSource" />
           <section v-if="!trashed && file.embed" class="card" aria-label="In a document">
             <h2>In a document</h2>
             <code class="embed">{{ visible(file.embed) }}</code>
