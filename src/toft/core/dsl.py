@@ -20,8 +20,8 @@ to the caller's when the expression compiles.
 DuckDB rounds one of two numbers to the other's type before it compares them or takes one. A caller
 that runs the SQL gives ``type_of``, which asks DuckDB what a part of it is, and then no digit is
 lost: the numbers are compared as they are, and one that the type of several has not fails. A value
-that ``json_get`` takes out of a text has all its digits too, as has all that ``parse_json`` gives,
-and a text that is no JSON fails in toft's words.
+that ``json_get`` takes out of a text has all its digits too, as has all that ``parse_json`` gives
+and all JSON that ``to_json`` writes, and a text that is no JSON fails in toft's words.
 
 Where the caller reads lookups (``lookups=True``: a pipeline's steps), ``lookup('vat_rate')`` is
 the value of the lookup of that name. The name is a text literal, so an expression says before
@@ -61,6 +61,7 @@ from toft.core.sql import (
     among,
     compared,
     digits_of,
+    holds_json,
     ident,
     in_one_type,
     is_number,
@@ -70,6 +71,7 @@ from toft.core.sql import (
     json_value,
     json_value_of_ours,
     json_whole,
+    json_written,
     keys_of_path,
     list_has,
     literal,
@@ -1203,7 +1205,7 @@ class _Compiler:
         function = FUNCTIONS[name]
         args = [self.sql(a) for a in node.args]
         if self.type_of is not None:
-            of_json = name in ("json_get", "json_valid", "parse_json")
+            of_json = name in ("json_get", "json_valid", "parse_json", "to_json")
             exact = self.of_json(node, args) if of_json else self.exact_call(name, node.args, args)
             if exact is not None:
                 return exact
@@ -1307,8 +1309,8 @@ class _Compiler:
     # -- JSON in a text
 
     def of_json(self, call: ast.Call, args: Sequence[str]) -> str | None:
-        """`call`, a `json_get`, a `json_valid` or a `parse_json`, with what DuckDB takes for JSON
-        without a word looked for; None when there is nothing to look for."""
+        """`call`, a `json_get`, a `json_valid`, a `parse_json` or a `to_json`, with what DuckDB
+        takes for JSON without a word looked for; None when there is nothing to look for."""
         node, name = call.args[0], _called(call)
         valid = name == "json_valid"
         given = self.value(node, args[0])
@@ -1316,13 +1318,15 @@ class _Compiler:
         if given.type == NO_TYPE or (ours and valid):
             return None
         held: list[str] = []
+        item = f"{self.held}_one"
+        if name == "to_json":
+            return self.as_json(node, given, item) if holds_json(given.type) else None
         if ours:
-            text = self.hold(f"CAST(to_json({given.sql}) AS VARCHAR)", held)
+            text = self.hold(f"CAST({self.as_json(node, given, item)} AS VARCHAR)", held)
         else:
             text = self.once(node, given, held).sql
         if valid:
             return self.holding(held, json_is_valid(text))
-        item = f"{self.held}_one"
         if name == "parse_json":
             broken = "" if ours else self.error(self.no_json(given, "parse_json({})"))
             return self.holding(held, json_whole(text, item, broken=broken))
@@ -1338,6 +1342,14 @@ class _Compiler:
             twice = self.error(self.key_twice(given, keys))
             value = json_value(text, path, keys, item, many=many, broken=broken, twice=twice)
         return self.holding(held, value)
+
+    def as_json(self, node: ast.expr, given: Value, item: str) -> str:
+        """The value `given` of `node` as `to_json` writes it, with every digit of JSON in it."""
+        if not holds_json(given.type):
+            return f"to_json({given.sql})"
+        held: list[str] = []
+        value = self.once(node, given, held)
+        return self.holding(held, json_written(value.sql, value.type, item))
 
     def gives_many(self, call: ast.Call, args: Sequence[str]) -> bool:
         """Whether a `json_get` gives a list of values, as DuckDB does for a path with a `*`."""

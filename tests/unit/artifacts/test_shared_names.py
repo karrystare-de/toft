@@ -23,6 +23,39 @@ def test_active_ones_of_the_type_may_have_one_name(s):
     ok(s.dispatch("artifacts.set_status", id=first, status="active"))  # its name was not taken
 
 
+def test_several_are_registered_at_once_all_or_none(s):
+    def all_(*names: str, who: str = "maker", type_: str = "entry"):
+        return as_(s, who, "artifacts.register_all", type=type_, names=list(names))
+
+    made = ok(all_("weekly look", "weekly look", "monthly look"))
+    assert made["count"] == len(set(made["ids"])) == 3
+    one = ok(s.dispatch("artifacts.get", id=made["ids"][2]))
+    alone = ok(s.dispatch("artifacts.get", id=reg(s, "alone", "entry")))
+    given = ("id", "name", "created_at", "updated_at")
+    assert one["name"] == "monthly look"
+    assert {k: v for k, v in one.items() if k not in given} == {
+        k: v for k, v in alone.items() if k not in given
+    }
+    err(all_("good", "two\nlines"), "INVALID_PARAMS")
+    assert len(ok(s.dispatch("artifacts.find", type="entry"))["artifacts"]) == 4
+    err(all_("a", type_="report"), "INVALID_PARAMS")  # one of these has its name alone
+    err(s.dispatch("artifacts.register_all", type="entry", names=["a"]), "NOT_OWNER")
+
+
+def test_several_are_removed_at_once_all_or_none(s):
+    mine = [reg(s, f"one {n}", "entry") for n in range(3)]
+    ok(s.dispatch("artifacts.link", source=mine[0], type="related_to", target=mine[2]))
+    theirs = reg(s, "a report", "report")
+    err(as_(s, "writer", "artifacts.remove_all", ids=mine[:2]), "NOT_OWNER")
+    err(s.dispatch("artifacts.remove_all", ids=mine[:2]), "NOT_OWNER")
+    assert len(ok(s.dispatch("artifacts.find"))["artifacts"]) == 4
+    gone = ok(as_(s, "maker", "artifacts.remove_all", ids=[*mine[:2], mine[0], "0" * 26]))
+    assert gone["removed"] == 2
+    left = ok(s.dispatch("artifacts.find"))["artifacts"]
+    assert {one["id"] for one in left} == {mine[2], theirs}
+    assert ok(s.dispatch("artifacts.linked", ids=[mine[2]]))["links"] == []
+
+
 def test_every_other_type_still_has_a_name_once(s):
     reg(s, "weekly look", "entry")
     held = reg(s, "weekly look", "report")

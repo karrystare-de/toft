@@ -151,7 +151,8 @@ def _plain(text: str, code: bool) -> Iterator[Credential]:
     low = text.lower()
     for word, told, before in _COMMANDS:
         for m in before.finditer(text) if word in low else ():
-            if (one := value_at(text, m.end(), Kind.PASSWORD, told=told)) is not None:
+            one = value_at(text, m.end(), Kind.PASSWORD, told=told, one_word=True)
+            if one is not None:
                 yield one
 
 
@@ -180,6 +181,8 @@ def _of(text: str, sight: Sight, code: bool) -> Iterator[Credential]:
         case Shape.PAIRS:
             if _connects(here, code):
                 yield Credential(sight.first, sight.last, Kind.CONNECTION)
+        case Shape.SQL:
+            yield Credential(sight.first, sight.last, Kind.PASSWORD)
         case Shape.NAMED:
             pass  # `named_secrets` finds more of them
 

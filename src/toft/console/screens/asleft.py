@@ -116,6 +116,11 @@ def _document_kind(asked: Asked, value: str) -> Went:
     return None if value in {one["name"] for one in asked.read("docs.kinds")["kinds"]} else "gone"
 
 
+def _captured_as(asked: Asked, value: str) -> Went:
+    """Of the Inbox, which has tasks and files too, each by a word of its own."""
+    return None if value in ("task", "file") else _document_kind(asked, value)
+
+
 def _project(asked: Asked, value: str) -> Went:
     projects = asked.read("docs.design_list", limit=1)["projects"]
     return None if value in {one["name"] for one in projects} else "gone"
@@ -144,6 +149,7 @@ STILL: dict[tuple[str, str], Still] = {
     ("designs", "project"): _each(_project),
     ("graph", "kinds"): _each(_kind_or_type),
     ("graph", "tags"): _tag(),
+    ("inbox", "kind"): _each(_captured_as),
     ("knowledge", "kind"): _each(_document_kind),
     ("knowledge", "tags"): _tag("document"),
     ("library", "tags"): _tag("library_file"),

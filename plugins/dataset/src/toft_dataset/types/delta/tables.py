@@ -517,6 +517,11 @@ def column_names(found: Located) -> list[str]:
     return list(_schema(open_table(found)).names)
 
 
+def typed_columns(found: Located) -> list[tuple[str, str]]:
+    """The table's columns, each name with its type, from its log."""
+    return [(column.name, str(column.type)) for column in _schema(open_table(found))]
+
+
 def version_id(read: Whole) -> str:
     """What tells the version that was read from another of its number (`commits.info`)."""
     return str(_commit(read.found, read.table)["version_id"])

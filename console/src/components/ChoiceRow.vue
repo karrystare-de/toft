@@ -10,6 +10,8 @@ export interface Choice {
   value: string
   label: string
   count?: number
+  /** Whether it is so many or more. */
+  atLeast?: boolean
 }
 const props = defineProps<{ name: string; act: Act; choices: Choice[]; chips?: boolean; named?: boolean }>()
 const chosen = defineModel<string>({ required: true })
@@ -29,7 +31,7 @@ useKey(
     <label v-for="choice in choices" :key="choice.value" class="choice">
       <input v-model="chosen" type="radio" :name="group" :value="choice.value">
       <span class="choice-label">{{ visible(choice.label) }}</span>
-      <span v-if="choice.count !== undefined" class="count">{{ choice.count }}</span>
+      <span v-if="choice.count !== undefined" class="count">{{ choice.count }}{{ choice.atLeast ? '+' : '' }}</span>
     </label>
   </div>
 </template>

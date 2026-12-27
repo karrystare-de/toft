@@ -4,7 +4,8 @@ with two stand-ins registered beside them, and a session in acme.
 - `maker` declares the artifact types `report`, `note` and `entry` (whose names may be shared),
   `other` declares `report`, and `writer` declares `document`, as docs does. A `report` has a
   stage, and of the documents a `design` has one;
-  `<module>.call` child-dispatches any operation (`op`, `args`), so its caller is real.
+  `<module>.call` child-dispatches any operation (`op`, `args`), so its caller is real. `writer`
+  says where the thing of a document is, as `THINGS` has it by the artifact's id.
 - `maker.touch` reports the artifacts it is given as touched (`ids`), as an operation that
   reads or writes them does: an S0 read, so it also runs at personal from a tenant session.
 
@@ -15,7 +16,7 @@ have a hint; `as_(s, who, op, **args)` runs `op` as module `who`; `reg(s, name)`
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -25,8 +26,18 @@ import toft
 from toft import modules
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.dispatch import Handler, ModuleSpec, Outcome, Request, Staged
+from toft.dispatch import (
+    Handler,
+    ModuleSpec,
+    Outcome,
+    Request,
+    Staged,
+    Where,
+    Whereabouts,
+    WhereaboutsParams,
+)
 from toft.session import Session
 
 MARKER = "hunter2-marker-secret"  # a secret: it must reach no byte of a catalog
@@ -86,6 +97,27 @@ OTHER = stand_in("other", ("report",), stages={"report": Staged()})
 WRITER = stand_in(
     "writer", ("document", "library_file"), stages={"document": Staged(kinds=("design",))}
 )
+THINGS: dict[str, Whereabouts | None] = {}  # None: the module can't read its trash
+
+
+class WhereIs(Handler):
+    name = "writer.whereabouts"
+    module = "writer"
+    params_cls = WhereaboutsParams
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        at = THINGS.get(request.params.id, Whereabouts(Where.THERE))
+        if at is None:
+            raise HandlerError(
+                ErrorCategory.INTERNAL, "CATALOG_CORRUPT", "it is damaged", "Mend it."
+            )
+        return Outcome(report=at.report())
+
+
+WRITER = replace(
+    WRITER, handlers=(*WRITER.handlers, WhereIs), whereabouts={"document": WhereIs.name}
+)
 
 
 @pytest.fixture(autouse=True)
@@ -93,6 +125,7 @@ def stand_ins(monkeypatch) -> None:
     monkeypatch.setattr(
         modules, "MODULES", (*modules.MANAGING, MAKER, OTHER, WRITER), raising=False
     )
+    THINGS.clear()
 
 
 @pytest.fixture

@@ -63,6 +63,6 @@ followLost(its, () => box.value) // the button goes with its line
       :other="others.length ? `Beside ${others.length > 1 ? 'them' : 'it'}` : undefined" :not-other="already"
       @pick="put($event, true)" @other="put($event, false)" @cancel="close"
     />
-    <div v-else-if="its && !fixed"><KeyButton ref="button" act="initiative" small @press="picking = true">{{ its.length ? 'Another one…' : 'Put it in one…' }}</KeyButton></div>
+    <div v-else-if="its && !fixed"><KeyButton ref="button" act="initiative" small @press="picking = true">{{ its.length ? 'Another initiative…' : 'Put it in an initiative…' }}</KeyButton></div>
   </div>
 </template>

@@ -35,7 +35,8 @@ const gone = computed(() => went.value.flatMap(({ filter, value, name, why }: Go
   if (!at.value) return []
   const said = saidOf(at.value.keeps, filter, value, at.value.level, () => name ?? '')
   const thing = `${said.name} ${said.value}`.trim()
-  return [`${thing} is left out: ${why === 'archived' ? 'it is archived' : name === null ? 'it is gone' : 'nothing here has it any more'}.`]
+  const because = why === 'lapsed' ? 'this screen has no such filter any more' : why === 'archived' ? 'it is archived' : name === null ? 'it is gone' : 'nothing here has it any more'
+  return [`${thing} is left out: ${because}.`]
 }))
 
 function showAll(): void {

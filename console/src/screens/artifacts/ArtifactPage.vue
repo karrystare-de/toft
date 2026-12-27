@@ -1,11 +1,10 @@
 <script setup lang="ts">
 // One artifact of any type: what it is, what it links to, the runs that touched it, and what its
 // owner may change of it. Personal's is read-only in a tenant.
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { failureOf, get, inLevel } from '../../api'
+import { get, inLevel } from '../../api'
 import { useChanges } from '../../changes'
-import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -22,8 +21,10 @@ import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
+import UnsortedLine from '../inbox/UnsortedLine.vue'
 import { InitiativeField } from '../initiatives/load'
-import { askUses } from '../pipelines/uses'
+import UsedFirst from '../pipelines/UsedFirst.vue'
+import { useUnlessUsed } from '../pipelines/uses'
 import MadeFrom from '../use/MadeFrom.vue'
 import { isUsed } from '../use/shapes'
 import UseHere from '../use/UseHere.vue'
@@ -36,6 +37,7 @@ import StageField from './StageField.vue'
 import SupersedeForm from './SupersedeForm.vue'
 import TouchedBy from './TouchedBy.vue'
 import { useVisit } from './visit'
+import WhereNote from './WhereNote.vue'
 import { useWords } from './words'
 
 const props = defineProps<{ level: string; id: string }>()
@@ -62,6 +64,12 @@ const bare = computed(() => artifact.value?.id.replace(/^personal:/, '') ?? '')
 const fixed = computed(() =>
   (personal.value ? `Personal’s is read-only in ${name.value}: open it in Personal` : notActive(props.level)))
 
+const at = computed(() => page.value?.whereabouts)
+/** Why nobody makes it active here: what it stands for is not there. */
+const lost = computed(() => ({
+  there: null, trash: 'It is in the trash: restore it first', gone: 'It is gone for good', away: 'It is not there any more',
+}[at.value?.state ?? 'there']))
+
 const { change, making } = useChanges(() => props.level, now)
 const superseding = ref(false)
 const supersedeButton = useTemplateRef('supersedeButton')
@@ -72,41 +80,15 @@ watch(superseding, (open) => { if (!open) void nextTick(() => supersedeButton.va
 watch(adding, (open) => { if (!open) void nextTick(() => addButton.value?.focus()) })
 const to = (status: string, more: object, said: string) =>
   change(['artifacts', artifact.value?.id ?? '', 'status'], { status, ...more }, `${said} (artifacts.set_status).`)
-const supersede = (by: { id: string; name: string }) => unlessUsed('Supersede it', async () => {
+const supersede = (by: { id: string; name: string }) => unlessUsed(artifact.value, 'Supersede it', async () => {
   if (await to('superseded', { superseded_by: by.id }, `${artifact.value?.name} is superseded by ${by.name}`)) superseding.value = false
 })
 const active = computed(() => artifact.value?.status === 'active')
 const toggleArchive = () => (active.value
-  ? unlessUsed('Archive it', () => to('archived', {}, `Archived ${artifact.value?.name}`))
+  ? unlessUsed(artifact.value, 'Archive it', () => to('archived', {}, `Archived ${artifact.value?.name}`))
   : to('active', {}, `${artifact.value?.name} is active again`))
 
-// a pipeline finds a query by its name while that is active: the reader hears which run it, first
-const asking = shallowRef<{ of: string; said: string; does: string; go: () => unknown } | null>(null)
-const looking = ref<string | null>(null)
-let here = true
-onBeforeUnmount(() => { here = false })
-async function unlessUsed(does: string, go: () => unknown): Promise<void> {
-  const of = artifact.value
-  if (!of || of.type !== 'query') return void await go()
-  if (looking.value) return
-  looking.value = 'Looking for the pipelines that use it'
-  let said: string
-  try {
-    said = (await askUses(props.level, { query: of.name })).said.join(' ')
-  } catch (error) {
-    said = `Whether a pipeline uses it is not known: ${failureOf(error).message}.`
-  } finally {
-    looking.value = null
-  }
-  if (!here) return
-  if (said) asking.value = { of: of.name, said, does, go }
-  else await go()
-}
-function goOn(): void {
-  const asked = asking.value
-  asking.value = null
-  void asked?.go()
-}
+const { asking, looking, unlessUsed } = useUnlessUsed(() => props.level)
 async function copyLink(): Promise<void> {
   const address = window.location.origin + pageIn(props.level, 'artifacts', artifact.value?.id ?? props.id)
   if (await attempt(() => navigator.clipboard.writeText(address))) tell('Copied the link to it.')
@@ -151,12 +133,14 @@ const facts = computed(() => {
           <span class="pill is-quiet">{{ visible(artifact.type) }}</span>
           <StatusPill :status="artifact.status" />
         </div>
-        <RouterLink v-if="page && hasPage(artifact)" class="button" :to="openIn(level, artifact)">Open the {{ artifact.type.replace('_', ' ') }}</RouterLink>
+        <RouterLink v-if="page && hasPage(lost ? { ...artifact, status: 'archived' } : artifact)" class="button" :to="openIn(level, artifact)">Open the {{ artifact.type.replace('_', ' ') }}</RouterLink>
         <KeyButton v-if="!adding" ref="addButton" act="addLink" look="main" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
         <KeyButton v-if="!superseding" ref="supersedeButton" act="supersede" :unavailable="fixed ?? (active ? null : `It is ${artifact.status}`)" @press="superseding = true">Supersede…</KeyButton>
-        <KeyButton :act="active ? 'remove' : 'restore'" :unavailable="fixed ?? making ?? looking" @press="toggleArchive">{{ active ? 'Archive' : artifact.status === 'archived' ? 'Unarchive' : 'Make active' }}</KeyButton>
+        <KeyButton :act="active ? 'remove' : 'restore'" :unavailable="fixed ?? (active ? null : lost) ?? making ?? looking" @press="toggleArchive">{{ active ? 'Archive' : artifact.status === 'archived' ? 'Unarchive' : 'Make active' }}</KeyButton>
         <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
       </div>
+      <UnsortedLine v-if="artifact.unsorted && !personal" :level="level" :of="artifact" :fixed="fixed" :change="change" />
+      <WhereNote v-if="at && lost" :level="level" :artifact="artifact" :at="at" />
       <MadeFrom :id="artifact.id" :level="level" />
       <SupersedeForm v-if="superseding" :level="level" :artifact="artifact" @pick="supersede" @cancel="superseding = false" />
       <div class="cards">
@@ -169,7 +153,7 @@ const facts = computed(() => {
         <section class="card" aria-label="Details">
           <h2>Details</h2>
           <InitiativeField v-if="artifact.type !== 'initiative'" :id="artifact.id" :level="level" :page="page" :fixed="fixed" :making="making" :change="change" />
-          <StageField :artifact="artifact" :stages="words.stages" :unfinished="page?.unfinished ?? []" :fixed="fixed" :change="change" :making="making" />
+          <StageField :artifact="artifact" :stages="words.stages" :unfinished="page?.unfinished ?? []" :fixed="fixed ?? (active ? null : lost)" :change="change" :making="making" />
           <dl>
             <template v-if="artifact.superseded_by">
               <dt>Superseded by</dt>
@@ -181,8 +165,6 @@ const facts = computed(() => {
       </div>
     </template>
     <p v-else-if="!failure" class="muted">Asking for the artifact…</p>
-    <ConfirmBox v-if="asking" over :title="`${asking.does}: ${visible(asking.of)}?`" keep="Keep it active" :does="asking.does" @keep="asking = null" @act="goOn">
-      <span>{{ visible(asking.said) }} A pipeline that runs it fails until the query is active again.</span>
-    </ConfirmBox>
+    <UsedFirst v-model="asking" />
   </section>
 </template>

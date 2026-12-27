@@ -7,15 +7,18 @@ members = [
     "toft",
     "toft-backup",
     "toft-dataset",
+    "toft-day",
     "toft-db",
     "toft-docs",
     "toft-echo",
     "toft-files",
     "toft-httpapi",
+    "toft-inbox",
     "toft-lookups",
     "toft-mail",
     "toft-pipeline",
     "toft-query",
+    "toft-schedule",
     "toft-toolkit",
     "toft-transfer",
     "toft-work",
@@ -3225,15 +3228,18 @@ all = [
     { name = "requests" },
     { name = "toft-backup" },
     { name = "toft-dataset", extra = ["run"] },
+    { name = "toft-day" },
     { name = "toft-db", extra = ["oracle", "postgres", "run"] },
     { name = "toft-docs" },
     { name = "toft-files", extra = ["excel", "xml"] },
     { name = "toft-httpapi", extra = ["run"] },
+    { name = "toft-inbox" },
     { name = "toft-kit" },
     { name = "toft-lookups" },
     { name = "toft-mail", extra = ["ews", "run"] },
     { name = "toft-pipeline", extra = ["run"] },
     { name = "toft-query" },
+    { name = "toft-schedule" },
     { name = "toft-toolkit" },
     { name = "toft-transfer", extra = ["run", "sftp"] },
     { name = "toft-work" },
@@ -3249,15 +3255,18 @@ main = [
     { name = "requests" },
     { name = "toft-backup" },
     { name = "toft-dataset" },
+    { name = "toft-day" },
     { name = "toft-db" },
     { name = "toft-docs" },
     { name = "toft-files" },
     { name = "toft-httpapi" },
+    { name = "toft-inbox" },
     { name = "toft-kit" },
     { name = "toft-lookups" },
     { name = "toft-mail" },
     { name = "toft-pipeline" },
     { name = "toft-query" },
+    { name = "toft-schedule" },
     { name = "toft-toolkit" },
     { name = "toft-transfer" },
     { name = "toft-work" },
@@ -3297,6 +3306,8 @@ requires-dist = [
     { name = "toft-backup", extras = ["run"], marker = "extra == 'all'", editable = "plugins/backup" },
     { name = "toft-dataset", marker = "extra == 'main'", editable = "plugins/dataset" },
     { name = "toft-dataset", extras = ["run"], marker = "extra == 'all'", editable = "plugins/dataset" },
+    { name = "toft-day", marker = "extra == 'main'", editable = "plugins/day" },
+    { name = "toft-day", extras = ["run"], marker = "extra == 'all'", editable = "plugins/day" },
     { name = "toft-db", marker = "extra == 'main'", editable = "plugins/db" },
     { name = "toft-db", extras = ["oracle", "postgres", "run", "sqlite"], marker = "extra == 'all'", editable = "plugins/db" },
     { name = "toft-docs", marker = "extra == 'main'", editable = "plugins/docs" },
@@ -3305,6 +3316,8 @@ requires-dist = [
     { name = "toft-files", extras = ["excel", "run", "xml"], marker = "extra == 'all'", editable = "plugins/files" },
     { name = "toft-httpapi", marker = "extra == 'main'", editable = "plugins/httpapi" },
     { name = "toft-httpapi", extras = ["http", "run"], marker = "extra == 'all'", editable = "plugins/httpapi" },
+    { name = "toft-inbox", marker = "extra == 'main'", editable = "plugins/inbox" },
+    { name = "toft-inbox", extras = ["run"], marker = "extra == 'all'", editable = "plugins/inbox" },
     { name = "toft-kit", marker = "extra == 'main'", editable = "toolkit" },
     { name = "toft-lookups", marker = "extra == 'main'", editable = "plugins/lookups" },
     { name = "toft-lookups", extras = ["run"], marker = "extra == 'all'", editable = "plugins/lookups" },
@@ -3314,6 +3327,8 @@ requires-dist = [
     { name = "toft-pipeline", extras = ["run"], marker = "extra == 'all'", editable = "plugins/pipeline" },
     { name = "toft-query", marker = "extra == 'main'", editable = "plugins/query" },
     { name = "toft-query", extras = ["run"], marker = "extra == 'all'", editable = "plugins/query" },
+    { name = "toft-schedule", marker = "extra == 'main'", editable = "plugins/schedule" },
+    { name = "toft-schedule", extras = ["run"], marker = "extra == 'all'", editable = "plugins/schedule" },
     { name = "toft-toolkit", marker = "extra == 'main'", editable = "plugins/toolkit" },
     { name = "toft-toolkit", extras = ["run"], marker = "extra == 'all'", editable = "plugins/toolkit" },
     { name = "toft-transfer", marker = "extra == 'main'", editable = "plugins/transfer" },
@@ -3369,6 +3384,18 @@ requires-dist = [
     { name = "pyarrow", marker = "extra == 'run'", specifier = ">=17,<27" },
     { name = "toft", editable = "." },
 ]
+provides-extras = ["run"]
+
+[[package]]
+name = "toft-day"
+version = "0.1.0"
+source = { editable = "plugins/day" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "toft", editable = "." }]
 provides-extras = ["run"]
 
 [[package]]
@@ -3468,6 +3495,18 @@ requires-dist = [
     { name = "toft", editable = "." },
 ]
 provides-extras = ["run", "http"]
+
+[[package]]
+name = "toft-inbox"
+version = "0.1.0"
+source = { editable = "plugins/inbox" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "toft", editable = "." }]
+provides-extras = ["run"]
 
 [[package]]
 name = "toft-kit"
@@ -3589,6 +3628,18 @@ provides-extras = ["run"]
 name = "toft-query"
 version = "0.1.0"
 source = { editable = "plugins/query" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "toft", editable = "." }]
+provides-extras = ["run"]
+
+[[package]]
+name = "toft-schedule"
+version = "0.1.0"
+source = { editable = "plugins/schedule" }
 dependencies = [
     { name = "toft" },
 ]

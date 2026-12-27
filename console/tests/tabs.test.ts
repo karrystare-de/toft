@@ -156,9 +156,9 @@ describe('a level', () => {
   })
   it('has a tab of its own, though the console opened at no level at all', async () => {
     const page = await open('/', { ...ANSWERS, ...RUNS })
-    expect(at()).toBe('/l/acme/runs')
+    expect(at()).toBe('/l/acme/today')
     await page.press('Alt+0')
-    expect(at()).toBe('/global/runs')
+    expect(at()).toBe('/global/today')
   })
   it('that is archived meanwhile is gone back to all the same, and says that it is', async () => {
     const page = await open('/l/borealis/tasks', {})

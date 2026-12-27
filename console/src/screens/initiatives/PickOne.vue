@@ -12,8 +12,8 @@ defineProps<{
   label: string; does: string; none: string; other?: string
   /** Why the one that is picked can't be taken, in the first way and in the other. */
   not?: string | null; notOther?: string | null
-  /** Only of this type, only the level's own; or none of that type. */
-  type?: string; own?: boolean; without?: string
+  /** Only of this type, only the level's own; or none of that type, and not the one with this id. */
+  type?: string; own?: boolean; without?: string; except?: string
 }>()
 const emit = defineEmits<{ pick: [one: One]; other: [one: One]; cancel: [] }>()
 useOwnKeys()
@@ -22,7 +22,7 @@ const one = defineModel<One | null>({ default: null })
 
 <template>
   <div class="form-row">
-    <ArtifactPicker v-model="one" :level="level" :label="label" :type="type" :own="own" :without="without" except="" />
+    <ArtifactPicker v-model="one" :level="level" :label="label" :type="type" :own="own" :without="without" :except="except ?? ''" />
     <KeyButton act="confirm" look="main" class="wraps" :unavailable="one ? making ?? not : none" @press="one && emit('pick', one)">{{ does }}</KeyButton>
     <KeyButton v-if="other" act="besideIt" :unavailable="one ? making ?? notOther : none" @press="one && emit('other', one)">{{ other }}</KeyButton>
     <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>

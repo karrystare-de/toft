@@ -58,7 +58,8 @@ def rename(
             raise words.error(
                 ErrorCategory.CONFLICT,
                 "RENAMED",
-                f"someone else gave the {words.one} another title meanwhile, so it was not renamed",
+                f"someone else gave the {words.noun} another title meanwhile, so it was not "
+                "renamed",
                 f"See the title it has: {words.show} {id_}",
             ) from None
         if exc.code != "ARTIFACT_EXISTS":

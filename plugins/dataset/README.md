@@ -16,6 +16,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 |---|---|---|---|
 | `dataset.annotate` | main | S1 | Keep a note with a lake table, which dataset show says; an empty note clears it. |
 | `dataset.check` | runtime | S0 | Check a lake table against quality rules: one verdict per rule, with sample rows. |
+| `dataset.columns` | main | S0 | Tell of lake tables their columns with their types, a part at a time. |
 | `dataset.contract` | main | S1 | Set a lake table's contract: quality rules every write to the table must keep. |
 | `dataset.contract_rules` | main | S0 | Read a lake table's contract rules, for a write or a check (none when it has none). |
 | `dataset.contracts` | main | S0 | Tell which lake tables have a contract that looks at tables, and at which. |
@@ -36,6 +37,8 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.show` | main | S0 | Show a lake table: version, rows, files, columns, level, artifact, note and contract. |
 | `dataset.stats` | runtime | S0 | Summarize a lake table: each column's type, minimum, maximum, distinct and null counts. |
 | `dataset.tables` | main | S0 | List the lakes' tables: each folder that holds a Delta log, its level and artifact. |
+| `dataset.tally` | main | S0 | Count the lakes' tables and, when asked, how large they were on each day (modules only). |
+| `dataset.whereabouts` | main | S0 | Where the table of an artifact is: there, in the trash, or gone from it. |
 | `dataset.write` | main | S1 | Write rows to a lake table: append, overwrite or merge by key; the first write makes it. |
 
 ## Features
@@ -524,9 +527,9 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
   (`rule 2 (unique): 3 violations`). The report's `verdicts` hold the rules' names and up to
   `sample_rows` violating rows; history does not keep them.
 - **No credentials.** A note and a contract are kept and shown as given, so one that holds a
-  login, a token, a private key or a connection string with a password is `SECRET_IN_TEXT`.
-  Only what is a credential beyond doubt is refused: a password written as a plain word is not
-  seen, so keep it in the vault.
+  login, a token, a private key, a connection string with a password or SQL that sets one
+  (`ALTER USER a IDENTIFIED BY x`) is `SECRET_IN_TEXT`. Only what is a credential beyond doubt is
+  refused: a password written as a plain word is not seen, so keep it in the vault.
 
 What a contract does not stop: a program that writes the lake's folder without toft
 (deltalake, Spark, a file copy).

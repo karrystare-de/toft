@@ -4,9 +4,10 @@ import { vi } from 'vitest'
 import { changed } from '../src/notices'
 import { inPage } from '../src/undos'
 import { GLOBAL, GROUPS } from '../src/screens'
-import { artifactOf, formOf, initiativeOf, LOOK, madeOf, REAL, taskOf, TASKS } from './answers'
+import { artifactOf, DAYS, formOf, initiativeOf, LOOK, madeOf, REAL, taskOf, TASKS, WEEKS } from './answers'
 import './drawing'
-import { type Answers, type Asked, open, refused, row, settled } from './page'
+import { REVIEW, SCHEDULED } from './scheduling'
+import { type Answers, type Asked, open, refused, row, settled, undoneBy } from './page'
 
 const RUNS = '/api/levels/acme/runs'
 const DOCS = '/api/levels/acme/documents'
@@ -21,6 +22,54 @@ const aDesign: Answers = {
   [`/api/levels/acme/designs/${DESIGN}`]: { ...DESIGNS.design, ticked: 1 }, [`${DOCS}/${DESIGN}`]: DESIGNS.document, [`${DOCS}/${DESIGN}/versions`]: { ...REAL.documents.versions, more: true },
   [`/api/levels/acme/artifacts/${DESIGN}`]: REAL.starts.page, // no project implements it yet
 }
+const TODAY = DAYS.whole
+const [due] = TODAY.tasks.tasks.due
+const [, , failed] = TODAY.failures.failures.runs
+/** More of each part than it shows at first, some of it older than the last visit, and what only shows then. */
+export const A_DAY: Answers = Object.fromEntries(Object.entries({
+  ...TODAY,
+  tasks: { ...TODAY.tasks, tasks: { due: [...TODAY.tasks.tasks.due, ...Array.from({ length: 8 }, (_, at) => ({ ...due, id: `D${at}`, title: `More ${at}` }))], total: 30, late: 9 } },
+  failures: { ...TODAY.failures, failures: { runs: [...TODAY.failures.failures.runs.slice(0, 2), ...Array.from({ length: 6 }, (_, at) => ({ ...failed, run_id: `F${at}`, ended_at: '2026-12-16T12:00:00.000+00:00', older: true }))], total: 90, since: '2026-12-14T11:59:00.000+00:00', back_to: '2026-12-14T12:00:00.000+00:00', older: 88 } },
+  pipelines: { ...TODAY.pipelines, pipelines: { behind: ['nightly', 'weekly'].map((name) => ({ id: name, name, rev: 3, last_run: 'A', last_status: 'success', last_started: '2026-12-21T01:00:00+00:00', problem: null, newer: [{ table: 'sales.orders', at: '2026-12-22T13:00:00+00:00' }], after: [] })), total: 9, not_known: 1 } },
+}).map(([part, answer]) => [`/api/levels/acme/today/${part}`, answer]))
+const WEEK = WEEKS.whole
+const { open: { open: toDecide }, done: { done: gotDone }, written: { written: wrote }, failed: { failed: wentWrong } } = WEEK
+/** `count` more like the first of `rows`, each with an id of its own. */
+const andMore = <Row extends object>(rows: readonly Row[], count: number, name: string, key: string): Row[] =>
+  [...rows, ...Array.from({ length: count }, (_, at) => ({ ...rows[0], [key]: `${name}${at}` }) as Row)]
+/** More of each part than it shows at first, and more than the server names. */
+export const A_WEEK: Answers = Object.fromEntries(Object.entries({
+  done: { ...WEEK.done, done: { ...gotDone, tasks: andMore(gotDone.tasks, 15, 'N', 'id'), total: 700 } },
+  open: { ...WEEK.open, open: { ...toDecide, to_decide: 24, tasks: andMore(toDecide.tasks, 11, 'O', 'id'), captures: andMore(toDecide.captures, 11, 'C', 'id'), planned: { ...toDecide.planned, tasks: andMore(toDecide.planned.tasks, 11, 'P', 'id'), total: 40 } } },
+  written: { ...WEEK.written, written: { ...wrote, documents: andMore(wrote.documents, 11, 'D', 'id'), total: 600 } },
+  failed: { ...WEEK.failed, failed: { ...wentWrong, runs: andMore(wentWrong.runs, 11, 'F', 'run_id'), total: 900 } },
+}).flatMap(([part, answer]) => ['this', '2026-W51'].map((week) => [`/api/levels/acme/review/${week}/${part}`, answer])))
+let filings = 0
+/** An Inbox that takes each change, and says it of another title, so that each has a notice of its own. */
+export const FILES_IT: Answers = Object.fromEntries([
+  ['/api/levels/acme/inbox', REAL.inbox.found],
+  ...(['sort', 'delete'] as const).map((what) => [`POST /api/levels/acme/inbox/${what}`, ({ body }: Asked) => {
+    if ((body as { dry_run?: boolean }).dry_run) return REAL.inbox.dry
+    const [one] = REAL.inbox[what === 'sort' ? 'sorted' : 'deleted'].captures.filter((each) => each.changes)
+    return { ...REAL.inbox.deleted, changed: 1, captures: [{ ...one, name: `One ${filings += 1}` }], ...undoneBy() }
+  }]),
+])
+/** A Review queue that has something of each sort, and more than it shows of the last. */
+const QUEUE: Answers = {
+  ...FILES_IT, '/api/levels/acme/review-queue': { ...REAL.review.found, counts: { ...REAL.review.found.counts, stale: 120 } }, '/api/levels/personal/review-queue/counts': { waiting: 4 },
+  'POST /api/levels/acme/review-queue/still-right': () => ({ ...REAL.review.right, title: `One ${filings += 1}`, ...undoneBy() }),
+  'POST /api/levels/acme/review-queue/tick': () => ({ ...REAL.review.ticked, title: `One ${filings += 1}`, ...undoneBy() }),
+}
+const TEMPLATES = '/api/levels/acme/templates'
+/** One of the tenant's own, with a field of its own and two versions. */
+export const aTemplate: Answers = {
+  [`${TEMPLATES}/decision`]: REAL.templates.page, [`${TEMPLATES}/decision/versions`]: REAL.templates.versions,
+  [`POST ${TEMPLATES}/decision/save`]: () => ({ ...REAL.templates.saved, ...undoneBy() }), [`POST ${TEMPLATES}/decision/reset`]: () => ({ ...REAL.templates.reset, ...undoneBy() }),
+}
+/** The same with something typed that is not saved: Save and Drop the changes have a use. */
+const typedOver: Answers = { ...aTemplate, '/api/levels/acme/drafts/docs.template_save%3Adecision/typed': { typed: {
+  save: 'docs.template_save', of: 'decision', texts: { text: `${REAL.templates.page.text}more\n` }, was: { after: '2', text: REAL.templates.page.text, fields: '[]' }, edit: 1, typed_at: '2026-12-22T14:00:00.000+00:00', writer: 'other', number: 1, is_saved: false,
+} } }
 const STORAGE = '/api/levels/acme/storage'
 const GRAPH = REAL.graph.level
 const [scope] = REAL.storage.scopes.scopes
@@ -190,10 +239,26 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
     at: 'storage/scopes/sales', typed: { name: 'o' },
     answers: { [`${STORAGE}/scopes/sales`]: REAL.storage.scope.sales, [`${STORAGE}/scopes/sales/files`]: { ...REAL.storage.files.top, more: true } },
   },
+  'review-queue': { at: 'review-queue', answers: QUEUE },
+  templates: { at: 'templates', answers: { [TEMPLATES]: { ...REAL.templates.list, personal: REAL.templates.list.personal.map((one, at) => ({ ...one, here: at ? null : one.here })) } } },
+  'templates/:name': { at: 'templates/decision', answers: typedOver },
+  today: { at: 'today', answers: A_DAY },
+  review: { at: 'review', answers: A_WEEK },
+  'review/:week': { at: 'review/2026-W51', answers: A_WEEK },
+  inbox: { at: 'inbox?kind=note', answers: FILES_IT },
+  capture: { at: 'capture', answers: FILES_IT },
   tasks: { at: 'tasks?priority=normal', answers: { '/api/levels/acme/tasks': lots } },
   initiatives: { at: 'initiatives?archived=yes', answers: { '/api/levels/acme/initiatives': REAL.initiatives.with_archived } },
   'initiatives/:id': { at: `initiatives/${MOVING.id}`, answers: { [`/api/levels/acme/initiatives/${MOVING.id}`]: MOVING } },
+  schedule: { at: 'schedule?when=2026-12-21', answers: SCHEDULED },
+  'schedule/:id': { at: `schedule/${REVIEW}?on=2026-12-24T14:30`, answers: SCHEDULED },
   'tasks/:id': { at: 'tasks/W', answers: { '/api/levels/acme/tasks/W': weekly } },
+}
+const { every } = REAL.global
+/** With the month before, to pick from. */
+const EVERY_LEVEL: Answers = {
+  '/api/global': { ...every, trends: [...every.trends, { ...every.trends[0], by: 'month', begins: '2026-11-01' }] }, '/api/global/levels/acme': REAL.global.acme,
+  '/api/global/week': REAL.global.week, '/api/levels/personal/week': REAL.global.mine, '/api/levels/personal/week/free': REAL.global.free,
 }
 export const SCREENS = GROUPS.flatMap((group) => group.screens)
 export const addresses = [
@@ -202,11 +267,14 @@ export const addresses = [
   }))),
   ...['contract', 'history', 'rows'].map((tab) => ({ path: 'lakes/:name', address: `/l/acme/lakes/sales.returns?tab=${tab}`, typed: undefined, answers: LAKES })),
   ...FILES.slice(1).map(({ id }) => ({ path: 'library/:id', address: `/l/acme/library/${encodeURIComponent(id)}`, typed: undefined, answers: ofLibrary })),
+  { path: 'templates/:name', address: '/l/acme/templates/decision', typed: undefined, answers: aTemplate },
+  { path: 'templates/:name', address: '/l/acme/templates/personal%3Arunbook', typed: undefined, answers: { [`${TEMPLATES}/personal%3Arunbook`]: REAL.templates.theirs, [`${TEMPLATES}/personal%3Arunbook/versions`]: REAL.templates.versions } },
   ...['runs', 'revisions'].map((tab) => ({ path: 'pipelines/:name', address: `/l/acme/pipelines/nightly?tab=${tab}`, typed: undefined, answers: PIPELINES })),
   ...['dwh', REAL.vault.archived.profile.id].map((one) => ({ path: 'vault/:profile', address: `/l/acme/vault/${one}`, typed: undefined, answers: ofVault })),
   // with an edit that is not saved
   { path: 'queries/:name', address: '/l/acme/queries/orders', typed: undefined, answers: { '/api/levels/acme/query/orders': REAL.queries.typed.query } },
-  { path: GLOBAL.path, address: '/global', typed: undefined, answers: {} },
+  { path: 'schedule', address: '/l/acme/schedule?when=2026-12', typed: undefined, answers: SCHEDULED },
+  { path: GLOBAL.path, address: '/global?show=tasks&by=day', typed: undefined, answers: EVERY_LEVEL },
   ...SCREENS.flatMap(({ path, across }) => (across ? [{ path: `global/${path}`, address: `/global/${path}`, typed: undefined, answers: {} }] : [])),
 ]
 

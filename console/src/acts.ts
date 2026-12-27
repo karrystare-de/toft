@@ -47,6 +47,7 @@ export const SHARED = {
   menu: 'Alt+U',
   copyLink: 'Alt+C', copyCall: 'Alt+G', copyText: 'Alt+Y',
   addLink: 'Alt+L', tag: 'Alt+G', initiative: 'Alt+N', pin: 'Alt+P',
+  makeTask: 'Alt+F', // about the run, the table, the query or the document that the page shows
   setPicked: 'Alt+K', // the kind, the stage or the fields that were picked beside the button
   restore: 'Alt+W', // out of the trash or the archive, or an older one made the latest
   compare: 'Alt+W',
@@ -68,6 +69,7 @@ export const ALONE = {
   // documents and designs
   versions: 'Alt+S', backlinks: 'Alt+B', links: 'Alt+L', graphPanel: 'Alt+O', checklist: 'Alt+F',
   markVersion: 'Alt+W', project: 'Alt+Y', template: 'Alt+K', title: 'Alt+N',
+  addSection: 'Alt+S', addField: 'Alt+F', // to a template
   questionsAsTasks: 'Alt+O', bringOwn: 'Alt+P', besideIt: 'Alt+B',
   // the daily log
   today: 'Alt+O', carry: 'Alt+C', leaveThem: 'Alt+L', lookAgain: 'Alt+L', // one takes the other back
@@ -84,6 +86,10 @@ export const ALONE = {
   // tasks
   due: 'Alt+U', finish: 'Alt+K',
   intoNext: 'Alt+F', tomorrow: 'Alt+O', giveDay: 'Alt+G', // to what is late or due today, and there
+  drop: 'Alt+L', // in the weekly review: a task that nobody will do
+  copyUpdate: 'Alt+B', // of the day or a week: lines for others, in a box that asks which
+  // the schedule: of the entry that has the focus, else of the next one
+  join: 'Alt+C', intoNotes: 'Alt+E', importFile: 'Alt+S',
   // files
   saveCopy: 'Alt+S', source: 'Alt+O', intoPreview: 'Alt+P', wide: 'Alt+W', giveFile: 'Alt+F',
   pickFiles: 'Alt+F', path: 'Alt+P',
@@ -99,6 +105,12 @@ export const ALONE = {
   // storage
   mark: 'Alt+K', copyIn: 'Alt+P', classification: 'Alt+C', countAgain: 'Alt+S',
   backUp: 'Alt+B',
+  // quick capture: what it is to be, each by its letter. Alt+T makes a note a task: the one key of the
+  // shell that a dialog has for something else. An idea has no Alt+I, which Edge keeps in a text
+  asNote: 'Alt+N', asTask: 'Alt+T', asIdea: 'Alt+E', asLink: 'Alt+L', asFile: 'Alt+F', asLog: 'Alt+G',
+  keepOpen: 'Alt+K', about: 'Alt+B', // whether it is linked to what the page is about
+  // the inbox
+  fileIt: 'Alt+S', sortAll: 'Alt+G',
   // the vault, promote
   giveSecret: 'Alt+S', copySecret: 'Alt+P', // not Alt+C: who copies a link everywhere else pastes it next
   scan: 'Alt+S', leaveOut: 'Alt+L',
@@ -120,7 +132,7 @@ export const HANDED = ['search', 'capture', ...LEVELS, 'keys', 'intoLab'] as con
  * build a project (its dist/ keeps no file that a new one takes the name of). */
 export const HARMS = [
   'remove', 'stop', 'restore', 'mine', 'other', 'discard', 'setPicked', 'carry', 'reset', 'stopLab',
-  'approve', 'removePackage', 'tomorrow',
+  'approve', 'removePackage', 'tomorrow', 'drop',
 ] as const satisfies readonly (keyof typeof ACTS)[]
 
 export const ACTS = { ...TABLE, ...SHELL, ...SHARED, ...ALONE, ...MENU }

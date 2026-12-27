@@ -3,7 +3,7 @@ import { type Failure, failureOf, type Issue, warningsOf } from './api'
 
 const AFTER_FAILURE = 5000 // ms, at least
 const REST = 10 // a question that takes a second is asked every ten: at most a tenth of the time
-const LONGEST_REST = 15_000 // the time it took may be its wait behind another call
+export const LONGEST_REST = 15_000 // the time it took may be its wait behind another call
 const REST_WHEN_SOON = 3000
 
 interface Poll<T> {

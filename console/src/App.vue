@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, provide, ref, useTemplateRef, watch, watchEffect, watchPostEffect } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { aboutIn } from './about'
 import EmptyState from './components/EmptyState.vue'
 import NoticeBar from './components/NoticeBar.vue'
 import TypedCommand from './components/TypedCommand.vue'
@@ -8,15 +9,18 @@ import { useKeeping } from './asleft'
 import { guardDrops } from './drops'
 import { followFocus, followLost } from './focus'
 import { goingOn, useFollowing } from './following'
+import { pressNow, pressSoon, type Wanted } from './keys'
 import { meant } from './letters'
-import { firstLevel, labelOf, levelNamed, loadStart, pageIn, start } from './levels'
+import { firstLevel, labelOf, levelNamed, loadStart, notActive, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
 import { folded } from './menu'
-import { show } from './notices'
+import { show, tell } from './notices'
 import { useOtherTabs } from './othertabs'
 import { usePoll } from './poll'
 import { ELSEWHERE } from './rows'
 import { FIRST } from './screens'
+import CaptureBox from './screens/inbox/CaptureBox.vue'
+import { boxOf, capturing, readTyped } from './screens/inbox/capturing'
 import { labs } from './screens/notebooks/frames'
 import { LabFrames } from './screens/notebooks/load'
 import { LEFT } from './screens/search/left'
@@ -126,16 +130,44 @@ async function showKeys(): Promise<void> {
   await nextTick()
   help.value?.toggle()
 }
-/** Open what was picked: where the reader is, in a new tab, or beside. The focus goes with it. */
-async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promise<void> {
+/** Open what was picked: where the reader is, in a new tab, or beside. The focus goes with it. `press`: the
+ * button to press there, which is no way to go when the page here has it. */
+async function openPicked(place: Place, where: 'here' | 'tab' | 'beside', press?: Wanted): Promise<void> {
   searching.value = false
   meant() // Enter in the list picked it
-  if (where === 'beside' || (where === 'here' && fromSide)) return openBeside(place)
-  if (where === 'tab') await openTab(router, place)
-  else await router.push(place)
-  await nextTick()
-  if (!main.value?.contains(document.activeElement)) main.value?.focus({ preventScroll: true }) // a page may take the focus itself
+  if (press) await nextTick() // the box is gone, and the page has the focus again
+  if (press && where === 'here' && pressNow(press)) return
+  const isThere = press && pressSoon(press)
+  try {
+    if (where === 'beside' || (where === 'here' && fromSide)) return await openBeside(place)
+    if (where === 'tab') await openTab(router, place)
+    else await router.push(place)
+    await nextTick()
+    if (!main.value?.contains(document.activeElement)) main.value?.focus({ preventScroll: true }) // a page may take the focus itself
+  } finally {
+    isThere?.()
+  }
 }
+/** Do what the page can, or begin a note over it: it has the focus again as it had before Ctrl+K. */
+async function doHere(does: () => void): Promise<void> {
+  searching.value = false
+  meant()
+  await nextTick()
+  does()
+}
+
+// Ctrl+Shift+Space, whatever is open: it goes to the level of the page with the focus, and Global
+// holds nothing of its own
+function capture(): void {
+  const of = inSide() ? beside.value?.level ?? null : level.value
+  const to = of ?? 'personal'
+  const why = notActive(to)
+  if (why) return tell(`${why}.`, { hint: 'Open another level, and capture it there.' })
+  capturing.value = { level: to, fromGlobal: of === null, about: aboutIn(inSide() ? side.value?.pane() : main.value) }
+}
+watch(() => (known.value && start.value ? level.value ?? 'personal' : null), (of) => {
+  if (of && !notActive(of)) void readTyped({ level: of })
+}, { immediate: true })
 provide(ELSEWHERE, (place, where) => void openPicked(place, where))
 </script>
 
@@ -144,7 +176,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
   <SideNav v-if="!folded" :level="level" />
   <div class="beside">
     <TopBar
-      v-if="start" :level="level" :known="known" @search="search" @beside="toggleBeside"
+      v-if="start" :level="level" :known="known" @search="search" @capture="capture" @beside="toggleBeside"
       @other="toOther(!inSide())"
     />
     <TabStrip />
@@ -173,9 +205,10 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
     </div>
   </div>
   <LabFrames v-if="labs.size" />
-  <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @keys="showKeys" @open="openPicked" />
+  <SearchPalette v-if="searching && start" :level="known ? level : null" :aside="fromSide" @close="searching = false" @keys="showKeys" @do="doHere" @open="openPicked" />
   <GoTo v-if="start" :level="level" @open="(place) => { fromSide = inSide(); void openPicked(place, 'here') }" />
   <KeysHelp ref="help" :level="level" :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
+  <CaptureBox v-if="capturing" :key="boxOf(capturing)" :to="capturing" />
   <NoticeBar :level="known ? level : null" />
   <!-- of which every field is, so that the browser keeps nothing typed in one: tests/fields.test.ts -->
   <form id="nowhere" hidden novalidate autocomplete="off" @submit.prevent />

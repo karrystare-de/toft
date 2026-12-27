@@ -7,6 +7,9 @@
 // and a screen reader have what they have on any link. A row without one has the focus on its box to
 // tick, or on itself.
 //
+// `data-space="WORDS"` on a button in a row: Space presses that one in place of a box to tick, and does what
+// the words say. On a box to tick: Space goes to it, and only the next one ticks it.
+//
 // `data-rows="NAME"` on what holds some of the rows makes a list of its own of them, which keeps its
 // focus: for two lists on one page, where the same thing may stand in both. `data-walks` beside it: it
 // walks its rows itself, and leaves by the arrow up. `data-rest` is for the words that say how many
@@ -39,7 +42,13 @@ const listOf = (row: Element) => row.closest<HTMLElement>(LIST)
 const nameOf = (row: Element) => listOf(row)?.dataset.rows ?? null
 const isShown = (one: Element) => one.checkVisibility?.() ?? true
 const rowsOf = (pane: Element): HTMLElement[] => [...pane.querySelectorAll<HTMLElement>(ROW)].filter(isShown)
-const tickOf = (row: Element) => row.querySelector<HTMLInputElement>('input[type=checkbox]')
+const tickOf = (row: Element) => row.querySelector<HTMLElement>('[data-space]') ?? row.querySelector<HTMLInputElement>('input[type=checkbox]')
+const labelOf = (box: HTMLElement) => (box as HTMLInputElement).labels?.[0]?.textContent?.trim()
+/** Why Space does nothing there: null when it does. */
+const whyNot = (box: HTMLElement): string | null => {
+  if (box.matches(':disabled')) return box.title || 'It can’t be ticked here'
+  return box.matches('[aria-disabled=true]') ? box.querySelector('.tip')?.textContent?.trim() ?? 'It can’t be pressed now' : null
+}
 const linkOf = (row: Element) => (row.matches('a[href]') ? row : row.querySelector('a[href]')) as HTMLElement | null
 /** What has the focus of a row that is walked to. */
 const mainOf = (row: HTMLElement): HTMLElement => linkOf(row) ?? row.querySelector<HTMLElement>('input[type=checkbox]:not(:disabled)') ?? row
@@ -401,7 +410,9 @@ export function useRowKeys(pane: () => HTMLElement | null | undefined): RowKeys 
     const box = tickOf(row)
     if (!box || at.matches('button, summary, input')) return // Space is its own there
     event.preventDefault()
-    if (box.disabled) tell(`${box.title || 'It can’t be ticked here'}.`)
+    const why = whyNot(box)
+    if (why) tell(`${why}.`)
+    else if (box.matches('input[data-space]')) go(box)
     else box.click()
   }
   /** A press that was not meant for the row that has the focus, before anything in the row hears it: of an
@@ -447,7 +458,7 @@ export function useRowKeys(pane: () => HTMLElement | null | undefined): RowKeys 
 function linesOf(row: HTMLElement | undefined): ReturnType<PartKeys['lines']> {
   if (!row) return []
   const [at, box] = [focusedNow(), tickOf(row)]
-  const said = box && !box.disabled ? box.getAttribute('aria-label') ?? box.labels?.[0]?.textContent?.trim() ?? 'Tick it' : ''
+  const said = box && !whyNot(box) ? box.dataset.space ?? box.getAttribute('aria-label') ?? labelOf(box) ?? 'Tick it' : ''
   return [
     ['Walk the rows', 'ArrowDown | ArrowUp'], ['To the first, and the last', 'Home | End'], ['A screen on, and back', 'PageDown | PageUp'],
     ...(linkOf(row) ? [

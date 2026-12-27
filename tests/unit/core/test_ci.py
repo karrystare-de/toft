@@ -3,7 +3,8 @@ run on every pull request; for a change that touches only the toolkit, which has
 workflow (toolkit.yml), they and the `light main` job skip their steps.
 .github/scripts/ci_changes.py decides, with real git here. Each system runs the unit tests in
 parts (`pytest --part I/N`, tests/unit/core/test_ci_split.py), and one job that needs all its
-parts reports `test (<os>)`. The `e2e` job runs the end-to-end tests on their own."""
+parts reports `test (<os>)`. The console's front end has parts and one check too. The `e2e` job
+runs the end-to-end tests on their own."""
 
 from __future__ import annotations
 
@@ -26,6 +27,8 @@ SKIP = "if: steps.scope.outputs.skip != 'true'"
 CI_VARS = {"EVENT", "BASE", "TOKEN", "GITHUB_OUTPUT"}
 # The systems whose tests run in parts: `<system>-parts` runs them, `<system>` is the check.
 IN_PARTS = ["ubuntu", "windows", "macos"]
+# Every check that stands for the parts of `<check>-parts`.
+CHECKS = [*IN_PARTS, "console"]
 # When macOS's parts run: after a merge, and on a pull request with the label `macos`.
 MACOS_RUNS = (
     "github.event_name != 'pull_request' "
@@ -111,18 +114,19 @@ def _run_lines(step: str) -> list[str]:
 
 def test_the_required_jobs_keep_their_names_and_always_run():
     """Branch protection requires `test (ubuntu-latest)`, `test (macos-latest)`,
-    `test (windows-latest)` and `light main`."""
+    `test (windows-latest)` and `light main`; whoever merges looks at `console front end` too."""
     jobs = _job_texts(CI)
     assert re.search(r"^    name: test \(ubuntu-latest\)$", jobs["ubuntu"], re.M)
     assert re.search(r"^    name: test \(windows-latest\)$", jobs["windows"], re.M)
     assert re.search(r"^    name: test \(macos-latest\)$", jobs["macos"], re.M)
     assert re.search(r"^    name: light main$", jobs["light-main"], re.M)
+    assert re.search(r"^    name: console front end$", jobs["console"], re.M)
     # A path filter or a job-level `if` would leave a required check pending. The only `if`s make
-    # each system's check run whatever its parts did, and choose when macOS's parts run.
+    # each check run whatever its parts did, and choose when macOS's parts run.
     assert "paths" not in CI.split("\njobs:\n")[0]
-    assert all("\n    if: always()\n" in jobs[system] for system in IN_PARTS)
+    assert all("\n    if: always()\n" in jobs[check] for check in CHECKS)
     assert f"\n    if: {MACOS_RUNS}\n" in jobs["macos-parts"]
-    assert len(re.findall(r"^    if: ", CI, re.M)) == len(IN_PARTS) + 1
+    assert len(re.findall(r"^    if: ", CI, re.M)) == len(CHECKS) + 1
 
 
 @pytest.mark.parametrize("system", IN_PARTS)
@@ -131,6 +135,13 @@ def test_the_parts_have_names_of_their_own(system):
     name = "test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})"
     assert f"    name: {name}\n" in _job_texts(CI)[f"{system}-parts"]
     assert _matrix(f"{system}-parts")["os"] == f"[{system}-latest]"
+
+
+def test_the_consoles_parts_have_names_of_their_own_too():
+    name = "console front end, part ${{ matrix.part }} of ${{ matrix.parts }}"
+    assert f"    name: {name}\n" in _job_texts(CI)["console-parts"]
+    count = int(_matrix("console-parts")["parts"].strip("[]"))
+    assert _matrix("console-parts")["part"] == str(list(range(1, count + 1))) and count > 1
 
 
 def test_macos_runs_after_every_merge_and_none_is_cancelled_by_the_next():
@@ -144,8 +155,8 @@ def test_macos_runs_after_every_merge_and_none_is_cancelled_by_the_next():
     assert "\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n" in head
 
 
-@pytest.mark.parametrize("system", IN_PARTS)
-def test_a_system_passes_only_when_every_part_passed(system):
+@pytest.mark.parametrize("system", CHECKS)
+def test_a_check_passes_only_when_every_part_passed(system):
     """`needs.<job>.result` is `success` only when every part of the matrix succeeded; it is
     `failure`, `cancelled` or `skipped` otherwise, and each of those fails the check. macOS's
     also passes on a pull request that leaves its parts out, and there on `skipped` alone."""
@@ -159,11 +170,11 @@ def test_a_system_passes_only_when_every_part_passed(system):
 
 
 @pytest.mark.parametrize(
-    ("system", "runs"), [*((s, "true") for s in IN_PARTS), ("macos", "false"), ("macos", "")]
+    ("system", "runs"), [*((s, "true") for s in CHECKS), ("macos", "false"), ("macos", "")]
 )
 @pytest.mark.parametrize("result", ["success", "failure", "cancelled", "skipped"])
 def test_the_check_reads_the_parts_result(system, runs, result, tmp_path):
-    """RUNS says whether macOS's parts run in this run; the other systems' always do."""
+    """RUNS says whether macOS's parts run in this run; the other checks' always do."""
     (step,) = _jobs(CI)[system]
     script = tmp_path / "check.sh"
     script.write_text("\n".join(_run_lines(step)) + "\n", encoding="utf-8", newline="\n")
@@ -205,15 +216,17 @@ def test_every_part_runs_with_the_same_steps(system):
     assert _jobs(CI)[f"{system}-parts"] == _jobs(CI)["ubuntu-parts"]
 
 
-@pytest.mark.parametrize("doc", ["README.md", "AGENTS.md"])
-def test_the_docs_say_how_many_parts_each_system_has(doc):
+@pytest.mark.parametrize("doc", ["README.md", "AGENTS.md", "console/README.md"])
+def test_the_docs_say_how_many_parts_each_check_has(doc):
     words = dict(enumerate(("six", "seven", "eight", "nine", "ten", "eleven", "twelve"), 6))
     words |= {2: "two", 3: "three", 4: "four", 5: "five"}
-    count = {s: words[int(_matrix(f"{s}-parts")["parts"].strip("[]"))] for s in IN_PARTS}
-    said = (
+    count = {c: words[int(_matrix(f"{c}-parts")["parts"].strip("[]"))] for c in CHECKS}
+    systems = (
         f"{count['windows']} for Windows, {count['macos']} for macOS, {count['ubuntu']} for Linux"
     )
-    assert said in " ".join((ROOT / doc).read_text(encoding="utf-8").split())
+    said = " ".join((ROOT / doc).read_text(encoding="utf-8").split())
+    assert f"the console's front end in {count['console']}" in said
+    assert (systems in said) == (doc != "console/README.md")
 
 
 @pytest.mark.parametrize("doc", ["README.md", "AGENTS.md"])
@@ -270,7 +283,7 @@ def test_the_checks_that_are_not_tests_run_once_per_system(name):
 
 
 @pytest.mark.parametrize(
-    "job", ["ubuntu-parts", "windows-parts", "macos-parts", "light-main", "console", "e2e"]
+    "job", ["ubuntu-parts", "windows-parts", "macos-parts", "light-main", "console-parts", "e2e"]
 )
 def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes(job):
     steps = _jobs(CI)[job]
@@ -286,7 +299,7 @@ def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes(job):
 
 def test_the_jobs_are_the_tests_light_main_the_console_and_e2e():
     parts = [job for system in IN_PARTS for job in (f"{system}-parts", system)]
-    assert list(_jobs(CI)) == [*parts, "light-main", "console", "e2e"]
+    assert list(_jobs(CI)) == [*parts, "light-main", "console-parts", "console", "e2e"]
     assert re.search(r"^    name: light main$", CI, re.M)
     assert re.search(r"^    name: e2e$", CI, re.M)
 
@@ -319,41 +332,47 @@ def test_light_main_installs_no_extras_at_all_and_imports_every_plugin():
     assert (ROOT / "tests" / "unit" / "core" / "test_light_main.py").is_file()
 
 
-def test_the_console_job_holds_the_front_end_to_its_checks_and_its_committed_build():
+def test_the_consoles_parts_hold_the_front_end_to_its_checks_and_its_committed_build():
     """The owner may have no Node, so the built page is committed: CI builds it again, from the
-    locked packages with no install script, and fails when it is not what is committed."""
-    assert _written_jobs(CI)["console"][:3] == [
+    locked packages with no install script, and fails when it is not what is committed. Every
+    part runs its share of the tests (console/tests/shards.test.ts: each file is in one of them),
+    and the first what is no test."""
+    assert _written_jobs(CI)["console-parts"][:3] == [
         "      - *checkout",
         "      - *uv",
         "      - *scope",
     ]
-    node, install, checks, build = _jobs(CI)["console"][3:]
+    node, install, checks, tests, build = _jobs(CI)["console-parts"][3:]
     assert re.search(r"uses: actions/setup-node@[0-9a-f]{40}  # v", node)
     assert _run_lines(install) == ["npm ci --ignore-scripts --engine-strict"]
-    assert _run_lines(checks) == ["npm run lint", "npm run types", "npm run test"]
+    assert _run_lines(checks) == ["npm run lint", "npm run types"]
+    assert "PART: ${{ matrix.part }}/${{ matrix.parts }}" in tests
+    assert _run_lines(tests) == ['npm run test -- --shard="$PART"']
     assert _run_lines(build)[0] == "npm run build"
+    first = [f"{SKIP} && matrix.part == 1\n" in s for s in (node, install, checks, tests, build)]
+    assert first == [False, False, True, False, True]
+    assert all(s.count(" if: ") == 1 for s in (node, install, checks, tests, build))
     assert "src/toft/console/web status --porcelain -- ." in build and "exit 1" in build
-    assert "working-directory: console" in install and "working-directory: console" in checks
+    assert all("working-directory: console\n" in s for s in (install, checks, tests, build))
     scripts = json.loads((ROOT / "console" / "package.json").read_text(encoding="utf-8"))["scripts"]
     assert {"lint", "types", "test", "build", "check"} <= scripts.keys()
 
 
-def test_the_console_job_builds_with_the_oldest_node_the_front_end_takes():
+def test_the_consoles_parts_build_with_the_oldest_node_the_front_end_takes():
     """And its install fails on a package that takes only a newer one (--engine-strict): npm
     only warns of it otherwise."""
     console = ROOT / "console"
     package = json.loads((console / "package.json").read_text(encoding="utf-8"))
     oldest = package["engines"]["node"].removeprefix(">=")
-    job = _job_texts(CI)["console"]
+    job = _job_texts(CI)["console-parts"]
     assert f'node-version: "{oldest}"' in job
     assert f"Node ({oldest.removesuffix('.0')} or later)" in (console / "README.md").read_text(
         encoding="utf-8"
     )
 
 
-def test_the_console_job_ends_within_five_minutes():
-    job = _job_texts(CI)["console"]
-    assert job.startswith("\n    name: console front end\n    timeout-minutes: 5\n")
+def test_each_part_of_the_console_ends_within_five_minutes():
+    assert "\n    timeout-minutes: 5\n" in _job_texts(CI)["console-parts"]
 
 
 @pytest.mark.parametrize("job", ["ubuntu-parts", "windows-parts", "macos-parts", "light-main"])

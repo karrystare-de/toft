@@ -61,6 +61,13 @@ def days_logs(s: Session) -> str:
     return ok(s.dispatch("docs.daily"))["id"]
 
 
+def a_plan(s: Session) -> str:
+    """Today's log, with a line to tick: its id."""
+    log = ok(s.dispatch("docs.daily"))["id"]
+    ok(s.dispatch("docs.save", doc=log, text="- [ ] One\n"))
+    return log
+
+
 def carry(**given) -> Call:
     return lambda s: s.dispatch("docs.daily_carry", **given)
 
@@ -70,6 +77,7 @@ def document(kind: str) -> Callable[[Session], str]:
 
 
 ASK = "- [ ] Ask Ana"
+ASKS = "## Open questions\n- [ ] Who owns it?\n"
 
 
 def own_line(s: Session) -> int:
@@ -80,6 +88,14 @@ def own_line(s: Session) -> int:
 
 def library_file(s: Session, data: bytes = b"%PDF-1.4") -> ExecutionResult:
     return s.dispatch("docs.library_put", value=data, name="paper.pdf")
+
+
+def template(s: Session) -> str:
+    return ok(save_template("## One\n")(s))["id"]
+
+
+def save_template(text: str) -> Call:
+    return lambda s: s.dispatch("docs.template_save", template="decision", text=text)
 
 
 def query(s: Session) -> str:
@@ -189,6 +205,11 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
         lambda s: s.dispatch("docs.design_remove_line", doc="Plan", line=own_line(s)),
         None,
     ),
+    "docs.tick_question": (
+        lambda s: ok(s.dispatch("docs.new", title="Plan", kind="note", text=ASKS))["id"],
+        call("docs.tick_question", doc="Plan", line=2),
+        None,  # one that is ticked is refused
+    ),
     "docs.library_set_source": (
         lambda s: library_file(s).artifacts[0],
         call("docs.library_set_source", file="paper.pdf", source="Ann's mail"),
@@ -200,6 +221,20 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
         call("docs.daily"),
     ),
     "docs.daily_carry": (days_logs, carry(lines=[1]), carry(leave=True)),
+    "docs.daily_line": (
+        lambda s: ok(s.dispatch("docs.daily"))["id"],
+        call("docs.daily_line", text="Restarted the slot"),
+        None,
+    ),
+    "docs.template_save": (template, save_template("## Two\n"), save_template("## Two\n")),
+    "docs.template_reset": (
+        template,
+        call("docs.template_reset", template="decision"),
+        call("docs.template_reset", template="decision"),
+    ),
+    "docs.daily_tick": (
+        a_plan, call("docs.daily_tick", line=1), call("docs.daily_tick", line=1),
+    ),
     "artifacts.set_stage": (
         document("idea"),
         lambda s: s.dispatch("artifacts.set_stage", id=plan(s), stage="researching"),
@@ -238,8 +273,8 @@ CALLED_FOR_A_CHANGE = {"dataset.register"}
 # What says of no artifact that it changed it.
 NAMES_NOTHING = (
     "dataset.download",
-    "db.*", "docs.draft", "files.*", "httpapi.*", "lookups.*", "mail.*", "pipeline.prepare",
-    "query.draft", "query.remember",
+    "db.*", "docs.draft", "docs.place", "files.*", "httpapi.*", "lookups.*", "mail.*",
+    "pipeline.prepare", "query.draft", "query.remember",
     "storage.add",
     "storage.approve_secrets", "storage.build", "storage.clear_begun", "storage.command",
     "storage.context", "storage.copy_in",
@@ -296,6 +331,18 @@ def test_every_operation_has_its_answer():
         if sum(answers) != 1:
             unknown.append((one.name, answers))
     assert unknown == []
+
+
+def test_a_capture_that_is_sorted_into_one_says_so_once_and_as_what_it_is(s):
+    start(s, "Billing")
+    captured = [ok(s.dispatch("inbox.capture", text=text))["id"] for text in ("Bo", "Load failed")]
+    ok(s.dispatch("inbox.sort", captures=captured[:1], as_="note", initiative="Billing"))
+    assert [what for what, _ in moves(s)] == ["Bo belongs to it now", "Bo was made", "Made"]
+    ok(s.dispatch("inbox.sort", captures=captured[1:], as_="problem", initiative="Billing"))
+    assert [what for what, _ in moves(s)][:2] == [
+        "Load failed belongs to it now",
+        "Load failed changed",
+    ]
 
 
 def test_a_task_that_was_done_before_does_not_move_beside_another(s):

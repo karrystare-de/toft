@@ -175,3 +175,8 @@ def test_reading_a_line_is_no_run_and_keeps_no_word_of_it(s):
     ok(s.read("work.read_line", line="Call Atreyu fri", keep=["Morla"]))
     refused(s.read("work.read_line", line="Call Atreyu fri", leave=["title"]), "INVALID_PARAMS")
     assert ok(s.read("runs.list", all=True))["runs"] == []
+
+
+def test_a_line_is_read_on_the_day_it_is_asked_for(s):
+    said = ok(s.read("work.read_line", line="Ask the DBA fri", read_on="2026-01-05"))
+    assert (said["due"], said["read_on"]) == ("2026-01-09", "2026-01-05")

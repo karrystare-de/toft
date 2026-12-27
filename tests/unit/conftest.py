@@ -4,9 +4,10 @@ notebook module sees, faked for every test (`notebook_machine`), so no unit test
 JupyterLab or VS Code, opens a browser, or reads main's real packages, lock or PATH. A test
 that starts a process watches it (`process_watch`): it says when the process is gone, and
 kills it if the test failed first. A test that names something by the first part of its id takes
-`ids_apart`. A job's grant record (`job_record`, `job_grants_text`) and a
-stand-in for main that starts a worker as the runtime executor does (`start_main`) are built
-here once, for every test of jobs and cursors."""
+`ids_apart`. How quick one thing is beside another, and whether it is done in so many seconds on
+a slow machine too: `is_quicker`, `is_done_in`. A job's grant record (`job_record`,
+`job_grants_text`) and a stand-in for main that starts a worker as the runtime executor does
+(`start_main`) are built here once, for every test of jobs and cursors."""
 
 from __future__ import annotations
 
@@ -14,7 +15,9 @@ import contextlib
 import dataclasses
 import itertools
 import json
+import math
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -612,3 +615,39 @@ def start_main(
     write_frame(main.stdin, "ticket", ticket.to_bytes())
     main.stdin.close()
     return main
+
+
+def is_quicker(
+    work: Callable[[], object], times: float, other: Callable[[], object], *, spare_s: float = 0.0
+) -> bool:
+    """Whether `work` takes less than `times` the time of `other`, and `spare_s` more.
+
+    By what this thread itself works: a clock on the wall also counts the time it waits for a
+    processor that other tests have. The two take turns, and the best of each counts, as a slow
+    moment of the computer, or a round of Python's garbage collector, can fall into one of them. It
+    takes three of those to call a quick one slow; a slow one is slow each time. The clock moves in
+    steps, 16 ms on Windows."""
+
+    def worked_s(what: Callable[[], object]) -> float:
+        began = time.thread_time()
+        what()
+        return time.thread_time() - began
+
+    best = its_best = math.inf
+    for _ in range(3):
+        best, its_best = min(best, worked_s(work)), min(its_best, worked_s(other))
+        if best < times * its_best + spare_s:
+            return True
+    return False
+
+
+_LINE = "2026-12-24 03:48 INFO toft.run loaded 4711 rows, scope=raw path=/x/orders.csv\n" * 20_000
+_NAMED = re.compile(r"(?<![\w.-])[\w.-]{1,64}[ \t]*[:=]")
+_NAMED_S = 0.09  # what it takes on the computer that the bounds of the tests were tried on
+
+
+def is_done_in(work: Callable[[], object], seconds: float) -> bool:
+    """Whether `work` takes less than `seconds`, as the computer counts them that the bounds were
+    tried on: on a machine that is four times as slow at reading a text, four times as many. A
+    bound by the clock breaks there with nothing wrong, and one wide enough for it sees less."""
+    return is_quicker(work, seconds / _NAMED_S, lambda: _NAMED.findall(_LINE))

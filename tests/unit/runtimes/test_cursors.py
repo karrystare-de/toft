@@ -26,6 +26,7 @@ from toft.dispatch import channel as channel_module
 from toft.dispatch import planner as planner_module
 from toft.runtimes import process as process_module
 from toft.runtimes.configs import RuntimesConfig
+from toft.runtimes.executor import RuntimeExecutor
 from toft.storage import procs
 from toft.storage.temp_folders import SCOPES
 from toft.testing import ctrl_c_at
@@ -71,6 +72,27 @@ def open_record(d: Dispatcher, cursor_id: str):
     """The executor's own record of an open cursor (for the edge cases a test drives
     directly)."""
     return d._executor._cursors[cursor_id]
+
+
+@pytest.fixture
+def make_late(monkeypatch):
+    """Puts a cursor's idle deadline long past, for a test that plays the watch's wake itself.
+    First the cursor's own watch has to sleep: one that a busy machine starts only later would
+    find the moved deadline, and close the cursor before the test does."""
+    idle_left, sleeps = RuntimeExecutor._idle_left, threading.Event()
+
+    def look(self, record) -> float:
+        left = idle_left(self, record)
+        if threading.current_thread() is record.watch:
+            sleeps.set()  # for as long as `left` says, whatever becomes of the deadline
+        return left
+
+    def late(record) -> None:
+        assert sleeps.wait(WAIT_S)
+        record.last_request -= 10_000
+
+    monkeypatch.setattr(RuntimeExecutor, "_idle_left", look)
+    return late
 
 
 def opened(d: Dispatcher, n: int = 9, **params) -> str:
@@ -698,15 +720,16 @@ def test_an_idle_cursor_is_closed_at_its_own_next_step(make_d, spawns, monkeypat
     after()
 
 
-def test_one_idle_watch_serves_a_cursor_and_each_request_moves_its_deadline(d):
+def test_one_idle_watch_serves_a_cursor_and_each_request_moves_its_deadline(d, make_late):
     cursor = opened(d)
     record = open_record(d, cursor)
     watch = record.watch
     assert watch.is_alive() and watch.name == "toft-cursor-idle"
     for _ in range(2):
-        record.last_request = 0.0  # long ago: the request below moves it to now
+        make_late(record)  # the request below moves it to now
+        before = record.last_request
         ok(d.next_batch(cursor))
-        assert record.last_request > 0.0
+        assert record.last_request > before + 9_000
     assert record.watch is watch  # one thread for the whole cursor, not one per request
     ok(d.close_cursor(cursor))
     watch.join(WAIT_S)
@@ -749,10 +772,10 @@ def test_a_step_keeps_the_cursor_from_idling(make_d, monkeypatch):
     after()
 
 
-def test_an_idle_wake_during_a_step_does_nothing(d, spawns):
+def test_an_idle_wake_during_a_step_does_nothing(d, spawns, make_late):
     cursor = opened(d)
     record = open_record(d, cursor)
-    record.last_request -= 10_000  # its deadline is long past
+    make_late(record)
     with record.lock:  # a step is in progress
         woke = threading.Thread(target=d._executor._on_idle, args=(record,))
         woke.start()
@@ -770,13 +793,13 @@ def test_an_idle_wake_during_a_step_does_nothing(d, spawns):
     after()
 
 
-def test_a_step_that_finds_its_cursor_idled_leaves_it_to_the_release_queue(d, spawns):
+def test_a_step_that_finds_its_cursor_idled_leaves_it_to_the_release_queue(d, spawns, make_late):
     """The idle watch closed the worker side between the step's safe point and the step: the
     step says so and queues the cursor again (the watch's entry may have been drained before
     the Dispatcher held the cursor), and the queue closes it once."""
     cursor = opened(d, register="early")
     record = open_record(d, cursor)
-    record.last_request -= 10_000  # its deadline is long past
+    make_late(record)
     assert d._executor._on_idle(record) is True  # the watch's wake, on this thread
     (proc,) = spawns.started
     assert proc.gone and record.kept is not None and not held()
@@ -792,7 +815,9 @@ def test_a_step_that_finds_its_cursor_idled_leaves_it_to_the_release_queue(d, sp
     after()
 
 
-def test_an_idle_close_that_breaks_frees_the_runtime_and_fails_the_cursor(d, spawns, monkeypatch):
+def test_an_idle_close_that_breaks_frees_the_runtime_and_fails_the_cursor(
+    d, spawns, monkeypatch, make_late
+):
     """A bug in the idle watch's close has nobody to raise to: the worker is stopped all the
     same, and the cursor fails with the bug's type only when the release queue closes it."""
     cursor = opened(d, register="never")
@@ -802,7 +827,7 @@ def test_an_idle_close_that_breaks_frees_the_runtime_and_fails_the_cursor(d, spa
         raise RuntimeError("secret detail")
 
     monkeypatch.setattr(record.worker, "final", broken)
-    record.last_request -= 10_000  # its deadline is long past
+    make_late(record)
     assert d._executor._on_idle(record) is True
     (proc,) = spawns.started
     assert proc.gone and not held()

@@ -5,10 +5,15 @@ shown, so a save refuses one, and so does what keeps a text that is still typed.
 What stands beside the SQL (a name, a description) is asked what every artifact's description is
 (`toft.core.descriptions`). In the SQL only what is a credential beyond doubt counts, since a
 person can't say that it is none: what `holds_unmistakable_credential` finds in any text (a URL
-with a login, a whole connection string, a token known by its shape, a private key), and where
-SQL holds a password: after `IDENTIFIED BY` or PostgreSQL's `PASSWORD`, and in a string or a
-comment as `user/password@host` or `password=...`. A placeholder (`:pw`, `&pw`, `***`) or a
-pattern (`password=%`) is none."""
+with a login, a whole connection string, a token known by its shape, a private key, and the
+password that a statement sets, `ALTER USER a IDENTIFIED BY x`, in a string and a comment too), and
+where SQL holds a password: in a string or a comment as `user/password@host` or `password=...`.
+A placeholder (`:pw`, `&pw`, `***`) or a pattern (`password=%`) is none.
+
+Read as SQL, `IDENTIFIED BY` and PostgreSQL's `PASSWORD` need no statement before them: outside a
+string and a comment no word there is English. So the half of a statement is refused as well, which
+core's rule, for a text of any kind, can't tell. Such a text is only ever here: run history keeps
+none of a query's own."""
 
 from __future__ import annotations
 
@@ -26,17 +31,12 @@ _LOGIN = (
     r"(?<![\w$#./@:-])[A-Za-z][\w$#.]{0,127}/" + _FIRST + r"""[^\s'"<>/]{0,127}@"""
     r"[A-Za-z0-9][\w.-]{0,253}"
 )
-_DDL = (
-    r"\b(?:(?:CREATE|ALTER)\s{1,9}USER|CONNECT\s{1,9}TO)\s{1,9}\S{1,130}\s{1,9}IDENTIFIED\s{1,9}BY"
-    r"""\s{1,9}(?:"|""" + _FIRST + ")"
-)
 _PAIR = r"(?<![\w.-])(?:\w{1,64}_)?(?:password|passwd|pwd)='{0,2}" + _FIRST
-_IN_STRING = re.compile(f"{_LOGIN}|{_DDL}|{_PAIR}", re.IGNORECASE)
+_IN_STRING = re.compile(f"{_LOGIN}|{_PAIR}", re.IGNORECASE)
 # a comment is prose too (`sales/bi@corp.com knows`): a login there has a port, a service or
 # the command it is for
 _IN_COMMENT = re.compile(
-    rf"{_LOGIN}(?::\d|/\w)|\b(?:sqlplus|sqlcl|conn|connect)\s(?:-\S{{1,40}}\s{{1,9}}){{0,4}}{_LOGIN}"
-    f"|{_DDL}",
+    rf"{_LOGIN}(?::\d|/\w)|\b(?:sqlplus|sqlcl|conn|connect)\s(?:-\S{{1,40}}\s{{1,9}}){{0,4}}{_LOGIN}",
     re.IGNORECASE,
 )
 # a password whose quote is not ended yet, to the end of its line

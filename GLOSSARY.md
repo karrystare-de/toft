@@ -96,7 +96,8 @@ _Avoid_: workspace, client, org
 
 **Global**:
 The view across personal and every tenant, for what is useful to see together, such as
-schedules and each tenant's metrics. It shows metadata only, never a tenant's content.
+schedules and each tenant's metrics. It shows metadata only, never a tenant's content: of an
+entry, when it is and how long.
 _Avoid_: dashboard, overview, workspace
 
 **Promote**:
@@ -240,6 +241,12 @@ design, decision, runbook or meeting notes, which gives it a template and a few 
 own. A new document is a note until it is given another kind.
 _Avoid_: page, doc file, note (a note is one kind of document)
 
+**Template**:
+What a new document of a kind starts from: its sections, its fields and the fill-ins that are written in
+when it is made. toft brings one for each kind, and a level can have its own in its place. No document
+that is there changes with it.
+_Avoid_: layout, boilerplate, form
+
 **Design**:
 A document of kind design: the context, goals, options and their trade-offs, the decision,
 interfaces and diagrams for something to be built. Its versions are kept, one of them can be
@@ -265,10 +272,39 @@ _Avoid_: project (the development scope), epic, programme
 A piece of work to do, with a status and an optional due date, linked to what it is about.
 _Avoid_: todo, issue, ticket, job (a job is a run in a runtime)
 
+**Capture**:
+What was kept in one step without saying where it belongs: a note, a task, an idea, a link or a file,
+unsorted until it is given its place in the Inbox.
+_Avoid_: draft (what is typed and not saved), quick note, clip
+
 **Inbox**:
-Where quick captures land, at the level the owner is working in, until they are sorted: given
+Where captures land, at the level the owner is working in, until they are sorted: given
 a kind, links or an initiative, or deleted.
 _Avoid_: draft (what is typed and not saved), queue
+
+**Review queue**:
+What of a level waits to be put in order: what is unsorted, documents with open questions, and what was
+neither changed nor said to be *still right* for 90 days.
+_Avoid_: backlog, stale list, weekly review (the look back at a whole week)
+
+**Carried over**:
+A task that was due before today and is still to do, or a line of an earlier log that was taken into
+today's plan.
+_Avoid_: overdue (say late), rolled over, backlog
+
+**Late**:
+Said of a task whose day has passed and that is its owner's to do. One that waits for somebody is never
+late: it is to *chase*.
+_Avoid_: overdue, behind, missed
+
+**Chase**:
+To ask somebody again for what a task waits for, on the day that the task was given for it or after
+that day.
+_Avoid_: follow-up, reminder, nudge
+
+**Seen**:
+What the owner says of failures from before the last three days, so that Today stops showing them.
+_Avoid_: acknowledged, dismissed, resolved (the failure may still be there)
 
 **Draft**:
 What was typed and not saved yet, kept by toft so that no crash loses it: of a document, a query, a
@@ -279,6 +315,15 @@ _Avoid_: autosave, temporary copy, unsaved changes
 **Schedule**:
 The calendar of meetings, deadlines, time blocks and task due dates. It never runs anything.
 _Avoid_: scheduler, cron, job
+
+**Entry**:
+A meeting, a deadline or a time block in the schedule. A task's due date shows there and is no entry.
+_Avoid_: event (what a calendar file holds), appointment
+
+**Series**:
+An entry that repeats. One day of it can be changed or removed by itself, and stays so when the
+others change.
+_Avoid_: recurring event, instance
 
 ### Safety
 

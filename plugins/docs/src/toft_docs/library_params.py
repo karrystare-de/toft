@@ -89,6 +89,10 @@ class DetailsParams(Params):
         default=None, metadata={"help": "What it is about.", "unrecorded": True}
     )
     take_over: bool = _take_over()
+    unsorted: bool = field(
+        default=False,
+        metadata={"help": "It waits in the inbox to be sorted.", "internal": True},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

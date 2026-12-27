@@ -28,6 +28,7 @@ import TagsRow from '../artifacts/TagsRow.vue'
 import TouchedBy from '../artifacts/TouchedBy.vue'
 import { useVisit } from '../artifacts/visit'
 import { useWords } from '../artifacts/words'
+import UnsortedLine from '../inbox/UnsortedLine.vue'
 import { InitiativeField } from '../initiatives/load'
 import DuePill from './DuePill.vue'
 import SubtasksCard from './SubtasksCard.vue'
@@ -149,13 +150,14 @@ const facts = computed(() => {
           <h1 v-else>{{ title }}</h1>
           <span class="pill is-quiet">{{ task.part_of ? 'subtask' : 'task' }}</span>
           <TaskPill :status="task.status" />
-          <DuePill v-if="kindOf(task, today) === 'late'" :task="task" :today="today" />
+          <DuePill v-if="['late', 'chase'].includes(kindOf(task, today))" :task="task" :today="today" />
         </div>
         <KeyButton act="finish" look="main" :unavailable="fixed ?? making" @press="finish">{{ over ? 'Open it again' : 'Mark done' }}</KeyButton>
         <KeyButton v-if="!renaming" ref="renameButton" act="rename" :unavailable="fixed" @press="renaming = true">Rename</KeyButton>
         <KeyButton v-if="!adding" ref="addButton" act="addLink" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
         <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
       </div>
+      <UnsortedLine v-if="task.unsorted" :level="level" :of="{ id: task.id, name: title }" :fixed="fixed" :change="change" />
       <div class="cards">
         <div class="stack double-card">
           <section class="card" aria-label="Description">

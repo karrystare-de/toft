@@ -130,7 +130,9 @@ def test_a_text_whose_artifact_is_gone_is_listed_again(s):
 def test_a_trashed_document_still_listed_as_an_artifact_is_hidden_again(s):
     id_ = new(s)
     ok(s.dispatch("docs.delete", doc=id_))
-    ok(s.dispatch("artifacts.set_status", id=id_, status="active"))
+    # as an earlier toft let `artifacts.set_status` do
+    active = "UPDATE artifacts SET status = 'active', archived_because = NULL WHERE id = ?"
+    sql("artifacts", active, id_)
     assert codes(s.dispatch("docs.doctor")) == ["DOCUMENT_TRASH_STALE"]
     mended(s)
     assert ok(s.dispatch("artifacts.get", id=id_))["status"] == "archived"

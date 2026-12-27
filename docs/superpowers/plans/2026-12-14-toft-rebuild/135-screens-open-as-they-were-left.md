@@ -33,6 +33,6 @@ the next day too, and changing the level goes to where the owner was in it.
 - 2026-12-25, from the approved mockup (ticket 112): whether the menu is folded is kept
   too, for all levels.
 - 2026-12-26: done in PR #193. The calls are in the design under "A screen opens as it was left", and
-  what each screen keeps is in one table, `console/src/keeps.ts`: a new screen with filters needs its
-  line there, or `console/tests/keeps.test.ts` fails. The catalog of a level gets a table with this
+  what each screen keeps is in one table, `console/src/keeps.ts`: a new screen needs its line there,
+  or its reason for keeping nothing in the table below it, or `console/tests/keeps.test.ts` fails. The catalog of a level gets a table with this
   (`screens`, migration 9), so an older toft can't open it any more.

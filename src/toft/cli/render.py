@@ -100,9 +100,10 @@ def issue_lines(kind: str, issue: Issue) -> list[str]:
 
 
 def plain(report: Mapping[str, Any], shape: Mapping[str, Any] | None = None) -> str:
-    """A report as a table (one list of records) or `key: value` lines, never a raw dict;
-    text of several lines, and a value that holds a list of records (a contract's rules), as
-    `key:` and its lines indented below. `shape` decides which
+    """A report as a table (one list of records), as its text (one of several lines) or as `key:
+    value` lines, never a raw dict;
+    text of several lines, and a value that holds a list of records (a contract's rules) or a
+    `hint`, as `key:` and its lines indented below. `shape` decides which
     (the report itself by default): a result's `own_report()`, so the keys an executor added
     to say where it ran the call do not keep a list of records from being a table, which then
     shows alone; `--json` shows them."""
@@ -110,6 +111,8 @@ def plain(report: Mapping[str, Any], shape: Mapping[str, Any] | None = None) -> 
     if is_table(shape):
         ((key, rows),) = shape.items()
         return text_table(for_people(rows)) if rows else f"(no {heading(key)})"
+    if len(shape) == 1 and isinstance(only := next(iter(shape.values())), str) and "\n" in only:
+        return "\n".join(map(visible, only.splitlines()))
     return "\n".join(_key_lines(report))
 
 
@@ -122,7 +125,7 @@ def _key_lines(report: Mapping[str, Any]) -> list[str]:
             lines.append(f"{k}: none")  # JSON keeps the empty container; plain says so
         elif is_table({key: v}):
             lines += [f"{k}:", *("  " + x for x in text_table(for_people(v)).splitlines())]
-        elif isinstance(v, Mapping) and any(x and is_records(x) for x in v.values()):
+        elif isinstance(v, Mapping) and _reads_as_lines(v):
             lines += [f"{k}:", *("  " + x for x in _key_lines(v))]
         elif isinstance(v, list | tuple) and not any(isinstance(x, Mapping | list) for x in v):
             lines.append(f"{k}: {', '.join(map(cell, v))}")  # names read better bare
@@ -131,6 +134,12 @@ def _key_lines(report: Mapping[str, Any]) -> list[str]:
         else:
             lines.append(f"{k}: {cell(v)}")
     return lines
+
+
+def _reads_as_lines(value: Mapping[str, Any]) -> bool:
+    """Whether a value holds a list of records, or says what to do next: that is for a person, and
+    one line of JSON is not."""
+    return bool(value.get("hint")) or any(x and is_records(x) for x in value.values())
 
 
 # a column for programs, and the one that says the same readably: `1.2 GiB`, or a sentence

@@ -4,9 +4,10 @@ of the job object it runs in.
 
 - `started_at(pid)`: when the running process `pid` started, as text this OS gives the same
   way every time (Windows: its creation time in 100 ns ticks; Linux: its start in clock ticks
-  since boot, from `/proc`; macOS: `ps`'s start time). None when no process runs with that
-  pid, one that has ended but is not reaped yet (a zombie) included. StartUnknown when this
-  process can't tell (access denied, `ps` too slow): unknown is never gone.
+  since boot, from `/proc`; macOS: its second, from the kernel's table of processes, in the
+  words of `ps -o lstart` in UTC, which an older toft asked and kept). None when no process runs
+  with that pid, one that has ended but is not reaped yet (a zombie) included. StartUnknown when
+  this process can't tell (the system refuses to say): unknown is never gone.
 - `liveness(identity)`: whether that same process still runs (`RUNNING`), is gone (`GONE`),
   or can't be told (`UNKNOWN`: its start time was not known, or can't be read now).
 - `end(identity)`: end it and everything it started. Windows: its job object, opened by name
@@ -28,17 +29,18 @@ history, so a run that never ended is told from one that still runs.
 from __future__ import annotations
 
 import contextlib
+import errno
 import functools
 import os
 import signal
-import subprocess
+import struct
 import sys
+import time
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import Any, NamedTuple
 
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000  # Windows: not in the job object this process runs in
-_PS_S = 10.0  # the longest `ps` may take to say when a process started (macOS)
 
 
 class Liveness(StrEnum):
@@ -72,12 +74,11 @@ def started_at(pid: int) -> str | None:
         return _windows_started(pid)
     if sys.platform.startswith("linux"):
         return _linux_started(pid)
-    return _ps_started(pid)
+    return _macos_started(pid)
 
 
 def own_start() -> str:
-    """`start_or_empty` of this process, for each run it starts: told once, as `ps` takes a
-    while (macOS)."""
+    """`start_or_empty` of this process: looked up once, as each run it starts keeps it."""
     try:
         return _start_of_this(os.getpid())
     except StartUnknown:  # asked again the next time
@@ -142,7 +143,8 @@ def started_by(pid: int) -> list[ProcessIdentity]:
     """POSIX: the processes that `pid` started and that still run, then those they started.
     None for a process that can't be looked at, or whose own parent ended before."""
     children: dict[int, list[int]] = {}
-    for one, parent in _linux_parents() if sys.platform.startswith("linux") else _ps_parents():
+    pairs = _linux_parents() if sys.platform.startswith("linux") else _macos_parents()
+    for one, parent in pairs:
         children.setdefault(parent, []).append(one)
     found = [pid]
     for one in found:  # it grows meanwhile
@@ -158,20 +160,6 @@ def _linux_parents() -> list[tuple[int, int]]:
             if name.isdecimal() and (fields := _linux_stat(int(name))) is not None:
                 pairs.append((int(name), int(fields[1])))  # ppid, field 4 of proc(5)
     return pairs
-
-
-def _ps_parents() -> list[tuple[int, int]]:
-    try:
-        done = subprocess.run(
-            ["ps", "-A", "-o", "pid=", "-o", "ppid="],
-            capture_output=True,
-            text=True,
-            timeout=_PS_S,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return []
-    return [(int(one), int(parent)) for one, parent in map(str.split, done.stdout.splitlines())]
 
 
 def _linux_stat(pid: int) -> list[str] | None:
@@ -195,28 +183,91 @@ def _linux_started(pid: int) -> str | None:
     return None if fields is None else fields[19]  # starttime, field 22 of proc(5)
 
 
-def _ps_started(pid: int) -> str | None:
+# macOS: sysctl(3) gives the kernel's table of processes, of every user, as rows of one size.
+_CTL_KERN, _KERN_PROC, _KERN_PROC_ALL, _KERN_PROC_PID = 1, 14, 0, 1
+_ZOMBIE = 5  # SZOMB
+_ROOM = 1024  # rows to have room for at first when all are asked for
+_MOST = 100_000  # macOS gives no pid as high as this
+# A row, `struct kinfo_proc` of <sys/sysctl.h>, alike on Intel and Apple silicon: the seconds of
+# `kp_proc.p_starttime`, `kp_proc.p_stat`, `kp_proc.p_pid` and `kp_eproc.e_ppid`.
+_ROW = struct.Struct("<q 28x b 3x i 516x i 84x")
+
+
+class _Row(NamedTuple):
+    started: int  # seconds since 1970
+    state: int
+    pid: int
+    parent: int
+
+
+@functools.cache
+def _sysctl() -> Any:
+    """The C library's `sysctl`, declared once (macOS only)."""
+    import ctypes
+
+    call = ctypes.CDLL(None, use_errno=True).sysctl
+    call.restype = ctypes.c_int
+    call.argtypes = (
+        ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p, ctypes.c_size_t,
+    )  # fmt: skip
+    return call
+
+
+def _macos_rows(which: int, pid: int, room: int) -> list[_Row]:
+    """The rows `which` names, `pid`'s or all (`pid` is 0 then), with `room` for so many at first.
+    The OSError of a system that refuses them, or whose rows are not as toft knows them."""
+    import ctypes
+
+    name = (ctypes.c_int * 4)(_CTL_KERN, _KERN_PROC, which, pid)
+    while True:
+        rows = ctypes.create_string_buffer(room * _ROW.size)
+        size = ctypes.c_size_t(len(rows))
+        if _sysctl()(name, len(name), rows, ctypes.byref(size), None, 0) == 0:
+            break
+        code = ctypes.get_errno()
+        if code != errno.ENOMEM or room > _MOST:
+            raise OSError(code, os.strerror(code))
+        room *= 2  # there are more than that
+    if size.value % _ROW.size:
+        raise OSError(errno.EPROTO, "rows of another size")
+    return [_Row(*one) for one in _ROW.iter_unpack(rows.raw[: size.value])]
+
+
+def _macos_parents() -> list[tuple[int, int]]:
     try:
-        os.kill(pid, 0)  # only looks: `ps` is a process each time, and most asked for are gone
+        rows = _macos_rows(_KERN_PROC_ALL, 0, _ROOM)
+    except OSError:
+        return []
+    return [(one.pid, one.parent) for one in rows if one.state != _ZOMBIE]
+
+
+def _is_no_pid(pid: int) -> bool:
+    """Whether nothing has the pid, not a zombie either. It needs no table, so what is gone is
+    told where that may not be read, too."""
+    try:
+        os.kill(pid, 0)  # only looks
     except (ProcessLookupError, OverflowError):
+        return True
+    except PermissionError:
+        pass  # another user's
+    return False
+
+
+def _macos_started(pid: int) -> str | None:
+    if _is_no_pid(pid):
         return None
-    except PermissionError:  # another user's
-        pass
     try:
-        done = subprocess.run(
-            ["ps", "-o", "stat=", "-o", "lstart=", "-p", str(pid)],
-            capture_output=True,
-            text=True,
-            timeout=_PS_S,
-            env={**os.environ, "LC_ALL": "C", "TZ": "UTC"},  # the same text wherever it is read
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise StartUnknown(f"process {pid}: ps: {type(exc).__name__}") from None
-    state, _, started = done.stdout.strip().partition(" ")
-    if not state or state.startswith("Z"):  # no such process (ps says nothing), or a zombie
+        rows = _macos_rows(_KERN_PROC_PID, pid, 1)
+    except OSError as exc:  # it may run
+        raise StartUnknown(f"process {pid}: sysctl: {exc.strerror}") from None
+    if not rows and _is_no_pid(pid):  # it ended meanwhile
         return None
-    return " ".join(started.split()) or None
+    if [one.pid for one in rows] != [pid]:
+        raise StartUnknown(f"process {pid}: sysctl does not tell of it")
+    if rows[0].state == _ZOMBIE:
+        return None
+    return " ".join(time.asctime(time.gmtime(rows[0].started)).split())
 
 
 # -- Windows ----------------------------------------------------------------------------------

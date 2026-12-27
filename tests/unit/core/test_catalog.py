@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import IO
 
 import pytest
 
@@ -895,10 +896,48 @@ def test_a_leftover_that_cannot_be_looked_at_keeps_no_open_waiting(path):
     assert names(path.parent) == ["probe.sqlite"]
 
 
-@pytest.mark.parametrize("times", [1, None], ids=["once", "always"])
-def test_a_new_catalog_needs_a_folder_whose_files_can_be_locked(path, monkeypatch, times):
-    """Another process that looks for leftovers may hold a new file's lock for a moment. A
-    share or a mounted folder may take no locks at all, and more disk space is no help."""
+def test_a_new_catalog_is_made_while_others_open_theirs_beside_it(path, monkeypatch):
+    """Each open looks for leftovers in the folder. One that came between the maker's open of its
+    lock's file and its lock took both: after three such looks, which eight opens at once
+    can give it, toft said that no file can be locked there, and to move TOFT_HOME."""
+    opened, looks = locks._opened, []
+
+    def looked_at(file: Path, denied_s: float) -> IO[bytes]:
+        fh = opened(file, denied_s)
+        if len(looks) < 50:
+            looks.append(file)
+            with monkeypatch.context() as other:
+                other.setattr(locks, "_opened", opened)
+                if sys.platform == "win32":  # it can't take an open file away: it has the lock
+                    held.append(locks.try_lock(file))
+                else:
+                    catalog_module._remove_abandoned(path.parent)
+        return fh
+
+    held: list[IO[bytes] | None] = []
+    monkeypatch.setattr(locks, "_opened", looked_at)
+    try:
+        with Probe(path) as cat:
+            assert cat.query("SELECT * FROM a") == []
+    finally:
+        for lock in held:
+            assert lock is not None
+            locks.unlock(lock)
+    assert len(looks) == 50
+    with Probe(path):  # Windows: what those looks held goes now
+        pass
+    assert names(path.parent) == ["probe.sqlite"]
+
+
+@pytest.mark.parametrize(
+    ("times", "why"),
+    [(1, errno.ENOLCK), (None, errno.ENOLCK), (None, errno.EACCES)],
+    ids=["once", "always", "always, as if held"],
+)
+def test_a_new_catalog_needs_a_folder_whose_files_can_be_locked(path, monkeypatch, times, why):
+    """A share or a mounted folder may take no locks at all, and more disk space is no help. Most
+    say so, and are not asked for long."""
+    monkeypatch.setattr(catalog_module, "_BEGIN_WAIT_S", 60 if why == errno.ENOLCK else 0.2)
     module, call = ("msvcrt", "locking") if sys.platform == "win32" else ("fcntl", "flock")
     system = importlib.import_module(module)
     real, refused = getattr(system, call), []
@@ -906,7 +945,7 @@ def test_a_new_catalog_needs_a_folder_whose_files_can_be_locked(path, monkeypatc
     def lock(*args):
         if times is None or len(refused) < times:
             refused.append(args)
-            raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+            raise OSError(why, os.strerror(why))
         return real(*args)
 
     monkeypatch.setattr(system, call, lock)
@@ -922,6 +961,7 @@ def test_a_new_catalog_needs_a_folder_whose_files_can_be_locked(path, monkeypatc
     assert "local disk" in caught.value.hint and "TOFT_HOME" in caught.value.hint
     assert "space" not in caught.value.hint
     assert names(path.parent) == []
+    assert why == errno.EACCES or len(refused) == locks.MAKE_TRIES
 
 
 @pytest.mark.parametrize("link", [False, True], ids=["a file", "a link"])
@@ -1609,3 +1649,33 @@ def test_a_read_only_catalog_opens_under_a_folder_with_odd_names():
         cat.execute("INSERT INTO a (v) VALUES ('kept')")
     with Probe(ReadOnlyPath(odd / "probe.sqlite")) as cat:
         assert cat.query("SELECT v FROM a") == [{"v": "kept"}]
+
+
+@contextmanager
+def held_whole(*paths: Path) -> Iterator[None]:
+    """Each of these is locked for readers too, as a database viewer or a backup program does it."""
+    with contextlib.ExitStack() as stack:
+        for path in paths:
+            con = stack.enter_context(closing(sqlite3.connect(path, isolation_level=None)))
+            con.execute("PRAGMA locking_mode = EXCLUSIVE")
+            con.execute("BEGIN EXCLUSIVE")
+        yield
+
+
+def test_a_look_that_waits_briefly_waits_once_for_all_the_catalogs_that_are_held(tmp_path):
+    paths = [tmp_path / f"{n}.sqlite" for n in range(3)]
+    for path in paths:
+        with Probe(path):
+            pass
+    began = time.monotonic()
+    with held_whole(*paths), catalog_module.brief_waits(100):
+        for path in paths:
+            with pytest.raises(HandlerError) as caught:
+                Probe(path, read_only=True).open()
+            assert caught.value.code == "CATALOG_BUSY"
+        assert "after 0 ms" in caught.value.message
+    assert time.monotonic() - began < catalog_module.BUSY_TIMEOUT_MS / 1000
+    with catalog_module.brief_waits(100), Probe(paths[0], read_only=True) as cat:
+        assert cat.one("PRAGMA busy_timeout") == {"timeout": 100}
+    with Probe(paths[0]) as cat:  # and all others wait as ever
+        assert cat.one("PRAGMA busy_timeout") == {"timeout": catalog_module.BUSY_TIMEOUT_MS}

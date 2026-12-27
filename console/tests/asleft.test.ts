@@ -2,6 +2,7 @@
 // level, and it opens with that. It says so plainly while that hides anything.
 import { afterEach, describe, expect, it } from 'vitest'
 import { type Answers, close, counts, later, level, open, refused, row, settled, START } from './page'
+import { SCHEDULED } from './scheduling'
 
 type Page = Awaited<ReturnType<typeof open>>
 const RUNS = '/api/levels/acme/runs'
@@ -240,6 +241,18 @@ describe('what is gone since', () => {
     await page.click(page.the('nav a', 'Vault'))
     expect(line(page)).toEqual([])
   })
+  it('is left out too when it is a value that its page has no more, as an older toft had it', async () => {
+    const tasks = '/api/levels/acme/screens/tasks'
+    const page = await open('/l/acme/tasks', { [tasks]: { kept: { due: 'chase', priority: 'high', show: 'list' }, names: {}, gone: [] } })
+    expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual({ priority: 'high', show: 'list' })
+    expect(line(page)[0]).toContain('Priority high')
+    expect(line(page)[0]).toContain('is left out: this screen has no such filter any more.')
+    await later(1000)
+    expect(told(page, 'tasks')).toEqual([{ due: '' }])
+    close()
+    await open('/l/acme/tasks', { [tasks]: { kept: { due: 'late' }, names: {}, gone: [] } })
+    expect(location.search).toBe('?due=late')
+  })
   it('says so also when nothing else was kept', async () => {
     const page = await open('/l/acme/runs', kept({}, { gone: [{ filter: 'module', value: 'etl', name: 'etl', why: 'gone' }] }))
     expect(line(page)).toEqual(['Module etl is left out: nothing here has it any more.'])
@@ -292,6 +305,38 @@ describe('every other screen', () => {
     expect(location.search).toBe('?type=pdf')
     await page.click(page.button('Show all of them'))
     expect(location.search).toBe('')
+  })
+  it('says of the Inbox and the Review queue what they show, and all of it comes with one press', async () => {
+    for (const [screen, kept, words] of [['inbox', { kind: 'idea' }, 'Captured as idea'], ['review-queue', { why: 'questions' }, 'Why it is here Open questions']] as const) {
+      const page = await open(`/l/acme/${screen}`, { [`/api/levels/acme/screens/${screen}`]: { kept, names: {}, gone: [] } })
+      expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual(kept)
+      expect(line(page)[0]).toContain(`Opened as you left it: ${words}`)
+      await page.click(page.button('Show all of them'))
+      expect([location.search, line(page)]).toEqual(['', []])
+      close()
+    }
+  })
+  it('opens the schedule with the month of today, and never with the one it was left at', async () => {
+    const at = '/api/levels/acme/screens/schedule'
+    const page = await open('/l/acme/schedule', SCHEDULED)
+    await page.press('Alt+B')
+    await page.press('Alt+F')
+    expect(location.search).toBe('?when=2027-01&show=month')
+    await later(1000)
+    expect(told(page, 'schedule')).toEqual([expect.objectContaining({ show: 'month' })])
+    expect(JSON.stringify(told(page, 'schedule'))).not.toContain('2027')
+    close()
+    const again = await open('/l/acme/schedule', { ...SCHEDULED, [at]: { kept: { show: 'month', personal: 'no' }, names: {}, gone: [] } })
+    expect([location.search, again.the('h2', '').textContent?.trim()]).toEqual(['?personal=no&show=month', 'December 2026'])
+    expect(line(again)[0]).toContain('Personal’s left out')
+    close()
+    const linked = await open('/l/acme/schedule?when=2026-12-28', { ...SCHEDULED, [at]: { kept: { show: 'month', personal: 'no' }, names: {}, gone: [] } })
+    expect([location.search, line(linked)]).toEqual(['?when=2026-12-28', []]) // its address says what is shown
+  })
+  it('keeps Global’s trends in Personal, as it is no level, and no month of them', async () => {
+    const page = await open('/global', { '/api/levels/personal/screens/global': { kept: { by: 'week' }, names: {}, gone: [] } })
+    expect(location.pathname + location.search).toBe('/global?by=week')
+    expect(line(page)).toEqual([]) // it hides nothing
   })
   it('of one thing keeps nothing: it opens at its first tab', async () => {
     const page = await open('/l/acme/runs/01K0', {})

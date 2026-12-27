@@ -28,6 +28,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | `pipeline.runs` | main | S0 | List a pipeline's real runs, the newest first, each with what its steps did and wrote. |
 | `pipeline.save` | main | S1 | Keep a pipeline's document: a new pipeline, or a new revision of the one of its name. |
 | `pipeline.show` | main | S0 | Show a pipeline: its steps, what each takes and does, its variables and its revisions. |
+| `pipeline.tally` | main | S0 | Count the level's saved pipelines (modules only). |
 | `pipeline.uses` | main | S0 | Tell which pipelines use a lake table, a table of a lake, or a saved query. |
 
 ## Features
@@ -1435,8 +1436,9 @@ SQL. The core README's [Expressions](../../src/toft/core/README.md#expressions) 
 function and says how variables work. No number is rounded to the type of another: `coalesce` and
 `case` keep each one's digits or fail with `VALUE_NOT_TAKEN`, and a comparison tells 1.2350 from 1.24
 (see [Numbers of two types](../../src/toft/core/README.md#numbers-of-two-types)). `json_get` takes a
-value out of JSON with every digit, `parse_json` reads the whole with every digit, and a text that is
-no JSON fails the step with the number of such rows, unless a `case` guards it (see
+value out of JSON with every digit, `parse_json` reads the whole with every digit, `to_json` writes
+what is JSON already with every digit, and a text that is no JSON fails the step with the number of
+such rows, unless a `case` guards it (see
 [JSON in a text](../../src/toft/core/README.md#json-in-a-text)).
 The step `json_flatten` goes on with nulls for such a row, and counts them.
 

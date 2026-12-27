@@ -404,8 +404,6 @@ def test_a_value_is_taken_out_of_what_parse_json_gives_with_its_digits(lakes):
         "json_valid(parse_json(body))": True,
     }
     assert {expr: taken(lakes, table, expr) for expr in want} == {e: [v] for e, v in want.items()}
-    # it is JSON to DuckDB: `to_json` puts no quotes round it, as it does round a text
-    assert taken(lakes, bodies("[ 1.50 ]"), "to_json(parse_json(body))") == ["[1.5]"]
 
 
 def test_parse_json_of_what_is_no_text_keeps_its_digits(lakes):
@@ -433,6 +431,97 @@ def test_parse_json_of_a_long_list_takes_no_longer_than_its_length_asks_for(lake
     (got,) = lakes.pipeline.map(bodies(f"[{items}]"), columns={"x": "parse_json(body)"})["x"]
     assert got.as_py() == "[" + ",".join([LONG, "19.99"] * 100_000) + "]"
     assert time.perf_counter() - start < 10
+
+
+# -- to_json ----------------------------------------------------------------------------------
+
+
+def test_to_json_of_what_is_json_keeps_every_digit_and_puts_no_quotes_round_it(lakes):
+    texts = [f'{{ "a": {number}, "b": [0.50, "{LONG}"] }}' for number in LOSING]
+    want = [f'{{"a":{number},"b":[0.5,"{LONG}"]}}' for number in LOSING]
+    table = bodies(*texts, *KEEPING, None)
+    assert taken(lakes, table, "to_json(parse_json(body))") == [*want, *KEEPING.values(), None]
+
+
+def test_the_digits_stay_however_deep_a_to_json_stands(lakes):
+    table = bodies(f'{{"a": {LONG}, "b": 1.50}}')
+    whole = f'{{"a":{LONG},"b":1.5}}'
+    want = {
+        "to_json(to_json(parse_json(body)))": whole,
+        "to_json(coalesce(parse_json(body), parse_json('[1]')))": whole,
+        "to_json(case(id == 0, parse_json(body)))": whole,
+        "json_get(to_json(parse_json(body)), '$.a')": LONG,
+        "parse_json(to_json(parse_json(body)))": whole,
+        "concat(to_json(parse_json(body)), ' x')": f"{whole} x",
+    }
+    columns = {f"x{n}": expr for n, expr in enumerate(want)}
+    (row,) = same(lakes, table, "map", columns=columns).to_pylist()
+    assert {expr: row[name] for name, expr in columns.items()} == want
+
+
+def test_to_json_of_a_text_or_a_number_is_as_it_was(lakes):
+    table = pa.table({"t": [f'[{LONG}, "é"]', None], "d": [Decimal(LONG), None], "f": [0.1, None]})
+    assert taken(lakes, table, "to_json(t)") == [f'"[{LONG}, \\"é\\"]"', None]  # a text, in quotes
+    assert taken(lakes, table, "to_json(d)") == [LONG, None]
+    assert taken(lakes, table, "to_json(f)") == ["0.1", None]
+    assert taken(lakes, table, "to_json(None)") == [None, None]
+
+
+# what holds JSON in a list, a struct or a map, as only a step in SQL makes it: `j` is the JSON
+HOLDING = [
+    "[j]",
+    "[j, NULL, '1.50'::JSON]",
+    "[]::JSON[]",
+    "[[j], NULL, []]",
+    "array_value(j, j)",
+    "{'a': j}",
+    """{'n': 1.50, 'no "name", (x)': j, 'é': j::VARCHAR, 'none': NULL, 'l': [1.0::DOUBLE]}""",
+    "{'a': {'b': [{'c': j}]}}",
+    "map {'k': j, 'a \"b\"': NULL}",
+    "map {1.50: [j]}",
+    "map {DATE '2026-03-01': {'x': j}}",
+    "map {}::MAP(VARCHAR, JSON)",
+    "row(j, 1)",
+    "CASE WHEN id > 0 THEN [j] END",
+    "CASE WHEN id > 0 THEN {'a': j} END",
+    "CASE WHEN id > 0 THEN map {'k': j} END",
+]
+
+
+def test_json_in_a_list_a_struct_or_a_map_keeps_every_digit(lakes):
+    """The same as DuckDB writes, but for the digits; so all of it where none is lost."""
+    table = bodies(f'{{ "a": {LONG}, "t": "{LONG}" }}', f"[1.50, {LONG}]", "[ 1.50 ]", None)
+    made = ", ".join(f"{holding} AS x{n}" for n, holding in enumerate(HOLDING))
+    names = [f"x{n}" for n in range(len(HOLDING))]
+    query = f"SELECT id, {made} FROM (SELECT id, body::JSON AS j FROM t1)"
+    was = ", ".join(f"CAST(to_json({x}) AS VARCHAR) AS was_{x}" for x in names)  # in DuckDB's words
+    gives = {"id": "id"} | {f"was_{x}": f"was_{x}" for x in names}
+    gives |= {f"to_{x}": f"to_json({x})" for x in names}
+    gives |= {f"parse_{x}": f"parse_json({x})" for x in names}
+    gives |= {f"get_{x}": f"json_get({x}, '$')" for x in names}
+    gives |= {"one": "json_get(x0, '$[0].a')", "many": "json_get(x0, '$[*].a')"}
+    gives |= {"both": "to_json(concat(x0, x0))", "second": "json_get(concat(x0, x0), '$[1]')"}
+    rows = seen(
+        lakes,
+        (table,),
+        step("asked", "sql", {"query": query}, "t1"),
+        step("beside", "sql", {"query": f"SELECT *, {was} FROM asked"}, "asked"),
+        step("given", "map", {"columns": gives}, "beside"),
+        step("sorted", "sort", {"by": ["id"]}, "given"),
+    )
+    assert (rows[0]["one"], rows[0]["many"]) == (LONG, [LONG])
+    first = f'{{"a":{LONG},"t":"{LONG}"}}'
+    assert (rows[0]["both"], rows[0]["second"]) == (f"[{first},{first}]", first)
+    lost = 0
+    for row in rows:
+        for x, holding in zip(names, HOLDING, strict=True):
+            was = row[f"was_{x}"]
+            want = None if was is None else re.sub(r"\b19\.99\b(?!\d)", LONG, was)
+            got = (row[f"to_{x}"], row[f"parse_{x}"], row[f"get_{x}"])
+            assert got == (want, want, want), holding
+            lost += want != was
+    # in two rows, but for the two with nothing in them, and the last three in the first row
+    assert lost == 2 * (len(HOLDING) - 2) - 3
 
 
 # -- the guarded side -------------------------------------------------------------------------

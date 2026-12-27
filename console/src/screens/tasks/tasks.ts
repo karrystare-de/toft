@@ -42,8 +42,10 @@ export interface Task extends Known {
   edit: number
   level: string
   read_only: boolean
+  /** It waits in the Inbox: Tasks itself says so. */
+  unsorted?: boolean
 }
-export type Counts = Record<Status | 'late' | 'today', number>
+export type Counts = Record<Status | 'late' | 'today' | 'to_chase', number>
 /** `counts`: of all there are, by level, but for subtasks. `total`: how many match, shown or not. */
 export interface Found { tasks: Task[]; total: number; counts: Record<string, Counts> }
 
@@ -65,6 +67,7 @@ export interface Whole extends Known {
   archived: boolean
   level: string
   read_only: boolean
+  unsorted: boolean
   created_at: string
   updated_at: string
   description: string
@@ -126,18 +129,31 @@ export function fixedAt(level: string, task: { id: string; read_only: boolean; a
 export const isClosed = ({ status }: { status: Status }): boolean => status === 'done' || status === 'dropped'
 
 type Dated = { status: Status; due: string | null }
-export type Kind = '' | 'none' | 'late' | 'today' | 'week' | 'later'
-/** When it is due, of one that is to do; '' for one that is over. */
+export type Kind = '' | 'none' | 'late' | 'chase' | 'today' | 'week' | 'later'
+/** When it is due, of one that is to do; '' for one that is over. One whose day has passed is late, and to
+ * chase when it waits for somebody. The server says so too (`late` and `to_chase`, by
+ * plugins/work/src/toft_work/lateness.py): the page says it by its own day, which is new at midnight. */
 export function kindOf(task: Dated, today: string): Kind {
   if (isClosed(task)) return ''
   if (!task.due) return 'none'
-  if (task.due <= today) return task.due < today ? 'late' : 'today'
+  if (task.due < today) return task.status === 'waiting' ? 'chase' : 'late'
+  if (task.due === today) return 'today'
   return task.due <= plus(monday(today), 6) ? 'week' : 'later'
 }
 export function dueText(task: Dated, today: string): string {
   if (!task.due) return 'no date'
-  return kindOf(task, today) === 'late' ? `${many(daysTo(task.due, today), 'day')} late` : near(task.due, today)
+  const kind = kindOf(task, today)
+  if (kind === 'chase') return `to chase since ${near(task.due, today)}`
+  return kind === 'late' ? `${many(daysTo(task.due, today), 'day')} late` : near(task.due, today)
 }
+/** The same among other words: `due tomorrow`, `to chase since yesterday`. */
+export const dueWords = (task: Dated, today: string): string =>
+  (kindOf(task, today) === 'chase' ? '' : 'due ') + dueText(task, today)
+
+/** What to do about a task that waits for somebody, once its day has come: `Chase: the DBA team`. '' for
+ * every other task. */
+export const chase = (task: Pick<Task, 'status' | 'due' | 'waiting_for'>, today: string): string =>
+  (task.status === 'waiting' && !!task.due && task.due <= today ? (task.waiting_for ? `Chase: ${visible(task.waiting_for)}` : 'Chase it') : '')
 
 const DUES: Record<string, Kind[]> = { late: ['late'], today: ['today'], week: ['today', 'week'], none: ['none'] }
 export const DUE_NAMES: [string, string][] = [['', 'All'], ['late', 'Late'], ['today', 'Today'], ['week', 'This week'], ['none', 'No date']]

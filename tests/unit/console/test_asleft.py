@@ -59,6 +59,10 @@ def named(status: str, name: str | None) -> dict[str, Any]:
         ("knowledge", {"kind": "essay", "stage": "designed"},
          {"docs.kinds": {"kinds": [{"name": "note"}]}}, {"stage": "designed"},
          [went("kind", "essay")]),
+        ("inbox", {"kind": "essay"}, {"docs.kinds": {"kinds": [{"name": "note"}]}}, {},
+         [went("kind", "essay")]),
+        ("inbox", {"kind": "file"}, {"docs.kinds": {"kinds": []}}, {"kind": "file"}, []),
+        ("inbox", {"kind": "task"}, {"docs.kinds": {"kinds": []}}, {"kind": "task"}, []),
         ("storage/doctor", {"of": "nothing"}, {}, {}, [went("of", "nothing")]),
     ],
 )  # fmt: skip

@@ -11,10 +11,14 @@ import { forgetGiven } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
 import { beside } from '../src/tabs'
 import { inPage } from '../src/undos'
-import { SAMPLES } from './addresses'
-import { artifactOf, formOf, initiativeOf, REAL } from './answers'
+import { A_DAY, A_WEEK, aTemplate, FILES_IT, SAMPLES } from './addresses'
+import { artifactOf, DAYS, FINISHED, formOf, initiativeOf, madeOf, REAL, type WeekTold, WEEKS } from './answers'
 import { Calls } from './calling'
-import { type Answers, type Asked, close, later, level, refused, settled, type ShownPage, START, undoneBy } from './page'
+import { REVIEW, SCHEDULED } from './scheduling'
+import { type Answers, type Asked, carrying, close, hand, later, level, refused, settled, type ShownPage, START, undoneBy } from './page'
+
+const { schedule: SCHEDULES } = REAL
+const [WEEK, SERIES] = ['/l/acme/schedule?when=2026-12-21', `/l/acme/schedule/${REVIEW}?on=2026-12-24T14:30`]
 
 export interface State {
   /** What is there. */
@@ -51,8 +55,27 @@ export function leave(): void {
 const click = (page: ShownPage, name: string) => page.click(page.button(name))
 
 // -- one of each
+const CAPTURE: Answers = {
+  [`POST ${AT}/inbox/line`]: { title: 'Call Anna fri', read: [], left: [{ what: 'day', words: 'fri', value: '2026-12-25' }], read_on: '2026-12-22' },
+  [`POST ${AT}/inbox/capture`]: () => ({ ...REAL.inbox.made.note, ...undoneBy() }), [`POST ${AT}/inbox/file`]: () => ({ ...REAL.inbox.made.file, ...undoneBy() }),
+}
+const finishedAs = (finished: WeekTold['done']['finished']) => weekOf(Object.fromEntries(Object.entries(WEEKS.finished).map(([part, answer]) => [part, { ...answer, finished }])) as unknown as WeekTold)
+const weekOf = (told: WeekTold, week = 'this'): Answers => ({
+  ...Object.fromEntries(Object.entries(told).map(([part, answer]) => [`${AT}/review/${week}/${part}`, answer])),
+  [`POST ${AT}/review/${told.done.week}/finish`]: () => ({ ...REAL.weekly.finish, ...undoneBy() }),
+})
+/** A day whose first task is about a preset; it is run, and ends well. */
+const RUNS_ONE: Answers = {
+  ...A_DAY, [`${AT}/today/tasks`]: { ...DAYS.whole.tasks, tasks: { ...DAYS.whole.tasks.tasks, due: DAYS.whole.tasks.tasks.due.slice(3) } },
+  [`${AT}/presets/scopes/run`]: madeOf('whole'), [`POST ${AT}/presets/scopes/run`]: { started: 'C1', asks: [], problems: [] },
+  [`${AT}/started/C1`]: { operation: 'storage.list', run_id: 'RUN9', progress: null, can_cancel: false, warnings: [], ended: true, status: 'success', report: {}, errors: [] },
+}
 const { documents: DOCS, designs: DESIGNS, queries: QUERIES, promote: PROMOTE } = REAL
 const DOC = `${AT}/documents/${DOCS.document.id}`
+/** A Review queue with nothing but one document that asks. */
+const QUEUE_OF_ONE: Answers = {
+  ...SAMPLES['review-queue']?.answers, [`${AT}/review-queue`]: { ...REAL.review.found, unsorted: [], stale: [], counts: { unsorted: 0, questions: 1, stale: 0 } },
+}
 const oneDocument = (more: Answers = {}): Answers => ({ ...SAMPLES['documents/:id']?.answers, ...more })
 const DOC_AT = `/l/acme/documents/${DOCS.document.id}`
 /** A document that another page writes to as soon as this one does. */
@@ -151,6 +174,7 @@ export const FURTHER: State[] = [
   { name: 'an entry of the trash whose scope is there too', address: '/l/acme/storage/trash', answers: notBack({ free: null, scope_trash_id: 'T1' }), go: (page) => page.click(page.all('.trash-entry button')[0] as HTMLElement) },
   { name: 'the question before the trash is emptied', address: '/l/acme/storage/trash', answers: SAMPLES['storage/trash']?.answers ?? {}, go: (page) => click(page, 'Empty the trash…') },
   { name: 'an artifact that is archived', address: '/l/acme/artifacts/A', answers: anArtifact({ status: 'archived' }), go: () => undefined },
+  { name: 'an artifact in the trash', address: '/l/acme/artifacts/A', answers: { ...anArtifact({ status: 'archived' }), [`${AT}/artifacts/A`]: REAL.storage.trashed }, go: () => undefined },
   { name: 'another stage picked for an artifact', address: '/l/acme/artifacts/A', answers: { ...anArtifact({ status: 'active', type: 'project' }), [`${AT}/artifacts/words`]: REAL.words }, go: async (page) => {
     const [stages] = page.all<HTMLSelectElement>('.row select')
     await page.fill('Stage', [...stages?.options ?? []].map(({ value }) => value).find((value) => value && value !== stages?.value) ?? '')
@@ -252,6 +276,18 @@ export const FURTHER: State[] = [
   { name: 'a card that is picked up with the keys', address: '/l/acme/tasks', answers: SAMPLES.tasks?.answers ?? {}, go: async (page) => { page.all('.board a')[0]?.focus(); await page.press(' ') } },
   { name: 'tasks that are picked', address: '/l/acme/tasks?show=list', answers: { ...SAMPLES.tasks?.answers, [`POST ${AT}/tasks/priority`]: () => ({ ...REAL.many.priority, ...undoneBy() }), [`POST ${AT}/tasks/status`]: () => ({ ...REAL.tasks.done, ...undoneBy() }) }, go: async (page) => { for (const box of page.all<HTMLInputElement>('tbody input[type=checkbox]').slice(0, 2)) await page.click(box); await page.fill('Set the priority to', 'high').catch(() => undefined) } },
   { name: 'a task of what comes next', address: '/l/acme/tasks', answers: SAMPLES.tasks?.answers ?? {}, go: (page) => page.press('Alt+F') },
+  { name: 'a new entry', address: WEEK, answers: SCHEDULED, go: (page) => click(page, 'New entry…') },
+  { name: 'a new entry that is not saved', address: WEEK, answers: SCHEDULED, go: async (page) => { await click(page, 'New entry…'); await page.fill('What', 'Lunch'); await later(2000); await page.press('Escape') } },
+  { name: 'something that an entry is about', address: SERIES, answers: SCHEDULED, go: (page) => click(page, 'Link something…') },
+  { name: 'an entry about a task', address: `/l/acme/schedule/${SCHEDULES.entry.about.id}`, answers: SCHEDULED, go: () => undefined },
+  { name: 'an entry with something typed', address: SERIES, answers: SCHEDULED, go: async (page) => { await page.fill('At', '15:00'); await later(2000) } },
+  { name: 'an entry that is Personal’s', address: `/l/acme/schedule/${encodeURIComponent(SCHEDULES.entry.personals.id)}`, answers: SCHEDULED, go: () => undefined },
+  { name: 'which ones of a series go', address: SERIES, answers: SCHEDULED, go: (page) => click(page, 'Remove') },
+  { name: 'an entry that is picked up with the keys', address: WEEK, answers: SCHEDULED, go: async (page) => { page.link('Grants review').focus(); await page.press(' ') } },
+  { name: 'which ones of a series are moved', address: WEEK, answers: SCHEDULED, go: async (page) => { page.link('Grants review').focus(); for (const key of [' ', 'ArrowDown', ' ']) await page.press(key) } },
+  { name: 'an hour for a task', address: WEEK, answers: SCHEDULED, go: (page) => page.click(page.the('button', 'Find an hour for Copy')) },
+  { name: 'a calendar file that was looked at', address: WEEK, answers: SCHEDULED, go: async (page) => { await click(page, 'Import .ics…'); await page.fill('or a path on this computer', 'D:/invitation.ics'); await page.press('Enter'); await later(500) } },
+  { name: 'a day that is none', address: WEEK, answers: { ...SCHEDULED, [`POST ${AT}/schedule/read`]: SCHEDULES.read.wrong }, go: async (page) => { await page.fill('Go to a day', 'x'); await page.press('Enter') } },
   { name: 'a tenant that is archived', address: '/l/acme/tenants/dunmore', answers: { '/api/tenants': { tenants: REAL.tenants.tenants.map((one, at) => (at ? one : { ...one, name: 'dunmore', status: 'archived', personal: false, colour: 'teal' })), next: REAL.tenants.next }, '/api/start': { ...REAL.start, levels: [...REAL.start.levels, level('dunmore', 4, 'teal', { status: 'archived' })] } }, go: () => undefined },
   { name: 'the archived tenants under More', address: '/l/acme/runs', answers: { '/api/start': REAL.start }, go: (page) => page.click(page.the('header button', 'More')) },
   { name: 'every tenant archived', address: '/l/personal/runs', answers: { '/api/start': { ...START, levels: [...START.levels.slice(0, 1), ...[2, 3, 4, 5, 6, 7, 8, 9].map((at) => level(`t${at}`, at, 'teal', { status: 'archived' }))] } }, go: () => undefined },
@@ -260,6 +296,64 @@ export const FURTHER: State[] = [
   { name: 'a copy of Personal’s to take', address: '/l/acme/presets/personal%3Afetch-rates', answers: { [`${AT}/presets/personal%3Afetch-rates`]: { ...REAL.preset, id: REAL.use.look.from, name: 'personal:fetch-rates' }, [`POST ${AT}/use/look`]: REAL.use.look }, go: (page) => page.press('Alt+N') },
   { name: 'a search that found some of a kind', address: '/l/acme/search?type=document', typed: { text: 'sales' }, answers: { [`${AT}/commands`]: { operations: REAL.operations }, [`${AT}/search`]: { ...REAL.search, artifacts: REAL.search.artifacts.map((hit, at) => ({ ...hit, kind: at ? 'runbook' : 'design' })) } }, go: () => undefined },
   { name: 'Ctrl+K', address: '/l/acme/runs', answers: { [`${AT}/commands`]: { operations: REAL.operations }, [`${AT}/views`]: REAL.views }, go: async (page) => { await page.press('Ctrl+K'); await page.fill('Search and commands', 'sto'); await later(300) } },
+  { name: 'a day with no log and nothing due', address: '/l/acme/today', answers: { ...Object.fromEntries(Object.entries(DAYS.empty).map(([part, answer]) => [`${AT}/today/${part}`, answer])), [`POST ${AT}/daily/start`]: () => ({ ...REAL.daily.started, ...undoneBy() }) }, go: () => undefined },
+  { name: 'a day that can’t be read', address: '/l/acme/today', answers: Object.fromEntries(Object.keys(DAYS.empty).map((part) => [`${AT}/today/${part}`, refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.')])), go: () => undefined },
+  { name: 'the day of an archived tenant', address: '/l/acme/today', answers: { ...A_DAY, '/api/start': { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived', archived_at: '2026-12-01T00:00:00+00:00' } : one)) } }, go: () => undefined },
+  { name: 'a task of today that has the focus', address: '/l/acme/today', answers: A_DAY, go: (page) => page.press('Alt+F') },
+  { name: 'an entry of today that has the focus', address: '/l/acme/today', answers: A_DAY, go: (page) => { page.all('[data-rows=schedule] a')[3]?.focus() } },
+  { name: 'a job of today that has the focus', address: '/l/acme/today', answers: A_DAY, go: (page) => { page.all('[data-rows=running] a')[0]?.focus() } },
+  { name: 'a job of today that is to be cancelled', address: '/l/acme/today', answers: A_DAY, go: (page) => click(page, 'Cancel…') },
+  { name: 'a preset that a task of today is about', address: '/l/acme/today', answers: RUNS_ONE, go: (page) => click(page, 'Run…: preset scopes') },
+  { name: 'what is told to others of a day', address: '/l/acme/today', answers: { ...A_DAY, [`${AT}/today/update`]: REAL.today.update }, go: (page) => page.press('Alt+B') },
+  { name: 'an update with nothing to tell', address: '/l/acme/today', answers: { ...A_DAY, [`${AT}/today/update`]: { ...REAL.today.update, update: { ...REAL.today.update.update, waiting: [], next: [] } } }, go: (page) => page.press('Alt+B') },
+  { name: 'an update that can’t be read', address: '/l/acme/today', answers: { ...A_DAY, [`${AT}/today/update`]: refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.') }, go: (page) => page.press('Alt+B') },
+  { name: 'what is told to others of a week', address: '/l/acme/review/2026-W51', answers: { ...weekOf(WEEKS.last, '2026-W51'), [`${AT}/review/2026-W51/update`]: REAL.weekly.update }, go: (page) => page.press('Alt+B') },
+  { name: 'a week in which nothing was', address: '/l/acme/review', answers: weekOf(WEEKS.empty), go: () => undefined },
+  { name: 'a week that is finished', address: '/l/acme/review', answers: weekOf(WEEKS.finished), go: () => undefined },
+  { name: 'a finished week whose review is in the trash, and what was typed since', address: '/l/acme/review', answers: {
+    ...finishedAs(FINISHED.trash),
+    [`${AT}/drafts/${encodeURIComponent('day.week_finish:2026-W52')}/typed`]: { typed: { save: 'day.week_finish', of: '2026-W52', texts: { notes: 'More' }, was: {}, edit: 1, typed_at: '2026-12-22T14:00:00.000+00:00', writer: 'other', number: 1, is_saved: false } },
+  }, go: () => undefined },
+  { name: 'a finished week whose review is gone', address: '/l/acme/review', answers: finishedAs(FINISHED.gone), go: () => undefined },
+  { name: 'a finish that is refused, with the notes that are typed', address: '/l/acme/review', answers: { ...weekOf(WEEKS.empty), [`POST ${AT}/review/2026-W52/finish`]: refused(409, 'WEEK_NOT_DECIDED', REAL.weekly.refused.error.message, REAL.weekly.refused.error.hint ?? '') }, go: async (page) => {
+    await page.fill('Notes for next week', 'Ask Bo')
+    await click(page, 'Finish the review')
+  } },
+  { name: 'a week with tasks that have no row', address: '/l/acme/review', answers: weekOf({ ...WEEKS.whole, open: { ...WEEKS.whole.open, open: { ...WEEKS.whole.open.open, unlisted: 2 } } }), go: () => undefined },
+  { name: 'a week that is over', address: '/l/acme/review/2026-W51', answers: weekOf(WEEKS.last, '2026-W51'), go: () => undefined },
+  { name: 'a week that can’t be read', address: '/l/acme/review', answers: Object.fromEntries(Object.keys(WEEKS.empty).map((part) => [`${AT}/review/this/${part}`, refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.')])), go: () => undefined },
+  { name: 'the week of an archived tenant', address: '/l/acme/review', answers: { ...A_WEEK, '/api/start': { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived', archived_at: '2026-12-01T00:00:00+00:00' } : one)) } }, go: () => undefined },
+  { name: 'a task to plan that has the focus', address: '/l/acme/review', answers: A_WEEK, go: (page) => { page.all('[data-rows=open] a')[0]?.focus() } },
+  { name: 'a capture to decide that has the focus', address: '/l/acme/review', answers: { ...A_WEEK, [`POST ${AT}/inbox/delete`]: () => ({ ...REAL.inbox.deleted, ...undoneBy() }), [`POST ${AT}/tasks/status`]: () => ({ ...REAL.weekly.dropped, ...undoneBy() }) }, go: (page) => { page.all('[data-rows=captures] .week-row a')[0]?.focus() } },
+  { name: 'a day for a task that is still open', address: '/l/acme/review', answers: A_WEEK, go: async (page) => { page.all('[data-rows=open] a')[0]?.focus(); await page.press('Alt+G') } },
+  { name: 'tasks that are ticked in the review', address: '/l/acme/review', answers: A_WEEK, go: (page) => { page.all('[data-rows=open] input[type=checkbox]').slice(0, 2).forEach((one) => { one.click() }) } },
+  { name: 'a task to mark done after its run', address: '/l/acme/today', answers: RUNS_ONE, go: async (page) => { await click(page, 'Run…: preset scopes'); await later(500); await page.click(page.the('.form-box button', 'Run')); await later(1000) } },
+  { name: 'quick capture', address: '/l/acme/runs', answers: CAPTURE, go: async (page) => { await page.press('Ctrl+Shift+Space'); await page.fill('What to capture', 'Call Anna fri'); await later(200) } },
+  { name: 'a capture that was refused, beside another text', address: '/l/acme/runs', answers: { ...CAPTURE, [`POST ${AT}/inbox/capture`]: async () => { await later(600); return refused(409, 'SECRET_IN_TEXT', 'the title holds a password', 'Leave it out.') } }, go: async (page) => {
+    await page.press('Ctrl+Shift+Space')
+    await page.press('Alt+K')
+    await page.fill('What to capture', 'One')
+    await page.press('Ctrl+Enter')
+    await page.fill('What to capture', 'Two')
+    await later(1200)
+    page.button('Put it in the box') // it throws when that is not there
+  } },
+  { name: 'a file in quick capture', address: '/l/acme/runs', answers: CAPTURE, go: async (page) => {
+    await page.press('Ctrl+Shift+Space')
+    hand('paste', page.the('textarea', 'What to capture'), carrying([new File(['png'], 'image.png', { type: 'image/png' })]))
+    await settled()
+  } },
+  { name: 'a template that was saved while it is typed', address: '/l/acme/templates/decision', answers: () => ({ ...aTemplate }), go: async (page) => {
+    await write(page, 'mine')
+    page.answers[`${AT}/templates/decision`] = { ...REAL.templates.page, version: 3, text: '## Theirs' }
+    await later(11_000)
+  } },
+  { name: 'a template saved without a section that toft reads', address: '/l/acme/templates/decision', answers: () => ({ ...aTemplate, [`POST ${AT}/templates/decision/save`]: () => ({ ...REAL.templates.warned, version: REAL.templates.page.version, ...undoneBy() }) }), go: async (page) => { await write(page, ' '); await page.press('Ctrl+S'); await later(600); page.button('Close what the save said') } },
+  { name: 'a template with a fill-in that there is not', address: '/l/acme/templates/decision', answers: () => ({ ...aTemplate }), go: async (page) => { await write(page, '{{titel}}'); await page.press('Ctrl+S') } },
+  { name: 'captures that are ticked', address: '/l/acme/inbox', answers: FILES_IT, go: (page) => page.click(page.the('label.check', 'Select all')) },
+  { name: 'a capture that has a kind to pick', address: '/l/acme/inbox', answers: FILES_IT, go: () => undefined },
+  { name: 'a sort of the queue that has none left', address: '/l/acme/review-queue?why=stale', answers: QUEUE_OF_ONE, go: () => undefined },
+  { name: 'a question of the queue', address: '/l/acme/review-queue', answers: QUEUE_OF_ONE, go: async (page) => { await page.press(' ') } },
   { name: 'the sheet of keys', address: '/l/acme/runs', answers: {}, go: (page) => page.press('F1') },
   { name: 'a page beside another', address: '/l/acme/runs', answers: {}, go: async () => { beside.value = { level: 'acme', place: pageIn('acme', 'sessions') }; await settled() } },
 ]
@@ -270,7 +364,8 @@ export const PARTS: [name: string, state: string, box: string][] = [
   ['On a row', 'runs', '[data-row] a'], ['On a row', 'a task of what comes next', ''], ['In the rows', 'the rows of a query', '[role=grid]'], ['In the rows', 'a word that is looked for in the rows', ''],
   ['In the log', 'runs/:runId', '[role=log]'], ['In the log', 'words that are looked for in a log', ''],
   ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
-  ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'],
+  ['In the week', 'schedule', '.timetable a'], ['In the week', 'an entry that is picked up with the keys', ''], ['In the month', '/l/acme/schedule?when=2026-12', '.month a'], ['In the question', 'an hour for a task', '.set-aside button'],
+  ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'], ['In the text', 'templates/:name', '.editor'], ['In the text', 'a file in quick capture', '.capture-text'],
   ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''], ['In the list', 'the archived tenants under More', ''], ['In the list', 'the colours of a tenant', ''],
 ]
 /** The focus goes into `box`: what has it then. */

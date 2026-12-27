@@ -8,6 +8,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import { pageIn, withQuery } from '../../levels'
 import { changed } from '../../notices'
 import { takenBack, type Told } from '../../undos'
+import { useNumbers } from '../global/numbers'
 import ArchiveBox from './ArchiveBox.vue'
 import NewTenant from './NewTenant.vue'
 import type { Changed, NewNames, Tenant } from './shapes'
@@ -17,6 +18,7 @@ import TenantTable from './TenantTable.vue'
 const props = defineProps<{ level?: string }>()
 const router = useRouter()
 const { tenants, next, now, failure } = useTenants()
+const { numbers } = useNumbers(() => null)
 const { active, archived, mine, line } = useGroups(() => tenants.value)
 const { archive, bringBack, paint, making } = useTenantChanges(now)
 
@@ -68,17 +70,17 @@ async function make(given: NewNames): Promise<Failure | null> {
     <template v-if="tenants">
       <section class="group" aria-label="Active">
         <div class="row tight"><h2>Active</h2><span class="muted small">Open for work</span></div>
-        <TenantTable v-if="active.length" :level="level" of="Tenant" :tenants="active" :all="tenants" :making="making" @archive="asking = $event" @paint="paint" />
+        <TenantTable v-if="active.length" :level="level" of="Tenant" :tenants="active" :all="tenants" :numbers="numbers" :making="making" @archive="asking = $event" @paint="paint" />
         <p v-else class="none">No active tenant. Make one, or bring back one that is archived.</p>
       </section>
       <section class="group" aria-label="Archived">
         <div class="row tight"><h2>Archived</h2><span class="muted small">Finished: everything can be read, nothing can be changed</span></div>
-        <TenantTable v-if="archived.length" :level="level" of="Tenant" :tenants="archived" :all="tenants" :making="making" @back="bringBack" @paint="paint" />
+        <TenantTable v-if="archived.length" archived :level="level" of="Tenant" :tenants="archived" :all="tenants" :numbers="numbers" :making="making" @back="bringBack" @paint="paint" />
         <p v-else class="none">Nothing archived. When the work for a tenant is done, archive it: it stays readable, and can be brought back.</p>
       </section>
       <section v-if="mine.length" class="group" aria-label="Your own level">
         <div class="row tight"><h2>Your own level</h2><span class="muted small">Never archived</span></div>
-        <TenantTable :level="level" of="Level" :tenants="mine" :all="tenants" :making="making" />
+        <TenantTable :level="level" of="Level" :tenants="mine" :all="tenants" :numbers="numbers" :making="making" />
       </section>
       <section class="card" aria-label="The global schedule">
         <div class="row">

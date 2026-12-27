@@ -450,7 +450,7 @@ def test_a_failed_write_leaves_the_lookup_and_its_search_as_they_were(s):
 def test_every_operation_runs_in_main():
     assert {h.name: h.runs_in for h in toft_lookups.MODULE.handlers} == dict.fromkeys(
         ("lookups.set", "lookups.get", "lookups.list", "lookups.search", "lookups.remove",
-         "lookups.copy", "lookups.doctor"),
+         "lookups.copy", "lookups.doctor", "lookups.tally"),
         "main",
     )  # fmt: skip
 

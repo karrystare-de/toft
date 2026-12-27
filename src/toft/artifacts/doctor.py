@@ -33,11 +33,12 @@ from typing import Any
 from toft.artifacts.base import ERRORS, REPAIR, WARNINGS, ArtifactsHandler, Report, move, writer
 from toft.artifacts.catalog import SEARCH, ArtifactCatalog
 from toft.artifacts.fields import name_key
-from toft.artifacts.levels import RUN, UPGRADE, Levels
+from toft.artifacts.levels import RUN, UPGRADE, Found, Levels
+from toft.artifacts.whereabouts import whereabouts
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.dispatch import Request
+from toft.dispatch import Request, Where
 
 STORAGE = "storage"  # the module whose scopes are artifacts
 GONE = "gone"  # why storage archived an artifact: its scope went
@@ -95,13 +96,15 @@ class Scope:
 @dataclass(frozen=True)
 class Finding:
     """One thing out of step: what `--repair` does about it, the link's or artifact's id, a
-    name, what is wrong, and the fix a person runs."""
+    name, what is wrong, and the fix a person runs. `titled`: where `what` names an artifact that
+    may be no scope, as it does so: that may be a title, which run history doesn't keep."""
 
     action: Action
     id: str
     name: str
     what: str
     fix: str = REPAIR
+    titled: str = ""
 
     @property
     def code(self) -> str:
@@ -146,6 +149,9 @@ class Doctor(ArtifactsHandler):
         scopes = self.scopes()
         levels.personal()  # from a tenant: one left out is a finding, not a warning
         findings = find(levels, scopes)
+        for one in findings:
+            if one.titled:
+                self.context.mark_secret(one.titled)
         levels.warnings.clear()
         report: Report = {"found": len(findings), "findings": [f.report() for f in findings]}
         if not p.repair:
@@ -201,15 +207,15 @@ class Doctor(ArtifactsHandler):
             return f"storage {synced.report['done']}"
         row = cat.artifact(f.id)
         assert row is not None  # found a moment ago, and doctor removes none
-        status, because = {
-            Action.ARCHIVE: ("archived", GONE),
-            Action.ACTIVATE: ("active", "chosen"),
-            Action.CLEAR: ("active", "chosen"),
-        }[f.action]
+        archive = f.action is Action.ARCHIVE
+        if f.action is Action.CLEAR:  # one in the trash is active once it is restored
+            archive = whereabouts(self.context, Found(row)).state is not Where.THERE
+        status, because = ("archived", GONE) if archive else ("active", "chosen")
         with cat.transaction():
             move(cat, row, writer(r), status=status, because=because)
         if f.action is Action.CLEAR:
-            return f"cleared superseded_by {row.superseded_by}: it is active again"
+            now = "archived, as it is not there" if archive else "active again"
+            return f"cleared superseded_by {row.superseded_by}: it is {now}"
         return f"made it {status}"
 
 
@@ -267,15 +273,12 @@ def out_of_step(cat: ArtifactCatalog, scopes: dict[str, Scope]) -> list[Finding]
 
 
 def superseder_gone(cat: ArtifactCatalog) -> list[Finding]:
-    return [
-        Finding(
-            Action.CLEAR,
-            row.id,
-            row.name,
-            f"{row.type} {row.name} is superseded by {row.superseded_by}, which is gone",
-        )  # fmt: skip
-        for row in cat.superseded_by_nothing()
-    ]
+    found = []
+    for row in cat.superseded_by_nothing():
+        named = f"{row.type} {row.name}"
+        what = f"{named} is superseded by {row.superseded_by}, which is gone"
+        found.append(Finding(Action.CLEAR, row.id, row.name, what, titled=named))
+    return found
 
 
 def broken_links(levels: Levels, scopes: dict[str, Scope]) -> list[Finding]:
@@ -288,9 +291,10 @@ def broken_links(levels: Levels, scopes: dict[str, Scope]) -> list[Finding]:
             continue
         source = cat.artifact(link.source_id)
         name = source.name if source is not None else link.source_id
-        what = f"{name} {link.type} {link.target}, which is gone"
+        named = f"{name} {link.type}"
+        what = f"{named} {link.target}, which is gone"
         fix = f"toft artifacts unlink {link.id}"
-        found.append(Finding(Action.UNLINK, link.id, name, what, fix))
+        found.append(Finding(Action.UNLINK, link.id, name, what, fix, titled=named))
     return found
 
 

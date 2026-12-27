@@ -97,7 +97,7 @@ class Create(WorkChange):
     def on_handle(self, request: Request[CreateParams]) -> Outcome:
         p, its = request.params, self.initiatives
         with about("name"):
-            name = its.new_name(p.name, self.name)
+            name = its.new_title(p.name, self.name)
         with about("goal"):
             goal = checked_goal(its, p.goal)
         with about("start"):
@@ -143,7 +143,7 @@ class Update(WorkChange):
                 'Pass what is new, e.g. --end 2027-03-31 or --goal "..."',
             )
         with about("name"):
-            name = its.new_name(p.name, self.name) if p.name is not None else None
+            name = its.new_title(p.name, self.name) if p.name is not None else None
         with about("goal"):
             goal = checked_goal(its, p.goal) if p.goal is not None else None
         found = its.to_change(p.initiative, self.name)

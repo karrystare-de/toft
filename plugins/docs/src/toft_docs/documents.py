@@ -11,25 +11,24 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from toft.core import titled
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.personal import from_tenant
 from toft.dispatch import HandlerContext
 from toft_docs import clock
 from toft_docs.catalog import DocsCatalog, DocumentRow, Left
 from toft_docs.kinds import Kind, kind_of
 from toft_docs.params import DOCUMENT
-from toft_docs.titled import EVERY, REPAIR, UPGRADE, Named, Titled, Words
+from toft_docs.titled import REPAIR, Named, Titled, Words
 
-__all__ = ["EVERY", "REPAIR", "UPGRADE", "Document", "Documents"]
 EXAMPLE = 'toft docs new "Kafka naming"'
 WORDS = Words(
-    type=DOCUMENT,
-    one="document",
-    many="documents",
     code="DOCUMENT",
-    list="toft docs list",
+    a="a document",
+    many="documents",
     show="toft docs show",
+    every="toft docs list",
+    find="toft docs list",
     restore="toft docs restore",
     unarchive="toft docs unarchive DOC",
     example=EXAMPLE,
@@ -38,7 +37,6 @@ trashed_error, exists_error, not_trashed = WORDS.trashed, WORDS.exists, WORDS.no
 TRASH_DAYS = 30  # how long a deleted document can be restored (the design)
 RENAME = "Give this one another title first: toft docs rename {id} NEW-TITLE"
 RESTORING_S = 3600  # far more than restoring one takes
-MAKING_S = 60  # far more than making a document takes
 
 
 def restore_by(trashed_at: str) -> datetime:
@@ -52,9 +50,8 @@ def restore_by(trashed_at: str) -> datetime:
 
 
 def left_halfway(created_at: str) -> bool:
-    """Whether a document with no text yet, made then, was left so: one that another process is
-    making has its text within the second."""
-    return created_at < stamp(clock.now() - timedelta(seconds=MAKING_S))
+    """`toft.core.titled.left_halfway` by this module's clock."""
+    return titled.left_halfway(created_at, clock.now())
 
 
 def past_restoring() -> str:
@@ -102,6 +99,7 @@ class Documents(Titled[Document]):
     """The documents a call of `context` reaches: its level's own and, from a tenant,
     personal's."""
 
+    TYPE = DOCUMENT
     words = WORDS
     kept = "text"
 
@@ -136,9 +134,8 @@ class Documents(Titled[Document]):
         """The titles of the level's own documents and library files with these ids."""
         if not ids:
             return {}
-        level = "tenant" if from_tenant(self.tenant) else "personal"
         found = self.context.dispatch(
-            "artifacts.find", level=level, status="all", ids=list(ids), wide=True,
+            "artifacts.find", level=self.level(False), status="all", ids=list(ids), wide=True,
             limit=len(ids),
         )  # fmt: skip
         return {str(one["id"]): str(one["name"]) for one in found.report["artifacts"]}

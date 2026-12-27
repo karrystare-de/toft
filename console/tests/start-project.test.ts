@@ -47,6 +47,7 @@ async function design(answers: Answers = server(), id = ID): Promise<ShownPage> 
 /** The box, opened by its key. */
 async function box(answers?: Answers): Promise<ShownPage> {
   const page = await design(answers)
+  page.all('button').find((one) => one.textContent?.includes('Start a project'))?.focus() // and not the text, as the page opens
   await page.press('Alt+Y')
   return page
 }

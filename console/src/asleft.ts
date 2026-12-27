@@ -17,7 +17,7 @@
 import { shallowReactive, shallowRef, type ShallowRef } from 'vue'
 import { type RouteLocationNormalized, type Router, START_LOCATION } from 'vue-router'
 import { get, inLevel, post, sayLast } from './api'
-import { type Keeps, keepsAt } from './keeps'
+import { type Keeps, keepsAt, lapsed } from './keeps'
 import { useLastWord } from './lastword'
 import { notActive } from './levels'
 import { cameTo, type Step } from './looking'
@@ -25,7 +25,7 @@ import { cameTo, type Step } from './looking'
 type Values = Record<string, string>
 /** A filter that was kept and names what is not there any more; its name is not known of a thing that
  * went without one. */
-export interface Gone { filter: string; value: string; name: string | null; why: 'gone' | 'archived' }
+export interface Gone { filter: string; value: string; name: string | null; why: 'gone' | 'archived' | 'lapsed' }
 /** `everywhere`: with the menu, what every level shares. */
 interface Left { kept: Values; names?: Values; gone?: Gone[]; everywhere?: Values }
 
@@ -180,9 +180,10 @@ export function followLeft(router: Router): void {
     if (!at || !opensAsLeft(to, from)) return true
     const said = await leftOf(at.level, at.screen)
     if (mine !== going) return true // the reader went on meanwhile
-    left = said.gone ?? []
     const { hides, looks = [] } = at.keeps
-    const query = without(Object.fromEntries([...Object.keys(hides), ...looks].map((name) => [name, said.kept[name] ?? ''])))
+    const old = Object.keys(hides).filter((name) => lapsed(at.keeps, name, said.kept[name] ?? ''))
+    left = [...said.gone ?? [], ...old.map((filter): Gone => ({ filter, value: said.kept[filter] ?? '', name: null, why: 'lapsed' }))]
+    const query = without(Object.fromEntries([...Object.keys(hides), ...looks].map((name) => [name, old.includes(name) ? '' : said.kept[name] ?? ''])))
     if (left.length) keep(at.level, at.screen, Object.fromEntries(left.map(({ filter }) => [filter, query[filter] ?? ''])))
     return Object.keys(query).length ? { path: to.path, query, state: { came: [], left: Object.keys(query) } } : true
   })

@@ -369,10 +369,13 @@ def test_a_rename_never_replaces_a_title_someone_else_just_gave(s, monkeypatch):
 # -- what the artifacts module's operations do to one -----------------------------------------
 
 
-def test_a_trashed_document_made_active_as_an_artifact_is_still_in_the_trash(s):
+def test_a_trashed_document_whose_artifact_is_active_is_still_in_the_trash(s):
     id_ = new(s)
     ok(s.dispatch("docs.delete", doc=id_))
-    ok(s.dispatch("artifacts.set_status", id=id_, status="active"))
+    refused(s.dispatch("artifacts.set_status", id=id_, status="active"), "ARTIFACT_TRASHED")
+    with closing(sqlite3.connect(catalog_file(module="artifacts"))) as con, con:
+        con.execute("UPDATE artifacts SET status = 'active', archived_because = NULL")  # before
+    assert ok(s.dispatch("artifacts.whereabouts", id=id_))["state"] == "trash"
     assert titles(s.dispatch("docs.list")) == []
     assert titles(s.dispatch("docs.list", status="trashed")) == ["Extract by SCN"]
     refused(s.dispatch("docs.save", doc=id_, text="x"), "DOCUMENT_TRASHED")

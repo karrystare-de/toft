@@ -1,11 +1,12 @@
 // The Knowledge home and the document page (screens 9 and 10), with the server's own answers.
 import { EditorView } from '@codemirror/view'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
 import EditorBox from '../src/screens/documents/EditorBox.vue'
 import { type Keeper, keepers } from '../src/screens/documents/keeper'
 import type { Document } from '../src/screens/documents/shapes'
 import { artifactOf, REAL } from './answers'
+import { typeIn } from './hands'
 import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 const { documents: DOCS } = REAL
@@ -118,6 +119,26 @@ it('makes a new one of a kind, and opens it with the cursor in its text', async 
   expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
 })
 
+it('makes a new one for an initiative of the level, which its template may name', async () => {
+  const names = { initiatives: [
+    { id: 'I1', name: 'Billing', status: 'active', level: 'acme' }, { id: 'I2', name: 'Old', status: 'done', level: 'acme' }, { id: 'personal:I3', name: 'personal:Rust', status: 'active', level: 'personal' },
+  ] }
+  const page = await home('', { '/api/levels/acme/initiatives/names': names, [`POST ${AT}/new`]: () => ({ ...DOCS.made, id: ID, ...undoneBy() }) })
+  await page.press('Alt+N')
+  expect([...page.the('dialog select[aria-label=Initiative]', '').querySelectorAll('option')].map((one) => one.textContent)).toEqual(['None', 'Billing'])
+  await page.fill('Title', 'Keep orders')
+  await page.fill('Initiative', 'I1')
+  await page.press('Ctrl+Enter')
+  expect(page.of('/new', 'POST').map(({ body }) => body)).toEqual([{ title: 'Keep orders', kind: 'note', initiative: 'I1' }])
+  expect(page.text).toContain('in “Billing” (docs.new).')
+})
+
+it('has no field for an initiative where there is none', async () => {
+  const page = await home()
+  await page.press('Alt+N')
+  expect(page.all<HTMLSelectElement>('dialog select').map((one) => one.labels?.[0]?.textContent?.trim())).toEqual(['Kind'])
+})
+
 it('says in the form why one was not made, and keeps what was typed', async () => {
   const page = await home('', { [`POST ${AT}/new`]: refused(409, 'ARTIFACT_EXISTS', 'a document has that title', 'Take another.') })
   await page.press('Alt+N')
@@ -224,6 +245,49 @@ it('keeps a version at once with Ctrl+S, and the cursor stays where it was', asy
   expect(page.all('.document-acts input')).toEqual([])
   expect(page.the('.notice', '').textContent).toContain('Kept version 6 (docs.save).')
   expect(cursor(page)).toBe(4)
+})
+
+/** Something of all that shows formatted, with what may look like it and is not. */
+const WRITTEN = `# Orders to the lake
+
+We keep **seven** years of *orders*, ~~five~~ as \`orders_raw\`: 2 * 3 * 4, a_b_c, and/or, 1/2, /etc/hosts // no.
+See [[Why five years]], [the page](https://example.com/a_b) and ![[chart.png]]. \\*Not italics\\*
+- one
+* two
+\t+ three
+9. nine
+- [ ] open
+- [X] done  
+> [!NOTE]
+> A quote
+
+| Table | Rows |
+|:--|--:|
+| orders | 1,200 |
+|a|\\| b|
+
+\`\`\`sql
+SELECT '- [ ]'  -- **no**
+\`\`\`
+---
+<b>Người</b> 👩‍👩‍👧 é\u00a0— “so” …`
+/** The document, with nothing written in it yet. */
+const EMPTY: Answers = { [`${AT}/${ID}`]: ({ query }: Asked) => ({ ...now, text: query.unless_edit === String(now.edit) ? null : now.text === TEXT ? '' : now.text }) }
+it('sends the text as it was typed letter by letter, to the last sign and space', async () => {
+  const page = await show(EMPTY)
+  const view = editor(page)
+  view.focus()
+  await typeIn(view, WRITTEN, 'Shift+Enter')
+  await page.press('Ctrl+S', page.all('.editor')[0])
+  expect(posted(page, 'save').at(-1)?.text).toBe(WRITTEN)
+})
+it('sends what Enter went on with as it stands there, and what was written to end it', async () => {
+  const page = await show(EMPTY)
+  const view = editor(page)
+  view.focus()
+  await typeIn(view, '# Plan\n\n1. one\ntwo\n\n\n- [x] done\nopen\n\n\n> said\n\n\nEnd') // on an empty line Enter ends it, and the next one is a line
+  await page.press('Ctrl+S', page.all('.editor')[0])
+  expect(posted(page, 'save').at(-1)?.text).toBe('# Plan\n\n1. one\n2. two\n\n- [x] done\n- [ ] open\n\n> said\n\nEnd')
 })
 
 it('names what Ctrl+S kept, whatever was typed since, and goes back to where the cursor was', async () => {
@@ -702,6 +766,69 @@ it('says nothing of a change that was made here, nor of its Undo', async () => {
   expect(page.text).not.toContain('hanged elsewhere')
 })
 
+// A field that the level's own template added: its document may have it not set, or a word that the
+// template lists no more. Neither is changed by looking, nor by setting another field.
+describe('a field of the level’s own template', () => {
+  const words = (choices: string[]) => ({ ...DOCS.words, kinds: DOCS.words.kinds.map((one) => (one.name === 'decision' ? { ...one, fields: [...one.fields, { name: 'outcome', help: 'What came of it.', choices, default: 'open', own: true }] } : one)) })
+  const with_ = async (own: Record<string, string>, choices = ['open', 'kept', 'reversed']) => {
+    const page = await show({
+      [`${AT}/words`]: words(choices),
+      [`${AT}/${ID}`]: () => ({ ...now, own_fields: own }),
+      [`POST ${AT}/${ID}/fields`]: () => ({ ...DOCS.fielded, own_fields: { outcome: 'kept' }, ...undoneBy() }),
+    })
+    return { page, outcome: () => page.the('select[aria-label=Outcome]', '') as HTMLSelectElement }
+  }
+  const says = (one: HTMLSelectElement) => [one.selectedOptions[0]?.textContent, [...one.options].map((option) => option.textContent)]
+  it('shows its value, and sets that one alone', async () => {
+    const { page, outcome } = await with_({ outcome: 'open' })
+    expect(says(outcome())).toEqual(['open', ['open', 'kept', 'reversed']])
+    await page.fill('Outcome', 'kept')
+    await page.press('Alt+K')
+    expect(posted(page, 'fields')).toEqual([{ fields: { outcome: 'kept' } }])
+  })
+  it('is “not set” in a document that is older than the field, and stays so until it is set', async () => {
+    const { page, outcome } = await with_({})
+    expect(says(outcome())).toEqual(['not set', ['not set', 'open', 'kept', 'reversed']])
+    await page.fill('Status', 'rejected')
+    await page.press('Alt+K')
+    expect(posted(page, 'fields')).toEqual([{ fields: { status: 'rejected' } }])
+  })
+  it('shows what another window set, and offers nothing to set', async () => {
+    const page = await show({ [`${AT}/words`]: words(['open', 'kept']), [`${AT}/${ID}`]: () => ({ ...now, own_fields: { outcome: 'open' } }) })
+    const outcome = () => says(page.the('select[aria-label=Outcome]', '') as HTMLSelectElement)[0]
+    expect(outcome()).toBe('open')
+    page.answers[`${AT}/${ID}`] = () => ({ ...now, own_fields: { outcome: 'kept' } })
+    await later(30_000)
+    expect(outcome()).toBe('kept')
+    expect(page.all('button').some((one) => one.textContent?.includes('Set '))).toBe(false)
+  })
+  it('that the template has no more shows with its value, and can be cleared', async () => {
+    const page = await show({
+      [`${AT}/words`]: DOCS.words,
+      [`${AT}/${ID}`]: () => ({ ...now, own_fields: { outcome: 'kept' } }),
+      [`POST ${AT}/${ID}/fields`]: () => ({ ...DOCS.fielded, own_fields: {}, ...undoneBy() }),
+    })
+    const outcome = page.the('select', 'Outcome, no more in the template') as HTMLSelectElement
+    expect(says(outcome)).toEqual(['kept', ['kept', 'not set']])
+    expect(page.all('button').some((one) => one.textContent?.includes('Set '))).toBe(false)
+    outcome.value = ''
+    outcome.dispatchEvent(new Event('change'))
+    await settled()
+    expect(page.the('button', 'Set outcome to not set')).toBeTruthy()
+    await page.press('Alt+K')
+    expect(posted(page, 'fields')).toEqual([{ fields: { outcome: '' } }])
+  })
+  it('of a kind that is still asked for is not taken for one that is gone', async () => {
+    const page = await show({ [`${AT}/words`]: () => new Promise(() => undefined), [`${AT}/${ID}`]: () => ({ ...now, own_fields: { outcome: 'kept' } }) })
+    expect(page.text).not.toContain('no more in the template')
+  })
+  it('keeps a word that the template lists no more', async () => {
+    const { page, outcome } = await with_({ outcome: 'reversed' }, ['open', 'kept'])
+    expect(says(outcome())).toEqual(['reversed', ['reversed', 'open', 'kept']])
+    expect(page.all('button').some((one) => one.textContent?.includes('Set '))).toBe(false)
+  })
+})
+
 it('changes its title, kind, fields and place, each with its Undo', async () => {
   const left = { archive: 'archived', delete: 'trashed' }
   const page = await show({
@@ -741,6 +868,21 @@ it('changes its title, kind, fields and place, each with its Undo', async () => 
   expect(now.status).toBe('trashed')
   await page.press('Alt+Z')
   expect(now.status).toBe('active')
+})
+
+it('shows what the kind of a document has as fields of a form over the text, and none of it in the text', async () => {
+  const page = await show({ [`POST ${AT}/${ID}/fields`]: ({ body }: Asked) => leaves({ fields: { ...now.fields, ...(body as { fields: object }).fields } })() })
+  const status = page.the('label', 'Status').querySelector('select')
+  expect([status?.value, [...status?.options ?? []].map(({ value }) => value)]).toEqual(['accepted', DOCS.words.kinds.find(({ name }) => name === 'decision')?.fields[0]?.choices])
+  const box = page.all('.editor')[0] as HTMLElement
+  expect(status && box.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+  await page.fill('Status', 'superseded')
+  expect(posted(page, 'fields')).toEqual([]) // picked, and not set yet
+  await page.press('Alt+K')
+  expect([posted(page, 'fields'), page.the('label', 'Status').querySelector('select')?.value]).toEqual([[{ fields: { status: 'superseded' } }], 'superseded'])
+  await later(6000)
+  expect([editor(page).state.doc.toString(), now.text]).toEqual([TEXT.replace('\r', ''), TEXT])
+  expect([posted(page, 'draft'), box.shadowRoot?.textContent?.includes('superseded')]).toEqual([[], false])
 })
 
 it('compares two versions, only the lines that changed, and brings the older one back', async () => {

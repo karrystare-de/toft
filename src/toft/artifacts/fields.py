@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Sequence
+from typing import Self
 
 from toft.core.descriptions import looks_secret, one_line
 from toft.core.errors import ErrorCategory, HandlerError
@@ -14,6 +15,19 @@ from toft.core.errors import ErrorCategory, HandlerError
 NAME_MAX = 200
 KIND_MAX = 50
 SHOWN_MAX = 100  # a reference a message repeats is at most this long
+
+
+class Naming(HandlerError):
+    """A refusal that says the name of something the caller did not name so: what is called almost
+    as they typed, what is called so already, what they gave the id of. Such a name may be a title
+    of the owner's. They see it, and `ArtifactsHandler` keeps `names`, each as the message or the
+    hint has it, out of run history and the log."""
+
+    names: tuple[str, ...] = ()
+
+    def of(self, *names: str) -> Self:
+        self.names += tuple(filter(None, names))
+        return self
 
 
 def invalid(message: str, hint: str) -> HandlerError:

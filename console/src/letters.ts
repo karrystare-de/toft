@@ -15,26 +15,34 @@ const COMES = 3000 // ms that a page may take, whose key into a text was pressed
 /** The acts whose key leads to a text or a field, on the pages that have one. */
 export const INTO_TEXT: readonly Act[] = ['intoText', 'rowsAndBack', 'rename', 'filter', 'add', 'addLink', 'tag']
 
-let awaited: { by: Act } | null = null // the text on its way, and the key that leads there
+let awaited: { by: Act; alone?: boolean } | null = null // the text on its way, and the key that leads there
 let field: Element | null = null // where the cursor is, or was when nobody left it
 let sent: Element | null = null // the one whose text was sent with Enter or saved, and which may close for that
 let until = 0 // when what is typed is no part of the last word any more
+let letterAt = -Infinity // when the last letter came that no field had
 
 /** The reader is on the way to a text, by the key of `by` or as if by it: what is typed is for that, and
- * nothing hears it until the cursor is there. What this gives says that it does not come. */
-export function toText(by: Act = 'intoText'): () => void {
-  const mine = (awaited = { by })
+ * nothing hears it until the cursor is there. What this gives says that it does not come. `alone`: its
+ * page puts the cursor there by itself, and nobody asked for that. */
+export function toText(by: Act = 'intoText', alone = false): () => void {
+  const mine = (awaited = { by, alone })
   until = Infinity
   return () => { if (awaited === mine) meant() }
 }
 /** Whether the reader waits for the text that the key of `by` leads to: a page that has it now puts the
  * cursor there. */
-export const isTextAwaited = (by: Act): boolean => !!awaited && ACTS[awaited.by] === ACTS[by] && performance.now() < until
+export const isTextAwaited = (by: Act): boolean => !!awaited && !awaited.alone && ACTS[awaited.by] === ACTS[by] && performance.now() < until
+/** The text that was to take the cursor by itself does not. */
+export function noText(): void { if (awaited?.alone) meant() }
 /** The reader did something on purpose, which no text is typed with: the next letter is the page's. */
 export function meant(): void {
   awaited = field = sent = null
   until = 0
+  letterAt = -Infinity
 }
+/** How long ago the last letter came that no field had, in ms: a text that comes by itself waits until the
+ * word is over, or the rest of it would be in there. */
+export const sinceLetter = (): number => performance.now() - letterAt
 /** Whether a letter that no field has is typed all the same. */
 export const isTyped = (): boolean => !!field || performance.now() < until
 
@@ -69,6 +77,7 @@ export function typing(event: KeyboardEvent, saves: boolean): void {
 export function unheard(event: KeyboardEvent): void {
   if (!isOfText(event) || (/^( |Enter|Backspace|Delete)$/.test(event.key) && !isTyped())) return
   if (!isTyped()) awaited = null // that was too long ago
+  letterAt = performance.now()
   until = Math.max(until, performance.now() + NEXT)
 }
 /** Nor did the key of `by`, which leads to a text: its page may still be on its way. */

@@ -191,6 +191,19 @@ def test_a_kept_log_that_an_older_toft_did_not_scrub_shows_no_half_of_a_secret(h
         assert part(s, said.run_id, after=at)["log"] == "\nend\n"
 
 
+def test_a_password_that_sql_sets_is_in_no_part_of_a_log(home, s):
+    """What says that it is one stands in the part before. A log that was kept before toft knew
+    these words is read so too."""
+    said = s.dispatch("probe.ok")
+    log = "." * 60 + "\nALTER USER bob\n  IDENTIFIED BY\n  Zq8kLmW2xYt5\nend\n"
+    history = RunHistory(TenantContext.at(home, "acme"), RunsConfig())
+    history.cancelled(said.run_id, "KeyboardInterrupt", log=RunLog(log, len(log), 0))
+    assert "BY\n  <redacted>\nend" in part(s, said.run_id, limit=1000)["log"]
+    for at in range(61, len(log)):
+        shown = [part(s, said.run_id, **{side: at})["log"] for side in ("before", "after")]
+        assert not any(piece in one for one in shown for piece in ("Zq8k", "mW2x", "xYt5"))
+
+
 def test_a_childs_log_names_the_run_that_holds_it(s):
     top = s.dispatch("probe.parent")
     child = show(s, top.run_id)["children"][0]["run_id"]

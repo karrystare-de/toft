@@ -72,6 +72,31 @@ address for good, stop the console and delete `console.json`.
   way (a runtime and a scope: from here). The arrows move, `Enter` opens, `Ctrl`+`Enter` opens in a
   tab, `Alt`+`Enter` beside the page, `Esc` closes.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
+  - *It looks deeper than names*, a moment after you stop typing (from two letters on): into the SQL of
+    saved queries, into tasks (title and description, those left to do first) and into the columns of lake tables,
+    with a table's name before a column too (`orders.customer_id`), and as you copy it out of SQL (`"customer_id",`).
+    Each match shows where it was found: the
+    line of the SQL with its number, the words of the task, the column with its type. These stand under all the
+    rest, up to four of each, and one that comes late goes under what is there, so no line moves
+    under your hand. A place that can't be looked into, as when its search index was damaged, is named with how
+    to mend it, and the others show. An edit of a query that you did not save is not looked into. At most 500,000
+    columns are kept: past that it says how many tables were not looked into.
+  - *When nothing matches*, what is called nearly so is offered, for three letters or more. Only the arrows
+    pick one, never `Enter` by itself.
+  - *It begins things in plain words*: New task, New note, New document, New design, New query, New initiative,
+    New project, New scope, New runtime, Add a profile, Add files, Today's log, Back up now and New tenant. `new`
+    shows all that are new, and other words find them too (`upload`, `journal`). What you would say for one marks
+    it, in any order and number: `new tasks`, `tasks new`, `add a document`, `to do`, `notes`; an operation's own
+    name, such as `docs.new`, stays the operation. Each opens the page and the form that its button opens (a note:
+    quick capture), and nothing is made or run before you say so there. In an archived level the line says why it
+    can't be.
+  - *On this page* has the buttons of the page you are on, or of the side that has the focus: the same that
+    F1 lists, by their words (`versions`, `copy link`). One that is called just what you type comes before the
+    operations of that word. `Enter` presses one. What ends or replaces something,
+    and Run, only gets the focus on its button, so that you see it before you press it.
+  - *The last line is a new note* with what you typed. Once everything was looked into, the arrow up gets
+    there at once, and `Enter` opens quick capture over the page with your words in it: it is captured when
+    you say so. What you had left in that box stands below it. In Global the note is Personal's.
   - *A screen comes first* when what you type begins its name, its number, one of its tabs or another
     word for it: `que` and `Enter` opens Queries, on its Scratch page, and so do `query`, `21` and `sql`;
     `saved` is the list of saved queries, `password` is Vault, `log` is Runs and jobs, `trash` the trash.
@@ -88,7 +113,10 @@ address for good, stop the console and delete `console.json`.
   A filter keeps the order of its list. A sign between the words, such as the dash of a title you pasted,
   asks for nothing.
 - **Search and commands** (screen 4) is the same on a page of its own, with filters. It shows the
-  best 200 matches, and its filters count those. What you type to look for something is in
+  best 200 matches, then as many each of the SQL, the tasks and the columns with the line that matched, and
+  its filters say how many each leaves (`35+`: that many or more, when there are more than were counted). A table
+  that toft did not write has no tags and no day here, so such a filter leaves it out, and the page says so. A query, a task and a table have no kind and no stage, so none of them
+  stands there while one of those is picked; the page says so. What you type to look for something is in
   no address, here and on every other screen, as it may be words of a text that is yours alone. It
   is kept with the page's step in the browser's history, so back, forward and a reload find it
   again, and a bookmark opens the page without it. The filters you pick are in the address.
@@ -137,16 +165,86 @@ address for good, stop the console and delete `console.json`.
   **Undo** takes back that one change, or says that it was changed again since. `Ctrl`+`Z` and the run's
   page have it for an hour (see **Undo** below), as `toft artifacts undo RUN_ID` does. Until then what the change
   replaced, such as a description, is in the level's catalog; after it, in no file of toft's (see
-  "Undo" in [artifacts](../artifacts/README.md)).
-- **Tasks** (screen 6) starts with what is late or due today, beside what waits on others. Under it
+  "Undo" in [artifacts](../artifacts/README.md)). Of one whose scope, table, document or library file
+  is in the trash the page says so, and until when it is kept, and leads to where it is restored: the
+  level's Trash, with its name looked for, or the document's own page. **Unarchive** and the stage wait
+  until it is back, as they would bring nothing back.
+- **Today** (screen 1) is where the console opens: today's schedule, the tasks that are due or carried
+  over, today's log, what runs and what failed, and beside them the Inbox, the pipelines to run again and
+  the last backup. `toft today` prints the same.
+  - *A part that is not known says so* in its own place, and the line under the title names the tasks,
+    failures or jobs that are not known. "Nothing" is said only when that was the answer. What stood there
+    before stays, with the time it was so. A part of which only some could be read says that there may be
+    more. One that comes back from the background, or whose answers stopped coming, says **As it was at**
+    until the new answer is there.
+  - *The schedule* has the day's entries by the hour, with what is over, **on now** and **next**, and a line
+    at the time it is. **Join** opens the address of one, which its tip shows whole; `Alt`+`C` does it for
+    the entry with the focus. Of a long day what is over is left out first, behind **Show more**.
+  - `Alt`+`F` goes to the first task. On one, `Space` marks it done, `Alt`+`O` moves it to tomorrow and
+    `Enter` opens it. **Chase** in front of a task: it waits for somebody, and the day to ask them has
+    come. It is never counted as late, on any page. Each change has an **Undo**.
+  - *A task about a pipeline or a preset* shows how that ran last; `Alt`+`R` opens the form to run it.
+    Once that run ended well, its notice asks whether the task is done, if it is still to do: `Alt`+`D`
+    says yes.
+  - *A tick in the plan* marks the task that the line links to done as well, and one Undo takes both back.
+    The focus goes on to the next line. Ticks are made one after the other, in the order they were
+    pressed; until then a row says that it is being ticked. A line that links to two tasks is ticked by
+    itself, and says so. So is one with a title that two open tasks have: their marks lead to each. One
+    whose task's state is not known can't be ticked until it is.
+  - `Alt`+`N` adds a line to the log, with its time. When there is no log yet, it starts today's and opens
+    it. The log is edited on its own page.
+  - *A running job* shows the end of its log as it is written; `Alt`+`C` cancels it, after a question.
+  - *Failures* are those of the last three days. When you were away for longer, they go back to your last
+    visit, until you press **Seen**: that is for the older ones that stand there, and no other.
+    `Alt`+`R` runs one again, and **Note in log** begins a line about it.
+  - *What it shows may be a little old:* a task or an entry 30 seconds, the pipelines 5 minutes, the backup 10. A part
+    that could not be read, or not all of it, is asked for again after 15 seconds. What
+    you change yourself shows at once. Global shows how many of each every level has.
+- **Quick capture** (screen 3): `Ctrl`+`Shift`+`Space`, on any page and also over a form or from a text,
+  or **Capture** in the header. Type the thought and press `Ctrl`+`Enter`: nothing else is asked. It
+  goes to the level you are in, which the box names; from Global to Personal.
+  - *What it is* follows what you type: an address alone is a link, a pasted picture or a file is a
+    file, anything else a note. `Alt` and a letter say otherwise: `N` note, `T` task, `E` idea, `L`
+    link, `F` file, `G` a line in today's log, with its time. When the box chose, it says so, and one
+    press takes that back.
+  - *A day, `!high` and `#tags`* at the end of the first line are read, and show as chips; a press on
+    one puts its words back into the title. In a note a day stays in the title: `Alt`+`T` makes it a
+    task.
+  - *What you typed stays* when you close the box, when saving is refused, after a reload and when the
+    console stopped: the box begins with it the next time and says so. A file is on that page alone
+    until it is captured, and the browser asks before you lose it.
+  - *Over a run, a table, a query, a document, a design or a file* it is about that, and is linked to it:
+    "About: this run" (`Alt`+`B` takes it off). **Make a task…** (`Alt`+`F`) on those pages opens the
+    box for a task about it; on a run that failed the task says what to look at. A design and a file
+    have it under **More**, without the key.
+  - *Keep it open for the next one* (`Alt`+`K`) is for several thoughts in a row: each leaves the box
+    at once, and what could not be captured stands below it with the reason.
+- **Inbox** (screen 2) lists what you captured in this level and have not sorted, the last one first.
+  Beside the list is what the capture could be, with the reason: a suggestion is made by rules on this
+  computer ([how](../../../plugins/inbox/README.md)), and nothing is filed by one until you press.
+  - `Alt`+`Q` or `↓` goes to the rows. On one, `Alt`+`S` files it as the card beside says and goes to
+    the next, `Alt`+`F` skips it, `Del` deletes it, `Alt`+`K` picks another kind, `Alt`+`N` an
+    initiative and `Alt`+`L` a link: `Enter` takes the one that is marked. The card has its title, its
+    tags and, for a task, its day, filled in with what the capture says; change what is wrong before
+    you file it. `Enter` on the row opens its page.
+  - `Space` ticks rows, and the card is then for all of them: `Alt`+`W` says what would change. **Sort
+    all by their suggestions** (`Alt`+`G`) files up to 100 that have one.
+  - Nothing asks first: each change, of one or of a hundred, has one **Undo**. A deleted note or file is
+    in the trash for 30 days, a task is dropped. What can't be filed as you asked stays, and the notice
+    says why.
+  - What waits says **unsorted** in Tasks, in Artifacts and on its own page, where **File it as it is**
+    takes it out of the Inbox. **Unsorted** is a filter of Artifacts and of the search. Personal's
+    captures are sorted at Personal. Global shows how many wait in each level.
+- **Tasks** (screen 6) starts with what is late or due today, beside what waits on others, sorted by the
+  day to ask for it again. Once that day has come, the task stands in Next too, as **Chase: WHO**, and once
+  it has passed the task says since when it is **to chase**, wherever another says how late it is. Under it
   is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
   change its status; by keyboard `Space` picks it up, the arrows move it, `Space` sets it down and
   `Esc` puts it back. A card set down on Waiting asks what it waits for. In the list, tick several
   tasks and give them one status, day or priority, and see what would change first. One that somebody
   changed since you ticked it is left as it is: the notice names it, and it stays ticked. **All late
-  to**, under Next, moves what is late to one day, but not what waits on others. A task that repeats
-  goes to its rule's first day from then on. What is closed shows for 7 days,
-  and longer when you ask. A page shows 2,000 tasks at most, what is to do first; then find one by
+  to**, under Next, moves what is late to one day. A task that repeats goes to its rule's first day
+  from then on. What is closed shows for 7 days, and longer when you ask. A page shows 2,000 tasks at most, what is to do first; then find one by
   its title in the terminal, as the page says.
   By keyboard, `Alt`+`F` goes to the first of what is late or due today. There `Space` marks a task done,
   **Tomorrow** (`Alt`+`O`) moves it and **Day…** (`Alt`+`G`) asks for another day. Each leaves an
@@ -199,7 +297,28 @@ address for good, stop the console and delete `console.json`.
   all that belongs to it by type. **Link something** (`Alt`+`L`) finds it by part of its name, `×`
   takes it out, and neither changes the thing itself. **Edit** (`Alt`+`E`) sends only what you changed;
   a day that you empty is none. `Del` archives it, and `Alt`+`W` brings it back. On a task's page and an
-  artifact's, **Put it in one…** (`Alt`+`N`) puts the thing in one, in place of the one it was in.
+  artifact's, **Put it in an initiative…** (`Alt`+`N`) puts the thing in one, in place of the one it was in.
+- **Schedule** (screen 7, `G` then `C`) shows a week or a month (`Alt`+`B`): meetings, deadlines and time
+  blocks, the tasks that are due, and personal's entries, which can only be read in a tenant.
+  - *The line at the top* says what is on now and what comes next, with **Join** (`Alt`+`C`) and
+    **Meeting notes** (`Alt`+`E`): that day's, which are made when there are none. In the week
+    these two are of the entry that has the focus. Join shows the address before you open it, and only
+    your press opens it.
+  - *Press an empty hour,* or **New entry…** (`Alt`+`N`), for a new one; press an entry to change it. The form
+    says below the fields what it read (`Fri 25 Dec 14:30-15:30`), what else is on then, and the next
+    days of one that repeats. What you type is kept, as everywhere.
+  - *To move an entry,* drag it, or press `Space` on it, then the arrows: a quarter of an hour, or a day.
+    `Shift` with them makes it longer or shorter, `Space` or `Enter` sets it down, `Esc` puts it back.
+  - *One that repeats* asks whether you mean that day alone (`Enter`) or **Every one** (`Alt`+`Y`). A day that
+    was changed by itself stays when the others change, and the answer names it. The form lists them
+    under *Days of their own*, each with **Make it like the others**.
+  - *Times are this computer's.* An entry of another time zone says which, and one that lasts through a
+    change of the clocks says so in its box.
+  - *Beside this week and the next ones* stand your **free hours**, each one press from a time block, and what is
+    **due with no time set aside**, with **Find an hour**.
+  - **Import .ics…** (`Alt`+`S`) takes an `.ics` file, picked, dropped or by its path. It shows first
+    what it would add, what is here already and what it leaves out, and why. Nothing here is changed by it, and
+    toft keeps no tie to the calendar.
 - **Tabs, and two pages side by side.** `Alt`+`A` opens the page in a new tab, `Alt`+`J` beside
   itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
   the side you are in. The tabs of a level show in that level only. They are in the page's memory:
@@ -213,6 +332,10 @@ address for good, stop the console and delete `console.json`.
   - *What you type to find something* is never kept, and open tabs do not come back.
   - *A filter on something that is gone*, such as a tag that nothing has any more, is left out, and the
     line says which.
+  - *A day is not kept.* The schedule opens with this week, or with this month when you left it as a
+    month.
+  - *What speaks of all of something shows all of it*: "All tasks" or "Sort now" on Today opens the list
+    without the filters you left there.
 - **The menu** opens with the groups you left open in that level. The button before **Back**, or
   `Ctrl`+`\`, folds it away, for every level, until you open it again; the key works inside a text too.
 - **Projects** (screen 24) lists the level's own projects: kind, stage, purpose, how the last lint
@@ -311,9 +434,39 @@ address for good, stop the console and delete `console.json`.
   swapped with it in one step, and **Undo** swaps them back, unless either colour
   changed hands again since. The
   tabs that are open follow at once; a change made in a terminal reaches them within half a minute.
+  The list says when each was **last active**: when something was last done in it, whoever did it. A
+  tenant's page says it too, and what the tenant **holds**, which comes a moment later, as counting the
+  files reads every folder of it. Both are the numbers of `toft tenant overview` ([tenants](../tenants/README.md)).
   A tenant's page has its **promote word list**, in the tenant's own level only: any other level has
   how many words there are. When another page or a terminal changed the list while you typed, nothing
   is saved until you say whether to bring that into yours. Global shows the same and changes nothing.
+- **Global schedule and metrics** (screen 34, `Alt`+`0`) has personal and every tenant side by side, the
+  archived ones too, in counts, sizes, days and lengths of time: no name, title or text of what a tenant
+  has is on it, and nothing on it changes a level. It shows
+  - what the files of each take now, what of it is lakes, and how much those grew this month or the last
+    one (`Alt`+`W`). The sizes come one level after the other, as counting reads every folder;
+  - the **hours** of that month in meetings and in time blocks, up to now;
+  - what each holds: when it was made and last active, its documents, tasks, projects, lake tables and
+    runtimes. A level's name leads to it;
+  - the **week** over all levels but the archived ones: personal's entries with their titles, a tenant's as
+    its name and a length, each in its level's colour. Over it stands what overlaps: one of personal's
+    that takes no time, as a birthday, says so and overlaps with nothing. `Alt`+`P` and
+    `Alt`+`F` go a week back and on, `Alt`+`O` to this one. A day's name opens that day as a list, with what
+    each entry overlaps and which half hours are free, and `Alt`+`B` goes back to the week. A tenant's entry
+    leads to that tenant's schedule: which one it is, only the tenant knows. When a level's entries can't
+    all be read the page says so, and says no hour to be free;
+  - **trends** of the last nine weeks or fifteen days (`Alt`+`Y`): runs, tasks, documents, lakes or hours
+    (`Alt`+`K`), as bars on one scale for all levels, over the numbers that they are drawn from. `–` is
+    before a level was made or after it was archived, `?` is what can't be read now, and `≥` a job time
+    without the jobs that were killed or still run: nobody knows how long they worked. A failed run
+    counts also when it ran well later, which Today leaves out.
+
+  What you picked is in the address. The numbers are those of `toft tenant overview`, and the tenants' part
+  of the week that of `toft tenant week` ([tenants](../tenants/README.md)): each level counts its own,
+  nothing of it is kept, and opening the page records no run. What can't be read is said at the top with
+  what helps, and what only another program holds up is asked for again after 15 seconds. While `TOFT_TENANT`
+  is set to a tenant, that one and Personal's numbers are all there is, and Personal's entries are not in
+  the week: the page says so.
 - **Promote** (screen 31) takes what you wrote in a tenant to personal, as copies. Tick documents,
   queries, pipelines, presets and projects, and **Scan them** (`Alt`+`S`): that is a dry run, and each
   thing shows what gives the tenant away, beside its text. Put something else in its place, edit the
@@ -334,10 +487,37 @@ address for good, stop the console and delete `console.json`.
   [tenants](../tenants/README.md#use-here-take-a-copy-of-what-personal-has).
 - **Knowledge home** (screen 9) lists the level's documents, and personal's beside them, read-only
   in a tenant. Filter by kind, stage, level, status, tag or part of the title, and sort by either
-  heading; **New document** (`Alt`+`N`) makes one from its kind's template and opens it. **In the
+  heading; **New document** (`Alt`+`N`) makes one from its kind's template and opens it, for an
+  initiative of the level if you pick one. **In the
   trash** shows until when each can be restored. The console deletes for good what is over its 30
   days (`toft docs gc`) each time it starts, in personal and every tenant that is not archived. A
   level where that fails stops nothing: the terminal says so, and so does its trash.
+- **Templates** (screen 14, `G` then `M`) lists what a new document of each kind starts with, and whether that
+  is toft's built-in one or the level's own. Open one to change its text, its sections and its fields.
+  What you type is kept as a draft and is no template before **Save** (`Ctrl`+`S`). A document that is
+  there never changes with its template. In the text, `{{date}}`, `{{title}}` and `{{initiative}}` are
+  filled in when a document is made: the buttons above it put one at the cursor, and **A new one, made now**
+  shows what comes of it. A save with another word in double braces is refused, with its line and the
+  nearest word that there is. `Alt`+`↑` and `Alt`+`↓` on a heading move its whole section, `Alt`+`S` adds one
+  and `Alt`+`F` adds a field, whose word each document of the kind then has beside its text. **Back to the
+  built-in one** (`Alt`+`W`) has an Undo, and every version that was saved stays under **Versions**:
+  **Put it in** has its text back in the editor, for you to save. When another window saved the template
+  meanwhile, yours goes over it only after you say so. In a tenant, personal's own templates show
+  under the tenant's, read-only: **Use here** copies one, which works as long as the tenant has none of its
+  own of that name. Global says how many each level has of its own, and never which.
+- **Review queue** (screen 15, `G` then `X`) lists what of this level waits to be put in order: what you captured
+  and did not sort, documents with a question open, and what nobody changed for 90 days, the
+  longest first. Each is there once. In a tenant a line says how many Personal has of its own.
+  - `↑` and `↓` walk all of it. `Space` does what puts the row in order: it opens the form that files a
+    capture (`Alt`+`S` files it), or says that an old one is **Still right**, which is asked again in 90 days,
+    or goes to the first question. There `Space` ticks it and goes to the next one, and `Esc` goes back to
+    the row. `Del` archives the row, whatever it is.
+  - `Alt`+`Enter` shows the row's page beside the list, and you stay in the list: `↑` and `↓` then show the next
+    one there, and every key is for the row that you are at.
+  - What is in order leaves the list, and the next row has the focus. Each act has an **Undo**, which brings the
+    row back and you to it. Nothing asks first, but the archiving of a query that something still runs.
+  - It shows 50 of each sort, with how many there are. In an archived tenant all of it shows and nothing can
+    be changed. Global says how many wait in each level, and never which.
 - **Knowledge graph** (screen 13) draws every artifact of the level and the links between them:
   documents as circles, the others as squares, and in a tenant personal's too, with a double edge and
   the word `personal`. Tick kinds, tags and types of link to narrow it, or hide what has no link; the
@@ -360,10 +540,73 @@ address for good, stop the console and delete `console.json`.
   its tags, backlinks, versions, links and graph beside it. The Markdown is kept exactly as it is typed or
   loaded: line ends, tabs, blanks at the end of a line, control characters. What you paste gets the
   line ends the document has. A paragraph of over 100,000 letters is not coloured, so that typing
-  stays quick. `Tab` leaves the text, and `Alt`+`E` goes back to it. Tick two versions to compare
+  stays quick. `Tab` leaves the text (in a table press `Esc` first), and `Alt`+`E` goes back to it. Tick two versions to compare
   only the lines that changed, or to bring the older one back. **More** (`Alt`+`U`) renames
   (`F2`), archives and moves to the trash (`Del`); each has an **Undo**. A rename also puts the new title in the text of each
   document that links to this one, and says how many.
+- **Writing in a document,** a daily log or a design. The text shows formatted as you type it: headings
+  are large, words between `**` bold, a list has its dots, a checklist its boxes. The line the cursor is
+  in, and each line you picked, shows its Markdown signs, as long as the text has the focus. That is how
+  it looks and no more: what is stored, what you copy and what a search finds is the Markdown, letter for
+  letter as you typed it. Two versions that are compared show as plain Markdown. So do, in
+  the text, a `[word]` with no address, a heading that has a line of `===` under it, HTML and front
+  matter. A picture of another computer is not loaded, and its line says so.
+- **What toft puts in a text** is only what one of these keys asks for, and one `Ctrl`+`Z` takes it out:
+  - `Enter` in a line of a list, a checklist or a quote starts the next one with the same signs: the next
+    number, an open box. On an empty line of it, it ends the list, one level at a time. The numbers below
+    stay as they are. `Shift`+`Enter` is a line end and nothing more.
+  - `Ctrl`+`.` ticks the line, or takes the tick off; so does a click on its box. With several lines
+    picked, all are ticked when one is open.
+  - `Ctrl`+`B` and `Ctrl`+`I` put `**` and `*` around the words you picked, in each line of them, or
+    around the word the cursor is in; pressed again, they take them off. Markdown does not take every such sign:
+    right between a full stop or a bracket and a letter (`**two.**Three`) the stars stay in sight.
+  - `/` at the start of a line, or after a space, opens a menu. Type on to narrow it, and `Enter` takes what
+    is marked. With the `/` alone nothing is, and behind other words neither, as `Run chkdsk /f` is a sentence: `Enter`
+    is a line end then, until you mark one with `↓`. A click takes one at once. `Esc` leaves what you typed. It
+    stays shut in code, in a path, a date or an address. What each writes (`⏎` is a line end, `¦` the
+    cursor, and what stands between `«` and `»` is picked):
+
+    | Type | Writes |
+    | --- | --- |
+    | `/heading 1` | `# ¦` |
+    | `/heading 2` | `## ¦` |
+    | `/heading 3` | `### ¦` |
+    | `/table` | `\| ¦ \|  \|⏎\| --- \| --- \|⏎\|  \|  \|` |
+    | `/checklist` | `- [ ] ¦`; in a line of a list only its box |
+    | `/code` | ` ```⏎¦⏎``` ` |
+    | `/sql`, `/python` | ` ```sql⏎¦⏎``` `, ` ```python⏎¦⏎``` ` |
+    | `/diagram` | ` ```mermaid⏎flowchart LR⏎  «A[One] --> B[Two]»⏎``` ` |
+    | `/callout`, or `/tip`, `/important`, `/warning`, `/caution` | `> [!NOTE]⏎> ¦`, or `TIP` and so on in its place |
+    | `/file` | nothing: it asks which file, adds it to the library and names it there |
+    | `/link` | `[[¦` |
+
+    Beside words, a block goes under their line, with an empty line between; a table and a callout have one
+    above and below them as well. In a quote each line gets its `>`.
+- **Tables.** A table shows as one while you write in it; the line the cursor is in shows its `|`. `Tab` goes to
+  the next cell and `Shift`+`Tab` back; behind the last cell, `Tab` makes a new row. In a table, `/` offers a row
+  below or above, a column after or before, and to take out the row or the column. Cells you copied in
+  Excel come in as a table, the first row as its head; inside a table they are rows below the cursor's.
+  One cell alone comes in as its text. So does a table from a web page that holds code, a heading or a quote. What you
+  paste or drop into a cell stays in that cell: a `|` comes in as `\|` and a line end as `<br>`, unless you copied it out of a
+  table in this page, which comes in as it is.
+  Only what was typed or pasted changes: toft never lays a table out again. `Ctrl`+`Shift`+`V` pastes
+  cells as text.
+- **Code** between two lines of ` ``` ` has colours when the first names its language: `sql`, `python`,
+  `json`, `javascript`, `typescript`, `yaml`, `toml`, `shell`, `powershell`. **Copy** in its corner, or `Ctrl`+`Shift`+`H`
+  with the cursor in it, copies what is between the lines, letter for letter.
+- **Spelling** is the browser's own: red lines under words it does not know, never in code, an address or a
+  link, and a right click has what it suggests. It knows the languages that are ticked in the
+  browser's settings, under Languages, so a Vietnamese text has red lines everywhere until Vietnamese is
+  among them; it is turned off there too. toft sends no text anywhere, but the browser can: with "Microsoft Editor" in
+  Edge, or "Enhanced spell check" in Chrome, it sends what you type to Microsoft or Google. The **Basic**
+  one stays on the computer: pick that for what must not leave it.
+- **A document opens where your cursor last was,** with the cursor in the text, also the next day and in another
+  browser. Today's log opens at the end of its Log section, and a document that nobody opened yet under its
+  first heading. A link to a section goes to that section, and **Back** to where you were. toft keeps
+  the line and the letter with the document, in no run. The cursor stays out of the text when you
+  are already elsewhere, on this page or in the one beside it, and in a text you can't change. What you
+  type before the text is there is not written, and is no key of the page: `Tab` leaves the text, and then
+  `G` and the page's other letters work.
 - **Links between documents.** `[[Name]]` in a text links to what has that name, once a version of
   it is kept. `Ctrl`+`Enter` opens the link the cursor is in, and `Ctrl`+click any: a document opens
   in its page, at the section a `[[Name#section]]` names, and anything else on its own. One that
@@ -781,7 +1024,7 @@ address for good, stop the console and delete `console.json`.
     **Undoing…**; a press meanwhile waits its turn. It also waits for what a page is still saving, but
     not for a file that is being sent nor for a call that a form started and that still runs.
   - *After the console was started again* it still undoes what toft itself keeps: changes of artifacts,
-    tasks, initiatives and designs, a project started from a design, a daily log's carried lines, promote
+    tasks, initiatives, designs and the schedule, a project started from a design, a daily log's carried lines, promote
     words, and what went to the trash.
     The others (a document's title or place, a query's name or text, a saved view, a note, a contract, a preset,
     a tenant that was archived or got another colour, a backup) it names, and says that they can't be undone.
@@ -1082,7 +1325,10 @@ again is in `test_trash_screen.py`). A refusal that no further try gets past goe
 other, such as `CATALOG_BUSY`, the next press tries the same change again.
 
 A route with `of="tenants"` is of no level: it is asked at `/api/<path>`, and the tenant commands
-answer it (`screens/tenants.py`). What it `do`es is in the history of the tenant that it names.
+answer it (`screens/tenants.py`). What it `do`es is in the history of the tenant that it names. One
+that is `apart=True` too reads every level, or the `{level}` of its path (`screens/everywhere.py`): it
+gets tenant commands of its own (`Levels.across`), as each request of any page asks the others which
+levels there are.
 
 A route whose requests carry a long text says how long, `body=` in bytes; any other is refused past
 1 MiB before it is read. A `GET` whose answer the page sends back, as an editor does, is
@@ -1149,11 +1395,14 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 
 | Request | Operation |
 | --- | --- |
-| `GET /api/start` | `tenant.list`: the levels with their numbers and colours, and the one to open at; which toft it is (`version`, and `built` of its page), what a page knows this console again by, and why it is not at its usual address |
+| `GET /api/start` | `tenant.list`: the levels with their numbers and colours, the one to open at, and the tenant that `TOFT_TENANT` holds the console to (`held_to`); which toft it is (`version`, and `built` of its page), what a page knows this console again by, and why it is not at its usual address |
 | `GET /api/tenants` | `tenant.list`: every tenant and personal, with how many promote words each has; and the number and colour that the `next` one gets, by the rule that `tenant.create` has |
 | `POST /api/tenants`, `GET /api/tenants/command` | `tenant.create`; none: the same as a command |
 | `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
 | `POST /api/tenants/NAME/colour` | `tenant.set_colour`: the colour it had (`was`), and the tenant that has it now (`swapped_with`) |
+| `GET /api/global`, `GET /api/global/levels/LEVEL` | `tenant.overview`, by week, day and month: the numbers of every level; one level's again, with what its files take and how much its lakes grew |
+| `GET /api/global/week` | `tenant.week`: when each tenant's entries are in the week of `day`, without personal's |
+| `GET /api/levels/personal/week`, `…/week/free` | `schedule.list` and `schedule.free` of personal, for the same page: its entries in full, and its free half hours. Any other level is refused (`ONLY_PERSONAL`) |
 | `GET /api/levels/LEVEL/goes-on` | `runs.counts`, `sessions.waiting_jobs`: what archiving it leaves to go on |
 | `GET /api/levels/LEVEL/settings` | `tenant.settings`, of that level alone: the only answer with the promote word list |
 | `POST …/settings/words` | `tenant.set_promote_words`, for the list as the page showed it (`base`). It names the words it took away |
@@ -1171,10 +1420,22 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/runs/RUN_ID/cancel` | `runs.cancel` |
 | `GET …/sessions` | `sessions.list` |
 | `POST …/sessions/TOKEN/finish` | `sessions.finish` |
-| `GET …/search`, `…/search/matches` | `artifacts.search` and `docs.search`: the matches of both, each once; how many, up to 100 |
+| `GET …/search`, `…/search/matches` | `artifacts.search` and `docs.search`: the matches of both, each once; how many, up to 100, with those of SQL and tasks |
+| `GET …/search/sql`, `…/search/tasks`, `…/search/columns` | `query.search`, `work.search` and `dataset.columns`: each match with its line. The filters are asked of `artifacts.find` first. The console keeps the tables' columns in its memory only, 500,000 at most (`COLUMNS_NOT_KEPT` says what is not looked into), and looks for what changed after 30 s. Each is asked on its own, so a slow one holds nobody up. They record no run |
+| `GET …/search/closest` | `artifacts.names`: up to two that are called nearly so |
 | `GET …/artifacts`, `…/artifacts/counts` | `artifacts.find`, `artifacts.counts` |
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
-| `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
+| `GET …/today/PART` | `day.show` of one part: `tasks`, `log`, `running`, `failures`, `inbox`, `pipelines` or `backup`. Each is answered beside the level's session, so that one which waits holds up no other. No run |
+| `GET …/today/counts` | How many of each, for Global; null for what is not known. No run |
+| `POST …/today/visit` | `day.visit`: when the failures that the reader saw were read (`at`). No run |
+| `POST …/today/tick`, `…/today/seen` | `day.tick`, with the `line`, its `day`, its `key` and the task that it `closes`; `day.seen`, with the `runs` that stood there |
+| `POST …/today/line` | `docs.daily_line` |
+| `GET …/inbox`, `…/inbox/counts` | `inbox.list`, 500 at most, and `docs.kinds`; how many wait, for Global. No run |
+| `POST …/inbox/line` | `inbox.read`: what a text says while it is typed. No run |
+| `POST …/inbox/capture`, `…/inbox/file` | `inbox.capture`, with the `draft` it saves; `inbox.capture_file`, with the file as the body. `once`: the word of its page for it, so that it is there once when it is sent again |
+| `GET …/inbox/left` | `artifacts.drafts`: what was sent from a page that is gone, and is not captured. No run |
+| `POST …/inbox/sort`, `…/inbox/delete` | `inbox.sort`, `inbox.delete`: of one or several, and their dry run |
+| `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get`, `artifacts.related` and `artifacts.whereabouts`; `runs.list`, the last 10 |
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
 | `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
 | `GET …/drafts/SAVE:OF/typed` | `artifacts.typed`: what is typed and not saved for the operation SAVE (`work.update`) on the artifact or table OF (a table by its `delta_id`; by its name of then, the last one typed for such a table); without `:OF`, for what SAVE would make. `is_saved`: the run that was to save it did, so there is none |
@@ -1199,9 +1460,9 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/commands/OPERATION/start/days`, `…/runs/RUN_ID/rerun/days`, `…/presets/NAME/run/days` | the operation's `days_by` (`pipeline.dates`): which day each date word of the form is now. No run. The start gets back what the page showed (`days`): when that is no longer so, or it showed none, it starts nothing, and answers with the `days` as they are. Nor does it when they can't be read: it answers why. A value that can't be read is a problem at its param, with the variable it is of (`key`) |
 | `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), whether it waits for a program (`can_cancel`), what a job says it did so far (`report`), and its answer; `broken`: the rules that rows broke, with some of those rows |
 | `POST …/started/ID/left` | nobody will ask for that answer: the browser's page goes while the call runs |
-| `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal |
+| `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal; `artifacts.find`: which of the level's own are `unsorted` |
 | `GET …/tasks/counts` | `work.counts`, for Global |
-| `GET …/tasks/ID` | `work.show`. Personal's is `personal:ID` |
+| `GET …/tasks/ID` | `work.show`, and `artifacts.get` for whether it is `unsorted`. Personal's is `personal:ID` |
 | `POST …/tasks/line` | `work.read_line`: what is read off the end of a line while it is typed. No run |
 | `POST …/tasks/create`, `…/tasks/add`, `…/tasks/ID/update` | `work.create`; `work.add`, from one line; `work.update` |
 | `POST …/tasks/status`, `…/tasks/due`, `…/tasks/priority` | `work.set_status`, `work.set_due`, `work.set_priority`, each of many tasks as the page has `seen` them, and its dry run |
@@ -1210,12 +1471,24 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/initiatives/names` | `work.initiative_names`: the level's, and personal's beside them, to pick one |
 | `GET …/initiatives/ID`, `…/initiatives/of/ID` | `work.initiative_show`; `work.initiatives_of` a task, an artifact or a run |
 | `POST …/initiatives/ID/status`, `…/link`, `…/unlink` | `work.initiative_set_status`, `work.initiative_link` (`instead`: out of the others), `work.initiative_unlink` |
+| `GET …/schedule` | `schedule.list`: the entries of the days `when` names, personal's beside them, the tasks due then and the clock changes |
+| `GET …/schedule/counts` | `schedule.list` of this week, for Global: only how many |
+| `GET …/schedule/plan`, `…/schedule/free` | `schedule.free` and `schedule.unplanned`; `schedule.free` alone |
+| `GET …/schedule/ID` | `schedule.show`; `on`: one day of it. Personal's is `personal:ID` |
+| `POST …/schedule/read` | `schedule.read`: when it is, by what is typed in the form so far. No run |
+| `POST …/schedule/create`, `…/schedule/ID/WHAT` | `schedule.create`; `update` and `remove` (`on` or `every`, and `seen`), `put-back`, `notes`: the operation of `schedule` |
+| `POST …/schedule/import`, `…/schedule/sent` | `schedule.import`, of a path that was typed; `schedule.import_sent`, of the file the request brings, which toft doesn't keep; each with its dry run |
 | `GET …/documents`, `…/documents/words` | `docs.list`; `docs.kinds` and `docs.settings` |
 | `GET …/documents/ID` | `docs.show`; with `unless_edit=N`, no text while it is still that one |
 | `GET …/documents/ID/versions`, `…/diff` | `docs.versions`, `docs.diff` |
 | `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `name_version`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |
 | `POST …/documents/ID/aside` | `docs.save` with `aside`: a text that another one came before, as a version before the document's own |
 | `POST …/documents/ID/follow` | `artifacts.mentioned`, with recording off: what a `[[link]]` names, by its `target`, as it is written |
+| `GET …/templates`, `…/templates/counts` | `docs.templates`, with what is typed and not saved (`draft`), and in a tenant personal's own beside them; for Global only how many of its own each level has |
+| `GET …/templates/NAME`, `…/versions` | `docs.template_show` (`from_version=N`; `builtin=true`: toft's own), `docs.template_versions` |
+| `POST …/templates/NAME/save`, `…/reset` | `docs.template_save`, `docs.template_reset`: `after=N`, the version that it was typed over, is refused with 409 when another came meanwhile |
+| `GET …/review-queue`, `…/review-queue/counts` | `inbox.list` and `docs.review`, 50 of each reason with how many there are; how many wait, for a level's own line and for Global. No run |
+| `POST …/review-queue/still-right`, `…/review-queue/tick` | `docs.still_right` of a `thing`; `docs.tick_question` of a `doc`, by the question's `key`: refused with 409 when it was changed since |
 | `GET …/designs`, `…/designs/counts` | `docs.design_list`: the designs, with their projects, baseline and checklist, and `work.initiatives_of` those it shows (`initiative=ID`, or `none`: only its designs, by `work.initiative_things`); for Global only how many at each stage |
 | `GET …/designs/templates`, `…/designs/ID` | `docs.templates`; `docs.design_show`: what a design has beside its text |
 | `POST …/designs/ID/start` | `docs.start_project` |
@@ -1231,6 +1504,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/daily`, `…/daily/DAY` | `docs.daily_days`: the log of a day (today's), the days around it, and the lines that can be carried over |
 | `GET …/daily/due` | `work.list` of what is late or due today |
 | `POST …/daily/start`, `…/daily/carry` | `docs.daily`; `docs.daily_carry`, with `lines` and the `of` they were numbered in, or `leave` |
+| `POST …/documents/ID/place` | `docs.place`: where its cursor is, a `line` and a `letter`. No run |
 | `POST …/documents/ID/left` | `docs.draft`, `docs.save`: what a closing page had, whole (`text`) or only what changed (`pieces`) |
 | `GET …/storage/scopes` | `storage.list`, `storage.trash_list`, and the sizes known so far |
 | `GET …/storage/scopes/SCOPE`, `…/files` | `storage.show`; `storage.browse`. Personal's scope is `personal:NAME` |
@@ -1242,7 +1516,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/storage/doctor`, `POST` the same | none: what the last look found; every `<module>.doctor`, once |
 | `GET …/queries`, `…/queries/count` | `query.list` and `query.search`, with `query.drafts`; how many, for Global |
 | `GET …/queries/last` | `runs.latest`: when each query last ran, asked as its page opens or is shown again |
-| `GET …/queries/ready` | `runtimes.explain`: whether an archived tenant has the runtime that a run with this profile needs |
+| `GET …/queries/ready` | `runtimes.explain`: whether an archived tenant has the runtime that a run with this profile needs, asked in the profile's own environment, as the run is made there |
 | `GET …/notebooks` | `notebook.reach`: the JupyterLab that runs, without its token, and whether it answers; when none runs `runs.list`, for whether it was stopped since the console began |
 | `GET …/notebooks/beside` | `sessions.list`, `sessions.jobs` and `runs.named`: the session of the open `notebook`, its newest 20 jobs, and the level's other open sessions |
 | `GET /lab/LEVEL` | `notebook.reach`: the page around that JupyterLab's own address |
@@ -1307,6 +1581,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `LAST_TEXT_WAITS` | A restore was not made, as what was typed last on a closed page is not kept yet, and the reason stands beside it. The console goes on trying: restore again a moment later. |
 | `OPERATION_NOT_OFFERED` | It takes or gives rows for code, or opens a program in your terminal (`docs edit`): run it in a notebook or a terminal, as the hint says. A re-run or a preset is no way around it. |
 | `UNKNOWN_OPERATION` | Pick one in Tools, or with Ctrl+K; `toft --help` lists every command. The hint has the closest name. |
+| `COLUMNS_NOT_KEPT` | A search looked for a column in only a part of the tables, as their columns are more than the console keeps. Look for the table by its name, or on the Lakes page. |
 | `TOO_MANY_STARTED` | 20 calls started here still run. Start it again when one has ended. |
 | `CONSOLE_BUSY` | Other large texts are being read. The page sends its own again by itself. |
 | `HOLDS_LINK` | The document holds a link that lets a browser in here. Open that link, which uses it up, and then the document. |

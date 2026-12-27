@@ -14,12 +14,13 @@ from typing import Any, get_args
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.personal import own_part
 from toft.core.search import check_limit
+from toft.core.titled import EVERY
 from toft.dispatch import Outcome, Request
 from toft_docs.base import DocsRead
 from toft_docs.catalog import DesignRow
 from toft_docs.design_templates import DESIGN
 from toft_docs.designs import NONE_KEPT
-from toft_docs.documents import EVERY, Documents
+from toft_docs.documents import Documents
 from toft_docs.kinds import StageName
 from toft_docs.listing import listed
 from toft_docs.params import DesignsParams, ListParams

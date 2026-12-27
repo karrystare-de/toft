@@ -5,7 +5,7 @@ import { startedAt } from '../../time'
 import type { Told } from '../../undos'
 
 /** The types of what a tenant takes a copy of; a design is a document. */
-const USED = ['document', 'query', 'pipeline', 'preset']
+const USED = ['document', 'query', 'pipeline', 'preset', 'template']
 export const isUsed = (type: string | null): boolean => !!type && USED.includes(type)
 
 /** Something of personal's, as a tenant sees it: `id` and `name` have `personal:` before them.
@@ -54,7 +54,7 @@ export const bare = (name: string): string => name.replace(/^personal:/, '')
 /** One of its revisions, in words: `rev 2`, `version 3`; a preset has only when it was saved. */
 export function revisionOf(type: string | null, revision: string): string {
   if (type === 'preset') return `as it was saved ${startedAt(revision)}`
-  return `${type === 'document' || type === 'lake_table' ? 'version' : 'rev'} ${revision}`
+  return `${type === 'document' || type === 'lake_table' || type === 'template' ? 'version' : 'rev'} ${revision}`
 }
 /** `the lake table orders` */
 export const theOne = (type: string, name: string): string => `the ${inWords(type)} ${name}`

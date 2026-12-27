@@ -21,9 +21,11 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.titled import Words
+from toft.core.undo_store import BegunRow
 from toft_work import clock
-from toft_work.catalog import BegunRow, Left, WorkCatalog
-from toft_work.titled import REPAIR, Titled, Words, left_halfway
+from toft_work.catalog import Left, WorkCatalog
+from toft_work.titled import REPAIR, Titled, left_halfway
 
 # why artifacts need not be asked again: someone else gave it a title, or gave its old one to
 # another, or it is gone
@@ -71,10 +73,10 @@ class Making:
         with self.its.to_write() as catalog, catalog.transaction():
             catalog.begin(self.run_id, stamp(clock.now()), left)
 
-    def one(self, title: str, tags: str = "") -> str:
+    def one(self, title: str, tags: str = "", *, unsorted: bool = False) -> str:
         """The id of a new one's artifact."""
         try:
-            id_ = self.its.register(title, tags)
+            id_ = self.its.register(title, tags, unsorted=unsorted)
         except Exception:
             raise
         except BaseException:
@@ -123,7 +125,7 @@ def settle(its: Titled[Any], run_id: str, left: Left, *, all_: bool = True) -> t
 class Stopped:
     """A change that stopped halfway, and the artifacts it made that have no row."""
 
-    row: BegunRow
+    row: BegunRow[Left]
     ids: tuple[str, ...]
 
     def put_right(self, its: Titled[Any]) -> None:
@@ -143,7 +145,7 @@ class Stopped:
 
 
 def stopped(
-    begun: Iterable[BegunRow], without_row: Collection[Mapping[str, Any]]
+    begun: Iterable[BegunRow[Left]], without_row: Collection[Mapping[str, Any]]
 ) -> Iterator[Stopped]:
     """The changes that stopped halfway, of those `begun`, each with its own of the artifacts that
     have no row: of a title it was making, and made since it began."""
@@ -152,7 +154,7 @@ def stopped(
             yield stopped_one(row, without_row)
 
 
-def stopped_one(row: BegunRow, without_row: Collection[Mapping[str, Any]]) -> Stopped:
+def stopped_one(row: BegunRow[Left], without_row: Collection[Mapping[str, Any]]) -> Stopped:
     its = (
         one["id"]
         for one in without_row

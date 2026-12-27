@@ -6,7 +6,10 @@ import json
 
 import pytest
 
-from .conftest import initiative, killed_adding, listed, new, ok, refused, rows, show, start
+import toft_work
+from toft.testing import inline_session
+
+from .conftest import MAKER, initiative, killed_adding, listed, new, ok, refused, rows, show, start
 
 LINE = "Ask the DBA fri !high #oracle #scn/logs"
 
@@ -141,3 +144,22 @@ def test_a_refusal_names_no_param_that_the_call_does_not_have(s, line):
     """Its title is of the line: a form of this call has no field `title` to say it at."""
     (error,) = s.dispatch("work.add", line=line).errors
     assert error.param is None
+
+
+def test_a_task_may_wait_in_the_inbox_with_what_else_was_said(s):
+    line = {"line": LINE, "description": "She has\nthe key", "unsorted": True}
+    with inline_session(modules=(toft_work.MODULE, MAKER)) as maker:
+        made = ok(maker.dispatch("maker.call", op="work.add", args=line))
+    shown = ok(s.dispatch("work.show", task=made["id"]))
+    assert (shown["description"], shown["due"]) == ("She has\nthe key", "2026-12-25")
+    waiting = ok(s.dispatch("artifacts.find", unsorted=True))["artifacts"]
+    assert [one["id"] for one in waiting] == [made["id"]]
+    error = refused(s.dispatch("work.add", line="x", description="password=Hunter2-Zx91!"),
+                    "SECRET_IN_TEXT")  # fmt: skip
+    assert error.param == "description" and "Hunter2" not in error.message
+
+
+def test_tags_may_be_given_beside_those_of_the_line(s):
+    made = ok(s.dispatch("work.add", line="Ask the DBA #oracle", tags=["Oracle", "people"]))
+    assert made["tags"] == ["Oracle", "people"]
+    refused(s.dispatch("work.add", line="x", tags=[" "]), "INVALID_PARAMS")

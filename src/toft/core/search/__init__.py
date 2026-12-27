@@ -13,6 +13,7 @@ from toft.core.search.snippets import (
 )
 from toft.core.search.words import (
     Typed,
+    bare,
     check_limit,
     folded,
     folded_words,
@@ -33,6 +34,7 @@ __all__ = [
     "NEAR_CHARS",
     "SearchIndex",
     "Typed",
+    "bare",
     "check_limit",
     "folded",
     "folded_words",

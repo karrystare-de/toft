@@ -4,17 +4,23 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { type Failure, failureOf } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
+import { copyText } from '../../copy'
 import type { Editor, Place } from '../../editor/editor'
 import type { Known } from '../../editor/embeds'
+import type { Spot } from '../../editor/files'
 import { openWhenLoaded } from '../../editor/load'
+import type { Spot as Cursor } from '../../editor/starts'
 import { useKey, usePartKeys } from '../../keys'
-import { isTextAwaited, meant, toText } from '../../letters'
+import { INTO_TEXT, isTextAwaited, meant, noText, sinceLetter, toText } from '../../letters'
 import { lazily } from '../../lazy'
-import { tell } from '../../notices'
+import { MOMENT } from '../../moment'
+import { attempt, tell } from '../../notices'
+import { going } from '../../shell/going'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
 import type { Bringing } from './bringing'
 import type { Keeper } from './keeper'
+import { placeKept, usePlace } from './places'
 
 const props = defineProps<{
   keeper: Keeper
@@ -22,8 +28,12 @@ const props = defineProps<{
   readOnly: boolean
   /** Why it is read-only, in words. */
   fixed?: string | null
+  /** Whether it was just made: the cursor goes into it from wherever it is. */
   first: boolean
   heading?: string | null
+  /** Where its cursor was last, as the server says it; and whether it is today's log. */
+  kept?: Cursor | null
+  log?: boolean
 }>()
 const emit = defineEmits<{ follow: [target: string | null] }>()
 const box = useTemplateRef('box')
@@ -33,6 +43,7 @@ const open = ref(false)
 const place = shallowRef<Place | null>(null)
 useKept('place', place)
 let editor: Editor | null = null
+const moved = usePlace(() => props.keeper, () => (props.readOnly ? null : editor?.spot() ?? null))
 // the library's part of a text, which the pages without one don't wait for
 const InText = lazily(async () => (await import('./InText.vue')).default, 'the files in the text')
 const sight = shallowRef<string[]>([])
@@ -40,27 +51,66 @@ const sight = shallowRef<string[]>([])
 const given = shallowRef<readonly Bringing[]>([])
 const waiting = computed(() => given.value.flatMap(({ files }) => files.map(({ name }) => name)))
 
+/** The place that the `/` menu asked files for, and the browser's own question for them. */
+let askedFor: Spot | null = null
+const picker = useTemplateRef<HTMLInputElement>('picker')
+function picked(): void {
+  const files = [...picker.value?.files ?? []]
+  if (picker.value) picker.value.value = '' // the same file can be given again
+  if (askedFor && files.length) given.value = [...given.value, { files, folders: [], spot: askedFor, how: 'dropped' }]
+  askedFor = null
+  editor?.focus()
+}
+async function copies(code: string | null): Promise<void> {
+  if (code === null) return tell('The cursor is in no block of code: nothing was copied.')
+  if (await attempt(() => copyText(code, 'the code'))) tell('Copied the code.')
+}
+
+/** Whether the reader asked for the text: with its key, or with what made it or opened it at a section. */
+let isAsked = false
 onMounted(async () => {
+  isAsked = props.first || !!props.heading || isTextAwaited('intoText')
+  // else it takes the cursor by itself, unless another field was asked for, as with F2
+  const comes = isAsked || (!props.readOnly && isAtStart() && !INTO_TEXT.some(isTextAwaited))
+  if (!comes) noText()
   try {
     editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
-      place: place.value ?? undefined, typed() { props.keeper.typed(); leftOut.value = editor?.leftOut() ?? null },
+      place: place.value ?? undefined, start: { kept: placeKept(props.keeper.level, props.keeper.id, props.kept), log: props.log }, moved, typed() { props.keeper.typed(); leftOut.value = editor?.leftOut() ?? null },
       untaken: props.keeper.missed, follow: (target) => emit('follow', target),
       sees: (links) => { sight.value = links },
       takes: (brought, spot, how) => { given.value = [...given.value, { ...brought, spot, how }] },
+      asks(spot) { askedFor = spot; picker.value?.click() },
+      copies,
     })
   } catch (error) {
     failure.value = failureOf(error)
   }
-  if (!editor) return
+  if (!editor) return noText()
   const { text, show } = editor
   props.keeper.attach({ text, show: (other) => { show(other); leftOut.value = editor?.leftOut() ?? null } })
   leftOut.value = editor.leftOut()
   open.value = true
   await nextTick() // what is not shown yet takes no focus
+  const isHere = comes && (isAsked || await isComing())
+  if (!box.value) return // it was left meanwhile
   if (props.heading) goTo(props.heading)
-  else if (props.first || isTextAwaited('intoText')) editor?.focus()
+  if (isHere) editor?.arrive()
+  else noText()
 })
+/** Whether the reader went to this page and is still at its start: a link that the page was left by, a
+ * box that opened meanwhile and the page beside keep the focus, and who pressed G goes elsewhere. */
+function isAtStart(): boolean {
+  const at = document.activeElement
+  if (!box.value || going.value !== null) return false // it was left meanwhile, or is
+  return at && at !== document.body ? at.contains(box.value) : !box.value.closest('.beside-page')
+}
+/** Letters that were typed before the text was there went nowhere, and the rest of them doesn't go
+ * into it alone: it waits until nobody types. */
+async function isComing(): Promise<boolean> {
+  for (let left = MOMENT - sinceLetter(); left > 0; left = MOMENT - sinceLetter()) await new Promise((over) => setTimeout(over, left))
+  return isAtStart() && document.activeElement !== box.value // who is in it already writes there
+}
 onBeforeUnmount(() => {
   props.keeper.leave()
   const [name, ...more] = waiting.value
@@ -69,7 +119,12 @@ onBeforeUnmount(() => {
   editor?.close()
 })
 watch(() => props.readOnly, (on) => editor?.fix(on))
-const focus = () => { if (editor) editor.focus(); else if (!failure.value) toText() }
+function focus(): void {
+  if (editor) return editor.focus()
+  if (failure.value) return
+  isAsked = true
+  toText()
+}
 /** Show a section of the text, and go on from there. */
 function goTo(heading: string): void {
   if (editor?.goTo(heading)) return
@@ -82,10 +137,15 @@ usePartKeys({
   lines: () => [
     ['Open the [[link]] the cursor is in', 'Ctrl+Enter'], ['Find in it', 'Ctrl+F'],
     ...(props.readOnly ? [] : [
+      ['Go on with a list, a checklist or a quote; on an empty line of it, end it', 'Enter'], ['A new line, and nothing more', 'Shift+Enter'],
+      ['Put in a heading, a table, a checklist, code, a diagram, a callout, a file or a link: at the start of a line, and behind words with ↓', '/'],
+      ['Tick the line, or take the tick off', 'Ctrl+.'], ['Bold, and not', 'Ctrl+B'], ['Italics, and not', 'Ctrl+I'],
       ['Move the line', 'Alt+ArrowUp | Alt+ArrowDown'], ['Copy the line', 'Shift+Alt+ArrowUp | Shift+Alt+ArrowDown'], ['Take the line out', 'Ctrl+Shift+K'],
       ['Line in, line out', 'Ctrl+] | Ctrl+['], ['Pick the next same word', 'Ctrl+D'], ['Undo what was typed', 'Ctrl+Z'], ['Type it again', 'Ctrl+Y'],
     ] as const),
-    ['Go to a line', 'Ctrl+Alt+G'], ['Leave it', 'Tab'],
+    ['Copy the code the cursor is in', 'Ctrl+Shift+H'],
+    [props.readOnly ? 'To the next cell of a table, and back' : 'To the next cell of a table, and behind the last to a new row; back', 'Tab | Shift+Tab'],
+    ['Go to a line', 'Ctrl+Alt+G'], ['Leave it; in a table press Esc first', 'Tab'],
   ],
 })
 defineExpose({ focus, goTo })
@@ -96,12 +156,13 @@ defineExpose({ focus, goTo })
     <ErrorBox v-if="failure" :issue="failure" />
     <p v-else-if="!open" class="muted">Opening the text…</p>
     <div v-show="open" ref="box" class="editor" />
+    <input ref="picker" type="file" multiple hidden tabindex="-1" aria-label="Files for the text" autocomplete="one-time-code" form="nowhere" @change="picked">
     <InText v-if="open" :id="keeper.id" :level="keeper.level" :fixed="readOnly ? fixed ?? 'It is read-only here' : null" :sight="sight" :given="given" :draw="(known: Known) => editor?.draw(known)" @took="given = []" />
     <p v-if="waiting.length" class="muted" role="status">{{ waiting.length === 1 ? '1 file waits' : `${waiting.length} files wait` }} for that, and then the text shows {{ waiting.length === 1 ? 'it' : 'them' }}.</p>
     <p v-if="open" class="muted small editor-foot">
       <template v-if="leftOut">{{ leftOut }} </template>
       <template v-if="readOnly">Read-only here. Ctrl+F finds in the text, Ctrl+Enter opens the [[link]] the cursor is in.</template>
-      <template v-else>Markdown. Tab leaves the text, Alt+E goes to it, and F1 shows its keys. Ctrl+Enter opens the [[link]] the cursor is in. Paste or drop a file, and the text shows it.</template>
+      <template v-else>Markdown, and / puts in what you pick. Tab leaves the text (in a table press Esc first), Alt+E goes to it, and F1 shows its keys. Ctrl+Enter opens the [[link]] the cursor is in. Paste or drop a file, and the text shows it.</template>
     </p>
   </section>
 </template>

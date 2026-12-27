@@ -35,6 +35,16 @@ def test_what_a_call_writes_to_stderr_is_its_runs_log_with_secrets_redacted(s, h
     assert MARKER.encode() not in catalog_bytes(home)
 
 
+def test_a_password_that_sql_sets_is_in_no_log(s, home):
+    said = f"near: ALTER ROLE bob PASSWORD '{MARKER}'; CREATE USER a IDENTIFIED BY {MARKER}"
+    s.dispatch("probe.ok", say=said)
+    assert log(s)["log"] == (
+        "near: ALTER ROLE bob PASSWORD '<redacted>'; CREATE USER a IDENTIFIED BY <redacted>\n"
+    )
+    s.close()
+    assert MARKER.encode() not in catalog_bytes(home)
+
+
 def test_a_logging_handler_made_before_the_first_call_writes_to_the_log(home, monkeypatch):
     """`logging.basicConfig()` in a notebook's first cell, after `toft.init()`: its handler
     binds the stream sys.stderr is then, the session's tee, so its lines are caught."""

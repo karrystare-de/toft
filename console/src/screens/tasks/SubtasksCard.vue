@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { pageIn } from '../../levels'
 import AddLine from './AddLine.vue'
-import { dueText, isClosed, kindOf, lower, many, titleOf, type Typed, type Whole } from './tasks'
+import { dueWords, isClosed, kindOf, lower, many, titleOf, type Typed, type Whole } from './tasks'
 
 type Sub = Whole['subtasks'][number]
 const props = defineProps<{
@@ -19,7 +19,7 @@ const line = computed(() => {
 })
 const about = (sub: Sub) => [
   sub.status === 'open' ? '' : lower(sub.status),
-  sub.due && !isClosed(sub) ? `due ${dueText(sub, props.today)}` : '',
+  sub.due && !isClosed(sub) ? dueWords(sub, props.today) : '',
   sub.repeats && !isClosed(sub) ? `repeats ${sub.repeats}` : '',
 ].filter(Boolean).join(', ')
 </script>
