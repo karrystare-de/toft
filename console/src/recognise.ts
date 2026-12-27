@@ -18,6 +18,7 @@ const LAST = 1000 // ms, for what a page says as it closes: there is no time to 
 const LONGEST = 15_000 // ms, for a proof: the console gives it before it does any work
 const ASKS = 'Toft-Page'
 const PROVES = 'Toft-Here'
+const NOW = 'Toft-Now'
 const AT = '/api/start'
 
 /** Why nothing was asked, or an answer is not believed. */
@@ -31,6 +32,7 @@ export class Unknown extends Error {
 }
 
 let page: { id: string; key: Promise<CryptoKey> } | null = null
+let now: string | null = null // this start of the console, and its time, as it said last
 let provenAt = -Infinity // by the clock of the day: the other one stands still while a computer sleeps
 let losses = 0 // how often nobody answered, or a stranger: a proof asked for before that is none
 let asking: Promise<void> | null = null
@@ -111,30 +113,37 @@ async function ask(): Promise<void> {
   } finally {
     clearTimeout(late)
   }
-  await check?.(answer.headers.get(PROVES))
+  await check?.((name) => answer.headers.get(name))
 }
 
-/** What a request says besides, and the check of what the answer to it says. */
-export function question(): { headers: Record<string, string>; check?: (proof: string | null) => Promise<void> } {
+/** What a request says besides, and the check of what the headers of its answer say. */
+export function question(): { headers: Record<string, string>; check?: (said: (name: string) => string | null) => Promise<void> } {
   if (!page) return { headers: {} }
   const { id, key } = page
   const word = hex(crypto.getRandomValues(new Uint8Array(16)))
   const [asked, before] = [Date.now(), losses]
   return {
     headers: { [ASKS]: `${id}.${word}` },
-    check: async (proof) => {
-      const said = new TextEncoder().encode(`${location.origin} ${word}`)
-      const isOurs = proof !== null && /^[0-9a-f]{64}$/.test(proof) && (await crypto.subtle.verify('HMAC', await key, bytesOf(proof), said))
+    check: async (said) => {
+      const proof = said(PROVES)
+      const proven = new TextEncoder().encode(`${location.origin} ${word}`)
+      const isOurs = proof !== null && /^[0-9a-f]{64}$/.test(proof) && (await crypto.subtle.verify('HMAC', await key, bytesOf(proof), proven))
       if (!isOurs) {
         lost()
         throw new Unknown(true)
       }
+      now = said(NOW)
       if (before === losses) provenAt = Math.max(provenAt, asked)
     },
   }
 }
-/** The proof in what an answer says. */
-export const PROOF = PROVES
+/** The header of a change's key: whatever arrives with the same key, the console does once, and gives
+ * the same answer to again (src/toft/console/answered.py). */
+export const ONCE = 'Toft-Once'
+/** A key for one change, of what the console said last; none when it said nothing to make one of. */
+export const newKey = (): string | undefined => (now ? `${now}.${hex(crypto.getRandomValues(new Uint8Array(16)))}` : undefined)
+/** Whether the console was started again since the key was made. */
+export const isOfBefore = (key: string): boolean => key.split('.')[0] !== now?.split('.')[0]
 
 /** A request got no answer: who comes next at the address has to prove itself. */
 export function lost(): void {
@@ -152,6 +161,7 @@ export async function fromConsole<T>(load: () => Promise<T>): Promise<T> {
 /** For a test: a page that starts anew knows no console. `blind`: it takes every answer. */
 export function forgetConsole(blind = false): void {
   page = null
+  now = null
   provenAt = -Infinity
   asking = null
   isPassing.value = false

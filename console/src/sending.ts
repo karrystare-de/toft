@@ -11,7 +11,7 @@ const GIVEN_UP = 60_000 // more than the console waits for a busy level
 const AT_CLOSE = 60_000 // bytes of all that is sent: a browser lets 64 KiB outlive its page
 
 /** What says that nothing was run, or maybe not: it is asked for again. */
-const NOT_RUN = new Set(['CONSOLE_STOPPING', 'CONSOLE_BUSY', 'LEVEL_BUSY', 'CATALOG_BUSY', 'LEVEL_BEING_RESTORED', 'NOT_ANSWERED', 'UNREADABLE_ANSWER'])
+const NOT_RUN = new Set(['CONSOLE_STOPPING', 'CONSOLE_BUSY', 'LEVEL_BUSY', 'CATALOG_BUSY', 'LEVEL_BEING_RESTORED', 'NOT_ANSWERED', 'UNREADABLE_ANSWER', 'ANSWER_UNKNOWN'])
 export const isNotRun = (why: Issue): boolean => isAwayNow(why) || NOT_RUN.has(why.code)
 
 const NOT_ANSWERED: Issue = {

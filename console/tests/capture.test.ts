@@ -419,6 +419,29 @@ describe('a file', () => {
     const sent = page.of('/inbox/file', 'POST').map(({ body }) => (body as { once?: string }).once)
     expect([sent.length, new Set(sent).size, typeof sent[0], unsavedNow.size]).toEqual([2, 1, 'string', 0])
   })
+  it('that may be there is not said to be not captured, when it can’t be asked again', async () => {
+    let lose: () => void = () => undefined
+    const page = await begin({ [`POST ${at('file')}`]: () => new Promise((_, no) => { lose = () => { no(new Error('lost')) } }) })
+    /** All of it goes, no answer comes, and it is another file by then. */
+    async function goes(meanwhile: () => Promise<unknown>): Promise<void> {
+      const rows = new File(['a,b'], 'rows.csv')
+      hand('drop', field(page), carrying([rows]))
+      await later(500)
+      await page.press('Ctrl+Enter')
+      await meanwhile()
+      page.sent.at(-1)?.all()
+      rows.slice = () => ({ arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')) }) as unknown as Blob
+      lose()
+      await later(500)
+    }
+    await page.press('Alt+K') // it stays open
+    await goes(() => type(page, 'Two'))
+    expect(going(page)).toEqual([expect.stringMatching(/^Maybe not captured: “rows\.csv”.*can’t be read any more to ask again/)])
+    await page.click(page.button('Discard'))
+    await type(page, '')
+    await goes(() => page.press('Escape'))
+    expect(notice.value).toMatchObject({ failed: true, text: expect.stringMatching(/^Maybe not captured to acme’s Inbox: the connection broke/) as string })
+  })
   it('is one: of several, of a folder and of a second one it says so and takes none', async () => {
     const page = await begin()
     const two = [new File(['a'], 'a.csv'), new File(['b'], 'b.csv')]
@@ -711,7 +734,9 @@ describe('a save that takes long', () => {
     const sent = page.press('Ctrl+Enter')
     await page.press('Escape')
     await sent
-    expect(notice.value).toMatchObject({ failed: true, text: expect.stringMatching(/^Not captured to acme’s Inbox yet/) as string })
+    expect(notice.value).toMatchObject({ failed: true, text: expect.stringMatching(/^Maybe not captured to acme’s Inbox yet/) as string })
+    await page.press(KEY)
+    expect(going(page)).toEqual([expect.stringMatching(/^Maybe not captured yet: “One”/)])
     await later(1500)
     expect([words(page).length, new Set(onces(page)).size, notice.value?.text]).toEqual([2, 1, 'Captured to acme’s Inbox, as a note: One'])
   })

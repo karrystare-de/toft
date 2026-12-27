@@ -1149,6 +1149,16 @@ Not stopped: a tab that is **closed** within a second of the console's end sends
 not kept, once for each text, as it has no time to ask; and JupyterLab saves its notebooks at a port of its
 own, without a proof. The design has the whole list ("The console's address").
 
+**A change is done once, also when its answer is lost.** When the connection breaks after the console did
+what a page asked, and before the page heard so, the browser or the page asks again. Each change has a key of
+its own (`Toft-Once`), so the console does nothing twice and says what it said the first time. It keeps an
+answer for five minutes, in memory alone. When it was started again meanwhile, or no answer comes the second
+time either, the page says that the change may be done or not, and shows what is there now: look before you do
+it again. After "Maybe undone" the next `Ctrl`+`Z` is about that same change: it takes it back, or says
+"Undone already" and leaves the change before it to the press after that. A file you stop, or that is changed
+on the disk, once all of it had gone may be in the library: the page says so, and says that nothing was kept
+only when it knows. A script that asks the console itself needs no key; without one each request is done.
+
 The page itself may run only the console's own files (`Content-Security-Policy`), and no other page
 may frame it. All a run stored is shown as text: HTML stays as it was typed, a terminal code shows
 as `^[[31m`, and a mark that would turn text around shows as its number, `⟨202E⟩`.
@@ -1618,7 +1628,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |
 | `PATH_OUTSIDE_SCOPE` | An address was changed by hand to lead out of its scope. Go back to the scope's page. |
 | `FORM_TOO_LARGE` | A form holds more than 1 MiB, so it was not sent. Make the call in Python, or put the data in a file. |
-| `FILE_NOT_SENT` | The page was left or its connection dropped while it sent a file: nothing of it was kept. Send it again. |
+| `FILE_NOT_SENT` | The page was left or its connection dropped while it sent a file: nothing of it was kept. Send it again. When it says that the file may be there, all of it had gone before the connection broke: look for it first. |
 | `NO_PREVIEW` | The browser shows no file of this type here, whatever its name says. Download it. |
 | `DESCRIPTION_CHANGED`, `GOAL_CHANGED`, `NOTE_CHANGED` | The text is another one than when you began: the form shows it. Save yours over it, or discard yours. |
 | `DRAFT_STALE` | Another page typed there meanwhile: the page shows both, and you pick one. |

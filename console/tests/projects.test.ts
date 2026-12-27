@@ -191,6 +191,24 @@ describe('a new project', () => {
     expect(notice.value?.act?.label).toBe('Open it')
     expect(location.pathname).toBe('/l/acme/projects')
   })
+  it('that was refused after its form was closed is not made, and may be when nobody can say how it ended', async () => {
+    const { page, calls } = await fresh()
+    const goes = async () => {
+      await page.fill('scope', 'fx')
+      await page.press('Ctrl+Enter')
+      await page.press('Escape')
+    }
+    await goes()
+    calls.end('storage.create', { status: 'failed', report: null, errors: [{ code: 'SCOPE_EXISTS', message: 'scope exists', hint: 'Pick a free name.', field: null }] })
+    await later(3000)
+    expect(notice.value).toMatchObject({ failed: true, text: 'No project was made: scope exists' })
+    await page.press('Alt+N')
+    await goes()
+    page.answers[`${AT}/started/S2`] = refused(404, 'STARTED_UNKNOWN', 'no such call', 'Look at Runs.')
+    calls.end('storage.create', { report: { name: 'fx' } })
+    await later(3000)
+    expect(notice.value).toMatchObject({ failed: true, text: 'The project may be made or not: no such call' })
+  })
   it('says what is at its place before it is made: a folder it takes over, or why the name can’t be used', async () => {
     const at = ({ query: { scope } }: Asked) => (scope === 'torn' ? refused(409, 'SCOPE_EXISTS', said.place.torn.error.message, said.place.torn.error.hint ?? '') : { ...said.place.mine, scope, there: scope !== 'fx', git: scope === 'repo' })
     const { page, calls } = await fresh({ [`${AT}/projects/place`]: at })

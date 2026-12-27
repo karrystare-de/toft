@@ -203,9 +203,12 @@ def test_undo_takes_one_that_is_open_elsewhere_with_a_second_press(made, noteboo
     notebook_machine.jupyter.pages["orders_month.ipynb"] = 1
     back = made.post(f"{ACME}changes/{run['run_id']}/undo", {"sure": "no"})
     assert (back.status, back.json()["error"]["code"]) == (409, "NOTEBOOK_OPEN")
-    back = made.post(f"{ACME}changes/{run['run_id']}/undo", {"sure": True})
-    assert (back.status, back.json()["notebook"]) == (200, "orders_month.ipynb")
-    assert not (notebooks() / "orders_month.ipynb").exists()
+    # its name again too when it is asked twice: a page that lost the first answer closes it there
+    for sure, before in (({"sure": True}, None), ({}, True)):
+        back = made.post(f"{ACME}changes/{run['run_id']}/undo", sure)
+        assert (back.status, back.json()["notebook"]) == (200, "orders_month.ipynb")
+        assert back.json().get("undone_before") is before
+        assert not (notebooks() / "orders_month.ipynb").exists()
 
 
 @pytest.mark.parametrize("lab", [7, [], {"open": "a.ipynb"}, {"open": [1], "unsaved": []}])

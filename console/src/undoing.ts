@@ -6,7 +6,7 @@ import { labelOf } from './levels'
 import { notice, show, tell, type Words } from './notices'
 import { closed, labs } from './screens/notebooks/frames'
 import { follow } from './screens/search/started'
-import { areBack, type Change, changesFrom, inItsLevel, isAnyBefore, isAway, nextOf, ofRun, type Run, sayOf } from './undos'
+import { areBack, asOfNow, type Change, changesFrom, doubt, inItsLevel, isAway, nextAfter, nextOf, ofRun, type Run, sayOf } from './undos'
 
 const LONGEST = 20_000 // ms that a press waits for a change that is being sent
 const NAMED = 2 // of the changes that can't be taken back, when there are more
@@ -48,6 +48,8 @@ const sayUndoing = (): void => show({
 
 // -- one change -----------------------------------------------------------------------------------
 
+const UNDONE = { code: 'CHANGE_UNDONE', message: 'it was undone already', hint: 'Look at it now.', over: true }
+let told: number | undefined // when a notice said what the next press is for
 type Begun = { started?: string } & Record<string, unknown>
 /** Have the console take its runs back, the last one first; what it says of that. It is told what is
  * open in this page's JupyterLab, as cells that are not saved there are in no file: a notebook that
@@ -62,6 +64,7 @@ async function askFor({ level, runs, sure }: Change): Promise<Record<string, unk
     ...(sure ? { sure } : {}),
   })
   if (level !== null && typeof said.notebook === 'string') closed(level, said.notebook)
+  if (said.undone_before) throw new Failure(UNDONE)
   if (!said.started || level === null) return said
   const { errors, report } = await follow(level, said.started, ({ ended }) => ended) // it may take long
   if (errors?.[0]) throw new Failure(errors[0])
@@ -69,8 +72,19 @@ async function askFor({ level, runs, sure }: Change): Promise<Record<string, unk
 }
 
 const AGAIN = ['TYPED_SINCE', 'NOTEBOOK_OPEN'] // what would be lost was said: the next press is a yes to that
-async function takeBack(change: Change, press = 'Ctrl+Z'): Promise<void> {
+/** What the next press is for once `change` is over. On a run's page (`Undo`) others may have been
+ * made after it that this page has not heard of. */
+function nextIs(change: Change, press: string): string {
+  const next = nextAfter(change)
+  if (!next) return ''
+  if (press === 'Undo') return 'Ctrl+Z takes back the last change.'
+  return `${press} again takes back ${next === 'last' ? 'the last change' : 'the change before it'}.`
+}
+
+/** `press`: what its reader pressed, and presses again. */
+async function takeBack(change: Change, press: 'Ctrl+Z' | 'Undo' = 'Ctrl+Z'): Promise<void> {
   const its = { ...change } // as it is before its runs are taken back
+  told = undefined
   const words = (how: string, hint: string | null, away: string | null, warnings: Issue[] = []) => (here: string | null): Words => ({
     text: `${how}${inItsLevel(its, here)}: ${sayOf(its, here)}`,
     ...(isAway(change, here) ? { hint: away } : { hint, warnings }),
@@ -78,30 +92,47 @@ async function takeBack(change: Change, press = 'Ctrl+Z'): Promise<void> {
   let failure: Failure
   try {
     let warnings: Issue[] = []
+    let isLate = false // it was taken back the last time, and only the answer was lost
     const more = await change.back(async () => {
-      const said = await askFor(change)
+      const said = await askFor(change).catch((error: unknown) => {
+        isLate = !!change.asked && failureOf(error).code === UNDONE.code
+        if (!isLate) throw error
+        return {}
+      })
       warnings = warningsIn(said)
       return said
     })
     change.over = true
+    change.asked = undefined
     areBack(its.runs)
-    const on = words('Undone', typeof more === 'string' ? more : null, null, warnings)
-    return show({ ...on(change.level), on })
+    const besides = typeof more === 'string' ? more : null
+    if (!isLate) {
+      const on = words('Undone', besides, null, warnings)
+      return show({ ...on(change.level), on })
+    }
+    const next = nextIs(change, press)
+    const on = words('Undone already', [besides, next].filter(Boolean).join(' '), next)
+    toRead += 1 // the next press is for another change
+    told = asOfNow()
+    return show({ ...on(change.level), on, stays: true })
   } catch (error) {
     failure = failureOf(error)
   }
-  change.over = failure.over
+  const how = failure.unsure || change.asked ? 'Maybe undone' : failure.code === UNDONE.code ? 'Undone already' : 'Not undone'
+  change.over = failure.over && !failure.unsure
   change.waits = failure.code === 'EDITED_SINCE'
   change.sure = AGAIN.includes(failure.code)
+  if (failure.unsure) doubt(change)
+  else if (change.over) change.asked = undefined
+  told = asOfNow()
   const again = `${press} again ${change.sure ? 'undoes it all the same' : 'tries it once more'}.`
-  const next = !change.over && !change.waits ? again : isAnyBefore(change) ? 'Ctrl+Z again takes back the change before it.' : ''
-  const on = words('Not undone', why(failure, next), [`A page of ${labelOf(change.level ?? '')} can show why.`, next].filter(Boolean).join(' '))
+  const next = !change.over && !change.waits ? again : nextIs(change, press)
+  const on = words(how, failure.code === UNDONE.code ? next : why(failure, next), [`A page of ${labelOf(change.level ?? '')} can show why.`, next].filter(Boolean).join(' '))
   refuse(on(change.level), on)
 }
 
 // -- what is pressed ------------------------------------------------------------------------------
 
-let promised: Change | undefined // what a notice said the next press takes back
 /** Take back what the notice tells of; `then` shows what there is after another change. */
 export function undoNow(here: string | null, then: () => void): Promise<void> {
   const change = notice.value?.undo
@@ -125,11 +156,11 @@ export function undoLast(here: string | null, then: () => void): Promise<void> {
       return refuse({ text: "Nothing was undone: toft can't tell now what was changed last.", hint: why(failureOf(error)) })
     }
     const { next, newer } = nextOf(changes)
-    const other = promised && next && !next.own && next !== promised && next.at > promised.at
-    promised = undefined
+    const other = told !== undefined && next && !next.own && next.at > told
+    told = undefined
     if (newer.length || other) {
       for (const one of newer) one.told = true
-      promised = next
+      told = asOfNow()
       const on = saysNewer(newer, next)
       return refuse(on(here), on)
     }
@@ -147,7 +178,7 @@ const saysNewer = (newer: readonly Change[], next?: Change) => (here: string | n
   const what = newer.length === 1 ? 'the last change' : `the last ${newer.length} changes`
   return {
     text: newer.length ? `Nothing was undone: ${what} can't be. ${named}` : 'Nothing was undone: something newer was changed meanwhile.',
-    hint: next ? `Ctrl+Z again takes back${inItsLevel(next, here)}: ${sayOf(next, here)}` : 'Nothing before that can be undone.',
+    hint: next ? `Ctrl+Z again ${next.asked ? 'tries once more' : 'takes back'}${inItsLevel(next, here)}: ${sayOf(next, here)}` : 'Nothing before that can be undone.',
   }
 }
 
@@ -155,5 +186,5 @@ const saysNewer = (newer: readonly Change[], next?: Change) => (here: string | n
 export function forgetPresses(): void {
   line = Promise.resolve()
   presses = 0
-  promised = undefined
+  told = undefined
 }

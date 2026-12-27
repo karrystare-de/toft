@@ -181,8 +181,8 @@ describe('what was picked and the server could not keep', () => {
     await page.click(page.the('nav a', 'Vault'))
     await page.click(page.the('nav a', 'Runs and jobs'))
   }
-  it('is there all the same as long as the page is open, over what the server says, and goes with what is picked next', async () => {
-    const page = await open('/l/acme/runs', { ...kept({ status: 'failed', module: 'db' }), [`POST ${KEPT}`]: BUSY })
+  it.each([['it was refused', BUSY], ['its answer was lost', () => { throw new TypeError('Failed to fetch') }]])('is there all the same as long as the page is open, over what the server says, and goes with what is picked next: %s', async (_how, answer) => {
+    const page = await open('/l/acme/runs', { ...kept({ status: 'failed', module: 'db' }), [`POST ${KEPT}`]: answer })
     await page.click(page.button('Show all of them'))
     await later(1000)
     await again(page)
@@ -190,7 +190,7 @@ describe('what was picked and the server could not keep', () => {
     await later(30_000)
     await again(page)
     expect(told(page)).toHaveLength(1) // not again and again by the clock, nor with each page
-    expect(page.all('[role=alert]')).toEqual([])
+    expect([page.all('[role=alert]'), page.all('.notice')]).toEqual([[], []])
     page.answers[`POST ${KEPT}`] = {}
     await page.click(page.the('nav a', 'Vault'))
     await page.press('Ctrl+\\')

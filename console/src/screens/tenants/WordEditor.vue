@@ -64,7 +64,7 @@ async function saveIt(): Promise<void> {
   sent = linesOf(typed)
   const failure = await props.save(sent, base.value.edit)
   saving.value = false
-  if (failure) refuse(failure, `${visible(props.level)}'s word list was not saved`)
+  if (failure) refuse(failure, `${visible(props.level)}'s word list`, 'saved')
   else if (draft.value === typed) emit('saved')
   else base.value = props.settings // it was typed on meanwhile: this text goes on from what was saved
 }

@@ -52,7 +52,7 @@ async function give(): Promise<void> {
   // its size is the missing one's, which the form says: nothing more is asked about it
   const [outcome] = await queue.bring([{ ...one, title: props.file.title, move: move.value, confirm: true, of: props.file.id }])
   giving.value = false
-  if (outcome?.failure) refuse(outcome.failure, `${title} did not get its file`)
+  if (outcome?.failure) refuse(outcome.failure, title, 'given its file', `${title} did not get its file`)
   else if (outcome?.added) {
     tell(`${title} has its file again (docs.library_put_back).`, { hint: outcome.added.moved ? 'What you gave is gone from where it was.' : null })
     emit('done', true)

@@ -1089,6 +1089,14 @@ describe('a task about something that runs', () => {
   it('offers it when nobody can say what the task is at', async () => {
     expect((await leftBehind({ [ITS]: gone }, () => undefined)).text).toContain('Is “See the scopes” done?')
   })
+  it('says that the task may be marked done when the answer got lost, and offers it again', async () => {
+    const page = await show(runs({}))
+    page.answers[`POST ${AT}/tasks/status`] = () => { throw new TypeError('Failed to fetch') }
+    await start(page)
+    await page.press('Alt+D')
+    expect(page.text).toContain('“See the scopes” may be marked done or not: the connection broke before the console said what came of this')
+    expect(page.button('Mark it done')).toBeTruthy()
+  })
   it('offers it again when it was refused, with why', async () => {
     const page = await show(runs({}))
     const answer = page.answers[`POST ${AT}/tasks/status`]
