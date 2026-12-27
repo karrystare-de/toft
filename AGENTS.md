@@ -199,9 +199,11 @@ QoL as a finding.**
   what macOS does its own way: processes and signals, paths and file names, locks, the clipboard,
   anything behind `sys.platform`. A failure on main is mended before the same code changes again.
 - **What a real database answers, only the workflow `Databases` sees**
-  (`.github/workflows/databases.yml`: the db plugin's integration tests on Oracle and PostgreSQL). It
-  runs when the db plugin or what it stands on changes, and is no required check: read its result
-  before you say that a change of the db plugin is done.
+  (`.github/workflows/databases.yml`: the db plugin's integration tests on Oracle and PostgreSQL),
+  **and what the real uv and the package index do, only the workflow `uv`**
+  (`.github/workflows/uv.yml`: `tests/integration`, for projects and runtimes). Each runs when what
+  its tests stand on changes, and is no required check: read its result before you say that a change
+  of the db plugin, of `storage` or of `runtimes` is done.
 - **Locally, run what CI can't:** the console in a real browser, your own code broken on purpose
   to see that a test fails, races, large data, times and memory.
 - With no pull request yet, `uv run python scripts/affected_tests.py` prints the tests a change
@@ -216,13 +218,13 @@ QoL as a finding.**
 - A test that stands still for three minutes is ended (`faulthandler_timeout`): a parallel run says
   "worker crashed while running" with its name, and above that where each thread was. Find what it
   waited for; give waits in tests a limit of their own.
-- CI runs the unit tests in parts, each on a runner of its own: thirteen for Windows, ten
-  for macOS, seven for Linux. `--part I/N` (the root `conftest.py`) runs only the test files dealt to
-  part I of N by their stored times in `tests/durations.json` (a file longer than a part's share
-  has its tests dealt one by one), so a test must not rely on another test running in the same
-  run. A new test file is dealt by its size until it has a stored time, so don't add one by
-  hand; refresh the times when the parts drift apart (README.md, "Set up, lint and test"). To
-  run one part as CI does, see Checks.
+- CI runs the unit tests in parts, each on a runner of its own: thirteen for Windows, ten for macOS,
+  seven for Linux. `--part I/N` (the root `conftest.py`) runs only the test files dealt to part I of
+  N by their stored times on that system in `tests/durations.json` (a file longer than a part's
+  share has its tests dealt one by one), so a test must not rely on another test running in the same
+  run. A new test file is dealt by its size until it has a stored time, so don't add one by hand;
+  refresh the times when the parts drift apart (README.md, "Set up, lint and test"). To run one part
+  as CI does, see Checks.
 - CI runs the console's front end in three parts, and `console/shards.ts` deals the test files to
   them: a new one by its size. A test there that opens every page of the console takes 13 to 40
   seconds, so put a new thing to look for on every page into one that opens them already
@@ -315,7 +317,8 @@ uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     #
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/13  # one CI part
 uv run toft --version
 gh workflow run databases.yml --ref BRANCH # the db plugin on a real Oracle and PostgreSQL, in CI
-uv run pytest -m "integration and uv" tests/integration  # the real uv: needs the network, runs in no workflow
+gh workflow run uv.yml --ref BRANCH        # projects and runtimes with the real uv and the package index, in CI
+uv run pytest -m "integration and uv" tests/integration  # the same here: needs the network
 uv run pytest -m e2e                       # end to end, on its own: needs the network once and builds a runtime's venv
 # front end changes, from console/ (Node 22.18 or later); commit what the build writes:
 npm ci --ignore-scripts

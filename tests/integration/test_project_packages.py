@@ -321,8 +321,9 @@ import os
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
-from toft.storage import MODULE as STORAGE, uv
-uv.put_back = lambda *args: os._exit(9)  # the process dies after uv's run, before the put-back
+from toft.storage import MODULE as STORAGE, putback
+assert callable(putback.put_back)  # a name that moved away would kill nothing
+putback.put_back = lambda *args: os._exit(9)  # it dies after uv's run, before the put-back
 with Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore()) as d:
     d.register(STORAGE)
     d.register(ARTIFACTS)
