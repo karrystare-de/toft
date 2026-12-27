@@ -360,6 +360,8 @@ def test_what_a_person_named_is_a_literal_in_code_and_code_in_text(value):
     assert "\n" not in literal(value)
     fence = as_code(value)
     assert value in fence and fence[0] == fence[-1] == "`"
+    ticks = fence[: len(fence) - len(fence.lstrip("`"))]
+    assert ticks not in value  # as many in it would end the code there
     assert literal({"a": None}) == '{"a": None}'
 
 
