@@ -8204,9 +8204,9 @@ whatever ends it.
     else, so the console's policy names no port (see "Security").
   - **What the two pages tell each other**: a script that the server puts into JupyterLab's page says
     which notebook is in front, what is open and what of it is not saved, and hands over the console's
-    keys: `Ctrl+K`, `Ctrl+Shift+Space`, `Alt+1` to `Alt+9`, `F1`, and `Alt+E`, which leaves the frame. Every other key is
-    JupyterLab's. It can come from a cell too, so the console takes nothing else from it. The console
-    has it save, and open or close a notebook that a page has made *(ticket 141)*.
+    keys: `Ctrl+K`, `Ctrl+Shift+Space`, `Alt+1` to `Alt+9`, `F1`, and `Alt+E`, which leaves the frame.
+    Every other key is JupyterLab's. It can come from a cell too, so the console takes nothing else from
+    it. The console has it save, and open or close a notebook that a page has made *(ticket 141)*.
   - **It stays while the console's page does**: a level that is left keeps its frame, hidden and out
     of reach, with its unsaved cells. Stopping it saves first and names what can't be saved. What
     ended by itself is never started again without a word, and one that was stopped, here or in a
@@ -8221,8 +8221,8 @@ whatever ends it.
 - **A notebook that toft writes** *(ticket 141)*. `notebook.write` takes the cells from another module
   and makes a file that JupyterLab saves again as it is, byte for byte: opening it is no change. It never
   writes over a file. `notebook.trash` puts one into the trash, and refuses one that is open in JupyterLab
-  (`NOTEBOOK_OPEN`), unless its caller says that nothing in it is unsaved, or that it goes all the same. Both are for a module or the console to
-  ask for, and no command.
+  (`NOTEBOOK_OPEN`), unless its caller says that nothing in it is unsaved, or that it goes all the same.
+  Both are for a module or the console to ask for, and no command.
 - **VS Code.** `notebook.open --vscode` (and a console button) opens the tenant's `notebooks`
   scope in VS Code, with main's Python as the kernel and the tenant set. Both editors work on
   the same notebook files.
@@ -9346,8 +9346,8 @@ table, a dry run, and the save. The source is a saved query with a profile, or a
   opens a session of `prod` and that its dry run reads it, the notebook's first text says it, and
   `toft.init(environment="prod")` stands in its first cell. `toft pipeline new` says it on stderr before
   the notebook is made, with every flag given too, and its answer has it as a warning (`PRODUCTION`),
-  `environment` and `production`; a terminal's question names each profile's environment. An environment is written out for every
-  profile that has one *(call)*.
+  `environment` and `production`; a terminal's question names each profile's environment. An environment
+  is written out for every profile that has one *(call)*.
 - **Nothing is written over.** The name must be free as a pipeline and as a notebook, in any case of its
   letters; the file is made in one step that fails when there is one. A table that is there is no
   mistake: the form and the notebook say so, and the notebook appends.

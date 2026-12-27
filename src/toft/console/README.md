@@ -1531,7 +1531,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/runs/about` | `runs.list`: the last 20 of a `module` about the thing called `name`, or without one about none: what a project's or a runtime's page finds again |
 | `GET …/pipelines`, `…/pipelines/count` | `pipeline.overview`: each pipeline with its last runs, personal's too; `pipeline.list`: how many, and how many failed, for Global |
 | `GET …/pipelines/new` | `pipeline.new_look`: what is known of the answers so far, what is wrong with each, and the `command` that does the same. `reads=file` when the form asks for a file; with `whole`, what is missing is wrong too |
-| `POST …/pipelines/new` | `pipeline.new`: makes the notebook, and drops the form's draft |
+| `POST …/pipelines/new` | `pipeline.new`, a started call: makes the notebook, and drops the form's draft. The same `once` finds what an earlier request started |
 | `GET …/pipelines/uses` | `pipeline.uses`: the pipelines that use the `table` or the `query`, those that may, and the same in sentences (`said`) |
 | `GET …/pipelines/pipeline/NAME` | `pipeline.show`, at the revision `rev`: `REVISION_NOT_FOUND` when the pipeline has no such one. Personal's is `personal:NAME` |
 | `GET …/pipelines/pipeline/NAME/revisions` | its newest revisions, `limit` of them |
