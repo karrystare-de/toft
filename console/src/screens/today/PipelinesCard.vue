@@ -5,6 +5,7 @@ import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import { notActive, pageIn } from '../../levels'
+import { asItIs } from '../../looking'
 import { visible } from '../../text'
 import { ago } from '../../time'
 import { openNamed } from '../artifacts/address'
@@ -44,6 +45,6 @@ const cannot = (one: Behind) => notActive(props.level) ?? (one.last_status === '
       <p v-if="is?.total" class="muted">No table is known to be newer than what a pipeline read of it last.</p>
       <p v-else class="muted">There are no pipelines here.<template v-if="!notActive(level)"> Make the first in <RouterLink :to="pageIn(level, 'pipelines')">Pipelines</RouterLink>.</template></p>
     </template>
-    <p v-if="is?.not_known" class="small">Of <RouterLink :to="pageIn(level, 'pipelines')">{{ many(is.not_known, 'pipeline') }}</RouterLink> nobody can say.</p>
+    <p v-if="is?.not_known" class="small">Of <RouterLink :to="asItIs(pageIn(level, 'pipelines'))">{{ many(is.not_known, 'pipeline') }}</RouterLink> nobody can say.</p>
   </PartCard>
 </template>

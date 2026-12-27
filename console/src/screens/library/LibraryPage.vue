@@ -15,6 +15,7 @@ import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
+import { asItIs } from '../../looking'
 import { tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
@@ -39,14 +40,13 @@ const name = computed(() => visible(labelOf(props.level)))
 const inTenant = computed(() => props.level !== 'personal')
 const shut = computed(() => notActive(props.level))
 
-const { filters: picked, pick, clear, one, typing } = useFilters(['type', 'level', 'status', 'tags', 'sort'] as const, ['text'])
+const { filters: picked, filtered, pick, clear, one, typing } = useFilters(['type', 'level', 'status', 'tags', 'sort'] as const, ['text'])
 const filters = computed(() => picked.value as Filters)
 const [type, ofLevel, status] = [one('type'), one('level'), one('status')]
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useFilterKey(() => textBox.value)
 const isTrash = computed(() => filters.value.status === 'trashed')
-const filtered = computed(() => ['text', 'type', 'level', 'status', 'tags'].some((name) => filters.value[name as keyof Filters]))
 
 const found = shallowRef<Found | null>(null)
 useKept('library', found)
@@ -105,7 +105,7 @@ async function restore(line: Line): Promise<void> {
 const place = useTemplateRef('place')
 /** Those that were added show first, whatever was looked for. */
 async function begun(): Promise<void> {
-  if (filtered.value || filters.value.sort) await router.push(pageIn(props.level, 'library'))
+  if (filtered.value || filters.value.sort) await router.push(asItIs(pageIn(props.level, 'library')))
   heading.value?.focus({ preventScroll: true })
 }
 </script>

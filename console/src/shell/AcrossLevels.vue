@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// A screen in Global: each level with a count, and the way to it. Never a name of what it holds.
+// A screen in Global: each level with a count, and the way to all that was counted, whatever its screen was
+// left with. Never a name of what it holds.
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { type CountLevel, useAcross } from '../across'
 import { labelOf, start } from '../levels'
-import type { Place } from '../looking'
+import { asItIs, type Place } from '../looking'
 import { visible } from '../text'
 
 const props = defineProps<{
@@ -17,6 +18,10 @@ const props = defineProps<{
   tenants?: boolean
 }>()
 const levels = computed(() => (start.value?.levels ?? []).filter(({ name }) => !props.tenants || name !== 'personal'))
+const there = (level: string): Place => {
+  const to = props.to(level)
+  return typeof to === 'string' ? asItIs(to) : to
+}
 const said = useAcross((...asked) => props.count(...asked), () => props.asked ?? '')
 </script>
 
@@ -26,7 +31,7 @@ const said = useAcross((...asked) => props.count(...asked), () => props.asked ??
       <h1>{{ title }}</h1>
       <slot />
       <div class="levels">
-        <RouterLink v-for="level in levels" :key="level.name" :data-row="level.name" class="button level" :to="to(level.name)">
+        <RouterLink v-for="level in levels" :key="level.name" :data-row="level.name" class="button level" :to="there(level.name)">
           <b>{{ visible(labelOf(level.name)) }}</b><span class="muted">{{ visible(said[level.name] ?? '…') }}</span>
         </RouterLink>
       </div>

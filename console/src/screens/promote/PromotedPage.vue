@@ -6,6 +6,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import WarningList from '../../components/WarningList.vue'
 import { pageIn } from '../../levels'
+import { asItIs } from '../../looking'
 import { visible } from '../../text'
 import { openIn } from '../artifacts/address'
 import type { Done } from './store'
@@ -59,7 +60,7 @@ const idOf = (copy: string) => copy.replace(/^personal:/, '')
     </p>
     <div class="row">
       <KeyButton act="add" @press="emit('more')">Promote something else</KeyButton>
-      <RouterLink class="button" :to="pageIn('personal', 'artifacts')">Go to Personal</RouterLink>
+      <RouterLink class="button" :to="asItIs(pageIn('personal', 'artifacts'))">Go to Personal</RouterLink>
     </div>
   </section>
 </template>

@@ -29,6 +29,8 @@ const LINKS: Record<string, [string, Line]> = {
   produced_by: ['#0e7490', 'dotted'], supersedes: ['#b42318', 'solid'], related_to: ['#85878d', 'solid'],
   used_by: ['#a3477f', 'solid'], solves: ['#1b8a4c', 'dotted'], validates: ['#b42318', 'dotted'],
 }
+/** Every way an artifact can link to another. */
+export const LINK_TYPES: readonly string[] = Object.keys(LINKS)
 export function lineOf(type: string): { colour: string; line: Line } {
   const [colour, line] = LINKS[type] ?? ['#6a6c72', 'solid']
   return { colour, line }

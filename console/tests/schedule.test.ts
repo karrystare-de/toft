@@ -74,11 +74,12 @@ describe('the week', () => {
     await page.press('Alt+P')
     expect(at()).toBe('/l/acme/schedule')
     await page.press('Alt+B')
-    expect(at()).toBe('/l/acme/schedule?when=2026-12')
+    expect(at()).toBe('/l/acme/schedule?show=month') // this month, whichever that is when it opens
+    expect(page.the('h2', '').textContent).toContain('December 2026')
     await page.press('Alt+F')
-    expect(at()).toBe('/l/acme/schedule?when=2027-01')
+    expect(at()).toBe('/l/acme/schedule?when=2027-01&show=month')
     await page.press('Alt+O')
-    expect(at()).toBe('/l/acme/schedule?when=2026-12')
+    expect(at()).toBe('/l/acme/schedule?show=month')
     await page.press('Alt+B')
     expect(at()).toBe('/l/acme/schedule')
   })
@@ -148,7 +149,7 @@ describe('to a day', () => {
     await page.press('Alt+B')
     await page.fill('Go to a day', '28 mar')
     await page.press('Enter')
-    expect(at()).toBe('/l/acme/schedule?when=2027-03') // of a month, its month
+    expect(at()).toBe('/l/acme/schedule?when=2027-03&show=month') // of a month, its month
   })
   it('says why it goes nowhere, and stays', async () => {
     const page = await open(WEEK, { ...SCHEDULED, [`POST ${AT}/read`]: { wrong: { param: 'day', message: '`day` is no day', hint: 'Write 28 Mar, fri or tomorrow.' } } })

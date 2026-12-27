@@ -9,6 +9,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { useKey } from '../../keys'
 import { pageIn } from '../../levels'
+import { asItIs } from '../../looking'
 import { usePoll } from '../../poll'
 import { inRow } from '../../rows'
 import { visible } from '../../text'
@@ -41,7 +42,7 @@ const line = (sql: string) => visible(sql.slice(0, 500).replace(/\s+/g, ' ').tri
   <section v-if="texts?.length" class="stack last-texts" aria-label="The last texts that ran">
     <div class="row">
       <h2 class="grow">The last texts that ran</h2>
-      <span class="muted small">Enter puts one at the end of the box. <RouterLink :to="pageIn(level, 'runs')">Runs and jobs</RouterLink> has the rest.</span>
+      <span class="muted small">Enter puts one at the end of the box. <RouterLink :to="asItIs(pageIn(level, 'runs'))">Runs and jobs</RouterLink> has the rest.</span>
     </div>
     <div class="scroll">
       <table class="ran-texts">
