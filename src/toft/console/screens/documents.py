@@ -33,6 +33,7 @@ TEXT_MAX = 10_000_000  # bytes of UTF-8 a document holds (`DocsConfig`)
 # of a request that carries one: JSON writes a control character, one byte, as six
 BODY = 6 * TEXT_MAX + 64 * 1024
 WRITING = ("text", "base", "writer", "number")
+BY_TEXT = {"part": True, "beyond_titles": True}  # as while one types, and none a second time
 PRESET = "preset"  # the type of a preset's artifact
 ASIDE = "Kept aside"  # the name of a version whose text another one came before
 PART = "Kept aside: only what was typed last"
@@ -45,6 +46,14 @@ def found(asked: Asked) -> Report:
     if asked.given.get("status") == "trashed":
         warn_not_emptied(asked, "documents")
     return limited("documents", rows, limit)
+
+
+def in_texts(asked: Asked) -> Report:
+    """The documents that say in their text what the list's titles are filtered by, each with the
+    line that has it, the best match first: none that `found` has for the same filters."""
+    limit = limit_of(asked)
+    given = {"status": "active", **asked.given, "limit": limit + 1}  # those that `found` shows
+    return limited("documents", asked.read("docs.search", **given, **BY_TEXT), limit)
 
 
 def words(asked: Asked) -> Report:
@@ -266,6 +275,13 @@ ROUTES = (
         "documents",
         found,
         takes=("kind", "title", "tags", "stage", "status", "level", "sort", "limit"),
+    ),
+    Route(
+        "GET",
+        "documents/texts",
+        in_texts,
+        takes=("text", "kind", "tags", "stage", "status", "level", "limit"),
+        apart=True,
     ),
     Route("GET", "documents/words", words),
     Route("GET", "documents/{id}", document, takes=("from_version", "unless_edit"), exact=True),

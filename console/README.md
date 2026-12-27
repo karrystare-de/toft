@@ -422,7 +422,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   by, where this visit left it, then `startOf`.
   A link to a hit is made with `atWords(address, { id, text, snippet })` (`sought.ts`), never with the words in its
   address, and has `:data-found="foundOf(place)"`, which Ctrl+Enter and Alt+Enter on its row read. A page with a text
-  has Ctrl+F by `useTextFind` (`textfind.ts`), and gives its editor `pageFinds`. What brings the reader there says `toText()` (`letters.ts`), and takes
+  has Ctrl+F by `useTextFind` (`textfind.ts`) and `useKey(() => 'find', find)`, and gives its editor `pageFinds`. What brings the reader there says `toText()` (`letters.ts`), and takes
   it back when no cursor comes; `useComing` in `documents/fresh.ts` does for a text that comes by itself. Something in `/`: a line in `BLOCKS` or `itemsAt`,
   and in the table of `src/toft/console/README.md`, which `tests/menu.test.ts` reads. Its text in full is `Editor.text`; a print shows
   the signs of no line, as none has the focus.

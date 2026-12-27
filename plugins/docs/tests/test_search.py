@@ -216,6 +216,44 @@ def test_each_filter_leaves_what_it_says(s, personal):
     assert "toft docs search" in str(e.hint)
 
 
+def test_only_those_of_a_status_are_found_when_one_is_asked_for(s):
+    new(s, "In use", "orders")
+    away, old, better = (new(s, title, "orders") for title in ("Put away", "Old", "New"))
+    ok(s.dispatch("artifacts.set_status", id=away, status="archived"))
+    ok(s.dispatch("artifacts.set_status", id=old, status="superseded", superseded_by=better))
+    assert set(found(s, "orders")) == {"In use", "Put away", "Old", "New"}
+    assert set(found(s, "orders", status="active")) == {"In use", "New"}
+    assert found(s, "orders", status="archived") == ["Put away"]
+    assert found(s, "orders", status="superseded") == ["Old"]
+    refused(s.dispatch("docs.search", text="orders", status="trashed"), "INVALID_PARAMS")
+
+
+TITLES = ("Orders", "Reorder point", "Đơn hàng", "Don hang cu", "Weekly", "orders-2026", "Q3")
+
+
+@pytest.mark.parametrize(
+    "typed",
+    ["orders", "order", "ORD", "don hang", "hang đơn", "rder", "orders 2026", "-", "personal:ord"],
+)
+def test_the_two_lists_of_the_knowledge_home_hold_no_document_twice(s, personal, typed):
+    text = "Orders, reorder, 2026: đơn hàng. personal"
+    for title in TITLES:
+        new(s, title, text)
+        new(personal, title, text)
+    titled = [one["title"] for one in ok(s.dispatch("docs.list", title=typed))["documents"]]
+    both = found(s, typed, part=True)
+    beyond = found(s, typed, part=True, beyond_titles=True)
+    assert len(both) == len(set(both))
+    assert beyond == [title for title in both if title not in titled]
+
+
+def test_what_is_beyond_the_titles_is_found_behind_many_that_are_called_so(s):
+    for i in range(60):
+        new(s, f"Orders {i}", "orders " * 5)
+    new(s, "Behind", "orders and a lot of other words " * 40)
+    assert found(s, "orders", beyond_titles=True, limit=2) == ["Behind"]
+
+
 def test_what_a_filter_leaves_is_found_behind_many_better_matches(s):
     text = "orders " * 3
     for i in range(130):

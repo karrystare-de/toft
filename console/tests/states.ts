@@ -191,6 +191,7 @@ export const FURTHER: State[] = [
   { name: 'a stage that a design is not ready for', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ stage: 'captured' }), go: (page) => click(page, 'building') },
   { name: 'a design without a baseline', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ baseline: null, baseline_name: null, since: null }), go: () => undefined },
   { name: 'a project that starts from a design', address: `/l/acme/design/${STARTS}`, answers: starting, go: (page) => page.press('Alt+Y') },
+  { name: 'documents that have it in their text', address: '/l/acme/knowledge', typed: { title: 'seven' }, answers: { ...SAMPLES.knowledge?.answers, [`${AT}/documents/texts`]: { ...DOCS.texts, more: true }, [`${AT}/documents`]: { documents: [], more: false } }, go: () => undefined },
   { name: 'a text at the words that a search found it by', address: '/l/acme/search', typed: { text: 'years' }, answers: foundByText, go: async (page) => { await page.click(page.all('.result-name')[0] as HTMLElement); await vi.dynamicImportSettled(); await later(500) } },
   { name: 'a version that Ctrl+S kept', address: DOC_AT, answers: takes, go: async (page) => { await write(page, ' mine'); await page.press('Ctrl+S', page.all('.editor')[0]) } },
   { name: 'two texts of a document', address: DOC_AT, answers: apart, go: async (page) => { await write(page, ' mine'); await later(2500) } },

@@ -2959,6 +2959,25 @@
       "more": false,
       "warnings": []
     },
+    "texts": {
+      "documents": [
+        {
+          "title": "Keep <b>orders</b>",
+          "kind": "decision",
+          "snippet": "# Keep For **seven** years.",
+          "tags": [
+            "orders"
+          ],
+          "stage": null,
+          "status": "active",
+          "updated": "2026-12-22 14:00:00",
+          "level": "tenant",
+          "id": "01K00000000000000000000043"
+        }
+      ],
+      "more": false,
+      "warnings": []
+    },
     "trash": {
       "documents": [
         {

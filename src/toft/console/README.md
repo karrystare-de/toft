@@ -529,7 +529,10 @@ address for good, stop the console and delete `console.json`.
   [tenants](../tenants/README.md#use-here-take-a-copy-of-what-personal-has).
 - **Knowledge home** (screen 9) lists the level's documents, and personal's beside them, read-only
   in a tenant. Filter by kind, stage, level, status, tag or part of the title, and sort by either
-  heading; **New document** (`Alt`+`N`) makes one from its kind's template and opens it, for an
+  heading. Two letters or more are looked for in the texts too: under the documents whose title has them stand
+  those whose text has them, each with its line, and none stands in both. `↓` walks through both, and `Enter`
+  opens a text at that line, with every place of the words lit until `Esc` (`F3` goes to the next one, `Shift`+`F3`
+  back). A draft is found once it is a version, and what is in the trash by its title alone. **New document** (`Alt`+`N`) makes one from its kind's template and opens it, for an
   initiative of the level if you pick one. **In the
   trash** shows until when each can be restored. The console deletes for good what is over its 30
   days (`toft docs gc`) each time it starts, in personal and every tenant that is not archived. A
@@ -1669,6 +1672,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/schedule/create`, `…/schedule/ID/WHAT` | `schedule.create`; `update` and `remove` (`on` or `every`, and `seen`), `put-back`, `notes`: the operation of `schedule` |
 | `POST …/schedule/import`, `…/schedule/sent` | `schedule.import`, of a path that was typed; `schedule.import_sent`, of the file the request brings, which toft doesn't keep; each with its dry run |
 | `GET …/documents`, `…/documents/words` | `docs.list`; `docs.kinds` and `docs.settings` |
+| `GET …/documents/texts` | `docs.search` with `beyond_titles`: those that the list of the same filters does not have by their title. Asked beside the level's session |
 | `GET …/documents/ID` | `docs.show`; with `unless_edit=N`, no text while it is still that one |
 | `GET …/documents/ID/versions`, `…/diff` | `docs.versions`, `docs.diff` |
 | `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `name_version`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |

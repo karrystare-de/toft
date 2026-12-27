@@ -308,6 +308,16 @@ class SearchParams(Params):
     unsorted: bool | None = field(
         default=None, metadata={"help": "Only those in the inbox (--unsorted), or the sorted ones."}
     )
+    status: Literal["active", "archived", "superseded", "all"] = field(
+        default="all",
+        metadata={"help": "Only this status (default all). None in the trash is found."},
+    )
+    beyond_titles: bool = field(
+        default=False,
+        metadata={
+            "help": "Leave out those whose title has all of the words: docs list --title has them."
+        },
+    )
     limit: int = field(default=20, metadata={"help": "At most this many (default 20)."})
 
 

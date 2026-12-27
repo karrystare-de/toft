@@ -37,6 +37,7 @@ WRITES = {"text": "a\r\nb", "base": 3, "writer": "w", "number": 4}
 def test_what_may_read_many_texts_holds_up_nothing_else_of_the_level():
     apart = {one.path for one in documents.ROUTES if one.apart}
     assert apart >= {f"documents/{{id}}/{it}" for it in ("preview", "unlinked", "broken_links")}
+    assert "documents/texts" in apart
 
 
 @pytest.mark.parametrize(
@@ -48,6 +49,18 @@ def test_what_may_read_many_texts_holds_up_nothing_else_of_the_level():
             "&limit=100",
             [("docs.list", {"kind": "idea", "tags": "a,b", "stage": "designed", "status": "all",
                             "level": "tenant", "sort": "title", "title": "q", "limit": 101})],
+        ),
+        (
+            "documents/texts?text=q",
+            [("docs.search", {"text": "q", "status": "active", "part": True,
+                              "beyond_titles": True, "limit": 51})],
+        ),
+        (
+            "documents/texts?text=q&kind=idea&tags=a,b&stage=designed&status=all&level=tenant"
+            "&limit=20",
+            [("docs.search", {"text": "q", "kind": "idea", "tags": "a,b", "stage": "designed",
+                              "status": "all", "level": "tenant", "part": True,
+                              "beyond_titles": True, "limit": 21})],
         ),
         ("documents/words", [("docs.kinds", {}), ("docs.settings", {})]),
         (f"documents/{D}", [("docs.show", {"doc": D})]),
@@ -66,6 +79,7 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
             "docs.list": {"documents": []},
             "docs.versions": {"versions": []},
             "docs.kinds": {"kinds": []},
+            "docs.search": {"documents": []},
             "docs.show": {},
         }
     )

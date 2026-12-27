@@ -30,6 +30,7 @@ import TagChips from '../artifacts/TagChips.vue'
 import { useTags } from '../artifacts/tags'
 import TagsCell from '../artifacts/TagsCell.vue'
 import { useDocumentChanges } from './changes'
+import KnowledgeTexts from './KnowledgeTexts.vue'
 import NewDocument from './NewDocument.vue'
 import { type Found, type Line, titleOf } from './shapes'
 import { useDocumentWords } from './words'
@@ -45,6 +46,9 @@ const { filters, pick, clear, one, typing } = useFilters([...PICKED, 'sort'] as 
 const filtered = computed(() => FILTERS.some((filter) => filters.value[filter]))
 const narrowed = computed(() => FILTERS.some((filter) => filter !== 'level' && filters.value[filter]))
 const isTrash = computed(() => filters.value.status === 'trashed')
+/** Whether what is typed is looked for in texts too: by one letter nearly all of them would have it. */
+const isWord = computed(() => (filters.value.title.match(/[\p{L}\p{N}]/gu)?.length ?? 0) > 1)
+const inTexts = computed(() => isWord.value && !isTrash.value)
 const text = typing('title')
 const textBox = useTemplateRef('textBox')
 useFilterKey(() => textBox.value)
@@ -84,6 +88,7 @@ const { now: count } = usePoll({
   got: (answer) => { ({ whole: whole.value, recent: recent.value } = answer) },
   every: () => 30_000,
 })
+const byTheirTitle = () => (loading.value ? null : rows.value.map(({ id }) => id))
 const total = computed(() => (counts.value.length ? countIn(counts.value, 'total') : null))
 const scope = computed(() => scopeOf('document', whole.value, name.value, inTenant.value))
 
@@ -136,7 +141,7 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
         <div class="row">
           <label class="field grow">
             <ShapeIcon shape="search" />
-            <input ref="textBox" v-model="text" type="search" aria-label="Filter documents" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Filter by title">
+            <input ref="textBox" v-model="text" type="search" aria-label="Filter documents" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Filter by title or text">
             <KeyHint act="filter" />
           </label>
           <span v-if="!loading" class="muted small" data-rest>{{ rows.length }}{{ total === null ? '' : ` of ${total}` }} shown</span>
@@ -181,10 +186,10 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
         <EmptyState v-else-if="!loading && !failure && isTrash" title="Nothing is in the trash">
           <span>A document that is deleted waits here for 30 days, with its text and every version.</span>
         </EmptyState>
-        <EmptyState v-else-if="!loading && !failure && narrowed" title="No documents match these filters">
+        <EmptyState v-else-if="!loading && !failure && narrowed && !inTexts" title="No documents match these filters">
           <span>Clear them, or look at other statuses: archived ones are left out until then.</span>
         </EmptyState>
-        <EmptyState v-else-if="!loading && !failure" :title="`No documents in ${name} yet`">
+        <EmptyState v-else-if="!loading && !failure && !narrowed" :title="`No documents in ${name} yet`">
           <span>
             Notes, decisions, runbooks: what you write down lands here. New document makes the first, or
             <TypedCommand :command="`--tenant ${level} docs new TITLE`" />.
@@ -195,6 +200,8 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
           <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More documents</KeyButton>
           <span v-else class="muted">The list stops at {{ MOST }}: a filter finds the others.</span>
         </div>
+        <KnowledgeTexts v-if="inTexts" :level="level" :filters="filters" :above="byTheirTitle" :is-more-above="more && !full" />
+        <p v-if="isTrash && isWord" class="muted small">What stands in a text is not looked for in the trash: only titles are.</p>
         <p v-if="isTrash" class="muted small">A document goes for good 30 days after it was deleted, the next time the console starts or <TypedCommand :command="`--tenant ${level} docs gc`" /> runs.</p>
         <p v-else-if="inTenant" class="muted small">Personal documents are read-only inside a tenant.</p>
       </div>

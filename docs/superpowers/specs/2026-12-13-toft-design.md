@@ -10122,6 +10122,14 @@ text; the document opens at that very line, and never says it is there when it i
   open the document as from anywhere else. Ctrl+Enter and Alt+Enter open it at the line, as Enter does.
 - **Two finds, and the page says which is which.** What a search lights is found as the search finds it. Ctrl+F is
   the text's own find: it finds letter for letter, as it replaces too, and as it opens it puts the other out.
+- **The Knowledge home finds in texts too.** Under the documents whose title has what is typed stand those whose
+  text has it, each with its line, the best match first. All filters hold for both, and none stands in both: the
+  server leaves out, by the title filter's own rule, what the first list has or would have further down
+  (`docs.search --beyond-titles`). It is one list for the arrows. Who presses Down waits for the titles, and for the
+  texts only when no title has it. One letter is not looked for in texts, and nothing in the trash is: the page
+  says that. A damaged index is said there, and the titles stand. *(A: one list by how well each matches, as in
+  Ctrl+K. B, taken: this page is sorted by date or by title, and a text's rank fits neither.)* 5,000 documents
+  answer in 0.1 s.
 - **Ctrl+F goes into the text** from anywhere on the page, from a side panel too: on a document, a design, the daily
   log and a template. Of two texts side by side it is the one of the side with the focus; while neither has it, the
   one that had it last. A project's README, a SQL box, rows and a run's log keep their own find for while they

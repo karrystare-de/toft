@@ -28,7 +28,8 @@ const open = ref(false)
 const missed = ref(false)
 let editor: Editor | null = null
 
-const findIfAsked = useTextFind(() => box.value, () => editor, () => !!failure.value)
+const { find, findIfAsked } = useTextFind(() => box.value, () => editor)
+useKey(() => 'find', find, { does: () => 'Find in the text', enabled: () => !failure.value }) // the browser's, when the text never comes
 onMounted(async () => {
   try {
     editor = await openWhenLoaded(() => box.value && {

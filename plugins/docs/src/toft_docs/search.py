@@ -21,7 +21,9 @@ from toft.core.search import (
     INDEX_STALE,
     Typed,
     check_limit,
+    folded_words,
     fts_query,
+    holds_words,
     phrase,
     search_words,
     snippet_of,
@@ -148,13 +150,17 @@ def kept(
         before=p.before,
         date=p.date,
         unsorted=p.unsorted,
-        status="all",
+        status=p.status,
         level="personal" if personal or not from_tenant(documents.tenant) else "tenant",
         limit=len(ids),
         wide=True,
         ids=ids,
     )
-    return {own_part(str(one["id"])): one for one in found.report["artifacts"]}, found.warnings
+    rows = found.report["artifacts"]
+    if p.beyond_titles:  # by the rule that `docs.list` finds a title by
+        typed = folded_words(own_part(p.text))
+        rows = [one for one in rows if not holds_words(own_part(str(one["name"])), typed)]
+    return {own_part(str(one["id"])): one for one in rows}, found.warnings
 
 
 def hit(one: dict[str, Any], snippet: str | None) -> Hit:

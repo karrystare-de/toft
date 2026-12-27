@@ -112,7 +112,8 @@ onBeforeUnmount(router.afterEach(async (to, from, failed) => {
   editor.arrive()
 }))
 
-const findIfAsked = useTextFind(() => box.value, () => editor, () => !!failure.value)
+const { find, findIfAsked } = useTextFind(() => box.value, () => editor)
+useKey(() => 'find', find, { does: () => 'Find in the text', enabled: () => !failure.value }) // the browser's, when the text never comes
 /** Whether the reader asked for the text: with its key, or with what made it or opened it at a place. */
 let isAsked = false
 onMounted(async () => {

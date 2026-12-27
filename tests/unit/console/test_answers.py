@@ -563,6 +563,7 @@ def documents(browser: Browser) -> dict[str, Any]:
         "deleted": post(f"{old}/delete"),
         "words": get("/words"),
         "list": get(""),
+        "texts": get("/texts?text=seven"),
         "trash": get("?status=trashed"),
         "document": get(f"/{doc}"),
         "same": get(f"/{doc}?unless_edit={aside['edit']}"),

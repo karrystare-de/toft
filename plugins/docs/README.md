@@ -307,7 +307,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   are those of `artifacts search` (`--kind`, `--tags`, `--stage`, `--level`, `--since`, `--before`,
   `--date`), and combine. `--part` takes each word as the start of one, as the console does while you
   type. It searches the last version of a text: a draft is found once it is a version, a document in
-  the trash not until it is restored, and an archived one is, with its status. From a tenant it
+  the trash not until it is restored, and an archived one is, with its status (`--status active` leaves it
+  out). `--beyond-titles` leaves out those whose title has all of the words, which `docs list --title` finds:
+  the console's Knowledge home shows both, the one under the other. From a tenant it
   searches personal's too. The index of a level from before toft found words without their marks is
   made again once, when the level is first opened: 100,000 documents take about a minute, and a
   terminal is told how far it is. An older toft can't open the level's documents afterwards. A damaged
