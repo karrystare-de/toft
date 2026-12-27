@@ -59,11 +59,10 @@ export function useDocumentChanges(level: () => string, then: () => Promise<unkn
   /** Do one of `id`, after the one that is being made; `said` tells what was done, from its answer.
    * True when it was done. */
   const inTurn = <T>(...asked: Asked<T>): Promise<boolean> => queued(ready(asked))
-  /** One that was refused at its field changed nothing: its reader may press again at once. */
-  const rests = (how?: How) => (done: boolean) => done || !how?.refused
   /** The same, but a press while one is made is none (`making` says why). */
-  const change = async <T>(...asked: Asked<T>): Promise<boolean> => await alone(ready(asked), rests(asked[3])) ?? false
+  const change = async <T>(...asked: Asked<T>): Promise<boolean> =>
+    await alone(ready(asked), (done) => done || !asked[3]?.refused) ?? false
   /** The same in a list, where only a second press on the same `id` is none (`makingOf`). */
-  const changeOf = async <T>(...asked: Asked<T>): Promise<boolean> => await aloneOf(asked[0], ready(asked), rests(asked[3])) ?? false
+  const changeOf = async <T>(...asked: Asked<T>): Promise<boolean> => await aloneOf(asked[0], ready(asked)) ?? false
   return { change, changeOf, inTurn, making, makingOf }
 }

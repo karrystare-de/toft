@@ -57,17 +57,14 @@ export function useOneAtATime() {
   const going = shallowReactive(new Set<string>()) // the things of which a change is being made, or just was
   /** The same for `one` of several, as a row is: a second press on it does nothing, and one on another is
    * another change, which waits for this one. */
-  async function aloneOf<T>(one: string, work: () => Promise<T>, rests: (came: T) => boolean = () => true): Promise<T | undefined> {
+  async function aloneOf<T>(one: string, work: () => Promise<T>): Promise<T | undefined> {
     if (going.has(one)) return undefined
     changes()
     going.add(one)
-    let wait = REST
     try {
-      const came = await inTurn(work)
-      if (!rests(came)) wait = 0
-      return came
+      return await inTurn(work)
     } finally {
-      window.setTimeout(() => { going.delete(one) }, wait)
+      window.setTimeout(() => { going.delete(one) }, REST)
     }
   }
   /** Why `one` takes no change now. */
