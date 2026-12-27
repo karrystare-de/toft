@@ -83,12 +83,13 @@ from toft.core.interrupts import finishes, interruptible
 from toft.core.level_swap import being_restored, is_restoring
 from toft.core.names import TENANT_NAME, validate_tenant_name
 from toft.core.params import describe
-from toft.core.paths import CATALOGS, FILES, locate
+from toft.core.paths import FILES, locate
 from toft.core.personal import PERSONAL
 from toft.core.tenant import (
     TENANT_VARIABLE,
     TenantContext,
     default_environment,
+    level_missing,
     locked_out,
     locked_tenant,
     read_tenants,
@@ -1279,13 +1280,8 @@ class _ToCount:
         there = TenantContext.at(toft_home(), level, read_only=True)
         if is_restoring(there.root):
             raise being_restored(level)
-        if not (there.root / CATALOGS).is_dir():
-            raise HandlerError(
-                ErrorCategory.NOT_FOUND,
-                "LEVEL_MISSING",
-                f"the folder of {level} is not in TOFT_HOME",
-                f"Put it back where it was: toft tenant show {level} says where.",
-            )
+        if there.missing:
+            raise level_missing(there)
         dispatcher = Dispatcher(there, {}, NullRunStore())
         with brief_waits(COUNT_WAIT_MS), _registered(dispatcher, self._specs) as asked:
             return asked.tallies(params)
@@ -1473,11 +1469,11 @@ class _HistoryOfNamed:
 
     A command leaves no run where there is no history it belongs to: one that names no tenant
     (`tenant.list`), or a tenant that is not there (its error lists the others, which no history
-    may hold), or while `TOFT_TENANT` is set any tenant but that one: personal can be seen from
-    there, and not written in. A create belongs to the tenant it made, so its run is written once
-    it made one: refused, it leaves none, also in the tenant that has the name it wanted. A read's
-    is written at its end too, in one go: to open and close the history takes longer than all
-    the rest of a read."""
+    may hold), or one whose folder is gone, or while `TOFT_TENANT` is set any tenant but that one:
+    personal can be seen from there, and not written in. A create belongs to the tenant it made, so
+    its run is written once it made one: refused, it leaves none, also in the tenant that has the
+    name it wanted. A read's is written at its end too, in one go: to open and close the history
+    takes longer than all the rest of a read."""
 
     def __init__(self, history: Callable[[TenantContext], RunStore]) -> None:
         self._history = history
@@ -1494,7 +1490,10 @@ class _HistoryOfNamed:
         creates = run.operation == CREATE_TENANT
         if not creates and all(r.name != name for r in read_tenants(home)):
             return
-        store = self._history(TenantContext.at(home, name))
+        level = TenantContext.at(home, name)
+        if level.missing and not creates:
+            return
+        store = self._history(level)
         run = dataclasses.replace(
             run,
             tenant=name,

@@ -15,6 +15,8 @@
 - CATALOG_OUTDATED: from a tenant, personal's catalog is older than this toft, so every read
   leaves personal out. Only a personal session can bring it up to date (`UPGRADE`): repair
   can't, and a link to a personal artifact is never taken for broken meanwhile.
+- LEVEL_MISSING: from a tenant, personal's folder is gone, so every read leaves personal out just
+  so. Only the owner can put it back.
 
 A plain run changes nothing: it lists what it found, which is what `--repair` would change.
 `--repair` fixes each finding on its own, in the order above (an orphan archived frees its
@@ -38,6 +40,7 @@ from toft.artifacts.whereabouts import whereabouts
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.personal import MISSING
 from toft.dispatch import Request, Where
 
 STORAGE = "storage"  # the module whose scopes are artifacts
@@ -55,6 +58,7 @@ class Action(StrEnum):
     UNLINK = "unlink"  # a broken link
     REINDEX = "reindex"  # the search index out of step with the rows
     UPGRADE = "upgrade"  # personal's catalog, older than this toft: a personal session's
+    PUT_BACK = "put_back"  # personal's folder, which is gone: the owner's
 
 
 CODES = {
@@ -66,6 +70,7 @@ CODES = {
     Action.UNLINK: "ARTIFACT_LINKS_BROKEN",
     Action.REINDEX: "SEARCH_INDEX_STALE",
     Action.UPGRADE: "CATALOG_OUTDATED",
+    Action.PUT_BACK: MISSING,
 }
 ORDER = tuple(Action)
 
@@ -202,6 +207,8 @@ class Doctor(ArtifactsHandler):
                 "a tenant reads personal's catalog read-only, so it can't bring it up to date",
                 f"Run {UPGRADE}: a personal session opens it to write.",
             )
+        if f.action is Action.PUT_BACK:
+            raise HandlerError(ErrorCategory.NOT_FOUND, MISSING, "toft can't put it back", f.fix)
         if f.action in (Action.REGISTER, Action.SYNC):
             synced = self.context.dispatch("storage.sync_artifact", scope=f.name)
             return f"storage {synced.report['done']}"
@@ -229,7 +236,11 @@ def find(levels: Levels, scopes: dict[str, Scope]) -> list[Finding]:
         if problem is not None:
             what = f"{problem}: search may miss artifacts, or fail; the artifacts are whole"
             found.append(Finding(Action.REINDEX, SEARCH, "search index", what))
-    if levels.left_out is not None:
+    if levels.left_out is not None and levels.left_out.code == MISSING:
+        what = f"a tenant leaves personal out: {levels.left_out.message}"
+        put_back = levels.left_out.hint or ""
+        found.append(Finding(Action.PUT_BACK, "personal", "personal's artifacts", what, put_back))
+    elif levels.left_out is not None:
         what = "personal's catalog is older than this toft: a tenant leaves personal out"
         found.append(Finding(Action.UPGRADE, "personal", "personal's artifacts", what, UPGRADE))
     return sorted(found, key=lambda f: ORDER.index(f.action))
@@ -242,7 +253,7 @@ def summary(findings: list[Finding]) -> tuple[Issue, ...]:
 
 
 def fix(f: Finding) -> str:
-    if f.fix == REPAIR or f.action is Action.UPGRADE:
+    if f.fix == REPAIR or f.action in (Action.UPGRADE, Action.PUT_BACK):
         return f.fix
     return f"{f.fix}; or fix all: {REPAIR}"
 

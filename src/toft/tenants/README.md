@@ -70,8 +70,8 @@ the only employer tenant.
 | Operation | Tier | What it does |
 |---|---|---|
 | `tenant.create(name, display_name=None)` | S1 | Makes the tenant's folders and its row; on a home without personal, makes personal first. The display name is what the console calls it: at most 200 characters on one line, and none when it is empty. |
-| `tenant.list` | S0 | Every tenant by its number, so personal first, with its colour and status; marks personal and the current one. |
-| `tenant.show(name)` | S0 | One tenant: number, colour, status, display name, when it was created and archived, its folder. |
+| `tenant.list` | S0 | Every tenant by its number, so personal first, with its colour and status; marks personal and the current one. Warns of one [whose folder is gone](#a-tenant-whose-folder-is-gone). |
+| `tenant.show(name)` | S0 | One tenant: number, colour, status, display name, when it was created and archived, its folder. Warns when that is gone. |
 | `tenant.overview(name=None, by=["week"], sizes=False)` | S0 | Every level side by side: what each holds, when it was last active, and its trends: [below](#every-level-side-by-side). |
 | `tenant.week(day=None)` | S0 | When you are busy in a week, over all levels: from when until when, and never what for: [below](#one-week-over-all-levels). |
 | `tenant.archive(name)` | S1 | Sessions opened in it from now on can read but not change it. Says how many runs still go on there, and how many jobs wait. |
@@ -261,7 +261,8 @@ from before the oldest version that is kept is not known.
 
 A level is told from the day it was made on, or from the first thing in it: one that was restored on
 another computer keeps its weeks. A catalog that is gone from a level's folder by itself counts as one that
-was never made, so what it held is 0, as toft's own lists have nothing of it either.
+was never made, so what it held is 0, as toft's own lists have nothing of it either. A level whose folder is
+gone is `LEVEL_MISSING` in `unread`.
 
 **Last active** is when the last run in the level ended; of one that was killed, or still runs, when it
 began. To show, archive or colour a tenant is no work in it, and so doesn't count.
@@ -516,15 +517,34 @@ in another tenant's folder, whatever its spelling: on Windows and macOS `TENANTS
 acme's folder too, and a link is followed to where it leads. Personal's folder is not refused
 to a tenant: every tenant may read it. A personal session reaches no tenant's folder.
 
+## A tenant whose folder is gone
+
+A tenant that toft lists and whose folder is not under `TOFT_HOME/tenants` any more (it was moved, a sync
+took it away, its disk is not there) is **missing, not empty**. Every call in it is refused with
+`LEVEL_MISSING`, in a terminal, a script, a notebook and the console, and toft makes no new folder in its
+place. Put the folder back where it was, or connect its disk, and all goes on. The hint says where that is, and so do
+`toft tenant list`, `toft tenant show NAME` and `toft --tenant NAME doctor`, which still work.
+
+If the folder is lost, restore a backup, in a terminal: `toft --tenant NAME backup list`, then
+`toft --tenant NAME backup restore BACKUP`. That makes the folder again. Where a link to a disk that is
+lost still stands, move it aside first (`TENANT_FOLDER_BLOCKED`): toft never takes your link away.
+
+It is the same when only the `catalogs` folder in it is gone. toft makes that folder with the tenant, so
+without it the tenant has lost what it knows of its files. The hint says then where that one goes. A new
+tenant, whose `catalogs` folder has nothing in it yet, is not missing.
+
+When personal is missing, the lists of your other tenants leave out what is personal's, and say so.
+
 ## Errors
 
 | Code | When | Hint |
 |---|---|---|
+| `LEVEL_MISSING` | The tenant's folder, or the `catalogs` folder in it, is gone. | Where to put it back, and how to see its backups. |
 | `INVALID_NAME` | The name breaks `^[a-z0-9][a-z0-9_-]{0,99}$` or is a Windows reserved name (`con`, `nul`, `com1`, ...). | The rule, and a name that would do: `Acme Retail` could be `acme-retail`. |
 | `INVALID_PARAMS` | A display name over 200 characters, or with a line break or a character that does not show. | Pass a shorter one, or none. |
 | `TENANT_NAME_RESERVED` | `tenant.create personal`. | Pick another name. |
 | `TENANT_EXISTS` | The name is taken. | `toft tenant show NAME`, or another name. |
-| `TENANT_FOLDER_BLOCKED` | A link or a file is where one of the tenant's folders goes. | Move it aside, then create the tenant again. |
+| `TENANT_FOLDER_BLOCKED` | A link or a file is where one of the tenant's folders goes. | Move it aside, then create the tenant again, or restore it again. |
 | `TENANT_NOT_FOUND` | No tenant has that name. | The closest name and every tenant, or `toft tenant create NAME`. |
 | `PERSONAL_NOT_ARCHIVABLE` | `tenant.archive personal`. | Personal is never archived. |
 | `PERSONAL_HAS_ITS_COLOUR` | `tenant.set_colour personal`. | Change an employer tenant's colour. |

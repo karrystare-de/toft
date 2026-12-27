@@ -47,6 +47,7 @@ class RestoreSecrets(VaultHandler):
     name = "vault.restore_secrets"
     params_cls = RestoreSecretsParams
     safety_tier = "S1"
+    level_may_be_gone = True
     hidden = True
     child_only = True
     history_keys = ("profiles", "dry_run")

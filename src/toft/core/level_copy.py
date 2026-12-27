@@ -59,7 +59,8 @@ LOCK_MS = 50  # how long one catalog's lock is waited for while others are held
 SUFFIX = ".sqlite"
 DELTA_LOG, LAST_CHECKPOINT = "_delta_log", "_last_checkpoint"
 RUNTIME_TOML = "runtime.toml"
-UNREADABLE = frozenset({"CATALOG_CORRUPT", "CATALOG_TOO_NEW"})  # no toft here reads it again
+# no toft here reads it again, or it is gone: a restore, which replaces it, goes on without it
+UNREADABLE = frozenset({"CATALOG_CORRUPT", "CATALOG_TOO_NEW", "LEVEL_MISSING"})
 # what SQLite says of a file that another program holds, or that this user may not open: no damage
 _REFUSED = frozenset(
     {
