@@ -57,7 +57,15 @@ from toft.core.sql_text import (
 from toft_db import rows as arrow
 from toft_db import settings as profile_settings
 from toft_db.configs import OracleConfig
-from toft_db.engines import Access, DbObject, Login, TableColumn, config_of, fetch_size
+from toft_db.engines import (
+    TABLES_AT_ONCE,
+    Access,
+    DbObject,
+    Login,
+    TableColumn,
+    config_of,
+    fetch_size,
+)
 from toft_db.errors import (
     Refusal,
     driver_missing,
@@ -173,8 +181,9 @@ _OBJECTS = (
     # a materialized view's container table comes with the view
     "AND NOT (o.object_type = 'TABLE' AND EXISTS (SELECT 1 FROM all_mviews m "
     "WHERE m.owner = o.owner AND m.mview_name = o.object_name)) "
-    "AND {owners} ORDER BY o.owner, o.object_name, o.object_type"
+    "AND {owners} ORDER BY {first}o.owner, o.object_name, o.object_type"
 )
+_OWN_FIRST = "CASE WHEN o.owner = :own THEN 0 ELSE 1 END, "
 _COLUMNS = (
     "SELECT column_id, column_name, data_type, data_length, char_length, char_used, "
     "data_precision, data_scale, nullable, data_default FROM all_tab_columns "
@@ -251,11 +260,21 @@ class OracleDatabase:
 
     def objects(self, schema: str | None) -> list[DbObject]:
         types = ", ".join(f"'{t}'" for t in _TYPES)
-        if schema is None:
-            sql, binds = _OBJECTS.format(types=types, owners=f"o.owner IN ({_USER_SCHEMAS})"), {}
-        else:
-            sql, binds = _OBJECTS.format(types=types, owners="o.owner = :owner"), {"owner": schema}
+        owners, binds = f"o.owner IN ({_USER_SCHEMAS})", {}
+        if schema is not None:
+            owners, binds = "o.owner = :owner", {"owner": schema}
+        sql = _OBJECTS.format(types=types, owners=owners, first="")
         return [DbObject(o, n, t.lower()) for o, n, t in self._rows(sql, binds)]
+
+    def tables(self, own: str) -> Iterator[list[DbObject]]:
+        types = ", ".join(f"'{t.upper()}'" for t in _WITH_COLUMNS)
+        owners = f"o.owner IN ({_USER_SCHEMAS})"
+        with self._conn.cursor() as cur:
+            cur.arraysize = TABLES_AT_ONCE
+            cur.prefetchrows = TABLES_AT_ONCE
+            cur.execute(_OBJECTS.format(types=types, owners=owners, first=_OWN_FIRST), {"own": own})
+            while rows := cur.fetchmany(TABLES_AT_ONCE):
+                yield [DbObject(o, n, t.lower()) for o, n, t in rows]
 
     def columns(self, obj: DbObject) -> list[TableColumn]:
         if obj.type not in _WITH_COLUMNS:

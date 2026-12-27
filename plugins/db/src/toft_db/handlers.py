@@ -1,13 +1,14 @@
 """Handlers of the db module (light: no driver at import time).
 
-`probe`, `list` and `show` run in a runtime. Planning one, in main, resolves its profile (the
-planner adds the platform's feature, `db[oracle]` for an oracle profile, and puts the secret
-in the ticket), checks the profile's settings and connector values, and refuses a profile
-that is no database's. A server profile connects with its settings and secret. An SQLite
-profile's file is opened by the child `db.sqlite`, which takes it as an outside path: the
-planner checks it while planning the child, as the Dispatcher checks every path from outside
-toft (another tenant's folder and TOFT_HOME are refused), and the ticket carries what it
-found, so the runtime opens that file only and refuses one swapped in since.
+`probe`, `list` and `show` run in a runtime (what keeps names is in `toft_db.names`).
+Planning one, in main, resolves its profile (the planner adds the platform's feature,
+`db[oracle]` for an oracle profile, and puts the secret in the ticket), checks the profile's
+settings and connector values, and refuses a profile that is no database's. A server profile
+connects with its settings and secret. An SQLite profile's file is opened by the child
+`db.sqlite`, which takes it as an outside path: the planner checks it while planning the
+child, as the Dispatcher checks every path from outside toft (another tenant's folder and
+TOFT_HOME are refused), and the ticket carries what it found, so the runtime opens that file
+only and refuses one swapped in since.
 
 The fetch verbs (`DbFetch`, built on `FetchHandler`) and `download` run the caller's own
 query: refused while planning unless it is one query (`toft_db.queries`), then run on a
@@ -42,8 +43,9 @@ from toft.dispatch.downloads import Delivery, would_write
 from toft.dispatch.profiles import level_from, level_of
 from toft_db import downloads, reports
 from toft_db import settings as profile_settings
-from toft_db.engines import Database, Login, ServerDatabase, engine
+from toft_db.engines import Database, DbObject, Login, ServerDatabase, engine
 from toft_db.params import (
+    WHOSE_NAMES,
     DownloadParams,
     FileParams,
     ListParams,
@@ -200,7 +202,8 @@ class Sqlite(Handler):
     is read, and nothing is made beside it: writes still in its -wal or -journal file are not
     read (DB_WRITES_NOT_READ), and a file changed during the read is DB_CHANGED. For `fetch`
     its value is the query's rows, open (`SqliteRows`), which the caller owns: it reads them
-    and closes them (`with done.value as rows:`). The other verbs give a report only."""
+    and closes them (`with done.value as rows:`). For `names`
+    and `columns` it is a list, and for the other verbs there is a report only."""
 
     name = FILE_OPERATION
     module = MODULE_NAME
@@ -229,8 +232,19 @@ class Sqlite(Handler):
             rows = sqlite.SqliteRows(p.database, p.profile, p.sql, p.binds)
             return Outcome(value=rows, warnings=(unread,) if unread else ())
         with sqlite.opened(p.database, p.profile) as db:
-            done = answer(p.verb, db, SQLITE, p)
+            if p.verb == "names":  # the names themselves are its value: no report may hold them
+                own = db.default_schema()
+                done = Outcome(value=(own, [t for some in db.tables(own) for t in some]))
+            elif p.verb == "columns":
+                done = Outcome(value=db.columns(self._table(p)))
+            else:
+                done = answer(p.verb, db, SQLITE, p)
         return dataclasses.replace(done, warnings=(unread,) if unread else ())
+
+    def _table(self, p: FileParams) -> DbObject:
+        """The table that the number `p.table` stands for, as the ticket says it."""
+        table = self.context.dispatch(WHOSE_NAMES, profile=p.profile, table=p.table).report["table"]
+        return DbObject(table["schema"], table["name"], table["type"])
 
 
 def answer(verb: Verb, db: Database, platform: str, p: Any) -> Outcome:
@@ -265,6 +279,8 @@ def file_call(verb: Verb, p: Any, path: str) -> dict[str, Any]:
         call["object"] = p.object
     elif verb == "fetch":
         call.update(sql=p.sql, binds=dict(p.binds))
+    elif verb == "columns":
+        call["table"] = p.table
     return call
 
 

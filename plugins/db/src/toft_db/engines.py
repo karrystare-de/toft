@@ -32,6 +32,9 @@ if TYPE_CHECKING:
     from toft_db.platforms import Platform
 
 
+TABLES_AT_ONCE = 1_000  # how many tables' names an engine reads at a time (`Database.tables`)
+
+
 @dataclass(frozen=True)
 class Login:
     """What an engine connects with: the profile's name (for messages), its settings, its
@@ -122,6 +125,11 @@ class Database(Protocol):
 
     def objects(self, schema: str | None) -> list[DbObject]:
         """The objects of `schema` (None: of every schema `schemas` gives), by schema, name."""
+        ...
+
+    def tables(self, own: str) -> Iterator[list[DbObject]]:
+        """Every table and view that `objects` gives and nothing else of it, TABLES_AT_ONCE at a
+        time, those of the schema `own` first: for a schema too large to be asked for whole."""
         ...
 
     def columns(self, obj: DbObject) -> list[TableColumn]:

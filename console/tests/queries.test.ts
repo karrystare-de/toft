@@ -2154,7 +2154,7 @@ it('the keys of the box stand under it: those that do something there', async ()
 })
 describe('the names that the box offers', () => {
   const offered = (editor: EditorView) => [...editor.dom.querySelectorAll('.cm-names [role=option]')].map((row) => `${row.firstChild?.textContent} (${row.lastChild?.textContent})`)
-  const line = (page: ShownPage) => page.all('.sql-names').map((one) => one.textContent)
+  const line = (page: ShownPage) => page.all('.sql-names > :first-child').map((one) => one.textContent)
   const end = (editor: EditorView) => { editor.focus(); editor.dispatch({ selection: { anchor: editor.state.doc.length } }) }
   it('are SQL’s, the text’s, its values’ and the last result’s', async () => {
     const { page } = await runs(said.rows.opened)

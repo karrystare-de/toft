@@ -371,6 +371,9 @@ class SqliteDatabase:
         ).fetchall()
         return [DbObject(SCHEMA, name, kind) for name, kind in rows]
 
+    def tables(self, own: str) -> Iterator[list[DbObject]]:
+        yield [found for found in self.objects(own) if found.type in _WITH_COLUMNS]
+
     def columns(self, obj: DbObject) -> list[TableColumn]:
         if obj.type not in _WITH_COLUMNS:
             return []

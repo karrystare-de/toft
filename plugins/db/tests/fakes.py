@@ -181,9 +181,11 @@ class OracleServer:
         if "FROM session_privs" in sql:
             return [(p,) for p in sorted(self.privileges)]
         if "FROM all_objects" in sql:
-            owner = binds.get("owner")
+            owner, types = binds.get("owner"), re.search(r"object_type IN \(([^)]*)\)", sql)
+            assert types is not None
             found = [o for o in self.objects if owner is None or o[0] == owner]
-            return sorted(found)
+            found = [o for o in found if f"'{o[2]}'" in types[1]]
+            return sorted(found, key=lambda o: ("own" in binds and o[0] != binds["own"], *o))
         if "FROM all_users" in sql:
             return [(u,) for u in sorted(self.users)]
         if "FROM all_tab_columns" in sql:
@@ -237,6 +239,7 @@ class OracleCursor:
         self.description: list[Any] | None = None
         self._rows: list[tuple[Any, ...]] = []
         self._ran: Ran | None = None
+        self._words, self._fetched = "", False  # the engine's own query, and whether some came
 
     def __enter__(self) -> OracleCursor:
         return self
@@ -272,13 +275,18 @@ class OracleCursor:
             self.description, self._rows = list(result.description), list(result.rows)
             return
         self._rows = server.answer(sql, binds or {})
+        self._words, self._fetched = "FROM all_objects" * ("FROM all_objects" in sql), False
 
     def fetchmany(self, size: int) -> list[tuple[Any, ...]]:
-        assert self._ran is not None, "fetchmany before a query"
-        self._ran.fetches.append(size)
+        if self._ran is not None:
+            self._ran.fetches.append(size)
         for words, error in self.conn.server.fail.items():
-            if words == f"fetch:{self._ran.sql}":
+            if self._ran is not None and words == f"fetch:{self._ran.sql}":
                 raise error
+            # of the engine's own query, the second time: what came until then has come
+            if self._ran is None and self._fetched and words == f"fetch:{self._words}":
+                raise error
+        self._fetched = True
         taken, self._rows = self._rows[:size], self._rows[size:]
         return taken
 
@@ -429,7 +437,12 @@ class PgServer:
         if "SELECT n.nspname FROM pg_namespace n" in sql:
             return [(s,) for s in sorted(self.schemas)]
         if "SELECT n.nspname, c.relname, c.relkind FROM pg_class" in sql:
-            return [r for r in self.relations if schema is None or r[0] == schema]
+            kinds = re.search(r"relkind IN \(([^)]*)\)", sql)
+            assert kinds is not None
+            found = [r for r in self.relations if f"'{r[2]}'" in kinds[1]]
+            if "own" in params:
+                return sorted(found, key=lambda r: (r[0] != params["own"], *r))
+            return [r for r in found if schema is None or r[0] == schema]
         if "SELECT n.nspname, p.proname, p.prokind FROM pg_proc" in sql:
             return [r for r in self.routines if schema is None or r[0] == schema]
         if "FROM pg_attribute a JOIN pg_class c" in sql:
@@ -527,6 +540,9 @@ class PgServerCursor:
                     at = sent(self.name, sql, params).rindex(error.word)
                     error.diag.statement_position = str(at + 1)
                 raise error
+        if sql not in server.queries:  # the engine's own
+            self._rows = server.answer(sql, params or {})
+            return self
         result = server.queries[sql]
         self._ran = Ran(sql, dict(params or {}), options={
             "read_only": conn.transactions[-1] == "BEGIN READ ONLY",
@@ -538,8 +554,8 @@ class PgServerCursor:
         return self
 
     def fetchmany(self, size: int) -> list[tuple[Any, ...]]:
-        assert self._ran is not None, "fetchmany before a query"
-        self._ran.fetches.append(size)
+        if self._ran is not None:
+            self._ran.fetches.append(size)
         taken, self._rows = self._rows[:size], self._rows[size:]
         return taken
 

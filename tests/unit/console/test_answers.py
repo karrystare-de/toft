@@ -19,6 +19,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -35,6 +36,7 @@ from toft import modules
 from toft.artifacts.catalog import ArtifactCatalog, LinkRow, now
 from toft.console.transfers import SENT
 from toft.console.yeses import Yeses
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Outcome
@@ -56,6 +58,7 @@ from toft.vault import portable
 from toft.vault.configs import VaultConfig
 from toft.vault.handlers import Test as ProfileTest
 from toft_day.show import PARTS
+from toft_db import names as db_names
 
 from ..runtimes.conftest import STORE, FakeStorage
 from ..runtimes.executor_helpers import Spawns, executor_storage
@@ -99,6 +102,7 @@ SAME = {
     "ended_at": "2026-12-22T14:00:07.000+00:00",
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "changed_at": "2026-12-22T14:00:00.000+00:00",
+    "loaded_at": "2026-12-22T09:58:00.000+00:00",
     "draft_at": "2026-12-22T14:00:00.000+00:00",
     "added_at": "2026-12-22T14:00:00.000+00:00",
     "captured": "2026-12-22T14:00:00.000+00:00",
@@ -1054,6 +1058,78 @@ def scratch_of(folder: Path) -> dict[str, Any]:
             "names": get("scratch/names") | {"mark": "MARK"},
         }
         return json.loads(json.dumps(said).replace(yes, "YES"))
+
+
+def _cancelled(_: Session) -> None:
+    """What the executor says to a call whose job was cancelled; test_names_job.py cancels one."""
+    message = "the job db.load_names was cancelled while it ran (toft runs cancel)"
+    raise HandlerError(ErrorCategory.CONFLICT, "JOB_CANCELLED", message, "Run it again.")
+
+
+def kept_names(folder: Path) -> dict[str, Any]:
+    """What is said of the names that a tenant keeps of a profile's tables: over sessions whose
+    runtime calls run in this process, in a tenant of its own."""
+    at = "/api/levels/loft"
+    folder.mkdir()
+    path = folder / "orders.db"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE orders (id INTEGER, region TEXT)")
+        db.execute("CREATE TABLE customers (id INTEGER)")
+        db.execute("CREATE VIEW open_orders AS SELECT id FROM orders")
+
+    def session(level: str, environment: str | None = None) -> Session:
+        return inline_session(level, environment=environment)
+
+    with session("loft") as s:
+        for name, where in (("erp", "dev"), ("erp-prod", "prod")):
+            add_profile(s, name, "sqlite", settings={"path": str(path)}, environment=where)
+    with over_own_sessions(session, open_in=session) as browser:
+
+        def get(path: str) -> Any:
+            return browser.get(f"{at}/{path}").json()
+
+        def post(path: str, **given: Any) -> Any:
+            return browser.post(f"{at}/names/{path}", given).json()
+
+        def ended(begun: Any) -> Any:
+            look = f"started/{begun['started']}"
+            return until(lambda: now if (now := get(look))["ended"] else None)
+
+        def meanwhile(does: Callable[[Session], None]) -> Any:
+            """How a load ends when `does` happens while it reads."""
+            write = db_names.write_progress
+
+            def told(request: Any, progress: Any) -> None:
+                write(request, progress)
+                with session("loft") as other:
+                    does(other)
+
+            with pytest.MonkeyPatch.context() as mp:
+                mp.setattr(db_names, "write_progress", told)
+                return ended(post("erp/load", once=new_id()))
+
+        none = get("names/erp")
+        begun = post("erp/load", once="a")
+        done = ended(begun)
+        tables = get("names/erp")
+        of = next(one["number"] for one in tables["tables"] if one["name"] == "orders")
+        ended(post("erp/columns", table=of, once="b"))
+        asks = post("erp-prod/load", once="c")
+        said = {
+            "none": none,
+            "begun": begun,
+            "done": done,
+            "tables": tables,
+            "columns": get("names/erp"),
+            "read": post("erp/columns", table=of, once="d"),
+            "asks": asks,
+            "cancelled": meanwhile(_cancelled),
+            "forgotten": post("erp/forget"),
+        }
+        ended(post("erp/load", once="e"))
+        said["late"] = meanwhile(lambda other: ok(other.dispatch("db.forget_names", profile="erp")))
+        said["changed"] = post("erp/columns", table=of, once="f")
+        return json.loads(json.dumps(said).replace(asks["yes"]["id"], "YES"))
 
 
 def lakes_of() -> dict[str, Any]:
@@ -2518,6 +2594,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "weekly": week_of(browser, monkeypatch),
                 "in_text": in_a_text(browser),
                 "start_here": start_of(browser, tmp_path / "mill", monkeypatch),
+                "names": kept_names(tmp_path / "names"),
             }
         )
 

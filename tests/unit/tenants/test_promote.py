@@ -28,8 +28,8 @@ from toft.session import Session
 from toft.storage import projects
 from toft.tenants import copies as copying
 from toft.tenants.scan import STAND_IN
+from toft.testing import add_profile, inline_session, ok, tenant_command
 from toft.testing import failed as failed_with
-from toft.testing import inline_session, ok, tenant_command
 
 TENANT, DISPLAY = "kestrelco", "Kestrel & Co"
 # made up here: none of them was ever a real one
@@ -1346,3 +1346,21 @@ def test_a_terminal_says_what_was_found_and_ends_with_1_while_it_is_open(s, caps
     with inline_session("personal") as mine:
         shown = ok(mine.dispatch("docs.show", doc="Rules")).report
     assert shown["text"] == f"Ask them.\ndb_password = '{STAND_IN}'\n"
+
+
+def test_the_names_that_the_tenant_keeps_of_a_database_stay_in_it(s, personal, tmp_path):
+    """`db.load_names`: what an employer's server calls its tables is the employer's."""
+    with closing(sqlite3.connect(tmp_path / "erp.db")) as db, db:
+        db.execute("CREATE TABLE halden_payroll (halden_salary INTEGER)")
+    add_profile(s, "erp", "sqlite", settings={"path": str(tmp_path / "erp.db")})
+    ok(s.dispatch("db.load_names", profile="erp"))
+    (table,) = ok(s.dispatch("db.names", profile="erp")).report["tables"]
+    ok(s.dispatch("db.load_columns", profile="erp", table=table["number"]))
+    items = [note(s), query(s), pipeline(s)]
+    ok(promote(s, *items))
+    levels = toft_home() / "tenants"
+    files = [p for p in toft_home().rglob("*") if p.is_file() and p.suffix != ".lock"]
+    with_it = {p.relative_to(toft_home()) for p in files if b"halden_" in p.read_bytes()}
+    assert Path("tenants", TENANT, "catalogs", "db.sqlite") in with_it
+    assert {p.parts[:2] for p in with_it} == {("tenants", TENANT)}
+    assert not (levels / "personal" / "catalogs" / "db.sqlite").exists()

@@ -1,7 +1,8 @@
-// The yes to production of one Scratch page. The console's server holds it (`src/toft/console/
-// yeses.py`) and says for how long: this page has its id in its memory, shows until when it holds, and
-// says when it is left. A yes is to one profile, so a page may have several.
-import { onBeforeUnmount, shallowReactive } from 'vue'
+// The yes to production of one page: the Scratch page's, or that to the names that a query's box offers. The
+// console's server holds it (`src/toft/console/yeses.py`) and says for how long: this page has its id in its
+// memory, shows until when it holds, and says when it is left. A yes is to one profile, so a page may have
+// several.
+import { computed, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
 import { inLevel, post, sayLast } from '../../api'
 import { useLastWord } from '../../lastword'
 import type { Yes } from './shapes'
@@ -65,4 +66,17 @@ export function useYeses(level: string, ended: (profile: string, itsTime: boolea
   useLastWord(() => all.size > 0, leave)
   onBeforeUnmount(() => left(leave()))
   return { takes, hears, idOf, until, end }
+}
+/** Until when a yes would hold that is said now, while its question stands: `holds` is for how many seconds, null
+ * when nothing is asked. */
+export function useUntil(holds: () => number | null) {
+  const clock = ref(Date.now())
+  let ticks: number | undefined
+  watch(holds, (now) => {
+    clearInterval(ticks)
+    clock.value = Date.now()
+    if (now !== null) ticks = window.setInterval(() => { clock.value = Date.now() }, 5000)
+  })
+  onBeforeUnmount(() => { clearInterval(ticks) })
+  return computed(() => clock.value + (holds() ?? 0) * 1000)
 }

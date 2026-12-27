@@ -192,7 +192,7 @@ class Asked:
 
     @property
     def yeses(self) -> Yeses:
-        """The yeses to production that hold for a while: the Scratch page's."""
+        """The yeses to production that hold for a while."""
         return self._place.yeses
 
     @property

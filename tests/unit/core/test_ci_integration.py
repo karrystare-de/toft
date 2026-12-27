@@ -31,6 +31,7 @@ both = pytest.mark.parametrize("text", [DATABASES, UV], ids=["databases", "uv"])
                 "src/toft/vault/**",
                 "src/toft/core/sql_text.py",
                 "src/toft/core/redact.py",
+                "src/toft/core/catalog.py",
                 "uv.lock",
                 ".github/workflows/databases.yml",
             ],

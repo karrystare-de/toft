@@ -18,6 +18,7 @@ const BY_NAME: Record<string, readonly Act[]> = {
   'screens/inbox/CaptureForm.vue: act': ['asNote', 'asTask', 'asIdea', 'asLink', 'asFile', 'asLog'],
   'screens/inbox/SortPart.vue: act': ['initiative', 'addLink'],
   'screens/projects/MoreMenu.vue: entry.act': Object.keys(MENU) as (keyof typeof MENU)[],
+  'screens/queries/NamesOf.vue: acting': ['loadNames', 'stopReading'],
   'screens/runs/RunsPage.vue: act': ['status', 'runsIn', 'module', 'environment', 'startedFrom'],
   'screens/search/SearchPage.vue: facet.act': ['type', 'kind', 'level', 'stage'],
   'screens/storage/ScopesPage.vue: act': ['kind', 'status', 'classification'],
