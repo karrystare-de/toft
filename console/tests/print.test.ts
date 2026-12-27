@@ -160,7 +160,8 @@ describe('a document that is printed', () => {
     drawn({ src: 'data:image/svg+xml,x', kind: 'flowchart', width: 300, height: 100, said: [] })
     await settled()
     expect(print).not.toHaveBeenCalled()
-    await byMenu(page) // pressed again meanwhile: once is enough
+    await byMenu(page) // pressed again meanwhile: once is enough, and there is nothing to say of it
+    expect(page.text).not.toContain('print this one after it')
     await fetched()
     expect(print).toHaveBeenCalledTimes(1)
     const [{ element, paper: said }] = printed as [(typeof printed)[number]]

@@ -3,6 +3,7 @@ import { redo } from '@codemirror/commands'
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
+import { hide } from '../src/notices'
 import EditorBox from '../src/screens/documents/EditorBox.vue'
 import { type Keeper, keepers } from '../src/screens/documents/keeper'
 import type { Document } from '../src/screens/documents/shapes'
@@ -68,6 +69,8 @@ async function type(page: ShownPage, text: string): Promise<void> {
   await settled()
 }
 const posted = (page: ShownPage, what: string) => page.of(`${ID}/${what}`, 'POST').map(({ body }) => body as Record<string, unknown>)
+/** What the notice says, which a menu that is closed may have in it too. */
+const noticed = (page: ShownPage) => page.all('.notice').map((one) => one.textContent).join()
 
 afterEach(async () => {
   for (const keeper of [...keepers]) keeper.drop()
@@ -914,6 +917,15 @@ describe('the sections of its template that it has not', () => {
     expect(editor(page).state.doc.toString()).toBe(was.replace('\r', ''))
   })
 
+  it('are put into the text as it is by then: what was typed while they are listed is kept first', async () => {
+    const page = await opened()
+    await later(500)
+    await type(page, ' Later')
+    await page.press('Ctrl+Enter')
+    expect(page.asked.filter(({ path }) => /(draft|add_sections)$/.test(path)).map(({ path }) => path.split('/').at(-1))).toEqual(['add_sections', 'draft', 'add_sections'])
+    expect(editor(page).state.doc.toString()).toBe(`${TEXT.replace('\r', '')} Later\n\n## Example\n`)
+  })
+
   it('are nothing to add when none is missing, or none is ticked', async () => {
     const page = await opened({ [SECTIONS]: lists({ missing: [], added: 0, changed: false }) })
     expect(page.the('dialog', 'Nothing is missing').textContent).toContain('the concept template')
@@ -1048,6 +1060,92 @@ describe('a line of its checklist that becomes a task', () => {
     expect(undoes(page)).toBe(1)
   })
 
+  /** Its text, with `More` typed before the task was asked for: the step that is the text's own to take back. */
+  async function asked(more: Answers = {}): Promise<ShownPage> {
+    const page = await shown(more)
+    await type(page, 'More')
+    goTo(page, 'the DBA')
+    await key(page)
+    return page
+  }
+  const hasMore = (page: ShownPage) => editor(page).state.doc.toString().includes('More')
+  /** An answer that waits until it is told to come. */
+  function waits(answer: (asked: Asked) => unknown): [Answers[string], come: () => void] {
+    let come = () => {}
+    return [async (asked: Asked) => { await new Promise<void>((done) => { come = done }); return answer(asked) }, () => { come() }]
+  }
+
+  it('goes back by the first Ctrl+Z alone: a second one is the text’s own at once', async () => {
+    const page = await asked()
+    ctrlZ(page)
+    expect(hasMore(page)).toBe(true)
+    ctrlZ(page)
+    expect(hasMore(page)).toBe(false)
+    await settled()
+    expect(undoes(page)).toBe(1)
+  })
+
+  it('leaves Ctrl+Z to the text once Undo in the notice took it back, with nothing typed since', async () => {
+    const page = await asked()
+    await page.press('Alt+Z')
+    expect([undoes(page), hasMore(page)]).toEqual([1, true])
+    ctrlZ(page)
+    await settled()
+    expect([undoes(page), hasMore(page)]).toEqual([1, false])
+  })
+
+  it('leaves Ctrl+Z to the text once it was refused', async () => {
+    const page = await asked({ [TASK]: refused(409, 'TASK_TITLE_TAKEN', 'another task has that title', 'Say what is another.') })
+    ctrlZ(page)
+    expect(hasMore(page)).toBe(false)
+  })
+
+  it('is one task when its key is pressed twice, and Ctrl+Z still takes that back', async () => {
+    const [answer, come] = waits(makes)
+    const page = await asked({ [TASK]: answer })
+    await key(page)
+    ctrlZ(page)
+    come()
+    await vi.waitFor(async () => { await settled(); expect(undoes(page)).toBe(1) })
+    expect(posted(page, 'make_task')).toHaveLength(1)
+    expect(hasMore(page)).toBe(true)
+  })
+
+  it('leaves Ctrl+Z to a text that was begun anew, as what was here was let go', async () => {
+    const page = await asked()
+    expect(posted(page, 'make_task')).toHaveLength(1)
+    page.answers[`POST ${AT}/${ID}/save`] = () => Promise.reject<Response>(new TypeError('Failed to fetch'))
+    await page.press('Ctrl+S')
+    await page.click(page.button('Let it go…'))
+    await later(500)
+    await page.click(page.the('dialog button.danger, dialog button.danger-main', 'Let it go'))
+    await vi.waitFor(async () => { await settled(); editor(page) }, { timeout: 5000 })
+    await type(page, 'Anew')
+    ctrlZ(page)
+    await settled()
+    expect(undoes(page)).toBe(0)
+    expect(editor(page).state.doc.toString()).not.toContain('Anew')
+  })
+
+  it('is no news from elsewhere when it goes back while more is typed', async () => {
+    let isBack = false
+    const page = await shown({
+      [TASK]: (one: Asked) => ({ ...makes(one), edit: now.edit, ...undoneBy(() => { isBack = true; now = { ...now, text: LIST, edit: now.edit + 1 }; return { edit: now.edit } }) }),
+      [`POST ${AT}/${ID}/draft`]: ({ body }: Asked) => { // as `docs.draft` does: without the link that was taken out since
+        const { text } = body as { text: string }
+        now = { ...now, text: isBack ? text.replace(LINK, '') : text, edit: now.edit + 1, draft: true }
+        return { ...DOCS.drafted, edit: now.edit, draft: true, draft_at: null, latest: now.latest, ...(now.text === text ? {} : { text: now.text }) }
+      },
+    })
+    goTo(page, 'the DBA')
+    await key(page)
+    await type(page, 'More')
+    await page.press('Alt+Z')
+    await vi.waitFor(async () => { await later(500); expect(editor(page).state.doc.toString()).toBe(`${LIST.replace('\r', '')}More`) }, { timeout: 5000 })
+    expect(noticed(page)).toContain('Undone: Made the task “Ask the DBA”')
+    expect(noticed(page)).not.toContain('elsewhere')
+  })
+
   it('says what stays of it after an Undo', async () => {
     const stays = 'a link to the task stays in the text, and leads nowhere now'
     const page = await shown({ [TASK]: (asked: Asked) => ({ ...makes(asked), ...undoneBy(() => ({ note: stays })) }) })
@@ -1097,9 +1195,10 @@ describe('a line of its checklist that becomes a task', () => {
   it('is one that is to do: any other says why, and nothing is asked', async () => {
     const page = await shown()
     for (const words of ['Steps', 'Read it', 'No box']) {
+      hide()
       goTo(page, words)
       await key(page)
-      expect(page.text).toContain('The cursor is in no line that can become a task')
+      expect(noticed(page)).toContain('The cursor is in no line that can become a task')
     }
     expect(posted(page, 'make_task')).toEqual([])
   })
@@ -1117,10 +1216,12 @@ describe('a line of its checklist that becomes a task', () => {
     await page.press('Alt+U')
     await page.click(page.button('Make a task of the line'))
     expect(posted(page, 'make_task').at(-1)).toEqual({ line: 6, says: '- [ ] Tell Bo' })
+    await later(1000) // nothing is being made by then: that would be a reason, too
     goTo(page, 'No box')
     await page.press('Alt+U')
     const entry = page.button('Make a task of the line')
     expect(entry.getAttribute('aria-disabled')).toBe('true')
+    expect(entry.textContent).toContain('The cursor is in no line that can become a task')
     await page.click(entry)
     expect(posted(page, 'make_task')).toHaveLength(2)
   })
