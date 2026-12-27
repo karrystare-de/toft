@@ -31,6 +31,7 @@ from toft.core.errors import ErrorCategory, HandlerError, close_names
 from toft.core.personal import PERSONAL, PREFIX, own_part, personal_part
 from toft.core.search import bare, folded, highlighted, search_words
 from toft.core.search.words import WORD
+from toft.core.sql_text import condition_names
 
 COUNTED = 100  # matches `matches` counts to
 DOCUMENT, QUERY, TASK, TABLE = "document", "query", "task", "lake_table"
@@ -235,7 +236,9 @@ def in_columns(asked: Asked) -> Report:
         theirs = of_personal(asked, lambda read: [_look(asked, PERSONAL, read)])
         looks += theirs
         levels += [PERSONAL] if theirs else []
-    found = [_table(asked, one) for one in asked.columns.find(levels, _asked_names(asked))]
+    names, is_condition = _asked_names(asked)
+    hits = asked.columns.find(levels, names, is_condition=is_condition)
+    found = [_table(asked, one) for one in hits]
     if asked.given.get("text") and (over := sum(one.over for one in looks)):
         asked.warnings.append(_no_room(over))
     if found and (kept := _kept(asked, TABLE)) is not None:
@@ -276,11 +279,16 @@ def _look(asked: Asked, level: str, read: Callable[..., Report]) -> Known:
     return known
 
 
-def _asked_names(asked: Asked) -> list[Sought]:
-    """The words that were typed, as names of tables and columns are looked for by them."""
+def _asked_names(asked: Asked) -> tuple[list[Sought], bool]:
+    """The words that were typed, as names of tables and columns are looked for by them; and whether
+    they are a condition's that was copied out of a query (`customer_id = 1`): its names alone then,
+    none of its values."""
     text = str(asked.given.get("text", ""))
+    if (names := condition_names(text)) is not None:
+        parts = [[folded(part) for part in name.parts] for name in names]
+        return [Sought(name, ".".join(of)) for *of, name in parts if name], True
     words = search_words(text, EXAMPLE) if text.strip() else ()
-    return [name for word in words if (name := _sought(folded(word))).name]
+    return [name for word in words if (name := _sought(folded(word))).name], False
 
 
 def _sought(word: str) -> Sought:

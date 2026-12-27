@@ -469,6 +469,13 @@ _ONE_STATEMENT = Fault(
     "Take out the `;` and what follows it, and run that on its own.",
 )
 
+# what a condition holds besides names: no column is called so without quotes
+_CONDITION_WORDS = frozenset({
+    "all", "and", "any", "as", "asc", "between", "by", "case", "cast", "cross", "desc", "distinct",
+    "else", "end", "escape", "exists", "false", "from", "full", "group", "having", "ilike", "in",
+    "inner", "is", "join", "left", "like", "limit", "not", "null", "offset", "on", "or", "order",
+    "outer", "right", "select", "then", "true", "union", "using", "when", "where",
+})  # fmt: skip
 _WORD_MOST = 128  # letters of a word that a message says
 _NAMES = ("word", "name")
 _SIGNS = frozenset("(),;=<>+-*/|%.:[]{}!&^~?@#")
@@ -573,6 +580,55 @@ def names_of(sql: str, platform: str) -> list[SqlName]:
             plain = all(token.kind != "name" for token in path)
             found.append(SqlName(parts, path[0].start, path[-1].end, called, plain))
     return found
+
+
+def condition_names(text: str) -> list[SqlName] | None:
+    """The names that a condition asks about, as it is copied out of a query of any platform
+    (`o.customer_id = 1 and region is null`); None when `text` is no condition. A value is none of
+    them, in quotes, a number or a bind; nor is a function or a word of SQL."""
+    names = names_of(text, SQLITE)  # which takes each kind of quotes
+    has_sign = any(token.kind == "other" and token.text in "=<>" for token in _tokens(text, SQLITE))
+    if not has_sign and not any(_compares(text, names, i) for i in range(len(names))):
+        return None
+    return [
+        name
+        for name in names
+        if not (name.called or _is_value(text, name))
+        and not (name.plain and name.parts[0] in _CONDITION_WORDS)
+    ]
+
+
+def _compares(text: str, names: list[SqlName], i: int) -> bool:
+    """Whether name `i` is a word that compares, with what stands after one: `in (`, `is null`,
+    `like '...'`, `between 1`."""
+    then = [name.parts for name in names[i + 1 : i + 3]]
+    match names[i].parts:
+        case ("in",):
+            return names[i].called
+        case ("is",):
+            return then[:1] == [("null",)] or then == [("not",), ("null",)]
+        case ("like" | "ilike" | "between",):
+            follows = _after(text, names[i])
+            is_word = follows[:1].isalpha() or follows[:1] in ('"', "_")
+            return bool(follows) and (not is_word or (bool(then) and _is_value(text, names[i + 1])))
+    return False
+
+
+def _is_value(text: str, name: SqlName) -> bool:
+    """Whether `name` is the word of a value: of a bind (`:region`, `%(region)s`), of a number
+    (`0xFF`) or before a string (`date '2026-12-01'`)."""
+    before = text[max(name.start - 2, 0) : name.start]
+    return (
+        before.endswith((":", "@", "$", "&", "{", "%(", ")"))
+        or before[-1:].isdigit()
+        or (before[-1:] == "." and before[:1].isdigit())
+        or _after(text, name).startswith("'")
+    )
+
+
+def _after(text: str, name: SqlName) -> str:
+    """The first letters after `name`, past a few spaces."""
+    return text[name.end : name.end + 9].lstrip()
 
 
 def name_at(sql: str, platform: str, at: int | None) -> SqlName | None:

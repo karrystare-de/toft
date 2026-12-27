@@ -8684,6 +8684,9 @@ marked line says, and who types a name gets what they got before.
 - **What stands before a dot** (`orders.customer_id`) is the table's name when a table with that column is called so:
   the others are left out. Else it is taken for an alias, as `o` is, and says nothing: every table is found with a
   column that starts so. The server says which words a table was found by, and those alone are marked.
+- **A condition** copied out of a query (`o.customer_id = 1`, `region in ('north')`, `paid is null`) finds the tables
+  by its names alone: its values, binds, functions and SQL's own words are left out, before anything is looked for.
+  Its names may be of two tables, so it finds those that hold the most of them, of each alias apart.
 - **A table that toft did not write** has no artifact, so nothing else knows it by its name: it is found among the
   tables by that alone, before those with such a column, says "no artifact" and its first columns, and opens on its
   page under Lakes, as any table does.

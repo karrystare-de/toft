@@ -200,55 +200,82 @@ class Columns:
         with self._lock:
             self._levels.pop(level, None)
 
-    def find(self, levels: Iterable[str], words: Sequence[Sought]) -> list[Found]:
+    def find(
+        self, levels: Iterable[str], words: Sequence[Sought], *, is_condition: bool = False
+    ) -> list[Found]:
         """The tables that hold every one of `words`, in their own name or a column's, level by
         level and in each the best first. One that an artifact names is found by its name among
         those, so here only when one of the words at least is in a column's; any other (toft did not
         write it) is found by its name too, and that comes before a column.
 
         What stands before a dot is the table's name when some table is called so that has the
-        column: the others are left out then. Else it is taken for an alias."""
-        hits: list[_Hit] = []
-        for level in levels if words else ():
-            if (its := self._levels.get(level)) is not None:
-                here = [hit for one in [*its.tables.values()] if (hit := _hit(level, one, words))]
-                hits += sorted(here, key=lambda hit: (hit.rank, hit.found.table.name))
-        is_meant = any(hit.is_meant for hit in hits)
-        return [hit.found for hit in hits if hit.is_meant or not is_meant]
+        column: the others are left out then. Else it is taken for an alias.
+
+        The names of a condition may be of more tables than one, and what looks like a name may be a
+        word of a value: so it finds the tables that hold the most of them, for those of each alias
+        apart."""
+        if not words:
+            return []
+        tables = [
+            (at, level, table)
+            for at, level in enumerate(levels)
+            if (its := self._levels.get(level)) is not None
+            for table in [*its.tables.values()]
+        ]
+        if not is_condition:
+            hits = _best_of([_hit(*one, words) for one in tables], len(words))
+        else:
+            meant: dict[int, list[Sought]] = {}
+            for of in dict.fromkeys(word.of for word in words):
+                its_words = [word for word in words if word.of == of]
+                for hit in _best_of([_hit(*one, its_words) for one in tables]):
+                    meant.setdefault(id(hit.found.table), []).extend(its_words)
+            hits = [_hit(*one, meant[id(one[2])]) for one in tables if id(one[2]) in meant]
+        return [hit.found for hit in sorted(hits, key=lambda hit: hit.rank)]
 
 
 class _Hit(NamedTuple):
     found: Found
-    rank: tuple[bool, int, bool]  # the lower the better
+    holds: int  # so many of the words
     is_meant: bool  # what stood before a dot is its name
+    rank: tuple[int, bool, int, int, bool, str]  # the lower the better
 
 
-def _hit(level: str, table: Table, words: Sequence[Sought]) -> _Hit | None:
-    """`table` when it holds each of `words`, and how good it is."""
+def _best_of(hits: Iterable[_Hit], least: int = 1) -> list[_Hit]:
+    """Those of `hits` that hold the most words, `least` or more; only those that are meant by what
+    stood before a dot, if any is."""
+    best = [hit for hit in hits if hit.holds >= least]
+    best = [hit for hit in best if hit.is_meant] or best
+    most = max((hit.holds for hit in best), default=0)
+    return [hit for hit in best if hit.holds == most]
+
+
+def _hit(at: int, level: str, table: Table, words: Sequence[Sought]) -> _Hit:
+    """How well `table`, of the level that comes as number `at`, holds `words`."""
     name = folded(table.name)
     own = name.rpartition(".")[2]
-    in_name: list[str] = []
+    in_name: dict[str, None] = {}
     in_columns: dict[str, bool] = {}  # whether the column starts with it
-    is_meant = False
+    holds, is_meant = 0, False
     for word in words:
         is_its = word.of == own or (len(word.of) > ALIAS_CHARS and word.of in name)
         is_meant = is_meant or is_its
         if word.whole in name:
-            in_name.append(word.whole)
+            in_name[word.whole] = None
         elif is_its:
-            in_name.append(word.of)
+            in_name[word.of] = None
         # of an alias the column was copied whole, or is still typed: it starts with the word
         is_alias = bool(word.of) and not is_its
         if ("." not in word.of or is_its) and _in_columns(table, word.name, is_alias):
             in_columns[word.name] = is_alias
-        elif word.whole not in name:
-            return None
+            holds += 1
+        elif word.whole in name:
+            holds += 1
     is_called = table.artifact_id is None and all(word.whole in name for word in words)
-    if not in_columns and not is_called:
-        return None
-    rank, columns = _best(table, in_columns)
+    best, columns = _best(table, in_columns)
     found = Found(level, table, columns, tuple(in_name), tuple(in_columns))
-    return _Hit(found, (not is_called, *rank), is_meant)
+    rank = (at, not is_called, -holds, *best, table.name)
+    return _Hit(found, holds if in_columns or is_called else 0, is_meant, rank)
 
 
 def _in_columns(table: Table, word: str, starts: bool) -> bool:
@@ -279,11 +306,13 @@ def _best(
     """The columns that hold any of `words` (or start with it, where that is asked), and how good
     the best is: the lower the better. One that is called just so comes first, then one that holds
     more of the words, then one that starts so, then the table's own order."""
-    whole, first = "_".join(words), next(iter(words), "")
+    if not words:
+        return (0, True), ()
+    whole, first = "_".join(words), next(iter(words))
     ranked = []
     for column in table.columns:
         name = folded(column[0])
         if n := sum(name.startswith(w) if starts else w in name for w, starts in words.items()):
             ranked.append(((-n - (name == whole), not name.startswith(first)), column))
     ranked.sort(key=lambda one: one[0])
-    return ranked[0][0] if ranked else (0, True), tuple(column for _, column in ranked)
+    return ranked[0][0], tuple(column for _, column in ranked)

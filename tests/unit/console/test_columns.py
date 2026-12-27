@@ -131,6 +131,24 @@ def test_a_table_that_is_called_so_in_one_level_leaves_out_what_only_has_the_col
     assert names("customer_id")[0] == ("acme", "sales.visits") and len(names("o.customer_id")) == 3
 
 
+def test_a_condition_finds_the_tables_that_hold_the_most_of_its_names():
+    known = Columns()
+    tables = {"sales.stores": ["id", "region"], "sales.old": ["id"], "sales.days": ["day"]}
+    known.look("acme", Lakes({**SALES, **tables}))
+
+    def names(*text: str) -> list[str]:
+        hits = known.find(["acme"], [sought(word) for word in text], is_condition=True)
+        return [one.table.name for one in hits]
+
+    assert names("customer_id") == ["sales.orders", "sales.visits"]
+    assert names("customer_id", "amount") == ["sales.orders"]  # it has both
+    assert names("region", "amount") == ["sales.orders", "sales.stores"]  # no table has both
+    # what stands before a dot parts them: a join is of two tables
+    assert names("o.customer_id", "o.amount", "s.region") == ["sales.orders", "sales.stores"]
+    assert names("orders.amount", "stores.id") == ["sales.orders", "sales.stores"]
+    assert names("zzyzx") == [] and names() == []
+
+
 def test_it_says_which_words_it_found_in_the_name_and_which_in_the_columns():
     known, lakes = Columns(), Lakes(dict(SALES))
     lakes.unnamed = {"sales.orders"}

@@ -75,7 +75,8 @@ address for good, stop the console and delete `console.json`.
   - *It looks deeper than names*, a moment after you stop typing (from two letters on): into the SQL of
     saved queries, into tasks (title and description, those left to do first) and into the columns of lake tables,
     with a table's name or its alias before a column too (`orders.customer_id`, `o.customer_id`), and as you copy it
-    out of SQL (`"customer_id",`).
+    out of SQL (`"customer_id",`). A whole condition finds the tables by its names, without its values
+    (`o.customer_id = 1`).
     Each match shows where it was found: the
     line of the SQL with its number, the words of the task, the column with its type. These stand under all the
     rest, up to four of each, and one that comes late goes under what is there, so no line moves

@@ -403,6 +403,25 @@ def test_an_alias_before_a_column_is_no_word_that_is_looked_for(start, typed):
         assert one["marks"] == {"name": [], "columns": ["customer_id"]}
 
 
+@pytest.mark.parametrize(
+    "typed",
+    ["customer_id = 1", "customer_id=1", "where o.customer_id = 1 and o.id > 2.5",
+     "customer_id = 'orders of 2026'", "customer_id in (1, 2)", "o.customer_id = x.id",
+     "customer_id = :old_customer", "customer_id is not null", "customer_id ="],
+)  # fmt: skip
+def test_a_condition_that_was_copied_out_of_sql_finds_the_tables_by_its_names(start, typed):
+    said = told(start(LAKE), "columns", f"text={quote(typed)}&part=true")
+    assert [one["name"] for one in said["artifacts"]] == ["sales.orders", "sales.other"]
+    for one in said["artifacts"]:
+        assert one["marks"]["name"] == [] and "customer_id" in one["marks"]["columns"]
+        assert {*one["marks"]["columns"]} <= {"customer_id", "id"}
+
+
+@pytest.mark.parametrize("typed", ["1 = 1", "'customer_id' = 1", "=", "region = 'customer_id'"])
+def test_a_value_finds_no_table(start, typed):
+    assert told(start(LAKE), "columns", f"text={quote(typed)}&part=true")["artifacts"] == []
+
+
 @pytest.mark.parametrize(("typed", "finds"), [("1.2", 0), ("2.", 2), ("..", 0), (".", 0)])
 def test_the_dot_of_a_number_parts_no_names(start, typed, finds):
     said = told(start(LAKE), "columns", f"text={quote(typed)}&part=true")
