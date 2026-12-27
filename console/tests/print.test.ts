@@ -14,6 +14,9 @@ import { artifactOf, REAL } from './answers'
 import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage } from './page'
 
 const drawing = vi.hoisted(() => ({ draw: (text: string): Promise<unknown> => new Promise(() => text) }))
+/** The console's proof before a picture has an address: the console asks for one each time. */
+const proof = vi.hoisted(() => ({ once: (): Promise<void> => Promise.resolve() }))
+vi.mock('../src/recognise', async (original) => ({ ...await original<object>(), onceSure: () => proof.once() }))
 vi.mock('../src/diagrams/draw', () => ({ draw: (text: string) => drawing.draw(text), drawnBefore: () => undefined }))
 
 const { documents: DOCS, daily: DAILY } = REAL
@@ -77,6 +80,7 @@ beforeEach(() => {
   [printed, loading] = [[], []]
   has.clear()
   drawing.draw = () => new Promise(() => undefined)
+  proof.once = () => Promise.resolve()
   Object.defineProperty(HTMLImageElement.prototype, 'src', { ...src, set(this: HTMLImageElement, to: string) {
     src.set?.call(this, to)
     loading.push(this)
@@ -191,9 +195,22 @@ describe('a document that is printed', () => {
     expect(print).toHaveBeenCalledTimes(1)
     expect(printed[1]?.element.querySelectorAll('img')).toHaveLength(1)
     await over()
-    has.add(PICTURE)
+  })
+  it('by the browser’s own key has a picture that the page showed, and asks nobody for it', async () => {
+    const page = await show('![[whiteboard.png]]\n\nWords')
+    const [shown] = loading.filter((one) => one.isConnected)
+    expect(shown?.getAttribute('src')).toBe(PICTURE)
+    Object.defineProperties(shown, { naturalWidth: { value: 300 }, naturalHeight: { value: 200 } })
+    shown?.dispatchEvent(new Event('load'))
+    proof.once = () => new Promise(() => undefined) // a dialog waits for no proof
+    loading = []
     await browser()
-    expect(printed[2]?.element.querySelector('img')?.getAttribute('src')).toBe(PICTURE)
+    const copy = printed[0]?.element.querySelector('canvas')
+    expect([copy?.width, copy?.height, copy?.getAttribute('aria-label')]).toEqual([300, 200, 'whiteboard.png'])
+    expect(printed[0]?.paper).not.toContain('whiteboard.png')
+    expect(loading).toEqual([])
+    await over()
+    expect(page.text).not.toContain('On the paper')
   })
   it('says after it when the console did not tell what a link shows', async () => {
     const page = await show('![[whiteboard.png]] ![[kick-off.pptx]]')
@@ -212,6 +229,19 @@ describe('a document that is printed', () => {
     await later(20_000)
     expect(print).toHaveBeenCalledTimes(1)
     expect(printed[0]?.paper).toContain('whiteboard.png')
+  })
+  it('is printed without a picture whose console went away, and gives that no address', async () => {
+    const page = await show('![[whiteboard.png]] and words')
+    let back = (): void => undefined
+    proof.once = () => new Promise((done) => { back = done })
+    loading = []
+    await byMenu(page)
+    await later(21_000)
+    expect(print).toHaveBeenCalledTimes(1)
+    expect(printed[0]?.paper).toContain('whiteboard.png')
+    back()
+    await settled()
+    expect(loading).toEqual([])
   })
   it('is not printed once its page was left, nor is any other page as if it were one', async () => {
     const page = await show('![[whiteboard.png]]')

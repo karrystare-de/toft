@@ -21,8 +21,10 @@ const AT_ONCE = 200 // links of one question, as many as the server takes
 const SAID = 1000 // ms after which the reader hears what it waits for
 const MOST = 20_000 // ms for all pictures: what is not there by then is on the paper by its name
 
-/** What the `![[links]]` of a text show, as far as it was asked already. */
-export type Seen = Map<string, Shown | null>
+/** What the page has of the `![[links]]` of a text: what each shows, and the pictures that it showed, by
+ * the ids of their files. */
+export interface Seen { shown: Map<string, Shown | null>; pictures: Map<string, HTMLImageElement> }
+export const nothingSeen = (): Seen => ({ shown: new Map(), pictures: new Map() })
 interface Page {
   keeper: () => Keeper
   title: () => string
@@ -79,7 +81,7 @@ export function usePrinting({ keeper, title, document: of, read, seen, isMeant }
   async function print(): Promise<void> {
     if (paper?.phase === 'waiting') return
     done() // of a browser that said nothing as its dialog closed
-    const mine = put(new Map())
+    const mine = put(nothingSeen())
     if (!mine) return tell('The text is not open yet: print it once it shows.')
     const timers = [
       window.setTimeout(() => tell(`Getting the pictures of ${briefly(visible(title()))} for the paper…`), SAID),
@@ -151,20 +153,20 @@ function picturesFor({ level, id }: Keeper, known: Seen, signal: AbortSignal) {
       return place
     },
   }
-  const show = (link: string, shown: Shown | null) => (places.get(link) ?? []).map((place) => to(place, shownIn(place, level, shown, signal)))
+  const show = (link: string, shown: Shown | null) => (places.get(link) ?? []).map((place) => to(place, shownIn(place, level, shown, known.pictures, signal)))
   async function ask(links: string[]): Promise<void> {
     const { shown } = await post<{ shown: Record<string, Shown | null> }>(inLevel(level, 'documents', id, 'shown'), { links }, { signal })
     await Promise.all(links.flatMap((link) => show(link, shown[link] ?? null)))
   }
   function ready(): Promise<unknown> {
     const links = [...places.keys()]
-    const rest = links.filter((link) => !known.has(link))
+    const rest = links.filter((link) => !known.shown.has(link))
     const asked = Array.from({ length: Math.ceil(rest.length / AT_ONCE) }, (_, at) => ask(rest.slice(at * AT_ONCE, (at + 1) * AT_ONCE)))
-    return Promise.allSettled([...drawing, ...asked, ...links.filter((link) => known.has(link)).flatMap((link) => show(link, known.get(link) ?? null))])
+    return Promise.allSettled([...drawing, ...asked, ...links.filter((link) => known.shown.has(link)).flatMap((link) => show(link, known.shown.get(link) ?? null))])
   }
   return { by, without, ready }
 }
-async function shownIn(place: HTMLElement, level: string, shown: Shown | null, signal: AbortSignal): Promise<void> {
+async function shownIn(place: HTMLElement, level: string, shown: Shown | null, pictures: Seen['pictures'], signal: AbortSignal): Promise<void> {
   if (!shown) return place.append(' (nothing has that name)')
   const { id, title, is, kind, type, size, preset } = shown
   const name = visible(bareOf(title))
@@ -173,7 +175,10 @@ async function shownIn(place: HTMLElement, level: string, shown: Shown | null, s
   const out = inPlaceOf(shown)
   place.replaceChildren(out || `${name} (${visible(type ?? '')} · ${size})`)
   if (out || kind !== 'image') return
-  await onceSure()
+  const had = pictures.get(id)
+  if (had?.naturalWidth) return place.replaceChildren(copyOf(had, name))
+  await Promise.race([onceSure(), ended(signal)])
+  if (signal.aborted) return // it did not prove itself
   await pictureIn(place, { alt: name, src: inLevel(level, 'library', id, 'file') }, signal)
 }
 async function drawnIn(place: HTMLElement, drawn: Drawn, signal: AbortSignal): Promise<void> {
@@ -181,7 +186,16 @@ async function drawnIn(place: HTMLElement, drawn: Drawn, signal: AbortSignal): P
   const { kind, width, height, src } = drawn
   await pictureIn(place, { alt: `a drawing of the ${kind}`, width, height, src }, signal)
 }
-/** Have the picture in the place of its words, once the browser has it: at once, if it showed it before. */
+/** A picture that the page shows, once more: with no address, as a browser that prints waits for no proof. */
+function copyOf(picture: HTMLImageElement, name: string): HTMLCanvasElement {
+  const copy = window.document.createElement('canvas')
+  Object.assign(copy, { width: picture.naturalWidth, height: picture.naturalHeight })
+  copy.setAttribute('role', 'img')
+  copy.setAttribute('aria-label', name)
+  copy.getContext('2d')?.drawImage(picture, 0, 0)
+  return copy
+}
+/** Have the picture in the place of its words, once the browser has it: a drawing that it showed before, at once. */
 async function pictureIn(place: HTMLElement, about: Partial<HTMLImageElement>, signal: AbortSignal): Promise<void> {
   const picture = window.document.createElement('img')
   const isThere = await new Promise<boolean>((done) => {

@@ -61,7 +61,7 @@ const PROOFS: Record<string, RegExp> = {
   'screens/library/PreviewCard.vue': /at: picture, came \} = useProven\([^]*<img v-if="picture" :src="picture"/,
   'screens/library/FilePage.vue': /await beSure\(\)\s+const link = document\.createElement\('a'\)/,
   'screens/documents/embedded.ts': /onceSure\(\)\.then\(\(\) => \{ picture\.src = /,
-  'screens/documents/printing.ts': /await onceSure\(\)\s+await pictureIn\(place, \{ alt: name, src: /,
+  'screens/documents/printing.ts': /await Promise\.race\(\[onceSure\(\), ended\(signal\)\]\)\s+if \(signal\.aborted\) return\s+await pictureIn\(place, \{ alt: name, src: /,
 }
 /** An `import(` loads the console's own code. These ask for a proof first, and there is no other. */
 const LOADS = [/fromConsole\(\(\) => import\('[^']+'\)\)/g, /lazily\(async \(\) => \(await (?:import\('[^']+'\)|pages\(\))\)/g]

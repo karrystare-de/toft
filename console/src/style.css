@@ -1153,7 +1153,7 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
   .printed :is(thead, tbody) tr > * { padding: 3pt 5pt; border: 1px solid var(--line-strong); background: none; color: var(--ink); font-size: inherit; vertical-align: top; }
   .printed .is-right { text-align: right; }
   .printed .is-center { text-align: center; }
-  .printed img { max-width: 100%; max-height: 230mm; height: auto; break-inside: avoid; }
+  .printed :is(img, canvas) { max-width: 100%; max-height: 230mm; height: auto; break-inside: avoid; }
   .printed .address { color: var(--muted); font-size: 8.5pt; }
   .printed hr { border: 0; border-top: 1px solid var(--line-strong); }
 }

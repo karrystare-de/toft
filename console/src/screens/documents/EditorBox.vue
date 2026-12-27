@@ -22,7 +22,7 @@ import { useKept } from '../../visits'
 import type { Bringing } from './bringing'
 import type { Keeper } from './keeper'
 import { placeKept, usePlace } from './places'
-import { type Seen, usePrinting } from './printing'
+import { nothingSeen, usePrinting } from './printing'
 import type { Document } from './shapes'
 
 const props = defineProps<{
@@ -142,7 +142,7 @@ function goTo(heading: string): void {
   tell('The document has no section of that name any more.', { hint: 'Its text says what it is called now, or that it is gone.' })
 }
 useKey(() => 'intoText', focus, { does: () => (box.value === document.activeElement ? '' : 'Into the text') })
-const seen: Seen = new Map()
+const seen = nothingSeen()
 const { print } = usePrinting({
   keeper: () => props.keeper, title: () => props.title, document: () => props.document, seen,
   read: (by) => editor?.reading(by) ?? null,

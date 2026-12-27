@@ -47,8 +47,8 @@ export function useEmbedded({ level, id, sight, draw, seen }: Page): void {
       const said = Object.entries(shown)
       if (!said.length) return
       for (const [link, one] of said) {
-        known.set(link, drawnAs(level(), link, one, (to) => void router.push(to)))
-        seen.set(link, one)
+        known.set(link, drawnAs(level(), link, one, (to) => void router.push(to), seen))
+        seen.shown.set(link, one)
       }
       draw(new Map(known))
     },
@@ -58,12 +58,12 @@ export function useEmbedded({ level, id, sight, draw, seen }: Page): void {
   })
 }
 
-const drawnAs = (level: string, link: string, shown: Shown | null, open: Open): Drawn => ({
+const drawnAs = (level: string, link: string, shown: Shown | null, open: Open, seen: Seen): Drawn => ({
   same: JSON.stringify(shown ?? link),
-  make: () => (shown ? showing(level, shown, open) : line(`No file of the library is called ${briefly(visible(link.slice(3, -2)))}.`)),
+  make: () => (shown ? showing(level, shown, open, seen) : line(`No file of the library is called ${briefly(visible(link.slice(3, -2)))}.`)),
   ...presetDrawn(level, link, shown, open),
 })
-function showing(level: string, shown: Shown, open: Open): HTMLElement {
+function showing(level: string, shown: Shown, open: Open, seen: Seen): HTMLElement {
   const { id, title, is, kind, type, size, status } = shown
   const to = openIn(level, { id, type: is, kind, name: title, status })
   const page = link(to, open, '', 'Open it')
@@ -75,6 +75,7 @@ function showing(level: string, shown: Shown, open: Open): HTMLElement {
   const picture = Object.assign(document.createElement('img'), { alt: visible(bareOf(title)) })
   void onceSure().then(() => { picture.src = inLevel(level, 'library', id, 'file') })
   const around = link(to, open, 'cm-shows-picture', picture)
+  picture.addEventListener('load', () => seen.pictures.set(id, picture))
   picture.addEventListener('error', () => {
     const other = card()
     around.className = other.className
