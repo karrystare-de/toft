@@ -8,10 +8,11 @@ import type { Drawn, Known } from '../../editor/embeds'
 import { usePoll } from '../../poll'
 import { onceSure } from '../../recognise'
 import { visible } from '../../text'
+import { momentsIn } from '../../time'
 import { openIn } from '../artifacts/address'
 import { COLOURS, groupOf, signOf } from '../library/kinds'
 import { bareOf, briefly, inPlaceOf, type Shown } from '../library/shapes'
-import { line, link, type Open, part } from './parts'
+import { line, link, moment, type Open, part } from './parts'
 import { presetDrawn } from './preset'
 import type { Seen } from './printing'
 
@@ -69,7 +70,7 @@ function showing(level: string, shown: Shown, open: Open, seen: Seen): HTMLEleme
   const page = link(to, open, '', 'Open it')
   if (is !== 'library_file') return line(`${briefly(visible(title))} is no file of the library, so nothing of it shows here. `, page)
   const out = inPlaceOf(shown)
-  if (out) return line(sign(shown), part('span', `${out} `, page))
+  if (out) return line(sign(shown), part('span', ...momentsIn(out).map((words, at) => (at % 2 ? moment(words) : words)), ' ', page))
   const card = () => link(to, open, 'cm-shows-card', sign(shown), part('b', visible(bareOf(title))), part('span', `${type} · ${size}`))
   if (kind !== 'image') return card()
   const picture = Object.assign(document.createElement('img'), { alt: visible(bareOf(title)) })

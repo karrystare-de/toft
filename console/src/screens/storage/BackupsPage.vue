@@ -4,11 +4,11 @@
 import { computed, ref, shallowRef } from 'vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { labelOf, notActive } from '../../levels'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
 import CallBox from '../search/CallBox.vue'
 import type { Values } from '../search/form'
 import BackupPlan from './BackupPlan.vue'
@@ -87,7 +87,7 @@ const said = (operation: string) => (report: Record<string, unknown>): string =>
                 <span v-if="!backup.whole" class="pill is-partial" title="A file could not be copied, or a job’s files were not in place yet: the run that made it says which.">lacks {{ backup.left_out }}</span>
               </div>
             </td>
-            <td class="muted" :title="wholeMoment(backup.made_at)">{{ ago(backup.made_at) }}</td>
+            <td class="muted"><TimeOf :at="backup.made_at" /></td>
             <td>{{ humanSize(backup.bytes) }}</td>
             <td class="muted small">{{ holdsOf(backup) }}</td>
             <td>

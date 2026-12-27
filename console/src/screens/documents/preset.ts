@@ -5,10 +5,10 @@ import type { Drawn } from '../../editor/embeds'
 import { labelOf, pageIn } from '../../levels'
 import { statusLabel } from '../../status'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
+import { when, wholeMoment } from '../../time'
 import { openIn, openNamed } from '../artifacts/address'
 import { bareOf, briefly, type Card, type Shown } from '../library/shapes'
-import { line, link, type Open, part } from './parts'
+import { line, link, moment, type Open, part } from './parts'
 
 const NAMED = /^!\[\[\s*(?:personal:\s*)?preset:\s*(.*?)\s*\]\]$/ // a link that says itself what it names
 
@@ -30,7 +30,7 @@ export function presetDrawn(level: string, written: string, shown: Shown | null,
   if (!preset.operation) return { make: () => line(`The preset ${name} has no call to make: its save did not finish. `, page('Open it')) }
   if (!preset.runs) return { make: () => line(`The preset ${name} can’t run now. `, page('Its page says why')) }
   return {
-    same: JSON.stringify([shown, ago(preset.last_run_at)]), // the time goes on
+    same: JSON.stringify([shown, when(preset.last_run_at)]), // today's run is yesterday's one day on
     make: () => card(level, title, preset, page, open),
     between: () => line(`${name} is a preset: alone on a line it shows as a card with Run. `, page('Open it')),
   }
@@ -61,7 +61,7 @@ function lastRun(level: string, { last_status, last_run_at, last_run }: Card, op
   }
   const dot = part('span')
   dot.className = `cm-dot ran-${last_status.replace(/[^a-z_]/g, '')}`
-  const ran = link(pageIn(level, 'runs', last_run), open, 'cm-shows-ran', dot, `${visible(statusLabel(last_status))} ${ago(last_run_at)}`)
+  const ran = link(pageIn(level, 'runs', last_run), open, 'cm-shows-ran', dot, part('span', `${visible(statusLabel(last_status))} `, last_run_at ? moment(last_run_at) : ''))
   ran.title = `Its last run here: ${wholeMoment(last_run_at)}`
   return ran
 }

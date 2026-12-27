@@ -150,7 +150,7 @@ it('says in the form why one was not made, and keeps what was typed', async () =
 
 it('shows the trash, says when each goes for good, and brings one back', async () => {
   const page = await home('?status=trashed', { [AT]: DOCS.trash, [`${AT}/${OLD}`]: { ...DOCS.document, id: OLD, status: 'active' }, [`POST ${AT}/${OLD}/restore`]: () => undoneBy() })
-  expect(page.text).toContain('2027-01-21')
+  expect(page.text).toMatch(/21 Jan \d\d:\d\d/)
   const asked = page.of('/documents').length
   await page.click(page.button('Restore'))
   await page.click(page.button('Restore')) // twice: the second does nothing
@@ -488,7 +488,7 @@ it('goes on with a console that was started again, once its link was opened, and
   document.dispatchEvent(new Event('visibilitychange')) // the reader comes back from the tab of the link
   await settled()
   expect(now.text).toBe(`${TEXT} More. And more.`)
-  expect([page.all('.unkept'), page.the('.save-line', '').textContent]).toEqual([[], 'Saved just now · a version is kept when you pause'])
+  expect([page.all('.unkept'), page.the('.save-line', '').textContent]).toEqual([[], expect.stringMatching(/^Saved today \d\d:\d\d · a version is kept when you pause$/)])
 })
 
 it('takes what is typed along while a new document is made of it', async () => {
@@ -1094,7 +1094,7 @@ it('shows personal’s read-only in a tenant', async () => {
 
 it('shows one in the trash, which can be read and brought back under another title', async () => {
   const page = await show({ [`${AT}/${OLD}`]: DOCS.trashed, [`${AT}/${OLD}/versions`]: DOCS.versions, [`POST ${AT}/${OLD}/restore`]: {} }, OLD)
-  expect(page.text).toContain('In the trash. It can be restored until 2027-01-21')
+  expect(page.text).toMatch(/In the trash\. It can be restored until 21 Jan \d\d:\d\d, with its text/)
   expect(editor(page).state.readOnly).toBe(true)
   await page.click(page.button('Restore under another title'))
   await page.fill('Another title for it', 'New plan')

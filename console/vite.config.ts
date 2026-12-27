@@ -54,6 +54,9 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     assetsInlineLimit: 0,
     reportCompressedSize: false,
+    // the first of each with `light-dark(…)`, spring 2024: for older ones the build writes it out as two
+    // variables, whose value is one of the two only, and `lightOf` (src/colours.ts) needs the light one
+    cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'],
     // the notices of the packages in it, which their licences ask for in every copy
     license: { fileName: LICENCES },
   },

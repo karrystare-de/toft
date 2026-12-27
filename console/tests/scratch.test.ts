@@ -6,7 +6,7 @@ import { changed, notice } from '../src/notices'
 import { forgetGiven, givenOf, holdValues } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
 import type { LastText, Remembered, Typed } from '../src/screens/queries/shapes'
-import { timeOf } from '../src/screens/queries/yeses'
+import { when } from '../src/time'
 import { inPage } from '../src/undos'
 import { REAL } from './answers'
 import { typeIn } from './hands'
@@ -438,7 +438,7 @@ describe('production', () => {
     const page = await show(onProd())
     await run(page)
     expect(questions(page)).toEqual([expect.stringContaining('This reads production')])
-    expect(questions(page)[0]).toMatch(/runs on erp-prod without asking until \d\d:\d\d \(30 minutes\), or until you leave it/)
+    expect(questions(page)[0]).toMatch(/runs on erp-prod without asking until today \d\d:\d\d \(30 minutes\), or until you leave it/)
     expect(runs(page).at(-1)).toMatchObject({ said: false })
     await later(600)
     await page.press('Escape')
@@ -458,7 +458,7 @@ describe('production', () => {
     expect(runs(page).at(-1)).toMatchObject({ yes: 'Y1', said: true, profile: 'erp-prod' })
     expect(page.all('[role=grid]')).toHaveLength(1)
     const at = new Date(Date.now() + HALF_AN_HOUR)
-    expect(band(page)).toMatch(/^Production, open until \d\d:\d\d\. Runs on erp-prod do not ask until then, or until you leave this page\.\s*Ask again from now on/)
+    expect(band(page)).toMatch(/^Production, open until today \d\d:\d\d\. Runs on erp-prod do not ask until then, or until you leave this page\.\s*Ask again from now on/)
     expect(band(page)).toContain(`:${String(at.getMinutes()).padStart(2, '0')}.`)
     expect(page.all('.scratch-band.is-open')).toHaveLength(1)
     await later(60_000)
@@ -594,7 +594,7 @@ describe('production', () => {
       const until = Date.now() + minutes * 60_000
       server.yeses.set('Y1', until)
       await later(16_000)
-      expect(band(page)).toContain(`open until ${timeOf(until)}.`)
+      expect(band(page)).toContain(`open until ${when(until)}.`)
     }
     await later(5 * 60_000)
     expect(band(page)).toContain('The next run asks first')

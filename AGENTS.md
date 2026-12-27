@@ -209,6 +209,9 @@ QoL as a finding.**
 - Larger runs go in parallel with pytest-xdist: `-n logical --dist worksteal`. Each test has
   its own `tmp_path` and `TOFT_HOME`, so a test must not rely on another test's files or on a
   fixed port.
+- A test that stands still for three minutes is ended (`faulthandler_timeout`): a parallel run says
+  "worker crashed while running" with its name, and above that where each thread was. Find what it
+  waited for; give waits in tests a limit of their own.
 - CI runs the unit tests in parts, each on a runner of its own: twelve for Windows, ten
   for macOS, six for Linux. `--part I/N` (the root `conftest.py`) runs only the test files dealt to
   part I of N by their stored times in `tests/durations.json` (a file longer than a part's share

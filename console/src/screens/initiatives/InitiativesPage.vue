@@ -8,6 +8,7 @@ import ChoiceRow from '../../components/ChoiceRow.vue'
 import DraftLine from '../../components/DraftLine.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import LevelSquare from '../../components/LevelSquare.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useDraft } from '../../drafts'
 import { useFilters } from '../../filters'
@@ -105,7 +106,7 @@ async function opened(ended?: Started): Promise<void> {
     <template v-if="found">
       <div v-if="found.initiatives.length || found.counts.archived" class="row">
         <ChoiceRow v-model="status" name="Status" act="status" :choices="choices" chips />
-        <label v-if="inTenant" class="check"><input type="checkbox" :checked="withPersonal" @change="pick({ personal: withPersonal ? 'no' : '' })"><span class="level-dot personal" />Personal’s</label>
+        <label v-if="inTenant" class="check"><input type="checkbox" :checked="withPersonal" @change="pick({ personal: withPersonal ? 'no' : '' })"><LevelSquare :of="{ name: 'personal', colour: null }" plain />Personal’s</label>
         <label v-if="found.counts.archived || withOld" class="check"><input type="checkbox" :checked="withOld" @change="pick({ archived: withOld ? '' : 'yes' })">Archived ones, {{ found.counts.archived.toLocaleString('en') }}</label>
       </div>
       <EmptyState v-if="empty" :title="`No initiative in ${name} yet`">

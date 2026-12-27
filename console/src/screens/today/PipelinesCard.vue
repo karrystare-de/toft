@@ -4,10 +4,11 @@
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import { notActive, pageIn } from '../../levels'
 import { asItIs } from '../../looking'
 import { visible } from '../../text'
-import { ago } from '../../time'
+import { timed } from '../../time'
 import { openNamed } from '../artifacts/address'
 import { many } from '../tasks/tasks'
 import PartCard from './PartCard.vue'
@@ -23,7 +24,7 @@ const behind = computed(() => is.value?.behind ?? [])
 const shown = computed(() => (all.value ? behind.value : behind.value.slice(0, FIRST)))
 const TABLES = 3
 function newer({ newer: tables }: Behind): string {
-  const named = tables.slice(0, TABLES).map(({ table, at }) => (at ? `${visible(table)} (${ago(at)})` : visible(table)))
+  const named = tables.slice(0, TABLES).map(({ table, at }) => (at ? `${visible(table)} (${timed(at)})` : visible(table)))
   const more = tables.length - named.length
   return `Newer: ${named.join(', ')}${more ? ` and ${more} more` : ''}.`
 }
@@ -38,7 +39,7 @@ const cannot = (one: Behind) => notActive(props.level) ?? (one.last_status === '
         <RouterLink class="grow mono" :to="openNamed(level, 'pipeline', one.name)">{{ visible(one.name) }}</RouterLink>
         <KeyButton in-row="run" small :unavailable="cannot(one)" @press="emit('run', one.name)">Run…<span class="hidden">: pipeline {{ visible(one.name) }}</span></KeyButton>
       </div>
-      <p class="muted small">{{ [newer(one), first(one)].filter(Boolean).join(' ') }}</p>
+      <p class="muted small"><TimedWords :text="[newer(one), first(one)].filter(Boolean).join(' ')" /></p>
     </div>
     <div v-if="behind.length > FIRST" :data-rest="all ? undefined : ''"><KeyButton alike small @press="all = !all">{{ all ? 'Show fewer' : `Show ${behind.length - FIRST} more` }}</KeyButton></div>
     <template v-if="!behind.length && part.whole">

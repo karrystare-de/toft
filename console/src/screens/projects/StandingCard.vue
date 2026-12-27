@@ -3,10 +3,11 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { Issue } from '../../api'
+import TimeOf from '../../components/TimeOf.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import WarningList from '../../components/WarningList.vue'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
-import { ago, startedAt, wholeMoment } from '../../time'
 import { many, number } from '../lakes/words'
 import type { Project } from './shapes'
 import { askedOf, gitOf } from './words'
@@ -32,7 +33,7 @@ const rest = computed(() => (props.project.git?.changed ?? 0) - changes.value.le
         <span class="choices-name bare">{{ label }}</span>
         <template v-if="went">
           <WentWord :went="went" />
-          <span class="muted small" :title="wholeMoment(went.finished_at)">{{ ago(went.finished_at) }} · <RouterLink :to="pageIn(level, 'runs', went.run_id)">its run<span class="hidden"> ({{ label }})</span></RouterLink></span>
+          <span class="muted small"><TimeOf :at="went.finished_at" /> · <RouterLink :to="pageIn(level, 'runs', went.run_id)">its run<span class="hidden"> ({{ label }})</span></RouterLink></span>
         </template>
         <span v-else class="muted">not run by toft</span>
       </div>
@@ -53,10 +54,10 @@ const rest = computed(() => (props.project.git?.changed ?? 0) - changes.value.le
       <li v-if="rest > 0" class="muted">and {{ number(rest) }} more</li>
     </ul>
     <p class="small muted">
-      <template v-if="project.git?.last">Last commit <span class="mono">{{ visible(project.git.last.id) }}</span> <span :title="wholeMoment(project.git.last.at)">{{ startedAt(project.git.last.at) }}</span>: {{ visible(project.git.last.subject) }}<br></template>
+      <template v-if="project.git?.last">Last commit <span class="mono">{{ visible(project.git.last.id) }}</span> <TimeOf :at="project.git.last.at" />: {{ visible(project.git.last.subject) }}<br></template>
       <template v-if="project.port">Debug port <span class="mono">127.0.0.1:{{ project.port }}</span><br></template>
       <template v-if="project.outdated">
-        Newer releases: {{ askedOf(project.outdated) }} (<RouterLink :to="pageIn(level, 'runs', project.outdated.run_id)">its run<span class="hidden"> (newer releases)</span></RouterLink>)
+        Newer releases: <TimedWords :text="askedOf(project.outdated)" /> (<RouterLink :to="pageIn(level, 'runs', project.outdated.run_id)">its run<span class="hidden"> (newer releases)</span></RouterLink>)
         <span v-for="one in project.outdated.packages.slice(0, SHOWN)" :key="one.name" class="project-newer"><span class="mono">{{ visible(one.name) }}</span> {{ visible(one.installed) }} → {{ visible(one.newest) }}</span>
         <span v-if="project.outdated.packages.length > SHOWN">and {{ number(project.outdated.packages.length - SHOWN) }} more</span>
       </template>

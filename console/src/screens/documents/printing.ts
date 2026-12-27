@@ -11,7 +11,7 @@ import { labelOf } from '../../levels'
 import { tell } from '../../notices'
 import { onceSure } from '../../recognise'
 import { visible } from '../../text'
-import { wholeMoment } from '../../time'
+import { midnight, momentsIn } from '../../time'
 import { bareOf, briefly, inPlaceOf, type Shown } from '../library/shapes'
 import type { Keeper } from './keeper'
 import { part } from './parts'
@@ -127,7 +127,7 @@ function aboutOf(document: Document | null | undefined, { level, state }: Keeper
     labelOf(document?.level === 'personal' ? 'personal' : level),
     ...(document && document.status !== 'active' ? [document.status] : []),
     state.latest ? `version ${state.latest}${since}` : 'no version yet',
-    ...(document ? [`changed ${wholeMoment(document.updated_at).slice(0, 10)}`] : []),
+    ...(document ? [`changed ${midnight(new Date(document.updated_at))}`] : []),
   ].join(' · '))
 }
 
@@ -172,7 +172,8 @@ async function shownIn(place: HTMLElement, level: string, shown: Shown | null, p
   const name = visible(bareOf(title))
   if (is === 'preset') return place.replaceChildren(`Preset ${name}${preset?.operation ? ` (${visible(preset.operation)})` : ''}`)
   if (is !== 'library_file') return place.replaceChildren(name)
-  const out = inPlaceOf(shown)
+  // the day itself: on paper `tomorrow` is wrong a day later
+  const out = momentsIn(inPlaceOf(shown)).map((words, at) => (at % 2 ? midnight(new Date(words)) : words)).join('')
   place.replaceChildren(out || `${name} (${visible(type ?? '')} · ${size})`)
   if (out || kind !== 'image') return
   const had = pictures.get(id)

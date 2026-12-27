@@ -6,6 +6,7 @@ import { areBelow, besidesReport } from '../../brokenrows'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import WarningList from '../../components/WarningList.vue'
 import { visible } from '../../text'
 import { openNamed } from '../artifacts/address'
@@ -30,7 +31,7 @@ const emit = defineEmits<{ open: []; more: []; rows: [] }>()
       <span v-if="told.status === NEVER" class="pill is-quiet">not run</span>
       <StatusPill v-else :status="told.status" />
       <span class="grow" role="status">
-        <b>{{ visible(told.head) }}</b> {{ visible(told.text) }}
+        <b><TimedWords :text="visible(told.head)" /></b> <TimedWords :text="visible(told.text)" />{{ ' ' }}
         <template v-if="told.wrote.length">
           {{ told.wroteSaid }} <template v-for="(one, at) in told.wrote" :key="at">{{ at ? ', ' : '' }}<RouterLink class="mono" :to="openNamed(level, 'lake_table', one.table)">{{ visible(versionOf(one)) }}</RouterLink></template>.
         </template>

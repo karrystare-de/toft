@@ -4,9 +4,9 @@ import { computed, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import SaidWords from '../../components/SaidWords.vue'
 import StatusDot from '../../components/StatusDot.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { pageIn, withQuery } from '../../levels'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import PartCard from '../today/PartCard.vue'
 import type { Part } from './week'
 import WeekRows from './WeekRows.vue'
@@ -29,9 +29,9 @@ defineExpose({ box: () => card.value?.box })
           <div class="grow">
             <RouterLink class="plain strong" :to="pageIn(level, 'runs', run.run_id)">{{ visible(run.about ? `${run.operation} ${run.about}` : run.operation) }}</RouterLink>
             <div v-if="run.error" class="week-why small"><SaidWords :text="run.error" /></div>
-            <div v-if="run.ran_well" class="small">Ran well since, at <RouterLink :to="pageIn(level, 'runs', run.ran_well.run_id)">{{ startedAt(run.ran_well.at) }}</RouterLink>.</div>
+            <div v-if="run.ran_well" class="small">Ran well since, <RouterLink :to="pageIn(level, 'runs', run.ran_well.run_id)"><TimeOf :at="run.ran_well.at" /></RouterLink>.</div>
           </div>
-          <span class="muted small" :title="wholeMoment(run.ended_at ?? run.started_at)">{{ startedAt(run.ended_at ?? run.started_at) }}</span>
+          <TimeOf class="muted small" :at="run.ended_at ?? run.started_at" />
         </div>
       </template>
       <template #cut="{ many }">And <RouterLink :to="withQuery(pageIn(level, 'runs'), { status: 'failed' })">{{ many }} more among the runs</RouterLink>.</template>

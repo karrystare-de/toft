@@ -9044,6 +9044,21 @@ criteria of the tickets that were still open.
     is not in the table.
 - **The dark look follows the computer,** with a switch (light, dark, as the computer). JupyterLab
   inside the console follows it. A page of a document that is printed stays light.
+- **Colours have names** *(ticket 131)*, all in one file of the console, each with what it is for, and a
+  test refuses one that is written out anywhere else. Near-equal ones became one name. A text has a
+  contrast of 4.5 to 1 on its ground, and a sign 3 to 1. The dark look gives the same names other colours.
+- **A round dot is a run's** *(ticket 131)*: how it went, or that it goes on. What is Personal's has a lock
+  and its name in a tenant, an operation that changes things has a pen, one that asks twice says so in
+  words, and what was typed is kept (a tick), changed (a pen) or refused (a warning). So nothing is said
+  by a colour alone.
+- **A moment has one form** *(ticket 131)*: `today 09:58`, `yesterday 17:52`, `24 Dec 06:30`, and
+  `24 Dec 2025` when it is of another year and half a year away or more, with the whole of it on hover: in
+  January the runs of December keep their times, and nobody takes their days for the next ones. Seconds stand
+  on a run's page only. What goes on says how long beside it ("for 3h07m"). *(calls)*
+  "3 h ago" is not written any more: it gets wrong while a page is open, and two of them can't be
+  compared. Days before today keep their time, as the mockups' own function has it: a list of a night's
+  runs needs it. A planned hour, a day that something is due and a length keep their own words. The
+  terminal says the inputs of a pipeline in the same form (`toft pipeline list`).
 - **Levels are told apart:** each tenant has a number and a colour (see "Tenants"). The number stands on a
   small square of the colour, before its name in the switcher; the round dot is a run's alone. Its name, a
   line under the header and the tab's icon have the colour too. The icon is the tenant's letter, white on

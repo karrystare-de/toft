@@ -210,8 +210,8 @@ def test_the_page_draws_the_colours_that_toft_gives_in_the_same_order():
     """It offers those of its own list, and the first of either is a new tenant's. That the styles
     have each is held by console/tests/contrast.test.ts."""
     tones = (Path(__file__).parents[3] / "console/src/tones.ts").read_text("utf-8")
-    drawn = tones.split("export const TONES = {")[1].split("}")[0]
-    assert re.findall(r"(\w+): '#[0-9a-f]{6}'", drawn) == [*TenantColour]
+    drawn = tones.split("export const COLOURS = [")[1].split("]")[0]
+    assert re.findall(r"'(\w+)'", drawn) == [*TenantColour]
 
 
 def test_a_colour_there_is_not_or_for_personal_is_refused(real):

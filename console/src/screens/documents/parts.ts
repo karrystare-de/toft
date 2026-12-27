@@ -1,5 +1,6 @@
 // The parts that what a text shows is made of (`embedded.ts`, `preset.ts`): elements, as the editor
 // draws them in its own tree, where no component of the console reaches.
+import { when, wholeMoment } from '../../time'
 
 /** Opens an address of the console. */
 export type Open = (to: string) => void
@@ -9,6 +10,8 @@ export function part(tag: string, ...inside: (Node | string)[]): HTMLElement {
   element.append(...inside)
   return element
 }
+/** A moment as `TimeOf` shows it. */
+export const moment = (at: string): HTMLElement => Object.assign(part('time', when(at)), { title: wholeMoment(at) })
 /** One line in place of what is not there to show. */
 export function line(...inside: (Node | string)[]): HTMLElement {
   const element = part('span', ...inside)

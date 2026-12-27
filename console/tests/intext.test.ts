@@ -141,13 +141,14 @@ describe('what a text shows', () => {
       [`POST ${LEVEL}/documents/${ID}/shown`]: { shown: { ...SHOWN, '![[A decision]]': decision, '![[A design]]': { ...decision, id: 'DES', title: 'A design', kind: 'design' }, '![[orders]]': { ...decision, id: 'QRY', title: 'orders', is: 'query', kind: null, status: 'archived' } } },
     }))
     expect(shownIn(page).map((one) => one.textContent)).toEqual([
-      expect.stringMatching(/^CSV“old.csv” is in the trash until \w+ \d+ Jan( \d+)?\. Open it$/),
+      expect.stringMatching(/^CSV“old.csv” is in the trash until \d+ Jan \d\d:\d\d\. Open it$/),
       'PDFThe file of “Grants request” is missing. Open it',
       'No file of the library is called “Nobody”.',
       '“A decision” is no file of the library, so nothing of it shows here. Open it',
       '“A design” is no file of the library, so nothing of it shows here. Open it',
       '“orders” is no file of the library, so nothing of it shows here. Open it',
     ])
+    expect(shownIn(page)[0]?.querySelector('time')?.title).toMatch(/^2027-01-\d\d \d\d:\d\d:\d\d$/) // the whole moment, as on any page
     expect(shownIn(page).map((one) => one.querySelector('a')?.getAttribute('href'))).toEqual([
       `/l/acme/library/${SHOWN['![[old.csv]]']?.id}`, `/l/acme/library/${SHOWN['![[grants request]]']?.id}`, undefined, '/l/acme/documents/DOC', '/l/acme/design/DES', '/l/acme/artifacts/QRY',
     ])
@@ -195,7 +196,7 @@ describe('a preset that a text shows', () => {
     expect(card?.className).toContain('cm-shows-card')
     expect(card?.querySelector('b')?.textContent).toBe('nightly')
     expect(card?.textContent).toMatch(/^nightlystorage\.listsucceeded .+Run in acme…$/)
-    expect(linksOf(card)).toEqual([[expect.stringMatching(/^succeeded (just now|\d+ )/), `/l/acme/runs/${LAST}`], ['Run in acme…', '/l/acme/presets/nightly']])
+    expect(linksOf(card)).toEqual([[expect.stringMatching(/^succeeded (today|yesterday|\d+ [A-Z][a-z]{2}) \d\d:\d\d$/), `/l/acme/runs/${LAST}`], ['Run in acme…', '/l/acme/presets/nightly']])
     expect(card?.querySelector('.cm-dot')?.className).toContain('ran-success')
     expect(never?.textContent).toBe('count-foldersstorage.listnot run here yetRun in acme…')
   })

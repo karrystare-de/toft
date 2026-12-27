@@ -7,10 +7,11 @@ import DataGrid from '../../components/DataGrid.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import SaidWords from '../../components/SaidWords.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
-import { lasting, startedAt, wholeMoment } from '../../time'
+import { lasting } from '../../time'
 import { KEPT, type Shown, type Whole } from './rows'
 import SaveRows from './SaveRows.vue'
 
@@ -78,7 +79,7 @@ const openRun = () => router.push(pageIn(props.level, 'runs', props.now.runId ??
       <h2 aria-live="polite">{{ title }}</h2>
       <span class="muted small grow">
         <template v-if="now.state === 'opening'">Reading the first {{ now.ran.size }} rows from {{ visible(now.ran.from) }}.</template>
-        <template v-else>from {{ visible(now.ran.from) }}<span v-if="now.at" :title="wholeMoment(now.at.toISOString())">, read {{ startedAt(now.at.toISOString()) }}</span><template v-if="now.read">: {{ visible(now.read) }}</template></template>
+        <template v-else>from {{ visible(now.ran.from) }}<span v-if="now.at">, read <TimeOf :at="now.at" /></span><template v-if="now.read">: {{ visible(now.read) }}</template></template>
       </span>
       <KeyButton v-if="now.runId" act="openRun" @press="openRun">Open the run</KeyButton>
       <KeyButton v-if="now.state === 'opening'" act="stopReading" @press="emit('end')">Cancel</KeyButton>

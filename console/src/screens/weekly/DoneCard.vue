@@ -2,9 +2,10 @@
 // What got done in the week. A step is here by itself when its task is still open.
 import { computed, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
+import TimeOf from '../../components/TimeOf.vue'
 import { pageIn, withQuery } from '../../levels'
 import { openIn } from '../artifacts/address'
-import { closedDay, partOf, titleOf } from '../tasks/tasks'
+import { partOf, titleOf } from '../tasks/tasks'
 import PartCard from '../today/PartCard.vue'
 import type { Part } from './week'
 import WeekRows from './WeekRows.vue'
@@ -24,7 +25,7 @@ defineExpose({ box: () => card.value?.box })
             <RouterLink class="plain strong" :to="openIn(level, { id: task.id, type: 'task' })">{{ titleOf(task) }}</RouterLink>
             <div v-if="task.part_of" class="muted small">{{ partOf(task) }}</div>
           </div>
-          <span class="muted small">{{ closedDay(task, today) }}</span>
+          <TimeOf class="muted small" :at="task.closed_at" />
         </div>
       </template>
       <template #cut="{ many }">And <RouterLink :to="withQuery(pageIn(level, 'tasks'), { show: 'list' })">{{ many }} more in Tasks</RouterLink>.</template>

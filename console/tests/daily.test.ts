@@ -519,6 +519,14 @@ it('takes no change on an archived tenant, whose logs can still be read', async 
   expect(posted(none, '/daily/start')).toEqual([])
 })
 
+it('says of each running job when it began, and for how long it goes on', async () => {
+  const page = await show(undefined, { [`${AT}/runs`]: { runs: [{ ...REAL.run.running, started_at: '2026-12-22T11:53:00Z' }] } })
+  const said = () => page.the('aside', 'Running jobs').textContent
+  expect(said()).toMatch(/echo\.register\s*began (today|yesterday) \d\d:\d\d, for 3h07m/)
+  await later(60_000)
+  expect(said()).toContain(', for 3h08m')
+})
+
 it('says why a day can’t be shown, and leads to today', async () => {
   const page = await open('/l/acme/daily/someday', served(undefined, { [`${AT}/daily/someday`]: refused(400, 'INVALID_PARAMS', '`day` is no day', 'Type one.') }))
   expect(page.text).toContain('`day` is no day')

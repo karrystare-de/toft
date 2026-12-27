@@ -3,12 +3,12 @@
 import { get, inLevel } from '../../api'
 import { pageIn } from '../../levels'
 import AcrossLevels from '../../shell/AcrossLevels.vue'
-import { startedAt } from '../../time'
+import { timed } from '../../time'
 import type { State } from './shapes'
 
 async function count(level: string, signal: AbortSignal): Promise<string> {
   const { server } = await get<State>(inLevel(level, 'notebooks'), {}, signal)
-  return server ? `running since ${startedAt(server.since)}` : 'not running'
+  return server ? `running since ${timed(server.since)}` : 'not running'
 }
 </script>
 

@@ -3,7 +3,7 @@
 // reader hears when the counting starts and when it is done, not each number between.
 import { ref, watch } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
-import { ago, wholeMoment } from '../../time'
+import TimeOf from '../../components/TimeOf.vue'
 
 const props = defineProps<{ left: number; at: string | null }>()
 const emit = defineEmits<{ again: [] }>()
@@ -16,7 +16,7 @@ watch(() => props.left > 0, (counting, before) => {
 <template>
   <div class="row">
     <span v-if="left" class="muted small">{{ left }} size{{ left === 1 ? ' is' : 's are' }} being counted.</span>
-    <span v-else-if="at" class="muted small" :title="wholeMoment(at)">Counted {{ ago(at) }}.</span>
+    <span v-else-if="at" class="muted small">Counted <TimeOf :at="at" />.</span>
     <KeyButton act="countAgain" small :unavailable="left ? 'They are being counted' : null" @press="emit('again')">Count again</KeyButton>
     <span class="hidden" role="status">{{ said }}</span>
   </div>

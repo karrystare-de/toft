@@ -10,7 +10,7 @@ import { visible } from '../../text'
 import { useKept } from '../../visits'
 import DayPick from './DayPick.vue'
 import {
-  type AnySet, dueText, inInitiatives, inOrder, isClosed, isPersonals, kindOf, lower, many, MOST, partOf, PRIORITIES, type Priority, saidOfOne, type Seen, type Status,
+  type AnySet, dueText, inInitiatives, inOrder, isClosed, kindOf, lower, many, MOST, partOf, PRIORITIES, type Priority, saidOfOne, type Seen, type Status,
   STATUSES, type Task, titleOf, type What,
 } from './tasks'
 import TaskPill from './TaskPill.vue'
@@ -171,7 +171,7 @@ const about = (task: Task) => [
             <td class="tick"><input type="checkbox" :checked="picked.has(task.id) && !fixed(task)" :disabled="!!fixed(task)" :title="fixed(task) ?? undefined" :aria-label="`Select ${titleOf(task)}`" @change="pick(task)"></td>
             <td>
               <div class="named">
-                <LevelDot :personal="task.level === 'personal'" :read-only="isPersonals(task)" />
+                <LevelDot :personal="task.level === 'personal'" />
                 <RouterLink class="strong" :to="pageIn(level, 'tasks', task.id)">{{ titleOf(task) }}</RouterLink>
                 <span v-if="task.unsorted" class="pill is-quiet">unsorted</span>
               </div>

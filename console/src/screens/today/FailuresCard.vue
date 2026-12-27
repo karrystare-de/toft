@@ -7,12 +7,12 @@ import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import StatusDot from '../../components/StatusDot.vue'
-import { dayOfMoment } from '../../days'
+import TimeOf from '../../components/TimeOf.vue'
 import { notActive, pageIn, withQuery } from '../../levels'
 import { asItIs } from '../../looking'
 import { statusLabel } from '../../status'
 import { visible } from '../../text'
-import { ago, startedAt, wholeMoment } from '../../time'
+import { timed } from '../../time'
 import { useKept } from '../../visits'
 import { many } from '../tasks/tasks'
 import PartCard from './PartCard.vue'
@@ -38,7 +38,7 @@ const older = computed(() => shown.value.filter(({ older: is }) => is).map(({ ru
 /** Those that are behind "Show more", where nobody sees them. */
 const hidden = computed(() => runs.value.filter(({ older: is }) => is).length - older.value.length)
 const among = (status: string) => withQuery(pageIn(props.level, 'runs'), { status })
-const from = computed(() => (props.part.is?.older && props.part.is.back_to ? `since your visit of ${dayOfMoment(props.part.is.back_to)}` : 'last 3 days'))
+const from = computed(() => (props.part.is?.older && props.part.is.back_to ? `since your visit, ${timed(props.part.is.back_to)}` : 'last 3 days'))
 const called = ({ operation, about }: Failed) => visible(about ? `${operation} ${about}` : operation)
 const noted = (run: Failed) => `${run.operation}${run.about ? ` ${run.about}` : ''} ${statusLabel(run.status)}: `
 </script>
@@ -49,9 +49,9 @@ const noted = (run: Failed) => `${run.operation}${run.about ? ` ${run.about}` : 
       <div class="row tight">
         <StatusDot :status="run.status" />
         <RouterLink class="grow plain strong" :to="pageIn(level, 'runs', run.run_id)">{{ called(run) }}</RouterLink>
-        <span class="muted small" :title="wholeMoment(run.ended_at ?? run.started_at)">{{ ago(run.ended_at ?? run.started_at) }}</span>
+        <TimeOf class="muted small" :at="run.ended_at ?? run.started_at" />
       </div>
-      <p v-if="run.ran_well" class="small">Ran well since, at <RouterLink :to="pageIn(level, 'runs', run.ran_well.run_id)">{{ startedAt(run.ran_well.at) }}</RouterLink>.</p>
+      <p v-if="run.ran_well" class="small">Ran well since, <RouterLink :to="pageIn(level, 'runs', run.ran_well.run_id)"><TimeOf :at="run.ran_well.at" /></RouterLink>.</p>
       <p v-if="run.error" class="day-why small"><SaidWords :text="run.error" /></p>
       <div class="row tight">
         <KeyButton in-row="run" small :unavailable="busy" @press="emit('again', run.run_id)">Re-run<span class="hidden">: {{ called(run) }}</span></KeyButton>

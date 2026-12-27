@@ -182,6 +182,13 @@ describe('a document that is printed', () => {
     expect(printed[0]?.element.querySelector('pre')?.textContent).toBe('flowchart LR')
     expect(printed[0]?.paper).toContain('Not drawn: line 2: it has no arrows')
   })
+  it('says the day until which a file is in the trash, as `tomorrow` is wrong a day later', async () => {
+    const DAY = 86_400_000
+    const page = await show('![[whiteboard.png]]', { [`POST ${AT}/documents/${ID}/shown`]: ({ body }: Asked) => ({ shown: Object.fromEntries((body as { links: string[] }).links.map((link) => [link, { ...FILES[link], status: 'trashed', restore_by: new Date(Date.now() + DAY).toISOString() }])) }) })
+    await byMenu(page)
+    await settled()
+    expect(printed[0]?.paper).toMatch(/“whiteboard\.png” is in the trash until 20\d\d-\d\d-\d\d\./)
+  })
   it('by the browser’s own key has the pictures that were there already, and says how many were not', async () => {
     const page = await show('![[whiteboard.png]]\n\nWords')
     await browser()
@@ -301,6 +308,7 @@ it('on paper there is the document alone, light, and no heading at the foot of a
   const part = css.split('\n/* a document on paper */\n')[1]?.split(/\n\/\* [^\n]*\*\/\n/)[0] ?? ''
   expect(part).toMatch(/^\.printed \{ display: none; \}/)
   expect(part).toMatch(/@media print \{/)
+  expect(part).toMatch(/:root:has\(> body > \.printed\) \{ color-scheme: light; \}/) // whose names have two colours take the light one
   expect(part).toMatch(/body:has\(> \.printed\) > :not\(\.printed\) \{ display: none !important; \}/)
   expect(part).toMatch(/:is\(h1, h2, h3, h4, h5, h6\)[^{]*\{[^}]*break-after: avoid;/)
   expect(part).toMatch(/thead \{ display: table-header-group; \}/)

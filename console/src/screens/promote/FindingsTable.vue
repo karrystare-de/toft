@@ -61,8 +61,8 @@ function put(row: Row): void {
       <table class="found" :class="{ 'by-file': many }">
         <thead><tr><th scope="col">What</th><th scope="col">Line</th><th scope="col">What matched</th><th scope="col">Put this in its place</th></tr></thead>
         <tbody>
-          <tr v-for="(row, at) in rows" :key="at" :class="{ stale: !row.left }">
-            <td><span class="pill is-failed">{{ kindOf(row.finding.kind).label }}</span></td>
+          <tr v-for="(row, at) in rows" :key="at" :class="{ 'is-past': !row.left }">
+            <td><span class="pill" :class="row.left ? 'is-failed' : 'is-quiet'">{{ kindOf(row.finding.kind).label }}</span></td>
             <td>
               <KeyButton v-if="row.whole" alike look="bare" class="mono line-link" @press="emit('line', row.finding)">
                 <span class="hidden">Show line </span><template v-if="many">{{ visible(row.finding.part) }}:</template>{{ row.line }}
