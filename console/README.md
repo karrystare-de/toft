@@ -305,6 +305,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   every address to find one, and any other letter alone. A form's keys, such as its Enter and Esc,
   are its own (`useOwnKeys()`), and a dialog over the page takes them all (`useOwnKeys(true)`;
   `FormBox` is one with fields).
+- **What only a screen reader says of a name** is in a `<span class="hidden">`, with the space before it:
+  `Remove <span class="hidden">{{ visible(name) }}</span>`. A space inside, before the `{{`, Vue drops.
+  `tests/hiddenwords.test.ts` finds one that runs into the word beside it.
 - **`Del` is the page's only where the page's own thing has the focus**, or nothing has: the element with
   that thing's title and buttons is marked `data-del`. In a list, a card, a panel, a text, on a tab and on
   a link it does nothing, as a person who presses it there means another thing. `tests/inside.test.ts`

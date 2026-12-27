@@ -92,8 +92,8 @@ const said = (operation: string) => (report: Record<string, unknown>): string =>
             <td class="muted small">{{ holdsOf(backup) }}</td>
             <td>
               <div v-if="!notActive(level)" class="row ends">
-                <KeyButton alike small :unavailable="going" @press="ask('restore', `Restore ${visible(backup.name)}?`, { name: backup.name }, backup.whole ? [] : ['incomplete'])">Restore…<span class="hidden"> {{ visible(backup.name) }}</span></KeyButton>
-                <KeyButton v-if="backup.replaced || backup.elsewhere" alike small look="danger" :unavailable="going" @press="ask('delete', `Delete ${visible(backup.name)}?`, { name: backup.name })">Delete…<span class="hidden"> {{ visible(backup.name) }}</span></KeyButton>
+                <KeyButton alike small :unavailable="going" @press="ask('restore', `Restore ${visible(backup.name)}?`, { name: backup.name }, backup.whole ? [] : ['incomplete'])">Restore… <span class="hidden">{{ visible(backup.name) }}</span></KeyButton>
+                <KeyButton v-if="backup.replaced || backup.elsewhere" alike small look="danger" :unavailable="going" @press="ask('delete', `Delete ${visible(backup.name)}?`, { name: backup.name })">Delete… <span class="hidden">{{ visible(backup.name) }}</span></KeyButton>
               </div>
             </td>
           </tr>

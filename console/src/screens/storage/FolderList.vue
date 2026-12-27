@@ -86,7 +86,7 @@ const crumbs = computed(() => {
           </td>
           <td>{{ sizeOf(entry) }}</td>
           <td class="muted" :title="wholeMoment(entry.modified)">{{ ago(entry.modified) }}</td>
-          <td v-if="!fixed"><KeyButton v-if="!entry.why" alike small look="danger" @press="emit('trash', pathOf(entry))">Trash…<span class="hidden"> {{ visible(entry.name) }}</span></KeyButton></td>
+          <td v-if="!fixed"><KeyButton v-if="!entry.why" alike small look="danger" @press="emit('trash', pathOf(entry))">Trash… <span class="hidden">{{ visible(entry.name) }}</span></KeyButton></td>
         </tr>
       </tbody>
     </table>

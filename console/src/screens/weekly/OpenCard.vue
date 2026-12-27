@@ -115,7 +115,7 @@ defineExpose({ box: () => card.value?.box })
           </div>
           <DuePill :task="task" :today="today" />
           <KeyButton in-row="giveDay" small :unavailable="stopped" @press="askDay(task)">Plan…<span class="hidden">: give {{ titleOf(task) }} a day</span></KeyButton>
-          <KeyButton in-row="drop" small :unavailable="stopped" @press="emit('drop', [task])">Drop<span class="hidden"> {{ titleOf(task) }}</span></KeyButton>
+          <KeyButton in-row="drop" small :unavailable="stopped" @press="emit('drop', [task])">Drop <span class="hidden">{{ titleOf(task) }}</span></KeyButton>
         </div>
       </template>
     </WeekRows>
@@ -129,7 +129,7 @@ defineExpose({ box: () => card.value?.box })
               <div class="muted small" :title="wholeMoment(one.captured)">{{ visible(one.kind) }}, captured {{ ago(one.captured) }}</div>
             </div>
             <KeyButton in-row="giveDay" small :unavailable="canBeOther(one) ? stopped : 'A file stays a file: sort it in the Inbox'" @press="askTaskDay(one)">Plan…<span class="hidden">: make {{ visible(one.name) }} a task for a day</span></KeyButton>
-            <KeyButton in-row="remove" small :unavailable="stopped" @press="emit('remove', one)">Delete<span class="hidden"> {{ visible(one.name) }}</span></KeyButton>
+            <KeyButton in-row="remove" small :unavailable="stopped" @press="emit('remove', one)">Delete <span class="hidden">{{ visible(one.name) }}</span></KeyButton>
           </div>
         </template>
       </WeekRows>

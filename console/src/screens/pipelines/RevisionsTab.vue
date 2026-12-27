@@ -110,8 +110,8 @@ const whatOf = ({ what, before: was, after }: Change) =>
         <p class="muted" role="status">{{ diff.changes.length ? many(diff.changes.length, 'change') : 'Nothing changed between them.' }}</p>
         <div v-for="(one, at) in diff.changes" :key="at" class="rev-change">
           <div class="rev-change-what"><b v-if="one.step" class="mono">{{ visible(one.step) }}</b> {{ whatOf(one) }}</div>
-          <div v-if="one.before !== null" class="rev-change-side is-removed"><span aria-hidden="true">−</span><span class="hidden">before</span><span>{{ visible(one.before) }}</span></div>
-          <div v-if="one.after !== null" class="rev-change-side is-added"><span aria-hidden="true">+</span><span class="hidden">after</span><span>{{ visible(one.after) }}</span></div>
+          <div v-if="one.before !== null" class="rev-change-side is-removed"><span aria-hidden="true">−</span><span class="hidden">before: </span><span>{{ visible(one.before) }}</span></div>
+          <div v-if="one.after !== null" class="rev-change-side is-added"><span aria-hidden="true">+</span><span class="hidden">after: </span><span>{{ visible(one.after) }}</span></div>
         </div>
       </template>
       <p v-else class="muted" role="status">Comparing them…</p>
