@@ -6,10 +6,10 @@ import type { Issue } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import { plus } from '../../days'
+import { bindIn } from '../../editor/sqlwords'
 import { midnight } from '../../time'
 import { type BindKind, isGiven, KINDS, NOT_GIVEN, type Sent, sent, type Typed } from './binds'
 import { fieldsFor, givenOf } from './given'
-import { bindIn } from './shapes'
 
 const props = defineProps<{
   level: string

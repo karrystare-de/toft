@@ -2,7 +2,8 @@
 import { EditorView } from '@codemirror/view'
 import { afterEach, expect, it } from 'vitest'
 import { type Editor, openEditor } from '../src/editor/editor'
-import { COLOURED_MAX, piecesOf } from '../src/editor/sql'
+import { piecesOf } from '../src/editor/sql'
+import { COLOURED_MAX } from '../src/editor/tokens'
 
 const kinds = (sql: string, engine = 'oracle') => piecesOf(sql, engine).map(({ from, to, kind }) => [sql.slice(from, to), kind])
 

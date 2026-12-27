@@ -1,7 +1,7 @@
 // Screen 21, Queries: the library, a query with its text and revisions, and the rows it gives.
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { COLOURED_MAX } from '../src/editor/sql'
+import { COLOURED_MAX } from '../src/editor/tokens'
 import { ROW } from '../src/grid'
 import { start } from '../src/levels'
 import { hide, notice } from '../src/notices'
@@ -14,6 +14,7 @@ import { beside } from '../src/tabs'
 import { visible } from '../src/text'
 import type { Run } from '../src/undos'
 import { REAL } from './answers'
+import { pressIn, typeIn } from './hands'
 import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 afterEach(() => {
@@ -2139,7 +2140,7 @@ it('the keys of the box stand under it: those that do something there', async ()
   const keys = (page: ShownPage) => page.all('.sql-keys').map((line) => [...line.querySelectorAll('.keys')].map((one) => [...one.children].map((key) => key.textContent).join('+')))
   let page = await edit(served(said.rows.opened).answers)
   await editorOf(page)
-  expect(keys(page)).toEqual([['Ctrl+Enter', 'Ctrl+/', 'Ctrl+]', 'Ctrl+[', 'F6', 'Tab']])
+  expect(keys(page)).toEqual([['Ctrl+Enter', 'Ctrl+Space', 'Ctrl+/', 'Ctrl+]', 'Ctrl+[', 'F6', 'Tab']])
   expect(page.all('.sql-keys .keys[aria-hidden]')).toEqual([]) // no button beside them says them
   close()
   page = await open('/l/acme/queries/personal%3Adays', { [`${AT}/query/personal%3Adays`]: said.query['personal:days'] })
@@ -2149,7 +2150,64 @@ it('the keys of the box stand under it: those that do something there', async ()
   page = await open('/l/acme/queries', LIBRARY)
   await page.press('Alt+N')
   await editorOf(page)
-  expect(keys(page)).toEqual([['Ctrl+/', 'Ctrl+]', 'Ctrl+[', 'Tab']])
+  expect(keys(page)).toEqual([['Ctrl+Space', 'Ctrl+/', 'Ctrl+]', 'Ctrl+[', 'Tab']])
+})
+describe('the names that the box offers', () => {
+  const offered = (editor: EditorView) => [...editor.dom.querySelectorAll('.cm-names [role=option]')].map((row) => `${row.firstChild?.textContent} (${row.lastChild?.textContent})`)
+  const line = (page: ShownPage) => page.all('.sql-names').map((one) => one.textContent)
+  const end = (editor: EditorView) => { editor.focus(); editor.dispatch({ selection: { anchor: editor.state.doc.length } }) }
+  it('are SQL’s, the text’s, its values’ and the last result’s', async () => {
+    const { page } = await runs(said.rows.opened)
+    expect(line(page)).toEqual(['SQL words, the names in the text, and the columns of the last result'])
+    const editor = await editorOf(page)
+    end(editor)
+    await typeIn(editor, ' and not')
+    expect(offered(editor)).toEqual(expect.arrayContaining(['note (last result)', 'not (SQL word)']))
+    await typeIn(editor, 'e = :')
+    expect(offered(editor)).toEqual([':region (value)'])
+    expect(page.of('/scratch/names')).toEqual([])
+  })
+  it('are the last result’s while the profile is picked that it came from', async () => {
+    const { page } = await runs(said.rows.opened)
+    const [first = '', second = ''] = [...field(page, 'Profile').querySelectorAll('option')].map(({ value }) => value)
+    expect([line(page)[0]?.includes('last result'), !!second]).toEqual([true, true])
+    await page.fill('Profile', second)
+    expect(line(page)).toEqual(['SQL words, and the names in the text'])
+    await page.fill('Profile', first)
+    expect(line(page)[0]).toContain('last result')
+  })
+  it('are none of another profile’s when its first run is refused', async () => {
+    const { page, cursor } = await runs(said.rows.opened)
+    const [first = '', second = ''] = [...field(page, 'Profile').querySelectorAll('option')].map(({ value }) => value)
+    await page.fill('Profile', second)
+    cursor.now = { ...said.rows.failed, state: 'ended', how: 'failed', error: { code: 'NO_SUCH_COLUMN', message: 'line 1: regin: there is no such column', hint: '' } }
+    await page.press('Ctrl+Enter')
+    await later(200)
+    expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain('regin')
+    expect(line(page)).toEqual(['SQL words, and the names in the text'])
+    await page.fill('Profile', first)
+    expect(line(page)[0]).toContain('last result')
+  })
+  it('are none where it is only read', async () => {
+    const page = await open('/l/acme/queries/personal%3Adays', { [`${AT}/query/personal%3Adays`]: said.query['personal:days'] })
+    await editorOf(page)
+    expect(line(page)).toEqual([])
+  })
+  it('in a form: Esc closes the list, and the form only after that; Tab goes on in the form', async () => {
+    const page = await open('/l/acme/queries', LIBRARY)
+    await page.press('Alt+N')
+    const editor = await editorOf(page)
+    end(editor)
+    await typeIn(editor, 'sel')
+    expect([offered(editor), line(page)]).toEqual([['select (SQL word)'], ['SQL words, and the names in the text']])
+    expect(pressIn(editor, 'Tab')).toBe(false)
+    expect(pressIn(editor, 'Escape')).toBe(true)
+    await settled()
+    expect([offered(editor), page.all('dialog').length, editor.state.doc.toString()]).toEqual([[], 1, 'sel'])
+    pressIn(editor, 'Escape')
+    await settled()
+    expect(page.all('dialog')).toEqual([])
+  })
 })
 it('a text is read as the engine that is picked for it has it', async () => {
   const page = await open('/l/acme/queries', LIBRARY)

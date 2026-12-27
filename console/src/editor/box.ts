@@ -7,9 +7,9 @@ import {
 import { Decoration, type DecorationSet, EditorView, GutterMarker, gutterLineClass, keymap } from '@codemirror/view'
 import type { Issue } from '../api'
 import { textOf } from './exact'
-import { COLOURED_MAX, read } from './sql'
+import { read } from './sql'
 import { type Statement, statementAt, statementsOf } from './statements'
-import { tokensOf } from './tokens'
+import { COLOURED_MAX, tokensOf } from './tokens'
 
 // -- its keys ---------------------------------------------------------------------------------
 
@@ -185,7 +185,8 @@ interface Sent {
   /** Whether its reader has moved the cursor since. */
   moved: boolean
 }
-const sending = StateEffect.define<{ from: number; to: number }>()
+/** What is sent now, as a run begins. */
+export const sending = StateEffect.define<{ from: number; to: number }>()
 const wrongs = StateEffect.define<{ from: number; to: number } | null>()
 
 /** What was sent the last time, wherever it is now; null once it was changed. */

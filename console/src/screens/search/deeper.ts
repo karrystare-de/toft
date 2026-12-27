@@ -5,7 +5,7 @@
 import { computed, onBeforeUnmount, ref, type ShallowRef, shallowRef, watch } from 'vue'
 import { type Failure, failureOf, get, inLevel, type Issue, type Query, warningsOf } from '../../api'
 import { bare, marked, type Piece, piecesOf } from '../../marks'
-import { usePoll } from '../../poll'
+import { untilNextLook, usePoll } from '../../poll'
 import { midnight, timed } from '../../time'
 import { isToldBy, openIn, openNamed } from '../artifacts/address'
 import type { Hit } from '../artifacts/shapes'
@@ -52,12 +52,6 @@ function grown(before: readonly DeepHit[], now: readonly DeepHit[], most: number
   return [...before, ...now.filter((hit) => !has.has(keyOf(hit)))].slice(0, most)
 }
 
-const REST = 100 // ms between two looks at tables, each of which takes the server up to 300
-const rest = (signal: AbortSignal) => new Promise<void>((done) => {
-  const timer = window.setTimeout(done, REST)
-  signal.addEventListener('abort', () => { clearTimeout(timer); done() }, { once: true })
-})
-
 /** Ask one of them for what `asked` gives, anew when that is another; null: for nothing. */
 function useOne(from: From, level: () => string | null, asked: () => Question | Record<string, never> | null): ShallowRef<Told> {
   const told = shallowRef(NOTHING)
@@ -75,7 +69,7 @@ function useOne(from: From, level: () => string | null, asked: () => Question | 
           last = { ...last, ...more, artifacts: grown(last.artifacts, artifacts, Number(question.limit)), warnings: warningsOf(signal) }
           if (isAll(last) || signal.aborted) return last
           told.value = last
-          await rest(signal)
+          await untilNextLook(signal)
           if (signal.aborted) return last
         }
       } catch (error) {
