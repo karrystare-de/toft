@@ -98,6 +98,7 @@ export const ALONE = {
   rowsAndBack: 'F6', summarize: 'Alt+S', setContract: 'Alt+S', openBad: 'Alt+O',
   fromQuery: 'Alt+S', fromFile: 'Alt+F', // what a new pipeline reads
   runOn: 'Alt+P', openForm: 'Alt+G', askAgain: 'Alt+W', // the Scratch page's
+  queryIt: 'Alt+P', // and the way to it from a lake's table
   // projects and runtimes
   lint: 'Alt+L', reset: 'Alt+W', approve: 'Alt+K',
   install: 'Alt+P', downloadAhead: 'Alt+L',

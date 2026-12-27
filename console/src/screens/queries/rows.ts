@@ -47,6 +47,8 @@ export interface Shown {
   idle: number
   error: Issue | null
   runId: string | null
+  /** The lake tables that the statement names, each with the version that was read. */
+  read: string | null
   columns: Column[]
   rows: Cell[][]
   /** The batch each row came in, and its place there: what a cut cell is asked for by. */
@@ -85,7 +87,7 @@ export function useRows(level: () => string, left: () => void) {
     }
     leave()
     shown.value = {
-      ran: typeof ran === 'function' ? ran(begun) : ran, cursor: begun.started, state: 'opening', how: null, idle: 0, error: null, runId: null, columns: [], rows: [], places: [],
+      ran: typeof ran === 'function' ? ran(begun) : ran, cursor: begun.started, state: 'opening', how: null, idle: 0, error: null, runId: null, read: null, columns: [], rows: [], places: [],
       before: 0, batches: 0, at: null, unreached: null, gone: false,
     }
     look(0)
@@ -132,7 +134,7 @@ export function useRows(level: () => string, left: () => void) {
       ...now,
       // the server has a batch that did not come with this answer: it is on its way still
       state: !fresh && told.batches > now.batches ? 'reading' : told.state,
-      how: told.how, idle: told.idle_s, error: told.error && (now.ran.placed?.(told.error) ?? told.error), runId: told.run_id ?? now.runId,
+      how: told.how, idle: told.idle_s, error: told.error && (now.ran.placed?.(told.error) ?? told.error), runId: told.run_id ?? now.runId, read: told.read ?? now.read,
       columns: fresh && !now.columns.length ? fresh.columns : now.columns,
       rows: over ? rows.slice(over) : rows, places: over ? places.slice(over) : places, before: now.before + over,
       batches: fresh ? fresh.number : now.batches, at: now.at ?? (fresh ? new Date() : null), unreached: null,
