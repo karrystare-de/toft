@@ -4,8 +4,11 @@ values layered default < profile < call on each engine."""
 
 from __future__ import annotations
 
+import os
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -200,6 +203,25 @@ def _wal_database(path: Path) -> Path:
     return path
 
 
+def _write(file: Path, *statements: str) -> None:
+    """What another program does to the database `file`: `statements`, and it closes it."""
+    writer = sqlite3.connect(file, isolation_level=None)
+    for statement in statements:
+        writer.execute(statement)
+    writer.close()
+
+
+def _meanwhile(monkeypatch, act: Callable[[], Any]) -> None:
+    """`act` runs while the next `db.list` has the file open."""
+    listed = reports.list_report
+
+    def then(*args: Any, **kwargs: Any) -> Any:
+        act()
+        return listed(*args, **kwargs)
+
+    monkeypatch.setattr(reports, "list_report", then)
+
+
 def _folder(path: Path) -> list[tuple[str, int, int]]:
     """What is in `path`'s folder: each file's name, size and last change."""
     return sorted((f.name, f.stat().st_size, f.stat().st_mtime_ns) for f in path.parent.iterdir())
@@ -244,17 +266,40 @@ def test_a_file_changed_while_it_is_read_is_refused(s, tmp_path, monkeypatch):
     and new: the read is refused, to run again."""
     wal = _wal_database(tmp_path / "theirs" / "w.db")
     add_profile(s, "wal", "sqlite", settings={"path": str(wal)})
-    listed = reports.list_report
-
-    def written_meanwhile(*args, **kwargs):
-        with sqlite3.connect(wal) as writer:
-            writer.execute("CREATE TABLE later (c)")
-        writer.close()
-        return listed(*args, **kwargs)
-
-    monkeypatch.setattr(reports, "list_report", written_meanwhile)
+    _meanwhile(monkeypatch, lambda: _write(wal, "CREATE TABLE later (c)"))
     error = failed(s.dispatch("db.list", profile="wal"), "DB_CHANGED")
     assert str(wal) not in error.message + error.hint
+
+
+@pytest.mark.parametrize("mode", ["DELETE", "WAL"])
+def test_a_change_within_a_step_of_the_disk_s_clock_is_refused(
+    s, tmp_path, monkeypatch, coarse_disk, mode
+):
+    """The file has the size and the time it had, on a disk that keeps times in whole seconds."""
+    file = _wal_database(tmp_path / "theirs" / "w.db")
+    _write(file, f"PRAGMA journal_mode={mode}", "INSERT INTO t VALUES ('old')")
+    coarse_disk.keep_time(file)
+    add_profile(s, "theirs", "sqlite", settings={"path": str(file)})
+    _meanwhile(monkeypatch, lambda: (_write(file, "UPDATE t SET a = 'new'"),
+                                     coarse_disk.keep_time(file)))  # fmt: skip
+    failed(s.dispatch("db.list", profile="theirs"), "DB_CHANGED")
+    assert coarse_disk.waited == [1.5]
+
+
+def test_a_change_with_the_time_put_back_is_refused(s, tmp_path, monkeypatch):
+    """SQLite counts its writes in the file itself, but for one in WAL mode."""
+    file = _wal_database(tmp_path / "theirs" / "w.db")
+    _write(file, "PRAGMA journal_mode=DELETE", "INSERT INTO t VALUES ('old')")
+    was = file.stat()
+    add_profile(s, "theirs", "sqlite", settings={"path": str(file)})
+
+    def put_back() -> None:
+        _write(file, "UPDATE t SET a = 'new'")
+        os.utime(file, ns=(was.st_atime_ns, was.st_mtime_ns))
+        assert file.stat().st_size == was.st_size
+
+    _meanwhile(monkeypatch, put_back)
+    failed(s.dispatch("db.list", profile="theirs"), "DB_CHANGED")
 
 
 @pytest.mark.parametrize(

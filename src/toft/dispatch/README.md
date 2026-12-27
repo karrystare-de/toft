@@ -790,6 +790,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `INVALID_PARAMS` | `path_under` is a folder no file could match: `..`, a drive or a leading `/`, read as storage reads a path in a scope (`relative_parts`; or not text). |
 | `INVALID_NAME` | A folder name in `path_under` breaks Windows' name rule (`core.names.WINDOWS_NAME_RULE`: a forbidden character, a dot or a space at the end, a device name, more than 255 bytes). The message names the folder by its place, never by its text. |
 | `UNEXPECTED_ERROR` | A `plan()` hook raised something other than a `HandlerError`. The message names the exception's type and the operation only, never the exception's text, which could hold a secret. |
+| `PATH_TOO_LONG` | A `plan()` hook or a handler met a path longer than the system allows, and said nothing of its own about it: Windows' long paths are off. The hint says how to turn them on. |
 | `TENANT_ARCHIVED` | In an archived tenant, a planned child or deferred write is not S0. |
 | `STAGE_WITHOUT_TEMP` | `stage` was called on a call that has no temp scope (an explain plan, or a planner made without one). |
 | `NO_EXECUTOR` | `stage` was called and no module provides an executor, so there is no temp scope to stage into. |
@@ -949,9 +950,9 @@ A value that begins in main's words and ends in the job's is taken out whole. In
 value stands in is kept in no history or log, not in part either: `orders_<redacted>.csv` beside a
 `to_name` of `orders_{date}.csv` would say which value it was. That holds for each run of the call
 (the plan's `storage.path`, the write) and for what a refusal says (`FILE_EXISTS`), and for the
-folder too (`mark_names`). What the call returns has the names, in its `files` and its errors. One
-name stays in part: a name only the job knew, in what the job itself says of it, which reaches
-main scrubbed as all it sends.
+folder too (`mark_names`), and for what is left of a name in `VALUE_IN_FILE_NAME`. What the call returns has
+the names, in its `files` and its errors. One name stays in part: a name only the job knew, in what
+the job itself says of it, which reaches main scrubbed as all it sends.
 
 Back in main, `apply_result(context, ticket, result)` takes the envelope against the ticket
 main planned, and trusts nothing else:
@@ -1333,8 +1334,9 @@ since a plan reads the profile's secret before the operation's `plan()` runs.
   params.outside)`, a read-only `ScopedPath`. The Dispatcher already checked the path when it
   bound it (`INSIDE_TOFT_HOME`, `OTHER_TENANT_PATH`, a link that leads out,
   `HARD_LINKED_FILE`) and copy_in checks it again. The file's identity, size and change time
-  are compared before and after the copy: a file written to or replaced meanwhile is
-  `SOURCE_CHANGED`, never read torn. A folder is `OUTSIDE_NOT_A_FILE`, no file
+  are compared before and after the copy, which begins once a write would show in them
+  (`toft.core.paths.at_rest`): a file written to or replaced meanwhile is `SOURCE_CHANGED`,
+  never read torn. A folder is `OUTSIDE_NOT_A_FILE`, no file
   `FILE_NOT_FOUND` (`files.validate_outside`, which a plugin's `plan()` calls too, so a dry run
   or explain, which copy nothing, refuse them alike), no executor the Dispatcher's own
   `NO_EXECUTOR`. A fetch source stages in `stage_source`.

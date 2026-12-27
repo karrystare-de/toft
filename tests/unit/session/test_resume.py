@@ -25,6 +25,7 @@ import toft
 from toft import modules
 from toft.core.errors import HandlerError
 from toft.core.ids import new_id
+from toft.core.paths import while_held
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.session import Session, current_session
@@ -462,7 +463,8 @@ def kernel(home: Path, tmp_path: Path, how: str) -> tuple[subprocess.Popen[str],
             assert proc.poll() is None, proc.stderr.read() if proc.stderr else ""
         assert time.monotonic() < deadline, "the kernel did not start"
         time.sleep(0.05)
-    token, scope = ready.read_text(encoding="utf-8").split()
+    # who moved it into place holds it a moment longer, and Windows refuses a read till then
+    token, scope = while_held(lambda: ready.read_text(encoding="utf-8")).split()
     return proc, token, scope
 
 
