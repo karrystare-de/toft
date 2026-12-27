@@ -216,6 +216,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "schedule.unplanned": {"when": "2027-01-31"},
     "work.initiatives_of": {"things": ["{task}", "{artifact}"]},
     "work.list": {"status": "all", "due": "2026-12-01..2027-01-31", "title": "raw"},
+    "work.made_for": "a child of docs.make_task: work's test_create_for.py runs it",
     "work.names": {},
     "work.read_line": {"line": "Load raw again fri !high #raw", "keep": ["fri"]},
     "work.search": {"text": "raw", "part": True},

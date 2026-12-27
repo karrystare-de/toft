@@ -52,6 +52,12 @@ def tasks(s, **params):
     return [one["title"] for one in found]
 
 
+def times_made():
+    """How often it was asked to make one, also one that was taken back at once."""
+    runs = "SELECT count(*) FROM runs WHERE operation = 'work.create_for'"
+    return rows(runs, module="runs")[0][0]
+
+
 def task(s, id_):
     return ok(s.dispatch("work.show", task=id_))
 
@@ -336,6 +342,7 @@ def test_a_line_that_is_none_is_refused(s, text, line, code):
     for params in ({}, {"dry_run": True}):
         e = refused(make(s, id_, line, **params), code)
         assert "Hunter2" not in e.message + e.hint
+        assert code != "SECRET_IN_TEXT" or "Take it out of the document" in e.hint
     assert show(s, id_) == was and tasks(s) == []
 
 
@@ -387,9 +394,11 @@ def test_a_title_that_a_task_has_already_is_refused(s, status):
     other = ok(s.dispatch("work.create", title="Ask"))["id"]
     ok(s.dispatch("work.set_status", tasks=[other], status=status))
     id_ = new(s, text="- [ ] Ask\n")
-    e = refused(make(s, id_, 1), "TASK_TITLE_TAKEN")
-    assert "[[task:Ask|task]]" in e.hint
+    for params in ({}, {"dry_run": True}):
+        e = refused(make(s, id_, 1, **params), "TASK_TITLE_TAKEN")
+        assert "[[task:Ask|task]]" in e.hint
     assert tasks(s) == ["Ask"] and text_of(s, id_) == "- [ ] Ask\n"
+    assert times_made() == 0
 
 
 def test_one_that_is_put_away_keeps_no_title_from_it(s):
@@ -508,9 +517,7 @@ def test_a_text_that_would_be_too_large_with_its_link_makes_none(dry):
         id_ = new(s, text=text)
         refused(make(s, id_, 1, dry_run=dry), "TEXT_TOO_LARGE")
         assert text_of(s, id_) == text and tasks(s) == []
-        # and none was made and taken back for it
-        runs = "SELECT count(*) FROM runs WHERE operation = 'work.create_for'"
-        assert rows(runs, module="runs") == [(0,)]
+        assert times_made() == 0
 
 
 def test_a_line_that_goes_while_it_is_made_leaves_no_task(s, monkeypatch):
@@ -571,8 +578,9 @@ def test_one_that_stopped_and_was_worked_on_is_its_owners(s, monkeypatch):
     stops(s, monkeypatch, id_)
     (left,) = ok(s.dispatch("work.list", status="all"))["tasks"]
     ok(s.dispatch("work.update", task=left["id"], description="By Monday"))
+    before = times_made()
     refused(make(s, id_, 1), "TASK_TITLE_TAKEN")
-    assert text_of(s, id_) == "- [ ] Ask\n"
+    assert text_of(s, id_) == "- [ ] Ask\n" and times_made() == before
 
 
 def test_one_that_stopped_is_no_other_documents(s, monkeypatch):

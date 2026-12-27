@@ -40,3 +40,6 @@ lets a runbook start its steps.
   form, and so are personal's preset and one that is gone. Paper: `console/tests/{reading,print}.test.ts`; the link:
   `documents.test.ts`. All of it was looked at in Edge, 1440 and 1024 wide, and the printed document as a PDF.
 - 2026-12-27: The calls, each with the other option, are in the design under "What a document can do".
+- 2026-12-27: Two reviews found 19 points, all mended. The worst: a line that was typed on in lost its link, a link
+  could lead to another task of the same title, Ctrl+Z took the link and left the task, "Add missing sections" stood still
+  on long prose, and paper lost words behind a comment. The tests are in the same files, and `test_create_for.py` of work.

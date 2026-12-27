@@ -297,7 +297,7 @@ class MakeTask(DocsChange):
                         "TASK_TITLE_TAKEN",
                         f"document {id_} links to another task ({was['id']}) by that title, and "
                         "would lead to the new one from then on",
-                        f"{instead}: toft docs edit {id_} has [[{link}]]. Or {ANOTHER}.",
+                        f"{instead}, for [[{link}]]: toft docs edit {id_}. Or {ANOTHER}.",
                     )
 
     def left(self, id_: str, now: Current, task: str) -> Left | None:

@@ -633,6 +633,13 @@ def test_a_text_of_a_million_letters_takes_as_long_as_it_takes_to_read_it(text):
     assert worked_s(ours) < 12 * worked_s(lambda: outline_of(text)) + 1
 
 
+def test_a_section_of_an_old_version_is_found_behind_many_long_ones_without_it():
+    """Those are not read whole, which has a limit: a look at their headings is enough."""
+    parts = parts_of("## Context\n\n## Options\n", str)
+    longer = "## Context\n\n" + "Some words of it.\n" * 50_000
+    assert were_there([longer] * 10 + ["## Options\n"], parts, [1]) == {1}
+
+
 def test_a_template_with_many_fill_ins_in_a_heading_is_as_quick():
     parts = parts_of("## " + "{{date}} a " * 50 + "z\n", lambda text: text)
     now = Now.of("## " + "a " * 100_000 + "\n")

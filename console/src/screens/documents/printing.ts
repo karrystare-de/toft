@@ -121,9 +121,9 @@ export function usePrinting({ keeper, title, document: of, read, seen, isMeant }
   // pictures meanwhile waits on
   const before = (event: Event) => {
     leave(event)
-    const opened = papers.find(({ phase }) => phase === 'open')
-    if (!opened && !paper && isMeant()) put(seen, event)
-    if (opened ? opened === paper : isMeant()) name()
+    if (!isMeant() || papers.some(({ phase }) => phase === 'open')) return
+    if (!paper) put(seen, event)
+    name()
   }
   const after = () => {
     if (!paper?.names) return // it was not that one
