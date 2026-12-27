@@ -5,11 +5,12 @@ import { RouterLink } from 'vue-router'
 import { get, inLevel, post } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { labelOf, pageIn } from '../../levels'
 import { attempt, changed } from '../../notices'
 import { usePoll } from '../../poll'
 import { fileName, visible } from '../../text'
-import { startedAt, until, wholeMoment } from '../../time'
+import { leftUntil } from '../../time'
 import { takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { openedBy } from './filters'
@@ -59,7 +60,7 @@ async function finish(): Promise<void> {
           </thead>
           <tbody>
             <tr v-for="one in sessions" :key="one.token" :data-row="one.token">
-              <td><span class="mono" :title="visible(one.token)">{{ short(one.token) }}</span><div class="muted under">opened {{ startedAt(one.opened_at) }}</div></td>
+              <td><span class="mono" :title="visible(one.token)">{{ short(one.token) }}</span><div class="muted under">opened <TimeOf :at="one.opened_at" /></div></td>
               <td><template v-if="one.current">this console</template><StartedFrom v-else :of="one" /><div v-if="one.notebook" class="muted under">{{ visible(openedBy(one.opened_by)) }}</div></td>
               <td>{{ visible(one.tenant ?? '–') }}</td>
               <td>{{ visible(one.environment ?? '–') }}</td>
@@ -69,8 +70,8 @@ async function finish(): Promise<void> {
                 </div>
                 <span v-if="!one.jobs.length" class="muted">none running</span>
               </td>
-              <td :title="wholeMoment(one.last_call_at)">{{ startedAt(one.last_call_at) }}</td>
-              <td><span class="pill" :class="one.expired ? 'is-expired' : 'is-quiet'" :title="wholeMoment(one.expires_at)">{{ one.expired ? 'expired' : until(one.expires_at) }}</span></td>
+              <td><TimeOf :at="one.last_call_at" /></td>
+              <td><span class="pill" :class="one.expired ? 'is-expired' : 'is-quiet'"><template v-if="one.expired">expired </template><TimeOf :at="one.expires_at" /></span><div v-if="!one.expired" class="muted under">{{ leftUntil(one.expires_at) }}</div></td>
               <td>
                 <KeyButton alike small :unavailable="one.current ? 'It ends with the console: Ctrl-C where it runs' : null" @press="asked = one">
                   Finish now

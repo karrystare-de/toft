@@ -5,6 +5,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import { withQuery } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -32,7 +33,7 @@ const comparing = ref(false)
 
 <template>
   <div v-if="original" class="small">
-    <template v-if="original.name">Copied from <RouterLink :to="openIn(level, original)">{{ visible(original.name) }}</RouterLink>, {{ visible(revisionOf(original.type, original.revision)) }}.</template>
+    <template v-if="original.name">Copied from <RouterLink :to="openIn(level, original)">{{ visible(original.name) }}</RouterLink>, <TimedWords :text="visible(revisionOf(original.type, original.revision))" />.</template>
     <template v-else-if="original.why">Copied from something of Personal’s that can’t be read now.</template>
     <template v-else>Copied from something of Personal’s that is gone now.</template>
     {{ ' ' }}<template v-if="original.name && original.status !== 'active'">That one is {{ visible(original.status) }} now.</template>
@@ -40,7 +41,7 @@ const comparing = ref(false)
       It changed there since, and this copy stays as it is:
       <RouterLink v-if="compared" :to="compared">see the change</RouterLink>
       <KeyButton v-else-if="original.type === 'document'" alike look="bare" class="line-link" @press="comparing = true">See the change</KeyButton>
-      <span v-else>{{ visible(revisionOf(original.type, original.newest ?? '')) }}</span>.
+      <span v-else><TimedWords :text="visible(revisionOf(original.type, original.newest ?? ''))" /></span>.
     </template>
     <template v-if="original.why">{{ original.name ? ' toft can’t tell whether it changed there since. ' : ' ' }}{{ visible(original.why) }}</template>
     <CompareBox

@@ -17,6 +17,7 @@ import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { type NowTyped, settle, type Typing, useDraft } from '../../drafts'
 import { filesOf, useDrops } from '../../drops'
 import { useKey, usePartKeys } from '../../keys'
@@ -25,7 +26,7 @@ import type { Place } from '../../looking'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
-import { startedAt } from '../../time'
+import { clockOf } from '../../time'
 import { useReading } from '../tasks/reading'
 import ReadChips from '../tasks/ReadChips.vue'
 import { type LineRead, many, type Read } from '../tasks/tasks'
@@ -138,7 +139,7 @@ function putBack(one: Read): void {
 const stay = computed(() => (['note', 'idea'].includes(kind.value) ? stayWords(said.value?.left ?? []) : null))
 const lines = computed(() => linesOf(text.value))
 /** The line as the log will have it, but for the minute that it is kept in. */
-const entry = computed(() => (kind.value === 'log' && text.value.trim() ? `${startedAt(new Date().toISOString()).slice(0, 5)} ${text.value.trim().split('\n')[0] ?? ''}` : null))
+const entry = computed(() => (kind.value === 'log' && text.value.trim() ? `${clockOf(new Date())} ${text.value.trim().split('\n')[0] ?? ''}` : null))
 const title = computed(() => {
   const its = said.value
   if (!its?.title || !text.value.trim()) return null
@@ -315,7 +316,7 @@ defineExpose({ begin })
     />
     <DraftLine :draft="draft" open @gone="here" />
     <div v-if="wasLeft" class="row tight">
-      <span class="muted small">Still here{{ draft.keeper?.state.keptAt ? ` from ${startedAt(draft.keeper.state.keptAt)}` : '' }}: it was not captured.</span>
+      <span class="muted small">Still here<template v-if="draft.keeper?.state.keptAt"> from <TimeOf :at="draft.keeper.state.keptAt" /></template>: it was not captured.</span>
       <KeyButton alike small @press="empty">Empty it</KeyButton>
     </div>
     <div v-if="kind === 'link' && !picked" class="row tight capture-took" role="status">

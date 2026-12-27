@@ -113,15 +113,9 @@ export function fixedAt(level: string, one: { id: string; read_only: boolean; ar
   return notActive(level) ?? (one.read_only ? `${name} takes no changes now` : null)
 }
 
-/** When it moved last, in the owner's days, as the server counts them. */
-export const movedWhen = ({ quiet_days: days }: { quiet_days: number }): string =>
-  (days === 0 ? 'Today' : days === 1 ? 'Yesterday' : `${days} days ago`)
-/** The same beside a list of its moves. */
-export function lastMoved(one: Known): string {
-  if (isEnded(one)) return ''
-  if (one.quiet) return `nothing for ${many(one.quiet_days, 'day')}`
-  return `last ${movedWhen(one).toLowerCase()}`
-}
+/** How long it has been quiet, in the owner's days, as the server counts them; nothing for one that moves. */
+export const quietFor = (one: Pick<Known, 'status' | 'quiet' | 'quiet_days'>): string =>
+  (one.quiet && !isEnded(one) ? `nothing for ${many(one.quiet_days, 'day')}` : '')
 /** `3 open tasks, 1 waiting`. */
 export const tally = ({ tasks_open: open, tasks_waiting: waiting }: Known): string =>
   `${many(open, 'open task')}${waiting ? `, ${waiting} waiting` : ''}`

@@ -9,6 +9,7 @@ import DraftLine from '../../components/DraftLine.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import TypedForGone from '../../components/TypedForGone.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import SaidWords from '../../components/SaidWords.vue'
@@ -19,7 +20,7 @@ import { labelOf, pageIn } from '../../levels'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { midnight, wholeMoment } from '../../time'
+import { midnight, timed } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import TagsRow from '../artifacts/TagsRow.vue'
@@ -104,7 +105,7 @@ const facts = computed(() => {
   const of = one.value
   if (!of) return []
   return ([
-    ['Level', personal.value ? 'Personal' : labelOf(props.level)], ['Made', wholeMoment(of.created_at)], ['Id', of.id],
+    ['Level', personal.value ? 'Personal' : labelOf(props.level)], ['Made', timed(of.created_at)], ['Id', of.id],
   ] as const).map(([fact, value]) => [fact, visible(value)] as const)
 })
 </script>
@@ -136,7 +137,7 @@ const facts = computed(() => {
       <div class="row top" data-del>
         <div class="stack grow heading">
           <div class="row">
-            <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
+            <LevelDot :personal="personal || level === 'personal'" said />
             <h1>{{ title }}</h1>
             <span class="pill is-quiet">initiative</span>
             <span class="pill" :class="`initiative-${one.status}`">{{ NAMES[one.status].toLowerCase() }}</span>
@@ -168,7 +169,7 @@ const facts = computed(() => {
           </section>
           <section class="card" aria-label="Details">
             <h2>Details</h2>
-            <dl><template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd :class="{ mono: fact === 'Id' }">{{ value }}</dd></template></dl>
+            <dl><template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd :class="{ mono: fact === 'Id' }"><TimedWords :text="value" /></dd></template></dl>
             <TagsRow :id="one.id" :level="level" :tags="one.tags" :fixed="fixed" :changes="changes" />
           </section>
         </div>

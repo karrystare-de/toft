@@ -63,7 +63,7 @@ useKey(() => (due.value.length ? 'intoNext' : undefined), () => void toRow(card.
       >
       <div class="grow">
         <RouterLink class="plain strong" :to="openIn(level, { id: task.id, type: 'task' })">{{ chase(task, today) || titleOf(task) }}</RouterLink>
-        <template v-if="isPersonals(task)">{{ ' ' }}<LevelDot personal read-only /></template>
+        <template v-if="isPersonals(task)">{{ ' ' }}<LevelDot personal /></template>
         <span v-if="ticking(task.id)" class="muted small"> being marked done…</span>
         <div v-if="about(task)" class="muted small">{{ about(task) }}</div>
         <p v-if="task.runs === null" class="muted small">What it links to can’t be told now.</p>

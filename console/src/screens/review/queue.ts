@@ -1,7 +1,7 @@
 // The rows of the Review queue, and what is said of them.
-import { dayOfMoment, shortDay } from '../../days'
+import { shortDay } from '../../days'
 import { inWords, visible } from '../../text'
-import { ago, midnight } from '../../time'
+import { midnight, timed } from '../../time'
 import type { Capture } from '../inbox/shapes'
 import { many } from '../inbox/sorting'
 import type { Asks, Found, SaidRight, Stale, Ticked, Why } from './shapes'
@@ -32,12 +32,12 @@ export const whatIs = (row: Row): string =>
 /** The moment that its row is about. */
 export const momentOf = (row: Row): string =>
   (row.why === 'unsorted' ? row.capture.captured : row.why === 'questions' ? row.asks.updated_at : row.stale.updated_at)
-/** How long it waits, and what else its row says of that. */
+/** Since when it waits, and what else its row says of that, for `TimedWords`. */
 export function whenOf(row: Row): string {
   const at = momentOf(row)
-  if (row.why === 'unsorted') return `captured ${ago(at)}`
-  if (row.why === 'questions') return `changed ${ago(at)}${row.asks.ticked ? ` · ${row.asks.ticked} of ${row.asks.ticked + row.asks.open} answered` : ''}`
-  return `changed ${ago(at)}, ${dayOfMoment(at)}${row.stale.said_at ? ` · said to be right ${ago(row.stale.said_at)}` : ''}`
+  if (row.why === 'unsorted') return `captured ${timed(at)}`
+  if (row.why === 'questions') return `changed ${timed(at)}${row.asks.ticked ? ` · ${row.asks.ticked} of ${row.asks.ticked + row.asks.open} answered` : ''}`
+  return `changed ${timed(at)}${row.stale.said_at ? ` · said to be right ${timed(row.stale.said_at)}` : ''}`
 }
 export const linked = ({ links }: Stale): string =>
   (links ? `${links === 1 ? 'One artifact is' : `${many(links, 'artifact')} are`} linked to it.` : '')

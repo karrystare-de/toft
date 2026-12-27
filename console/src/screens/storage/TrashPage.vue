@@ -11,6 +11,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
@@ -19,7 +20,6 @@ import { attempt, changed, partly, tellFailure, tellNotDone } from '../../notice
 import { goOn } from '../../rows'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
 import { takenBack } from '../../undos'
 import { useKept } from '../../visits'
 import { openNamed } from '../artifacts/address'
@@ -217,7 +217,7 @@ async function emptyIt(much: 'past' | 'all'): Promise<void> {
                 <td class="mono"><span class="muted">{{ visible(partsOf(entry.name)[0]) }}</span>{{ visible(partsOf(entry.name)[1]) }}</td>
                 <td>{{ entry.kind }}</td>
                 <td>{{ sizeOf(entry) }}</td>
-                <td class="muted" :title="wholeMoment(entry.deleted_at)">{{ ago(entry.deleted_at) }}</td>
+                <td class="muted"><TimeOf :at="entry.deleted_at" /></td>
                 <td><span v-if="entry.days_left" :class="{ strong: entry.days_left === 1 }">{{ days(entry.days_left) }}</span><span v-else class="pill is-partial">past its {{ kept }}</span></td>
                 <td>
                   <div v-if="!entry.back" class="muted small" title="It belongs to a module, and only that module brings it back.">a module’s own</div>

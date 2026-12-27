@@ -8,6 +8,7 @@ import type { Drawn, Known } from '../../editor/embeds'
 import { usePoll } from '../../poll'
 import { onceSure } from '../../recognise'
 import { visible } from '../../text'
+import { momentsIn, when, wholeMoment } from '../../time'
 import { openIn } from '../artifacts/address'
 import { COLOURS, groupOf, signOf } from '../library/kinds'
 import { bareOf, briefly, inPlaceOf, type Shown } from '../library/shapes'
@@ -61,7 +62,7 @@ function showing(level: string, shown: Shown, open: Open): HTMLElement {
   const page = link(to, open, '', 'Open it')
   if (is !== 'library_file') return line(`${briefly(visible(title))} is no file of the library, so nothing of it shows here. `, page)
   const out = inPlaceOf(shown)
-  if (out) return line(sign(shown), part('span', `${out} `, page))
+  if (out) return line(sign(shown), part('span', ...momentsIn(out).map((words, at) => (at % 2 ? moment(words) : words)), ' ', page))
   const card = () => link(to, open, 'cm-shows-card', sign(shown), part('b', visible(bareOf(title))), part('span', `${type} · ${size}`))
   if (kind !== 'image') return card()
   const picture = Object.assign(document.createElement('img'), { alt: visible(bareOf(title)) })
@@ -80,6 +81,8 @@ function part(tag: string, ...inside: (Node | string)[]): HTMLElement {
   element.append(...inside)
   return element
 }
+/** A moment as `TimeOf` shows it, for what is drawn without Vue. */
+const moment = (at: string): HTMLElement => Object.assign(part('time', when(at)), { title: wholeMoment(at) })
 function line(...inside: (Node | string)[]): HTMLElement {
   const element = part('span', ...inside)
   element.className = 'cm-shows-line'

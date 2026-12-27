@@ -12,6 +12,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { shortDay } from '../../days'
 import { useFilters } from '../../filters'
@@ -23,7 +24,7 @@ import { attempt } from '../../notices'
 import { usePoll } from '../../poll'
 import { goOn, toRow } from '../../rows'
 import { visible } from '../../text'
-import { ago, midnight, wholeMoment } from '../../time'
+import { midnight } from '../../time'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import { capturing } from './capturing'
@@ -216,7 +217,7 @@ const line = computed(() => {
               <div class="stack">
                 <RouterLink class="strong" :to="openIn(level, { ...each, status: 'active' })">{{ visible(each.name) }}</RouterLink>
                 <div class="row small">
-                  <span class="muted"><span :title="wholeMoment(each.captured)">{{ ago(each.captured) }}</span>{{ meta(each) ? ` · ${meta(each)}` : '' }}</span>
+                  <span class="muted"><TimeOf :at="each.captured" />{{ meta(each) ? ` · ${meta(each)}` : '' }}</span>
                   <div v-if="each.suggested" class="suggested">
                     <span><span class="muted">Suggested:</span> {{ each.suggested === each.kind ? 'keep it ' : '' }}{{ a(each.suggested) }}{{ each.initiative ? `, in ${visible(each.initiative)}` : '' }}</span>
                     <KeyButton alike small :unavailable="fixed ?? makingOf(each.id)" @press="file([each], pickOf(each), each.id)">Use it<span class="hidden"> for {{ visible(each.name) }}</span></KeyButton>

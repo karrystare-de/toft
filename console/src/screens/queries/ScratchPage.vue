@@ -13,7 +13,9 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeptBox from '../../components/KeptBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
+import SavedLine from '../../components/SavedLine.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import type { Known } from '../../editor/names'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useKey } from '../../keys'
@@ -21,13 +23,12 @@ import { labelOf, notActive, pageIn } from '../../levels'
 import { attempt, changed, heard, hide, notice, show, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import { changedSince, inPage } from '../../undos'
 import BindFields from './BindFields.vue'
 import type { Sent as Bind } from './binds'
 import { type Carried, carriedTo } from './carried'
 import { type Given, givenOf, holdValues, LAKES, namesGiven, remember, SIZES } from './given'
-import { SCRATCH, scratchOf } from './keeper'
+import { keptSaid, SCRATCH, scratchOf } from './keeper'
 import { useLakeNames } from './lakenames'
 import { useLastColumns } from './lastcolumns'
 import LastTexts from './LastTexts.vue'
@@ -39,7 +40,7 @@ import { everyRow, useRun } from './run'
 import SaveScratch from './SaveScratch.vue'
 import type { LastText, Library, OnWhat as On, Profile, Typed } from './shapes'
 import { type Sent, useToRun } from './torun'
-import { timeOf, useYeses } from './yeses'
+import { useYeses } from './yeses'
 
 const { level } = defineProps<{ level: string }>() // another one has a page of its own
 const router = useRouter()
@@ -79,14 +80,7 @@ const { failure: unread } = usePoll<{ typed: Typed }>({
   own: 'failure',
 })
 watch(unread, (is) => { if (is) given.value ??= givenOf(level, SCRATCH, null) }) // it can be typed on all the same
-const kept = computed<[look: 'good' | 'busy' | 'bad', said: string]>(() => {
-  const { phase, isPartly, keptAt } = keeper.state
-  if (fixed.value) return ['bad', 'Not kept']
-  if (phase === 'apart') return ['bad', 'Not kept']
-  if (phase === 'failing') return ['bad', isPartly ? 'Not all of it is kept' : 'Not kept']
-  if (phase !== 'kept') return ['busy', 'Typing…']
-  return ['good', keptAt && text.value ? `Kept, ${startedAt(keptAt)}` : 'Kept as you type']
-})
+const kept = computed(() => keptSaid(keeper.state, !!fixed.value, !!text.value))
 
 // -- what it runs on --------------------------------------------------------------------------
 
@@ -394,7 +388,7 @@ onBeforeUnmount(() => {
           <select aria-label="Rows at a time" :value="given.size" @change="setSize(Number(($event.target as HTMLSelectElement).value))"><option v-for="n in SIZES" :key="n" :value="n">{{ n }}</option></select>
         </label>
         <span class="scratch-acts">
-          <span class="save-line muted small" role="status" :title="keeper.state.keptAt ? wholeMoment(keeper.state.keptAt) : undefined"><span class="dot" :class="kept[0]" />{{ kept[1] }}</span>
+          <SavedLine role="status" :look="kept[0]" :text="kept[1]" />
           <KeyButton act="keepVersion" :unavailable="whyNoName" @press="nameIt">Save as query…</KeyButton>
           <KeyButton act="doIt" look="main" :unavailable="whyNot ?? (starting ? 'It is being started' : null)" @press="run">{{ does }}</KeyButton>
         </span>
@@ -402,7 +396,7 @@ onBeforeUnmount(() => {
       <p v-if="!onLakes && !profile" class="small"><b>It ran on {{ visible(on) }} last, which is not offered here any more:</b> it was archived or renamed, or is no database now. Pick what to run on.</p>
       <div v-if="profile?.production" class="scratch-band" :class="{ 'is-open': openUntil }" role="status">
         <span class="grow">
-          <template v-if="openUntil"><b>Production, open until {{ timeOf(openUntil) }}.</b> Runs on {{ visible(on) }} do not ask until then, or until you leave this page.</template>
+          <template v-if="openUntil"><b>Production, open until <TimeOf :at="openUntil" />.</b> Runs on {{ visible(on) }} do not ask until then, or until you leave this page.</template>
           <template v-else><b>Production.</b> The next run asks first. After your yes this page does not ask again for 30 minutes.</template>
         </span>
         <KeyButton v-if="openUntil" act="askAgain" small @press="askAgain">Ask again from now on</KeyButton>
@@ -432,7 +426,7 @@ onBeforeUnmount(() => {
     <SaveScratch v-if="saving" :level="level" v-bind="saving" @close="saving = null" @saved="named" />
     <ConfirmBox v-if="asks" over danger :title="visible(asks.said)" keep="Don’t run it" does="Run it on production" @keep="refuse" @act="asks.again()">
       <span>Only what reads can run, and its load is on the database that people work with.</span>
-      <span>After your yes, this page runs on {{ visible(asks.on) }} without asking until {{ timeOf(clock + asks.holds * 1000) }} ({{ Math.round(asks.holds / 60) }} minutes), or until you leave it.</span>
+      <span>After your yes, this page runs on {{ visible(asks.on) }} without asking until <TimeOf :at="clock + asks.holds * 1000" /> ({{ Math.round(asks.holds / 60) }} minutes), or until you leave it.</span>
     </ConfirmBox>
   </section>
 </template>

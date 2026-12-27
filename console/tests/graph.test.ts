@@ -3,8 +3,10 @@
 import type { Core } from 'cytoscape'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Failure } from '../src/api'
+import { valueOf } from '../src/colours'
 import { place, type Point } from '../src/graph/layout'
 import { litOf } from '../src/graph/lit'
+import { giveNames, valueIn } from './coloured'
 import { besideName, colourOf, isRound, lineOf, nameOf, sizeOf, tipOf, WIDEST } from '../src/graph/look'
 import { directionOf, fitting, shortened } from '../src/graph/names'
 import { forgetPlaces, keepPlaces, placesOf, REMEMBERED } from '../src/graph/places'
@@ -214,7 +216,37 @@ describe('the drawing', () => {
     expect(over.mock.calls).toEqual([['A'], [null]])
     drawn.close()
   })
-  it('draws each with its shape, its colour, and an edge that says whose it is and what became of it', async () => {
+  it('takes the values that the page’s names of colours have as it draws: a canvas knows no name', async () => {
+    const { drawn, one, line } = await draw()
+    const names = giveNames()
+    const show = () => {
+      drawn.show(NODES, LINKS, PLACES, 'A', true)
+      return [one('S'), one('A'), line('S-mentions-A')].map((it) => it.data('colour'))
+    }
+    const its = [colourOf('scope'), colourOf('design'), lineOf('mentions').colour]
+    expect(its).toEqual(['--kind-dark', '--kind-violet', '--kind-pale'])
+    expect(show()).toEqual(its.map((name) => valueIn('light', name)))
+    names.textContent = names.textContent?.replace(/(--kind-dark: )#\w+/, '$1#c8cbd2') ?? '' // another look
+    expect(show()[0]).toBe('#c8cbd2')
+    names.remove()
+    drawn.close()
+  })
+  it('has its colours too where the system puts its own in place of a page’s (Windows’ contrast themes)', async () => {
+    const names = giveNames()
+    const real = window.getComputedStyle.bind(window)
+    // as a browser does there: what an element computes is the system's, unless it keeps its own
+    const forced = (is: CSSStyleDeclaration) => Object.create(is, { color: { value: 'rgb(255, 255, 255)' }, getPropertyValue: { value: (name: string) => is.getPropertyValue(name) } }) as CSSStyleDeclaration
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el) =>
+      ((el as HTMLElement).style.getPropertyValue('forced-color-adjust') === 'none' ? real(el) : forced(real(el))))
+    expect(['--ink', '--halo', '--kind-red'].map(valueOf)).toEqual(['--ink', '--halo', '--kind-red'].map((name) => valueIn('light', name)))
+    names.remove()
+  })
+  it('says which name nobody gave, and draws in no other colour instead', () => {
+    const names = giveNames()
+    expect(() => valueOf('--kind-rde')).toThrow('--kind-rde')
+    names.remove()
+  })
+  it('draws each with its shape, and an edge that says whose it is and what became of it', async () => {
     const { drawn, one, line } = await draw()
     const looks = (id: string) => ['shape', 'border-style', 'border-width'].map((name) => one(id).style(name))
     drawn.show([...NODES, node('OLD', { status: 'superseded' }), node('D')], LINKS, PLACES, 'A', true)
@@ -226,7 +258,6 @@ describe('the drawing', () => {
     drawn.show([node('personal:C'), node('D')], [], PLACES, null, true)
     expect(looks('personal:C')).toEqual(['ellipse', 'double', '4px'])
     drawn.show(NODES, LINKS, PLACES, 'A', true)
-    expect([one('S').data('colour'), one('A').data('colour')]).toEqual([colourOf('scope'), colourOf('design')])
     expect([one('S').width(), one('A').width()]).toEqual([sizeOf(2), sizeOf(5)]) // a link to itself has two ends
     expect(one('S').position()).toEqual(PLACES.get('S'))
     expect(['A-explains-S', 'S-mentions-A', 'A-supports-A'].map((id) => line(id).style('line-style'))).toEqual(['solid', 'dashed', 'dotted'])

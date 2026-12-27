@@ -9,10 +9,11 @@ import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelSquare from '../../components/LevelSquare.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
+import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { heldBy, useNumbers } from '../global/numbers'
 import { holds, lastActive } from '../global/words'
@@ -124,9 +125,9 @@ const words = useTemplateRef('words')
               <dd v-if="tenant.personal">always this one</dd>
               <dd v-else-if="level"><ColourPick :tenant="tenant" :tenants="tenants ?? []" :unavailable="makingOf(tenant.name)" @pick="paint(tenant, $event)" /></dd>
               <dd v-else>{{ visible(tenant.colour ?? '') }}</dd>
-              <dt>Created</dt><dd :title="wholeMoment(tenant.created_at)">{{ startedAt(tenant.created_at) }}</dd>
+              <dt>Created</dt><dd><TimeOf :at="tenant.created_at" /></dd>
               <template v-if="!tenant.personal">
-                <dt>Archived</dt><dd :title="tenant.archived_at ? wholeMoment(tenant.archived_at) : undefined">{{ tenant.archived_at ? startedAt(tenant.archived_at) : 'no' }}</dd>
+                <dt>Archived</dt><dd><TimeOf v-if="tenant.archived_at" :at="tenant.archived_at" /><template v-else>no</template></dd>
               </template>
               <dt>Last active</dt><dd :title="moment ? wholeMoment(moment) : undefined">{{ lastActive(numbers, name) }}</dd>
               <dt>Holds</dt><dd>{{ holds(numbers, name) }}</dd>

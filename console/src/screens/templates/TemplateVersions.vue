@@ -4,9 +4,9 @@
 import { computed, shallowRef } from 'vue'
 import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { attempt } from '../../notices'
 import { usePoll } from '../../poll'
-import { ago, wholeMoment } from '../../time'
 import type { Template, Version } from './shapes'
 import { ownOf, type Working } from './working'
 
@@ -37,7 +37,7 @@ async function putIn(which: { from_version: number } | { builtin: true }): Promi
     <h2>Its versions</h2>
     <ul class="template-versions">
       <li v-for="one in rows" :key="one.version">
-        <span class="grow"><b>Version {{ one.version }}</b><span v-if="one.in_use" class="pill template-own">used now</span><span class="muted small" :title="wholeMoment(one.saved_at)">saved {{ ago(one.saved_at) }}</span></span>
+        <span class="grow"><b>Version {{ one.version }}</b><span v-if="one.in_use" class="pill template-own">used now</span><span class="muted small">saved <TimeOf :at="one.saved_at" /></span></span>
         <KeyButton v-if="!working.isTheirs" alike small :unavailable="working.fixed ?? (one.in_use && !working.isTyped ? 'It is the one that shows' : null)" @press="putIn({ from_version: one.version })">Put it in<span class="hidden">: version {{ one.version }}</span></KeyButton>
       </li>
       <li>

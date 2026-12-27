@@ -6,11 +6,11 @@ import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
 import { useFilterKey } from '../../keys'
 import { holds, wordsOf } from '../../marks'
 import { visible } from '../../text'
-import { startedAt } from '../../time'
 import JobCard from './JobCard.vue'
 import type { OneJob } from './jobs'
 import type { Summary, Table } from './shapes'
@@ -63,7 +63,7 @@ followLost(running, () => button.value)
       </label>
       <span class="muted small grow">
         <template v-if="summary">
-          Read {{ startedAt(kept?.at) }} from version {{ now?.version }}.
+          Read <TimeOf :at="kept?.at" /> from version {{ now?.version }}.
           <template v-if="older"><b>{{ now?.version === table.version ? 'The table has other rows now.' : `The table is at version ${table.version} now.` }}</b> </template>
           Shown here only: run history keeps no values.
         </template>

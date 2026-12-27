@@ -43,7 +43,7 @@ const its = computed(() => props.links.flatMap((link) => {
       {{ visible(calledOf(node)) }} · {{ personal ? 'Personal' : visible(labelOf(level)) }}<template v-if="personal"> · read-only here</template>
     </span>
   </div>
-  <div class="named"><LevelDot :personal="personal || level === 'personal'" :read-only="personal" /><b class="picked-name">{{ nameOf(node) }}</b></div>
+  <div class="named"><LevelDot :personal="personal || level === 'personal'" said /><b class="picked-name">{{ nameOf(node) }}</b></div>
   <div v-if="node.stage || node.status !== 'active' || node.tags.length" class="row tight">
     <StatusPill v-if="node.status !== 'active'" :status="node.status" />
     <StagePill v-if="node.stage" :stage="node.stage" />

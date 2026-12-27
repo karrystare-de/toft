@@ -76,7 +76,7 @@ const asked = shallowRef<Task | null>(null) // which day?
         >
         <div class="grow">
           <RouterLink class="plain strong" :to="pageIn(level, 'tasks', task.id)">{{ chase(task, today) || titleOf(task) }}</RouterLink>
-          <template v-if="isPersonals(task)">{{ ' ' }}<LevelDot personal read-only /></template>
+          <template v-if="isPersonals(task)">{{ ' ' }}<LevelDot personal /></template>
           <div v-if="about(task)" class="muted small">{{ about(task) }}</div>
         </div>
         <DuePill :task="task" :today="today" />
@@ -94,7 +94,7 @@ const asked = shallowRef<Task | null>(null) // which day?
       <div v-for="task in all.waits ? waits : waits.slice(0, FIRST)" :key="task.id" class="next" :data-row="task.id">
         <div class="grow">
           <RouterLink class="plain strong" :to="pageIn(level, 'tasks', task.id)">{{ titleOf(task) }}</RouterLink>
-          <template v-if="isPersonals(task)">{{ ' ' }}<LevelDot personal read-only /></template>
+          <template v-if="isPersonals(task)">{{ ' ' }}<LevelDot personal /></template>
           <div class="muted small">{{ task.waiting_for ? `for ${visible(task.waiting_for)}` : 'It does not say for whom yet.' }}</div>
         </div>
         <DuePill v-if="task.due" :task="task" :today="today" />

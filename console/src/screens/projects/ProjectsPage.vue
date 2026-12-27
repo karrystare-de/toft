@@ -10,6 +10,7 @@ import KeyHint from '../../components/KeyHint.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
@@ -17,7 +18,7 @@ import { labelOf, notActive, pageIn } from '../../levels'
 import { holds, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { inWords, visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
+import { wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { many, number } from '../lakes/words'
 import NewProject from './NewProject.vue'
@@ -136,7 +137,7 @@ const making = ref(false)
               <td v-for="(went, what) in line.last" :key="what">
                 <template v-if="went">
                   <WentWord :went="went" />
-                  <div class="muted small" :title="wholeMoment(went.finished_at)">{{ ago(went.finished_at) }}</div>
+                  <div class="muted small"><TimeOf :at="went.finished_at" /></div>
                 </template>
                 <span v-else class="muted">not run</span>
               </td>

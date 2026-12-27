@@ -4,9 +4,9 @@
 import { computed, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import DraftLine from '../../components/DraftLine.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { useDraft } from '../../drafts'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import { openIn } from '../artifacts/address'
 import type { Finished } from './shapes'
 import { notesOf, numberOf } from './week'
@@ -27,10 +27,10 @@ defineExpose({ box: () => box.value })
   <section ref="box" class="card week-card" tabindex="-1" :aria-label="title">
     <h2>{{ title }}</h2>
     <p>
-      It was finished <span :title="wholeMoment(finished.at)">{{ startedAt(finished.at) }}</span>.
+      It was finished <TimeOf :at="finished.at" />.
       <template v-if="finished.state === 'gone'">The document of its review was deleted for good, and the week stays finished.</template>
       <template v-else>
-        Its review is <RouterLink :to="openIn(level, { id: finished.id, type: 'document', kind: null })">{{ visible(finished.document ?? 'a document') }}</RouterLink><template v-if="finished.state === 'trash'">, which is in the trash{{ finished.until ? ` until ${wholeMoment(finished.until).slice(0, 10)}` : '' }}: its page has Restore. The week stays finished</template>.
+        Its review is <RouterLink :to="openIn(level, { id: finished.id, type: 'document', kind: null })">{{ visible(finished.document ?? 'a document') }}</RouterLink><template v-if="finished.state === 'trash'">, which is in the trash<template v-if="finished.until"> until <TimeOf :at="finished.until" /></template>: its page has Restore. The week stays finished</template>.
       </template>
     </p>
     <p v-if="goesOn" class="muted small">What is done after that shows below, and is not in the document.</p>

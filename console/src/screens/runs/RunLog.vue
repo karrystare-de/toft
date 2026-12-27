@@ -155,7 +155,7 @@ const said = computed(() => {
       <h2>Log</h2>
       <span class="muted small grow">{{ said }}</span>
       <KeyButton v-if="running" act="follow" small :on="follow" @press="follow = !follow">
-        <span class="dot" :class="{ on: follow }" />{{ follow ? 'Following' : 'Follow' }}
+        {{ follow ? 'Following' : 'Follow' }}
       </KeyButton>
       <KeyButton v-if="startsAt(held) > first" act="earlier" small @press="goBack">Earlier</KeyButton>
       <KeyButton v-if="!atEnd && !follow" act="newest" small @press="newest">Newest</KeyButton>

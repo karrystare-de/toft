@@ -23,7 +23,7 @@ const textOf = (element: Element | undefined | null) => {
   const copy = element?.cloneNode(true) as Element | undefined
   for (const key of copy?.querySelectorAll('.focused, .keys, .found-under') ?? []) key.remove()
   for (const cell of copy?.querySelectorAll('td, th, dt, dd, div, p, li, .pill, code, h2, h3, button, .strong') ?? []) cell.append(' ')
-  return (copy?.textContent ?? '').replace(/\d\d:00:00/g, 'TIME').replace(/\s+/g, ' ').trim()
+  return (copy?.textContent ?? '').replace(/today \d\d:00/g, 'TIME').replace(/\s+/g, ' ').trim()
 }
 const editorOf = async (page: ShownPage) => {
   const found = () => EditorView.findFromDOM(page.all('.sql').at(-1)?.shadowRoot?.querySelector('.cm-content') as HTMLElement)
@@ -119,7 +119,7 @@ describe('the list', () => {
   it('says which inputs are newer than the last good run read, and filters by that', async () => {
     const page = await open('/l/acme/pipelines', LIST)
     const inputsOf = (name: string) => textOf(page.the('table[aria-label="Pipelines"] tbody tr', `${name}rev`).children[2])
-    expect(inputsOf('by_region')).toMatch(/^Inputs newer: sales\.orders, \d\d:00$/)
+    expect(inputsOf('by_region')).toMatch(/^Inputs newer: sales\.orders, TIME$/)
     expect(['new_one', 'nightly', 'personal:year'].map(inputsOf)).toEqual(['Never ran', 'No run ended well', 'Shown in Personal'])
     const chip = page.the('button.chip', 'Inputs newer')
     expect(textOf(chip)).toBe('Inputs newer1')

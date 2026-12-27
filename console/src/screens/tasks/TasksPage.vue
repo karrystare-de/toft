@@ -12,6 +12,7 @@ import DraftLine from '../../components/DraftLine.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
+import LevelSquare from '../../components/LevelSquare.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { plus, wholeDay } from '../../days'
@@ -188,7 +189,7 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
             <option v-for="[id, called] in initiatives" :key="id" :value="id">{{ called }}</option>
           </select>
           <ChoiceRow v-model="due" name="Due" act="due" :choices="dues" chips />
-          <label v-if="inTenant" class="check"><input type="checkbox" :checked="withPersonal" @change="pick({ personal: withPersonal ? 'no' : '' })"><span class="level-dot personal" />Personal’s</label>
+          <label v-if="inTenant" class="check"><input type="checkbox" :checked="withPersonal" @change="pick({ personal: withPersonal ? 'no' : '' })"><LevelSquare :of="{ name: 'personal', colour: null }" plain />Personal’s</label>
           <KeyButton v-if="filtered" act="clearFilters" @press="clear">Show every task</KeyButton>
         </div>
         <EmptyState v-if="filtered && !seen.length" :title="due === 'late' && !text.trim() && !priority && !initiative ? 'Nothing is late.' : 'No task matches these filters.'" />
