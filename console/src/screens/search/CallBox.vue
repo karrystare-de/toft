@@ -3,8 +3,8 @@
 // second form of what an operation takes. The call goes on without the box: a notice says how it
 // ended, with Undo when it can be taken back, and `then` shows what there is now, wherever the
 // reader is by then: after the call, with how it ended, and after an Undo. What a page shows
-// above the form, such as what the call would do, is in the slot; `waits` holds the form back until
-// that is there. What it says of the values as they are typed, under them, is in the slot `typed`.
+// above the form, such as what the call would do, is in the slot, which is given what is filled in by
+// then; `waits` holds the form back until that is there. What it says of the values as they are typed, under them, is in the slot `typed`.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { failureOf, get, inLevel } from '../../api'
@@ -59,6 +59,7 @@ const props = defineProps<{
 const emit = defineEmits<{ begun: []; done: [] }>()
 const router = useRouter()
 const form = shallowRef<Form | null>(null)
+const typed = shallowRef<Record<string, unknown>>({ ...props.filled })
 onMounted(async () => {
   try {
     form.value = await get<Form>(inLevel(props.level, 'commands', props.operation))
@@ -182,15 +183,15 @@ function say(now: Started, { level, operation, then, said, undo = takenBack(now,
 <template>
   <FormBox v-if="form && (!draft || draft.isKnown)" :title="visible(title ?? form.name)" @cancel="emit('done')">
     <p>{{ visible(form.help) }}</p>
-    <slot />
+    <slot :typed="typed" />
     <DraftLine v-if="draft" :draft="draft" opens="" open alone @gone="first()?.focus()" />
     <div v-if="waits" class="row ends"><KeyButton act="cancel" @press="emit('done')">Cancel</KeyButton></div>
     <div v-else ref="box">
       <RunForm
         :key="which" :level="level" :form="form" :at="['commands', operation, 'start']" :filled="draft ? opened : filled" :sent="sent" :undone="undone" :shown="shown" :does="does" :fixed="fixed" :edits="edits" :follows="follows" :keeps="keeping" :wrong="wrong" in-box :waits="going"
-        @started="started" @cancel="emit('done')"
+        @started="started" @cancel="emit('done')" @typed="typed = $event"
       >
-        <template v-if="$slots.typed" #command="{ typed }"><slot name="typed" :typed="typed()" /></template>
+        <template v-if="$slots.typed" #command="{ typed: now }"><slot name="typed" :typed="now()" /></template>
       </RunForm>
     </div>
     <div v-if="draft?.keeper" class="row">

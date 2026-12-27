@@ -173,7 +173,7 @@ describe('restoring one', () => {
     await page.click(page.the('table.backups button', 'Restore'))
     await later(500)
     expect(page.the('.plan', '').textContent).toContain(lacks.message)
-    const box = page.the('.form-box input[type=checkbox]', '') as HTMLInputElement // it shows, not only under Options
+    const box = page.the('.form-box .param', '--incomplete').querySelector<HTMLInputElement>('input') as HTMLInputElement // it shows, not only under Options
     expect(box.checked).toBe(false)
     await page.click(box)
     await typeSecrets(page, PASSPHRASE)
@@ -187,7 +187,97 @@ describe('restoring one', () => {
     const page = await open(AT, restoring())
     await page.click(page.the('table.backups button', 'Restore'))
     await later(500)
-    expect(page.all('.form-box input[type=checkbox]')).toHaveLength(0)
+    expect(page.the('.form-box', '').textContent).toContain('Options (1)')
+    expect(page.the('.form-box', '').textContent).not.toContain('--incomplete')
+  })
+  describe('without its passphrase', () => {
+    const LEFT = {
+      ...PLANS.restore_without,
+      report: { ...PLANS.restore_without.report, secrets_here: ['erp'], without_secret: ['crm', 'mail'], secrets_untold: [] },
+      warnings: [{ code: 'NEEDS_SECRET', message: '2 profile(s) would be left without the secret they need: crm, mail', hint: 'toft vault edit crm --secret -' }],
+    }
+    const HELD = { ...PLANS.restore, report: { ...PLANS.restore.report, holds: { ...(PLANS.restore.report as { holds: object }).holds, secrets: ['crm', 'erp', 'mail'] } } }
+    const RESTORE = `${LEVEL}/commands/backup.restore/start`
+    /** A dry run says what this one asks for, once `answered` says so. */
+    const answers = (answered: (without: boolean) => boolean = () => true): Answers => {
+      const own = restoring() as Answers
+      return {
+        ...own,
+        [`POST ${RESTORE}`]: (request) => {
+          const { dry_run: dry, without_secrets: without } = (request.body as { params: Record<string, unknown> }).params
+          if (dry) return { problems: [], asks: [], started: without ? 'dry-without' : 'dry-with' }
+          return (own[`POST ${RESTORE}`] as (request: unknown) => object)(request)
+        },
+        [`${LEVEL}/started/dry-with`]: () => (answered(false) ? HELD : { ...HELD, ended: false }),
+        [`${LEVEL}/started/dry-without`]: () => (answered(true) ? LEFT : { ...LEFT, ended: false }),
+      }
+    }
+    const tick = (page: ShownPage) => page.the('.form-box input[type=checkbox]', '') as HTMLInputElement
+    const plan = (page: ShownPage) => page.the('.plan', '').textContent
+    const hidden = (page: ShownPage) => page.all<HTMLInputElement>('.form-box input').filter(({ type }) => type !== 'checkbox')
+
+    it('puts the passphrase away for a tick, says who needs their secret again, and restores', async () => {
+      const page = await open(AT, answers())
+      await page.click(page.the('table.backups button', 'Restore'))
+      await later(500)
+      expect(plan(page)).toMatch(/It would put back.*the secret of each profile: crm, erp, mail/)
+      await typeSecrets(page, 'half remembered')
+      await page.click(tick(page))
+      await later(500)
+      expect(hidden(page)).toHaveLength(0)
+      expect(plan(page)).toMatch(/It would put back.*no secret: no password or key.*It leaves.*this computer has: erp.*need their secret set again: crm, mail/)
+      expect(plan(page)).not.toContain('the secret of each profile')
+      expect(plan(page)).toMatch(/NEEDS_SECRET.*toft vault edit crm --secret -/)
+      expect(asked(page, 'backup.restore').at(-1)?.params).toEqual({ name: first.name, without_secrets: true, dry_run: true })
+      await page.press('Ctrl+Enter')
+      await later(700)
+      await page.press('Enter')
+      await later(1000)
+      expect(asked(page, 'backup.restore').at(-1)?.params).toEqual({ name: first.name, without_secrets: true })
+      expect(notice(page)).toContain('Restored acme from')
+    })
+    it('has the empty field again when the tick is taken away, and says what comes back then', async () => {
+      const page = await open(AT, answers())
+      await page.click(page.the('table.backups button', 'Restore'))
+      await later(500)
+      await typeSecrets(page, 'half remembered')
+      await page.click(tick(page))
+      await later(500)
+      await page.click(tick(page))
+      await later(500)
+      expect(hidden(page).map(({ value }) => value)).toEqual([''])
+      expect(plan(page)).toContain('the secret of each profile: crm, erp, mail')
+    })
+    it('shows the plan of what is ticked now, though an earlier one is answered last', async () => {
+      let slow = false
+      const page = await open(AT, answers((without) => !without || !slow))
+      await page.click(page.the('table.backups button', 'Restore'))
+      await later(500)
+      slow = true
+      await page.click(tick(page))
+      await later(300)
+      expect(page.the('.plan', '').getAttribute('aria-busy')).toBe('true')
+      expect(tick(page).checked).toBe(true) // the form stays where it is meanwhile
+      await page.click(tick(page))
+      await later(500)
+      slow = false
+      await later(3000)
+      expect(plan(page)).toContain('the secret of each profile: crm, erp, mail')
+      expect(plan(page)).not.toContain('need their secret set again')
+    })
+    it('offers no tick for a level that was set aside without its secrets, and its row says so', async () => {
+      const aside = { ...first, name: 'acme-then-replaced', replaced: true, secrets: 0, needs_passphrase: false }
+      const page = await open(AT, { ...answers(), ...listed([aside]) })
+      expect(page.the('table.backups tbody tr', '').textContent).toContain('no secrets, so no passphrase')
+      await page.click(page.the('table.backups button', 'Restore'))
+      await later(500)
+      expect(page.all('.form-box input[type=checkbox]')).toHaveLength(0)
+    })
+    it('says so on the page before anything is pressed', async () => {
+      const page = await open(AT, listed())
+      expect(page.text).toContain('without it a backup is restored without the profiles’ passwords and keys')
+      expect(page.text).not.toMatch(/can’t be restored/)
+    })
   })
   it('counts the promote words a backup has, and says when some go, before it and after', async () => {
     const [report, taken] = [PLANS.restore.report as { holds: object }, { code: 'PROMOTE_WORDS_TAKEN_OFF', message: '2 word(s) go', hint: 'toft tenant undo-settings acme RUN' }]

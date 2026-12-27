@@ -72,8 +72,10 @@ export function heard(level: string, startedId: string, now: Started): void {
 
 const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
 /** What a backup has, as its row says it: `14 catalogs · 31 files · 3 secrets (encrypted)`. */
-export const holdsOf = ({ catalogs, files, secrets }: Pick<Backup, 'catalogs' | 'files' | 'secrets'>): string =>
-  [count(catalogs, 'catalog'), count(files, 'file'), ...(secrets ? [`${count(secrets, 'secret')} (encrypted)`] : [])].join(' · ')
+export function holdsOf({ catalogs, files, secrets, needs_passphrase }: Pick<Backup, 'catalogs' | 'files' | 'secrets' | 'needs_passphrase'>): string {
+  const sealed = secrets ? [`${count(secrets, 'secret')} (encrypted)`] : needs_passphrase ? [] : ['no secrets, so no passphrase']
+  return [count(catalogs, 'catalog'), count(files, 'file'), ...sealed].join(' · ')
+}
 
 /** What an operation would do, in two lists, and whether there is anything to do. */
 export interface Plan { does: [string, string[]]; leaves: [string, string[]]; some: boolean }
@@ -117,18 +119,22 @@ const PLANS: Record<string, (report: Report) => Plan> = {
   },
   'backup.restore': (report) => {
     const [holds, rebuilt] = [part(report, 'holds'), part(report, 'rebuilt')]
+    const brings = report.without_secrets !== true
     return {
       does: ['It would put back', [
         `${count(n(report.catalogs), 'catalog')}, in place of today’s`,
         `${count(n(report.files), 'file')} of its scopes, ${humanSize(n(report.bytes))} in all`,
-        ...listed('the secret of each profile', holds.secrets),
+        ...(brings ? listed('the secret of each profile', holds.secrets) : ['no secret: no password or key of a profile']),
         ...wordsIn(holds),
       ]],
       leaves: ['It leaves', [
         'the level as it is now: it is kept, and shows here as replaced',
+        ...listed('profiles that go on with the secret this computer has', report.secrets_here),
+        ...listed('profiles that need their secret set again', report.without_secret),
+        ...listed('profiles whose secret the OS keyring tells nothing of', report.secrets_untold),
         ...listed('runtimes, built again when they are next used', rebuilt.runtimes),
         'the package store, temp scopes and the trash',
-        ...listed('profiles whose secret was gone when it was made', holds.needs_secret),
+        ...(brings ? listed('profiles whose secret was gone when it was made', holds.needs_secret) : []),
       ]],
       some: true,
     }

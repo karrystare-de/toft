@@ -90,6 +90,8 @@ export interface Backup {
   replaced: boolean
   /** Made in another TOFT_HOME, or on another machine. */
   elsewhere: boolean
+  /** Secrets are in it, which its passphrase opens. */
+  needs_passphrase: boolean
 }
 export interface Backups { backups: Backup[]; dir: string; keep_last: number }
 export interface Look { at: string; going: boolean; doctors: Doctor[] }

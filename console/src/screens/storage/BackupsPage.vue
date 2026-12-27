@@ -15,6 +15,7 @@ import BackupPlan from './BackupPlan.vue'
 import { goingOn, holdsOf, telling, underWay, useBackups } from './backups'
 import { useLook } from './doctor'
 import { touch, useScopes } from './scopes'
+import type { Backup } from './shapes'
 import StorageHead from './StorageHead.vue'
 
 const props = defineProps<{ level: string }>()
@@ -32,6 +33,10 @@ const rows = computed(() => found.value?.backups.slice(0, shown.value) ?? [])
 const asked = shallowRef<{ operation: string; title: string; does: string; filled: Values; shown: string[] } | null>(null)
 const ACTS = { create: 'Back up now', restore: 'Restore', prune: 'Prune', delete: 'Delete' }
 const ready = ref(false)
+/** The optional params that a restore of `backup` is asked for. */
+const askedOf = (backup: Backup): string[] => [...(backup.needs_passphrase ? ['without_secrets'] : []), ...(backup.whole ? [] : ['incomplete'])]
+/** What of the form changes what the plan says: whether the secrets come back. */
+const planned = ({ without_secrets: without }: Record<string, unknown>) => (without ? { without_secrets: true } : {})
 /** `shown`: the optional params that this one is asked for. */
 function ask(verb: keyof typeof ACTS, title: string, filled: Values = {}, shown: string[] = []): void {
   ready.value = false
@@ -59,13 +64,13 @@ const said = (operation: string) => (report: Record<string, unknown>): string =>
       v-if="asked" :key="asked.title" :level="level" :operation="asked.operation" :title="asked.title" :does="asked.does" :filled="asked.filled" :shown="asked.shown" fixed :waits="!ready"
       :then="touch" :said="said(asked.operation)" :see="telling(level, asked.operation)" @done="asked = null"
     >
-      <BackupPlan :level="level" :operation="asked.operation" :params="asked.filled" @ready="ready = true" />
+      <template #default="{ typed }"><BackupPlan :level="level" :operation="asked.operation" :params="{ ...asked.filled, ...planned(typed) }" @ready="ready = true" /></template>
     </CallBox>
     <div class="row">
       <p v-if="found" class="grow">
         Backups of <b>{{ name }}</b> go to <code>{{ visible(found.dir) }}</code>; prune keeps the last {{ found.keep_last }}.
         Each holds the level’s catalogs, its scopes’ files and its vault secrets, encrypted with a passphrase you choose. toft keeps
-        the passphrase nowhere: without it the backup can’t be restored.
+        the passphrase nowhere: without it a backup is restored without the profiles’ passwords and keys.
       </p>
       <p v-else class="grow muted">Asking for the backups of {{ name }}…</p>
       <KeyButton alike :unavailable="cannot" @press="ask('prune', `Prune backups of ${name}`)">Prune…</KeyButton>
@@ -92,7 +97,7 @@ const said = (operation: string) => (report: Record<string, unknown>): string =>
             <td class="muted small">{{ holdsOf(backup) }}</td>
             <td>
               <div v-if="!notActive(level)" class="row ends">
-                <KeyButton alike small :unavailable="going" @press="ask('restore', `Restore ${visible(backup.name)}?`, { name: backup.name }, backup.whole ? [] : ['incomplete'])">Restore… <span class="hidden">{{ visible(backup.name) }}</span></KeyButton>
+                <KeyButton alike small :unavailable="going" @press="ask('restore', `Restore ${visible(backup.name)}?`, { name: backup.name }, askedOf(backup))">Restore… <span class="hidden">{{ visible(backup.name) }}</span></KeyButton>
                 <KeyButton v-if="backup.replaced || backup.elsewhere" alike small look="danger" :unavailable="going" @press="ask('delete', `Delete ${visible(backup.name)}?`, { name: backup.name })">Delete… <span class="hidden">{{ visible(backup.name) }}</span></KeyButton>
               </div>
             </td>

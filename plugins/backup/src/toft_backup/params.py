@@ -53,8 +53,8 @@ class RestoreParams(Params):
     name: str = _name()
     passphrase: str | None = _passphrase(
         "The passphrase the backup was made with. Needed unless --without-secrets, or --dry-run, "
-        "which tries it when it is given. A replaced level that toft backup list shows with "
-        "needs_passphrase false has no secrets in it, and needs none.",
+        "which tries it when it is given. A level that was set aside without its secrets needs "
+        "none.",
         confirm=False,  # a wrong one restores nothing
         unless=("dry_run", "without_secrets"),
     )

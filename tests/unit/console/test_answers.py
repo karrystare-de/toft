@@ -307,6 +307,8 @@ def backups_of(browser: Browser) -> dict[str, Any]:
     made = call("backup.create", passphrase="a passphrase")
     name = made["report"]["name"]
     would["restore"] = call("backup.restore", name=name, dry_run=True)
+    without = {"name": name, "without_secrets": True, "dry_run": True}
+    would["restore_without"] = call("backup.restore", **without)
     would["prune"] = call("backup.prune", dry_run=True)
     listed = browser.get(f"{at}/storage/backups").json()
     return {"backups": sized(listed), "plans": sized({**would, "made": made})}

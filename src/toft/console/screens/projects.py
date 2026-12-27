@@ -15,7 +15,7 @@ from typing import Any
 
 from toft.console.screens.base import MOST, Asked, Report, Route
 from toft.console.screens.commands import form_of, offered
-from toft.console.screens.fields import field_of
+from toft.console.screens.fields import fields_of
 from toft.contracts import Issue
 from toft.core.config import Config, union_members
 from toft.core.errors import HandlerError
@@ -73,7 +73,7 @@ def form(asked: Asked) -> Report:
     first = {name: at for at, name in enumerate(ASKED_FIRST)}
     asks = sorted([fields["scope"], *describe(config)], key=lambda f: first.get(f.name, len(first)))
     # what a dry run of `storage.create` says, that the name is free, the call itself says too
-    return {**form_of(info), "dry_run": False, "fields": [field_of(f) for f in asks]}
+    return {**form_of(info), "dry_run": False, "fields": fields_of(asks)}
 
 
 def place(asked: Asked) -> Report:

@@ -67,8 +67,9 @@ const props = defineProps<{
   /** Where such a page says a problem that the server has at a param of the operation. */
   placed?: (problem: Problem) => Problem
 }>()
-/** `went`: history has the run of a call, or the call ended. `save`: the draft that the call saves. */
-const emit = defineEmits<{ started: [id: string, save: Saving | null]; cancel: []; went: [] }>()
+/** `went`: history has the run of a call, or the call ended. `save`: the draft that the call saves.
+ * `typed`: what is filled in now, with nothing that is hidden or not kept. */
+const emit = defineEmits<{ started: [id: string, save: Saving | null]; cancel: []; went: []; typed: [now: Record<string, unknown>] }>()
 /** What else may be done with what is typed: `typed` gives it, with nothing that is hidden or not
  * kept, and `show` says on its field what is wrong with it. */
 type Filled = { typed: () => Record<string, unknown>; show: (found: Problem[]) => Promise<void> }
@@ -82,7 +83,8 @@ const droppedOf = (field: Field) => dropped.value.find((one) => one.field === fi
 const wasDry = computed(() => isDry(props.form))
 const fields = computed(() => props.form.fields.filter(({ name }) => (name !== DRY_RUN || wasDry.value) && !(name in (props.sent ?? {}))))
 const shows = (field: Field) => field.asked || !!props.shown?.includes(field.name) || !!droppedOf(field) || field.name in (made.value?.values ?? {})
-const changeable = computed(() => fields.value.filter(({ name }) => !(props.fixed && props.filled?.[name])))
+const stoodIn = (field: Field, now: Values) => !!field.stood_in_by?.some((name) => now[name])
+const changeable = computed(() => fields.value.filter((field) => !(props.fixed && props.filled?.[field.name]) && !stoodIn(field, values.value)))
 const first = computed(() => changeable.value.filter(shows))
 const others = computed(() => changeable.value.filter((field) => !shows(field)))
 
@@ -151,7 +153,13 @@ function changed(field: Field): void {
 function set(field: Field, value: Values[string]): void {
   const now = { ...values.value, [field.name]: value }
   values.value = props.follows?.(now, field.name) ?? now
+  for (const gone of fields.value.filter((one) => stoodIn(one, values.value))) { // nobody sees it any more
+    values.value[gone.name] = nothing(gone)
+    again.value[gone.name] = ''
+    changed(gone)
+  }
   changed(field)
+  emit('typed', open())
 }
 function setAgain(field: Field, value: string): void {
   again.value[field.name] = value

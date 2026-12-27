@@ -18,7 +18,7 @@ from toft.session import TenantCommands
 from toft.testing import add_profile
 
 from . import kill_at
-from .conftest import PASSPHRASE, SECRET, back_up, level, ok, restore, tree, write
+from .conftest import PASSPHRASE, SECRET, back_up, failed, level, ok, restore, tree, write
 from .test_settings import set_words, words
 
 THEN, NOW = {"raw/one.txt": b"then"}, {"raw/one.txt": b"now", "raw/new.txt": b"new"}
@@ -49,10 +49,10 @@ def name(store) -> str:
     return made
 
 
-def killed(step: str, name: str, store: Path) -> None:
+def killed(step: str, name: str, store: Path, passphrase: str = PASSPHRASE) -> None:
     done = subprocess.run(
         [sys.executable, kill_at.__file__, step, name, str(store)],
-        env=os.environ | {"TEST_PASSPHRASE": PASSPHRASE},
+        env=os.environ | {"TEST_PASSPHRASE": passphrase},
         capture_output=True,
         timeout=300,
         check=False,
@@ -60,10 +60,14 @@ def killed(step: str, name: str, store: Path) -> None:
     assert done.returncode == kill_at.DIED, done.stderr.decode("utf-8", "replace")
 
 
-@pytest.mark.parametrize("step", kill_at.STEPS)
+BEFORE = ("staged", "closed", "set aside", "carried over")  # the level is as it was after these
+AFTER = ("read through", "logins told")  # and all of the restore is done after these
+
+
+@pytest.mark.parametrize("step", [s for s in kill_at.STEPS if s not in AFTER])
 def test_the_level_is_whole_after_a_kill_and_restores_then(name, store, step):
     killed(step, name, store)
-    old = step in ("staged", "closed", "set aside", "carried over")
+    old = step in BEFORE
     with kill_at.open_session(store) as s:
         value = ok(s.dispatch("lookups.get", name="currency"))["value"]
         assert value == ("USD" if old else "VND")
@@ -85,6 +89,37 @@ def test_the_level_is_whole_after_a_kill_and_restores_then(name, store, step):
         assert ok(s.dispatch("lookups.get", name="currency"))["value"] == "USD"
         assert tree(level() / "files") == NOW
     assert list(kill_at.FileSecrets(store).entries.values()) == ["a newer secret"]
+
+
+@pytest.mark.parametrize("step", kill_at.STEPS)
+def test_a_killed_restore_without_secrets_waits_for_none(name, store, step):
+    """Only its settings may be missing, and no call asks for the passphrase that is lost."""
+    kept = kill_at.FileSecrets(store).entries
+    killed(step, name, store, passphrase="")
+    old, done = step in BEFORE, step in AFTER
+    with kill_at.open_session(store) as s:
+        assert kill_at.FileSecrets(store).entries == kept
+        value = ok(s.dispatch("lookups.get", name="currency"))["value"]
+        assert value == ("USD" if old else "VND")
+        assert tree(level() / "files") == (NOW if old else THEN)
+        listed = ok(s.dispatch("backup.list"))["backups"]
+        assert [b["replaced"] for b in listed] == ([False] if old else [True, False])
+        found = s.dispatch("backup.doctor").warnings
+        assert [w.code for w in found] == ([] if old or done else ["RESTORE_UNFINISHED"])
+        for issue in found:
+            assert "settings" in issue.message and "secrets" not in issue.message
+            assert f"toft backup restore {name} --without-secrets" in issue.hint
+            error = failed(s.dispatch("backup.delete", name=name), "BACKUP_NEEDED")
+            assert "--without-secrets" in error.hint and "secret" not in error.message
+        again = s.dispatch("backup.restore", name=name, without_secrets=True)
+        assert ok(again)["secrets_here"] == ["erp"] and words(s) == ["ORA7"]
+        assert s.dispatch("backup.doctor").warnings == ()
+        # and the level as it was is there, its login with it
+        first = ok(s.dispatch("backup.list"))["backups"][-2 if not old else 0]["name"]
+        assert ok(s.dispatch("backup.restore", name=first))["secrets_here"] == ["erp"]
+        assert words(s) == ["ORA7", "NEWER-HOST"]
+        assert tree(level() / "files") == NOW
+    assert kill_at.FileSecrets(store).entries == kept
 
 
 WRITER = """

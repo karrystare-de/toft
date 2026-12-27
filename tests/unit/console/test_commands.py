@@ -202,6 +202,19 @@ def test_a_field_is_typed_as_it_is_read(start):
     assert run["task"]["names"] and run["task"]["names_need"] == ["scope"]
 
 
+def test_a_field_says_which_flags_stand_in_for_it(start):
+    """While one is on, a form puts the field away, as a terminal does not ask for it. A dry run is
+    none of them here: it has a button, and tries a passphrase that is typed."""
+
+    def stood_in(operation: str) -> dict[str, list[str]]:
+        form = start().browser.get(f"{ACME}commands/{operation}").json()
+        return {f["name"]: f["stood_in_by"] for f in form["fields"] if f["stood_in_by"]}
+
+    assert stood_in("backup.restore") == {"passphrase": ["without_secrets"]}
+    assert stood_in("backup.create") == {}
+    assert stood_in("inbox.capture") == {}  # a file does, which is no flag: both are shown
+
+
 def test_a_field_offers_the_names_the_shell_completes(real):
     with Session("acme") as s:
         for scope in ("raw/orders", "raw/stock", "ledger"):
