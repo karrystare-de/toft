@@ -8222,19 +8222,26 @@ whatever ends it.
   - **The page around it**: `/lab/LEVEL`, of the console's own address, frames that port and nothing
     else, so the console's policy names no port (see "Security").
   - **What the two pages tell each other**: a script that the server puts into JupyterLab's page says
-    which notebook is in front and what is not saved, and hands over the console's keys: `Ctrl+K`,
-    `Ctrl+Shift+Space`, `Alt+1` to `Alt+9`, `F1`, and `Alt+E`, which leaves the frame. Every other key is
-    JupyterLab's. It can come from a cell too, so the console takes nothing else from it.
+    which notebook is in front, what is open and what of it is not saved, and hands over the console's
+    keys: `Ctrl+K`, `Ctrl+Shift+Space`, `Alt+1` to `Alt+9`, `F1`, and `Alt+E`, which leaves the frame.
+    Every other key is JupyterLab's. It can come from a cell too, so the console takes nothing else from
+    it. The console has it save, and open or close a notebook that a page has made *(ticket 141)*.
   - **It stays while the console's page does**: a level that is left keeps its frame, hidden and out
     of reach, with its unsaved cells. Stopping it saves first and names what can't be saved. What
     ended by itself is never started again without a word, and one that was stopped, here or in a
-    terminal, not by the screen alone for as long as this console runs. JupyterLab's own *Shut Down*
+    terminal, not by the screen alone for as long as this console runs: only for a notebook that was
+    just made to be opened there *(ticket 141)*. JupyterLab's own *Shut Down*
     is not in its menu there: it asks less, and leaves a box over the page that nothing closes.
   - **Silence is not an end.** A JupyterLab that gives no answer now (a busy computer, or one that
     wakes up) may hold a cell's result. So it answers, or it runs and gives no answer, or it is gone,
     and only its process says which: by its id and the time it began, as a runtime's is told. While
     it gives none its frame stays, the screen says so, nothing is started beside it
     (`NOTEBOOK_SILENT`), and Stop ends its process.
+- **A notebook that toft writes** *(ticket 141)*. `notebook.write` takes the cells from another module
+  and makes a file that JupyterLab saves again as it is, byte for byte: opening it is no change. It never
+  writes over a file. `notebook.trash` puts one into the trash, and refuses one that is open in JupyterLab
+  (`NOTEBOOK_OPEN`), unless its caller says that nothing in it is unsaved, or that it goes all the same.
+  Both are for a module or the console to ask for, and no command.
 - **VS Code.** `notebook.open --vscode` (and a console button) opens the tenant's `notebooks`
   scope in VS Code, with main's Python as the kernel and the tenant set. Both editors work on
   the same notebook files.
@@ -9393,8 +9400,56 @@ kept with it, never a value.
   is over 600 kB, and no other page needs this. One that can't be loaded, as the console was stopped,
   is among what the shell could not ask, and its **Try again** loads it: a reload would lose what is
   typed on other pages. Every screen that is loaded so uses the one `lazily` (`console/src/lazy.ts`).
-- **Not on this screen:** writing, renaming and archiving a pipeline. A notebook writes one, `toft
-  pipeline rename` renames it, and its artifact page archives it.
+- **Not on this screen:** renaming and archiving a pipeline. `toft pipeline rename` renames it, and its
+  artifact page archives it. A new one begins as a notebook (below).
+
+### A new pipeline, from a form to a notebook *(owner, ticket 141)*
+
+`pipeline.new`, and **New pipeline** (`Alt`+`N`) on the Pipelines screen, take a name, a source and a target
+table and write `notebooks/NAME.ipynb`: the session, the source, a place for steps, the rules with the
+table, a dry run, and the save. The source is a saved query with a profile, or a scope with a file.
+
+- **It saves no pipeline and starts nothing.** `Run all` ends with `p.save()`, so it keeps revision 1 and
+  has read the source, but writes no row: `p.run()`, which writes, is only named in the text.
+- **It runs from the first cell to the last as it is** *(call)*. So the rule is one that any rows pass or
+  only warn of (`row_count`, at least 1, `warn`); a bind of the query is `None` until the person
+  gives it; and what the notebook can't read by its path alone (an XML file, a pattern, a file of
+  personal's) is refused, with what to write by hand.
+- **Production is said before and after.** A profile of `prod` is allowed. The form says that the notebook
+  opens a session of `prod` and that its dry run reads it, the notebook's first text says it, and
+  `toft.init(environment="prod")` stands in its first cell. `toft pipeline new` says it on stderr before
+  the notebook is made, with every flag given too, and its answer has it as a warning (`PRODUCTION`),
+  `environment` and `production`; a terminal's question names each profile's environment. An environment
+  is written out for every profile that has one *(call)*.
+- **Nothing is written over.** The name must be free as a pipeline and as a notebook, in any case of its
+  letters; the file is made in one step that fails when there is one. A table that is there is no
+  mistake: the form and the notebook say so, and the notebook appends.
+- **All that is wrong is told at once**, each at its param, before anything is written, with names that
+  would do. `pipeline.new_look`, a hidden read that leaves no run, says the same of the answers there are
+  so far, and what is known of them. The form asks it as one types.
+- **The table follows the name** until it is changed: in the first lake that may hold what the source
+  gives, the least strict first *(call)*. A lake that may not is refused here, as its dry run would be.
+- **One press makes one notebook**, also when the connection drops meanwhile. The form sends a key with its
+  answers (`once`) and follows the call that they start. When an answer is lost it sends the same request
+  again, by itself and when it is pressed again, and that finds the notebook it made: its name is not
+  taken by somebody else then. After the console was started again the draft says whether it was made.
+- **What the command shows is what is sent**: no answer keeps the blanks around it.
+- **The fields are searched, not listed** *(call)*: a level may have 500 queries, and a scope 5,000 files.
+- **Then the Notebooks screen has it in front**, and starts JupyterLab when none runs. Without JupyterLab the
+  screen says so, and that the notebook is made.
+- **Undo** puts the notebook into the trash and has the form back as it was. One that was changed since stays
+  (`CHANGED_SINCE`). One that goes is closed in JupyterLab, with the kernel that JupyterLab started for it.
+- **What is typed in JupyterLab and not saved is in no file**, so only the page that has the notebook open
+  knows of it. The page that asks for an undo says what is open and not saved in its own JupyterLab, and
+  such a notebook stays however often Undo is pressed (`NOTEBOOK_UNSAVED`). Of every other page
+  JupyterLab itself is asked: it says how many have the notebook open. When there is one that the asking
+  page does not know of (another tab, another browser), or JupyterLab gives no answer, the first press is
+  refused and says why (`NOTEBOOK_OPEN`), and the second takes the notebook all the same *(owner)*. Every
+  way to undo it asks this: `Ctrl+Z`, the notice, and Undo on the page of its run, after a reload too.
+- **What can't be known** *(owner)*: cells that are not saved in VS Code, and in a JupyterLab page where the
+  notebook has no kernel. Neither tells anyone. There Undo puts the file into the trash, and what is
+  typed stays in that window, which can save it as a file again.
+- **Personal and each tenant have it;** an archived tenant and Global have not.
 
 ### The Projects and Runtimes screens *(ticket 50)*
 

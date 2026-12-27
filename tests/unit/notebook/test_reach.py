@@ -241,14 +241,18 @@ def test_a_file_that_is_still_written_is_not_removed_while_its_process_runs(d, l
 
 
 @contextlib.contextmanager
-def answering(status: int) -> Iterator[jupyter.Server]:
-    """A server on this machine that answers every request with `status`."""
+def answering(status: int, said: str = "") -> Iterator[jupyter.Server]:
+    """A server on this machine that answers every request with `status`, and `said` to one for its
+    sessions that has its token."""
 
     class Answers(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            asked = (self.path, self.headers["Authorization"])
+            answer = said.encode() if asked == ("/api/sessions", "token token") else b""
             self.send_response(status)
-            self.send_header("Content-Length", "0")
+            self.send_header("Content-Length", str(len(answer)))
             self.end_headers()
+            self.wfile.write(answer)
 
         def log_message(self, *args: object) -> None:
             pass
@@ -271,3 +275,19 @@ def test_a_server_that_refuses_the_token_is_another_one(status, runs):
     port: that one answers, and it is not this tenant's."""
     with answering(status) as server:
         assert jupyter.alive(server) is runs
+
+
+def test_jupyterlab_says_in_how_many_pages_a_notebook_is_open():
+    """As JupyterLab 4.7 does: one connection for each page, and none of a page that was closed."""
+    sessions = [
+        {"path": "a.ipynb", "type": "notebook", "kernel": {"id": "1", "connections": 2}},
+        {"path": "q3/b.ipynb", "type": "notebook", "kernel": {"id": "2", "connections": 0}},
+        {"path": "a.ipynb", "type": "console", "kernel": {"id": "3", "connections": 1}},
+        {"path": "ends.ipynb", "type": "notebook", "kernel": None},
+    ]
+    with answering(200, json.dumps(sessions)) as server:
+        assert jupyter.LOCAL.opened(server) == {"a.ipynb": 3, "q3/b.ipynb": 0, "ends.ipynb": 0}
+    with answering(500) as server, pytest.raises(OSError):
+        jupyter.LOCAL.opened(server)
+    with answering(200, "<html>") as server, pytest.raises(ValueError, match="value"):
+        jupyter.LOCAL.opened(server)

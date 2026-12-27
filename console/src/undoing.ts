@@ -4,6 +4,7 @@
 import { allSent, Failure, failureOf, inLevel, isSending, type Issue, post, warningsIn } from './api'
 import { labelOf } from './levels'
 import { notice, show, tell, type Words } from './notices'
+import { closed, labs } from './screens/notebooks/frames'
 import { follow } from './screens/search/started'
 import { areBack, type Change, changesFrom, inItsLevel, isAnyBefore, isAway, nextOf, ofRun, type Run, sayOf } from './undos'
 
@@ -48,18 +49,27 @@ const sayUndoing = (): void => show({
 // -- one change -----------------------------------------------------------------------------------
 
 type Begun = { started?: string } & Record<string, unknown>
-/** Have the console take its runs back, the last one first; what it says of that. */
-async function askFor({ level, runs }: Change): Promise<Record<string, unknown>> {
+/** Have the console take its runs back, the last one first; what it says of that. It is told what is
+ * open in this page's JupyterLab, as cells that are not saved there are in no file: a notebook that
+ * has some stays. One that goes is closed there. */
+async function askFor({ level, runs, sure }: Change): Promise<Record<string, unknown>> {
   const [last = '', ...others] = runs.map(({ run_id }) => run_id).reverse()
   const path = level === null ? `/api/tenants/changes/${encodeURIComponent(last)}/undo` : inLevel(level, 'changes', last, 'undo')
-  const said = await post<Begun>(path, others.length ? { with: others } : {})
+  const lab = level === null ? undefined : labs.get(level)
+  const said = await post<Begun>(path, {
+    ...(others.length ? { with: others } : {}),
+    ...(lab?.open.length ? { lab: { open: lab.open, unsaved: lab.unsaved } } : {}),
+    ...(sure ? { sure } : {}),
+  })
+  if (level !== null && typeof said.notebook === 'string') closed(level, said.notebook)
   if (!said.started || level === null) return said
   const { errors, report } = await follow(level, said.started, ({ ended }) => ended) // it may take long
   if (errors?.[0]) throw new Failure(errors[0])
   return report ?? {}
 }
 
-async function takeBack(change: Change): Promise<void> {
+const AGAIN = ['TYPED_SINCE', 'NOTEBOOK_OPEN'] // what would be lost was said: the next press is a yes to that
+async function takeBack(change: Change, press = 'Ctrl+Z'): Promise<void> {
   const its = { ...change } // as it is before its runs are taken back
   const words = (how: string, hint: string | null, away: string | null, warnings: Issue[] = []) => (here: string | null): Words => ({
     text: `${how}${inItsLevel(its, here)}: ${sayOf(its, here)}`,
@@ -82,7 +92,8 @@ async function takeBack(change: Change): Promise<void> {
   }
   change.over = failure.over
   change.waits = failure.code === 'EDITED_SINCE'
-  const again = failure.code === 'TYPED_SINCE' ? 'Ctrl+Z again undoes it all the same.' : 'Ctrl+Z again tries it once more.'
+  change.sure = AGAIN.includes(failure.code)
+  const again = `${press} again ${change.sure ? 'undoes it all the same' : 'tries it once more'}.`
   const next = !change.over && !change.waits ? again : isAnyBefore(change) ? 'Ctrl+Z again takes back the change before it.' : ''
   const on = words('Not undone', why(failure, next), [`A page of ${labelOf(change.level ?? '')} can show why.`, next].filter(Boolean).join(' '))
   refuse(on(change.level), on)
@@ -99,7 +110,7 @@ export function undoNow(here: string | null, then: () => void): Promise<void> {
 
 /** Take back the change of a run, from that run's page. */
 export function undoRun(run: Run, about: string | null, then: () => unknown): Promise<void> {
-  return inTurn(() => takeBack(ofRun(run, about)).finally(then))
+  return inTurn(() => takeBack(ofRun(run, about), 'Undo').finally(then))
 }
 
 /** Take back the newest change that can be, wherever this page made it, or anyone in the level of the

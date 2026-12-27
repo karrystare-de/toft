@@ -66,6 +66,8 @@ def test_a_page_is_told_that_it_is_an_end_and_of_no_other(code, over):
         ("artifacts.views", {"action": "save"}, {}, True),
         ("runs.cancel", {}, {"status": "cancelled", "stopped": False}, True),
         ("runs.cancel", {}, {"status": "success", "stopped": False}, False),  # it had ended before
+        # the Notebooks screen starts it by itself, and nobody who presses Ctrl+Z means that
+        ("notebook.start", {}, {"already": False}, False),
         ("removed.operation", {}, {}, True),  # nobody can say any more that it only read
     ],
 )

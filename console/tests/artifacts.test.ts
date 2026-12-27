@@ -213,6 +213,18 @@ describe('saved views', () => {
     await page.click(chip(page, 'mine'))
     expect(window.history.length).toBe(steps) // and is no step
   })
+  it('one that shows everything does, whatever the list was left with', async () => {
+    const all = view('everything', { filter: { level: 'all' }, pinned: true })
+    const page = await list('?type=scope', { ...keeping(all).answers, [`${LEVEL}/screens/artifacts`]: { kept: { type: 'scope' }, names: {}, gone: [] } })
+    for (const openIt of [
+      () => page.click(chip(page, 'everything')),
+      async () => { await page.press('Ctrl+K'); await settled(); await page.click(page.the('[role=option]', 'everything')) },
+    ]) {
+      await openIt()
+      expect([location.pathname, location.search, page.all('.as-left').length]).toEqual(['/l/acme/artifacts', '', 0])
+      await page.click(page.link('Vault'))
+    }
+  })
   it('one with words of its own opens with them, and puts them in no address', async () => {
     const words = view('found', { filter: { text: 'zebra', name: 'cross*', type: 'scope', level: 'all' }, pinned: true })
     const page = await list('?type=scope', keeping(words).answers) // the view's own address
