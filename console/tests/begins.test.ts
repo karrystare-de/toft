@@ -5,7 +5,7 @@ import { BEGINS } from '../src/begins'
 import { SAMPLES } from './addresses'
 import { REAL } from './answers'
 import { saysOf } from './buttons'
-import { addressesSeen, type Answers, type Asked, close, focused, keptByBrowser, later, level, open, settled, START } from './page'
+import { addressesSeen, type Answers, type Asked, close, focused, keptByBrowser, later, level, open, refused, settled, START } from './page'
 import { leave } from './states'
 
 afterEach(() => { leave(); vi.restoreAllMocks() })
@@ -181,6 +181,116 @@ it('presses the button that says so, and no other of the same key', async () => 
   expect(at()).toBe('/l/acme/storage')
   expect(field().closest('dialog, .form-row, section')?.textContent).not.toContain('older')
   expect(page.asked.map(({ path }) => path)).not.toContain(`${LEVEL}/commands/storage.mkdir`)
+})
+
+describe('a form that was opened from another page', () => {
+  const FORMED = BEGINS.flatMap((one) => (one.press && one.path ? [[one.name, one.path] as const] : []))
+  /** Ctrl+K at the runs, and the form that it opens; `from` is the step of the history that it was opened at. */
+  async function begun(name: string, path: string, answers: Answers = {}): Promise<{ page: Page; from: unknown }> {
+    const page = await box('/l/acme/runs?status=failed', { ...FORMS, ...SAMPLES.runs?.answers, ...SAMPLES[path]?.answers, ...answers })
+    const from = window.history.state?.position
+    await look(page, name)
+    while (!marked(page).startsWith(name)) await page.press('ArrowDown')
+    await page.press('Enter')
+    await arrive()
+    expect([at(), window.history.state?.position]).toEqual([`/l/acme/${path}`, from + 1])
+    expect(field().closest('dialog')).toBeTruthy()
+    return { page, from }
+  }
+  const isBack = (page: Page, from: unknown) => {
+    expect(at() + location.search).toBe('/l/acme/runs?status=failed')
+    expect(window.history.state?.position).toBe(from)
+    expect(page.all('dialog')).toEqual([])
+    expect(sent(page)).toEqual([])
+  }
+  it.each(FORMED)('%s: Esc leads back to where Ctrl+K was opened', async (name, path) => {
+    const { page, from } = await begun(name, path)
+    await page.press('Escape')
+    await arrive()
+    isBack(page, from)
+  })
+  it('and so does its Cancel, also after something was typed', async () => {
+    const { page, from } = await begun('New document', 'knowledge')
+    await page.fill('Title', 'Something')
+    page.the('dialog.form-box', '').querySelector<HTMLElement>('[aria-keyshortcuts=Escape]')?.click()
+    await arrive()
+    isBack(page, from)
+  })
+  it('but what was made in it stays in sight, and so does another page that was gone to', async () => {
+    const { page } = await begun('New document', 'knowledge', { [`POST ${LEVEL}/documents/new`]: { ...REAL.documents.made, id: DOC.at.split('/').at(-1) }, ...DOC.answers })
+    await page.fill('Title', 'Something')
+    await page.press('Ctrl+Enter')
+    await arrive()
+    expect(at()).toBe(`/l/acme/${DOC.at}`)
+    close()
+    const other = await begun('New document', 'knowledge')
+    window.history.back()
+    await arrive()
+    expect(at()).toBe('/l/acme/runs') // one step, though Esc may be what closed the form
+    await other.page.press('Escape')
+    await arrive()
+    expect(at()).toBe('/l/acme/runs')
+  })
+  it('and nothing leads back from a form that its reader opened there by hand, as the first did not come', async () => {
+    let form: unknown = refused(500, 'LEVEL_BUSY', 'the level is busy', 'Try again.')
+    const page = await box('/l/acme/runs', { ...FORMS, ...SAMPLES.runs?.answers, ...SAMPLES.tasks?.answers, [`${LEVEL}/commands/work.create`]: () => form })
+    await look(page, 'new task')
+    await page.press('Enter')
+    await arrive()
+    expect([at(), page.all('main dialog').length]).toEqual(['/l/acme/tasks', 0])
+    form = FORMS[`${LEVEL}/commands/work.create`]
+    await page.press('Alt+N')
+    await arrive()
+    expect(page.all('main dialog')).toHaveLength(1)
+    await page.press('Escape')
+    await arrive()
+    expect([at(), page.all('main dialog').length]).toEqual(['/l/acme/tasks', 0])
+  })
+  it('leads back after a refusal too, and stays where it is when that page was the one', async () => {
+    const { page } = await begun('New document', 'knowledge', { [`POST ${LEVEL}/documents/new`]: refused(500, 'DISK_FULL', 'the disk is full', 'Make room.') })
+    await page.fill('Title', 'Something')
+    await page.press('Ctrl+Enter')
+    await settled()
+    expect(page.the('dialog.form-box', '').textContent).toContain('the disk is full')
+    await page.press('Escape')
+    await arrive()
+    expect(at()).toBe('/l/acme/runs') // nothing was made
+    close()
+    const again = await box('/l/acme/knowledge', SAMPLES.knowledge?.answers)
+    await look(again, 'new document')
+    await again.press('Enter')
+    await settled()
+    expect(again.all('dialog.form-box')).toHaveLength(1)
+    await again.press('Escape')
+    await arrive()
+    expect(at()).toBe('/l/acme/knowledge') // it is where Ctrl+K was opened
+  })
+  it('stays in a tab of its own and beside, which were asked for; opened from beside it leads back there', async () => {
+    for (const keys of ['Ctrl+Enter', 'Alt+Enter']) {
+      const page = await box('/l/acme/runs', { ...SAMPLES.runs?.answers, ...SAMPLES.knowledge?.answers })
+      await look(page, 'new document')
+      await page.press(keys)
+      await arrive()
+      await page.press('Escape')
+      await arrive()
+      expect(at()).toBe(keys === 'Ctrl+Enter' ? '/l/acme/knowledge' : '/l/acme/runs')
+      expect(page.all('.beside-page')).toHaveLength(keys === 'Ctrl+Enter' ? 0 : 1)
+      if (keys === 'Alt+Enter') {
+        const name = () => page.the('.beside-bar b', '').textContent
+        const before = name()
+        Object.assign(page.answers, SAMPLES.queries?.answers)
+        await page.press('Ctrl+K')
+        await look(page, 'new query')
+        await page.press('Enter')
+        await arrive()
+        expect([page.all('.beside-page dialog').length, name() === before]).toEqual([1, false])
+        await page.press('Escape')
+        await arrive()
+        expect([page.all('dialog').length, name(), at()]).toEqual([0, before, '/l/acme/runs'])
+      }
+      close()
+    }
+  })
 })
 
 describe('on the way to a form', () => {

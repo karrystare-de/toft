@@ -327,13 +327,17 @@ const COMES = 15_000 // ms that a page may take until it has the button
 const LOOK = 30 // ms
 /** The same for a page that is still to be opened: what is typed until then is for what the button opens.
  * What this gives is to be called once the page is there. Esc, a click or a key that means something else
- * gives it up. */
-export function pressSoon(wanted: Wanted): () => void {
+ * gives it up. `then`: once it is pressed; it can ask whether its reader pressed nothing since. */
+export function pressSoon(wanted: Wanted, then?: (isLast: () => boolean) => void): () => void {
   toText(wanted.act)
   return () => {
     const end = performance.now() + COMES
     const look = () => {
-      if (!isTextAwaited(wanted.act) || pressNow(wanted)) return
+      if (!isTextAwaited(wanted.act)) return
+      if (pressNow(wanted)) {
+        const at = presses
+        return then?.(() => presses === at)
+      }
       if (performance.now() < end) window.setTimeout(look, LOOK)
       else meant()
     }
@@ -392,7 +396,10 @@ function clickedTwice(event: MouseEvent): void {
   event.preventDefault()
   event.stopImmediatePropagation()
 }
-const pointed = (event: Event) => { clicked(event.composedPath()[0]) }
+const pointed = (event: Event) => {
+  presses += 1
+  clicked(event.composedPath()[0])
+}
 function moved(event: FocusEvent): void {
   cameTo(event.composedPath()[0])
   if (next && (!isAble(next.by) || isKept(next.by, event.composedPath()[0]))) endNext()
@@ -436,7 +443,9 @@ function pressed(event: KeyboardEvent): void {
   run(found)
 }
 let byKey: Element | null = null // the button that a key presses now
+let presses = 0 // by a key or a click
 function run(one: Bound): void {
+  presses += 1
   byKey = one.button?.() ?? null
   window.setTimeout(() => { byKey = null }) // what it opens is there by then
   one.run()

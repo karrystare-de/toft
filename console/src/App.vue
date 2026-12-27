@@ -11,6 +11,7 @@ import { followFocus, followLost } from './focus'
 import { goingOn, useFollowing } from './following'
 import { pressNow, pressSoon, type Wanted } from './keys'
 import { meant } from './letters'
+import { onceLeft } from './modal'
 import { firstLevel, labelOf, levelNamed, loadStart, notActive, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
 import { folded } from './menu'
@@ -130,6 +131,12 @@ async function showKeys(): Promise<void> {
   await nextTick()
   help.value?.toggle()
 }
+/** Leads back to where the reader is now, on this side: from the page that is opened next, not from one after it. */
+function wayBack(aside: boolean): () => void {
+  const step = (): number => (aside ? side.value?.steps() : window.history.state?.position) ?? 0
+  const from = step()
+  return () => { if (step() === from + 1) (aside ? side.value : router)?.back() }
+}
 /** Open what was picked: where the reader is, in a new tab, or beside. The focus goes with it. `press`: the
  * button to press there, which is no way to go when the page here has it. */
 async function openPicked(place: Place, where: 'here' | 'tab' | 'beside', press?: Wanted): Promise<void> {
@@ -137,7 +144,8 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside', press?
   meant() // Enter in the list picked it
   if (press) await nextTick() // the box is gone, and the page has the focus again
   if (press && where === 'here' && pressNow(press)) return
-  const isThere = press && pressSoon(press)
+  const back = where === 'here' ? wayBack(fromSide) : () => undefined // who asked for a page beside, or a tab, has it
+  const isThere = press && pressSoon(press, (isLast) => onceLeft(isLast, back))
   try {
     if (where === 'beside' || (where === 'here' && fromSide)) return await openBeside(place)
     if (where === 'tab') await openTab(router, place)

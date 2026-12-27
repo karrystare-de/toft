@@ -8693,7 +8693,10 @@ marked line says, and who types a name gets what they got before.
 - **Called nearly so** is offered only when nothing at all matches, at most two, and never marked by itself.
 - **The acts** are one table (`console/src/begins.ts`). Each goes to its page's address and presses that page's own
   button as soon as it can be pressed, so a form is the same from here as from there, and nothing is made by the
-  Enter that picked it. Letters typed on the way are for the form; Esc, a click or another key gives it up. In an
+  Enter that picked it. Letters typed on the way are for the form; Esc, a click or another key gives it up. Who
+  leaves the form by Esc or its Cancel is back where Ctrl+K was opened, one step back in the history, as its page
+  was only the way there; what is made in it stays in sight. In a tab or beside the page it stays: its reader asked
+  for that. In an
   archived level a line says why it can't be done; Global has New tenant and New note alone. New note goes to no
   page: it opens quick capture.
 - **On this page** has the buttons that F1 lists for the side with the focus, in their own words, and leaves out
