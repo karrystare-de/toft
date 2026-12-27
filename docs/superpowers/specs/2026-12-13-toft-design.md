@@ -9147,7 +9147,8 @@ criteria of the tickets that were still open.
     around it, the console. toft changes only that setting's default, in what passes through the console's
     address, and nothing on disk: a theme that the owner ever picked stays, and JupyterLab in a browser of its
     own is as it was. Switching its theme by a call was refused, as JupyterLab keeps that for every place it
-    is opened from.
+    is opened from. It does the same itself each time that what it follows changes, as if its owner had picked
+    the theme: the console's script in its page keeps that one write back.
   - **The words found in a list** stand on a quieter yellow than the mockup's, as grey text on that one had 3.5 to 1.
 - **Colours have names** *(ticket 131)*, all in one file of the console, each with what it is for, and a
   test refuses one that is written out anywhere else. Near-equal ones became one name. A text has a

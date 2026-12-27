@@ -411,8 +411,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   keeps for it, or is hidden and `inert`. It is on another address, so the page can't look into it:
   `public/lab.js`, which the server puts into JupyterLab's page, tells what is open and hands the
   console's keys over. What it says is another program's text, and may be a cell's own: only those keys
-  and names are taken from it. JupyterLab asks for the keyboard whenever it likes, and gets it only
-  once the reader is in there. Look at this again in a real browser with another JupyterLab: a test has
+  and names are taken from it. JupyterLab goes with the console's look, and would write the theme that it takes
+  down as its owner's pick: `lab.js` keeps that one request back. JupyterLab asks for the keyboard whenever it
+  likes, and gets it only once the reader is in there. Look at this again in a real browser with another JupyterLab: a test has
   no second page.
 - **A look never changes a text.** What `preview.ts` shows is decorations over the letters: nothing of it is a
   change, and no sign is put in, taken out or laid out again unless a key asked for that. A key that writes

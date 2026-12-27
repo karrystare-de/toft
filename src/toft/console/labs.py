@@ -17,8 +17,8 @@ console's address, and every other level's, refuse it (`toft.console.guard`).
 - **Its look**: the page around it says that it can be light and dark, as every page of the console
   does, and so JupyterLab's page is told the look that the console has. JupyterLab goes by that when
   its "Adaptive Theme" is on: here that is on by default (`_following`), in what the frame is told
-  alone. Nothing is written, a theme that its owner picked in it stays, and outside the console it
-  is as it was.
+  alone. A theme that its owner picked in it stays, and outside the console it is as it was: what
+  JupyterLab itself would write into its settings as the look changes, `lab.js` keeps back.
 - **What the page tells the console**: `lab.js` (`console/public/`) is put into JupyterLab's page.
   It hands over the console's keys, and says which notebook is open and what is not saved.
 - **Which JupyterLab**: the level's running one, asked for as its page is opened, and when one that
