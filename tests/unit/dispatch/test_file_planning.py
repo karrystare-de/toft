@@ -471,6 +471,31 @@ def test_a_file_that_changes_while_it_is_staged_is_source_changed(d, outside, mo
     assert str(outside) not in f"{e.message} {e.hint}"
 
 
+def test_a_file_saved_twice_within_a_step_of_its_disk_s_clock_is_source_changed(
+    d, outside, monkeypatch, coarse_disk
+):
+    """Its size and its time are as they were, on a disk that keeps times in whole seconds."""
+    coarse_disk.save(outside, b"id\n1\n")
+    real = Dispatcher.dispatch_child
+
+    def meanwhile(self, context, operation, value=None, **params):
+        if operation == "storage.copy_in":
+            coarse_disk.save(outside, b"id\n2\n")
+        return real(self, context, operation, value, **params)
+
+    monkeypatch.setattr(Dispatcher, "dispatch_child", meanwhile)
+    assert refused(lambda: planner(d).stage(bound(outside))).code == "SOURCE_CHANGED"
+
+
+def test_files_that_were_saved_a_moment_ago_are_waited_for_once(d, tmp_path, coarse_disk):
+    plan = planner(d)
+    files = [tmp_path / f"{n}.csv" for n in range(5)]
+    for file in files:
+        coarse_disk.save(file, b"id\n1\n")
+    assert [plan.stage(bound(file)) for file in files] == [file.name for file in files]
+    assert coarse_disk.waited == [1.5]
+
+
 def test_stage_with_no_executor_is_no_executor(outside):
     TenantCommands().dispatch("tenant.create", name="acme").raise_for_error()
     bare = Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore())

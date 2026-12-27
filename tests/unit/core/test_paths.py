@@ -13,6 +13,7 @@ import pytest
 
 from toft.core import paths
 from toft.core.paths import (
+    at_rest,
     case_insensitive,
     has_streams,
     home_hidden,
@@ -296,6 +297,53 @@ def test_the_clock_is_read_before_the_file_is_looked_at(monkeypatch):
 
     before = seen(late)
     assert not before.surely(before)
+
+
+@pytest.mark.parametrize(
+    ("ago_s", "waited"),
+    [
+        (0.0001234, 0.02),  # a fine clock: its steps are shorter than that
+        (0.0300001, 0),
+        (-0.0100001, 0.03),  # this computer's clock is read in steps too
+        (-7.0000001, 0),  # a server's clock is ahead: a wait that long is worth nothing
+        (0, 2),  # no part of a second: a disk with steps of a second or two
+        (1, 1),
+        (2, 0),
+        (-1, 3),  # FAT rounds a time up
+        (-3, 0),
+    ],
+)
+def test_a_file_that_was_just_written_is_waited_for(monkeypatch, ago_s, waited):
+    clock, waits = [NOW], []
+    monkeypatch.setattr(time, "time_ns", lambda: clock[0])
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        clock[0] += round(seconds * S)
+
+    monkeypatch.setattr(time, "sleep", sleep)
+    at = NOW - round(ago_s * S)
+
+    def look() -> SimpleNamespace:  # its size is how often a wait let it be written to
+        return SimpleNamespace(
+            st_size=len(waits), st_mtime_ns=at, st_ctime_ns=0, st_dev=1, st_ino=1
+        )
+
+    assert at_rest(look).size == len(waits)  # it is looked at again after the wait
+    assert sum(waits) == pytest.approx(waited, abs=0.001)
+    at_rest(look)
+    assert len(waits) == (waited > 0)  # and is at rest now
+
+
+def test_the_wait_for_many_files_is_paid_once(coarse_disk, tmp_path):
+    files = [tmp_path / f"{n}.csv" for n in range(20)]
+    for file in files:
+        coarse_disk.save(file, b"x")
+    before = [at_rest(file.stat) for file in files]
+    assert coarse_disk.waited == [1.5]
+    for file, was in zip(files, before, strict=True):
+        coarse_disk.save(file, b"y")
+        assert was.moved(seen(file.stat))
 
 
 def writes(file: Path) -> None:

@@ -1333,8 +1333,9 @@ since a plan reads the profile's secret before the operation's `plan()` runs.
   params.outside)`, a read-only `ScopedPath`. The Dispatcher already checked the path when it
   bound it (`INSIDE_TOFT_HOME`, `OTHER_TENANT_PATH`, a link that leads out,
   `HARD_LINKED_FILE`) and copy_in checks it again. The file's identity, size and change time
-  are compared before and after the copy: a file written to or replaced meanwhile is
-  `SOURCE_CHANGED`, never read torn. A folder is `OUTSIDE_NOT_A_FILE`, no file
+  are compared before and after the copy, which begins once a write would show in them
+  (`toft.core.paths.at_rest`): a file written to or replaced meanwhile is `SOURCE_CHANGED`,
+  never read torn. A folder is `OUTSIDE_NOT_A_FILE`, no file
   `FILE_NOT_FOUND` (`files.validate_outside`, which a plugin's `plan()` calls too, so a dry run
   or explain, which copy nothing, refuse them alike), no executor the Dispatcher's own
   `NO_EXECUTOR`. A fetch source stages in `stage_source`.

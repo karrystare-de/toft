@@ -3588,8 +3588,13 @@ in `toft.dispatch` hold them *(call on the names)*.
   `in.csv_hidden`), and the job reads it through `files.staged_file(request, outside)`. The
   file's identity (device and inode), size and change time are compared before and after the
   copy, and the copy's size with the file's: any change is `SOURCE_CHANGED` (CONFLICT), so a
-  file written to while it is copied is never read torn *(ticket 21's review)*. *(PR 7a1
-  final review)* The copy is
+  file written to while it is copied is never read torn *(ticket 21's review)*. A file saved
+  twice within a step of its disk's clock has one time, so the copy begins once a later write
+  would show (`toft.core.paths.at_rest`): a file that was written a moment ago is waited for,
+  20 ms at most, or 2 s on a disk that keeps times in whole seconds (FAT, an old server), and
+  200 of them once. Reading a file, an SQLite profile's file, an open `docs edit` and a kit's
+  large input begin so too. *(mend, 27 Dec)* Rejected: to read the source again and compare, which
+  costs a 2 GB file its whole time once more. *(PR 7a1 final review)* The copy is
   the plan's last step, in the `FetchHandler.stage_source` hook the verbs plan after the
   source's `plan()` and `fetch_all`'s `to=` write, so a call that write refuses
   (`LAKE_NOT_FOUND`, `CLASSIFICATION_BLOCKED`) asks nothing and copies nothing. (Calling
@@ -5943,8 +5948,10 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
     file beside it are not read; the call's warning `DB_WRITES_NOT_READ` says so when
     either file holds anything.
   - With no lock, another program may write the file during the read. Its identity, size
-    and last change are read before and after; any change is `DB_CHANGED` (CONFLICT, "run
-    it again"), whatever the read made of it (a page read mid-write can look damaged).
+    and last change are read before and after, and SQLite's own count of its writes in the
+    file's header, which tells one whose time was put back (but in WAL mode, where SQLite does
+    not count); any change is `DB_CHANGED` (CONFLICT, "run it again"), whatever the read made
+    of it (a page read mid-write can look damaged).
   - Rejected: copying the file (and its -wal) into the call's temp scope and opening the
     copy. It would read every write, but it costs a whole copy of a file that may be large
     for a list of names, and the two files copied one after the other can disagree.

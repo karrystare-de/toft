@@ -15,6 +15,7 @@ import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import PurePath
 from typing import TYPE_CHECKING, Any
 
@@ -22,7 +23,7 @@ from toft.core.classification import DEFAULT_LEVEL, Classification
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import same_name_key
 from toft.core.params import Params
-from toft.core.paths import held_open
+from toft.core.paths import at_rest, held_open
 from toft.core.scoped_paths import OutsidePath, ScopedPath, scope_path
 from toft.core.shell import word
 from toft.dispatch.files import (
@@ -231,10 +232,13 @@ def kept(files: Sequence[File], kit: str) -> Iterator[None]:
 def _seen(file: File) -> _Seen:
     try:
         with file.path.open("rb") as raw:
-            found = os.fstat(raw.fileno())
-            digest = None
+            look = partial(os.fstat, raw.fileno())
+            found, digest = look(), None
             if found.st_size <= SMALL:
                 digest = hashlib.sha256(raw.read()).digest()
+            else:  # its size and time alone will tell, so not before a change shows in them
+                at_rest(look)
+                found = look()
     except OSError as exc:
         raise unreadable(exc, file.label) or exc from None
     return _Seen(_stat(found), digest)
