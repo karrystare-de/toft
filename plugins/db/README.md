@@ -121,7 +121,7 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   | `NO_SUCH_TABLE` | there is no such table or view (or, on Oracle, this login may not see it) | ORA-00942, 42P01, 3F000 |
   | `NO_SUCH_FUNCTION` | there is no such function | ORA-00904, 42883 |
   | `BRACKET_MISSING` | a closing (or an opening) bracket is missing | ORA-00907, ORA-00906; any text with more of one than of the other |
-  | `SQL_NOT_READ` | the SQL cannot be read on from here, or what is missing there | ORA-00905, 00911, 00920, 00921, 00923, 00933, 00936, 01756, 03048, 03049; 42601 |
+  | `SQL_NOT_READ` | the SQL cannot be read on from here, or what is missing there | ORA-00905, 00911, 00920, 00921, 00923, 00933, 00936, 01756, 03048, 03049, 03405; 42601 |
   | `COLUMN_AMBIGUOUS` | more than one table has such a column | ORA-00918, 42702 |
   | `NOT_GROUPED` | it is neither in GROUP BY nor inside a sum, a count or the like | ORA-00979, ORA-00937, 42803 |
   | `AGGREGATE_MISPLACED` | a sum, a count or the like cannot stand here | ORA-00934, 42803 |

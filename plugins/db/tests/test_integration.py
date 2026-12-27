@@ -65,7 +65,7 @@ def _fetch_and_download(session, profile: str, sql: str, ddl_of: str) -> None:
 def _says_where(session, profile: str, bind: str) -> None:
     """The line and the word of a wrong name, a wrong table and a text that cannot be read, with
     letters of several bytes, a tab, a bind and a \r\n before them; `bind` as the platform
-    writes one."""
+    writes one. The line is said though it is the bound value too, in run history as well."""
     before = f"SELECT id, 'Hà Nội \U0001f600' AS n,\r\n\t{bind} AS b,\r\n\t"
     for sql, code, said, at in (
         (f"{before}regin\r\nFROM {TABLE}", "NO_SUCH_COLUMN", "line 3: regin: ", Place(3, 2, 5)),
@@ -85,6 +85,8 @@ def _says_where(session, profile: str, bind: str) -> None:
         res = session.dispatch("db.fetch_all", profile=profile, sql=sql, binds={"least": 3})
         error = failed(res, code)
         assert error.message.startswith(said) and error.at == at, error
+        run = ok(session.dispatch("runs.show", run_id=res.run_id)).report
+        assert run["result"]["errors"][0]["message"] == error.message
 
 
 def _count(session, profile: str) -> int:
@@ -186,7 +188,7 @@ class TestOracle:
         assert "ORA-01456" in e.message
         two = f"SELECT 1 FROM dual; DELETE FROM {TABLE}"
         e = failed(session.dispatch("db.fetch_all", profile=erp, sql=two), "SQL_NOT_READ")
-        assert "only one statement runs at a time" in e.message, e
+        assert e.message == "line 1: `;`: only one statement runs at a time (ORA-03405)"
         assert _count(session, erp) == len(ROWS)
         e = failed(session.dispatch("db.fetch_all", profile=erp, sql=f"SELECT {WRITES} FROM dual"),
                    "READ_ONLY_SQL")  # fmt: skip

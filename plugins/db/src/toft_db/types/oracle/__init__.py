@@ -127,6 +127,7 @@ _FAULTS: dict[str, Fault] = {
     "ORA-00936": replace(NOT_READ, why="a value or a column is missing before this"),
     "ORA-03048": NOT_READ,  # 23ai's codes for what was ORA-00933
     "ORA-03049": NOT_READ,
+    "ORA-03405": NOT_READ,  # the query is over, and more follows: a second statement too
     "ORA-01756": replace(NOT_READ, why="a text in single quotes never ends"),
     "ORA-00918": TWO_COLUMNS,
     "ORA-00979": NOT_GROUPED,
