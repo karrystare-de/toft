@@ -46,6 +46,7 @@ import MoreMenu from './MoreMenu.vue'
 import { useDocument } from './open'
 import SaveLine from './SaveLine.vue'
 import SaveVersion from './SaveVersion.vue'
+import SectionsBox from './SectionsBox.vue'
 import TrashNote from './TrashNote.vue'
 import UnkeptBox from './UnkeptBox.vue'
 import VersionsPanel from './VersionsPanel.vue'
@@ -88,6 +89,7 @@ watch(trashed, async () => {
   ;(trashNote.value ?? more.value)?.focus()
 })
 
+const addingSections = ref(false)
 const renaming = ref(false)
 function renamed(): void {
   renaming.value = false
@@ -169,9 +171,10 @@ const size = computed(() => {
           <SaveLine v-if="keeper" :keeper="keeper" :document="document" :read-only="!!fixed" :elsewhere="elsewhere" />
           <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
           <ProjectButton v-if="isDesign && !trashed" :level="level" :acts="design" :projects="projects" :fixed="fixed" :change="changeArtifact" :making="linking" :keyless="!keeper || ['failing', 'apart'].includes(keeper.state.phase)" @links="showPanel('links')" />
-          <MoreMenu v-if="!trashed" ref="more" :level="level" :document="document" :fixed="fixed" :making="making" @rename="renaming = true" @copy="copyLink" @archive="acts.toggleArchive" @trash="acts.trash" />
+          <MoreMenu v-if="!trashed" ref="more" :level="level" :document="document" :fixed="fixed" :making="making" @rename="renaming = true" @sections="addingSections = true" @copy="copyLink" @archive="acts.toggleArchive" @trash="acts.trash" />
         </div>
       </div>
+      <SectionsBox v-if="addingSections" :level="level" :title="title" :acts="acts" @close="addingSections = false" />
       <UnsortedLine v-if="artifact?.artifact.unsorted && !personal && !trashed" :level="level" :of="artifact.artifact" :fixed="fixed" :change="changeArtifact" />
       <MadeFrom :id="document.id" :level="level" />
       <div class="row about-document">

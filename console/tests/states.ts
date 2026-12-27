@@ -195,6 +195,7 @@ export const FURTHER: State[] = [
     for (const box of page.all<HTMLInputElement>('.version input').slice(0, 2)) await page.click(box)
     await click(page, 'Compare')
   } },
+  { name: 'the sections that a document has not', address: DOC_AT, answers: oneDocument({ [`POST ${DOC}/add_sections`]: ({ body }: Asked) => ((body as { dry_run?: boolean }).dry_run ? DOCS.missing : { ...DOCS.sections_added, ...undoneBy() }) }), go: async (page) => { await page.press('Alt+U'); await click(page, 'Add missing sections…') } },
   { name: 'another kind picked for a document', address: DOC_AT, answers: oneDocument(), go: (page) => page.fill('Kind', 'idea') },
   { name: 'an initiative that is archived', address: '/l/acme/initiatives/I', answers: { [`${AT}/initiatives/I`]: initiativeOf('archived') }, go: () => undefined },
   { name: 'no initiative of the status that is asked for', address: '/l/acme/initiatives?status=active', answers: { [`${AT}/initiatives`]: { ...NONE, total: 1 } }, go: () => undefined },

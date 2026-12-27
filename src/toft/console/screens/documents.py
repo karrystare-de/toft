@@ -247,6 +247,8 @@ ROUTES = (
     _changing("save", ("name", "from_version", *WRITING), BODY),
     _changing("name_version", ("of_version", "name")),
     _changing("rename", ("to",)),
+    # with `dry_run`, only what is missing of the template of its kind
+    _changing("add_sections", ("sections", "dry_run")),
     _changing("set_kind", ("kind",)),
     _changing("set_fields", ("fields",)),
     _changing("delete"),

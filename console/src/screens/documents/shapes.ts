@@ -86,6 +86,12 @@ export interface Drafted extends Merged { kept: boolean; edit: number; draft: bo
 export interface Saved extends Version, Merged { new: boolean; kept: boolean; edit: number; draft_kept_as?: number; was_named?: string }
 /** What renaming one changed: the documents that say its title. */
 export interface Renamed { changed: number }
+/** What `docs.add_sections` says: each section of its template that a document has not, where it goes, and
+ * whether the call adds it. One that `was_there` an earlier version had. */
+export interface MissingSections {
+  template: string; added: number; changed: boolean
+  missing: { section: string; where: string; was_there: boolean; adds: boolean }[]
+}
 /** What a `[[link]]` names. */
 export interface Named { id: string; type: string; name: string; status: string; kind: string | null; heading: string | null }
 export interface Aside { mine: number; theirs: number; edit: number }

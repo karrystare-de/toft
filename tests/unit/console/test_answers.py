@@ -529,7 +529,11 @@ def documents(browser: Browser) -> dict[str, Any]:
         return browser.post(f"{at}/{path}", body).json()
 
     with Session("personal", opened_by="script") as mine:
-        mine.dispatch("docs.new", title="Slowly changing", kind="concept").raise_for_error()
+        whole = "## What it is\n\n## How it works\n"
+        slowly = mine.dispatch("docs.new", title="Slowly changing", kind="concept", text=whole)
+        less = {"doc": slowly.report["id"], "text": "## What it is\n"}
+        mine.dispatch("docs.save", **less).raise_for_error()
+    sections = f"/api/levels/personal/documents/{slowly.report['id']}/add_sections"
     made = post("new", title="Keep <b>orders</b>", kind="decision", tags=["orders"])
     doc = made["id"]
     saved = post(f"{doc}/save", text="# Keep\n\nFor five years.\n", name="first")
@@ -560,6 +564,9 @@ def documents(browser: Browser) -> dict[str, Any]:
         "followed": post(f"{naming['id']}/follow", target=link[2:-2]),
         "named_nothing": post(f"{naming['id']}/follow", target="Nobody"),
         "named": post(f"{doc}/name_version", of_version=1, name="as sent"),
+        "missing": browser.post(sections, {"dry_run": True}).json(),
+        "sections_added": browser.post(sections, {}).json(),
+        "none_missing": browser.post(sections, {"dry_run": True, "sections": None}).json(),
     }
     renamed = post(f"{doc}/rename", to="Keep orders")
     writing = {"base": naming["edit"], "writer": "w", "number": 1}

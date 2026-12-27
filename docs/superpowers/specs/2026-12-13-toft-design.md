@@ -9816,6 +9816,19 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   turned into a real task, linked both ways (never automatically); print (and so save as PDF)
   and copy a link to any document. "Your own templates" below says what was settled.
 
+**What a document can do** *(calls, ticket 139)*. Nothing of this happens because a document was opened,
+read or saved: each needs a press on that very thing.
+
+- **Add missing sections** compares with today's template of the document's kind; for a design, with today's
+  version of the one it was made of. *(A: the version it was made of, which never lacks anything. B, taken.)*
+  A heading is the same whatever its level, case, accents, number and signs. A section that an earlier
+  version of the document had was renamed, or taken out on purpose: it is listed as that and not picked, so
+  what the owner renamed is not missing twice. *(A: list it as any other. B: say nothing of it.)*
+- **A section goes where the template has it,** between the sections that are there, with its whole body and
+  the level of its neighbour. The text that was there stays letter for letter. The page lists them with a
+  tick each, from the dry run, and what is put in is one version with an Undo. Fill-ins are those of the
+  document: the day it was made, its title and initiative now.
+
 **Your own templates** *(calls, ticket 61)*:
 
 - **A template of the level's own is an artifact** of type `template`, named after its kind (or one of a
@@ -9825,7 +9838,7 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   use. *(A: rows in the catalog only, with nothing to link to or to copy. B, taken.)*
 - **It reaches no document that is there.** A document is filled in once, as it is made, and its text is its
   own then. A design keeps which version it was made of; any other document has the template of its kind,
-  and "add missing sections" can compare the two later.
+  and "add missing sections" compares the two when it is asked to ("What a document can do", below).
 - **"Back to the built-in one" throws nothing away:** it archives the artifact with every version. Undo
   makes it active again, and any earlier version can be put into the text and saved, today or in a year.
   A template therefore has no trash: `docs.whereabouts` says "there", archived or not.

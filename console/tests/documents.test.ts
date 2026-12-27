@@ -870,6 +870,80 @@ it('changes its title, kind, fields and place, each with its Undo', async () => 
   expect(now.status).toBe('active')
 })
 
+describe('the sections of its template that it has not', () => {
+  const SECTIONS = `POST ${AT}/${ID}/add_sections`
+  const has = (text: string) => { now = { ...now, text, edit: now.edit + 1, latest: now.latest + 1, draft: false } }
+  /** Those that a dry run lists; any other call adds them. */
+  const lists = (more: Partial<typeof DOCS.missing> = {}) => ({ body }: Asked) => {
+    const { dry_run, sections } = body as { dry_run?: boolean; sections: string[] }
+    if (dry_run) return { ...DOCS.missing, ...more }
+    const was = now.text ?? ''
+    has(`${was}\n\n## Example\n`)
+    return { ...DOCS.sections_added, added: sections.length, ...undoneBy(() => { has(was); return {} }) }
+  }
+  const boxes = (page: ShownPage) => page.all<HTMLInputElement>('dialog input').map(({ checked }) => checked)
+  async function opened(more: Answers = {}): Promise<ShownPage> {
+    const page = await show({ [SECTIONS]: lists(), ...more })
+    await page.press('Alt+U')
+    await page.click(page.button('Add missing sections…'))
+    return page
+  }
+
+  it('are listed once what was typed is kept, and only those that are ticked are put in, with an Undo', async () => {
+    const page = await show({ [SECTIONS]: lists() })
+    await type(page, ' More')
+    await page.press('Alt+U')
+    await page.click(page.button('Add missing sections…'))
+    expect(page.asked.filter(({ path }) => /(draft|add_sections)$/.test(path)).map(({ path }) => path.split('/').at(-1))).toEqual(['draft', 'add_sections'])
+    expect(page.all('dialog label').map((one) => one.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'How it works after “What it is” · it was here before: renamed, or taken out', 'Example after “What it is”', 'See also after “What it is”',
+    ])
+    expect(boxes(page)).toEqual([false, true, true]) // what was renamed is not wanted twice
+    await page.click(page.all('dialog input')[0] as HTMLElement)
+    await page.click(page.all('dialog input')[2] as HTMLElement)
+    expect(boxes(page)).toEqual([true, true, false])
+    const was = now.text
+    await later(500)
+    await page.press('Ctrl+Enter')
+    expect(posted(page, 'add_sections')).toEqual([{ dry_run: true }, { sections: ['How it works', 'Example'] }])
+    expect([page.all('dialog').length, editor(page).state.doc.toString()]).toEqual([0, `${was.replace('\r', '')}\n\n## Example\n`])
+    expect(page.text).toContain('Added 2 sections to “Keep <b>orders</b>” (docs.add_sections).')
+    expect(page.text).not.toContain('was changed elsewhere')
+    await page.press('Alt+Z')
+    expect(editor(page).state.doc.toString()).toBe(was.replace('\r', ''))
+  })
+
+  it('are nothing to add when none is missing, or none is ticked', async () => {
+    const page = await opened({ [SECTIONS]: lists({ missing: [], added: 0, changed: false }) })
+    expect(page.the('dialog', 'Nothing is missing').textContent).toContain('the concept template')
+    expect(page.all('dialog button').map((one) => one.textContent?.trim())).toEqual(['CloseEsc'])
+    await page.press('Escape')
+    page.answers[SECTIONS] = lists()
+    await page.press('Alt+U')
+    await page.click(page.button('Add missing sections…'))
+    for (const box of page.all('dialog input').slice(1)) await page.click(box)
+    await later(500)
+    await page.press('Ctrl+Enter')
+    expect(posted(page, 'add_sections')).toEqual([{ dry_run: true }, { dry_run: true }])
+    expect(page.button('Add them').getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('stay a list with the reason when they can’t be added, or not be listed', async () => {
+    const why = refused(409, 'SECTIONS_NOT_ADDED', 'line 3 of the text starts a code block that nothing closes', 'Close it.')
+    const page = await opened({ [SECTIONS]: (asked: Asked) => ((asked.body as { dry_run?: boolean }).dry_run ? DOCS.missing : why) })
+    await later(500)
+    await page.press('Ctrl+Enter')
+    expect(page.the('dialog', 'Add missing').textContent).toContain('line 3 of the text starts a code block')
+    expect(boxes(page)).toEqual([false, true, true])
+    await page.press('Escape')
+    await later(500)
+    page.answers[SECTIONS] = refused(500, 'CATALOG_BUSY', 'the catalog is busy', 'Try again.')
+    await page.press('Alt+U')
+    await page.click(page.button('Add missing sections…'))
+    expect(page.the('dialog', 'Add missing').textContent).toContain('the catalog is busy')
+  })
+})
+
 it('shows what the kind of a document has as fields of a form over the text, and none of it in the text', async () => {
   const page = await show({ [`POST ${AT}/${ID}/fields`]: ({ body }: Asked) => leaves({ fields: { ...now.fields, ...(body as { fields: object }).fields } })() })
   const status = page.the('label', 'Status').querySelector('select')

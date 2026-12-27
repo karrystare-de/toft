@@ -46,6 +46,16 @@ def used_in(text: str) -> list[str]:
     return [name for name in FILL_INS if name in has]
 
 
+def between(text: str) -> list[str]:
+    """What stands before, between and after the fill-ins of a text: one part when it has none."""
+    parts, at = [], 0
+    for found in _FILL_IN.finditer(text):
+        if not found[1] and found[2].casefold() in FILL_INS:
+            parts.append(text[at : found.start()])
+            at = found.end()
+    return [*parts, text[at:]]
+
+
 def filled(text: str, *, day: date, title: str, initiative: str | None = None) -> str:
     """The template's text as a document made on `day` begins with it."""
     said = {"date": day_text(day), "title": title, "initiative": initiative or NO_INITIATIVE}

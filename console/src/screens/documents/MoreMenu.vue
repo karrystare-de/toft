@@ -10,7 +10,7 @@ import MakeTask from '../inbox/MakeTask.vue'
 import type { Document } from './shapes'
 
 defineProps<{ level: string; document: Document; fixed: string | null; making: string | null }>()
-const emit = defineEmits<{ rename: []; copy: []; archive: []; trash: [] }>()
+const emit = defineEmits<{ rename: []; sections: []; copy: []; archive: []; trash: [] }>()
 const open = ref(false)
 const button = useTemplateRef('button')
 const menu = useTemplateRef('menu')
@@ -38,6 +38,7 @@ defineExpose({ focus: () => button.value?.focus() })
     <!-- there while it is closed too: what is in it has its keys then -->
     <div v-show="open" ref="menu" class="menu" role="group" aria-label="More actions">
       <KeyButton act="rename" :unavailable="fixed" @press="rename">Rename…</KeyButton>
+      <KeyButton alike :unavailable="fixed" @press="pick(() => emit('sections'))">Add missing sections…</KeyButton>
       <KeyButton act="copyLink" @press="pick(() => emit('copy'))">Copy link</KeyButton>
       <MakeTask :level="level" :about="{ id: document.id, what: document.kind === 'design' ? 'design' : 'document', name: document.title }" :keyless="document.kind === 'design'" :before="() => pick(() => undefined)" />
       <RouterLink v-if="document.kind !== 'design'" :to="withQuery(pageIn(level, 'designs', 'new'), { from: document.id })">Make a design of it…</RouterLink>

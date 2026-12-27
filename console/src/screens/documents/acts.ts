@@ -1,10 +1,13 @@
 // What a document's page does with it, but for writing its text (`keeper.ts`).
 import type { ShallowRef } from 'vue'
+import { type Failure, inLevel, post } from '../../api'
 import { inWords } from '../../text'
 import { useDocumentChanges } from './changes'
 import type { Keeper } from './keeper'
-import { type Document, type Renamed, type Saved, titleOf } from './shapes'
+import { many } from '../tasks/tasks'
+import { type Document, type MissingSections, type Renamed, type Saved, titleOf } from './shapes'
 
+export type DocumentActs = ReturnType<typeof useActs>
 interface Page {
   level: () => string
   document: ShallowRef<Document | null>
@@ -68,8 +71,18 @@ export function useActs({ level, document, keeper, now }: Page) {
       : { text: `The document has the text of version ${version} already.`, same: true }),
     { first, rewrites: true },
   )
+  /** The sections of its template that it has not, counted once what was typed is kept. */
+  async function missing(): Promise<MissingSections> {
+    await first()
+    return await post<MissingSections>(inLevel(level(), 'documents', id(), 'add_sections'), { dry_run: true })
+  }
+  const addSections = (sections: string[], refused: (failure: Failure) => void) => change<MissingSections>(
+    id(), ['add_sections', { sections }],
+    ({ added }) => ({ text: `Added ${many(added, 'section')} to “${title()}” (docs.add_sections).` }),
+    { first, rewrites: true, refused },
+  )
   return {
-    making, rename, setKind, setFields, moveTo, toggleArchive, trash, restore, restoreVersion,
+    missing, addSections, making, rename, setKind, setFields, moveTo, toggleArchive, trash, restore, restoreVersion,
     /** Whether another text that comes now may be of a change made here. */
     isRewriting: () => rewrites > 0,
   }

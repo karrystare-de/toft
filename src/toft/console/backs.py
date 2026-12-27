@@ -398,6 +398,14 @@ def _version_back(did: Did) -> list[Call] | None:
     return [("docs.save", {"doc": did.after().at, "from_version": before})]
 
 
+def _sections_back(did: Did) -> list[Call] | None:
+    """The text before they were put in, which the version before has whole."""
+    if not did.report.get("changed"):
+        return None
+    before = did.report["version"] - 1
+    return [("docs.save", {"doc": did.after().at, "from_version": before})]
+
+
 def _title_back(operation: str, param: str) -> Callable[[Did], list[Call] | None]:
     """The title it had. Not of one that took its title over: under its old one it would leave
     the documents that showed the other with this one."""
@@ -545,6 +553,7 @@ BACKS: dict[str, Back] = {
     "docs.unarchive": Back(_document, _by("docs.archive", "doc"), "doc", "id"),
     "docs.delete": Back(_document, _by("docs.restore", "doc"), "doc", "id"),
     "docs.restore": Back(_document, _by("docs.delete", "doc"), "doc", "id", whole=True),
+    "docs.add_sections": Back(_document, _sections_back, "doc", "id"),
     "docs.save": Back(_document, _version_back, "doc", "id", only="from_version"),
     "docs.library_add": Back(_file, _unadd("docs.library_delete", "file"), says="id", whole=True),
     "docs.library_put": Back(_file, _unadd("docs.library_delete", "file"), says="id", whole=True),

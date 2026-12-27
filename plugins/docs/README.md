@@ -15,6 +15,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
 | `docs.add` | main | S1 | Make a document of a text file from outside toft: a copy of it, or the file moved in. |
+| `docs.add_sections` | main | S1 | Add the sections that the template of a document's kind has and the document has not. |
 | `docs.archive` | main | S1 | Hide a document from lists, without deleting it; docs unarchive shows it again. |
 | `docs.daily` | main | S1 | Open today's daily log, made from its template the first time you ask for it. |
 | `docs.daily_carry` | main | S1 | Carry unticked checklist lines of your last daily log over into today's plan. |
@@ -189,6 +190,28 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     (`toft docs templates --level personal`, `template-show personal:decision`), and `toft use` takes a
     copy, linked `derived_from`. A tenant that has a template of its own for that kind keeps it
     (`USE_NAME_TAKEN`): go back to the built-in one first.
+- **Sections that a document has not.** A template may have more by now than it had when a document was
+  made of it, and a text of your own may have none of them:
+
+  ```sh
+  toft docs add-sections "Late orders" --dry-run          # which are missing, and where each would go
+  toft docs add-sections "Late orders" --sections Risks   # put in only that one
+  toft docs add-sections "Late orders"                    # and all the others
+  ```
+
+  - **Compared with** today's template of its kind; for a design, today's version of the one of the five
+    that it was made of. A section is a `##` heading with all that stands under it there.
+  - **A section is there** when any heading of the document says its name: of any level, in any case, with or
+    without accents, a number before it or signs around it (`### 2. **Risks**:`). One with a fill-in is there
+    whatever the fill-in said then.
+  - **One that an earlier version had** was renamed or taken out. It is listed (`was_there`) and left alone,
+    unless `--sections` names it.
+  - **Each goes** behind the section that comes before it in the template, else before the one after it, else
+    at the end, with the level that its neighbour has. Fill-ins say the day the document was made, and the
+    title and the initiative it has now.
+  - **The text that is there stays as it is,** letter for letter, line ends too. It is one new version, and
+    the call says how to get the one before back. A text that ends in a code block which nothing closes is
+    refused (`SECTIONS_NOT_ADDED`): what is put behind it would be code.
 - **What waits to be put in order.** `toft docs review` is what the console's Review queue shows, beside
   what is unsorted (`toft inbox list`):
 
