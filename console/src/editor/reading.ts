@@ -18,26 +18,47 @@ export interface Pictures {
   /** A diagram, by its text. */
   draws: (text: string) => HTMLElement | null
 }
+/** A text for paper, and what the paper says of itself: what is left out, and what is not laid out. */
+export interface Read { text: DocumentFragment; notes: string[] }
 const PATIENCE = 5000 // ms to read all of the text as Markdown
+const DEEPEST = 500 // blocks and signs in each other: each is a call in a call here
+const BEGINS = 40 // letters of a comment, to find it by
 const DIAGRAM = 'mermaid'
 
 /** A part of the text that is one thing, whatever Markdown makes of the signs in it. */
 interface Apart { from: number; to: number; make: () => Node | null }
-/** `apart`: in the order of the text, as each block looks for its own among thousands. */
-interface Reading { state: EditorState; by: Pictures; apart: Apart[] }
+/** `apart`: in the order of the text, as each block looks for its own among thousands. `comments`: how many
+ * were left out; `open`: how the one begins that nobody closed. */
+interface Reading { state: EditorState; by: Pictures; apart: Apart[]; comments: number; open: string | null }
 
-/** All that `view` has, as it is read; as it was typed when it is not to be read as Markdown. */
-export function readingOf(view: EditorView, by: Pictures, asTyped: boolean): DocumentFragment {
-  const paper = document.createDocumentFragment()
-  const { length } = view.state.doc
-  if (asTyped || !forceParsing(view, length, PATIENCE)) {
-    if (length) paper.append(typed(view.state.doc.toString()))
-    return paper
-  }
+/** All that `view` has, as it is read; as it was typed when it is not to be read as Markdown (`isLong`), or
+ * can't be. */
+export function readingOf(view: EditorView, by: Pictures, isLong: boolean): Read {
+  const text = document.createDocumentFragment()
+  const { doc: { length } } = view.state
+  const why = isLong ? 'one of its paragraphs or tables is very long'
+    : !forceParsing(view, length, PATIENCE) ? 'reading it as Markdown takes too long'
+      : isDeep(view.state) ? 'its lists, quotes or signs are nested too deep to be laid out' : null
   const { state } = view
-  const on: Reading = { state, by, apart: [...apartIn(state, by)] }
-  for (const node of childrenOf(syntaxTree(state).topNode)) block(on, node, paper)
-  return paper
+  if (why) {
+    if (length) text.append(typed(state.doc.toString()))
+    return { text, notes: [`The text is as it was typed: ${why}.`] }
+  }
+  const on: Reading = { state, by, apart: [...apartIn(state, by)], comments: 0, open: null }
+  for (const node of childrenOf(syntaxTree(state).topNode)) block(on, node, text)
+  return {
+    text,
+    notes: [
+      ...(on.comments ? [`${on.comments} ${on.comments === 1 ? 'comment (<!-- … -->) is' : 'comments (<!-- … -->) are'} left out.`] : []),
+      ...(on.open === null ? [] : [`Nothing closes the comment that begins with “${visible(on.open)}”: what follows is as it was typed.`]),
+    ],
+  }
+}
+/** Whether it has more in each other than can be laid out. This goes through the tree with no call in a call. */
+function isDeep(state: EditorState): boolean {
+  let [deep, deepest] = [0, 0]
+  syntaxTree(state).iterate({ enter: () => { deepest = Math.max(deepest, deep += 1) }, leave: () => { deep -= 1 } })
+  return deepest > DEEPEST
 }
 
 function make<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, name = '', ...inside: (Node | string)[]): HTMLElementTagNameMap[Tag] {
@@ -86,9 +107,29 @@ function block(on: Reading, node: SyntaxNode, into: Node, tight = false): void {
     }
     case 'Table': return void into.appendChild(table(on, node))
     case 'HorizontalRule': return void into.appendChild(make('hr'))
-    case 'CommentBlock': case 'QuoteMark': case 'ListMark': return
+    case 'CommentBlock': return beside(on, state.sliceDoc(from, to), into)
+    case 'QuoteMark': case 'ListMark': return
     default: into.appendChild(typed(state.sliceDoc(from, to))) // HTML, or the address of a link
   }
+}
+/** A block that begins with a comment, which is said to nobody: the words behind that on its last line, as
+ * they were typed. All of it when nobody closed the comment, as the editor shows it. */
+function beside(on: Reading, text: string, into: Node): void {
+  if (!text.includes('-->')) {
+    on.open ??= text.trimStart().split('\n', 1)[0]?.slice(0, BEGINS).trimEnd() ?? ''
+    return void into.appendChild(typed(text))
+  }
+  let said = ''
+  let at = 0
+  for (let open = text.indexOf('<!--'); open >= 0; open = text.indexOf('<!--', at)) {
+    const close = text.indexOf('-->', open)
+    if (close < 0) break
+    on.comments += 1
+    said += text.slice(at, open)
+    at = close + 3
+  }
+  said = (said + text.slice(at)).trim()
+  if (said) into.appendChild(typed(said))
 }
 /** A heading or a paragraph, when there is a word in it. */
 function words(on: Reading, node: SyntaxNode, into: Node, element: HTMLElement): void {
@@ -220,6 +261,7 @@ function word(on: Reading, node: SyntaxNode, into: Node): void {
   const { state } = on
   const { name, from, to } = node
   const text = state.sliceDoc(from, to)
+  if (name === 'Comment') on.comments += 1
   if (SIGNS.has(name)) return
   const look = LOOKS[name]
   if (look) {

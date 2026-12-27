@@ -190,6 +190,11 @@ describe('a preset that a text shows', () => {
   const linksOf = (one: Element | undefined) => [...(one?.querySelectorAll('a') ?? [])].map((a) => [a.textContent, a.getAttribute('href')])
   const LAST = PRESETS[NIGHTLY]?.preset?.last_run
 
+  it('says letters that hide in its name', async () => {
+    const [link, preset] = ['![[preset:nightly]]', PRESETS[NIGHTLY] as Shown]
+    const page = await show(served(NIGHTLY, its({ [link]: { ...preset, title: 'night\u202Ely' } })))
+    expect(shownIn(page)[0]?.querySelector('b')?.textContent).toBe('night⟨202E⟩ly')
+  })
   it('is a card with its name, what it calls, its last run here and the way to run it', async () => {
     const page = await show(served(`# Every night\n\n${NIGHTLY}\n![[preset:count-folders]]\n`, its()))
     const [card, never] = shownIn(page)

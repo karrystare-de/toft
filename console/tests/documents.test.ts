@@ -936,6 +936,7 @@ describe('the sections of its template that it has not', () => {
     await page.press('Ctrl+Enter')
     expect(page.the('dialog', 'Add missing').textContent).toContain('line 3 of the text starts a code block')
     expect(boxes(page)).toEqual([false, true, true])
+    expect(posted(page, 'add_sections')).toEqual([{ dry_run: true }, { sections: ['Example', 'See also'] }, { dry_run: true }]) // the text may be another by now
     await page.press('Escape')
     await later(500)
     page.answers[SECTIONS] = refused(500, 'CATALOG_BUSY', 'the catalog is busy', 'Try again.')

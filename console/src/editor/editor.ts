@@ -30,7 +30,7 @@ import type { Known as Names } from './names'
 import { knows, offers } from './offers'
 import { picked, words } from './picked'
 import { preview } from './preview'
-import { type Pictures, readingOf } from './reading'
+import { type Pictures, type Read, readingOf } from './reading'
 import { sectionAt } from './sections'
 import { sheets } from './sheets'
 import { sql, writtenFor } from './sql'
@@ -60,7 +60,7 @@ export interface Editor {
   /** The line of a checklist, still to do, that the cursor is in; null when it is in none. */
   todo: () => Todo | null
   /** All of the text as it is read on paper, with what the page draws in it. */
-  reading: (by: Pictures) => DocumentFragment
+  reading: (by: Pictures) => Read
   /** What it leaves out for this text, as the page says it; null when nothing. */
   leftOut: () => string | null
   place: () => Place

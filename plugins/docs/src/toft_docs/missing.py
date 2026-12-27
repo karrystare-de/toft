@@ -39,7 +39,6 @@ from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.markdown import Heading, as_name, outline_of
-from toft.core.personal import personal_part
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange
@@ -536,7 +535,7 @@ class AddSections(DocsChange):
     def initiative(self, found: Document) -> str | None:
         """The name of the level's own initiative that the document is in: the first of them."""
         (thing,) = self.context.dispatch("work.initiatives_of", things=[found.id]).report["things"]
-        names = [str(o["name"]) for o in thing["initiatives"] if personal_part(o["id"]) is None]
+        names = [str(one["name"]) for one in thing["initiatives"]]
         self.documents.unsaid(*names)
         return names[0] if names else None
 

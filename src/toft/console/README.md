@@ -643,7 +643,9 @@ address for good, stop the console and delete `console.json`.
     has not. Those you leave ticked go in where the template has them, and your text stays as it is.
   - *A task of a checklist's line:* `Ctrl`+`Shift`+`.` with the cursor in it, or **More**, then **Make a task
     of the line**. Its words are read as in the Tasks list (`Ask the DBA fri !high`), and a link to the
-    task goes behind them. One **Undo** takes back both.
+    task goes behind them. A line in a quote, a callout or code makes none, nor one that only shows a card or a
+    picture. `Ctrl`+`Z` straight after takes back both; once you typed on, **Undo** in the notice does. On a
+    keyboard that has `.` only with `Shift`, as a French one, the key ticks the line instead: use the menu there.
   - *A preset on a line of its own,* `![[preset:nightly]]`, is a card: what it calls, its last run at this
     level, and **Run in acme…**. That opens its form, filled in; only **Run** there starts it.
   - *Print or save as PDF* (**More**) opens the browser's print dialog with the document alone on the paper:
@@ -651,7 +653,8 @@ address for good, stop the console and delete `console.json`.
     first. "Save as PDF" is one of the dialog's printers. The browser's own `Ctrl`+`P` prints it so too, also a day's
     log and a document in the trash, but does not wait: a picture that was not loaded is there by its name
     then, and the page says how many, and offers to print it again with them. HTML comments, such as a
-    template's hints, are not on the paper; a picture at another address is there as that address.
+    template's hints, are not on the paper, which says how many it leaves out; a picture at another address is
+    there as that address. A text that can't be laid out is there as it was typed, and the paper says why.
   - *Copy link* (`Alt`+`C`) copies the address of its page.
 - **Library** (screen 12) lists the files you collect, and personal's beside them, with the documents
   that show each. Drop files anywhere on the page, paste one, or pick some (`Alt`+`N`): a form opens,

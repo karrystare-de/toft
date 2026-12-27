@@ -9930,13 +9930,17 @@ read or saved: each needs a press on that very thing.
   taken. B: print the editor's own lines, which has only what is in sight, line numbers and a scroll bar.)* What goes in
   is text and never HTML; a link leads to the web or to mail, with its address in words, and `[[Name]]` is its
   words. HTML comments are left out, as they are said to nobody. *(A: print them as typed.)*
+- **What isn't on it, or isn't laid out, it says under its title:** how many comments are left out; a comment that
+  nobody closed, with all that follows it as it was typed; and a text that is as it was typed as a whole, since
+  a paragraph or a table of it is very long, or quotes and signs stand hundreds deep in each other.
 - **It says what it is:** the title, unless the text begins with it, then the kind, its fields, the level, the version
   ("and what was typed since", for a draft) and the day. The PDF gets the title as its name.
 - **More prints once the pictures and the diagrams are there,** 20 seconds at most; the page says that it
   waits. **Ctrl+P is the browser's own** and nothing takes it: the page puts the same layout on that paper, with the
   pictures that were loaded, and says after how many are there by name only, with "Print it again". *(A: take
   Ctrl+P on this page. B, taken.)* It works for all that the editor shows: a design, a day's log, a document in the
-  trash, one of personal's. Of two side by side it is the one that has the focus.
+  trash, one of personal's. Of two side by side it is the one that has the focus, and one paper has one document: what
+  More was asked for is printed wherever the reader went meanwhile, and a second one is told to wait for it.
 
 **Your own templates** *(calls, ticket 61)*:
 

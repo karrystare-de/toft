@@ -14,6 +14,7 @@ import toft_docs
 import toft_work
 from toft.core.markdown import outline_of
 from toft.testing import inline_session
+from toft_docs import missing
 from toft_docs.missing import Now, gaps_in, parts_of, were_there, with_sections
 
 from .conftest import new, ok, refused, rows, show
@@ -21,9 +22,12 @@ from .conftest import new, ok, refused, rows, show
 DECISION = "## Context\n\n## Options\n\nTwo at least.\n\n## Decision\n\n## Consequences\n"
 
 
+MODULES = (toft_docs.MODULE, toft_work.MODULE)
+
+
 @pytest.fixture
 def s():
-    with inline_session(modules=(toft_docs.MODULE, toft_work.MODULE)) as session:
+    with inline_session(modules=MODULES) as session:
         yield session
 
 
@@ -412,6 +416,18 @@ def test_a_heading_with_a_fill_in_is_there_whatever_it_said_then(s, on):
     assert add(s, id_)["missing"] == []
 
 
+def test_personals_initiative_is_not_said_in_a_tenants_text(s):
+    template(s, "## For\n\n{{initiative}}\n")
+    id_ = made(s, "x\n")
+    with inline_session("personal", modules=MODULES) as personal:
+        mine = ok(personal.dispatch("work.initiative_create", name="Learn Rust", goal="x"))["id"]
+    values = "('01ARZ3NDEKTSV4RRFFQ69G5FAV', ?, 'part_of', ?, '2026', 'owner')"
+    into = "links (id, source_id, type, target, created_at, written_by)"
+    rows(f"INSERT INTO {into} VALUES {values}", id_, f"personal:{mine}", module="artifacts")
+    add(s, id_)
+    assert text_of(s, id_) == "x\n\n## For\n\nno initiative\n"
+
+
 def test_a_document_in_no_initiative_says_so(s):
     template(s, "## For\n\n{{initiative}}\n")
     id_ = made(s, "x\n")
@@ -519,6 +535,23 @@ def test_a_draft_is_kept_as_a_version_of_its_own_first(s):
     assert text_of(s, id_) == "## One\n\ntyped\n\n## Two\n"
     assert done["version"] == 3
     assert show(s, id_, from_version=2)["text"] == "## One\n\ntyped\n"
+
+
+def test_what_is_typed_as_they_are_put_in_stays(s, monkeypatch):
+    """Another page saves between the look at the text and its new one."""
+    template(s, "## One\n\n## Two\n")
+    id_ = made(s, "## One\n")
+    real, typed = missing.cut, ["## One\n\nTyped meanwhile.\n"]
+
+    def cut(catalog, doc, text, *more):
+        if text is not None and typed:
+            with inline_session(modules=(toft_docs.MODULE,)) as other:
+                ok(other.dispatch("docs.save", doc=doc, text=typed.pop()))
+        return real(catalog, doc, text, *more)
+
+    monkeypatch.setattr(missing, "cut", cut)
+    assert add(s, id_)["added"] == 1 and not typed
+    assert text_of(s, id_) == "## One\n\nTyped meanwhile.\n\n## Two\n"
 
 
 def test_a_page_that_writes_on_is_told_that_the_text_is_another(s):

@@ -109,6 +109,14 @@ def test_a_line_under_another_is_one_of_its_own(s):
     assert tasks(s) == ["Write it down"]
 
 
+def test_letters_that_nobody_sees_are_not_in_its_title(s):
+    text = "- [ ] Ask\u200b the \u202eDBA\u2066\n"
+    id_ = new(s, "Reload", text=text)
+    done = made(s, id_, 1)
+    assert done["task_title"] == "Ask the DBA" and tasks(s) == ["Ask the DBA"]
+    assert text_of(s, id_) == text.replace("\n", " [[task:Ask the DBA|task]]\n")
+
+
 def test_the_task_goes_where_the_document_belongs(s):
     id_ = new(s, "Reload", text="- [ ] Ask\n")
     billing = ok(s.dispatch("work.initiative_create", name="Billing", goal="Load it"))["id"]
@@ -167,6 +175,7 @@ def test_who_types_meanwhile_keeps_what_was_typed_and_gets_the_link(s):
 
 
 LINK = "[[task:Ask|task]]"
+MODULES = (toft_docs.MODULE, toft_work.MODULE)
 
 
 def late(s, text, typed):
@@ -318,6 +327,7 @@ def test_without_a_line_it_lists_those_that_may_become_one(s):
         ("- [ ]\n", 1, "LINE_NOT_FOUND"),
         (PLAN, 6, "LINE_TICKED"),
         ("- [ ] Send password=Hunter2-Zx91-marker\n", 1, "SECRET_IN_TEXT"),
+        ("- [ ] Send it\n  password=Hunter2-Zx91-marker\n", 1, "SECRET_IN_TEXT"),
     ],
 )
 def test_a_line_that_is_none_is_refused(s, text, line, code):
@@ -490,6 +500,19 @@ def test_a_text_that_cant_be_written_leaves_no_task(s, monkeypatch):
     made(s, id_, 1)
 
 
+@pytest.mark.parametrize("dry", [True, False])
+def test_a_text_that_would_be_too_large_with_its_link_makes_none(dry):
+    text = "- [ ] Ask\n"
+    config = toft_docs.DocsConfig(max_text_bytes=len(f"{text} {LINK}") - 1)
+    with inline_session(modules=MODULES, docs=config) as s:
+        id_ = new(s, text=text)
+        refused(make(s, id_, 1, dry_run=dry), "TEXT_TOO_LARGE")
+        assert text_of(s, id_) == text and tasks(s) == []
+        # and none was made and taken back for it
+        runs = "SELECT count(*) FROM runs WHERE operation = 'work.create_for'"
+        assert rows(runs, module="runs") == [(0,)]
+
+
 def test_a_line_that_goes_while_it_is_made_leaves_no_task(s, monkeypatch):
     id_ = new(s, text="- [ ] Ask\n")
     real = HandlerContext.dispatch
@@ -614,6 +637,31 @@ def test_an_undo_is_refused_once_the_task_was_worked_on(s):
     ok(s.dispatch("work.set_status", tasks=[done["task"]], status="done"))
     refused(undo(s, done["undo"]), "CHANGED_SINCE")
     assert "[[task:Ask|task]]" in text_of(s, id_) and tasks(s) == ["Ask"]
+
+
+def test_an_undo_is_refused_once_the_task_was_linked_to_the_document_by_hand(s):
+    """The document's own words are no change of the task; what its owner links is."""
+    id_ = new(s, text="- [ ] Ask\n")
+    done = made(s, id_, 1)
+    ok(s.dispatch("artifacts.link", source=id_, type="supports", target=done["task"]))
+    refused(undo(s, done["undo"]), "CHANGED_SINCE")
+    assert tasks(s) == ["Ask"] and LINK in text_of(s, id_)
+
+
+def test_an_undo_finds_its_line_when_what_it_links_to_is_called_another_name_since(s):
+    """toft writes the new name into the text, so that this is no change of its owner's."""
+    other = new(s, "Load sap", text="x\n")
+    id_ = new(s, text="- [ ] Read [[Load sap]] again\n- [ ] Tell\n")
+    done = made(s, id_, 1)
+    link = done["link"]
+    text = f"As [[Load sap]] {link}\n\n{text_of(s, id_)}"
+    ok(s.dispatch("docs.save", doc=id_, text=text))
+    ok(s.dispatch("docs.rename", doc=other, to="Load all"))
+    assert "[[Load all]] again" in text_of(s, id_)
+    assert ok(undo(s, done["undo"]))["removed"] == 1
+    assert (
+        text_of(s, id_) == f"As [[Load all]] {link}\n\n- [ ] Read [[Load all]] again\n- [ ] Tell\n"
+    )
 
 
 def test_an_undo_of_a_link_that_was_taken_out_takes_the_task(s):

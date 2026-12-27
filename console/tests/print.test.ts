@@ -227,6 +227,18 @@ describe('a document that is printed', () => {
     await over()
     expect(page.text).toContain('On the paper 2 pictures are there by their names only: they were not loaded.')
   })
+  it('asks what its links show in questions that the server takes', async () => {
+    const page = await show('words')
+    const links = Array.from({ length: 450 }, (_, at) => `![[nothing ${at}]]`)
+    const questions = () => page.asked.filter(({ path }) => path.endsWith('/shown')).map(({ body }) => (body as { links: string[] }).links)
+    editor(page).dispatch({ changes: { from: 0, insert: `words\n\n${links.join('\n\n')}\n\n` } })
+    const before = questions().length
+    await byMenu(page)
+    await vi.waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+    expect(questions().slice(before).map(({ length }) => length).every((length) => length <= 200)).toBe(true)
+    expect(new Set(questions().flat())).toEqual(new Set(links))
+    expect(printed[0]?.paper).not.toContain('[[')
+  })
   it('waits no longer than it may, and says that it waits', async () => {
     const page = await show('![[whiteboard.png]] and words')
     await byMenu(page)
@@ -301,6 +313,87 @@ describe('a document that is printed', () => {
     page.the('.beside-page', '').focus()
     await browser()
     expect(printed.map(({ title }) => title)).toEqual(['Load <b>plan</b>', 'Beside'])
+  })
+
+  describe('beside another one', () => {
+    const papers = () => [...document.querySelectorAll('body > .printed')].map((one) => one.textContent ?? '')
+    const ofPage = (page: ShownPage, label: string, isBeside: boolean) => page.all('button').filter((one) => !!one.closest('.beside-page') === isBeside && one.textContent?.includes(label))[0] as HTMLElement
+    async function two(): Promise<ShownPage> {
+      const other = { ...DOCS.document, id: DAILY.offered.id as string, title: 'Beside', text: 'The other one, private.' }
+      const page = await show('Its own. ![[whiteboard.png]]', {
+        [`${AT}/documents/${other.id}`]: other, [`${AT}/documents/${other.id}/versions`]: DOCS.versions, [`${AT}/artifacts/${other.id}`]: artifactOf('linked'),
+      })
+      beside.value = { level: 'acme', place: pageIn('acme', 'documents', other.id) }
+      await vi.waitFor(async () => { await settled(); expect(page.all('.beside-page .editor')).toHaveLength(1) }, { timeout: 5000 })
+      await later(300)
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      return page
+    }
+    async function ask(page: ShownPage, isBeside: boolean): Promise<void> {
+      if (!page.all('button').some((one) => !!one.closest('.beside-page') === isBeside && one.textContent?.includes('Print or save as PDF'))) await page.click(ofPage(page, 'More', isBeside))
+      await page.click(ofPage(page, 'Print or save as PDF', isBeside))
+    }
+
+    it('is alone on its paper, which is called after it, wherever the reader went while it waited', async () => {
+      const page = await two()
+      const called = document.title
+      await ask(page, false)
+      page.the('.beside-page', '').focus()
+      let there: string[] = []
+      print.mockImplementation(() => { window.dispatchEvent(new Event('beforeprint')); there = papers(); look() })
+      await fetched()
+      await vi.waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+      expect(there).toHaveLength(1)
+      expect(there[0]).toContain('Its own.')
+      expect(printed[0]?.title).toBe('Load <b>plan</b>')
+      await over()
+      expect(papers()).toEqual([])
+      expect(document.title).toBe(called)
+    })
+    it('waits on when the browser prints the other one meanwhile', async () => {
+      const page = await two()
+      const called = document.title
+      await ask(page, false)
+      page.the('.beside-page', '').focus()
+      await browser()
+      expect(papers()).toHaveLength(1)
+      expect([printed[0]?.title, printed[0]?.paper]).toEqual(['Beside', expect.stringContaining('The other one, private.')])
+      expect(printed[0]?.paper).not.toContain('Its own.')
+      await over()
+      expect(document.title).toBe(called)
+      await fetched()
+      await vi.waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+      expect([printed[1]?.title, printed[1]?.paper]).toEqual(['Load <b>plan</b>', expect.stringContaining('Its own.')])
+      expect(printed[1]?.element.querySelectorAll('img')).toHaveLength(1)
+    })
+    it('is asked for again while the first waits, and says to wait', async () => {
+      const page = await two()
+      await ask(page, false)
+      await ask(page, true)
+      expect(page.text).toContain('is about to be printed: print this one after it')
+      await fetched()
+      await vi.waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+      expect(printed[0]?.title).toBe('Load <b>plan</b>')
+      await over()
+      await ask(page, true)
+      await vi.waitFor(() => expect(print).toHaveBeenCalledTimes(2))
+      expect(printed[1]?.title).toBe('Beside')
+    })
+  })
+
+  it('says on paper what is not laid out, or left out', async () => {
+    const page = await show(`${'>'.repeat(5000)} deep`)
+    await byMenu(page)
+    await vi.waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+    expect(printed[0]?.element.querySelector('.printed-about')?.textContent).toContain('version 7')
+    expect(printed[0]?.element.querySelector('.printed-about')?.textContent).toContain('The text is as it was typed: ')
+  })
+  it('is printed by the menu after a Ctrl+P that the browser never said was done', async () => {
+    const page = await show('Its own.')
+    await browser()
+    await byMenu(page)
+    await vi.waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+    expect(document.querySelectorAll('body > .printed')).toHaveLength(1)
   })
 })
 

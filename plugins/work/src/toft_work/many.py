@@ -161,7 +161,9 @@ def _day(text: str) -> str:
 
 def _priority(text: str) -> str:
     if text not in PRIORITIES:
-        raise invalid("`priority` is none", f"Pass one of {', '.join(PRIORITIES)}.")
+        raise invalid(
+            "`priority` is not one that a task can have", f"Pass one of {', '.join(PRIORITIES)}."
+        )
     return text
 
 

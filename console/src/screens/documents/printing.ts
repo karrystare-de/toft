@@ -6,7 +6,7 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { inLevel, post } from '../../api'
 import { draw, type Drawn, drawnBefore } from '../../diagrams/draw'
-import type { Pictures } from '../../editor/reading'
+import type { Pictures, Read } from '../../editor/reading'
 import { labelOf } from '../../levels'
 import { tell } from '../../notices'
 import { onceSure } from '../../recognise'
@@ -30,7 +30,7 @@ interface Page {
   title: () => string
   document: () => Document | null | undefined
   /** All of the text as it is read; null while it is not open. */
-  read: (by: Pictures) => DocumentFragment | null
+  read: (by: Pictures) => Read | null
   seen: Seen
   /** Whether the browser's own Print means this text, of those that are open. */
   isMeant: () => boolean
@@ -41,46 +41,67 @@ interface Paper {
   /** The places of the pictures that are not there. */
   without: Set<HTMLElement>
   ends: AbortController
+  /** `waiting` for its pictures; `open`: its dialog is asked for now; `left`: that was opened, and nobody said
+   * yet that it was closed. */
   phase: 'waiting' | 'open' | 'left'
-  /** What the page is called, and the paper. */
+  /** The browser's word that it prints, for one that was made for that. */
+  asked?: Event
+  /** What the page is called, and the paper, once it is printed. */
   names?: { page: string; paper: string }
+  title: string
+  done: () => void
 }
+/** Those of all texts that are open, side by side: the last alone is in the page, and is printed. */
+const papers: Paper[] = []
+function onlyTheLast(): void {
+  papers.forEach(({ element }) => { element.remove() })
+  const last = papers.at(-1)
+  if (last) window.document.body.append(last.element)
+}
+/** Those whose dialog is closed by now, though the browser did not say so. */
+const leave = (now?: Event) => { for (const one of papers.filter(({ phase, asked }) => phase === 'left' && (!now || asked !== now))) one.done() }
 
 export function usePrinting({ keeper, title, document: of, read, seen, isMeant }: Page): { print: () => Promise<void> } {
   let paper: Paper | null = null
 
-  function put(known: Seen): Paper | null {
+  function put(known: Seen, asked?: Event): Paper | null {
     const ends = new AbortController()
     const pictures = picturesFor(keeper(), known, ends.signal)
-    const text = read(pictures.by)
-    if (!text) return null
+    const its = read(pictures.by)
+    if (!its) return null
+    const { text, notes } = its
     const element = part('div')
     element.className = 'printed'
     const [first] = text.children
     const isSaid = first?.tagName === 'H1' && first.textContent?.trim() === visible(title()).trim()
-    const about = part('p', aboutOf(of(), keeper()))
+    const about = part('p', aboutOf(of(), keeper()), ...notes.flatMap((note) => [part('br'), note]))
     about.className = 'printed-about'
     element.append(...(isSaid ? [first] : [part('h1', visible(title()))]), about, text)
-    window.document.body.append(element)
-    paper = { element, ready: pictures.ready(), without: pictures.without, ends, phase: 'waiting' }
+    paper = { element, ready: pictures.ready(), without: pictures.without, ends, phase: asked ? 'left' : 'waiting', asked, title: visible(title()), done }
+    papers.push(paper)
+    onlyTheLast()
     return paper
   }
   /** Call the page after the document: a browser gives a PDF that name. */
   function name(): void {
     if (!paper || paper.names) return
-    paper.names = { page: window.document.title, paper: visible(title()) }
+    paper.names = { page: window.document.title, paper: paper.title }
     window.document.title = paper.names.paper
   }
   function done(): void {
     if (!paper) return
     paper.ends.abort()
+    papers.splice(papers.indexOf(paper), 1)
     paper.element.remove()
+    onlyTheLast()
     if (window.document.title === paper.names?.paper) window.document.title = paper.names.page
     paper = null
   }
   async function print(): Promise<void> {
     if (paper?.phase === 'waiting') return
-    done() // of a browser that said nothing as its dialog closed
+    leave()
+    const first = papers.find(({ phase }) => phase === 'waiting')
+    if (first) return tell(`${briefly(first.title)} is about to be printed: print this one after it.`)
     const mine = put(nothingSeen())
     if (!mine) return tell('The text is not open yet: print it once it shows.')
     const timers = [
@@ -96,13 +117,17 @@ export function usePrinting({ keeper, title, document: of, read, seen, isMeant }
     mine.phase = 'left'
   }
 
-  const before = () => {
-    if (paper?.phase === 'left') done()
-    if (!paper && isMeant()) put(seen)
-    name()
+  // the browser prints: what More asked for, else the text that the reader is in. One that waits for its
+  // pictures meanwhile waits on
+  const before = (event: Event) => {
+    leave(event)
+    const opened = papers.find(({ phase }) => phase === 'open')
+    if (!opened && !paper && isMeant()) put(seen, event)
+    if (opened ? opened === paper : isMeant()) name()
   }
   const after = () => {
-    const missing = paper?.without.size ?? 0
+    if (!paper?.names) return // it was not that one
+    const missing = paper.without.size
     done()
     const [are, their, they] = missing === 1 ? ['1 picture is', 'its name', 'it was'] : [`${missing} pictures are`, 'their names', 'they were']
     if (missing) tell(`On the paper ${are} there by ${their} only: ${they} not loaded.`, { act: { label: 'Print it again', run: print } })

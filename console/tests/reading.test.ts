@@ -8,13 +8,16 @@ import type { Pictures } from '../src/editor/reading'
 import './selection'
 
 let editor: Editor | undefined
+let notes: string[] = [] // what the paper says of itself
 const NONE: Pictures = { shows: () => null, draws: () => null }
 function read(text: string, by: Partial<Pictures> = {}, readOnly = false): HTMLElement {
   editor?.close()
   const box = document.body.appendChild(document.createElement('div'))
   editor = openEditor({ box, text, name: 'Text', readOnly, typed: () => undefined, untaken: () => undefined, follow: () => undefined })
   const paper = document.createElement('article')
-  paper.append(editor.reading({ ...NONE, ...by }))
+  const its = editor.reading({ ...NONE, ...by })
+  notes = its.notes
+  paper.append(its.text)
   expect(editor.text()).toBe(text)
   return paper
 }
@@ -97,13 +100,49 @@ describe('a text on paper', () => {
   it('is as it was typed when one of its paragraphs is too long to be read as Markdown', () => {
     const text = `# A\n${'x *y* '.repeat(20_000)}\n`
     expect(html(text)).toBe(`<p class="as-typed">${text}</p>`)
+    expect(notes).toEqual(['The text is as it was typed: one of its paragraphs or tables is very long.'])
+    read(`| a | b |\n|---|---|\n${'| a long enough row | of a long table |\n'.repeat(5000)}`)
+    expect(notes).toHaveLength(1)
+    read('# A\n\nshort\n')
+    expect(notes).toEqual([])
+  })
+  it.each([
+    ['quotes', `${'>'.repeat(5000)} deep`], ['more quotes', `${'>'.repeat(20_000)} deep`], ['points', `${'- '.repeat(5000)}deep`],
+    ['signs', `${'**a '.repeat(2000)}deep${' b**'.repeat(2000)}`], ['brackets', `${'['.repeat(5000)}deep${']'.repeat(5000)}`],
+  ])('is as it was typed when its %s stand thousands deep in each other, and says so', (_, text) => {
+    const asked: string[] = []
+    const paper = read(`![[a.png]]\n\n${text}\n`, { shows: (link) => { asked.push(link); return null } })
+    expect(paper.textContent?.replace(/\s/g, '')).toContain(text.replace(/\s/g, '').slice(-20))
+    if (!paper.querySelector('.as-typed')) return // the reader of Markdown makes less of it than its signs
+    expect(notes).toEqual(['The text is as it was typed: its lists, quotes or signs are nested too deep to be laid out.'])
+    expect(asked).toEqual([]) // nothing is fetched for it
+  })
+  it('says letters that hide in code, and in a text as it was typed', () => {
+    expect(html('```\na\u202Eb\n```\n\n`c\u200Bd`')).toBe('<pre><code>a⟨202E⟩b</code></pre><p><code>c⟨200B⟩d</code></p>')
+    expect(read(`${'>'.repeat(5000)} a\u202Eb`).textContent).toContain('a⟨202E⟩b')
+    expect(read('<!-- never\u202Eclosed').textContent).toBe('<!-- never⟨202E⟩closed')
+    expect(notes[0]).toContain('⟨202E⟩')
+  })
+  it('has the words beside a comment, and says that comments are left out', () => {
+    expect(html('<!-- a hint --> WORD01 behind it\n\nnext')).toBe('<p class="as-typed">WORD01 behind it</p><p>next</p>')
+    expect(notes).toEqual(['1 comment (<!-- … -->) is left out.'])
+    expect(read('- a\n  <!-- one\n  two --> WORD02 <!-- three --> WORD03\n\nx <!-- four --> y\n\n<!-- five -->').textContent?.replace(/\s+/g, ' ')).toBe('aWORD02 WORD03x y')
+    expect(notes).toEqual(['4 comments (<!-- … -->) are left out.'])
+    expect(read('<!-- a --> WORD04 <!-- never closed\n\n## Next').textContent).toBe('WORD04 <!-- never closedNext')
+  })
+  it('has all that follows a comment which nobody closed, and says where it begins', () => {
+    const behind = '<!-- a hint\n\n## Steps\n\nOPEN02 *b*\n\n> OPEN03\n'
+    expect(read(`OPEN01\n${behind}`).textContent?.trimEnd()).toBe(`OPEN01${behind.trimEnd()}`)
+    expect(notes).toEqual(['Nothing closes the comment that begins with “<!-- a hint”: what follows is as it was typed.'])
+    expect(read(`> <!-- ${'x'.repeat(200)}\n\nafter`).textContent).toContain('after')
+    expect(notes[0]?.length).toBeLessThan(140)
   })
   it('loses no word of what toft writes itself, nor of a text with each thing in it', () => {
     const texts = Object.values(JSON.parse(readFileSync(join(__dirname, 'answers.json'), 'utf-8')).templates ?? {}).flatMap((one) => JSON.stringify(one).match(/"text":\s*"(?:[^"\\]|\\.)*"/g) ?? []).map((one) => JSON.parse(`{${one}}`).text as string)
     expect(texts.length).toBeGreaterThan(3)
     const every = '# a1\n\nb1 **b2** _b3_ b4[b5](https://b6.example)\n> c1\nc2\n1) d1\n   ```\n   d2\n   ```\n   > d3\n\n|e1|e2\n|-|-\n|e3|e4|e5\n\n- [ ] f1\n  f2\n\n    f3\n\n[g1]: https://g2.example\n\n***h1*h2**\n[[i1#i2]] [[i3 `i4` i5]]\n\n* j1\n+ j2\n'
     for (const text of [...texts, every]) {
-      const words = text.replace(/<!--[^]*?-->|^ *\d+[.)] /gm, '').match(/[\p{L}\d]+/gu) ?? []
+      const words = text.replace(/<!--[^]*?-->|^ *\d+[.)] /gm, ' ').match(/[\p{L}\d]+/gu) ?? []
       const said = new Set(leaves(read(text)).flatMap((one) => one.match(/[\p{L}\d]+/gu) ?? []))
       expect(words.filter((word) => !said.has(word) && !['NOTE', 'TIP', 'WARNING', 'x', 'mermaid', 'sql', 'python'].includes(word)), text.slice(0, 80)).toEqual([])
     }
