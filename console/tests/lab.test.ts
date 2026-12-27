@@ -5,9 +5,9 @@ import script from '../public/lab.js?raw'
 
 const CONSOLE = 'http://127.0.0.1:8700'
 type Heard = (event: Record<string, unknown>) => void
-interface Document { path: string; model: { dirty: boolean; readOnly?: boolean }; contentsModel?: { writable: boolean }; save: () => Promise<void> }
+interface Document { path: string; isReady: boolean; model: { dirty: boolean; readOnly?: boolean }; contentsModel?: { writable: boolean }; save: () => Promise<void> }
 const file = (path: string, dirty = false, more: Partial<Document> = {}): Document => {
-  const one: Document = { path, model: { dirty }, save: () => { one.model.dirty = false; return Promise.resolve() }, ...more }
+  const one: Document = { path, isReady: true, model: { dirty }, save: () => { one.model.dirty = false; return Promise.resolve() }, ...more }
   return one
 }
 
@@ -168,6 +168,17 @@ describe('a notebook that the console names', () => {
     lab.say({ toft: 'console', close: 'orders.ipynb' })
     await vi.advanceTimersByTimeAsync(0)
     expect([shutdown, ...widgets.map((one) => one.close)].map((one) => one.mock.calls.length)).toEqual([1, 1, 0])
+  })
+  it('has nothing that is not saved while it is still read, though JupyterLab counts it as changed', async () => {
+    const mine = Object.assign(file('orders.ipynb', true, { isReady: false }), { sessionContext: { shutdown: () => Promise.resolve() } })
+    const lab = labPage([mine])
+    vi.advanceTimersByTime(500)
+    expect(said(lab).at(-1)).toMatchObject({ open: ['orders.ipynb'], unsaved: [] })
+    const its = { context: mine, close: vi.fn() }
+    lab.shell.widgets = () => [its][Symbol.iterator]() as never
+    lab.say({ toft: 'console', close: 'orders.ipynb' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(its.close).toHaveBeenCalledOnce()
   })
   it('shows in front without the keyboard: what had it before is behind it', () => {
     const lab = labPage([file('a.ipynb')])

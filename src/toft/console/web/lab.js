@@ -47,7 +47,9 @@
   }
   /** Every document that is open, once, however many tabs show it. */
   const documents = () => [...new Set([...shell()?.widgets('main') ?? []].flatMap(({ context }) => (context?.model ? [context] : [])))]
-  const notSaved = () => documents().filter(({ model }) => model.dirty)
+  /** One that is still read counts as changed there, though nobody could write in it yet. */
+  const isChanged = ({ isReady, model }) => isReady && model.dirty
+  const notSaved = () => documents().filter(isChanged)
   const names = (some) => [...new Set(some.map(({ path }) => path))]
   let last = ''
   function look() {
@@ -83,7 +85,7 @@
    * something was written in it since, which only the reader closes. */
   async function close(path) {
     const its = [...shell()?.widgets('main') ?? []].filter(({ context }) => context?.path === path)
-    if (!its.length || its.some(({ context }) => context.model.dirty)) return
+    if (!its.length || its.some(({ context }) => isChanged(context))) return
     await its[0].context.sessionContext?.shutdown().catch(() => undefined) // it may have none
     for (const one of its) one.close()
   }
