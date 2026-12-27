@@ -18,6 +18,6 @@ export function useOtherTabs(ask: () => Promise<void>): void {
   const levels = () => JSON.stringify(start.value?.levels)
   watch(levels, (_now, before) => { if (before && !told) tabs.postMessage(null) }, { flush: 'sync' })
   const [level, screen, name] = LOOK_AT
-  onUnmounted(onKept(level, screen, (names) => { if (names.includes(name)) tabs.postMessage(null) }))
+  onUnmounted(onKept(level, screen, (names, failure) => { if (!failure && names.includes(name)) tabs.postMessage(null) }))
   onUnmounted(() => tabs.close())
 }

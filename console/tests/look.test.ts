@@ -118,7 +118,44 @@ describe('what the server says of it, as it is asked now and again', () => {
     await press(page, 'Dark')
     await later(31_000)
     expect(look()).toBe('dark')
-    expect(page.all('[role=alert]')).toEqual([]) // nobody is told: this page has it
+  })
+})
+
+describe('one that can’t be kept', () => {
+  const told = (page: Page) => page.all('.notice').map((one) => (one.textContent ?? '').replace(/\s+/g, ' ').trim())
+  const ALONE = 'This look is for this page alone, as it could not be kept'
+  it.each([
+    ['another program has Personal’s catalog', '/l/acme/runs', refused(500, 'CATALOG_BUSY', 'personal is locked', 'Wait.'), 'personal is locked'],
+    ['the console is held to a tenant', '/l/acme/runs', refused(403, 'TENANT_LOCKED', 'this process is held to acme', 'Unset TOFT_TENANT.'), 'this process is held to acme'],
+    ['a new home has no Personal', '/', refused(404, 'TENANT_NOT_FOUND', 'there is no personal', 'Make one.'), 'there is no personal'],
+  ])('turns the page and says once that it is for that alone: %s', async (_, address, refusal, why) => {
+    const page = await open(address, { ...saying(''), [`POST ${KEPT}`]: refusal })
+    await press(page, 'Dark')
+    expect([look(), told(page)]).toEqual(['dark', []])
+    await later(400)
+    expect(told(page)).toEqual([expect.stringContaining(`${ALONE}: ${why}`)])
+    await page.click(page.the('.notice button', 'Hide'))
+    await press(page, 'Light')
+    await later(400)
+    expect([look(), told(page), sent(page).length]).toEqual(['light', [], 2])
+    page.answers[`POST ${KEPT}`] = {}
+    await press(page, 'Dark')
+    await later(400)
+    expect([look(), told(page)]).toEqual(['dark', []])
+    page.answers[`POST ${KEPT}`] = refusal // and once more after it was kept
+    await press(page, 'Light')
+    await later(400)
+    expect(told(page)).toHaveLength(1)
+  })
+  it('says so too when the console is not reached, and nothing of a fold of the menu', async () => {
+    const page = await open('/l/acme/runs', { ...saying(''), [`POST ${KEPT}`]: () => Promise.reject(new TypeError('Failed to fetch')) })
+    await page.press('Ctrl+\\')
+    await later(400)
+    expect(told(page)).toEqual([])
+    await page.press('Ctrl+\\')
+    await press(page, 'Dark')
+    await later(400)
+    expect(told(page)).toEqual([expect.stringMatching(/The look may be kept or not|This look is for this page alone/)])
   })
 })
 

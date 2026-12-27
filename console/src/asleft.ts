@@ -17,11 +17,11 @@
 //
 // The server can't keep all of it: another process may have its catalog, and an archived level keeps
 // nothing. What it did not say it has is `unkept`: this page goes by that before the server's word, as
-// long as it is open, and sends it with the next thing that is picked. Nobody is told, and nothing is
-// sent again by the clock.
+// long as it is open, and sends it with the next thing that is picked. Nobody is told, but by what asks
+// for it (`onKept`), and nothing is sent again by the clock.
 import { onBeforeUnmount, shallowReactive, shallowRef, type ShallowRef } from 'vue'
 import { type RouteLocationNormalized, type Router, START_LOCATION } from 'vue-router'
-import { get, inLevel, post, sayLast } from './api'
+import { type Failure, failureOf, get, inLevel, post, sayLast } from './api'
 import { type Keeps, keepsAt, lapsed } from './keeps'
 import { useLastWord } from './lastword'
 import { notActive } from './levels'
@@ -50,7 +50,8 @@ export const names = shallowReactive(new Map<string, string>())
 const unkept = new Map<string, { level: string; picks: Map<string, { value: string; sent: boolean }> }>()
 const turned = new Map<string, number>() // how often something was picked, by the address
 const toSend = shallowRef(false) // something was picked that was not sent yet
-const heard = new Map<string, Set<(names: readonly string[]) => void>>() // who hears what the server took, by the address
+type Hears = (names: readonly string[], failure: Failure | null) => void
+const heard = new Map<string, Set<Hears>>() // who hears what came of a pick, by the address
 let timer: number | undefined
 let sent: Promise<unknown> = Promise.resolve() // the last one that went, over when it is answered
 
@@ -77,20 +78,20 @@ export function keep(level: string, screen: string, changed: Values): void {
   timer = window.setTimeout(send, PAUSE)
 }
 /** What is to be sent once something was picked, a request for each address: what could not be kept
- * before goes with it. `over` is told whether the server has it. */
-function take(): { address: string; changed: Values; over: (kept: boolean) => void }[] {
+ * before goes with it. `over` is told what went wrong, or null: the server has it. */
+function take(): { address: string; changed: Values; over: (failure: Failure | null) => void }[] {
   clearTimeout(timer)
   if (!toSend.value) return []
   toSend.value = false
   return [...unkept].flatMap(([address, { level, picks }]) => {
     const now = notActive(level) ? [] : [...picks].filter(([, pick]) => !pick.sent)
     for (const [, pick] of now) pick.sent = true
-    const over = (kept: boolean) => {
+    const over = (failure: Failure | null) => {
       for (const [name, pick] of now) {
         pick.sent = false
-        if (kept && picks.get(name) === pick) picks.delete(name) // else another was picked meanwhile
+        if (!failure && picks.get(name) === pick) picks.delete(name) // else another was picked meanwhile
       }
-      if (kept) for (const hear of heard.get(address) ?? []) hear(now.map(([name]) => name))
+      for (const hear of heard.get(address) ?? []) hear(now.map(([name]) => name), failure)
     }
     return now.length ? [{ address, changed: Object.fromEntries(now.map(([name, { value }]) => [name, value])), over }] : []
   })
@@ -98,13 +99,13 @@ function take(): { address: string; changed: Values; over: (kept: boolean) => vo
 /** Send what is not sent yet: done when the server has answered to all of it. */
 function send(): Promise<unknown> {
   for (const { address, changed, over } of take()) {
-    sent = sent.then(() => post(address, { changed })).then(() => over(true), () => over(false))
+    sent = sent.then(() => post(address, { changed })).then(() => over(null), (error: unknown) => over(failureOf(error)))
   }
   return sent
 }
-/** Have `hear` told the names of what was picked on a screen, each time the server has it: another tab may
- * show it too. What this gives ends it. */
-export function onKept(level: string, screen: string, hear: (names: readonly string[]) => void): () => void {
+/** Have `hear` told the names of what was picked on a screen, each time the server has it, as another tab may
+ * show it too, or did not take it, with why. What this gives ends it. */
+export function onKept(level: string, screen: string, hear: Hears): () => void {
   const address = addressOf(level, screen)
   const all = heard.get(address) ?? new Set()
   heard.set(address, all.add(hear))
@@ -115,7 +116,7 @@ export function useKeeping(): void {
   useLastWord(() => toSend.value, () => {
     for (const { address, changed, over } of take()) {
       sayLast(address, { changed })
-      over(true) // nobody hears whether it does
+      over(null) // nobody hears whether it does
     }
   })
 }

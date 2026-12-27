@@ -4,7 +4,7 @@ and a page changes it as it changes that (`toft.console.screens.asleft`).
 
 The console writes it into the page as it is served (`Pages.page_in`): a browser paints a page's
 ground before it has its styles, and a script that asked for the look then would come too late, and
-the page show white first. So it is read again for each page that is opened, which takes 10 ms, and
+the page show white first. So it is read again for each page that is opened, which takes some 5 ms, and
 with what a page asks now and again (`/api/start`), so that one of another console follows too.
 
 A page never waits long for it, nor turns because it can't be read, as while another program has the

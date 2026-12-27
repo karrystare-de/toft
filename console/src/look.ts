@@ -10,8 +10,9 @@
 // The server says it again with what the page asks now and again (`withLook`): so a tab, or another console
 // on this computer, has what was picked in the other.
 import { computed, shallowRef, watch } from 'vue'
-import { isKept, keep } from './asleft'
+import { isKept, keep, onKept } from './asleft'
 import type { Start } from './levels'
+import { tellNotDone } from './notices'
 
 /** As it is kept; '' is as the computer has it. */
 export type Look = '' | 'light' | 'dark'
@@ -50,10 +51,18 @@ export function pick(one: Look): void {
   keep(LOOK_AT[0], LOOK_AT[1], { [LOOK_AT[2]]: one })
 }
 
+let isAlone = false // its reader was told so: once is enough
+onKept(LOOK_AT[0], LOOK_AT[1], (names, failure) => {
+  if (!names.includes(LOOK_AT[2])) return
+  if (failure && !isAlone) tellNotDone(failure, 'The look', 'kept', 'This look is for this page alone, as it could not be kept')
+  isAlone = !!failure
+})
+
 /** `ask`, whose answer says the look that is kept, too: the page goes by it, but for what was picked here
  * since, and for what the server has not said it has. It can't always say it: then nothing changes. */
 export function withLook(ask: (signal?: AbortSignal) => Promise<Start>): (signal?: AbortSignal) => Promise<Start> {
   now.value = written() // of the page that begins with this
+  isAlone = false
   return async (signal) => {
     const [before, isMine] = [picks, !isKept(...LOOK_AT)]
     const said = await ask(signal)
