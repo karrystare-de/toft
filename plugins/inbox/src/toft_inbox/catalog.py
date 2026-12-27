@@ -111,6 +111,16 @@ class InboxCatalog(Catalog):
         found = self.query("SELECT made FROM once WHERE word = ?", (word,))
         return dict(json.loads(found[0]["made"])) if found else None
 
+    def stopped(self, word: str) -> ChangeRow | None:
+        """The capture that was called `word`, of which nobody wrote down what it made."""
+        sql = "SELECT * FROM changes WHERE json_extract(steps, '$[0].once') = ? AND made_at > ? "
+        return self.one(sql + "ORDER BY run_id DESC", (word, _after()), row=ChangeRow)
+
+    def last_of(self, id_: str) -> list[ChangeRow]:
+        """The changes whose last step was of the capture `id_`."""
+        sql = "SELECT * FROM changes WHERE json_extract(steps, '$[#-1].of') = ? AND made_at > ?"
+        return self.query(sql, (id_, _after()), row=ChangeRow)
+
     def forget(self, run_id: str) -> None:
         self.execute("DELETE FROM changes WHERE run_id = ?", (run_id,))
 

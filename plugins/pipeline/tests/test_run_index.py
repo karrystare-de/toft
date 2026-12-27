@@ -281,6 +281,53 @@ def test_one_killed_as_it_is_planned_is_a_run_too(lakes):
         assert past(s)[0]["status"] == "interrupted" and past(s)[0]["finished_at"]
 
 
+@pytest.mark.parametrize("at", ["artifacts.ensure", "_went_on", "_link"])
+def test_what_one_wrote_right_before_it_was_killed_is_the_run_s_and_linked_to_it(lakes, at):
+    ok(run(lakes, LAKE, write("sales.a")))
+    run_and_be_killed(chain(LAKE, write("sales.b"), write("sales.a")), at)
+    with real_session() as s:
+        assert finish_dead_sessions(s) == []
+        (kept, _) = past(s)
+        # the table's own history names the run's write, whatever the index knows
+        (version,) = ok(s.dispatch("dataset.history", table="sales.b"))["versions"]
+        (maker,) = ok(s.dispatch("runs.makers", runs=[version["run_id"]]))["runs"]
+        assert maker["parent_operation"] == "pipeline.run"
+        (found,) = ok(s.dispatch("artifacts.find", name="sales.b"))["artifacts"]
+        assert linked(s, found["id"]) == [f"run:{kept['run_id']}"]
+        assert kept["writes"] == [{"step": "s2", "table": "sales.b", "version": 0, "rows": 6}]
+        assert len(linked(s, "sales.a")) == 1  # of the run before
+        assert (kept["status"], bool(kept["finished_at"])) == ("interrupted", True)
+
+
+def test_a_table_that_was_there_names_the_killed_run_s_write_too(lakes):
+    ok(run(lakes, LAKE, write("sales.a")))
+    run_and_be_killed(chain(LAKE, write("sales.a")), "written")
+    with real_session() as s:
+        assert finish_dead_sessions(s) == []
+        kept, first = past(s)
+        assert [one["version"] for one in kept["writes"]] == [1]
+        assert set(linked(s, "sales.a")) == {f"run:{one['run_id']}" for one in (kept, first)}
+        (table,) = ok(s.dispatch("artifacts.find", name="sales.a"))["artifacts"]
+        # for what asks run history when a table was written: the write's own run was killed
+        later = [
+            one["operation"].strip() for one in ok(s.dispatch("runs.recent", limit=500))["runs"]
+            if one["run_id"] > kept["run_id"] and table["id"] in one["artifacts"]
+        ]  # fmt: skip
+        assert "dataset.register" in later
+
+
+def test_one_killed_before_it_wrote_is_told_to_have_written_nothing(lakes):
+    ok(run(lakes, LAKE, write("sales.a")))
+    run_and_be_killed(chain(LAKE, write("sales.a")), "dataset.contract_rules")
+    with real_session() as s:
+        assert finish_dead_sessions(s) == []
+        kept, first = past(s)
+        begun = ok(s.dispatch("runs.show", run_id=kept["run_id"]))["children"]
+        assert "dataset.write" in [one["operation"].strip() for one in begun]
+        assert (kept["writes"], kept["status"]) == ([], "interrupted")
+        assert linked(s, "sales.a") == [f"run:{first['run_id']}"]
+
+
 def test_one_that_had_ended_is_not_ended_again(lakes):
     """Its process was killed as run history was told, so that has it `interrupted`."""
     run_and_be_killed(chain(LAKE, write("sales.a")), "end")

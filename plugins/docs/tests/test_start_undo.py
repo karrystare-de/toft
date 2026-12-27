@@ -112,6 +112,9 @@ def test_a_project_that_comes_back_from_the_trash_after_undo_is_not_the_designs(
     (item,) = ok(s.dispatch("storage.trash_list"))["trash"]
     ok(s.dispatch("storage.restore", trash_id=item["trash_id"]))
     assert projects(s) == [NAME] and links(s, design) == was
+    (billing,) = ok(s.dispatch("work.initiatives"))["initiatives"]
+    its = ok(s.dispatch("work.initiative_show", initiative=billing["id"]))
+    assert NAME not in str(its["things"]) and "The design" not in str(its["tasks"])
 
 
 def test_the_owner_trashed_the_project_first(s, design):

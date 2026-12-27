@@ -17,7 +17,7 @@ from functools import partial
 from toft.core.ages import stamp
 from toft.core.personal import from_tenant
 from toft.core.sizes import human_size
-from toft.core.titled import EVERY
+from toft.core.titled import EVERY, move_links
 from toft.dispatch.doctor import Finding
 from toft_docs.documents import Documents, left_halfway, past_restoring
 from toft_docs.library import LibraryFiles, Shelf, look_at, seen_of, title_of
@@ -184,6 +184,7 @@ def list_again(documents: Documents, library: LibraryFiles, row: LibraryRow) -> 
     id_, title, _ = titles.register(titles.free(title_of(row.name)), row.type.kind)
     with documents.to_write() as catalog, catalog.transaction():
         catalog.rekey_library_file(row.id, id_)
+    move_links(documents.context, row.id, id_)
     if row.trashed_at is not None:
         put_away(documents, id_, title, trashed=True)
 
