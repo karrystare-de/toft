@@ -14,6 +14,7 @@ from collections import Counter
 from decimal import Decimal
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pytest
 
 from toft.core import rules as core_rules
@@ -24,12 +25,17 @@ from .test_sql import sql
 
 TODAY = dt.date(2026, 12, 26)
 WHOLE = 9_007_199_254_740_993  # a DOUBLE has no such number: 2**53 + 1
+HUE = "Hu\u1ebf"  # one letter
+HUE_IN_PARTS = "Hue\u0302\u0301"  # the same to a reader, and another text
 
 
 def people() -> pa.Table:
     """Rows that a rule may take for one another: a null, NaN and "", numbers a DOUBLE rounds, the
-    last moment of a day, names with accents and quotes."""
+    last moment of a day, names with accents and quotes. "Unit price" tells each from the others."""
     at = dt.datetime(2020, 12, 26, tzinfo=dt.UTC)
+    midnight = dt.datetime(2020, 12, 26)
+    moment = dt.timedelta(microseconds=1)
+    nan = float("nan")
     name = ["Đà Nẵng", "Da Nang", "", None, "it's", 'a "b"\r\\', "Đà Nẵng", " "]
     return pa.table(
         {
@@ -48,6 +54,14 @@ def people() -> pa.Table:
             ),
             "Unit price": pa.array([1, 2, 3, 4, 5, 6, 7, 8], pa.int32()),
             "customer": [1, 2, 3, None, 1, 99, 100, 2],
+            "share": pa.array([0.1, 0.5, nan, nan, None, -0.0, 0.25, 1e-7], pa.float32()),
+            "city": [HUE, HUE_IN_PARTS, HUE.upper(), HUE, "Hue", "", None, HUE + " "],
+            "paid": [True, False, None, True, False, True, None, True],
+            "local": pa.array(
+                [midnight, midnight - moment, midnight + moment, midnight, None]
+                + [midnight + dt.timedelta(1) - moment, midnight + dt.timedelta(1), midnight],
+                pa.timestamp("us"),
+            ),
         }
     )
 
@@ -82,6 +96,44 @@ HOLD_NOTHING = [  # each is broken by some of the rows above, and by not all of 
     {"type": "sql", "sql": "WITH data AS (SELECT * FROM data WHERE id > 1) SELECT id FROM data"},
     {"type": "expect", "expr": "price > 1 and name != 'it\\'s'"},
     {"type": "expect", "expr": "rate < 1"},
+    # a FLOAT's 0.1 is no DOUBLE's 0.1, and is one that is written as a decimal
+    {"type": "accepted_values", "column": "share", "values": [0.1, 0.5]},
+    {"type": "range", "column": "share", "max": 0.1},
+    {"type": "range", "column": "share", "min": 0.1, "max": "0.25"},
+    {"type": "accepted_values", "column": "city", "values": [HUE, "Hue"]},
+    {"type": "accepted_values", "column": "city", "values": [HUE_IN_PARTS]},
+    {"type": "range", "column": "city", "min": "Hue", "max": HUE},
+    {"type": "accepted_values", "column": "paid", "values": [True]},
+    {"type": "accepted_values", "column": "at", "values": ["2020-12-26T07:00:00+07:00"]},
+    {"type": "accepted_values", "column": "local", "values": ["2020-12-26", "2020-12-27"]},
+    {"type": "range", "column": "local", "min": "2020-12-26", "max": "2020-12-26T23:59:59.999999"},
+    {"type": "range", "column": "day", "max": "2026-12-25"},
+    {"type": "unique", "columns": ["share"]},
+    {"type": "unique", "columns": ["city"]},
+    {"type": "unique", "columns": ["local", "paid"]},
+    {"type": "relationship", "column": "city", "to": "sales.places", "to_column": "city"},
+    {"type": "relationship", "column": "share", "to": "sales.places", "to_column": "share"},
+    {"type": "relationship", "column": "rate", "to": "sales.places", "to_column": "share"},
+    {"type": "relationship", "column": "price", "to": "sales.places", "to_column": "price"},
+    {"type": "relationship", "column": "local", "to": "sales.places", "to_column": "day"},
+    {"type": "sql", "sql": "SELECT * FROM data WHERE \"at\"::DATE < DATE '2020-12-26'"},
+    {"type": "sql", "sql": f"SELECT * FROM data WHERE lower(city) = '{HUE.lower()}'"},
+    {
+        "type": "sql",
+        "sql": "SELECT city, count(*) AS n FROM data GROUP BY ALL ORDER BY ALL LIMIT 2",
+    },
+    {"type": "expect", "expr": f"city != '{HUE}'"},
+    {"type": "expect", "expr": "share <= 0.1 or paid"},
+]
+ONE_OF_EACH = [  # each is broken by rows 3 to 6 alone, too
+    {"type": "not_null", "column": "id"},
+    {"type": "unique", "columns": ["share"]},
+    {"type": "accepted_values", "column": "city", "values": [HUE, "Hue"]},
+    {"type": "range", "column": "price", "min": 0, "max": 10},
+    {"type": "relationship", "column": "customer", "to": "sales.customers", "to_column": "id"},
+    {"type": "freshness", "column": "at", "max_age": "1d"},
+    {"type": "sql", "sql": "SELECT * FROM data WHERE length(name) < 2"},
+    {"type": "expect", "expr": "rate < 1"},
 ]
 
 
@@ -89,6 +141,13 @@ HOLD_NOTHING = [  # each is broken by some of the rows above, and by not all of 
 def t(s):
     """sales.people, whose contract has every rule that finds rows, checked."""
     ok(write(s, "sales.customers", pa.table({"id": [1, 2, 3]})))
+    places = {
+        "city": [HUE, "", None],
+        "share": [0.1, float("nan"), None],
+        "price": pa.array([Decimal("0.1000"), Decimal("9.9900"), None], pa.decimal128(12, 4)),
+        "day": [dt.date(2020, 12, 26), dt.date(2020, 12, 27), None],
+    }
+    ok(write(s, "sales.places", pa.table(places)))
     ok(write(s, "sales.people", people()))
     ok(contract(s, "sales.people", rules=[{**rule, "level": "warn"} for rule in HOLD_NOTHING]))
     return s
@@ -113,22 +172,46 @@ def found(res) -> Counter[str]:
     )
 
 
-def test_each_statement_finds_the_rows_that_the_check_counted(t):
+def test_every_kind_of_rule_that_a_row_breaks_is_among_them():
+    kinds = {str(k) for k in core_rules.RuleType} - {"row_count", "columns"}
+    assert {r["type"] for r in HOLD_NOTHING} == kinds == {r["type"] for r in ONE_OF_EACH}
+
+
+@pytest.mark.parametrize("first", [1, 2, 3])  # every third rule: they are many for one test
+def test_each_statement_finds_the_rows_that_the_check_counted(t, first):
     checked = ok(check(t)).report
     statements = {
-        place: ok(statement(t, place)).report["sql"] for place in range(1, len(HOLD_NOTHING) + 1)
+        place: ok(statement(t, place)).report["sql"]
+        for place in range(first, len(HOLD_NOTHING) + 1, 3)
     }
     # the table is another by the time that the statement runs
     ok(write(t, "sales.people", people().slice(0, 1), mode="append"))
-    kinds = set()
-    for (place, text), verdict in zip(statements.items(), checked["verdicts"], strict=True):
-        rows = found(sql(t, text))
+    for place, text in statements.items():
+        rows, verdict = found(sql(t, text)), checked["verdicts"][place - 1]
         assert 0 < rows.total() == verdict["violations"], (verdict["rule"], text)
         assert rows == Counter(json.dumps(r, sort_keys=True) for r in verdict["sample"]), text
-        assert '"sales"."people@0"' in text and place
+        assert '"sales"."people@0"' in text
         assert "\r" not in text  # the box on the page would make a line end of it
-        kinds.add(verdict["type"])
-    assert kinds == {str(k) for k in core_rules.RuleType} - {"row_count", "columns"}
+
+
+@pytest.mark.parametrize(
+    ("mode", "more"), [("overwrite", {}), ("append", {}), ("merge", {"keys": ["Unit price"]})]
+)
+def test_each_statement_finds_the_rows_that_a_write_counted(s, mode, more):
+    """The page has the verdicts of the last write, which tested the rows before they were in the
+    table: with the older ones for an append, and in place of some of them for a merge."""
+    ok(write(s, "sales.customers", pa.table({"id": [1, 2, 3]})))
+    ok(write(s, "sales.people", people()))
+    ok(contract(s, "sales.people", rules=[{**rule, "level": "warn"} for rule in ONE_OF_EACH]))
+    new = people().slice(2, 4)
+    if mode == "merge":
+        half = pc.divide(new["price"], pa.scalar(Decimal(2))).cast(pa.decimal128(10, 2), safe=False)
+        new = new.set_column(new.column_names.index("price"), "price", half)
+    wrote = ok(write(s, "sales.people", new, mode=mode, **more)).report
+    for place, verdict in enumerate(wrote["verdicts"], 1):
+        rows = found(sql(s, ok(statement(s, place)).report["sql"]))
+        assert 0 < rows.total() == verdict["violations"], verdict["rule"]
+        assert rows == Counter(json.dumps(r, sort_keys=True) for r in verdict["sample"])
 
 
 def test_it_says_which_other_tables_the_statement_reads_as_they_are_now(t):
