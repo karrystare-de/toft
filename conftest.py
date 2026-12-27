@@ -41,7 +41,8 @@ for _name in ("HOME", "USERPROFILE"):
 os.environ["TOFT_HOME"] = os.path.join(_NO_TESTS_HOME, "toft_home")
 os.environ["PYTHON_KEYRING_BACKEND"] = FAIL_KEYRING
 
-# How long each test file took, for `--part`. scripts/refresh_durations.py brings it up to date.
+# How long each test file took on each system (`sys.platform`), for `--part`.
+# scripts/refresh_durations.py brings it up to date.
 DURATIONS = "tests/durations.json"
 # What part 1's runner does besides (lint, the import checks, the CLI's smoke test), as a share of
 # all the tests' time: about 15 s on it, against 4,300 s that its workers and the others' share.
@@ -330,10 +331,10 @@ def _no_current_session() -> Iterator[None]:
 
 
 # The CI split: `--part I/N` runs only the test files of part I, so N runners share one run
-# (.github/workflows/ci.yml). A file's part depends on its path alone (and the committed
-# DURATIONS), never on what else a run collects, so every part, and every xdist worker in it,
-# puts each file in the same one part. A file longer than a part's share is SPREAD: its tests
-# are dealt one by one, each by its id, over every part.
+# (.github/workflows/ci.yml). A file's part depends on its path and the system alone (and the
+# committed DURATIONS), never on what else a run collects, so every part, and every xdist worker
+# in it, puts each file in the same one part. A file longer than a part's share is SPREAD: its
+# tests are dealt one by one, each by its id, over every part.
 
 _SPLIT = pytest.StashKey[tuple[int, int, dict[str, int]]]()
 
@@ -344,15 +345,15 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--part",
         type=_part,
         metavar="I/N",
-        help="run only part I of N: test files dealt whole over N parts by their stored times "
-        f"({DURATIONS}), for example --part 2/3",
+        help="run only part I of N: test files dealt whole over N parts by their stored times on "
+        f"this system ({DURATIONS}), for example --part 2/3",
     )
     group.addoption(
         "--store-durations",
         action="store_true",
-        help=f"record how long each test file took in {DURATIONS} (run the whole suite: a "
-        "part records only its own share of a file it shares); scripts/refresh_durations.py "
-        "takes them from CI's runs instead",
+        help=f"record how long each test file took on this system in {DURATIONS} (run the whole "
+        "suite: a part records only its own share of a file it shares); "
+        "scripts/refresh_durations.py takes them from CI's runs instead",
     )
 
 
@@ -365,12 +366,15 @@ def _part(value: str) -> tuple[int, int]:
     )
 
 
-def read_durations(root: Path) -> dict[str, float]:
-    """The stored time of each test file, by its path from `root`; none without the file."""
+def read_durations(root: Path, system: str) -> dict[str, float]:
+    """The stored time of each test file on `system` (`sys.platform`), by its path from `root`; none
+    for a system that has no times yet. Each has its own: what waits on the disk takes Windows
+    longest, and some files run on one system alone."""
     path = root / DURATIONS
     if not path.is_file():
         return {}
-    return {str(f): float(s) for f, s in json.loads(path.read_text(encoding="utf-8")).items()}
+    stored = json.loads(path.read_text(encoding="utf-8")).get(system, {})
+    return {str(f): float(s) for f, s in stored.items()}
 
 
 def file_sizes(root: Path, testpaths: Iterable[str]) -> dict[str, int]:
@@ -482,7 +486,7 @@ def pytest_configure(config: pytest.Config) -> None:
         index, count = part
         root = config.rootpath
         sizes = file_sizes(root, config.getini("testpaths") or ["."])
-        times = with_new(read_durations(root), sizes)
+        times = with_new(read_durations(root, sys.platform), sizes)
         config.stash[_SPLIT] = (index, count, deal(times, count, *beside(sys.platform)))
     # Under xdist only the controller records: it receives every worker's reports.
     if hasattr(config, "workerinput"):
@@ -522,19 +526,21 @@ class _TimesInTheLog(_FileTimes):
 
 
 class _DurationRecorder(_FileTimes):
-    """Merges them into DURATIONS: a file that ran gets its new time, one that did not keeps its
-    old one, a deleted file is dropped."""
+    """Merges them into this system's times in DURATIONS: a file that ran gets its new time, one
+    that did not keeps its old one, a deleted file is dropped."""
 
     def __init__(self, root: Path) -> None:
         super().__init__()
         self.root = root
 
     def pytest_sessionfinish(self) -> None:
-        stored = {f: s for f, s in read_durations(self.root).items() if (self.root / f).is_file()}
-        stored |= {f: round(s, 2) for f, s in self.seconds.items()}
-        path = self.root / DURATIONS
+        path, system = self.root / DURATIONS, sys.platform
+        stored = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        old = read_durations(self.root, system).items()
+        times = {f: s for f, s in old if (self.root / f).is_file()}
+        stored[system] = times | {f: round(s, 2) for f, s in self.seconds.items()}
         path.parent.mkdir(parents=True, exist_ok=True)
         stage = path.with_name(f"{path.name}.tmp")
-        text = json.dumps(dict(sorted(stored.items())), indent=1) + "\n"
+        text = json.dumps(stored, indent=1, sort_keys=True) + "\n"
         stage.write_text(text, encoding="utf-8", newline="\n")  # LF on Windows too
         os.replace(stage, path)

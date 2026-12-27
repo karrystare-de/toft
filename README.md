@@ -171,14 +171,15 @@ after a merge: a fault that only macOS has shows there first.
 
 `--part I/N` (the root `conftest.py`) runs only the test files dealt to part I of N, whole, by their
 stored times in `tests/durations.json`: the longest file first, each to the part with the least time
-so far. Part 1 also runs the checks that are not tests, so it starts with 1% of the whole time and
+so far. Each system has times of its own there, and a run goes by those of the system it is on, as a
+file may take one system twice as long as another. Part 1 also runs the checks that are not tests, so it starts with 1% of the whole time and
 gets less; so does Linux's last part, which runs the SFTP and Exchange tests too, with 2%. A file
 longer than a part's share (the stored total over N) could not fit in any part, so its tests are
 dealt one by one over every part, each by a hash of its id; no file is that long today. A file with
 no stored time, a new one, is dealt with the others by an estimate from its size, so a new test file
 needs no stored time to land well. A file whose tests are all integration or end-to-end ones never
 runs in a part, so its stored time is 0. Every test runs in exactly one part. To run one part as CI
-does:
+does (the same files as there only on the same system):
 
 ```sh
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/13
@@ -206,9 +207,8 @@ uv run python scripts/refresh_durations.py
 
 It reads those logs with GitHub's `gh`, signed in, and says how long the parts of each system took.
 Give it the ids of runs to use those instead, a branch's too: three or more, so that one slow
-runner does not count. Each system's times are scaled to the same total and their mean is
-stored, as the times of one system balance the parts of another less well. When the file conflicts
-with another branch's, take either side and run it again.
+runner does not count. A system that none of them has, as macOS in most pull requests' runs, keeps the
+times that it had. When the file conflicts with another branch's, take either side and run it again.
 
 ## Read
 
