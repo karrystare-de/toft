@@ -534,6 +534,16 @@ def test_a_pipeline_s_own_id_in_a_preset_stays_behind(s, personal):
     assert (kept["name"], kept["id"], kept["rev"]) == ("daily", None, None)
 
 
+def test_a_query_s_own_id_in_a_preset_stays_behind(s, personal):
+    """A run by it is refused for another query, and the tenant's is another one."""
+    theirs = query(personal, "rates", "SELECT 1")
+    preset(personal, "call", "query.fetch_all", name="rates", id=theirs, profile="shop")
+    done = ok(use(s, "personal:call"))
+    assert pins(done) == []
+    kept = ok(s.dispatch("runs.preset_show", name="call")).report["params"]
+    assert (kept["name"], kept["id"], kept["rev"]) == ("rates", None, None)
+
+
 def test_more_than_ten_missing_names_are_counted(s, personal):
     """And what personal has not either has no command that gets it."""
     ok(personal.dispatch("lookups.set", name="n01", data=1))
