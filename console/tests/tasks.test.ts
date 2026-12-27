@@ -179,15 +179,20 @@ describe('the start of the page', () => {
     expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe('Mark done: Task sub')
     expect((document.activeElement as HTMLInputElement).checked).toBe(false)
   })
-  it('marks no second one done by a double click', async () => {
+  it.each([['input[type=checkbox]', 'Mark done: Task late', 'Mark done: Task sub', 'Mark done: Task today'], ['button', 'move Task late to tomorrow', 'move Task sub to tomorrow', 'move Task today to tomorrow']])('changes no second one by a double click on %s, and two that are clicked are two', async (what, first, second, third) => {
     const page = await show()
-    page.the('input[type=checkbox]', 'Mark done: Task late').click()
-    await settled()
-    await tick(page, 'Mark done: Task sub')
+    const click = async (name: string, clientY: number) => {
+      page.the(what, name).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: 20, clientY }))
+      await settled()
+    }
+    await click(first, 200)
+    await click(second, 201) // the next row is where that one was
     expect(did(page)).toHaveLength(1)
-    await later(500)
-    await tick(page, 'Mark done: Task sub')
+    await click(third, 240) // another place: it is meant
     expect(did(page)).toHaveLength(2)
+    await later(500)
+    await click(second, 240)
+    expect(did(page)).toHaveLength(3)
   })
   it('moves one to tomorrow, and Undo takes that back', async () => {
     const page = await show(SOME, { [`POST ${LEVEL}/changes/${RUN}/undo`]: {} })
@@ -387,6 +392,30 @@ describe('Next, with the keys', () => {
       await page.press(keys)
       await later(400)
     }
+    expect(marked(page)).toEqual([['T1'], ['T2']])
+  })
+  it.each([[' ', 'tasks/status'], ['Alt+O', 'tasks/T2/update']])('%s, ↓ and that again at once is two tasks, however quick', async (keys, path) => {
+    const page = await show([1, 2, 3, 4].map((n) => task(`T${n}`, { due: '2026-12-18' })))
+    await page.press('Alt+F')
+    for (const each of [keys, 'ArrowDown', keys]) await page.press(each)
+    expect(did(page)).toHaveLength(2)
+    expect(did(page)[1]?.[0]).toBe(path)
+    await later(1000)
+    expect(did(page)).toHaveLength(2)
+  })
+  it('one that is marked while another is on its way has its turn after that, and once', async () => {
+    let answer: (() => void) | undefined
+    const page = await show([1, 2, 3, 4].map((n) => task(`T${n}`, { due: '2026-12-18' })), {
+      [`POST ${TASKS}/status`]: ({ body }: { body: unknown }) => new Promise((done) => { answer = () => done(setTo('done', (body as { tasks: string[] }).tasks)) }),
+    })
+    await page.press('Alt+F')
+    for (const keys of [' ', 'ArrowDown', ' ', ' ']) await page.press(keys)
+    expect(marked(page)).toEqual([['T1']])
+    answer?.()
+    await settled()
+    expect(marked(page)).toEqual([['T1'], ['T2']])
+    answer?.()
+    await later(1000)
     expect(marked(page)).toEqual([['T1'], ['T2']])
   })
   it('leaves Space to a button in a row, and shows the key of each', async () => {

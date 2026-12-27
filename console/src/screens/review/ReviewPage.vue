@@ -84,11 +84,11 @@ const linkIn = (row: Element | null) => row?.querySelector<HTMLElement>('a[href]
 useKey(() => (inQuestion.value ? 'cancel' : undefined), () => linkIn(rowOf(focusedNow()))?.focus(), { does: () => 'Back to the row' })
 
 // -- what is done to one
-const { change, making } = useChanges(() => props.level, now)
+const { changeOf, makingOf } = useChanges(() => props.level, now)
 const { asking, looking, unlessUsed } = useUnlessUsed(() => props.level)
 let went = '' // the row that the last change took away
 async function make<Answer extends object>(row: Row, path: string[], body: object, says: string | ((answer: Answer) => string)): Promise<boolean> {
-  if (!await change<Answer>(path, body, says)) return false
+  if (!await changeOf<Answer>(row.id, path, body, says)) return false
   await nextTick()
   went = rowNamed(row.id) ? '' : row.id
   if (!rows.value.length) goOn(others.value ?? head.value)
@@ -188,15 +188,15 @@ const line = computed(() => {
           <div class="row"><h2>{{ group.name }}</h2><span class="muted">{{ group.count.toLocaleString('en') }} · {{ group.note }}</span></div>
           <ul>
             <ReviewRow
-              v-for="row in group.rows" :key="row.id" :level="level" :row="row" :fixed="fixed" :making="making ?? looking" :open="sorting === row.id"
+              v-for="row in group.rows" :key="row.id" :level="level" :row="row" :fixed="fixed" :making="makingOf(row.id) ?? looking" :open="sorting === row.id"
               @sort="openForm(row)" @use="file(row)" @right="right(row)" @tick="tick(row, $event)"
             >
               <template #end>
-                <KeyButton in-row="remove" small :unavailable="fixed ?? making ?? looking" @press="archive(row)">Archive<span class="hidden">{{ ` ${visible(row.name)}` }}</span></KeyButton>
+                <KeyButton in-row="remove" small :unavailable="fixed ?? makingOf(row.id) ?? looking" @press="archive(row)">Archive<span class="hidden">{{ ` ${visible(row.name)}` }}</span></KeyButton>
               </template>
               <SortCard
                 v-if="sorting === row.id && row.why === 'unsorted'" :model-value="pickFor(row.capture)" :level="level" :captures="[row.capture]" :several="false" place="" :kinds="found.kinds"
-                :fixed="fixed" :making="making" :said="null" :in-row="() => isAt(row.id)" @update:model-value="pick(row.capture, $event)" @file="file(row)" @skip="closeForm(row)"
+                :fixed="fixed" :making="makingOf(row.id)" :said="null" :in-row="() => isAt(row.id)" @update:model-value="pick(row.capture, $event)" @file="file(row)" @skip="closeForm(row)"
               />
             </ReviewRow>
           </ul>

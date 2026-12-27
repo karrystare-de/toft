@@ -315,6 +315,12 @@ describe('what nobody looked at', () => {
     await page.press(' ')
     expect(sent(page, '/still-right')[1]).toEqual({ thing: 'T' })
   })
+  it('two that are pressed on are two, however quick', async () => {
+    const page = await show()
+    await go(page, 'Old S')
+    for (const keys of [' ', 'ArrowDown', ' ']) await page.press(keys)
+    expect(sent(page, '/still-right')).toEqual([{ thing: 'S' }, { thing: 'T' }])
+  })
 })
 
 describe('archiving', () => {

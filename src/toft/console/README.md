@@ -252,7 +252,8 @@ address for good, stop the console and delete `console.json`.
   By keyboard, `Alt`+`F` goes to the first of what is late or due today. There `Space` marks a task done,
   **Tomorrow** (`Alt`+`O`) moves it and **Day…** (`Alt`+`G`) asks for another day. Each leaves an
   **Undo**, and the next task has the focus. For half a second that one takes none of these keys, so
-  pressing twice changes one task, and `↓` stays on it: the step was taken already. A key that is held
+  pressing twice changes one task, and `↓` stays on it: the step was taken already. `Space`, `↓`, `Space`
+  marks two done, however quick. A key that is held
   changes one task too. A task that is still due after you gave it a day keeps the focus: there an `Enter`
   too many opens its page.
 - **A task's page** has its status, day, priority, repeat rule, description, subtasks, tags, links
