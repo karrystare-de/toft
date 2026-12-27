@@ -39,6 +39,8 @@ export interface Hit {
   tags: string
   updated_at: string
   read_only: boolean
+  /** Whether `snippet` is a line of its text, a document's: it opens there. */
+  in_text?: boolean
 }
 export interface Hits { artifacts: Hit[]; more: boolean }
 

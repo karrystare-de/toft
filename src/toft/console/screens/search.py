@@ -51,7 +51,8 @@ type Search = Callable[..., Rows]  # of the level, at most so many, among `ids` 
 
 
 def search(asked: Asked) -> Report:
-    """The best matches, each with where they matched (`**` around it)."""
+    """The best matches, each with where they matched (`**` around it), and `in_text` when that is a
+    line of a document's text: the page opens it there."""
     limit = limit_of(asked)
     named, said = _both(asked, limit + 1, wide=True)
     rows = _merged(named, said, limit)
@@ -119,12 +120,18 @@ def _as_artifact(one: Mapping[str, Any]) -> Report:
         "tags": ", ".join(one["tags"]),
         "updated_at": one["updated"],
         "read_only": personal_part(one["id"]) is not None,
+        "in_text": bool(one["snippet"]),
     }
 
 
 def _merged(named: Rows, said: Rows, limit: int) -> Rows:
     texts = {one["id"]: one for one in said}
-    first = [{**one, "snippet": texts.pop(one["id"], one)["snippet"]} for one in named]
+    first = [
+        {**one, "snippet": text["snippet"], "in_text": text["in_text"]}
+        if (text := texts.pop(one["id"], None))
+        else one
+        for one in named
+    ]
     then = list(texts.values())
     room = max(limit - len(then), limit - limit // 2)
     kept = first[:room]

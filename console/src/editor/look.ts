@@ -143,6 +143,8 @@ export const look = EditorView.theme({
   '.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: '4px', margin: '0 !important', fontSize: 'inherit !important' },
   '.cm-search button[name=close]': { width: '24px', height: '24px', top: '8px !important', right: '6px !important', fontSize: '16px' },
   ':is(button, input):focus-visible': { outline: '2px solid var(--accent)', outlineOffset: '1px' },
+  '.cm-lit': { backgroundColor: 'var(--found)' },
+  '.cm-lit-now': { backgroundColor: 'var(--found-now)', outline: '1px solid var(--accent)' },
   '.cm-searchMatch': { backgroundColor: 'var(--found)' },
   '.cm-searchMatch-selected': { backgroundColor: 'var(--found-now)' },
 })

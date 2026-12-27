@@ -2,22 +2,28 @@
 // The editor of a document, on its page. It is asked for when a document is opened, so the other
 // pages don't wait for it. What it does with the text is the keeper's (`keeper.ts`).
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { type Failure, failureOf } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
+import LitBar from '../../components/LitBar.vue'
 import { copyText } from '../../copy'
 import type { Editor, Place } from '../../editor/editor'
 import type { Known } from '../../editor/embeds'
 import type { Put, Spot } from '../../editor/files'
+import type { Lit } from '../../editor/lit'
 import { openWhenLoaded } from '../../editor/load'
 import type { Spot as Cursor } from '../../editor/starts'
 import { NO_TODO, type Todo } from '../../editor/ticks'
 import { useKey, usePartKeys } from '../../keys'
 import { INTO_TEXT, isTextAwaited, meant, noText, sinceLetter, toText } from '../../letters'
 import { lazily } from '../../lazy'
+import { stepOf } from '../../looking'
 import { MOMENT } from '../../moment'
 import { attempt, tell } from '../../notices'
 import { going } from '../../shell/going'
+import { type Sought, soughtIn } from '../../sought'
 import { visible } from '../../text'
+import { useTextFind } from '../../textfind'
 import { useKept } from '../../visits'
 import type { Bringing } from './bringing'
 import type { Keeper } from './keeper'
@@ -87,19 +93,41 @@ function noLook(link: string | null): void {
   else tell('A saved preset has no preview: the text shows what it brings.')
 }
 
-/** Whether the reader asked for the text: with its key, or with what made it or opened it at a section. */
+// what a search found it by: its places are lit until Esc, and who comes back finds them so
+const router = useRouter()
+const lit = shallowRef<Lit | null>(null)
+/** The words, and whether the line that was found is there; null once they are put out. */
+const by = shallowRef<{ text: string; isThere: boolean } | null>()
+useKept('found', by)
+const asked = by.value === undefined ? soughtIn(stepOf(router), props.keeper.id) : null
+function goToFound({ text, snippet }: Sought): void {
+  if (editor) by.value = { text, isThere: editor.light(text, snippet) }
+}
+onBeforeUnmount(router.afterEach(async (to, from, failed) => {
+  if (failed || to.path !== from.path) return
+  await nextTick() // the step it is at now has its own (`useKept`)
+  const again = soughtIn(stepOf(router), props.keeper.id) // Ctrl+K found it anew
+  if (!again || !editor) return
+  goToFound(again)
+  editor.arrive()
+}))
+
+const findIfAsked = useTextFind(() => box.value, () => editor, () => !!failure.value)
+/** Whether the reader asked for the text: with its key, or with what made it or opened it at a place. */
 let isAsked = false
 onMounted(async () => {
+  if (asked) toText()
   isAsked = props.first || !!props.heading || isTextAwaited('intoText')
   // else it takes the cursor by itself, unless another field was asked for, as with F2
-  const comes = isAsked || (!props.readOnly && isAtStart() && !INTO_TEXT.some(isTextAwaited))
-  if (!comes) noText()
+  const comes = isAsked || (!props.readOnly && isAtStart() && ![...INTO_TEXT, 'find' as const].some(isTextAwaited))
+  if (!comes && !isTextAwaited('find')) noText()
   try {
     editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
       place: place.value ?? undefined, start: { kept: placeKept(props.keeper.level, props.keeper.id, props.kept), log: props.log }, moved, typed() { props.keeper.typed(); leftOut.value = editor?.leftOut() ?? null },
       untaken: props.keeper.missed, follow: (target) => emit('follow', target), naming: namingFor(props.keeper.level, props.keeper.id),
       peeks: { look: lookingFor(props.keeper.level, props.keeper.id), none: noLook, shows: (is) => { peeks.value = is } },
+      lit(now) { lit.value = now; if (!now) by.value = null }, pageFinds: true,
       sees: (links) => { sight.value = links },
       takes: (brought, spot, how) => { given.value = [...given.value, { ...brought, spot, how }] },
       asks(spot) { askedFor = spot; picker.value?.click() },
@@ -117,6 +145,9 @@ onMounted(async () => {
   const isHere = comes && (isAsked || await isComing())
   if (!box.value) return // it was left meanwhile
   if (props.heading) goTo(props.heading)
+  else if (asked) goToFound(asked)
+  else if (by.value) editor?.light(by.value.text, null)
+  if (findIfAsked()) return
   if (isHere) editor?.arrive()
   else noText()
 })
@@ -166,7 +197,7 @@ const { print } = usePrinting({
 usePartKeys({
   name: 'In the text', at: () => (open.value ? box.value : null), later: 'Alt+E goes into the text. F1 there shows its keys.',
   lines: () => [
-    ['Open the [[link]] the cursor is in', 'Ctrl+Enter'], ['Show what it leads to, and close that', 'Ctrl+Shift+Enter'], ['Find in it', 'Ctrl+F'],
+    ['Open the [[link]] the cursor is in', 'Ctrl+Enter'], ['Show what it leads to, and close that', 'Ctrl+Shift+Enter'],
     ...(props.readOnly ? [] : [
       ['Go on with a list, a checklist or a quote; on an empty line of it, end it', 'Enter'], ['A new line, and nothing more', 'Shift+Enter'],
       ['Put in a heading, a table, a checklist, code, a diagram, a callout, a file or a link by its name ([[ does that too): at the start of a line, and behind words with ↓', '/'],
@@ -189,6 +220,7 @@ defineExpose({ focus, goTo, goToSpot, swap, todo: () => editor?.todo() ?? null, 
   <section class="editor-side" aria-label="Text">
     <ErrorBox v-if="failure" :issue="failure" />
     <p v-else-if="!open" class="muted">Opening the text…</p>
+    <LitBar v-if="open && lit && by" :text="by.text" :is-there="by.isThere" :lit="lit" :is-under="peeks" @step="editor?.stepLit($event)" @close="editor?.putOut()" />
     <div v-show="open" ref="box" class="editor" />
     <input ref="picker" type="file" multiple hidden tabindex="-1" aria-label="Files for the text" autocomplete="one-time-code" form="nowhere" @change="picked">
     <InText v-if="open" :id="keeper.id" :level="keeper.level" :fixed="readOnly ? fixed ?? 'It is read-only here' : null" :sight="sight" :given="given" :draw="(known: Known) => editor?.draw(known)" :seen="seen" @took="given = []" />

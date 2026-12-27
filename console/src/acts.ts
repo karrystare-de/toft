@@ -14,6 +14,7 @@ export const TABLE = {
   ...Object.fromEntries(LEVELS.map((act, at) => [act, `Alt+${at + 1}`])) as Record<OfLevel, string>,
   keys: 'F1', keysToo: '?', // the sheet. `?` is by what is typed, wherever the key is
   filter: 'Alt+Q',
+  find: 'Ctrl+F', // in the text of the page; on a page without one it is the browser's own
   open: 'Enter', openInTab: 'Ctrl+Enter', openBeside: 'Alt+Enter', // a row
   doIt: 'Ctrl+Enter', // run it, save the form
   run: 'Alt+R', // run it or run it again, from a page
@@ -71,6 +72,7 @@ export const ALONE = {
   markVersion: 'Alt+W', project: 'Alt+Y', template: 'Alt+K', title: 'Alt+N',
   addSection: 'Alt+S', addField: 'Alt+F', // to a template
   questionsAsTasks: 'Alt+O', bringOwn: 'Alt+P', besideIt: 'Alt+B',
+  findNext: 'F3', findBack: 'Shift+F3', // of the words that a text was found by, while they are lit: as in the browser
   // the daily log
   today: 'Alt+O', carry: 'Alt+C', leaveThem: 'Alt+L', lookAgain: 'Alt+L', // one takes the other back
   // the graph

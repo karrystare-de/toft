@@ -83,11 +83,19 @@ def test_the_two_are_one_list_and_what_both_found_is_in_it_once(start):
                     [document("D"), document("personal:E", level="personal")]))  # fmt: skip
     said = found(up)
     assert ids(said) == ["A", "D", "personal:E"] and not said["more"] and said["warnings"] == []
-    assert said["artifacts"][1]["snippet"] == "text **D**"
+    assert "in_text" not in said["artifacts"][0]
+    both_ways = said["artifacts"][1]
+    assert (both_ways["snippet"], both_ways["in_text"]) == ("text **D**", True)
     assert said["artifacts"][2] == artifact(
         "personal:E", type="document", name="title personal:E", level="personal", kind="note",
         snippet="text **personal:E**", tags="a, b/c", updated_at="2026-12-02", read_only=True,
+        in_text=True,
     )  # fmt: skip
+
+
+def test_a_document_that_shows_no_line_of_its_text_opens_where_it_was_left(start):
+    up = start(both([artifact("A", type="document")], [document(x, snippet="") for x in "AB"]))
+    assert [one["in_text"] for one in found(up)["artifacts"]] == [False, False]
 
 
 @pytest.mark.parametrize(

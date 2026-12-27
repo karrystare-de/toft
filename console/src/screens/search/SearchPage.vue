@@ -23,6 +23,7 @@ import { useFilterKey } from '../../keys'
 import { labelOf, pageIn } from '../../levels'
 import { marked, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
+import { foundOf } from '../../sought'
 import { visible } from '../../text'
 import { when, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
@@ -57,6 +58,8 @@ type Shown = Hits & { of: string }
 const NONE: Shown = { artifacts: [], more: false, of: '' }
 const found = shallowRef<Shown>(NONE)
 useKept('results', found)
+/** What was looked for as those were found: they show until the next ones come. */
+const foundBy = computed(() => (found.value.of ? (JSON.parse(found.value.of) as [string])[0] : ''))
 const narrow = computed(() => {
   const { type, kind, tags, level, stage, since, unsorted } = filters.value
   return { type, kind, tags, level, stage, since, unsorted }
@@ -110,7 +113,8 @@ const besideNamed = (hits: readonly DeepHit[], named: readonly DeepHit[]) => {
 const rowsOf = (hits: readonly DeepHit[]) => (filters.value.sort === 'newest'
   ? [...hits].sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? '')) : hits).map((hit) => {
   const line = lineOf(hit)
-  return { hit, key: keyOf(hit), to: placeOfHit(props.level, hit), far: howFar(hit), under: isOnlyName(hit.name, line) ? [] : line }
+  const under = isOnlyName(hit.name, line) ? [] : line
+  return { hit, key: keyOf(hit), to: placeOfHit(props.level, hit, under.length ? foundBy.value : ''), far: howFar(hit), under }
 })
 const sections = computed(() => [
   { key: 'names', from: 'names', name: 'Results', besides: '', rows: rowsOf(found.value.artifacts) },
@@ -221,7 +225,7 @@ const said = computed(() => {
             </div>
             <article v-for="{ hit, key, to, far, under } in section.rows" :key="key" :data-row="key" class="card result" :class="{ stale: waiting }">
               <div class="row tight">
-                <RouterLink class="result-name" :to="to"><MarkedText :pieces="nameOf(hit, words)" /></RouterLink>
+                <RouterLink class="result-name" :to="to" :data-found="foundOf(to)"><MarkedText :pieces="nameOf(hit, words)" /></RouterLink>
                 <span class="pill is-quiet">{{ visible(hit.kind ?? hit.type) }}</span>
                 <StagePill v-if="hit.stage" :stage="hit.stage" />
                 <span v-if="hit.status !== 'active'" class="pill" :class="`is-${hit.status}`">{{ visible(hit.status) }}</span>

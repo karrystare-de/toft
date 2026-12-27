@@ -244,7 +244,9 @@ const there = computed<Group[]>(() => {
       picks: found.value.hits.map((hit) => {
         const pick = artifactPick('artifact', hit)
         const under = piecesOf(hit.snippet)
-        return { ...pick, under: isOnlyName(hit.name, under) ? undefined : under }
+        if (!hit.in_text) return { ...pick, under: isOnlyName(hit.name, under) ? undefined : under }
+        // who types its name gets it where it was left, as before; else it opens at the line that shows
+        return holds(hit.name, inNames.value) ? pick : { ...pick, under, to: placeOfHit(level ?? '', hit, found.value.of) }
       }),
     })
   }

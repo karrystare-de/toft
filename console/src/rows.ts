@@ -23,8 +23,10 @@ import { type Act, ACTS } from './acts'
 import { type Asked, provideAsked } from './behind'
 import { type Focusable, give, isNobodys } from './focus'
 import { filterIn, focusedNow, matches, type PartKeys, usePartKeys } from './keys'
+import type { Place as Opens } from './looking'
 import { MOMENT } from './moment'
 import { tell } from './notices'
+import { placeOn } from './sought'
 
 const ROW = '[data-row]'
 const LIST = '[data-rows]'
@@ -35,7 +37,7 @@ const FIELD = `input:not([type=checkbox]), select, textarea, [contenteditable], 
 const SOME = 10 // rows a screen has, where nothing says how high one is
 
 /** Open a page in a tab of its own, or beside this one (`App.vue`). */
-export const ELSEWHERE: InjectionKey<(place: string, where: 'tab' | 'beside') => void> = Symbol('how a row is opened elsewhere')
+export const ELSEWHERE: InjectionKey<(place: Opens, where: 'tab' | 'beside') => void> = Symbol('how a row is opened elsewhere')
 
 export const rowOf = (at: Element | null | undefined): HTMLElement | null => at?.closest<HTMLElement>(ROW) ?? null
 const listOf = (row: Element) => row.closest<HTMLElement>(LIST)
@@ -394,7 +396,7 @@ export function useRowKeys(pane: () => HTMLElement | null | undefined): RowKeys 
     const where = matches(event, ACTS.openInTab) ? 'tab' : matches(event, ACTS.openBeside) ? 'beside' : null
     if (where && link && open) {
       event.preventDefault()
-      return open(link.getAttribute('href') ?? '', where)
+      return open(placeOn(link), where)
     }
     if (!isPlain(event)) return
     if (event.key === ' ') return tick(event, at, row)

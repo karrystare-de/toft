@@ -8,7 +8,7 @@ import {
   copyLineDown, copyLineUp, deleteLine, history, historyKeymap, indentLess, indentMore, insertNewline, isolateHistory,
   moveLineDown, moveLineUp, redo, simplifySelection, standardKeymap, undo,
 } from '@codemirror/commands'
-import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
+import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState, type Extension, StateEffect, StateField, type Text } from '@codemirror/state'
 import {
   EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, type KeyBinding, keymap, lineNumbers,
@@ -25,6 +25,7 @@ import { links } from './links'
 import { linkNames, type Naming } from './linknames'
 import { arrive, held } from './held'
 import { goOn } from './lists'
+import { type Hears, light, lit, putOut, stepLit } from './lit'
 import { look, marked } from './look'
 import { slash } from './menu'
 import type { Known as Names, ProfileTable } from './names'
@@ -35,6 +36,7 @@ import { preview } from './preview'
 import { type Pictures, type Read, readingOf } from './reading'
 import { sectionAt } from './sections'
 import { sheets } from './sheets'
+import { goAnd, inSight } from './sight'
 import { sql, writtenFor } from './sql'
 import { type Spot, spotAt, type Start, startOf } from './starts'
 import { standing, swap } from './stands'
@@ -74,6 +76,14 @@ export interface Editor {
   swap: (spot: Spot, was: string, to: string) => Put | null
   /** Show what stands at `spot`, and go on from there. */
   goToSpot: (spot: Spot) => void
+  /** Light the places that hold the words that were `typed` for a search (`lit.ts`), and go to the one that a
+   * hit showed as `snippet`: false when it is not there any more. Null: the cursor stays where it is. */
+  light: (typed: string, snippet: string | null) => boolean
+  /** To the next of them, or the one before. */
+  stepLit: (by: 1 | -1) => void
+  putOut: () => void
+  /** Open its own find, or go to its field. */
+  find: () => void
   /** Close the look at a link that shows. */
   unpeek: () => void
   /** Draw what is known of the links that show something (`embeds.ts`). */
@@ -126,6 +136,10 @@ export interface Opening {
   naming?: Naming
   /** Shows what a link leads to, before it is followed (`peek.ts`). */
   peeks?: Omit<Peeks, 'open'>
+  /** Whether the page has Ctrl+F, and opens the find of this text by it (`textfind.ts`). */
+  pageFinds?: boolean
+  /** Hears which of the places are lit that hold the words it was found by (`lit.ts`). */
+  lit?: Hears
   /** Hears which `![[links]]` are in sight (`embeds.ts`), to have them drawn. */
   sees?: (links: string[]) => void
   /** Takes the files that are pasted or dropped into it (`files.ts`). */
@@ -182,10 +196,10 @@ const colours = (doc: Text, { asks, copies, tasks }: Pick<Opening, 'asks' | 'cop
 /** Those of CodeMirror's own that the page or the browser has an act for: Alt+U and Ctrl+U take a selection
  * back and forth, and Ctrl+K on a Mac cuts a line's end. */
 const NOT_OURS = ['Alt-u', 'Mod-u', 'Ctrl-k']
-const ours = (all: readonly KeyBinding[]) => all.filter(({ key, mac }) => !NOT_OURS.includes(key ?? mac ?? ''))
+const ours = (all: readonly KeyBinding[], but: readonly string[]) => all.filter(({ key, mac }) => ![...NOT_OURS, ...but].includes(key ?? mac ?? ''))
 // Tab leaves the editor, as it does any other field, but in a table (`cells.ts`). Alt with an arrow to the side is the
 // browser's way back, so the editor doesn't take it.
-const keys = keymap.of([
+const keysBut = (...but: string[]) => keymap.of([
   { key: 'Enter', run: insertNewline, shift: insertNewline }, // and not a letter more, but for `helpers`
   { key: 'Mod-]', run: indentMore },
   { key: 'Mod-[', run: indentLess },
@@ -194,7 +208,7 @@ const keys = keymap.of([
   { key: 'Shift-Mod-k', run: deleteLine },
   { key: 'Escape', run: simplifySelection },
   { mac: 'Ctrl-z', run: undo, preventDefault: true }, { mac: 'Ctrl-y', run: redo, preventDefault: true }, // as F1 says, besides a Mac's own
-  ...ours([...searchKeymap, ...historyKeymap, ...standardKeymap]),
+  ...ours([...searchKeymap, ...historyKeymap, ...standardKeymap], but),
 ])
 
 /** What is looked for in a text is no more for the browser to keep than the text is: see
@@ -209,7 +223,7 @@ const tabDoes = (language: string, isFixed: boolean): string => {
   return isFixed ? 'Tab leaves the text' : 'Ctrl+Space offers names. Tab takes the marked one, else it leaves the text'
 }
 
-export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, wants, readOnly, place, start, moved, typed, untaken: missed, follow, naming, peeks, sees, takes, asks, copies, tasks, back, moves }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, wants, readOnly, place, start, moved, typed, untaken: missed, follow, naming, peeks, lit: hearsLit, pageFinds, sees, takes, asks, copies, tasks, back, moves }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -226,7 +240,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       selection: { anchor: cursor },
       extensions: [
         exact(ends), history(), standing, language === 'sql' ? [words, sql(engine), sqlBox(!!chooses), offers, wants ? wanting(wants) : [], held] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], naming ? linkNames(naming) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies, tasks }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
-        takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keymap.of(back ? [{ key: 'Mod-z', run: back }, { mac: 'Ctrl-z', run: back }] : []), keys, look,
+        takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keymap.of(back ? [{ key: 'Mod-z', run: back }, { mac: 'Ctrl-z', run: back }] : []), hearsLit ? lit(hearsLit) : [], pageFinds ? keysBut('Mod-f') : keysBut(), look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
         EditorView.contentAttributes.of({ 'aria-label': name }), EditorView.contentAttributes.compute([EditorState.readOnly], ({ readOnly: isFixed }) => ({ 'aria-description': tabDoes(language, isFixed) })),
@@ -275,15 +289,21 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
     goTo(heading) {
       const at = sectionAt(view.state.doc.iterLines(), heading)
       if (at === null) return false
-      view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 0 }) })
+      goAnd(view, at, true)
       view.focus()
       return true
     },
     swap: (at, was, to) => swap(view, startOf(view.state.doc, { kept: at }), was, to),
     goToSpot(at) {
-      const anchor = startOf(view.state.doc, { kept: at })
-      view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) })
+      goAnd(view, startOf(view.state.doc, { kept: at }))
       view.focus()
+    },
+    light: (typed, snippet) => light(view, typed, snippet),
+    stepLit: (by) => { stepLit(by)(view) },
+    putOut: () => { putOut(view) },
+    find() {
+      inSight(view)
+      openSearchPanel(view)
     },
     unpeek: () => { unpeek(view) },
     draw: (known) => { view.dispatch({ effects: draws.of(known) }) },
