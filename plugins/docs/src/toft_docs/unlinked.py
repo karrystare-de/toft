@@ -169,12 +169,12 @@ class LinkMention(DocsChange):
                 "Give one of them another title (toft docs rename), and link it then.",
             )
         name = own_part(to.title)
-        title, done, edit = Title(name), Linked("", ""), 0
+        done, edit = Linked("", ""), 0
 
         def change(now: Current) -> str:
             nonlocal done
-            is_there = now.row.edit == p.edit and (p.start, p.end) in title.places(now.text)
-            made = put_link(now.text, p.start, p.end, lead, name) if is_there else None
+            is_it = now.row.edit == p.edit
+            made = put_link(now.text, p.start, p.end, lead, name) if is_it else None
             if made is None:
                 raise HandlerError(
                     ErrorCategory.CONFLICT,

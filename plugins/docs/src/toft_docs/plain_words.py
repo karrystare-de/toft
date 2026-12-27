@@ -1,5 +1,5 @@
 """A document's title in the plain words of a text: where it stands (`Title.places`), the link that
-says it there (`link_of`), and the same change, or taking it back, in a text that somebody typed
+says it there (`put_link`), and the same change, or taking it back, in a text that somebody typed
 meanwhile (`link_too`, `unlink`).
 
 **What is one.** The title's words, whole and on one line, in any case, with any marks and any
@@ -10,7 +10,17 @@ date, is said all the time and never meant; and one with a `|` could not be told
 behind it.
 
 **Letter for letter.** The link shows the words as they stood, so nothing that is read there is
-another, and an undo has them back."""
+another, and an undo has them back.
+
+**A place is changed only when it is known to be that one** (`same_place`), and what may be linked
+is asked again of the text it is in (`Title.places`). Then one last look is taken: every link that
+the text had is there still, as it was, with the one more, or without it. Else nothing is changed.
+
+**How a place is known in a text that was typed on.** By its line: it is there as it was, and stands
+once in both texts; or all above it is as it was too, or all below it, and it stood there once, or
+one thing alone was changed, and not where the line is. When that line alone was
+changed, its words are known in the same way by what is before and behind them in it. What could be
+two places is none."""
 
 from __future__ import annotations
 
@@ -18,25 +28,29 @@ import re
 import unicodedata
 from bisect import bisect_right
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from toft.core.markdown import Outline, outline_of
-from toft.core.mentions import escaped, mentions_in
+from toft.core.mentions import SHOWS, Mention, escaped, mentions_in
 from toft.core.personal import PREFIX
 from toft.core.search import folded
 from toft.core.search.words import places
 from toft_docs.checklist import Taken
 from toft_docs.params import DOCUMENT
 
+type Place = tuple[int, int]
+
 LEADS = ("", f"{DOCUMENT}:")  # what may have to stand before a title, for the link to lead there
 _BLANKS = r"[^\S\r\n]+"
 _BEFORE = re.compile(r"[/\\@#$%&=~!\[]|(?<=[^\W_])[_.:-]")  # with this before it, it is a part
-_AFTER = re.compile(r"[/\\@=~\]]|[_.:-](?=[^\W_])")
-# what a line has that is a thing of its own: links, tags and addresses. Each part ends where the
-# next may start, so a line takes a time that grows with its length alone
+# or this behind it: a `(` or `[` would make a Markdown link of a link there
+_AFTER = re.compile(r"[/\\@=~\]\[(]|[_.:-](?=[^\W_])|(?<=\\)[^\w\s]")
+# what a line has that is a thing of its own, but for a `[[link]]`: Markdown's links, tags and
+# addresses. Each part ends where the next may start, so a line takes a time that grows with its
+# length alone
 _IN = r"\[(?:[^\[\]\\\r\n]|\\.)*+\]"
 _THINGS = re.compile(
-    rf"!?\[{_IN}\]|!?{_IN}(?:\((?:[^()\r\n]|\([^()\r\n]*\))*+\)|{_IN})|<[^<>\r\n]*>"
+    rf"!?{_IN}(?:\((?:[^()\r\n]|\([^()\r\n]*\))*+\)|{_IN})|<[^<>\r\n]*>"
     r"|(?<![^\s<>()])[^\s<>()]*(?:://|@)[^\s<>]*|www\.[^\s<>]*"
 )
 _NO_WORDS = re.compile(r"[ \t>]*(?:#{1,6}[ \t]|\[[^\]\r\n]+\]:)")  # a heading, or where a link goes
@@ -67,8 +81,8 @@ class Title:
         words = _BLANKS.join(map(re.escape, folded(title).split()))
         self._pattern = re.compile(rf"(?<![^\W_]){words}(?![^\W_])")
 
-    def places(self, text: str) -> Iterator[tuple[int, int]]:
-        """Where the text says it, in order."""
+    def places(self, text: str) -> Iterator[Place]:
+        """Where the text says it and a link may say it instead, in order."""
         plain, at = folded_with_places(text)
         around: _Around | None = None
         for found in self._pattern.finditer(plain):
@@ -91,7 +105,8 @@ class _Around:
         self._lines = [0, *(one.end() for one in _ENDS.finditer(text))]
         self._line = -1  # the last that was asked for, whether it has no words, and what it has
         self._has_none = False
-        self._things: list[tuple[int, int]] = []
+        self._things: list[Place] = []
+        self._links = [_whole(one) for one in mentions_in(text)]
         self._outline: Outline | None = None
 
     def is_other(self, start: int, end: int) -> bool:
@@ -106,14 +121,25 @@ class _Around:
             self._things = [one.span() for one in _THINGS.finditer(self._text, first, last)]
         if self._has_none:
             return True
-        at = bisect_right(self._things, start, key=lambda one: one[0])
-        in_one = at > 0 and start < self._things[at - 1][1]
-        if in_one or (at < len(self._things) and self._things[at][0] < end):
+        if _touch(self._things, start, end) or _touch(self._links, start, end):
             return True
         self._outline = self._outline or outline_of(self._text)
-        headings = self._outline.headings
+        code, headings = self._outline.code, self._outline.headings
         at = bisect_right(headings, line, key=lambda one: one.line) - 1
-        return self._outline.code.has(start) or (at >= 0 and line < headings[at].end)
+        in_heading = at >= 0 and line < headings[at].end
+        # what may be code for another reader is none to change (`Mention.sure`)
+        return in_heading or code.has(start) or code.is_doubtful(start, end)
+
+
+def _whole(link: Mention) -> Place:
+    """Where a link is, with its brackets."""
+    return link.start - len(SHOWS if link.shows else "[["), link.end + len("]]")
+
+
+def _touch(spans: list[Place], start: int, end: int) -> bool:
+    """Whether one of these, which are in order, has a part of what is from `start` to `end`."""
+    at = bisect_right(spans, start, key=lambda one: one[0])
+    return (at > 0 and start < spans[at - 1][1]) or (at < len(spans) and spans[at][0] < end)
 
 
 # -- the link in the place of the words ------------------------------------------------------------
@@ -148,38 +174,34 @@ class Linked:
 
 
 def put_link(text: str, start: int, end: int, lead: str, title: str) -> Linked | None:
-    """The text with the link in the place of the words from `start` to `end`; None when it would
-    be no link there."""
-    line = text[max(text.rfind("\n", 0, start), text.rfind("\r", 0, start)) + 1 : start]
-    after = _LINE.match(text, end)
-    in_row = "|" in line or (after is not None and "|" in after[0])
-    link = link_of(lead, title, text[start:end], in_row=in_row)
-    if link is None:
+    """The text with the link in the place of the words from `start` to `end`; None when it doesn't
+    say the title there, where a link may."""
+    if (start, end) not in Title(title).places(text):
         return None
-    done = f"{text[:start]}{link}{text[end:]}"
-    is_one = any(one.start == start + 2 and one.sure for one in mentions_in(done))
-    return Linked(done, link) if is_one else None
+    link = link_of(lead, title, text[start:end], in_row=_in_row(text, start, end))
+    done = None if link is None else _put(text, start, end, link)
+    return None if link is None or done is None else Linked(done, link)
 
 
 def is_link(added: str) -> bool:
-    """Whether what was put into a text is such a link, and no line, entry or tick."""
+    """Whether what was put into a text is such a link, in the place of words, and no line, entry,
+    or tick; nor what is put behind a line, which starts with a blank."""
     return added.startswith("[[") and added.endswith("]]")
 
 
 def link_too(text: str, after: str, at: int, length: int) -> str:
     """Another text with the link too: one that was typed from the text as it was before `after`,
-    which has it at `at`. Only at the place that is surely the same: else it stays as it is."""
+    which has it at `at`. Only at the place that is known to be the same (`same_place`), and where
+    it may still be: else it stays as it is."""
     link = after[at : at + length]
     words = words_of(link)
     start = same_place(f"{after[:at]}{words}{after[at + length :]}", text, at, at + len(words))
-    if start is None:
+    end = (start or 0) + len(words)
+    if start is None or (start, end) not in Title(words).places(text):
         return text
-    end = start + len(words)
-    if (start and text[start - 1].isalnum()) or text[end : end + 1].isalnum():
-        return text  # it was typed on to another word
-    done = f"{text[:start]}{link}{text[end:]}"
-    is_one = any(one.start == start + 2 and one.sure for one in mentions_in(done))
-    return done if is_one else text
+    if re.search(r"(?<!\\)\|", link) and _in_row(text, start, end):
+        return text  # its line is a row of a table by now, and the bar would end a cell
+    return _put(text, start, end, link) or text
 
 
 def unlink(
@@ -195,41 +217,107 @@ def unlink(
         its = next(one for n, one in enumerate(mentions_in(after)) if n == nth)
         at, link = its.start - 2, after[its.start - 2 : its.end + 2]
     start = same_place(after, text, at, at + len(link))
-    if start is None:
-        if after.count(link) != 1 or text.count(link) != 1:
-            return Taken(text, 0, 1, is_sure=link not in text)
-        start = text.index(link)
-    return Taken(f"{text[:start]}{words}{text[start + len(link) :]}", 1, 0)
+    if start is not None:
+        done = f"{text[:start]}{words}{text[start + len(link) :]}"
+        if _is_one_more(done, text, start, len(link) - len(words)):
+            return Taken(done, 1, 0)
+    return Taken(text, 0, 1, is_sure=link not in text)
+
+
+def _in_row(text: str, start: int, end: int) -> bool:
+    """Whether the line around these words may be a row of a table."""
+    line = text[max(text.rfind("\n", 0, start), text.rfind("\r", 0, start)) + 1 : start]
+    after = _LINE.match(text, end)
+    return "|" in line or (after is not None and "|" in after[0])
+
+
+def _put(text: str, start: int, end: int, link: str) -> str | None:
+    """The text with `link` in the place of these words, unless another link of it is lost or
+    changed by that."""
+    done = f"{text[:start]}{link}{text[end:]}"
+    return done if _is_one_more(text, done, start, len(link) - (end - start)) else None
+
+
+def _is_one_more(text: str, linked: str, start: int, grew: int) -> bool:
+    """Whether `linked` has every link of `text`, each where and as it was, and one more, at
+    `start`: the text is longer by `grew` from there on."""
+    now = list(mentions_in(linked))
+    more = [n for n, one in enumerate(now) if one.start == start + 2 and one.sure]
+    if not more:
+        return False
+    del now[more[0]]
+    return now == [
+        replace(one, start=one.start + grew, end=one.end + grew) if one.start > start else one
+        for one in mentions_in(text)
+    ]
+
+
+# -- the same place in another text ----------------------------------------------------------------
 
 
 def same_place(was: str, now: str, start: int, end: int) -> int | None:
-    """Where in `now` that is which `was` has from `start` to `end`: before or behind all that
-    differs, or in a line that both have once. None when it was changed, or nobody can tell."""
-    said = was[start:end]
-    before, behind = _same(was, now), _same(was[::-1], now[::-1])
-    ways = set()
-    if end <= before:
-        ways.add(start)
-    if start >= len(was) - behind:
-        ways.add(start + len(now) - len(was))
-    if not ways:
-        first = max(was.rfind("\n", 0, start), was.rfind("\r", 0, start)) + 1
-        found = _LINE.match(was, first)
-        assert found is not None  # it matches nothing, too
-        starts = [
-            one.start() for one in re.finditer(rf"^{re.escape(found[0])}(?=[\r\n]|\Z)", now, re.M)
-        ]
-        lines = _ENDS.split(was)
-        if len(starts) == 1 and lines.count(found[0]) == 1:
-            ways.add(starts[0] + start - first)
-    if len(ways) != 1:
+    """Where in `now` that is which `was` has from `start` to `end`, on one line; None when that
+    isn't known."""
+    lines, others = _Lines(was), _Lines(now)
+    n = bisect_right(lines.starts, start) - 1
+    line, inside = lines.texts[n], start - lines.starts[n]
+    if lines.texts.count(line) == 1 == others.texts.count(line):
+        return others.starts[others.texts.index(line)] + inside
+    same = _beside_the_change(lines.texts, others.texts, n, n + 1, lines.texts.count(line))
+    if same is not None:
+        return others.starts[same] + inside
+    # what that line is by now, when all the others are there as they were
+    last = len(others.texts) - (len(lines.texts) - n)
+    if last < n or lines.texts[:n] != others.texts[:n]:
         return None
-    (at,) = ways
-    return at if now[at : at + len(said)] == said else None
+    if lines.texts[n + 1 :] != others.texts[last + 1 :]:
+        return None
+    first = others.starts[n]
+    typed = now[first : others.starts[last] + len(others.texts[last])]
+    many = line.count(was[start:end])
+    same = _beside_the_change(line, typed, inside, inside + end - start, many)
+    return None if same is None else first + same
 
 
-def _same(a: str, b: str) -> int:
-    """How many characters both begin with."""
+class _Lines:
+    def __init__(self, text: str) -> None:
+        self.texts = _ENDS.split(text)
+        self.starts = [0, *(one.end() for one in _ENDS.finditer(text))]
+
+
+def _beside_the_change[T: (str, list[str])](
+    was: T, now: T, start: int, end: int, many: int
+) -> int | None:
+    """Where in `now` that is which `was` has from `start` to `end`, and `many` times in all: a line
+    of these lines, or words of this line. It is before or behind all that differs, or None; and
+    where there are more of it, one thing alone was changed (`_is_one`), and it is not where that
+    could be."""
+    before, behind = _same(was, now), _same(was[::-1], now[::-1])
+    gone, came = was[before : len(was) - behind], now[before : len(now) - behind]
+    if many > 1 and gone and came and not _is_one(gone, came):
+        return None
+    moved, short = len(now) - len(was), min(len(was), len(now))
+    ways = set()
+    for is_same, to in ((end <= before, start), (start >= len(was) - behind, start + moved)):
+        here = min(start, to)  # in the shorter one, where the change could be anywhere between
+        could_be = moved != 0 and here < before and here + end - start > short - behind
+        if is_same and not could_be:
+            ways.add(to)
+    return ways.pop() if len(ways) == 1 else None
+
+
+def _is_one(gone: str | list[str], came: str | list[str]) -> bool:
+    """Whether one line was changed, or one word; or words were made a link, or the other way."""
+    if isinstance(gone, list) or isinstance(came, list):
+        return len(gone) == 1
+    for link, words in ((gone, came), (came, gone)):
+        if is_link(link) and words_of(link) == words:
+            return True
+    return len(gone.split()) <= 1
+
+
+def _same[T: (str, list[str])](a: T, b: T) -> int:
+    """How many characters, or lines, both begin with."""
     low, high = 0, min(len(a), len(b))
     while low < high:
         middle = (low + high + 1) // 2

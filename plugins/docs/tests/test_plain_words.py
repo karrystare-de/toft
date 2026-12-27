@@ -3,13 +3,16 @@ in a text that somebody typed meanwhile."""
 
 from __future__ import annotations
 
+import random
 import time
 
 import pytest
 
 from toft.core.mentions import mentions_in
 from toft_docs.plain_words import (
+    Linked,
     Title,
+    is_link,
     is_looked_for,
     link_of,
     link_too,
@@ -66,8 +69,12 @@ def test_whole_words_are_found_without_case_and_marks(title, text, found):
         "---\ntitle: orders\n---\ntext",
         "!orders [[orders",
         "[orders]",
+        "orders(1), orders[2]",  # behind a link either is where Markdown's own link goes
         "ord\ners",
         "<b title='orders'>x</b>",
+        "See [[Plan [draft] for orders 2026]] first.",  # brackets of its own, as core reads it
+        "![[Plan [draft] for orders 2026]]",
+        "When a<b use `x`, and check orders.",  # for another reader it may be code
     ],
 )
 def test_what_is_code_a_link_an_address_a_heading_or_part_of_a_name_is_none(text):
@@ -116,6 +123,60 @@ def test_words_that_no_link_could_give_back_are_not_offered():
     assert link_of("", "x" * 600, "X" * 600, in_row=False) is None  # longer than a link may be
 
 
+def test_a_bar_on_either_side_makes_the_line_a_row():
+    for text, row in (
+        ("a | orders", "a | [[Orders\\|orders]]"),
+        ("orders | a", "[[Orders\\|orders]] | a"),
+    ):
+        at = text.index("orders")
+        done = put_link(text, at, at + 6, "", "Orders")
+        assert done is not None and done.text == row
+
+
+@pytest.mark.parametrize(
+    ("text", "at"),
+    [
+        ("`orders`", 1),
+        ("See [[Plan [draft] for orders 2026]].", 23),
+        ("When a<b use `x`, and check orders.", 28),
+        ("# orders", 2),
+        ("raw_orders", 4),
+        ("of orders", 2),  # no whole words of the title
+    ],
+)
+def test_no_link_is_put_where_none_is_offered(text, at):
+    assert put_link(text, at, at + 6, "", "Orders") is None
+
+
+@pytest.mark.parametrize("sign", "!([`")
+def test_a_title_that_ends_with_a_backslash_takes_no_other_ones_meaning(sign):
+    assert said("end\\", f"the end\\{sign}[a]]") == []
+
+
+BITS = (
+    *("orders", "Orders", "see orders now", "\nsee orders now\n", "x", "a", "🙂"),
+    *(" ", "\n", "|", "`", "[", "]", "[[", "]]", "![[", "\\", ".", "- ", "    ", "```\n", "#"),
+    *("(", ")", "<", ">", "[[Orders]]", "[[Plan [a] orders]]"),
+)
+
+
+def test_what_is_offered_can_be_linked_and_every_other_link_is_as_it_was():
+    rnd = random.Random(137)
+    many = 0
+    for _ in range(3_000):
+        text = "".join(rnd.choices(BITS, k=rnd.randint(2, 18)))
+        links = [one.link for one in mentions_in(text)]
+        for start, end in Title("Orders").places(text):
+            many += 1
+            done = put_link(text, start, end, "", "Orders")
+            assert done is not None, text
+            now = [(one.start - 2, one.link) for one in mentions_in(done.text)]
+            assert (start, done.link[2:-2]) in now, text
+            now.remove((start, done.link[2:-2]))
+            assert [link for _, link in now] == links, text
+    assert many > 1_000
+
+
 def linked(text: str, words: str = "orders", nth: int = 0) -> tuple[str, str, int, int]:
     """The text, what it is with the link in it, and where and how long that is."""
     at = -1
@@ -138,9 +199,14 @@ TEXT = "One of orders here.\nTwo of orders there.\nThree\n"
         (TEXT + "More", TEXT + "More"),
         (TEXT.replace("Three", "Four"), TEXT.replace("Three", "Four")),
         (f"X {TEXT.replace('Three', 'Four')}", f"X {TEXT.replace('Three', 'Four')}"),
-        # the line itself was typed in, on one side of it alone
+        # the line itself was typed in, on one side of it alone, or was cut in two there
         (TEXT.replace("Two of", "Both of"), TEXT.replace("Two of", "Both of")),
         (TEXT.replace(" there", " where"), TEXT.replace(" there", " where")),
+        (TEXT.replace("Two of", "Two more of"), TEXT.replace("Two of", "Two more of")),
+        (TEXT.replace("Two of", "of"), TEXT.replace("Two of", "of")),
+        (TEXT.replace(" there", ""), TEXT.replace(" there", "")),
+        (TEXT.replace("Two of", "Two\n\nof"), TEXT.replace("Two of", "Two\n\nof")),
+        (TEXT.replace(" there", " over there"), TEXT.replace(" there", " over there")),
     ],
 )
 def test_a_text_that_was_typed_meanwhile_gets_the_link_at_the_same_place(typed, then):
@@ -160,11 +226,91 @@ def test_a_text_that_was_typed_meanwhile_gets_the_link_at_the_same_place(typed, 
         TEXT.replace("Two of orders", "Two of orders orders"),  # which of them it was isn't known
         "X " + TEXT.replace("Two of orders there", "Both of orders where") + "Y",
         TEXT.replace("Two of orders", "Two of `orders").replace("there.", "there`."),
+        # and where no link would be offered in what was typed
+        TEXT.replace("Two of orders", "Two of orders.csv"),
+        TEXT.replace("Two of orders", "Two of #orders"),
+        TEXT.replace("Two of orders", "Two of /orders"),
+        TEXT.replace("Two of orders", "Two of raw_orders"),
+        TEXT.replace("Two of orders", "# Two of orders"),
+        TEXT.replace("Two of orders", "[two]: Two of orders"),
+        TEXT.replace("Two of orders there.", "Two of orders there. | x"),  # a cell would end
     ],
 )
 def test_and_stays_as_it_was_typed_when_the_place_is_not_known(typed):
     _, after, at, length = linked(TEXT, nth=1)
     assert link_too(typed, after, at, length) == typed
+
+
+@pytest.mark.parametrize(
+    ("was", "nth", "typed"),
+    [
+        # the line that was pressed is gone, and the one above it ends as it did
+        ("- check orders\n- count orders\n", 1, "- check orders\n"),
+        ("Ana looks after orders.\nWe never delete orders.\n", 1, "Ana looks after orders.\n"),
+        # it is gone, and the one below begins as it did
+        ("orders are late.\norders of today.\n", 0, "orders of today.\n"),
+        ("orders are late.\norders of today.\nEnd\n", 0, "orders of today.\nThe end\n"),
+        # one of two that say the same is gone, or a third came
+        ("- orders\n- orders\n", 0, "- orders\n"),
+        ("- orders\n- orders\n", 1, "- orders\n- orders\n- orders\n"),
+        ("- orders\nx\n- orders\n", 0, "x\n- orders\ny\n"),
+        # two of one line changed places, and one of them is gone from it
+        ("check orders, count orders", 1, "count orders, check orders"),
+        ("check orders, count orders", 1, "check orders"),
+    ],
+)
+def test_no_other_line_or_words_get_the_link_of_the_one_that_was_pressed(was, nth, typed):
+    _, after, at, length = linked(was, nth=nth)
+    assert link_too(typed, after, at, length) == typed
+
+
+@pytest.mark.parametrize(
+    ("was", "now"),  # the link was made at the `%`
+    [
+        # the line it was made in is gone, and one with a link of its writer's ends as it did
+        (f"- see {LINK}\n- count %\n", f"- see {LINK}\n"),
+        (f"Ana has {LINK}.\nNever delete %.\n\nEnd\n", f"Ana has {LINK}.\n\nEnd\n"),
+        # it is gone, and the same link was typed elsewhere
+        ("a\n%\nb\n", f"a\nb\nMine: {LINK} stays.\n"),
+        ("Never delete %.\nx\nEnd\n", f"x\nNew: ask Bo about {LINK}, he knows.\nEnd\n"),
+        # its line was written anew, with such a link
+        ("a\n- count %, all\nb\n", f"a\n- ask Bo about {LINK}.\nb\n"),
+        # one of two went, or a second came
+        (f"{LINK} %\n", f"{LINK}\n"),
+        ("- %\nx\n", f"- {LINK}\n- {LINK}\nx\n"),
+    ],
+)
+def test_the_undo_takes_no_link_apart_that_it_does_not_know_to_be_the_one(was, now):
+    out = unlink(now, was.replace("%", LINK), was.index("%"), len(LINK))
+    assert (out.text, out.gone, out.stay, out.is_sure) == (now, 0, 1, False)
+
+
+def test_two_links_of_one_line_are_taken_out_in_either_order():
+    first, both = f"{LINK} and orders.", f"{LINK} and {LINK}."
+    assert unlink(both, first, 0, len(LINK)).text == f"orders and {LINK}."
+    at = both.rindex(LINK)
+    assert unlink(both, both, at, len(LINK)).text == first
+    assert unlink(f"orders and {LINK}.", both, at, len(LINK)).text == "orders and orders."
+
+
+@pytest.mark.parametrize(
+    ("was", "nth", "typed", "told"),
+    [
+        ("- check orders\n- count orders\n", 1, "- count orders\n- check orders\n", 0),  # it moved
+        ("- orders\nx\n- orders\n", 2, "- orders\ny\nx\n- orders\n", 2),
+        ("- orders\nx\n- orders\n", 2, "x\n- orders\n", 1),
+        ("- orders\nx\n- orders\n", 0, "- orders\nx y\n- orders\n", 0),
+        ("One orders, two orders.", 1, "One orders, two orders. And three.", 1),
+    ],
+)
+def test_a_line_or_words_that_stand_there_twice_are_known_by_what_is_around_them(
+    was, nth, typed, told
+):
+    nth = min(nth, was.count("orders") - 1)
+    _, after, at, length = linked(was, nth=nth)
+    here = [at for at in range(len(typed)) if typed.startswith("orders", at)]
+    want = here[min(told, len(here) - 1)]
+    assert link_too(typed, after, at, length) == f"{typed[:want]}{LINK}{typed[want + 6 :]}"
 
 
 def test_the_link_is_taken_out_again_and_the_words_are_as_they_were_letter_for_letter():
@@ -185,5 +331,20 @@ def test_a_link_that_was_changed_or_that_another_like_it_came_beside_stays():
     both = f"X {LINK} {after.replace('there', 'where')}Y"  # one of them was put there by its writer
     out = unlink(both, after, at, length)
     assert (out.text, out.gone, out.is_sure) == (both, 0, False)
-    moved = f"X {after.replace('there', 'where')}Y"  # it is the only one there is
-    assert unlink(moved, after, at, length).text == moved.replace(LINK, "orders")
+    # it is the only one there is, but its line is another, and its writer may have typed it there
+    moved = f"X {after.replace('there', 'where')}Y"
+    out = unlink(moved, after, at, length)
+    assert (out.text, out.gone, out.is_sure) == (moved, 0, False)
+    more = after.replace("there.", "there. And more.")  # that line alone was typed on
+    assert unlink(more, after, at, length).text == more.replace(LINK, "orders")
+
+
+def test_what_is_put_behind_a_line_is_no_link_in_the_place_of_words():
+    for lead, title, words in (("", "Orders", "orders"), ("personal:", "[x] y", "[X] y")):
+        link = link_of(lead, title, words, in_row=False)
+        assert link is not None and is_link(link) and not link.startswith(" ")
+    # a task made of a line has its link behind it, and a blank before that (ticket 139)
+    assert not is_link(" [[task:Orders]]") and not is_link("- [[Orders]]")
+    # words at the start of a line, behind a blank: the blank is not of the link
+    assert put_link(" orders", 1, 7, "", "Orders") == Linked(f" {LINK}", LINK)
+    assert put_link(" orders", 0, 7, "", "Orders") is None

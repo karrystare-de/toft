@@ -4,14 +4,14 @@ press makes of one of them (`docs.link_mention`), and taking it back (`docs.undo
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import time, timedelta
 
 import pytest
 
-from toft.testing import inline_session
-from toft_docs import MODULE, clock, unlinked
+from toft.testing import inline_session, tenant_command
+from toft_docs import MODULE, DocsConfig, clock, unlinked
 
-from .conftest import new, ok, refused
+from .conftest import MONDAY, new, ok, refused, rows
 
 NAME = "Orders extract"
 
@@ -145,6 +145,22 @@ def test_nothing_of_another_tenant_is_told(s, of):
     assert said(s, of)["documents"] == []
 
 
+def test_an_archived_tenants_places_are_told_as_none_to_link(s, of):
+    new(s, "Plan", "Of the orders extract.")
+    assert said(s, of)["read_only"] is False
+    tenant_command("tenant.archive", name="t")
+    with inline_session(modules=(MODULE,)) as archived:
+        assert said(archived, of)["read_only"] is True
+        refused(press(archived, of), "TENANT_ARCHIVED")
+
+
+def test_what_is_told_can_be_linked(s, of):
+    new(
+        s, "Plan", f"When a<b use `x`, and {NAME}. [[Of [draft] orders extract]], orders extract(1)"
+    )
+    assert said(s, of)["documents"] == []
+
+
 def test_a_look_is_no_run_and_keeps_nothing_of_a_text(s, of):
     new(s, "Plan", "Of the orders extract, zebra.")
     before = s.dispatch("runs.list", limit=100).report["runs"]
@@ -198,6 +214,40 @@ def test_a_place_that_is_another_by_now_is_refused_and_nothing_is_changed(s, of)
     assert last["start"] == 24
 
 
+def test_a_link_that_makes_the_text_too_long_is_refused():
+    text = "Of the orders extract."
+    config = DocsConfig(max_text_bytes=len(text) + 5)
+    with inline_session(modules=(MODULE,), docs=config) as s:
+        of, plan = new(s, NAME, ""), new(s, "Plan", text)
+        refused(press(s, of), "TEXT_TOO_LARGE")
+        assert text_of(s, plan) == text and ok(s.dispatch("docs.undoable"))["changes"] == []
+
+
+def test_an_undo_is_offered_to_the_page_and_to_no_module_that_calls(s, of, maker):
+    new(s, "Plan", "Of the orders extract, and orders extract.")
+    assert "undo" in ok(press(s, of))
+    (one,) = said(s, of)["documents"]
+    at = one["places"][0]
+    done = ok(
+        maker(
+            "docs.link_mention",
+            doc=one["id"], to=of, edit=one["edit"], start=at["start"], end=at["end"],
+        )
+    )  # fmt: skip
+    assert done["edit"] == one["edit"] + 1 and "undo" not in done
+
+
+def test_what_is_kept_for_a_text_typed_before_is_forgotten_after_a_day(s, of, on):
+    new(s, "Plan", "Of the orders extract, and orders extract, and orders extract.")
+    ok(press(s, of))
+    on(MONDAY + timedelta(days=1), time(11))
+    ok(press(s, of))
+    assert rows("SELECT count(*) FROM carried") == [(2,)]
+    on(MONDAY + timedelta(days=1), time(13))
+    ok(press(s, of))
+    assert rows("SELECT count(*) FROM carried") == [(2,)]
+
+
 def test_personals_text_is_read_only_in_a_tenant(s, personal, of):
     mine = new(personal, "Mine", "Of the orders extract.")
     params = {"to": of, "edit": 1, "start": 7, "end": 21}
@@ -232,6 +282,23 @@ def test_what_another_page_types_meanwhile_is_kept_and_gets_the_link_too(s, of):
     typed = "The orders extract.\nMore words"  # from the text before the link
     done = ok(s.dispatch("docs.draft", id=plan, text=typed, base=1))
     assert done["edit"] == 3 and text_of(s, plan) == f"The {link}.\nMore words"
+
+
+def test_no_other_line_gets_the_link_where_the_one_that_was_pressed_is_gone(s, of):
+    plan = new(s, "Plan", "- check orders extract\n- count orders extract\n")
+    ok(press(s, of, 1))
+    typed = "- check orders extract\n"  # by a page that had the text before the link
+    done = ok(s.dispatch("docs.draft", id=plan, text=typed, base=1))
+    assert done["kept"] and text_of(s, plan) == typed
+
+
+def test_an_undo_leaves_the_link_that_its_writer_typed_and_says_so(s, of):
+    plan = new(s, "Plan", f"- see [[{NAME}]]\n- count {NAME}\n")
+    done = ok(press(s, of))
+    typed = f"- see [[{NAME}]]\n"  # the line that was linked is gone
+    ok(s.dispatch("docs.save", doc=plan, text=typed))
+    said_so = refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGED_SINCE")
+    assert "stays" in said_so.message and text_of(s, plan) == typed
 
 
 def test_where_the_place_itself_was_typed_in_the_words_stay_as_typed(s, of):

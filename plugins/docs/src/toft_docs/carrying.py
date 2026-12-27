@@ -242,7 +242,10 @@ def why_not(added: str, out: Taken) -> str:
     if is_link(added):
         if out.is_sure:
             return "the link was changed since, or is gone"
-        return "a link that says the same came or went since, so which was made isn't known"
+        return (
+            "the text around the link was changed since, or one that says the same came or went, "
+            "so toft doesn't know which link it made, and it stays"
+        )
     if out.is_sure:
         return "the lines were changed since, or are gone"
     return "a line that says the same came or went since, so which was ticked isn't known"
