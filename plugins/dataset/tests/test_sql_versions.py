@@ -228,6 +228,31 @@ def test_a_version_written_another_way_says_how_it_is_written(lakes, query, code
     assert e.code == code and '"orders@1"' in e.hint and "sales" in e.hint, e
 
 
+def test_what_a_shell_that_drops_the_quotes_sent_says_how_to_keep_them(lakes):
+    """Windows PowerShell 5.1 sends `'... sales."orders@1"'` without its inner quotes: a hint that
+    has only the name as it was typed sends its reader round in a circle."""
+    e = error(sql(lakes, "select * from sales.orders@1 where id = 7"))
+    assert '"sales"."orders@1"' in e.hint and "Windows PowerShell 5.1" in e.hint
+    assert '\\"sales\\".\\"orders@1\\"' in e.hint
+
+
+@pytest.mark.parametrize(
+    ("written", "meant"),
+    [
+        ('sales."orders @0"', '"sales"."orders@0"'),
+        ("sales.ordes", '"sales"."orders"'),
+        ('sale."orders@1"', '"sales"."orders@1"'),
+        ('SALES."Ordes@1"', '"sales"."orders@1"'),
+        ("sales.customer", '"crm"."customer"'),  # there is none like it in sales
+        ("ordes", '"crm"."orders"'),  # no lake is written: the first, by alias
+    ],
+)
+def test_the_hint_stays_in_the_lake_that_was_typed(lakes, written, meant):
+    ok(write(lakes, "crm.orders", with_ids(1)))
+    e = error(sql(lakes, f"SELECT id FROM {written}"))
+    assert e.code == "NO_SUCH_TABLE" and e.hint.startswith(f"Did you mean {meant}? "), e
+
+
 def test_the_at_of_other_databases_is_refused_with_the_name_to_write(lakes):
     for travel in ("VERSION => 1", "TIMESTAMP => now()"):
         e = error(sql(lakes, f"SELECT id FROM sales.orders AT ({travel})"))

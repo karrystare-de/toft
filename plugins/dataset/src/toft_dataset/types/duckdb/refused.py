@@ -18,7 +18,15 @@ from typing import Any
 
 from toft.core.errors import HandlerError, did_you_mean
 from toft.core.redact import redact
-from toft.core.sql import SQL_ERROR, Stoppable, calculation_hint, data_of, ident, words_of
+from toft.core.sql import (
+    SQL_ERROR,
+    Stoppable,
+    calculation_hint,
+    data_of,
+    ident,
+    sql_error,
+    words_of,
+)
 from toft.core.sql_text import (
     DUCKDB,
     MISPLACED,
@@ -46,13 +54,6 @@ _NO_TYPE = Fault(
     "there is no such type",
     "Look at how it is written: VARCHAR, INTEGER, DECIMAL(12, 2), DATE, TIMESTAMP.",
 )
-_TOO_DEEP = Fault(
-    SQL_ERROR,
-    "it is nested deeper than the 1,000 levels that DuckDB reads, where each `+` or `||` of a row "
-    "of them is one",
-    "Write it with fewer brackets, calls and terms: concat(a, b, ...) for many `||`, a sum over "
-    "rows for many `+`, or two queries.",
-)
 _OTHER = Fault(
     SQL_ERROR,
     "DuckDB cannot run it as it is written",
@@ -64,7 +65,7 @@ _NO_TRAVEL = Fault(
     "a lake table has no `AT`",
     'An older version has a name of its own, in quotes: "sales"."orders@3".',
 )
-_DEPTH = "Max expression depth limit"  # of its own, however a query is written
+_DEPTH = "Max expression depth limit"  # of its own, however a query is written: `sql_error` says it
 # DuckDB's words for what is wrong, from the start of its message; `name` is the wrong one
 _FAULTS: tuple[tuple[re.Pattern[str], Fault], ...] = tuple(
     (re.compile(words), fault)
@@ -89,7 +90,6 @@ _FAULTS: tuple[tuple[re.Pattern[str], Fault], ...] = tuple(
         (r"Could not choose a best candidate function .+? \"(?P<name>[^(]+)\(", OTHER_TYPES),
         (r"Cannot (?:compare|mix) values of type", OTHER_TYPES),
         (r"Set operations can only apply|Subquery returns \d+ columns", OTHER_WIDTHS),
-        (_DEPTH, _TOO_DEEP),
         (r"Catalog type does not support time travel", _NO_TRAVEL),
     )
 )
@@ -117,9 +117,9 @@ def unread(exc: BaseException, sql: str) -> HandlerError:
     at = _letter(sql, data_of(exc).get("position"))
     if at is not None:
         return refused_sql(sql, DUCKDB, NOT_READ, at, hint=_unquoted_version(sql, at))
-    kind, _, words = words_of(exc).partition(": ")
-    if words.startswith(_DEPTH):
-        return refused_sql(sql, DUCKDB, _TOO_DEEP, None)
+    if _DEPTH in words_of(exc):
+        return sql_error(exc, sql)
+    kind = words_of(exc).partition(": ")[0]
     return refused_sql(sql, DUCKDB, _OTHER, None, kind)
 
 
@@ -134,7 +134,11 @@ def _unquoted_version(sql: str, at: int) -> str:
     said = table.plain and len(table.parts) == 2 and redact(written) == written
     alias, name = table.parts if said else ("sales", "orders")
     view = shown(TableRef(alias, f"{name}{version[0]}"))
-    return f"An older version is named in quotes, its @ inside them: {view}."
+    escaped = view.replace('"', '\\"')
+    return (
+        f"An older version is named in quotes, its @ inside them: {view}. Windows PowerShell 5.1 "
+        f"and cmd take such quotes away on their way here: write {escaped} there."
+    )
 
 
 def wrong_version(error: HandlerError, alias: str) -> HandlerError:
@@ -159,6 +163,8 @@ def wrong_sql(
     asked = _asked(con, sql)
     if type(asked) is type(exc):
         exc = asked
+    if _DEPTH in words_of(exc):
+        return sql_error(exc, sql)
     kind, _, words = words_of(exc).partition(": ")
     data = data_of(exc)
     for pattern, fault in _FAULTS:
@@ -168,9 +174,16 @@ def wrong_sql(
             at = _place(con, sql, data, wrong)
             # `x.id`, where DuckDB says the table and the column apart
             name = ".".join(filter(None, (parts.get("table"), wrong)))
-            hint = _hint(fault, name, words, views, columns)
+            lake = _lake_at(sql, at) if fault is NO_TABLE else ""
+            hint = _hint(fault, name, words, views, columns, lake)
             return refused_sql(sql, DUCKDB, fault, at, name=wrong, hint=hint)
     return refused_sql(sql, DUCKDB, _OTHER, _place(con, sql, data, ""), kind)
+
+
+def _lake_at(sql: str, at: int | None) -> str:
+    """The lake that `sql` writes before the table at `at`: DuckDB says the table's name alone."""
+    there = None if at is None else name_at(sql, DUCKDB, at)
+    return there.parts[-2] if there and len(there.parts) > 1 else ""
 
 
 def _asked(con: Stoppable[Any], sql: str) -> BaseException | None:
@@ -231,7 +244,12 @@ def _calls_a_macro(con: Stoppable[Any], sql: str) -> bool:
 
 
 def _hint(
-    fault: Fault, name: str, words: str, views: Sequence[TableRef], columns: Iterable[str]
+    fault: Fault,
+    name: str,
+    words: str,
+    views: Sequence[TableRef],
+    columns: Iterable[str],
+    lake: str,
 ) -> str:
     if fault is NO_COLUMN:
         near = did_you_mean(name.rpartition(".")[2], columns)
@@ -244,7 +262,7 @@ def _hint(
             "run, over the lakes' views."
         )
     if fault in (NO_TABLE, _OWNER):
-        near = _closest(name, views)
+        near = _closest(name, views, lake)
         where = (
             f"The query can read: {listed([shown(v) for v in views])}."
             if views
@@ -256,19 +274,26 @@ def _hint(
     return (fault is OTHER_TYPES and calculation_hint(words)) or fault.hint
 
 
-def _closest(name: str, views: Sequence[TableRef]) -> str:
+def _closest(name: str, views: Sequence[TableRef], lake: str) -> str:
     """`Did you mean "a"."t"?` for the view closest to `name` (`alias.table`, or a table
     name alone: DuckDB names an unknown table without its schema), or "" for none. A version
-    that `name` ends with (`@3`) stays: the table as it is now is another one."""
+    that `name` ends with (`@3`) stays: the table as it is now is another one. A table of `lake`,
+    the one written before it, or of the lake closest to that comes before another lake's."""
     name, version = _VERSION_AT_END.fullmatch(name).groups("")
-    by_name: dict[str, TableRef] = {}
-    for view in views:  # the first view of a table name, by alias
-        by_name.setdefault(view.name if "." in name else view.table, view)
+    aliases = {view.alias: view.alias for view in views}
+    meant = lake if lake in aliases else _near(lake, aliases)
+    for these in ([view for view in views if view.alias == meant], views):
+        by_name: dict[str, TableRef] = {}
+        for view in these:  # the first view of a table name, by alias
+            by_name.setdefault(view.name if "." in name else view.table, view)
+        if (view := _near(name, by_name)) is not None:
+            return f"Did you mean {shown(TableRef(view.alias, view.table + version))}?"
+    return ""
+
+
+def _near[Found](name: str, by_name: Mapping[str, Found]) -> Found | None:
     near = did_you_mean(name, by_name)  # `Did you mean `<name>`?`
-    if not near:
-        return ""
-    view = by_name[near.split("`")[1]]
-    return f"Did you mean {shown(TableRef(view.alias, view.table + version))}?"
+    return by_name[near.split("`")[1]] if near else None
 
 
 def shown(ref: TableRef) -> str:

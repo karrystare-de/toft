@@ -312,7 +312,9 @@ toft dataset fetch-all --sql 'select * from sales."orders@3" where id = 7'
 gone = s.dataset.fetch_all(sql='SELECT id FROM sales."orders@3" EXCEPT SELECT id FROM sales.orders')
 ```
 
-In `cmd` the quotes inside are written `\"`: `--sql "select * from sales.\"orders@3\""`.
+In `cmd` the quotes inside are written `\"`: `--sql "select * from sales.\"orders@3\""`. Windows
+PowerShell 5.1 (`powershell`) drops them otherwise too: `--sql 'select * from sales.\"orders@3\"'`
+there. PowerShell 7 (`pwsh`) and bash take the line above as it is.
 
 - **A version that is named is the one that is read.** One that isn't there
   (`TABLE_VERSION_NOT_FOUND`), or whose files are gone since a vacuum (`TABLE_UNREADABLE`),
