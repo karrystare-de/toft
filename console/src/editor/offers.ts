@@ -1,13 +1,15 @@
 // The list of names in a SQL box: what may stand at the cursor (`names.ts`), as it is typed or with
 // Ctrl+Space. That comes before all: what is typed comes out as it was typed. So a list that opens by itself
 // has nothing marked, and Enter is a line end and Tab leaves the box, until an arrow or Ctrl+Space marks a
-// name. It asks nobody for anything: the page says what it knows (`knows`).
+// name. While an input method makes a word there is no list; it opens as the word is put in. It asks nobody
+// for anything: the page says what it knows (`knows`).
 import { isolateHistory } from '@codemirror/commands'
 import { type EditorState, Prec, StateEffect, StateField, type Transaction } from '@codemirror/state'
 import { type Command, EditorView, keymap, showTooltip, type Tooltip } from '@codemirror/view'
 import { sending } from './box'
 import { spend } from './held'
 import { drawing, type Listed, saysOf, turned } from './listbox'
+import { folded } from '../marks'
 import { type Known, namesAt, type Offer } from './names'
 import { read, writtenFor } from './sql'
 import { COLOURED_MAX } from './tokens'
@@ -22,6 +24,8 @@ interface List extends Listed {
   from: number
   to: number
   offers: readonly Offer[]
+  /** What is typed of it, as names are found by it. */
+  typed: string
   /** Whether its reader asked for it: its first name is marked then, whatever is typed on. */
   asked: boolean
 }
@@ -29,13 +33,17 @@ interface Now {
   list: List | null
   /** Where the word begins that Esc closed the list for; -1 for none. */
   shut: number
+  /** Where the letters end that an input method just put in, or still makes; -1 for none. */
+  made: number
 }
-const NONE: Now = { list: null, shut: -1 }
+const NONE: Now = { list: null, shut: -1, made: -1 }
 
 const asks = StateEffect.define<null>()
 const turns = StateEffect.define<number>()
 /** Close it; `shut`: and leave it closed for the rest of the word. */
 const closes = StateEffect.define<{ shut: boolean }>()
+/** An input method is done with its word. */
+const puts = StateEffect.define<null>()
 /** What there is to offer now. */
 export const knows = StateEffect.define<Known>()
 const known = StateField.define<Known>({
@@ -44,20 +52,20 @@ const known = StateField.define<Known>({
 })
 
 /** The list as it shows with the one at `at` marked. */
-function listed(offers: readonly Offer[], at: number, more: Pick<List, 'from' | 'to' | 'asked'>, says?: string): List {
+function listed(offers: readonly Offer[], at: number, more: Pick<List, 'from' | 'to' | 'typed' | 'asked'>, says?: string): List {
   const shown = offers.slice(0, MOST)
   const foot = [
     ...(says ? [`${says}.`] : []), ...(offers.length > MOST ? [`${MOST} of ${offers.length.toLocaleString('en')}, type on.`] : []), at < 0 ? '↓ to choose' : 'Enter or Tab takes it, Esc closes',
   ].join(' ')
-  return { ...more, offers, at, foot, rows: shown.map(({ name, kind }) => ({ name, sign: kind })) }
+  return { ...more, offers, at, foot, rows: shown.map(({ name, kind }) => ({ name, sign: kind, ...(more.typed.length > 1 && { hit: more.typed }) })) }
 }
 /** What is offered at the cursor; null when that is nothing. */
 function listAt(state: EditorState, asked: boolean): List | null {
-  const { main, ranges } = state.selection
+  const { main } = state.selection
   const { engine, statements, tokens } = state.field(read)
-  if (ranges.length > 1 || !main.empty || !statements) return null
+  if (!main.empty || !statements) return null
   const found = namesAt({ sql: state.doc.toString(), engine, tokens, statements }, main.head, state.field(known), asked)
-  return found && listed(found.offers, asked ? 0 : -1, { from: found.from, to: found.to, asked }, found.says)
+  return found && listed(found.offers, asked ? 0 : -1, { from: found.from, to: found.to, typed: folded(found.typed), asked }, found.says)
 }
 /** Whether what stands from `from` to the cursor is one word, that is typed on. */
 const isWord = (state: EditorState, from: number): boolean => from >= 0 && /^[\p{L}\p{M}\p{N}_$#]+$/u.test(state.sliceDoc(from, Math.max(from, state.selection.main.head)))
@@ -65,15 +73,16 @@ const isWord = (state: EditorState, from: number): boolean => from >= 0 && /^[\p
 /** After something was typed or taken back. */
 function after({ list, shut }: Now, { changes, isUserEvent, state }: Pick<Transaction, 'changes' | 'state'> & { isUserEvent: (event: string) => boolean }): Now {
   // a word that an input method is making is its own, with the keys that end it
-  const typed = isUserEvent('input.type') && !isUserEvent('input.type.compose')
-  if (!typed && !(list && isUserEvent('delete'))) return { list: null, shut: shut < 0 ? shut : changes.mapPos(shut, -1) }
+  const isMade = isUserEvent('input.type.compose')
+  const typed = isUserEvent('input.type') && !isMade
   const its = shut < 0 ? shut : changes.mapPos(shut, -1)
-  if (typed && isWord(state, its)) return { list: null, shut: its }
   const { head } = state.selection.main
+  if (!typed && !(list && isUserEvent('delete'))) return { list: null, shut: its, made: isMade ? head : -1 }
+  if (typed && isWord(state, its)) return { list: null, shut: its, made: -1 }
   let last = false // whether what changed is before the cursor, and not somewhere else
   changes.iterChangedRanges((_from, _to, start, end) => { last ||= start <= head && end >= head })
   const asked = !!list?.asked && isWord(state, changes.mapPos(list.from, -1))
-  return { list: last ? listAt(state, asked) : null, shut: -1 }
+  return { list: last ? listAt(state, asked) : null, shut: -1, made: -1 }
 }
 /** The list with the names that are known now, and the same one marked. */
 function again(was: List, state: EditorState): List | null {
@@ -90,16 +99,17 @@ const names = StateField.define<Now>({
     const { docChanged, effects, selection, state } = tr
     let now = was
     if (docChanged) now = after(was, { changes: tr.changes, state, isUserEvent: (event) => tr.isUserEvent(event) })
-    else if (selection && was.list) now = { ...was, list: null }
+    else if (selection) now = { ...was, list: null, made: selection.main.head === was.made ? was.made : -1 }
     for (const effect of effects) {
-      if (effect.is(closes)) now = { list: null, shut: effect.value.shut && now.list ? now.list.from : now.shut }
+      if (effect.is(closes)) now = { ...now, list: null, shut: effect.value.shut && now.list ? now.list.from : now.shut }
+      else if (effect.is(puts)) now = { ...now, made: -1, ...(now.made === state.selection.main.head && !isWord(state, now.shut) && { list: listAt(state, false) }) }
       else if (effect.is(sending) || effect.is(writtenFor)) now = { ...now, list: null }
       else if (effect.is(turns) && now.list) now = { ...now, list: listed(now.list.offers, effect.value, now.list) }
       else if (effect.is(knows) && now.list?.rows.length) now = { ...now, list: again(now.list, state) }
       else if (effect.is(asks)) {
         const { head } = state.selection.main
         const foot = state.field(read).statements ? NOTHING : TOO_LONG
-        now = { shut: -1, list: listAt(state, true) ?? { from: head, to: head, offers: [], rows: [], at: -1, asked: true, foot } }
+        now = { ...now, shut: -1, list: listAt(state, true) ?? { from: head, to: head, typed: '', offers: [], rows: [], at: -1, asked: true, foot } }
       }
     }
     return state.readOnly && now.list ? { ...now, list: null } : now
@@ -146,7 +156,11 @@ const free = ([key, run]: [string, Command]) => ({ key, run: (view: EditorView) 
 const keys = Prec.highest(keymap.of(([
   ['Ctrl-Space', ask], ['ArrowDown', turn(1)], ['ArrowUp', turn(-1)], ['Enter', takeMarked], ['Tab', takeMarked], ['Escape', shut],
 ] satisfies [string, Command][]).map(free)))
-const left = EditorView.domEventObservers({ blur(_event, view) { if (listOf(view.state)) view.dispatch({ effects: closes.of({ shut: false }) }) } })
+const left = EditorView.domEventObservers({
+  blur(_event, view) { if (listOf(view.state)) view.dispatch({ effects: closes.of({ shut: false }) }) },
+  // a word that is put in may be typed on, as any: once its letters are in the text, and what its last key does is done
+  compositionend({ data }, view) { if (data) setTimeout(() => { if (view.dom.isConnected && !view.composing) view.dispatch({ effects: puts.of(null) }) }) },
+})
 
 const tooltip = ({ from }: List): Tooltip => ({ pos: from, create, above: false, arrow: false })
 const create = drawing({ id: ID, label: 'Names', now: listOf, take })

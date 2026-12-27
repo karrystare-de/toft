@@ -103,6 +103,42 @@ describe('the list opens', () => {
     const view = box('select t.amount¦ from sales.wide t', { known: { ...LAKES, tables: [{ lake: 'sales', name: 'wide', columns }] } })
     pressIn(view, 'Ctrl+Space')
     expect([rows(view).length, foot(view)]).toEqual([50, '50 of 120, type on. Enter or Tab takes it, Esc closes'])
+    pressIn(view, 'ArrowUp') // the rows that show are the rows there are
+    expect(marked(view)).toBe('amount_49')
+    pressIn(view, 'ArrowDown')
+    expect(marked(view)).toBe('amount_0')
+    pressIn(view, 'ArrowUp')
+    pressIn(view, 'Enter')
+    expect(now(view)).toBe('select t.amount_49¦ from sales.wide t')
+  })
+  it('shows the letters that were typed in bold, with or without their marks', async () => {
+    const view = box('select ¦ from sales.orders o join sales.customers c on true', { known: { ...LAKES, last: [['Tên khách', 'text']] } })
+    const bold = () => rows(view).slice(0, 2).map((row) => [row.firstChild?.textContent, [...row.querySelectorAll('b')].map((one) => one.textContent)])
+    await typeIn(view, 'cu')
+    expect(bold()).toEqual([['o.customer_id', ['cu']], ['c.customer_id', ['cu']]])
+    pressIn(view, 'Escape')
+    await typeIn(view, ' ten')
+    expect(bold()).toEqual([['Tên khách', ['Tên']]])
+  })
+  it('draws a row anew when its name has another type by now', () => {
+    const view = box('select o.¦ from sales.orders o')
+    pressIn(view, 'Ctrl+Space')
+    editorNow()?.names({ ...LAKES, tables: [{ lake: 'sales', name: 'orders', columns: [['order_id', 'VARCHAR']] }] })
+    expect(rows(view).map((row) => row.lastChild?.textContent)).toEqual(['VARCHAR'])
+  })
+  it('brings the marked row into sight', () => {
+    const came: (string | null | undefined)[] = []
+    const was = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value(this: Element) { came.push(this.firstChild?.textContent) } })
+    try {
+      const view = box('select o.¦ from sales.orders o')
+      pressIn(view, 'Ctrl+Space')
+      pressIn(view, 'ArrowUp')
+      expect(came).toEqual(['order_id', 'ordered_at'])
+    } finally {
+      if (was) Object.defineProperty(Element.prototype, 'scrollIntoView', was)
+      else Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    }
   })
   it('shows what a name hides, and writes it as it is', () => {
     const view = box('select o.¦ from sales.odd o', { known: { ...LAKES, tables: [{ lake: 'sales', name: 'odd', columns: [['a\u202eb', 'BIGINT']] }] } })
@@ -142,6 +178,12 @@ describe('the list doesn’t open', () => {
     await typeIn(view, 'x')
     expect(list(view)).toBeNull()
   })
+  it('over picked letters', () => {
+    const view = box('sel¦')
+    view.dispatch({ selection: { anchor: 0, head: 3 } })
+    pressIn(view, 'Ctrl+Space')
+    expect([rows(view), list(view)?.textContent]).toEqual([[], 'Nothing to offer here'])
+  })
   it('in a document', async () => {
     const view = opened('¦')
     await typeIn(view, 'select')
@@ -152,7 +194,7 @@ describe('the list doesn’t open', () => {
 
 describe('an input method', () => {
   /** A word that an input method makes: it is in the text while it is made. */
-  async function compose(view: EditorView, words: string[]): Promise<void> {
+  async function compose(view: EditorView, words: string[], more: { at?: 'once' } = {}): Promise<void> {
     const { contentDOM } = view
     contentDOM.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
     for (const word of words) {
@@ -161,17 +203,36 @@ describe('an input method', () => {
       expect(view.state.sliceDoc(at, at + word.length)).toBe(word)
       expect(list(view)).toBeNull()
     }
-    contentDOM.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
+    contentDOM.dispatchEvent(Object.assign(new CompositionEvent('compositionend', { bubbles: true }), { data: words.join('') })) // the test’s page has no `data`
+    if (!more.at) await moment()
   }
-  it('that makes a word opens no list over it, and closes one', async () => {
+  const moment = () => new Promise((ok) => { setTimeout(ok, 80) })
+  it('that makes a word has the list as the word is put in, with nothing marked, and none before', async () => {
     const view = box('¦')
     await compose(view, ['s', 'e', 'l'])
-    await new Promise((ok) => { setTimeout(ok, 80) })
-    expect([list(view), now(view)]).toEqual([null, 'sel¦'])
+    expect([offered(view), marked(view), now(view)]).toEqual([['select'], null, 'sel¦'])
+    expect([pressIn(view, 'Enter'), now(view)]).toEqual([true, 'sel\n¦'])
+    pressIn(view, 'Backspace')
+    if (now(view) !== 'sel¦') view.dispatch({ changes: { from: 3, to: 4 }, userEvent: 'delete.backward' })
     pressIn(view, 'Ctrl+Space')
     expect(marked(view)).toBe('select')
     await compose(view, ['e'])
-    expect(now(view)).toBe('sele¦')
+    expect([now(view), marked(view)]).toEqual(['sele¦', null])
+  })
+  it('that makes none, or whose word the cursor has left by then, opens none', async () => {
+    const view = box('se¦ 1')
+    await compose(view, [])
+    expect(list(view)).toBeNull()
+    await compose(view, ['l'], { at: 'once' })
+    pressIn(view, 'ArrowRight') // the key that put the word in goes on to do what it does
+    view.dispatch({ selection: { anchor: 4 } })
+    await moment()
+    expect([list(view), now(view)]).toEqual([null, 'sel ¦1'])
+    view.dispatch({ selection: { anchor: 3 } })
+    await typeIn(view, 'e')
+    pressIn(view, 'Escape')
+    await compose(view, ['c'])
+    expect([list(view), now(view)]).toEqual([null, 'selec¦ 1']) // Esc holds for the word, however it is typed on
   })
   it('keeps its own keys: an Enter that ends a word takes no name', () => {
     const view = box('sel¦')
@@ -267,6 +328,34 @@ describe('its keys', () => {
     pressIn(view, 'ArrowDown')
     editorNow()?.fix(true)
     expect([list(view), pressIn(view, 'Tab'), now(view)]).toEqual([null, false, 'select 1 fr¦'])
+  })
+  it('and stays closed for the word over a Backspace and a step back', async () => {
+    const view = box('select ¦')
+    await typeIn(view, 'cou')
+    pressIn(view, 'Escape')
+    view.dispatch({ changes: { from: 9, to: 10 }, userEvent: 'delete.backward' })
+    await typeIn(view, 'u')
+    pressIn(view, 'Ctrl+Z')
+    await typeIn(view, 'un')
+    expect([now(view).endsWith('un¦'), list(view)]).toEqual([true, null])
+  })
+  it('a name that is taken is one step back, also with what is typed right behind it', async () => {
+    const view = box('select ¦ from sales.orders')
+    await typeIn(view, 'am')
+    pressIn(view, 'ArrowDown')
+    pressIn(view, 'Enter')
+    await typeIn(view, ', x')
+    pressIn(view, 'Ctrl+Z')
+    expect(now(view)).toBe('select amount¦ from sales.orders')
+    pressIn(view, 'Ctrl+Z')
+    expect(now(view)).toBe('select am¦ from sales.orders')
+  })
+  it('a click beside its names closes it not, and the text keeps the focus', async () => {
+    const view = box('¦')
+    await typeIn(view, 'sel')
+    const under = view.dom.querySelector('.cm-menu-foot')
+    expect(under?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))).toBe(false)
+    expect(offered(view)).toEqual(['select'])
   })
   it('Backspace makes it wider again, and closes it at a letter or none', async () => {
     const view = box('select 1 ¦')
