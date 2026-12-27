@@ -315,13 +315,13 @@ def test_the_clock_is_read_before_the_file_is_looked_at(monkeypatch):
 )
 def test_a_file_that_was_just_written_is_waited_for(monkeypatch, ago_s, waited):
     clock, waits = [NOW], []
-    monkeypatch.setattr(time, "time_ns", lambda: clock[0])
 
     def sleep(seconds: float) -> None:
         waits.append(seconds)
         clock[0] += round(seconds * S)
 
-    monkeypatch.setattr(time, "sleep", sleep)
+    # of `paths` alone: a thread that another test left would no longer sleep, and spin
+    monkeypatch.setattr(paths, "time", SimpleNamespace(time_ns=lambda: clock[0], sleep=sleep))
     at = NOW - round(ago_s * S)
 
     def look() -> SimpleNamespace:  # its size is how often a wait let it be written to
