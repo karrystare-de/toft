@@ -24,18 +24,24 @@ export type Change = ReturnType<typeof useChanges>['change']
 const REST = 400 // ms: the second of two quick presses may come after the first was answered
 
 /** One change at a time: a press while another is made, or right after it, does nothing (`making`
- * says why). It would only find that it is so already, and take the place of the first one's Undo. */
+ * says why). It would only find that it is so already, and take the place of the first one's Undo.
+ * `rests`: whether there is that moment after what came of the work. After a refusal that shows at its field
+ * nothing was changed, and its reader has something to press next. */
 export function useOneAtATime() {
   const making = ref<string | null>(null)
   let rest: number | undefined
   onBeforeUnmount(() => clearTimeout(rest))
-  async function alone<T>(work: () => Promise<T>): Promise<T | undefined> {
+  async function alone<T>(work: () => Promise<T>, rests: (came: T) => boolean = () => true): Promise<T | undefined> {
     if (making.value) return undefined
     making.value = 'A change of it is being made'
+    let wait = REST
     try {
-      return await work()
+      const came = await work()
+      if (!rests(came)) wait = 0
+      return came
     } finally {
-      rest = window.setTimeout(() => { making.value = null }, REST)
+      if (wait) rest = window.setTimeout(() => { making.value = null }, wait)
+      else making.value = null
     }
   }
   return { alone, making }

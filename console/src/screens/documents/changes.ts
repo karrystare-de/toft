@@ -57,6 +57,7 @@ export function useDocumentChanges(level: () => string, then: () => Promise<unkn
     }))
   }
   /** The same, but a press while one is made is none (`making` says why). */
-  const change = async <T>(...asked: Parameters<typeof inTurn<T>>): Promise<boolean> => await alone(() => inTurn<T>(...asked)) ?? false
+  const change = async <T>(...asked: Parameters<typeof inTurn<T>>): Promise<boolean> =>
+    await alone(() => inTurn<T>(...asked), (done) => done || !asked[3]?.refused) ?? false
   return { change, inTurn, making }
 }
