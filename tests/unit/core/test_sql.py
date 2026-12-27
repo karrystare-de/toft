@@ -43,6 +43,7 @@ from toft.core.sql import (
     sandboxed,
     single_select,
     sql_error,
+    tables_read,
     words_of,
 )
 from toft.testing import ctrl_c, ctrl_c_at
@@ -247,6 +248,25 @@ def test_the_names_a_query_writes_are_its_own_and_none_of_its_constants():
     con.execute = lambda sql, parameters=(): fake(sql)
     names = names_written(con, "SELECT ...")
     assert {"o", "status", "concat", "fixed"} <= names and SENTINEL.casefold() not in names
+
+
+def test_the_tables_a_query_reads_are_told_as_they_are_written_and_as_often():
+    def table(name: str, schema: str | None = None) -> dict[str, Any]:
+        return {"type": "BASE_TABLE", "alias": "x", "table_name": name, "schema_name": schema}
+
+    text = {"class": "CONSTANT", "value": {"value": "sales.orders"}}
+    call = {
+        "type": "TABLE_FUNCTION",
+        "function": {"function_name": "query_table", "children": [text]},
+    }
+    inner = {"type": "SUBQUERY", "subquery": {"node": {"from_table": table("orders@3", "Sales")}}}
+    join = {"type": "JOIN", "left": inner, "right": table("Orders", "sales"), "condition": call}
+    node = {"type": "SELECT_NODE", "from_table": join, "where_clause": {"child": table("old", "")}}
+    tree = {"error": False, "statements": [{"node": node}, {"node": {"from_table": table("old")}}]}
+    con = FakeConnection("SELECT")
+    con.execute = lambda sql, parameters=(): FakeCursor([(json.dumps(tree),)], ["json"])
+    read = [("", "old"), ("", "old"), ("Sales", "orders@3"), ("sales", "Orders")]
+    assert sorted(tables_read(con, "SELECT ...")) == read
 
 
 def test_a_dynamic_pivot_is_told_to_list_its_values():

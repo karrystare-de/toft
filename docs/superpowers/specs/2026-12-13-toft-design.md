@@ -9317,18 +9317,21 @@ kept with it, never a value.
     an exponent (`1.25e0`), as DuckDB would read `1.25` as a DECIMAL, which compares otherwise. A `unique`
     rule so gives each value that is there more than once, and how often, and `freshness` the newest one:
     what the check counts, and the comment above says it. A `sql` rule stands in the statement as it is,
-    over a WITH for `data` and for the other tables that it reads. A test checks each kind of rule over
+    over a WITH for `data` and for the other tables that it reads. One that names `data` twice makes DuckDB
+    hold the table for the statement, where the check's view does not (5 million rows: 590 MB for 32 MB);
+    `NOT MATERIALIZED` changes nothing in DuckDB 2.0.1 (597 MB), and to write the table's name into the
+    rule's own text could make another rule of it. What is over DuckDB's limit it spills. A test checks each kind of rule over
     nulls, NaN, empty texts, numbers a FLOAT or a DOUBLE rounds, the edges of a day and Vietnamese letters
     in one part and in two, writes the table again, and holds the rows of each statement against those of
     the verdict; another does so with the verdicts of an overwrite, an append and a merge. A `sql` rule
     that looks at the clock (`current_date`) finds what breaks it when the statement runs.
   - **It names the version that was checked,** so what is written meanwhile changes nothing. The page
     asks with `checked_as`, which is a contract at a version: when either is another, there is no statement
-    (`CONTRACT_REPLACED`). A `relationship` rule reads its other table as that is when the statement runs,
+    (`CONTRACT_REPLACED`), and the page asks for the table and its contract at once. A `relationship` rule reads its other table as that is when the statement runs,
     as a check does, and the comment says so.
   - **None where it would find something else:** `row_count` and `columns` are about the table as a whole;
-    a rule that could not run counted nothing; a `sql` rule that has its rows by a name only a check gives them (`main.data`), or a text with
-    a line end that the box would change, is `RULE_NOT_A_QUERY`. DuckDB reads each statement, over
+    a rule that could not run counted nothing; a `sql` rule that has its rows by a name only a check gives them (`main.data`, `query_table('data')`), or
+    a text with a line end that the box would change, is `RULE_NOT_A_QUERY`. DuckDB reads each statement, over
     the views that a query has and no other, before the page gets it. Personal's table has none in a tenant.
   - **After a refused write the page tells two counts apart.** That write was tested as it would have left
     the table: an append or a merge with the rows that are there, which may break a contract that was set

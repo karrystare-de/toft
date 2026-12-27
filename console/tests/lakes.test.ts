@@ -1025,6 +1025,7 @@ describe('the history', () => {
     expect(window.location.pathname).toBe(`/l/acme/runs/${ORDERS.run_id}`)
     window.history.back()
     await later(100)
+    expect(rowsOf(page, 'Versions')).toEqual([rows[0], expect.stringMatching(/^1.*MERGE–R1Read these rows/)])
     expect(changes(page)).toEqual([])
   })
   it.each([

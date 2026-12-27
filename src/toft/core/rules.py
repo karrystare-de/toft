@@ -820,7 +820,9 @@ def statement(
 
 def _over(con: Connection, sql: str, views: Mapping[str, str]) -> str:
     """A rule's own SELECT, in brackets as `_run` reads it, over a WITH for each of `views` that it
-    names. A name of a check's own that a WITH can't have (`main.data`) DuckDB finds nowhere."""
+    names. A name of a check's own that a WITH can't have (`main.data`) DuckDB finds nowhere. A rule
+    that names `data` twice has DuckDB hold it whole, also with NOT MATERIALIZED (DuckDB 2.0): it
+    spills what is over its limit, and to write the table's name into the rule could change it."""
     single_select(con, sql, code=INVALID_RULES)
     read = {name.casefold() for schema, name in tables_read(con, sql) if not schema}
     named = [f"{name} AS ({of})" for name, of in views.items() if name in read]

@@ -396,8 +396,8 @@ def no_query(exc: core_rules.RuleNotRun, table: str) -> HandlerError:
         f"rule {exc.place} ({exc.rule['type']}) of {table}'s contract can't be written as a "
         "statement of its own",
         "A check shows some of the rows that break it. A statement has the rows by the name `data` "
-        "alone, so a rule that writes main.data, or a text with a line end of another kind, has "
-        f"none. {_set_contract(table)}.",
+        "alone, so a rule that writes that name another way (main.data, query_table('data')), or a "
+        f"text with a line end of another kind, has none. {_set_contract(table)}.",
     )
 
 
