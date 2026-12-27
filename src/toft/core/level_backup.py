@@ -71,6 +71,7 @@ from toft.core.level_swap import (
     REPLACED,
     ROOM,
     Restore,
+    Unfinished,
     remove_folder,
     rename_folder,
     replaced,
@@ -491,8 +492,9 @@ class Level:
 
     def needed(self, backup: Backup) -> str | None:
         """Why `backup` may not be deleted now, or None. Nothing is written to find out."""
-        if self.unfinished() == backup.name:
-            return "its restore has not put every secret and setting back yet"
+        left = self.unfinished()
+        if left is not None and left.backup == backup.name:
+            return f"its restore has not put its {left.waits_for} back yet"
         if _held(_beside(backup.folder, USING)):
             return "a restore reads it now, or another call deletes it"
         return None
@@ -652,8 +654,8 @@ class Level:
         with needs_room(*ROOM), Restore.begin(self.root) as restore:
             yield restore
 
-    def unfinished(self) -> str | None:
-        """The backup whose restore ended before its secrets and settings were back, if one did."""
+    def unfinished(self) -> Unfinished | None:
+        """The restore that ended before its secrets and settings were back, if one did."""
         return unfinished(self.root)
 
     def refuse_blocked(self) -> None:
@@ -787,14 +789,14 @@ class Level:
         """BACKUP_NEEDED or BACKUP_IN_USE when `backup` may not be deleted now."""
         if (why := self.needed(backup)) is None:
             return
-        if self.unfinished() != backup.name:
+        left = self.unfinished()
+        if left is None or left.backup != backup.name:
             raise backup_in_use(why)
         raise HandlerError(
             ErrorCategory.CONFLICT,
             "BACKUP_NEEDED",
             f"the backup is still needed: {why}",
-            f"Run it again, which puts them back: toft backup restore {backup.name}. Then the "
-            "backup can be deleted.",
+            f"Run it again, which puts them back: {left.command}. Then the backup can be deleted.",
         )
 
     def leftovers(self) -> list[str]:

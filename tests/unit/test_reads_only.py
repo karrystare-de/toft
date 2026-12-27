@@ -198,6 +198,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "vault.overview": {},
     "vault.whereabouts": {"id": "{artifact}"},
     "vault.resolve": "a child of runtimes.explain",
+    "vault.secrets_here": "a child of backup.restore, whose dry run its own tests run",
     "work.counts": {},
     "work.initiative_counts": {},
     "work.initiative_names": {},

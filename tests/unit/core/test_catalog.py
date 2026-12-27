@@ -521,6 +521,57 @@ def test_a_process_killed_at_any_step_of_making_a_catalog_leaves_nothing_half_ma
         assert names(path.parent) == ["probe.sqlite"], left[path]
 
 
+def image(path: Path, made: type[Catalog] = Probe) -> bytes:
+    """The bytes of a catalog that holds one row, its log folded in, as a backup copies it."""
+    with made(path) as cat:
+        cat.execute("INSERT INTO a (v) VALUES ('one')")
+        cat.empty_log()
+    return path.read_bytes()
+
+
+def test_a_catalog_in_memory_is_what_its_files_bytes_hold(path):
+    """WAL mode is in the file's header, and SQLite opens no such file from memory by itself."""
+    held = image(path)
+    assert held[18:20] == b"\x02\x02"
+    before = names(path.parent)
+    with Probe.in_memory(held) as cat:
+        assert cat.query("SELECT v FROM a") == [{"v": "one"}]
+        cat.execute("INSERT INTO a (v) VALUES ('two')")
+    assert path.read_bytes() == held and names(path.parent) == before
+    with Probe(path) as cat:
+        assert cat.query("SELECT v FROM a") == [{"v": "one"}]
+
+
+def test_an_older_catalog_is_brought_up_to_date_in_memory(path):
+    held = image(path, with_migrations(*Probe.MIGRATIONS[:1]))
+    with Probe.in_memory(held) as cat:
+        assert cat.query("SELECT v FROM a") == [{"v": "one"}] and cat.query("SELECT * FROM b") == []
+
+
+def test_a_catalog_in_memory_that_is_opened_again_is_as_it_was(path, tmp_path, monkeypatch):
+    """What was written to it is gone, and no file is made where its name would lead."""
+    monkeypatch.chdir(tmp_path)
+    with Probe.in_memory(image(path)) as cat:
+        cat.execute("DELETE FROM a")
+    assert cat.query("SELECT v FROM a") == [{"v": "one"}]
+    cat.close()
+    assert not (tmp_path / "probe.sqlite").exists()
+
+
+@pytest.mark.parametrize("held", [b"", b"no catalog", b"SQLite format 3\0" + b"\1" * 5000])
+def test_bytes_that_are_no_catalog_are_said_to_be_damaged(held):
+    with pytest.raises(HandlerError) as failed, Probe.in_memory(held) as cat:
+        cat.query("SELECT v FROM a")
+    assert failed.value.code == "CATALOG_CORRUPT" and "backup" in failed.value.hint
+
+
+def test_a_newer_tofts_catalog_in_memory_is_too_new(path):
+    newer = with_migrations(*Probe.MIGRATIONS, "CREATE TABLE c (id INTEGER)")
+    with pytest.raises(HandlerError) as failed, Probe.in_memory(image(path, newer)):
+        pass
+    assert failed.value.code == "CATALOG_TOO_NEW"
+
+
 def test_what_a_killed_process_left_goes_when_a_catalog_beside_it_opens(path):
     with Probe(path) as cat:
         cat.execute("INSERT INTO a (v) VALUES ('kept')")

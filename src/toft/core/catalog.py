@@ -61,6 +61,7 @@ type Row = dict[str, Any]
 # An error's SQLite code (0 when it has none) and name (SQLITE_ERROR) to its refusal.
 type Refusal = Callable[[int, str], HandlerError]
 
+_MAGIC = b"SQLite format 3\0"  # what every SQLite file begins with
 _DAMAGED = {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
 # The file or the machine cannot do the work: no permission, no memory, no space, an I/O error.
 _UNAVAILABLE = {
@@ -190,7 +191,8 @@ class Catalog:
     `MIGRATIONS`; the base has none. The connection belongs to the thread that opened it.
     A catalog at a `ReadOnlyPath` (personal, as a tenant session reads it), or made with
     `read_only=True`, only reads an existing, up-to-date file: it never makes, migrates or
-    writes it (CATALOG_MISSING, CATALOG_OUTDATED, CATALOG_READ_ONLY)."""
+    writes it (CATALOG_MISSING, CATALOG_OUTDATED, CATALOG_READ_ONLY). One of the bytes of a file
+    (`in_memory`) has no file at all."""
 
     NAME: str = ""
     MIGRATIONS: tuple[str, ...] = ()
@@ -201,6 +203,7 @@ class Catalog:
     def __init__(self, path: Path, *, read_only: bool = False) -> None:
         self.path = path
         self.read_only = read_only or isinstance(path, ReadOnlyPath)
+        self._image: bytes | None = None
         self._con: sqlite3.Connection | None = None
         self._in_transaction = False
 
@@ -224,6 +227,16 @@ class Catalog:
         leaves it as it was."""
         catalog = cls.for_tenant(tenant)
         return catalog if catalog.path.exists() else None
+
+    @classmethod
+    def in_memory(cls, image: bytes) -> Self:
+        """The subclass's catalog whose file has the bytes `image`, in memory alone: an older
+        one is brought up to date there, and whatever is written to it goes with it. For a look
+        into a file that is not to change by it, as a backup's. CATALOG_CORRUPT for bytes that
+        are no catalog."""
+        catalog = cls(Path(f"{cls.NAME}.sqlite"))
+        catalog._image = image
+        return catalog
 
     def __enter__(self) -> Self:
         self.open()
@@ -327,13 +340,18 @@ class Catalog:
         )
 
     def _damaged(self, name: str) -> HandlerError:
+        hint = (
+            f"Move {self.path} aside, and with it {self.path.name}-wal and {self.path.name}-shm "
+            "where they are there: SQLite would read them into a backup put in its place. Then "
+            "restore the level (toft backup restore NAME; toft backup list shows the backups)."
+        )
+        if self._image is not None:  # the level's own is another
+            hint = "It is a copy, as a backup has it: toft backup list shows the other backups."
         return HandlerError(
             ErrorCategory.RESOURCE,
             "CATALOG_CORRUPT",
             f"{self.path.name} is damaged: SQLite cannot read it ({name})",
-            f"Move {self.path} aside, and with it {self.path.name}-wal and {self.path.name}-shm "
-            "where they are there: SQLite would read them into a backup put in its place. Then "
-            "restore the level (toft backup restore NAME; toft backup list shows the backups).",
+            hint,
         )
 
     def _unavailable(self, code: int, name: str) -> HandlerError:
@@ -403,6 +421,8 @@ class Catalog:
         return con
 
     def _connect(self) -> sqlite3.Connection:
+        if self._image is not None:
+            return self._connect_in_memory(self._image)
         if self.read_only:
             return self._connect_read_only()
         os.makedirs(self.path.parent, mode=0o700, exist_ok=True)
@@ -453,6 +473,19 @@ class Catalog:
                 # before: it is made in its place here too.
                 _make_private_file(self.path)
 
+    def _connect_in_memory(self, image: bytes) -> sqlite3.Connection:
+        if not image.startswith(_MAGIC):  # no bytes at all are an empty catalog to SQLite
+            raise self._damaged("SQLITE_NOTADB")
+        con = sqlite3.connect(":memory:", autocommit=True)
+        try:
+            # bytes 18 and 19 say that the file uses WAL, which nothing in memory can: SQLite's
+            # own documentation of sqlite3_deserialize has them set back
+            con.deserialize(image[:18] + b"\x01\x01" + image[20:])
+        except BaseException:
+            con.close()
+            raise
+        return con
+
     def _connect_read_only(self) -> sqlite3.Connection:
         if not self.path.is_file():  # a read never makes the file
             raise HandlerError(
@@ -467,6 +500,10 @@ class Catalog:
         return sqlite3.connect(read_only_uri(self.path.absolute()), uri=True, autocommit=True)
 
     def _prepare(self, con: sqlite3.Connection) -> None:
+        if self._image is not None:
+            self._set_up(con, "OFF")
+            self._migrate(con)
+            return
         if self.read_only:
             self._set_up(con, None)
             con.execute("PRAGMA query_only = ON")

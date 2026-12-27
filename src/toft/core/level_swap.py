@@ -77,12 +77,13 @@ class Move:
 @dataclass(frozen=True)
 class Journal:
     """What a restore had got to: the backup it restores, the name the level as it was goes
-    under in `replaced/`, and every rename."""
+    under in `replaced/`, and every rename. `secrets`: whether the backup's are to come back too."""
 
     state: State
     backup: str
     replaced: str = ""
     moves: tuple[Move, ...] = ()
+    secrets: bool = True
 
     def text(self) -> bytes:
         return json.dumps(asdict(self), indent=2).encode()
@@ -95,7 +96,8 @@ class Journal:
         try:
             found = json.loads(text)
             moves = tuple(Move(**m) for m in found["moves"])
-            read = cls(State(found["state"]), str(found["backup"]), str(found["replaced"]), moves)
+            names = str(found["backup"]), str(found["replaced"])
+            read = cls(State(found["state"]), *names, moves, _with_secrets(found))
         except (ValueError, TypeError, KeyError, RecursionError):
             return None
         named = [str(p) for m in moves for p in (m.source, m.target)]
@@ -105,6 +107,29 @@ class Journal:
 
     def write(self, path: Path) -> None:
         write_atomic(path, self.text(), flush=True)
+
+
+def _with_secrets(journal: Mapping[str, Any]) -> bool:
+    """An older toft's says nothing of them: they were always to come back."""
+    return journal.get("secrets") is not False
+
+
+@dataclass(frozen=True)
+class Unfinished:
+    """A restore that ended before all was back that is not in the level's folders: the settings of
+    its `backup`, and its `secrets` unless it was asked to leave them out."""
+
+    backup: str
+    secrets: bool = True
+
+    @property
+    def waits_for(self) -> str:
+        return "secrets and settings" if self.secrets else "settings"
+
+    @property
+    def command(self) -> str:
+        """What puts them back."""
+        return f"toft backup restore {self.backup}{'' if self.secrets else ' --without-secrets'}"
 
 
 # -- what every call meets ------------------------------------------------------------------------
@@ -165,10 +190,10 @@ def _settle(root: Path) -> None:
         _say(f"a restore of {journal.backup} was cut short, and is undone: the level is as it was")
     else:
         _unfinish(root, journal)
+        left = Unfinished(journal.backup, journal.secrets)
         _say(
-            f"a restore of {journal.backup} was cut short, and is finished but for its secrets "
-            f"and settings: "
-            f"run toft backup restore {journal.backup} again to put them back"
+            f"a restore of {left.backup} was cut short, and is finished but for its "
+            f"{left.waits_for}: run {left.command} again to put them back"
         )
     remove_folder(root / RESTORE / STAGE)
 
@@ -456,9 +481,10 @@ class Restore:
                 _inside.reset(self._token)
             _let_go(self.root, self._lock, self._made)
 
-    def close(self, backup: str) -> None:
-        """Close the level to every call but this thread's, to restore `backup`."""
-        self._write(Journal(State.CLOSED, backup))
+    def close(self, backup: str, *, secrets: bool = True) -> None:
+        """Close the level to every call but this thread's, to restore `backup`; `secrets`: with
+        its secrets. Whoever settles this restore tells its owner what is not back by it."""
+        self._write(Journal(State.CLOSED, backup, secrets=secrets))
         self._token = _inside.set(_key(self.root))
 
     def keep(self, name: str, files: Mapping[str, bytes]) -> None:
@@ -549,13 +575,14 @@ def _key(root: str | os.PathLike[str]) -> str:
 # -- what restores left ----------------------------------------------------------------------------
 
 
-def unfinished(root: Path) -> str | None:
-    """The backup whose restore ended before its secrets and settings were back, if one did."""
+def unfinished(root: Path) -> Unfinished | None:
+    """The restore that ended before its secrets and settings were back, if one did."""
     try:
-        found = json.loads((root / RESTORE / UNFINISHED).read_bytes())["backup"]
-    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        note = json.loads((root / RESTORE / UNFINISHED).read_bytes())
+        backup, secrets = note["backup"], _with_secrets(note)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         return None
-    return found if isinstance(found, str) else None
+    return Unfinished(backup, secrets) if isinstance(backup, str) else None
 
 
 def replaced(root: Path) -> list[Path]:

@@ -159,11 +159,11 @@ def not_there(level: Level, config: BackupConfig) -> tuple[Issue, ...]:
 
 def not_finished(level: Level) -> tuple[Issue, ...]:
     """RESTORE_UNFINISHED: a restore ended before every secret and setting was back."""
-    name = level.unfinished()
-    if name is None:
+    left = level.unfinished()
+    if left is None:
         return ()
-    if level.has(name):
-        fix = f"Run it again, which puts them back: toft backup restore {name}"
+    if level.has(left.backup):
+        fix = f"Run it again, which puts them back: {left.command}"
     else:
         fix = (
             "Its backup is gone. toft vault doctor names each profile whose secret is missing, and "
