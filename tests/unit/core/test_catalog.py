@@ -864,6 +864,21 @@ def test_a_catalog_that_stays_mapped_is_refused_as_ever(path, monkeypatch):
     assert caught.value.code == "CATALOG_UNAVAILABLE" and len(looks) == 1
 
 
+def test_a_catalog_that_is_refused_for_anything_else_is_not_tried_again():
+    """One that is busy, say, was waited for already."""
+    looks = []
+
+    def busy() -> None:
+        looks.append(time.monotonic())
+        exc = sqlite3.OperationalError("database is locked")
+        exc.sqlite_errorcode = sqlite3.SQLITE_BUSY
+        raise exc
+
+    with pytest.raises(sqlite3.OperationalError, match="locked"):
+        catalog_module.once_it_died(busy)
+    assert len(looks) == 1
+
+
 @contextmanager
 def no_new_files(folder: Path) -> Iterator[None]:
     """`folder` as one this user may read and not write in."""

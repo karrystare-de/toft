@@ -486,6 +486,18 @@ def test_unlink_read_only_too_deletes_a_read_only_file_as_it_is(work, outside):
     assert (work / "empty").is_dir()
 
 
+def test_a_file_past_the_limit_of_a_path_is_not_taken_for_gone(work, monkeypatch):
+    """Windows says of one that it is not found, while its long paths are off."""
+
+    def past(path, **_):
+        raise FileNotFoundError(errno.ENAMETOOLONG, "File name too long", str(path))
+
+    monkeypatch.setattr(os, "unlink", past)
+    with pytest.raises(OSError) as refused:
+        scoped(work, "a.csv").unlink(missing_ok=True)
+    assert refused.value.errno == errno.ENAMETOOLONG
+
+
 def test_a_path_given_to_read_refuses_every_write(work):
     reader = scoped(work, "raw/a.csv", writable=False)
     assert reader.read_bytes() == b"id\n1\n" and not reader.writable
