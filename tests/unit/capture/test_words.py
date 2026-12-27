@@ -62,12 +62,10 @@ def _letter(acts: str, act: str) -> str:
 
 
 def test_the_colours_of_the_levels_are_those_of_the_console_in_its_light_look():
-    source = ROOT / "console" / "src"
-    styles = "\n".join(p.read_text(encoding="utf-8") for p in sorted(source.rglob("*.css")))
-    for name, ink in INKS.items():
-        said = re.search(rf"tone-{name}\b[^#;]*(#[0-9a-fA-F]{{6}})", styles)
-        assert said, f"no colour of the console for {name}"
-        assert said[1].lower() == ink.lower(), name
+    colours = (ROOT / "console" / "src" / "colours.css").read_text(encoding="utf-8")
+    light = dict(re.findall(r"--tone-(\w+): light-dark\((#[0-9a-f]{6}),", colours))
+    del light["global"]  # it is no level
+    assert light == INKS
 
 
 @pytest.mark.parametrize(
