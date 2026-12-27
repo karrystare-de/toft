@@ -7,7 +7,7 @@ coloured dot says how a run went and nothing else.
 starting a project from a design, 97 The vault screen and copy without showing, 98 Use here:
 personal items in a tenant
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Console QoL", "What the screen review settled"
 
@@ -16,15 +16,15 @@ step), 65, 67.
 
 ## Acceptance criteria
 
-- [ ] No line of the front end holds a raw colour outside the one file that names them; a test
+- [x] No line of the front end holds a raw colour outside the one file that names them; a test
       refuses a new one. The pages look as before, but for the dots and for
       near-equal colours that became one name; the PR lists each of those, before and after.
-- [ ] One function writes times as the mockups do ("today 09:58", "yesterday", "24 Dec"), with
+- [x] One function writes times as the mockups do ("today 09:58", "yesterday", "24 Dec"), with
       the whole moment on hover; seconds stand on a run's page only.
-- [ ] Dots stand for the state of runs. Personal's rows have a word and a lock, "asks twice" has
+- [x] Dots stand for the state of runs. Personal's rows have a word and a lock, "asks twice" has
       words, levels keep their own sign.
-- [ ] Text and signs keep a contrast of 4.5 to 1 and 3 to 1.
-- [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria
+- [x] Text and signs keep a contrast of 4.5 to 1 and 3 to 1.
+- [x] The README, the help text and this ticket's status are updated (`Status: done`, criteria
       ticked).
 
 ## Comments
@@ -34,6 +34,17 @@ step), 65, 67.
 - 2026-12-25, from the approved mockup (ticket 112, board `Dark`): these are its names, with
   the colours of both looks; ticket 132 takes the dark ones. Near-equal colours of today are one name
   in it, so "pixel for pixel" was taken out of the criterion above.
+
+- 2026-12-27, as built: the names are in `console/src/colours.css`, with the light column of the table
+  below, and thirty more: the levels' own (`--tone-…`, ticket 134), the graph's kinds (`--kind-…`,
+  `--halo`), and `--teal-soft`, `--teal-ink`, `--log-found`, `--wash` and `--drawing`, which the table had
+  not. In five places the page takes another name than the board: the key of a "Go to" line that is on is
+  `--on-ink`, its panel and the notice have `--shade`, the line under the mouse there is `--tint`, and a
+  picture stands on `--inset`. White text stands on `--fill`, `--fill-bad`, `--ink` and `--notice`, never on
+  `--accent` or `--bad`, which get light in the dark look.
+- 2026-12-27: a day before today keeps its time of day (`yesterday 17:52`, `24 Dec 06:30`), as the
+  function of the boards `Dark`, `Keys` and `Narrow` writes it. Days without an hour (when a task is due) and
+  planned hours keep their own words.
 
 | Name | Light | Dark | For |
 |---|---|---|---|

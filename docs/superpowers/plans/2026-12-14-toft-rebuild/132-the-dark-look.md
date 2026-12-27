@@ -32,3 +32,9 @@ step.
   of the menu, and Ctrl+K has it too. The dark colours are in ticket 131's table. The tab's icon keeps
   the light colour, as the browser's tabs do not follow toft. The look has to be known before the page
   is drawn, else it flashes white.
+- 2026-12-27, from ticket 131: every colour is in `console/src/colours.css`, so this ticket gives each
+  a second one there. The table lacks a dark colour for `--teal-soft`, `--teal-ink`, `--log-found`, `--wash`,
+  `--drawing`, `--halo` and the graph's `--kind-…`; the levels' `--tone-…` have theirs.
+  `tests/contrast.test.ts` measures the light ones; `LOOKS` there takes the dark ones too. A canvas and the tab's icon take
+  a value by `src/colours.ts` (`valueOf`, `lightOf`), so the graph has to be drawn again when the look
+  changes.
