@@ -17,7 +17,7 @@ OF_OTHERS = frozenset({"docs.rename", "docs.library_rename"})
 # something else is in its place. An undo that meets one is over, and the next press goes past it.
 # After any other (a catalog that is busy, a server that is away) the next press is about it again.
 ENDS = frozenset({
-    "CHANGED_SINCE", "CHANGE_NOT_FOUND", "RUN_NOT_FOUND",
+    "CHANGED_SINCE", "CHANGE_NOT_FOUND", "CHANGE_UNDONE", "RUN_NOT_FOUND",
     "NOTE_CHANGED", "CONTRACT_REPLACED", "QUERY_CHANGED",
     "TRASH_NOT_FOUND", "RESTORE_TOO_LATE", "DOCUMENT_TRASHED", "LIBRARY_FILE_TRASHED",
     "DOCUMENT_NOT_TRASHED", "LIBRARY_FILE_NOT_TRASHED", "LIBRARY_FILE_TITLE_SHOWN",

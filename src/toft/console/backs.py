@@ -640,6 +640,17 @@ class Backs:
         kept = self.of(run_id)
         return kept is not None and not kept.taken_back and bool(self._calls(kept))
 
+    def undone(self, run_id: str) -> bool:
+        """Whether the console took the run back, whoever keeps what it replaced. An undo that was
+        undone took nothing back in the end."""
+        with self._lock:
+            undos = [(by, one.undoes) for by, one in reversed(self._kept.items()) if one.undoes]
+        gone: set[str] = set()
+        for by, undoes in undos:
+            if by not in gone:
+                gone.update(undoes)
+        return run_id in gone
+
     @staticmethod
     def _calls(kept: Kept) -> Sequence[Call]:
         if kept.did is None or kept.same:

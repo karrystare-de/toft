@@ -118,8 +118,14 @@ def can_be_undone(asked: Asked, shown: Mapping[str, Any]) -> bool:
 
 def undo(asked: Action) -> Report:
     """Take back what a run changed, and the runs `with` it, which were made in one act: all of
-    them or, when one can't be, none, and the module or the console says why."""
-    runs = [asked.path["run_id"], *_with(asked)]
+    them or, when one can't be, none, and the module or the console says why. Those that were taken
+    back already are left out: the page that asks may have lost the answer that said so."""
+    named = (asked.path["run_id"], *_with(asked))
+    runs = [run_id for run_id in named if not asked.backs.undone(run_id)]
+    if not runs:
+        raise HandlerError(
+            ErrorCategory.CONFLICT, "CHANGE_UNDONE", "it was undone already", "Look at it now."
+        )
     here = [run_id for run_id in runs if _here(asked, run_id)]
     if len(runs) > 1:  # none is taken back before each is known to be as it was left
         for run_id in here:
@@ -146,7 +152,7 @@ def _undo_here(asked: Action, run_id: str) -> Report:
     report: Report = {}
     for operation, params in backs.calls(run_id, read):
         if backs.waits(run_id):
-            return {"started": asked.start(operation, params, new_id()).id}
+            return {"started": asked.start(operation, params, new_id(), alike=f"undo {run_id}").id}
         report = asked.do(operation, from_cli=False, **params)
     backs.taken_back(run_id, read)
     return report

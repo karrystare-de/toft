@@ -217,7 +217,7 @@ def test_each_change_is_a_run_and_its_undo_takes_back_just_that(real, made):
     kept = ("tags", "description", "stage", "status")
     assert {k: now()[k] for k in kept} == {k: before[k] for k in kept}
     again = real.post(f"{ACME}changes/{undo[0]}/undo")
-    assert again.error["code"] == "CHANGE_NOT_FOUND" and again.error["hint"]
+    assert again.error["code"] == "CHANGE_UNDONE" and again.error["hint"]
 
 
 def test_one_level_undoes_no_change_of_another(real, made):

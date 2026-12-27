@@ -8791,6 +8791,11 @@ criteria of the tickets that were still open.
     go then, and the next press is about the one before it; the page of its run may still undo it, once
     the thing is back. After any other refusal (`CATALOG_BUSY`) the next press tries the same change again.
     When the level's changes can't be read, the press says that it can't tell, and changes nothing.
+  - **An undo whose answer was lost** *(mend of 2026-12-27)*. "Maybe undone": the next press is about that
+    change and no other, on whatever page, and whether its undo was asked for by a key, by its notice or on
+    the page of its run. The console knows what it took back (`CHANGE_UNDONE`): then the press says "Undone
+    already", does what the page itself has to do after an undo, and stops there. Else it takes the change
+    back. What was changed since goes first, by the rule for that.
   - **One at a time.** "Undoing …" shows at once. A press waits for what is still being sent, and for the
     undo before it, and says so. One that was made before a refusal or a question could be read does
     nothing more.

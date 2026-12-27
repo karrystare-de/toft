@@ -19,6 +19,7 @@ async function shown(answers: Answers = {}, address = '/l/acme/runs'): Promise<S
   const lists = Object.fromEntries(['acme', 'borealis'].map((level) => [`/api/levels/${level}/changes`, () => ({ changes: world.of[level] })]))
   return (page = await open(address, { ...lists, ...answers }))
 }
+const UNDONE = () => refused(409, 'CHANGE_UNDONE', 'it was undone already', 'Look at it now.', { over: true })
 interface More { level?: string; operation?: string; about?: string | null; undoable?: boolean }
 /** Something is changed in a level, by any page: the console lists it, and takes it back. */
 function change({ level = 'acme', operation = 'artifacts.tag', about = 'sales', undoable = true }: More = {}): Listed {
@@ -27,6 +28,7 @@ function change({ level = 'acme', operation = 'artifacts.tag', about = 'sales', 
   world.of[level] = [one, ...(world.of[level] ?? [])]
   page.answers[`POST /api/levels/${level}/changes/${run}/undo`] = ({ body }: Asked) => {
     const all = [run, ...(body as { with?: string[] }).with ?? []]
+    if (all.every((one) => world.back.join(' ').split(' ').includes(one))) return UNDONE()
     world.back.push(all.join(' '))
     world.of[level] = (world.of[level] ?? []).filter(({ run_id }) => !all.includes(run_id))
     return {}
@@ -257,6 +259,146 @@ describe('a press that is refused', () => {
   })
 })
 
+describe('an undo whose answer was lost', () => {
+  /** The console takes it back, and no word of that arrives, after `ms`, until this is called. */
+  function lose(its: string, ms = 0): () => void {
+    const does = page.answers[its] ?? {}
+    let isDone = false
+    page.answers[its] = async (asked: Asked) => {
+      if (!isDone && typeof does === 'function') does(asked)
+      isDone = true // the page asks once more with the same key, which does nothing more
+      if (ms) await new Promise((over) => setTimeout(over, ms))
+      throw new TypeError('Failed to fetch')
+    }
+    return () => { page.answers[its] = does }
+  }
+  const undoOf = ({ run_id }: Listed, level = 'acme') => `POST /api/levels/${level}/changes/${run_id}/undo`
+
+  it('is what the next press is about: when it was done, that press says so and does no other', async () => {
+    await shown()
+    make('One.')
+    const found = lose(undoOf(make('Two.')))
+    await page.press('Ctrl+Z')
+    expect([world.back, text(page)]).toEqual([['R2'], expect.stringMatching(/^Maybe undone: Two\..*Ctrl\+Z again tries it once more\./)])
+    found()
+    await page.press('Ctrl+Z')
+    expect([world.back, text(page)]).toEqual([['R2'], expect.stringMatching(/^Undone already: Two\. ?Ctrl\+Z again takes back the change before it\./)])
+    await later(60_000)
+    expect(text(page)).toContain('Undone already') // until it is read
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R2', 'R1'])
+  })
+  it('is so too by the button of its notice, and of what the page has to do itself after it', async () => {
+    await shown()
+    make('One.')
+    const [two, isBack] = [change(), vi.fn()]
+    changed('Two.', takenBack({ runs_made: [{ ...two, level: 'acme' }] }, undefined, async (undo) => { await undo(); isBack() }))
+    await settled()
+    const found = lose(undoOf(two))
+    page.button('Undo').click()
+    await settled()
+    expect(text(page)).toContain('Maybe undone: Two.')
+    expect(isBack).not.toHaveBeenCalled()
+    found()
+    await page.press('Alt+Z')
+    expect([world.back, text(page)]).toEqual([['R2'], expect.stringContaining('Undone already: Two.')])
+    expect(isBack).toHaveBeenCalledTimes(1) // the text that was saved is a draft again, say
+  })
+  it.each([['/l/acme/runs', ''], ['/l/borealis/runs', ' in acme'], ['/global/runs', ' in acme']])('is so of a change that the console tells of, also from %s', async (address, where) => {
+    await shown()
+    change()
+    const found = lose(undoOf(change()))
+    await page.press('Ctrl+Z')
+    expect([world.back, text(page)]).toEqual([['R2'], expect.stringContaining('Maybe undone: artifacts.tag of sales')])
+    await goTo(address)
+    make('Of borealis.', { level: 'borealis' }) // this page's own, which any page goes back through
+    await gone()
+    found()
+    await page.press('Ctrl+Z') // that one is made since
+    expect(world.back).toEqual(['R2', 'R3'])
+    await page.press('Ctrl+Z')
+    expect([world.back, text(page)]).toEqual([['R2', 'R3'], expect.stringContaining(`Undone already${where}: artifacts.tag`)])
+  })
+  it('is so on the page of its run, though others were changed after it, and of a run that no press comes to', async () => {
+    await shown()
+    const one = make('One.')
+    make('Two.')
+    await gone()
+    const by = { run_id: 'T1', level: 'acme', operation: 'docs.save', at: new Date(Date.now() - 60_000).toISOString(), undoable: true } // in a terminal
+    page.answers['POST /api/levels/acme/changes/T1/undo'] = () => { world.back.push('T1'); return {} }
+    for (const [run, said, done] of [[{ ...one, level: 'acme' }, 'One.', ['R1']], [by, 'docs.save of Beta, at', ['R1', 'T1']]] as const) {
+      const found = lose(`POST /api/levels/acme/changes/${run.run_id}/undo`)
+      await undoRun(run, 'Beta', () => undefined)
+      expect([world.back, text(page)]).toEqual([done, expect.stringContaining(`Maybe undone: ${said}`)])
+      found()
+      if (run === by) page.answers['POST /api/levels/acme/changes/T1/undo'] = UNDONE()
+      await page.press('Ctrl+Z')
+      expect([world.back, text(page)]).toEqual([done, expect.stringMatching(new RegExp(`Undone already: ${said}.*Ctrl\\+Z again takes back the last change\\.`))])
+    }
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R1', 'T1', 'R2'])
+  })
+  it('is so of what is about a tenant itself', async () => {
+    const its = 'POST /api/tenants/changes/T1/undo'
+    await shown({ [its]: () => { world.back.push('T1'); return {} } }, '/global')
+    changed('Archived borealis.', takenBack({ runs_made: [{ run_id: 'T1', level: null, operation: 'tenant.archive', at: new Date().toISOString(), undoable: true }] }))
+    lose(its)
+    await page.press('Ctrl+Z')
+    expect(text(page)).toContain('Maybe undone: Archived borealis.')
+    page.answers[its] = UNDONE()
+    await page.press('Ctrl+Z')
+    expect([world.back, text(page)]).toEqual([['T1'], expect.stringContaining('Undone already: Archived borealis.')])
+  })
+  it('is nothing to a second press that was made before its words came', async () => {
+    await shown()
+    make('One.')
+    const found = lose(undoOf(make('Two.')), 1000)
+    await page.press('Ctrl+Z')
+    await page.press('Ctrl+Z')
+    expect(text(page)).toContain('Ctrl+Z was pressed again')
+    await later(5000)
+    expect([world.back, text(page)]).toEqual([['R2'], expect.stringContaining('Maybe undone: Two.')])
+    found()
+    await page.press('Ctrl+Z')
+    expect([world.back, text(page)]).toEqual([['R2'], expect.stringContaining('Undone already: Two.')])
+  })
+  it('comes after what was changed since, which is said first when another tab did it', async () => {
+    await shown()
+    make('One.')
+    const found = lose(undoOf(make('Two.')))
+    await page.press('Ctrl+Z')
+    found()
+    await later(10)
+    change({ operation: 'docs.rename', about: 'Theirs' })
+    await page.press('Ctrl+Z')
+    expect([world.back, text(page)]).toEqual([['R2'], expect.stringMatching(/something newer was changed meanwhile\. ?Ctrl\+Z again takes back: docs\.rename of Theirs/)])
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R2', 'R3'])
+    await page.press('Ctrl+Z')
+    expect([world.back, text(page)]).toEqual([['R2', 'R3'], expect.stringContaining('Undone already: Two.')])
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R2', 'R3', 'R1'])
+  })
+  it('may have been done as long as nobody can tell, also over an hour later', async () => {
+    await shown()
+    const two = make('Two.')
+    lose(undoOf(two))
+    await page.press('Ctrl+Z')
+    page.answers[undoOf(two)] = refused(503, 'CATALOG_BUSY', 'something else writes in runs.sqlite', 'Try again.')
+    await page.press('Ctrl+Z')
+    expect(text(page)).toMatch(/^Maybe undone: Two\. ?Something else writes in runs\.sqlite\. Try again\. Ctrl\+Z again tries it once more\./)
+    vi.setSystemTime(Date.now() + 3_600_000)
+    make('Three.')
+    await later(10)
+    page.answers[undoOf(two)] = refused(404, 'CHANGE_NOT_FOUND', 'no change to undo by that run here', 'Each once and for an hour.', { over: true })
+    await page.press('Ctrl+Z')
+    await page.press('Ctrl+Z')
+    expect([world.back, text(page)]).toEqual([['R1', 'R2'], expect.stringMatching(/^Maybe undone: Two\. ?No change to undo by that run here\./)])
+    await page.press('Ctrl+Z')
+    expect(text(page)).toContain('Nothing to undo')
+  })
+})
+
 describe('the focus', () => {
   const on = (type: string) => {
     const field = document.body.appendChild(document.createElement('input'))
@@ -365,6 +507,15 @@ describe('what was changed by another tab, or before the page was loaded again',
     world.of.acme = world.of.acme?.filter(({ run_id }) => run_id !== 'R2') ?? []
     await page.press('Ctrl+Z')
     expect(world.back).toEqual(['R1'])
+  })
+  it('is said to be undone already on the page of its run, where nobody asked before', async () => {
+    await shown()
+    const one = make('One.')
+    make('Two.')
+    await page.press('Ctrl+Z')
+    page.answers['POST /api/levels/acme/changes/R1/undo'] = UNDONE() // another tab did
+    await undoRun({ ...one, level: 'acme' }, 'sales', () => undefined)
+    expect(text(page)).toMatch(/^Undone already: One\. ?Hide/)
   })
   it('is told on the page of its run in the words of the page that made it, and is over there too', async () => {
     await shown()
