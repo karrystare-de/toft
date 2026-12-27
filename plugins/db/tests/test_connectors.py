@@ -52,15 +52,20 @@ def test_the_module_owns_the_three_platforms_and_runs_each_query_in_a_runtime():
     }
     names = {h.name: h for h in spec.handlers}
     fetches = {"db.fetch_one", "db.fetch_many", "db.fetch_all"}
+    kept = {"db.names", "db.whose_names", "db.keep_names", "db.keep_columns", "db.forget_names",
+            "db.doctor"}  # fmt: skip
     assert set(names) == {
         "db.probe", "db.list", "db.show", "db.sqlite", "db.connector_schema", "db.download",
-        "db.screen", *fetches,
+        "db.screen", *fetches, "db.load_names", "db.load_columns", *kept,
     }  # fmt: skip
-    in_main = {"db.connector_schema", "db.screen"}  # neither asks a database anything
+    in_main = {"db.connector_schema", "db.screen", *kept}  # none asks a database anything
     assert {n for n, h in names.items() if h.runs_in == "runtime"} == set(names) - in_main
     assert names["db.connector_schema"].hidden and names["db.screen"].hidden
-    assert {n for n, h in names.items() if h.safety_tier != "S0"} == {"db.download"}
-    assert names["db.download"].safety_tier == "S1"  # it writes files, through storage
+    writes = {"db.download", "db.load_names", "db.load_columns", "db.keep_names",
+              "db.keep_columns", "db.forget_names"}  # fmt: skip
+    assert {n: h.safety_tier for n, h in names.items() if h.safety_tier != "S0"} == {
+        n: "S1" for n in writes
+    }
     assert names["db.sqlite"].hidden and names["db.sqlite"].child_only
 
 

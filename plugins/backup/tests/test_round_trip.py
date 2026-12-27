@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pyarrow as pa
 
-from toft.testing import act_before
+from toft.testing import act_before, add_profile
 from toft_docs.catalog import DocsCatalog
 
 from .conftest import (
@@ -22,6 +22,7 @@ from .conftest import (
     ok,
     place,
     restore,
+    session,
     tree,
     write,
 )
@@ -59,6 +60,30 @@ def test_the_level_as_it_was_before_is_kept_and_restores_too(filled, secrets):
     assert ok(filled.dispatch("lookups.get", name="currency"))["value"] == "USD"
     assert (level() / "files/raw/new.txt").read_bytes() == b"made since"
     assert SECRET in secrets.entries.values()
+
+
+def test_the_names_of_a_profile_s_tables_come_back_with_their_date(filled, secrets, tmp_path,
+                                                                   monkeypatch):  # fmt: skip
+    """They are the tenant's, in its catalog `db`: a level made anew elsewhere gets them too."""
+    database = tmp_path / "app.db"
+    with closing(sqlite3.connect(database)) as con:
+        con.execute("CREATE TABLE orders (id INTEGER, amount REAL)")
+    add_profile(filled, "app", "sqlite", settings={"path": str(database)})
+    ok(filled.dispatch("db.load_names", profile="app"))
+    (table,) = ok(filled.dispatch("db.names", profile="app"))["tables"]
+    ok(filled.dispatch("db.load_columns", profile="app", table=table["number"]))
+    before = ok(filled.dispatch("db.names", profile="app"))
+    assert len(before["tables"][0]["columns"]) == 2
+    name = back_up(filled)
+    ok(filled.dispatch("db.forget_names", profile="app"))
+    ok(restore(filled, name))
+    assert ok(filled.dispatch("db.names", profile="app")) == before
+    filled.close()
+    monkeypatch.setenv("TOFT_HOME", str(tmp_path / "elsewhere"))
+    with session(secrets=secrets) as made_anew:
+        assert "db" not in {p.stem for p in (level() / "catalogs").glob("*.sqlite")}
+        ok(restore(made_anew, name))
+        assert ok(made_anew.dispatch("db.names", profile="app")) == before
 
 
 def test_a_restore_is_in_the_history_it_brings_back(filled):

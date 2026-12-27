@@ -27,6 +27,8 @@ from toft.storage import MODULE as STORAGE
 from toft.testing import add_profile
 from toft.vault import portable
 from toft_day import show as day
+from toft_db.catalog import Named, NamesCatalog, Whose
+from toft_db.names import points_at
 
 from .conftest import job_starter, watched
 
@@ -78,7 +80,9 @@ CASES: dict[str, dict[str, Any] | str] = {
     "day.undoable": {},
     "day.week": {"wide": True},
     "db.connector_schema": {"platform": "oracle"},
+    "db.names": {"profile": "app"},
     "db.screen": {"sql": "SELECT 1", "platform": "oracle"},
+    "db.whose_names": "a child of db.load_names, which the plugin's own tests run",
     "docs.backlinks": {"of": "{document}", "sources": ["{document}"]},
     "docs.unlinked": {"of": "{document}"},
     "docs.daily_days": {},
@@ -206,6 +210,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "vault.overview": {},
     "vault.whereabouts": {"id": "{artifact}"},
     "vault.resolve": "a child of runtimes.explain",
+    "vault.show": {"name": "app"},
     "vault.secrets_here": "a child of backup.restore, whose dry run its own tests run",
     "work.counts": {},
     "work.initiative_counts": {},
@@ -313,7 +318,10 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         s.dispatch("query.draft", of=query, sql="SELECT 'half").raise_for_error()
         s.dispatch("query.remember", of=query, profile="app", size=50).raise_for_error()
         s.dispatch("storage.create", scope="work/fx", kind="project").raise_for_error()
-        add_profile(s, "app", "sqlite", settings={"path": str(folder / "app.db")})
+        app = add_profile(s, "app", "sqlite", settings={"path": str(folder / "app.db")})
+        with NamesCatalog.for_tenant(s.context) as cat:  # as a job of db.load_names does
+            cat.keep(Whose(app["id"], points_at(app)), "2026-12-28T09:00:00.000+00:00", False,
+                     [[Named("main", True, "orders", "table")]])  # fmt: skip
         for table in ("raw.a", "raw.b"):
             read = {"op": "lake", "args": {"table": table}}
             pipeline = {"schema_version": 1, "name": "daily", "steps": [read]}

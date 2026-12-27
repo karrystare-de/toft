@@ -15,15 +15,23 @@ Plugin `toft-db` (import `toft_db`), module `db`.
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
 | `db.connector_schema` | main | S0 | List a platform's connector fields and settings; test the ones given (vault.add, vault.edit). |
+| `db.doctor` | main | S0 | List the names that are kept of profiles that are gone; --repair forgets them. |
 | `db.download` | runtime | S1 | Write the rows of a query, or the DDL of objects, as files into a scope. |
 | `db.fetch_all` | runtime | S0 | Fetch every row as one table, up to `max_rows`. |
 | `db.fetch_many` | runtime | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
 | `db.fetch_one` | runtime | S0 | Fetch the first row as a one-row table, then close the source. |
+| `db.forget_names` | main | S1 | Forget the names that are kept of a profile's tables and columns. |
+| `db.keep_columns` | main | S1 | Keep the columns a job read of one table. A list that is gone since keeps none. |
+| `db.keep_names` | main | S1 | Put the names a job read in the place of the profile's old ones. |
 | `db.list` | runtime | S0 | List the objects at a profile's source: each one's schema, name and type. |
+| `db.load_columns` | runtime | S1 | Read the names and types of one table's columns, and keep them with the profile's names. |
+| `db.load_names` | runtime | S1 | Read the names of a profile's tables and views once, and keep them for the editor. |
+| `db.names` | main | S0 | Show the names of a profile's tables that are kept, with the day they were read. |
 | `db.probe` | runtime | S0 | Test a profile: log in, run one trivial call and say what the login may do. |
 | `db.screen` | main | S0 | Say whether a text only reads: READ_ONLY_SQL for one that shows it does more. |
 | `db.show` | runtime | S0 | Show one object of a profile's source: its type, its columns and its DDL as text. |
 | `db.sqlite` | runtime | S0 | Probe, list, show or query an SQLite profile's database file, read only. |
+| `db.whose_names` | main | S0 | Say whose names a job is to load, and the table that a number stands for. |
 
 ## Features
 

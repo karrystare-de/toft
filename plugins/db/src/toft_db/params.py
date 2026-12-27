@@ -24,7 +24,8 @@ _CALL_HELP = (
     "{example}; ignored for a profile on another platform."
 )
 
-Verb = Literal["probe", "list", "show", "fetch"]
+Verb = Literal["probe", "list", "show", "fetch", "names", "columns"]
+WHOSE_NAMES = "db.whose_names"
 DownloadFormat = Literal["parquet", "csv", "sql"]
 ROW_FORMATS = ("parquet", "csv")  # a query's rows; `sql` is the DDL of objects
 SQL_HELP = (
@@ -175,9 +176,82 @@ class FileParams(Params):
         # beside it (types/sqlite)
         metadata={"help": "The SQLite database file.", "outside": Outside()}
     )
-    verb: Verb = field(metadata={"help": "What to do: probe, list, show or fetch."})
+    verb: Verb = field(metadata={"help": "What to do: probe, list, show, fetch, names or columns."})
     schema: str | None = field(default=None, metadata={"help": "As db.list's."})
     pattern: str | None = field(default=None, metadata={"help": "As db.list's."})
     object: str | None = field(default=None, metadata={"help": "As db.show's."})
+    table: int | None = field(default=None, metadata={"help": "As db.load_columns's."})
     sql: str | None = field(default=None, metadata={"help": "As db.fetch_all's."})
     binds: Mapping[str, Any] = field(default_factory=dict, metadata={"help": BINDS_HELP})
+
+
+# -- the names that are kept (toft_db.names) --------------------------------------------------
+
+_LIST = "The number of the list the names are in, in the db catalog."
+_FOLDER = "The temp scope of the job that read them."
+
+
+@dataclass(frozen=True, kw_only=True)
+class LoadNamesParams(Params):
+    profile: str = field(metadata=PROFILE)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ForgetNamesParams(Params):
+    profile: str = field(metadata=PROFILE)
+
+
+@dataclass(frozen=True, kw_only=True)
+class NamesParams(Params):
+    profile: str = field(metadata=PROFILE)
+    since: str | None = field(
+        default=None,
+        metadata={
+            "help": "The `mark` of an answer you have: only the tables that changed since are "
+            "given, and none when nothing did."
+        },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class LoadColumnsParams(Params):
+    """`db.load_columns`'s: a table by its number, as a table's name may be a secret, and run
+    history keeps what a call is given."""
+
+    profile: str = field(metadata=PROFILE)
+    table: int = field(metadata={"help": "The table's `number`, as db.names gives it."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class WhoseNamesParams(Params):
+    profile: str = field(metadata={"help": "The profile."})
+    table: int | None = field(default=None, metadata={"help": "A table's number, or none."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class KeepNamesParams(Params):
+    profile: str = field(metadata={"help": "The profile's name."})
+    profile_id: str = field(metadata={"help": "Its id, which the names are kept by."})
+    points_at: str = field(
+        metadata={
+            "help": "A digest of where the profile pointed as the job was planned.",
+            "unrecorded": True,
+        }
+    )
+    loaded_at: str = field(metadata={"help": "When the job was planned."})
+    folder: str | None = field(metadata={"help": _FOLDER})
+
+
+@dataclass(frozen=True, kw_only=True)
+class KeepColumnsParams(Params):
+    list: int = field(metadata={"help": _LIST})
+    table: int = field(metadata={"help": "The table's number in it."})
+    folder: str | None = field(metadata={"help": _FOLDER})
+
+
+@dataclass(frozen=True, kw_only=True)
+class NamesDoctorParams(Params):
+    repair: bool = field(
+        default=False,
+        metadata={"help": "Forget what is found; without it, only say so."},
+    )

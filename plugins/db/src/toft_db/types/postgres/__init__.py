@@ -58,7 +58,15 @@ from toft.core.sql_text import (
 from toft_db import rows as arrow
 from toft_db import settings as profile_settings
 from toft_db.configs import PostgresConfig
-from toft_db.engines import Access, DbObject, Login, TableColumn, config_of, fetch_size
+from toft_db.engines import (
+    TABLES_AT_ONCE,
+    Access,
+    DbObject,
+    Login,
+    TableColumn,
+    config_of,
+    fetch_size,
+)
 from toft_db.errors import (
     Refusal,
     driver_missing,
@@ -286,6 +294,24 @@ class PostgresDatabase:
         found = {DbObject(s, n, _RELATIONS[k]) for s, n, k in relations}
         found |= {DbObject(s, n, _ROUTINES[k]) for s, n, k in routines}  # once per overload
         return sorted(found, key=lambda o: (o.schema, o.name, o.type))
+
+    def tables(self, own: str) -> Iterator[list[DbObject]]:
+        kinds = ", ".join(f"'{k}'" for k, t in _RELATIONS.items() if t in _WITH_COLUMNS)
+        # a cursor of the server's, as `query`'s: psycopg's own would hold every row at once
+        with (
+            self._conn.transaction(force_rollback=True),
+            self._conn.cursor(name=f"toft_{uuid.uuid4().hex}") as cur,
+        ):
+            cur.itersize = TABLES_AT_ONCE
+            cur.execute(
+                "SELECT n.nspname, c.relname, c.relkind FROM pg_class c "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                f"WHERE c.relkind IN ({kinds}) AND NOT c.relispartition AND {_USER_SCHEMAS} "
+                "ORDER BY n.nspname <> %(own)s, n.nspname, c.relname",
+                {"own": own},
+            )
+            while rows := cur.fetchmany(TABLES_AT_ONCE):
+                yield [DbObject(s, n, _RELATIONS[k]) for s, n, k in rows]
 
     def columns(self, obj: DbObject) -> list[TableColumn]:
         if obj.type not in _WITH_COLUMNS:
