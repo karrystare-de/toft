@@ -21,6 +21,8 @@ function labPage(open: Document[] = [], { alone = false } = {}) {
   const heard: Record<string, Heard> = {}
   const told: [message: unknown, to: string][] = []
   const opened = vi.fn(() => null)
+  const sent = vi.fn((asked: Request | string) => Promise.resolve(new Response(typeof asked === 'string' ? asked : asked.url)))
+  const turning: (() => void)[] = []
   const around = { postMessage: (message: unknown, to: string) => { told.push([message, to]) } }
   const shell = {
     currentWidget: open[0] ? { context: open[0], activate: vi.fn() } : null,
@@ -30,6 +32,8 @@ function labPage(open: Document[] = [], { alone = false } = {}) {
     location: { href: 'http://127.0.0.1:8701/lab/tree/a.ipynb' },
     jupyterapp: { shell },
     open: opened,
+    fetch: sent,
+    matchMedia: (query: string) => ({ addEventListener: (type: string, run: () => void) => { if (`${type} ${query}` === 'change (prefers-color-scheme: dark)') turning.push(run) } }),
     addEventListener: (type: string, run: Heard, capture?: boolean) => { heard[type] = run; if (type === 'keydown') expect(capture).toBe(true) },
     HTMLElement: Thing,
   }
@@ -44,7 +48,7 @@ function labPage(open: Document[] = [], { alone = false } = {}) {
     return event.preventDefault.mock.calls.length === 1 && event.stopImmediatePropagation.mock.calls.length === 1
   }
   const say = (data: unknown, from: unknown = around, origin = CONSOLE) => heard.message?.({ data, source: from, origin })
-  return { page: page as unknown as Window, shell, told, heard, press, say, opened, document, open }
+  return { page: page as unknown as Window, shell, told, heard, press, say, opened, sent, turning, document, open }
 }
 beforeEach(() => { vi.useFakeTimers() })
 const said = ({ told }: { told: [unknown, string][] }) => told.map(([message]) => message)
@@ -284,6 +288,48 @@ it('a tab opened without an address, which a frame of the console can’t have, 
   }
   lab.page.open('/lab/tree/b.ipynb', '_blank')
   expect(lab.opened).toHaveBeenLastCalledWith('/lab/tree/b.ipynb', '_blank')
+})
+
+describe('its theme, which goes with the look of the console', () => {
+  const THEMES = 'http://127.0.0.1:8701/lab/api/settings/@jupyterlab/apputils-extension:themes'
+  const write = (raw: string, to = THEMES) => new Request(to, { method: 'PUT', body: JSON.stringify({ raw }) })
+  // as JupyterLab 4.7 writes one: with its schema's words over it
+  const TURNED = '{\n    // Theme\n    // @jupyterlab/apputils-extension:themes\n\n    // Selected Theme\n    "theme": "JupyterLab Dark"\n}'
+  it.each([['in the console', false], ['in a tab of its own', true]])('%s is not written into its owner’s settings as the look changes: nobody picked it', async (_, alone) => {
+    const lab = labPage([], { alone })
+    for (const turn of lab.turning) turn()
+    const said = await lab.page.fetch(write(TURNED))
+    expect([said.status, lab.sent.mock.calls.length]).toEqual([204, 0]) // what JupyterLab takes for written
+    await lab.page.fetch(write(TURNED)) // the next is somebody's
+    expect(lab.sent).toHaveBeenCalledOnce()
+  })
+  it('is not written either when it is said to be fetched with its signs covered, or beside what its owner did pick', async () => {
+    const lab = labPage()
+    lab.turning[0]?.()
+    expect((await lab.page.fetch(write('{"overrides": {"code-font-size": "15px"}, "adaptive-theme": true, "theme": "JupyterLab Light"}', `${THEMES.replace(':themes', '%3Athemes')}?1767`))).status).toBe(204)
+    expect(lab.sent).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['a theme that is picked, as no look changed', false, write(TURNED)],
+    ['a theme that is picked just after: JupyterLab stops following then', true, write('{"adaptive-theme": false, "theme": "JupyterLab Dark"}')],
+    ['the size of its letters', true, write('{"overrides": {"code-font-size": "15px"}}')],
+    ['a setting of another part', true, write('{"theme": "x"}', 'http://127.0.0.1:8701/lab/api/settings/@jupyterlab/terminal-extension:plugin')],
+    ['what it reads', true, new Request(THEMES)],
+    ['an address alone', true, THEMES],
+  ])('goes out as it is: %s', async (_, turns, asked) => {
+    const lab = labPage()
+    if (turns) for (const turn of lab.turning) turn()
+    expect((await lab.page.fetch(asked)).status).toBe(200)
+    expect(lab.sent).toHaveBeenCalledWith(asked)
+    if (typeof asked !== 'string') expect(asked.bodyUsed).toBe(false)
+  })
+  it('is somebody’s again once JupyterLab had the time to come to it', async () => {
+    const lab = labPage()
+    lab.turning[0]?.()
+    vi.advanceTimersByTime(11_000)
+    await lab.page.fetch(write(TURNED))
+    expect(lab.sent).toHaveBeenCalledOnce()
+  })
 })
 
 it('in a tab of its own JupyterLab’s page is as it always is', () => {

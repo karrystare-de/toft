@@ -2,13 +2,36 @@
 // JupyterLab's own. The console's page is around it, on another address: neither can look into the
 // other, so they tell each other what they must, in messages (`src/screens/notebooks/frames.ts`).
 //
-// It hands over the few keys that are the console's everywhere, and leaves every other one to
-// JupyterLab, which it keeps from taking the keyboard while the reader is elsewhere. It says which
-// notebook is in front, what is open and what of it is not saved, so that the console can show that
-// notebook's jobs, and ask before anything is lost. It says so to the console's address alone, and
-// does nothing for any other page. What runs here could say the same, as the output of a cell does:
-// the console takes nothing from it but these keys and names.
+// It keeps JupyterLab from writing the console's look down as its owner's own pick of a theme. It hands
+// over the few keys that are the console's everywhere, and leaves every other one to JupyterLab, which it
+// keeps from taking the keyboard while the reader is elsewhere. It says which notebook is in front, what is
+// open and what of it is not saved, so that the console can show that notebook's jobs, and ask before
+// anything is lost. It says so to the console's address alone, and says nothing in any other page. What runs
+// here could say the same, as the output of a cell does: the console takes nothing from it but these keys and names.
 (() => {
+  // -- its theme
+
+  /** JupyterLab goes with the console's look by itself (`toft.console.labs`), and as that changes it also writes
+   * the theme that it takes into its settings, where a theme is its owner's own pick. Nobody picked this
+   * one, so it is not sent. JupyterLab reads its settings again after each change: it finds them as they were,
+   * and has the theme all the same. One that is picked in its menu says that it follows no more. */
+  const THEMES = /\/api\/settings\/@jupyterlab\/apputils-extension(:|%3A)themes(\?|$)/i
+  const COMES_TO_IT = 10_000 // ms: as long as a busy page may take
+  let turned = -Infinity
+  const looks = window.matchMedia('(prefers-color-scheme: dark)')
+  looks.addEventListener('change', () => { turned = Date.now() }) // the first that is told: JupyterLab asked later
+  const isTurn = async (asked) => {
+    if (Date.now() - turned > COMES_TO_IT || asked?.method !== 'PUT' || !THEMES.test(asked.url)) return false
+    const { raw } = await asked.clone().json()
+    return /"theme"\s*:/.test(raw) && !/"adaptive-theme"\s*:\s*false/.test(raw)
+  }
+  const { fetch } = window
+  window.fetch = async (...asked) => {
+    if (!await isTurn(asked[0])) return fetch.apply(window, asked)
+    turned = -Infinity
+    return new Response(null, { status: 204 })
+  }
+
   const CONSOLE = document.currentScript.dataset.console
   const LOOK = 500 // ms
   const around = window.top
