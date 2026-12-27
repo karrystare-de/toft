@@ -278,8 +278,7 @@ export function openDrawing({ box, names, isDark, wheel, pressed, opened, over, 
         cy.style(styleOf(drawnIn))
         cy.elements().forEach((one) => { one.data(inks(one.data('name'))) })
       })
-      drawAtOnce(cy)
-      write()
+      drawAtOnce(cy) // and the names with it (`render`)
     },
     light(now, at, mouse) {
       const same = now === lit

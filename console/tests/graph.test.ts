@@ -673,6 +673,20 @@ describe('screen 13', () => {
     expect(drawing().shown).toHaveLength(1)
     pick('')
   })
+  it('opens in the look that the page has, and hears nothing of paper once it is left', async () => {
+    const heard = new Map<string, Set<unknown>>()
+    const [add, remove] = [window.addEventListener.bind(window), window.removeEventListener.bind(window)]
+    vi.spyOn(window, 'addEventListener').mockImplementation((...given: Parameters<typeof add>) => { heard.set(given[0], (heard.get(given[0]) ?? new Set()).add(given[1])); add(...given) })
+    vi.spyOn(window, 'removeEventListener').mockImplementation((...given: Parameters<typeof remove>) => { heard.get(given[0])?.delete(given[1]); remove(...given) })
+    const written = document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'color-scheme', content: 'dark' })) // as the server does
+    const page = await show()
+    expect([drawing().opening.isDark, drawing().calls]).toEqual([true, []])
+    const paper = () => ['beforeprint', 'afterprint'].map((name) => heard.get(name)?.size)
+    expect(paper()).toEqual([1, 1])
+    await page.click(page.the('nav a', 'Tasks'))
+    expect([page.all('.graph').length, paper()]).toEqual([0, [0, 0]])
+    written.remove()
+  })
   it('zooms and fits by its buttons, and says how large it is', async () => {
     const page = await show()
     await page.press('Alt+P')

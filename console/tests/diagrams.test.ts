@@ -421,6 +421,13 @@ describe('in a text', () => {
     await turn('light')
     await vi.waitFor(() => { expect(all()).toEqual(light) })
     expect([last().asked.length, typed]).toEqual([2, 0])
+    const told = vi.spyOn(view, 'dispatch')
+    await turn('dark')
+    expect(told).toHaveBeenCalled()
+    editor?.close()
+    told.mockClear()
+    await turn('light')
+    expect(told).not.toHaveBeenCalled() // one that is closed hears of no look
     place.remove()
   })
   it('one that is being typed keeps its last picture, with what is wrong under it', async () => {

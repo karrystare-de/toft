@@ -88,6 +88,8 @@ describe('Ctrl+K', () => {
     await later(400)
     expect([look(), page.all('.palette').length, location.pathname]).toEqual(['dark', 0, '/l/acme/runs'])
     expect(sent(page)).toEqual([{ folded: 'yes' }, { look: 'dark' }])
+    await ask(page, 'look')
+    expect(doIt(page).filter((line) => line.endsWith('on now'))).toEqual([expect.stringMatching(/^Look: dark/)])
   })
 })
 
@@ -119,6 +121,20 @@ describe('what the server says of it, as it is asked now and again', () => {
     page.answers['/api/start'] = { ...START, look: 'light' }
     await later(61_000)
     expect(look()).toBe('light') // and the next one counts again
+  })
+  it('is older too than one that was kept while it was asked, though that was picked before', async () => {
+    let [answer, kept]: ((said: object) => void)[] = []
+    const page = await open('/l/acme/runs', { ...saying(''), [`POST ${KEPT}`]: () => new Promise<object>((done) => { kept = done }) })
+    page.answers['/api/start'] = () => new Promise<object>((done) => { answer = done })
+    await later(29_000)
+    await press(page, 'Dark')
+    await later(2000) // it is on its way as the question goes out
+    expect([typeof answer, typeof kept]).toEqual(['function', 'function'])
+    kept?.({})
+    await settled()
+    answer?.({ ...START, look: '' })
+    await settled()
+    expect(look()).toBe('dark')
   })
   it('counts for nothing as long as what was picked here could not be kept', async () => {
     const page = await open('/l/acme/runs', { ...saying(''), [`POST ${KEPT}`]: refused(500, 'CATALOG_BUSY', 'locked', 'Wait.') })
@@ -191,6 +207,14 @@ describe('another tab', () => {
     tab?.onmessage?.()
     await settled()
     expect([look(), tab?.said.length]).toEqual(['light', 1])
+  })
+  it('is told of one that is picked as the page is left, which goes out with its last word', async () => {
+    vi.stubGlobal('BroadcastChannel', Tabs)
+    const page = await open('/l/acme/runs')
+    await press(page, 'Dark')
+    window.dispatchEvent(new Event('pagehide'))
+    await settled()
+    expect([sent(page), Tabs.open[0]?.said]).toEqual([[{ look: 'dark' }], [null]])
   })
   it('hears nothing of one that could not be kept', async () => {
     vi.stubGlobal('BroadcastChannel', Tabs)
