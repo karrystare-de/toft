@@ -20,7 +20,7 @@ import { humanSize } from '../../size'
 import { visible } from '../../text'
 import type { Told } from '../../undos'
 import { many } from '../lakes/words'
-import { closed, labs, show } from '../notebooks/frames'
+import { show } from '../notebooks/frames'
 import AnswerField from './AnswerField.vue'
 import { ANSWERS, FROM, type Given, type Made, openNext, type Param, type Problem, type Source, useLook } from './newone'
 
@@ -120,9 +120,7 @@ const make = () => alone(async () => {
     const undo = savedUndo(keeper, sent, made, () => undefined)
     show(level, made.notebook)
     changed(saidOf(made.notebook), { ...undo, back: async (step) => {
-      if (labs.get(level)?.unsaved.includes(made.notebook)) throw new Failure(WRITTEN)
       const more = await undo.back(step)
-      closed(level, made.notebook)
       if (router.currentRoute.value.path === pageIn(level, 'notebooks')) {
         openNext(level)
         await router.push(pageIn(level, 'pipelines'))
@@ -135,10 +133,6 @@ const make = () => alone(async () => {
   }
 })
 const saidOf = (notebook: string) => `Made notebooks/${notebook}. No pipeline is saved, and nothing ran.`
-const WRITTEN: Issue = {
-  code: 'CHANGED_SINCE', message: 'it has changes in JupyterLab that are not saved, so it stays',
-  hint: 'Save it there to keep them. Or close it there without them, and press Undo again.',
-}
 /** It was refused; or its answer alone was lost, and the draft says that it was made. */
 async function notMade(why: Failure, saves: NonNullable<ReturnType<Draft['saves']>>): Promise<void> {
   if (await saves.over(isNotRun(why) ? null : false)) {

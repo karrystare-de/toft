@@ -141,6 +141,53 @@ def test_undo_leaves_one_that_was_changed_since(made):
     assert path.exists()
 
 
+def test_undo_leaves_one_that_is_open_with_cells_that_are_not_saved(made, notebook_machine):
+    """The page that asks says what it knows of its own JupyterLab, and JupyterLab how many pages
+    have it open: another page is asked by nobody, so that takes a second press."""
+    ((run,), path) = made.post(NEW, TYPED).json()["runs_made"], notebooks() / "orders_month.ipynb"
+    with inline_session("acme") as s:
+        ok(s.dispatch("notebook.start"))
+    pages = notebook_machine.jupyter.pages
+    book = "orders_month.ipynb"
+
+    def press(**said: Any) -> tuple[int, str | None]:
+        reply = made.post(f"{ACME}changes/{run['run_id']}/undo", said)
+        error = reply.json().get("error") or {}
+        assert not error.get("over")  # it goes once it is saved or closed there
+        return reply.status, error.get("code")
+
+    pages[book] = 1
+    assert press() == (409, "NOTEBOOK_OPEN")
+    unsaved = {"open": [book, "a.ipynb"], "unsaved": [book]}
+    assert press(lab=unsaved) == (409, "NOTEBOOK_UNSAVED")
+    assert press(lab=unsaved, sure=True) == (409, "NOTEBOOK_UNSAVED")  # its reader can see it there
+    pages[book] = 2
+    saved = {"open": [book], "unsaved": ["a.ipynb"]}
+    assert press(lab=saved) == (409, "NOTEBOOK_OPEN")
+    assert path.exists()
+    pages[book] = 1
+    assert press(lab=saved) == (200, None)
+    assert not path.exists()
+
+
+def test_undo_takes_one_that_is_open_elsewhere_with_a_second_press(made, notebook_machine):
+    (run,) = made.post(NEW, TYPED).json()["runs_made"]
+    with inline_session("acme") as s:
+        ok(s.dispatch("notebook.start"))
+    notebook_machine.jupyter.pages["orders_month.ipynb"] = 1
+    back = made.post(f"{ACME}changes/{run['run_id']}/undo", {"sure": True})
+    assert (back.status, back.json()["notebook"]) == (200, "orders_month.ipynb")
+    assert not (notebooks() / "orders_month.ipynb").exists()
+
+
+@pytest.mark.parametrize("lab", [7, [], {"open": "a.ipynb"}, {"open": [1], "unsaved": []}])
+def test_undo_takes_only_names_of_what_is_open(made, lab):
+    (run,) = made.post(NEW, TYPED).json()["runs_made"]
+    back = made.post(f"{ACME}changes/{run['run_id']}/undo", {"lab": lab})
+    assert (back.status, back.json()["error"]["code"]) == (400, "INVALID_REQUEST")
+    assert (notebooks() / "orders_month.ipynb").exists()
+
+
 def test_personal_has_its_own_and_an_archived_tenant_none(made):
     personal = "/api/levels/personal/pipelines/new?name=mine"
     (lakeless,) = made.get(personal).json()["problems"]

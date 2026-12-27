@@ -21,7 +21,9 @@ interface Lab {
   readonly frame: number
   /** The notebook in front, by its path in the level's folder. */
   notebook: string | null
-  /** What is open and has changes that are not saved. */
+  /** What is open there, by the same paths. */
+  open: string[]
+  /** What of it has changes that are not saved. */
   unsaved: string[]
   /** Whether JupyterLab's own page is there, and hears what it is told. */
   isUp: boolean
@@ -62,7 +64,7 @@ export function follow(level: string, server: Server | null, through: string): v
   if (lab && lab.of === of && !lab.isCut) return
   if (lab?.unsaved.length) {
     if (of) lab.of = of
-  } else if (of) labs.set(level, { of, through, isCut: false, frame: (made += 1), notebook: null, unsaved: [], isUp: false, notOpened: null })
+  } else if (of) labs.set(level, { of, through, isCut: false, frame: (made += 1), notebook: null, open: [], unsaved: [], isUp: false, notOpened: null })
   else labs.delete(level)
 }
 
@@ -153,6 +155,7 @@ export function heard({ data, origin, source }: MessageEvent): void {
   if (key) void press(level, key)
   else if (data.keys === 'Alt+E') places.get(level)?.leave()
   if ('unsaved' in data) {
+    lab.open = namesIn(data.open)
     lab.unsaved = namesIn(data.unsaved)
     lab.notebook = namesIn([data.notebook])[0] ?? null
     lab.isUp = true

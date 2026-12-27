@@ -22,11 +22,13 @@ from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
+from toft.core.paths import same_name_key
 
 UNDO_FOR = timedelta(hours=1)  # as the modules have it
 CHANGED = ("success", "partial")  # how a run that changed something ended
 SET_WORDS, UNDO_WORDS = "tenant.set_promote_words", "tenant.undo_settings"
 TRASH = "storage.trash"
+NOTEBOOK_TRASH = "notebook.trash"
 NAMED = 10  # as many changes as Ctrl+Z goes back through say what they were of by its name
 AT_ONCE = 200  # runs that one press takes back: as many files as are added at once, and more
 
@@ -145,11 +147,38 @@ def _undo_here(asked: Action, run_id: str) -> Report:
     backs, read = asked.backs, reads_in(asked.session)
     report: Report = {}
     for operation, params in backs.calls(run_id, read):
+        if operation == NOTEBOOK_TRASH:
+            params |= _in_jupyterlab(asked, params["notebook"])
         if backs.waits(run_id):
             return {"started": asked.start(operation, params, new_id()).id}
         report = asked.do(operation, from_cli=False, **params)
     backs.taken_back(run_id, read)
     return report
+
+
+def _in_jupyterlab(asked: Asked, notebook: str) -> Report:
+    """What the page that asks says of a notebook that goes, from the JupyterLab in it (`lab`): what
+    is open there, and what of that has cells that are not saved. It knows of no other page, so
+    JupyterLab is asked how many have it open. One more than this keeps the notebook, until the
+    reader presses again (`sure`)."""
+    said = asked.given.get("lab", {})
+    is_open, is_unsaved = (_names(notebook, said, one) for one in ("open", "unsaved"))
+    if is_unsaved:  # also when it is pressed again: its reader has it before them
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "NOTEBOOK_UNSAVED",
+            "it has changes in JupyterLab that are not saved, so it stays",
+            "Save it there to keep them. Or close it there without them, and press Undo again.",
+        )
+    return {"saved_in": int(is_open), "while_open": asked.given.get("sure") is True}
+
+
+def _names(notebook: str, lab: Any, which: str) -> bool:
+    """Whether the notebook is among those that the page names."""
+    its = lab.get(which, []) if isinstance(lab, dict) else None
+    if not isinstance(its, list) or not all(isinstance(one, str) for one in its):
+        raise invalid("`lab` names what is open in JupyterLab, and unsaved", "Reload the page.")
+    return same_name_key(notebook) in map(same_name_key, its)
 
 
 def _undo_there(asked: Action, run_id: str) -> Report:
@@ -224,7 +253,7 @@ def _of_trash(asked: Asked) -> Iterable[str]:
 
 ROUTES = (
     Route("GET", "changes", changes),
-    Route("POST", "changes/{run_id}/undo", undo, takes=("with",)),
+    Route("POST", "changes/{run_id}/undo", undo, takes=("with", "lab", "sure")),
     # of a tenant itself, which is in no level
     Route("POST", "tenants/changes/{run_id}/undo", undo, of="tenants"),
 )

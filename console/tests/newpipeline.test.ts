@@ -272,10 +272,11 @@ describe('what was typed', () => {
 })
 
 describe('its notebook in JupyterLab', () => {
-  /** JupyterLab of acme, as its page says it is. */
-  async function made(unsaved: string[] = []) {
+  const BOOK = 'orders_month.ipynb'
+  /** JupyterLab of acme, with its notebook open there. */
+  async function made(unsaved: string[] = [], more: Answers = {}) {
     const { running } = REAL.notebooks
-    const page = await show({ [`${AT}/notebooks`]: running, [`${AT}/notebooks/beside`]: { session: null, jobs: [], others: [] } })
+    const page = await show({ [`${AT}/notebooks`]: running, [`${AT}/notebooks/beside`]: { session: null, jobs: [], others: [] }, ...more })
     await fill(page)
     await page.press('Ctrl+Enter')
     await later(500)
@@ -283,26 +284,54 @@ describe('its notebook in JupyterLab', () => {
     const frame = page.all<HTMLIFrameElement>('iframe.lab')[0] as HTMLIFrameElement
     const inner = { src: 'http://127.0.0.1:8701/lab', contentWindow: { postMessage: vi.fn() }, blur: vi.fn(), focus: vi.fn() }
     Object.defineProperty(frame, 'contentDocument', { configurable: true, value: { querySelector: () => inner } })
-    window.dispatchEvent(Object.assign(new Event('message'), { data: { toft: 'lab', unsaved, notebook: null }, origin: 'http://127.0.0.1:8701', source: inner.contentWindow }))
+    window.dispatchEvent(Object.assign(new Event('message'), { data: { toft: 'lab', open: [BOOK, 'a.ipynb'], unsaved, notebook: null }, origin: 'http://127.0.0.1:8701', source: inner.contentWindow }))
     await later(100)
     return { page, told: () => inner.contentWindow.postMessage.mock.calls.map(([said]) => said as object) }
   }
+  const undo = async (page: ShownPage) => { await page.press('Ctrl+Z'); await later(300) }
+  const undos = (page: ShownPage) => page.of('/undo', 'POST').map(({ body }) => body)
+  /** The console that made it: it lists that, and takes it back as `back` says. */
+  const making = (back: () => unknown) => {
+    const { runs_made } = undoneBy(back, { operation: 'pipeline.new' })
+    return { [`POST ${AT}/pipelines/new`]: () => ({ ...MADE, runs_made }), [`${AT}/changes`]: () => ({ changes: runs_made }) }
+  }
   it('is opened there, and closed again with Undo', async () => {
-    const { page, told } = await made()
-    expect(told()).toEqual([{ toft: 'console', open: 'orders_month.ipynb' }])
-    await page.press('Ctrl+Z')
-    await later(300)
-    expect(told().at(-1)).toEqual({ toft: 'console', close: 'orders_month.ipynb' })
-    expect(page.of('/undo', 'POST')).toHaveLength(1)
+    const { page, told } = await made([], making(() => ({ notebook: BOOK })))
+    expect(told()).toEqual([{ toft: 'console', open: BOOK }])
+    await undo(page)
+    expect(undos(page)).toEqual([{ lab: { open: [BOOK, 'a.ipynb'], unsaved: [] } }])
+    expect(told().at(-1)).toEqual({ toft: 'console', close: BOOK })
   })
-  it('stays with something written in it that is not saved: Undo says so and does nothing', async () => {
-    const { page, told } = await made(['orders_month.ipynb'])
-    await page.press('Ctrl+Z')
-    await later(300)
+  it('stays with something written in it that is not saved, however often Undo is pressed', async () => {
+    const { page, told } = await made([BOOK], making(() => refused(409, 'NOTEBOOK_UNSAVED', 'it has changes in JupyterLab that are not saved, so it stays', 'Save it there.')))
+    await undo(page)
     expect(noticed(page)).toContain('has changes in JupyterLab that are not saved, so it stays')
-    expect(page.of('/undo', 'POST')).toEqual([])
+    await undo(page)
+    expect(undos(page)).toEqual(Array.from({ length: 2 }, () => ({ lab: { open: [BOOK, 'a.ipynb'], unsaved: [BOOK] } })))
     expect(told().some((said) => 'close' in said)).toBe(false)
     expect(location.pathname).toBe('/l/acme/notebooks')
+  })
+  it('stays when another page has it open, until Undo is pressed again', async () => {
+    const back = vi.fn<() => unknown>(() => refused(409, 'NOTEBOOK_OPEN', 'orders_month.ipynb is open in JupyterLab, where cells of it may not be saved', 'Look there first.'))
+    const { page, told } = await made([], making(back))
+    await undo(page)
+    expect(noticed(page)).toMatch(/may not be saved\. Look there first\. Ctrl\+Z again undoes it all the same\./)
+    expect(told().some((said) => 'close' in said)).toBe(false)
+    back.mockReturnValue({ notebook: BOOK })
+    await undo(page)
+    expect(undos(page).at(-1)).toMatchObject({ sure: true })
+    expect(noticed(page)).toContain('Undone')
+    expect(told().at(-1)).toEqual({ toft: 'console', close: BOOK })
+  })
+  it('is known to be open by a page that did not make it, too', async () => {
+    const { page, told } = await made()
+    const at = new Date(Date.now() + 1000).toISOString()
+    page.answers[`${AT}/changes`] = { changes: [{ run_id: 'OLD', operation: 'pipeline.new', about: 'a.ipynb', at, undoable: true }] }
+    page.answers[`POST ${AT}/changes/OLD/undo`] = { notebook: 'a.ipynb' }
+    await later(7000)
+    await undo(page)
+    expect(page.of('/OLD/undo', 'POST').map(({ body }) => body)).toEqual([{ lab: { open: [BOOK, 'a.ipynb'], unsaved: [] } }])
+    expect(told().at(-1)).toEqual({ toft: 'console', close: 'a.ipynb' })
   })
 })
 

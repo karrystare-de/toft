@@ -8176,8 +8176,8 @@ whatever ends it.
   - **The page around it**: `/lab/LEVEL`, of the console's own address, frames that port and nothing
     else, so the console's policy names no port (see "Security").
   - **What the two pages tell each other**: a script that the server puts into JupyterLab's page says
-    which notebook is in front and what is not saved, and hands over the console's keys: `Ctrl+K`,
-    `Ctrl+Shift+Space`, `Alt+1` to `Alt+9`, `F1`, and `Alt+E`, which leaves the frame. Every other key is
+    which notebook is in front, what is open and what of it is not saved, and hands over the console's
+    keys: `Ctrl+K`, `Ctrl+Shift+Space`, `Alt+1` to `Alt+9`, `F1`, and `Alt+E`, which leaves the frame. Every other key is
     JupyterLab's. It can come from a cell too, so the console takes nothing else from it. The console
     has it save, and open or close a notebook that a page has made *(ticket 141)*.
   - **It stays while the console's page does**: a level that is left keeps its frame, hidden and out
@@ -8193,7 +8193,8 @@ whatever ends it.
     (`NOTEBOOK_SILENT`), and Stop ends its process.
 - **A notebook that toft writes** *(ticket 141)*. `notebook.write` takes the cells from another module
   and makes a file that JupyterLab saves again as it is, byte for byte: opening it is no change. It never
-  writes over a file. `notebook.trash` puts one into the trash. Both are for a module or the console to
+  writes over a file. `notebook.trash` puts one into the trash, and refuses one that is open in JupyterLab
+  (`NOTEBOOK_OPEN`), unless its caller says that nothing in it is unsaved, or that it goes all the same. Both are for a module or the console to
   ask for, and no command.
 - **VS Code.** `notebook.open --vscode` (and a console button) opens the tenant's `notebooks`
   scope in VS Code, with main's Python as the kernel and the tenant set. Both editors work on
@@ -9316,7 +9317,9 @@ table, a dry run, and the save. The source is a saved query with a profile, or a
   personal's) is refused, with what to write by hand.
 - **Production is said before and after.** A profile of `prod` is allowed. The form says that the notebook
   opens a session of `prod` and that its dry run reads it, the notebook's first text says it, and
-  `toft.init(environment="prod")` stands in its first cell. An environment is written out for every
+  `toft.init(environment="prod")` stands in its first cell. `toft pipeline new` says it on stderr before
+  the notebook is made, with every flag given too, and its answer has it as a warning (`PRODUCTION`),
+  `environment` and `production`; a terminal's question names each profile's environment. An environment is written out for every
   profile that has one *(call)*.
 - **Nothing is written over.** The name must be free as a pipeline and as a notebook, in any case of its
   letters; the file is made in one step that fails when there is one. A table that is there is no
@@ -9330,8 +9333,17 @@ table, a dry run, and the save. The source is a saved query with a profile, or a
 - **Then the Notebooks screen has it in front**, and starts JupyterLab when none runs. Without JupyterLab the
   screen says so, and that the notebook is made.
 - **Undo** puts the notebook into the trash and has the form back as it was. One that was changed since stays
-  (`CHANGED_SINCE`), also one with something in JupyterLab that is not saved. One that goes is closed
-  there, with the kernel that JupyterLab started for it.
+  (`CHANGED_SINCE`). One that goes is closed in JupyterLab, with the kernel that JupyterLab started for it.
+- **What is typed in JupyterLab and not saved is in no file**, so only the page that has the notebook open
+  knows of it. The page that asks for an undo says what is open and not saved in its own JupyterLab, and
+  such a notebook stays however often Undo is pressed (`NOTEBOOK_UNSAVED`). Of every other page
+  JupyterLab itself is asked: it says how many have the notebook open. When there is one that the asking
+  page does not know of (another tab, another browser), or JupyterLab gives no answer, the first press is
+  refused and says why (`NOTEBOOK_OPEN`), and the second takes the notebook all the same *(owner)*. Every
+  way to undo it asks this: `Ctrl+Z`, the notice, and Undo on the page of its run, after a reload too.
+- **What can't be known** *(owner)*: cells that are not saved in VS Code, and in a JupyterLab page where the
+  notebook has no kernel. Neither tells anyone. There Undo puts the file into the trash, and what is
+  typed stays in that window, which can save it as a file again.
 - **Personal and each tenant have it;** an archived tenant and Global have not.
 
 ### The Projects and Runtimes screens *(ticket 50)*

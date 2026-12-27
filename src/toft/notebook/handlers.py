@@ -20,6 +20,7 @@ from toft.contracts import Issue
 from toft.core import jupyter
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params
+from toft.core.paths import same_name_key
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext, read_tenants, toft_home
 from toft.dispatch import DoctorNote, Handler, HandlerContext, Outcome, Request
@@ -83,6 +84,14 @@ class WriteParams(Params):
 class TrashParams(Params):
     notebook: str = field(
         metadata={"help": "A notebook in the folder, e.g. orders.ipynb.", "positional": True}
+    )
+    saved_in: int = field(
+        default=0,
+        metadata={"help": "How many pages of JupyterLab have it open with every cell saved."},
+    )
+    while_open: bool = field(
+        default=False,
+        metadata={"help": "Also when it is open in JupyterLab, where cells may not be saved."},
     )
 
 
@@ -541,7 +550,12 @@ def _opens_nothing() -> Issue:
 
 
 class Trash(_Notebook):
-    """Put a notebook into the trash, for the console's Undo of making one."""
+    """Put a notebook into the trash, for the console's Undo of making one.
+
+    What is typed in JupyterLab and not saved is in no file: only the page that has it open knows.
+    So one that is open in more pages than the caller knows to have it saved (`saved_in`) is left as
+    it is (NOTEBOOK_OPEN) unless `while_open`. JupyterLab tells of those with a kernel. One that is
+    open without, or in VS Code, is not known to be."""
 
     name = "notebook.trash"
     params_cls = TrashParams
@@ -555,8 +569,31 @@ class Trash(_Notebook):
         name = self.notebook(folder, p.notebook)
         if not registration.is_notebook(name):
             raise self.no_notebook(folder, p.notebook)
+        if not p.while_open:
+            self.refuse_open(name, p.saved_in)
         gone = self.context.dispatch("storage.trash", scope=SCOPE, path=name).report
         return self.synced(folder, {"notebook": name, "trash_id": gone["trash_id"]})
+
+    def refuse_open(self, name: str, saved_in: int) -> None:
+        for server in self.servers().running():
+            try:
+                pages = self.machine.processes.opened(server)
+            except (OSError, ValueError):
+                raise _maybe_open(
+                    f"JupyterLab gives no answer now, so toft can't tell whether {name} is open "
+                    "there with cells that are not saved",
+                    "Wait a moment, then try again.",
+                ) from None
+            its = same_name_key(name)
+            if sum(n for path, n in pages.items() if same_name_key(path) == its) > saved_in:
+                raise _maybe_open(
+                    f"{name} is open in JupyterLab, where cells of it may not be saved",
+                    "Look there first, in each tab: what is not saved would be lost.",
+                )
+
+
+def _maybe_open(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.CONFLICT, "NOTEBOOK_OPEN", message, hint)
 
 
 HANDLERS = (Start, Stop, List, Reach, Open, Write, Trash, Doctor)

@@ -93,14 +93,14 @@ it('a key that is held down is handed over once, and never reaches JupyterLab', 
   expect(lab.told).toHaveLength(1)
 })
 
-it('it says which notebook is in front and what is not saved, and says it again only when that changes', () => {
+it('it says which notebook is in front, what is open and what is not saved, and says it again only when that changes', () => {
   const [a, b] = [file('q3/orders.ipynb'), file('notes.md', true)]
   const lab = labPage([a, b, b]) // one of them in two of its tabs
   vi.advanceTimersByTime(3000)
-  expect(said(lab)).toEqual([{ toft: 'lab', notebook: 'q3/orders.ipynb', unsaved: ['notes.md'] }])
+  expect(said(lab)).toEqual([{ toft: 'lab', notebook: 'q3/orders.ipynb', open: ['q3/orders.ipynb', 'notes.md'], unsaved: ['notes.md'] }])
   a.model.dirty = true
   vi.advanceTimersByTime(600)
-  expect(said(lab).at(-1)).toEqual({ toft: 'lab', notebook: 'q3/orders.ipynb', unsaved: ['q3/orders.ipynb', 'notes.md'] })
+  expect(said(lab).at(-1)).toEqual({ toft: 'lab', notebook: 'q3/orders.ipynb', open: ['q3/orders.ipynb', 'notes.md'], unsaved: ['q3/orders.ipynb', 'notes.md'] })
   lab.shell.currentWidget = { context: b, activate: vi.fn() } // a file that is no notebook
   vi.advanceTimersByTime(600)
   expect(said(lab).at(-1)).toMatchObject({ notebook: null })
@@ -193,7 +193,7 @@ it('the notebook in front is the one that shows, before the reader was in there'
   const shown = { context: lab.open[1], isVisible: true, activate: vi.fn() }
   Object.assign(lab.shell, { currentWidget: null, widgets: () => [{ context: lab.open[0], isVisible: false }, shown][Symbol.iterator]() })
   await vi.advanceTimersByTimeAsync(600)
-  expect(said(lab)).toEqual([{ toft: 'lab', notebook: 'shown.ipynb', unsaved: [] }])
+  expect(said(lab)).toEqual([{ toft: 'lab', notebook: 'shown.ipynb', open: ['behind.ipynb', 'shown.ipynb'], unsaved: [] }])
   lab.say({ toft: 'console', focus: true })
   expect(shown.activate).toHaveBeenCalledTimes(1)
 })

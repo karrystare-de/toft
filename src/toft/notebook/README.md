@@ -171,7 +171,7 @@ reports nothing. VS Code's missing `code` command is a note
 | `notebook.stop` | S0 | Stop the tenant's servers, and wait until they are gone; one that gives no answer is ended by its process. Says so when none runs. |
 | `notebook.open` | S1 | Open a notebook, or the folder, in JupyterLab in the browser; `--vscode`: the folder in VS Code on main's Python. |
 | `notebook.write` | S1 | Write a new notebook of given cells, for a module that lays one out (`toft pipeline new`); never over one that is there. No command. |
-| `notebook.trash` | S1 | Put a notebook into the trash, for the console's Undo of making one. Hidden. |
+| `notebook.trash` | S1 | Put a notebook into the trash, for the console's Undo of making one. One that is open in JupyterLab is `NOTEBOOK_OPEN`, but for `while_open`, or when no more pages have it open than `saved_in`. Hidden. |
 | `notebook.doctor` | S0 | Main's packages against the lock, and servers of archived tenants; needs no tenant. |
 
 Every one takes `--json`. Start and open are changes, so an archived tenant refuses them
@@ -185,6 +185,7 @@ stops it: stopping changes no data, so it is never refused.
 | `NOT_INSTALLED` | JupyterLab, or ipykernel (VS Code's kernel), is not in main; or VS Code's `code` is not on PATH. | `uv sync --extra main --extra notebook`; or install VS Code and its `code` command. |
 | `NOTEBOOK_FAILED` | JupyterLab stopped while starting (a port taken with `--port`, say). | The hint has the end of its log, the token redacted. |
 | `NOTEBOOK_SLOW` | JupyterLab did not answer within 120 s, or another start goes on for so long. | It may still start: `toft notebook list`. |
+| `NOTEBOOK_OPEN` | `notebook.trash` was asked for a notebook that JupyterLab has open, where cells may not be saved; or JupyterLab gives no answer, so nobody can tell. | Save or close it there, or ask with `while_open`. |
 | `NOTEBOOK_SILENT` | JupyterLab runs and does not answer now, so `start` and `open` start none beside it. | Wait a moment, or end it: `toft --tenant NAME notebook stop`. When toft can't tell whether that process is JupyterLab (one an older toft started), the hint names the process and the file to delete if it is another program's. |
 | `NOTEBOOK_NOT_FOUND` | `open` or `trash` names a notebook that is not in the folder. | The hint has the closest names and the folder's notebooks. |
 | `INVALID_PARAMS` | `start --port` outside 1-65535; `open --vscode` with a notebook. | Leave the port out for a free one; open the notebook from VS Code's explorer. |

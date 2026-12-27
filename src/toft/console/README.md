@@ -882,8 +882,11 @@ address for good, stop the console and delete `console.json`.
   says what is known of an answer, and what is wrong at its field, with a name that would do. The table
   follows the name until you change it, and one that is there gets more rows. For a profile of
   production it says that the notebook opens a session there. **Make the notebook** (`Ctrl`+`Enter`)
-  then opens it on Notebooks, and **Undo** puts it into the trash, unless something was written in it
-  since. `Esc` keeps what you typed. **Copy as command** (`Alt`+`G`) has `toft pipeline new` with the same.
+  then opens it on Notebooks, and **Undo** puts it into the trash. It stays when it was changed since, or
+  has cells in JupyterLab here that are not saved. When another tab or browser has it open, toft can't
+  tell whether something there is not saved: the first press says so, and the second takes it all the
+  same. toft doesn't see what is not saved in VS Code, or in a notebook that is open without a kernel.
+  `Esc` keeps what you typed. **Copy as command** (`Alt`+`G`) has `toft pipeline new` with the same.
 - **A pipeline's page** draws the steps of a revision as a diagram, as the last run left them: the rows
   of each step, how long it took, and the rules that rows broke. Pick another run above it, or a step in
   it for all there is to say of that step; the arrows go through the diagram. A run that failed opens
@@ -1580,7 +1583,9 @@ It is for the console's own page, which is built with it, and changes with it.
 | `LAST_TEXT_NOT_KEPT` (a warning) | It can't be kept at all. Look what is missing in the document, and type it again: then the warning goes. |
 | `TRASH_NOT_EMPTIED` (a warning) | Do what it says, then `toft docs gc` in that level. |
 | `STARTED_NOT_FOUND` | The console was started again, or 50 later calls ended: the call's run is in Runs and jobs. |
+| `NOTEBOOK_OPEN` | Undo of a new pipeline: another tab or browser has its notebook open in JupyterLab, or JupyterLab gives no answer. What is not saved there would be lost. Look there; Undo again takes it all the same. |
 | `NOTEBOOK_SILENT` | JupyterLab runs and does not answer now. Wait a moment, or press **Stop** on the Notebooks screen, which ends it. |
+| `NOTEBOOK_UNSAVED` | Undo of a new pipeline: its notebook has cells in JupyterLab here that are not saved, so it stays. Save it, or close it there without them. |
 | `NOTEBOOK_NOT_RUNNING` | JupyterLab ended meanwhile. **Start JupyterLab** on the Notebooks screen, or `toft --tenant NAME notebook start`. |
 | `NOT_INSTALLED` (Notebooks) | JupyterLab, or VS Code's `code` command, is not there: the hint has the command that installs it. |
 | `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |

@@ -158,3 +158,39 @@ def test_only_a_notebook_goes_to_the_trash(maker, scope, name):
     err(maker.dispatch("notebook.trash", notebook=name), "NOTEBOOK_NOT_FOUND")
     err(maker.dispatch("notebook.trash", notebook="../a.ipynb"), "PATH_OUTSIDE_SCOPE")
     assert len([p for p in scope.rglob("*") if p.is_file()]) == 2
+
+
+def test_one_that_is_open_in_jupyterlab_goes_only_when_it_is_said_again(maker, scope, lab):
+    """What is typed there and not saved is known to its page alone, and is lost with the file."""
+    ok(maker.dispatch("maker.ask", path="orders.ipynb"))
+    ok(maker.dispatch("notebook.start"))
+    lab.pages = {"q3/orders.ipynb": 1, "Orders.ipynb": 1}  # as the system calls the same file
+    error = err(maker.dispatch("notebook.trash", notebook="orders.ipynb"), "NOTEBOOK_OPEN")
+    assert "may not be saved" in error.message
+    assert (scope / "orders.ipynb").exists()
+    ok(maker.dispatch("notebook.trash", notebook="orders.ipynb", while_open=True))
+    assert not (scope / "orders.ipynb").exists()
+
+
+@pytest.mark.parametrize(("pages", "saved_in", "goes"), [
+    (1, 1, True), (2, 1, False), (0, 0, True), (1, 0, False),
+])  # fmt: skip
+def test_the_pages_that_are_known_to_have_it_saved_do_not_keep_it(
+    maker, scope, lab, pages, saved_in, goes
+):
+    ok(maker.dispatch("maker.ask", path="orders.ipynb"))
+    ok(maker.dispatch("notebook.start"))
+    lab.pages = {"orders.ipynb": pages}
+    result = maker.dispatch("notebook.trash", notebook="orders.ipynb", saved_in=saved_in)
+    assert result.ok is goes
+    assert (scope / "orders.ipynb").exists() is not goes
+
+
+def test_a_jupyterlab_that_gives_no_answer_may_have_it_open(maker, scope, lab):
+    ok(maker.dispatch("maker.ask", path="orders.ipynb"))
+    ok(maker.dispatch("notebook.start"))
+    lab.silent.add(77)
+    error = err(maker.dispatch("notebook.trash", notebook="orders.ipynb"), "NOTEBOOK_OPEN")
+    assert "no answer" in error.message
+    ok(maker.dispatch("notebook.trash", notebook="orders.ipynb", while_open=True))
+    assert not (scope / "orders.ipynb").exists()
