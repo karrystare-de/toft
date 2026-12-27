@@ -286,8 +286,8 @@ async function askOnce<T>(path: string, init: RequestInit): Promise<T> {
 }
 
 /** Told of each answer: what was changed for it is kept for Ctrl+Z (`undos.ts`). */
-let hear: (said: unknown) => void = () => undefined
-export const onAnswer = (told: typeof hear): void => { hear = told }
+const hear: ((said: unknown) => void)[] = []
+export const onAnswer = (told: (said: unknown) => void): void => { hear.push(told) }
 
 /** What the server said, or why it did not do it. `key`: that of the change it was asked for. One
  * that lets nobody in and was started again since then may have done it before. */
@@ -295,7 +295,7 @@ export function heard<T>(ok: boolean, said: unknown, key?: string): T {
   const error = ok ? undefined : (said as { error?: Issue } | null)?.error
   isThere.value = error?.code !== NOT_LET_IN.code
   if (ok) {
-    hear(said)
+    for (const told of hear) told(said)
     return said as T
   }
   if (error?.code === NOT_LET_IN.code) throw new Failure(key && isOfBefore(key) ? RESTARTED : NOT_LET_IN)

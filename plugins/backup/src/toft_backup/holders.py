@@ -71,8 +71,9 @@ def _sessions_and_jobs(context: HandlerContext) -> Iterator[Holder]:
 def _session(token: str, record: Mapping[str, Any] | None) -> Holder:
     """An open session by its `sessions.list` record; None when no record of it could be read."""
     fix = "Close each session where it runs: s.close(), or stop its kernel or program."
-    if record is None:
-        return Holder(f"session {token}", fix)
+    if record is None:  # a command's or the capture window's own, which is listed nowhere
+        window = "If toft's capture window is open, close it (Esc)."
+        return Holder(f"session {token}", f"{fix} {window}")
     process = f"(process {record['pid']})"
     if record["opened_by"] != "console":
         notebook = f" of notebook {record['notebook']}" if record["notebook"] else ""

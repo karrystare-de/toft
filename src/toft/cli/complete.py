@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from toft.api import command_groups
-from toft.cli.commands import SHORT, TOP_COMMANDS, short_for, top_command
+from toft.cli.commands import BESIDE, SHORT, TOP_COMMANDS, short_for, top_command
 from toft.cli.flags import (
     GLOBALS,
     PASS_ON,
@@ -202,7 +202,11 @@ def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) 
     if (command := top_command(rest[0])) is not None:
         return command.offered(rest[1:])
     if (short := short_for(rest[0], ops)) is not None:
-        return _for_operation(short, rest[1:], cur, prev, ops, finder)
+        beside = BESIDE.get(rest[0])
+        if beside is not None and (names := beside.offered(prev)):
+            return names
+        offered = _for_operation(short, rest[1:], cur, prev, ops, finder)
+        return [*offered, *beside.FLAGS] if beside is not None and cur.startswith("-") else offered
     if rest[0] not in tree:
         return []
     if len(rest) == 1:  # `fetch-many` is an alias of `fetch_many`: offered once a dash is typed
