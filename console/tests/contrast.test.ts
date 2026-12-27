@@ -157,6 +157,15 @@ describe('the names of the colours', () => {
     expect(poor(look, states.map((one) => [one, ring ?? '--ink'] as const), 3)).toEqual([])
     expect(poor(look, ring ? [[ring, '--ink']] : [], 3)).toEqual([])
   })
+  it('what is drawn stands on a ground of its own where the computer sets the colours (forced colours): a picture, a diagram, a graph', () => {
+    // the computer's ground may be black, and a picture that is drawn on nothing would be gone on it
+    const grounds: Record<string, string> = { '.picture img': 'background: var(--paper);', '.graph': 'background: var(--paper);', '.cm-shows-picture img': 'background-color: var(--paper);', '.cm-diagram img': 'background-color: var(--drawing);' }
+    for (const [of, ground] of Object.entries(grounds)) {
+      const body = [...inSheet, ...inEditor].filter((one) => one.of === of).map((one) => one.body).join(' ')
+      expect([of, body]).toEqual([of, expect.stringContaining('forced-color-adjust: none')])
+      expect([of, `${body};`]).toEqual([of, expect.stringContaining(ground)])
+    }
+  })
 })
 
 describe('the colours of the levels', () => {

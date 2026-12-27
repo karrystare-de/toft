@@ -104,7 +104,7 @@ export const look = EditorView.theme({
   '.cm-shows': { display: 'block', width: 'fit-content', maxWidth: '100%', padding: '4px 0 8px', color: 'var(--ink)' },
   '.cm-shows-card, .cm-shows-picture': { color: 'inherit !important', textDecoration: 'none' },
   // a picture is as it was made, and most that let the ground through were made for a light one
-  '.cm-shows-picture img': { colorScheme: 'light', backgroundColor: 'var(--paper)', display: 'block', maxWidth: '100%', maxHeight: '360px', border: '1px solid var(--line)', borderRadius: '6px' },
+  '.cm-shows-picture img': { colorScheme: 'light', forcedColorAdjust: 'none', backgroundColor: 'var(--paper)', display: 'block', maxWidth: '100%', maxHeight: '360px', border: '1px solid var(--line)', borderRadius: '6px' },
   '.cm-shows-card': { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--soft)', fontSize: '13px', lineHeight: '1.4' },
   '.cm-shows-card b': { overflowWrap: 'anywhere' },
   '.cm-shows-card > :last-child': { color: 'var(--muted)', whiteSpace: 'nowrap' },
