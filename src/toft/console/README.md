@@ -735,7 +735,8 @@ address for good, stop the console and delete `console.json`.
 - **The Scratch page** is what Queries (screen 21) opens with: SQL that has no name yet, "how many orders
   today?" for one. Each level has one, on its first tab. Pick what it runs on (`Alt`+`P`): a profile, or
   **The lakes**, whose tables are named `LAKE.TABLE`. Type, and press `Ctrl`+`Enter`: the statement at
-  the cursor runs, and its rows stand below. The box has every key of a query's (below). On the lakes
+  the cursor runs, and its rows stand below. The box has every key of a query's (below), and offers names
+  as you type (below, too). On the lakes
   an older version is a table of its own, in quotes: `select * from sales."orders@3"`
   ([dataset](../../../plugins/dataset/README.md)).
   - **It only reads.** Anything else is `READ_ONLY_SQL`, which says what changes data instead. On the
@@ -776,12 +777,43 @@ address for good, stop the console and delete `console.json`.
   It names the pipelines that run it, with the steps. So does the question before you rename, archive
   or supersede it: a pipeline finds a query by its name. The editor's keys stand under it:
   `Ctrl`+`/` comments lines in and out, `Ctrl`+`]` and `Ctrl`+`[` move lines in and out, `Enter`
-  keeps the indent, brackets and quotes close themselves, and `Tab` leaves the box.
+  keeps the indent, brackets and quotes close themselves, and `Tab` leaves the box, or takes the name
+  that is marked (see "Names as you type").
   **Save** (`Ctrl`+`S`) makes a new revision, and **Revisions** lists them with what each changed
   and shows what differs between any two, or in your edit (`Alt`+`W`). An earlier one can be made
   the latest again, with **Undo**. When another revision is the latest since your edit began, a new
   one or an earlier one again, the page says so, shows what changed, and saves over it only when you
   say so.
+- **Names as you type,** in every box you write SQL in: a query's, the form of a new one and the Scratch
+  page. Type two letters, or a dot behind a table or its alias (`o.`), and a list stands under the cursor.
+  `↓` marks a name, and `Enter` or `Tab` writes it. `Ctrl`+`Space` opens the list wherever the cursor is,
+  with the first name marked.
+  - **What you type stays what you typed.** Until you press `↓` or `Ctrl`+`Space` no name is marked, so
+    `Enter` starts a line and `Tab` leaves the box, as without a list. `Esc` closes the list, and nothing
+    else with it: a second `Esc` closes the form.
+  - **What is offered,** with what it is beside it: the SQL words and functions of the engine that is picked,
+    the tables and aliases of your text, the values it names (`:region`, never what you gave for one), and
+    the columns of the last result. On the lakes also every lake table of this level that is not in an
+    archived lake, and its columns with their types: first the tables that the text names already. A column
+    that two tables of the statement have goes with its table's name or alias (`o.customer_id`). On a
+    profile no table of the database is offered yet.
+  - **A few letters are enough.** `khach` finds `Tên khách`, also in capitals. A name that SQL would not read
+    as it stands is written in quotes. Nothing is offered inside a text or a comment, nor behind the dot of
+    something that the box doesn't know, such as a `WITH`. The list closes by itself at a word of SQL that
+    is typed out (`or`, `from`), unless one of your names begins so.
+  - **An older version** (`sales."orders@3"`) offers the columns that the table has now, and the list says so.
+  - **The line under the box** says what is known: "Names of 214 lake tables", or how far it is while the
+    console reads them, the first time in a level. The tables are offered at once then, and their columns
+    when all are read. A new table is offered within a minute, or when you come back to the page. No
+    database is asked for a name, and nothing is recorded in run history.
+  - **The columns of the last result** are offered as long as the box is on what the rows came from, also
+    after a run that was refused. Pick another profile and they are gone, as its tables have others; pick
+    the first again and they are back.
+  - **With an input method** that composes a word (Chinese, Japanese, the Vietnamese keyboard of Windows) the
+    list opens when the word is put in the text, with no name marked, and never while you compose it. One
+    that sends letters, as UniKey does, is like any keyboard. On some computers `Ctrl`+`Space` switches
+    the input method, and the page never hears it: two letters and `↓` do the same.
+  - A text of over 100,000 letters is offered nothing, and the line under the box says so.
 - **SQL you type is kept as you go,** two seconds after the last letter, as the query's draft: the line
   above the text says when, and `edited, not saved` stands beside the name, in the list too. It is
   there after a reload, a crash of the browser and a restart of the console. A save or **Discard the
@@ -1626,6 +1658,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text, in a session and a thread of its own |
 | `GET …/scratch`, `POST …/scratch` | `vault.list`: the profiles the Scratch page can run on. A page that has a `yes` posts it, and hears for how long it holds. No run |
 | `GET …/scratch/ran` | `runs.latest`, `runs.show`: the last texts that ran and have no name |
+| `GET …/scratch/names` | `dataset.tables`, `dataset.columns`, `storage.list`: the lake tables with their columns, all in one answer, or that they are the `same` as those of the `mark` it is given. `left` says how many are still to be read. No run |
 | `POST …/scratch/binds` | `db.screen`, which refuses what does more than read, then `query.binds`. No run |
 | `POST …/scratch/rows` | `db.fetch_many`, or `dataset.fetch_many` with no `profile`: the first rows, or the question about production with the id that the yes to it names; and the profile as it is now |
 | `POST …/scratch/ask_again` | none: the console ends the `yes` that it holds |

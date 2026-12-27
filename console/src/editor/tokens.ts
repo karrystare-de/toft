@@ -4,6 +4,9 @@
 
 type Kind = 'word' | 'name' | 'string' | 'comment' | 'other'
 export interface Token { kind: Kind; from: number; to: number }
+/** A longer text is not coloured, no statement of it is marked and no name is offered: all of it is
+ * read again at each letter. */
+export const COLOURED_MAX = 100_000
 
 interface Dialect {
   word: RegExp

@@ -3,7 +3,7 @@
 import { StateEffect, StateField, type Text } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView } from '@codemirror/view'
 import { type Statement, statementsOf } from './statements'
-import { type Token, tokensOf } from './tokens'
+import { COLOURED_MAX, type Token, tokensOf } from './tokens'
 
 type Kind = 'word' | 'text' | 'number' | 'bind' | 'comment'
 interface Piece { from: number; to: number; kind: Kind }
@@ -16,11 +16,8 @@ const WORDS = `
   then timestamp to trunc true unbounded union using values when where window with
 `.trim().split(/\s+/)
 const IS_WORD = new Set(WORDS)
-const BIND = /%\([A-Za-z_]\w*\)s|(?<!:):[A-Za-z_][\w$#]*/y
+export const BIND = /%\([A-Za-z_]\w*\)s|(?<!:):[A-Za-z_][\w$#]*/y
 const NUMBER = /\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y
-/** A longer text is not coloured, and no statement of it is marked: all of it is read again at each
- * letter. */
-export const COLOURED_MAX = 100_000
 
 /** The pieces of `sql` that have a colour, in order. */
 export function piecesOf(sql: string, engine: string, tokens: readonly Token[] = tokensOf(sql, engine)): Piece[] {
@@ -52,15 +49,17 @@ export const writtenFor = StateEffect.define<string>()
 interface Read {
   engine: string
   colours: DecorationSet
+  /** What it is made of; none when it is too long. */
+  tokens: readonly Token[]
   /** Null when the text is too long to be cut at each letter. */
   statements: readonly Statement[] | null
 }
 function readingOf(doc: Text, engine: string): Read {
-  if (doc.length > COLOURED_MAX) return { engine, colours: Decoration.none, statements: null }
+  if (doc.length > COLOURED_MAX) return { engine, colours: Decoration.none, tokens: [], statements: null }
   const sql = doc.toString()
   const tokens = tokensOf(sql, engine)
   return {
-    engine, statements: statementsOf(sql, engine, tokens),
+    engine, tokens, statements: statementsOf(sql, engine, tokens),
     colours: Decoration.set(piecesOf(sql, engine, tokens).map(({ from, to, kind }) => MARKS[kind].range(from, to))),
   }
 }
