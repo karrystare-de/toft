@@ -183,6 +183,15 @@ describe('a fix', () => {
     await press()
     expect(window.document.activeElement).toBe(page.the('.segment', 'Links'))
   })
+  it('gives it to the one behind the fixed one, and not to the first', async () => {
+    const { page } = await show(LIST)
+    const second = presses(page, 1)[0] as HTMLElement
+    second.focus()
+    await page.click(second)
+    await settled()
+    expect(list(page)).toHaveLength(2)
+    expect(focused()).toContain('Zebra')
+  })
   it('with a sign that may start code in it is the last by that list: together with the next it could end a link', async () => {
     const odd: Fix = { ...toOrders, link: '[[Or`ders|them]]', name: 'Or`ders' }
     const { page, view } = await show({ ...LIST, places: [wrong(4, '[[Ordrs|them]]', { fixes: [odd] }), wrong(20, '[[Ordrs|them]]', { fixes: [odd] })] })

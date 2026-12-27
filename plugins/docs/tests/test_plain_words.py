@@ -274,6 +274,9 @@ def test_and_stays_as_it_was_typed_when_the_place_is_not_known(typed):
         ("- orders\n- orders\n", 0, "- orders\n"),
         ("- orders\n- orders\n", 1, "- orders\n- orders\n- orders\n"),
         ("- orders\nx\n- orders\n", 0, "x\n- orders\ny\n"),
+        # it is gone, and a line that came at the other end leaves the text as many lines as before
+        ("a\n- check orders\n- count orders\nb\n", 0, "a\n- count orders\nb\nc\n"),
+        ("a\n- check orders\n- count orders\nb\n", 1, "c\na\n- check orders\nb\n"),
         # two of one line changed places, and one of them is gone from it
         ("check orders, count orders", 1, "count orders, check orders"),
         ("check orders, count orders", 1, "check orders"),
@@ -311,6 +314,14 @@ def test_two_links_of_one_line_are_taken_out_in_either_order():
     at = both.rindex(LINK)
     assert unlink(both, both, at, len(LINK)).text == first
     assert unlink(f"orders and {LINK}.", both, at, len(LINK)).text == "orders and orders."
+
+
+def test_so_are_those_of_a_title_of_more_words():
+    link = "[[Orders extract|orders extract]]"
+    both = f"{link} and {link}."
+    at = both.rindex(link)
+    out = unlink(f"orders extract and {link}.", both, at, len(link))
+    assert out.text == "orders extract and orders extract."
 
 
 @pytest.mark.parametrize(

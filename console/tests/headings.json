@@ -223,5 +223,10 @@
   "text": "a\n---\n---\n",
   "heading": "a",
   "line": 0
+ },
+ {
+  "text": "```\n```sql\n# Not after words\n```\n",
+  "heading": "Not after words",
+  "line": null
  }
 ]

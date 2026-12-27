@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pytest
 
+from toft.core.mentions import LONGEST
 from toft.testing import inline_session
 from toft_docs import broken as broken_links
 from toft_docs.broken import MOST
@@ -62,6 +63,22 @@ def test_a_fix_names_no_section_that_its_document_has_not(s):
         ["[[Orders#Two|a]]"],
         ["[[Orders|b]]"],
     ]
+
+
+def test_a_fix_that_is_too_long_for_a_link_is_not_offered(s):
+    new(s, "Orders extract")
+    words = "x" * (LONGEST - len("Orders extrac|"))
+    ((link, why, fixes),) = told(s, f"[[Orders extrac|{words}]]")
+    assert (len(link), why, fixes) == (LONGEST + 4, "nobody", [])
+    assert told(s, f"[[Orders extrac|{words[1:]}]]", "Shorter")[0][2]
+
+
+def test_nothing_is_said_of_a_section_in_a_text_that_is_too_long(s, monkeypatch):
+    new(s, "Plan", "## Set up\n")
+    monkeypatch.setattr(broken_links, "LONG", len("## Set up\n"))
+    assert len(told(s, "[[Plan#Gone]]")) == 1
+    monkeypatch.setattr(broken_links, "LONG", len("## Set up\n") - 1)
+    assert told(s, "[[Plan#Gone]]", "There") == []
 
 
 def test_a_section_that_is_no_more_is_one_with_the_nearest_ones_and_the_document_itself(s):
