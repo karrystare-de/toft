@@ -21,6 +21,7 @@ import { type NowTyped, settle, type Typing, useDraft } from '../../drafts'
 import { filesOf, useDrops } from '../../drops'
 import { useKey, usePartKeys } from '../../keys'
 import { notActive } from '../../levels'
+import type { Place } from '../../looking'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
@@ -38,7 +39,7 @@ interface Line extends LineRead { left: Read[] }
 const props = defineProps<{ to: Capturing }>()
 const emit = defineEmits<{ close: []; log: [is: boolean] }>()
 const router = useRouter()
-const open = (path: string) => router.push(path)
+const open = (to: Place) => router.push(to)
 const { level } = props.to
 const place = placeOf(props.to)
 const draft = useDraft(() => place)

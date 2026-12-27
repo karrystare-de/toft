@@ -6,6 +6,7 @@ import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import LevelDot from '../../components/LevelDot.vue'
 import { pageIn } from '../../levels'
+import { asItIs } from '../../looking'
 import { usePoll } from '../../poll'
 import { openIn } from '../artifacts/address'
 import DuePill from '../tasks/DuePill.vue'
@@ -30,7 +31,7 @@ const first = computed(() => [...said.value?.tasks ?? []].sort(inOrder).slice(0,
       <RouterLink class="grow" :to="openIn(level, { id: task.id, type: 'task' })">{{ titleOf(task) }}</RouterLink>
       <DuePill :task="task" :today="today" />
     </div>
-    <RouterLink v-if="said && said.total > first.length" class="small" :to="pageIn(level, 'tasks')">And {{ said.total - first.length }} more</RouterLink>
+    <RouterLink v-if="said && said.total > first.length" class="small" :to="asItIs(pageIn(level, 'tasks'))">And {{ said.total - first.length }} more</RouterLink>
     <p v-if="!first.length" class="muted small">{{ said ? 'Nothing is late or due today.' : 'Asking for the tasks…' }}</p>
   </section>
 </template>

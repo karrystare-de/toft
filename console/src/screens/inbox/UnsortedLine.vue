@@ -6,6 +6,7 @@ import type { useChanges } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
 import { followGone } from '../../focus'
 import { pageIn } from '../../levels'
+import { asItIs } from '../../looking'
 import { visible } from '../../text'
 import type { Sorted } from './shapes'
 
@@ -24,7 +25,7 @@ const file = () => props.change<Sorted>(['inbox', 'sort'], { captures: [props.of
 <template>
   <div ref="line" class="row tight">
     <span class="pill is-quiet">unsorted</span>
-    <span class="muted small">It waits in the <RouterLink :to="pageIn(level, 'inbox')">Inbox</RouterLink> to be sorted.</span>
+    <span class="muted small">It waits in the <RouterLink :to="asItIs(pageIn(level, 'inbox'))">Inbox</RouterLink> to be sorted.</span>
     <KeyButton alike small :unavailable="fixed" @press="file">File it as it is</KeyButton>
   </div>
 </template>

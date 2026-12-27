@@ -416,6 +416,7 @@ describe('Global', () => {
     const asked = page.asked.map(({ method, path }) => `${method} ${path}`)
     expect(asked).toEqual(expect.arrayContaining(['GET /api/global', ...LEVELS.map(({ name }) => `GET /api/global/levels/${name}`)]))
     expect(asked.filter((one) => !one.startsWith('GET ') || one.includes('/api/levels/'))).toEqual([
+      'GET /api/levels/personal/screens/global-menu', 'GET /api/levels/personal/screens/global', // how its menu and it were left
       expect.stringMatching(/inbox.capture\/typed$/), 'GET /api/levels/personal/week', // the shell's own, and Personal's entries
     ])
     expect(page.all('main form, main input:not([type=radio])')).toEqual([])

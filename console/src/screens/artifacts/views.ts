@@ -24,7 +24,7 @@ const text = (value: unknown): string =>
 
 /** The filters of `level`'s list that show `view`. The list reads every level it can when they
  * name none; a view that names none reads its own, as `find` does. */
-function filtersOf({ filter, columns, sort }: View, level: string): Partial<Filters> {
+export function filtersOf({ filter, columns, sort }: View, level: string): Filters {
   const own = level === 'personal' ? null : 'tenant'
   const all = {
     ...Object.fromEntries(FILTERS.map((name) => [name, filter[name]])),
@@ -32,12 +32,12 @@ function filtersOf({ filter, columns, sort }: View, level: string): Partial<Filt
     sort,
     columns: columns.filter((name) => name !== 'name'),
   }
-  return Object.fromEntries(Object.entries(all).map(([key, value]) => [key, text(value)]).filter(([, value]) => value))
+  return Object.fromEntries(Object.entries(all).map(([key, value]) => [key, text(value)])) as Filters
 }
 
 /** Where `level`'s list shows `view`. */
 export function placeOfView(view: View, level: string): Place {
-  const all = Object.entries(filtersOf(view, level))
+  const all = Object.entries(filtersOf(view, level)).filter(([, value]) => value)
   const some = (typed: boolean) => Object.fromEntries(all.filter(([name]) => TYPED.some((one) => one === name) === typed))
   return filteredBy(pageIn(level, 'artifacts'), some(false), some(true))
 }

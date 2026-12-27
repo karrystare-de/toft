@@ -2,7 +2,6 @@
 // The views of the level over its list, the ready-made ones and those saved: apply one, save what
 // the list shows now, pin one for Ctrl+K, or delete it.
 import { computed, nextTick, ref, shallowRef, toRef, useTemplateRef } from 'vue'
-import { useRouter } from 'vue-router'
 import { get, inLevel, post } from '../../api'
 import { useOneAtATime } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
@@ -15,11 +14,12 @@ import { useKept } from '../../visits'
 import NameForm from './NameForm.vue'
 import { useReady } from './ready'
 import type { ArtifactCount, Saved, View } from './shapes'
-import { type Filters, placeOfView, shows, viewOf } from './views'
+import { type Filters, filtersOf, shows, viewOf } from './views'
 
 const props = defineProps<{ level: string; filters: Filters; whole: ArtifactCount[] }>()
+/** Every filter of the list, as a view that is pressed has it: its reader picks them all at once. */
+const emit = defineEmits<{ pick: [filters: Filters] }>()
 const ready = useReady(props.level, toRef(props, 'whole'))
-const router = useRouter()
 const saved = shallowRef<Saved>({ views: [], pins: [], recent: [] })
 useKept('views', saved)
 const ask = (signal?: AbortSignal) => get<Saved>(inLevel(props.level, 'views'), { counted: true }, signal)
@@ -27,7 +27,7 @@ const { now } = usePoll<Saved>({ ask, got: (answer) => { saved.value = answer },
 
 const views = computed(() => [...saved.value.views].sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.name.localeCompare(b.name)))
 const open = computed(() => views.value.find((view) => shows(props.filters, view, props.level)))
-const apply = (view: View) => void router.push(placeOfView(view, props.level))
+const apply = (view: View) => emit('pick', filtersOf(view, props.level))
 
 /** Do a change of a view, and say it: true when it was done. */
 async function change(what: string, body: object, said: string): Promise<boolean> {
