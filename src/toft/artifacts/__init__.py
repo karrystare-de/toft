@@ -11,6 +11,7 @@ from toft.artifacts.changes import HANDLERS as _CHANGES
 from toft.artifacts.doctor import Doctor
 from toft.artifacts.drafts import HANDLERS as _DRAFTS
 from toft.artifacts.graph import HANDLERS as _GRAPH
+from toft.artifacts.linkable import Linkable
 from toft.artifacts.linked import HANDLERS as _LINKED
 from toft.artifacts.mentions import HANDLERS as _MENTIONS
 from toft.artifacts.owners import HANDLERS as _OWNERS
@@ -29,7 +30,7 @@ from toft.dispatch.fetch import LAKE_TABLE
 
 HANDLERS = (
     *_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_STAGES, *_LINKED, *_MENTIONS, *_UNDO,
-    *_VIEWS, *_DRAFTS, *_SCREENS, *_WHEREABOUTS, Away, Doctor,
+    *_VIEWS, *_DRAFTS, *_SCREENS, *_WHEREABOUTS, Away, Linkable, Doctor,
 )  # fmt: skip
 
 # the field types @last fills: `artifact` (any artifact, by id), `scope` (a scope, project or

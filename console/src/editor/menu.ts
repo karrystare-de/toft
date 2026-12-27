@@ -8,12 +8,11 @@ import { type Command, EditorView, keymap, showTooltip, type Tooltip } from '@co
 import { cellAt, columnAfter, columnBefore, type Edit, rowAbove, rowBelow, rowsAndColumns, takeColumn, takeRow } from './cells'
 import { asksFiles } from './files'
 import { chosen } from './held'
+import { drawing, type Listed, type Row, saysOf, turned } from './listbox'
 import { isCode, leadOf, lengthOf } from './lists'
 
-interface Item {
-  name: string
-  /** What it writes, for the reader: its first signs. */
-  sign: string
+/** `sign`: what it writes, for the reader: its first signs. */
+interface Item extends Row {
   /** Other words it is found by. */
   words?: string
   /** Shown only once it is looked for. */
@@ -103,15 +102,16 @@ const fits = ({ name, words = '', rare = false }: Item, typed: string): boolean 
 
 // -- which is open ------------------------------------------------------------------------------
 
-interface Menu {
+/** `at`: the one that Enter chooses; -1 for none: Enter is a line end then. */
+interface Menu extends Listed {
   /** Where its `/` is. */
   from: number
   /** What is typed behind it. */
   typed: string
-  items: readonly Item[]
-  /** The one that Enter chooses; -1 for none: Enter is a line end then. */
-  at: number
+  rows: readonly Item[]
 }
+const ID = 'cm-menu'
+const footOf = (at: number): string => (at < 0 ? '↓ to choose' : '')
 const LONGEST = 24
 const turns = StateEffect.define<number>()
 const closes = StateEffect.define<null>()
@@ -122,7 +122,7 @@ function isFirst(state: EditorState, at: number): boolean {
   return !text.slice(cellAt(state, at)?.from ?? lengthOf(leadOf(text)), at - from).trim()
 }
 /** Whether a word of code begins in `before` that has no end yet: what is typed there is a letter of it. */
-function isOpenCode(before: string): boolean {
+export function isOpenCode(before: string): boolean {
   let open = ''
   for (const [sign] of before.replace(/\\[\\`]/g, '').matchAll(/`+/g)) open = !open ? sign : sign === open ? '' : open
   return !!open
@@ -136,7 +136,8 @@ function menuAt(state: EditorState, from: number, was?: Menu): Menu | null {
   const items = itemsAt(state).filter((item) => fits(item, typed))
   if (!items.length && typed.includes(' ')) return null // a sentence that goes on
   const same = was && was.typed === typed ? was.at : -1
-  return { from, typed, items, at: same >= 0 ? Math.min(same, items.length - 1) : typed && items.length && isFirst(state, from) ? 0 : -1 }
+  const at = same >= 0 ? Math.min(same, items.length - 1) : typed && items.length && isFirst(state, from) ? 0 : -1
+  return { from, typed, rows: items, at, foot: footOf(at) }
 }
 const menu = StateField.define<Menu | null>({
   create: () => null,
@@ -144,7 +145,7 @@ const menu = StateField.define<Menu | null>({
     const { changes, docChanged, effects, selection, state } = tr
     for (const effect of effects) {
       if (effect.is(closes)) return null
-      if (effect.is(turns) && was) return { ...was, at: effect.value }
+      if (effect.is(turns) && was) return { ...was, at: effect.value, foot: footOf(effect.value) }
     }
     if (!docChanged && !selection) return was
     if (docChanged && tr.isUserEvent('input.type')) {
@@ -158,10 +159,8 @@ const menu = StateField.define<Menu | null>({
     return was && menuAt(state, changes.mapPos(was.from), was)
   },
   provide: (field) => [
-    showTooltip.from(field, (now) => (now?.items.length ? tooltip(now) : null)),
-    EditorView.contentAttributes.from(field, (now): Record<string, string> => (now?.items.length ? {
-      'aria-haspopup': 'listbox', 'aria-controls': 'cm-menu', ...(now.at >= 0 && { 'aria-activedescendant': `cm-menu-${now.at}` }),
-    } : {})),
+    showTooltip.from(field, (now) => (now?.rows.length ? tooltip(now) : null)),
+    EditorView.contentAttributes.from(field, (now) => saysOf(ID, now)),
   ],
 })
 
@@ -177,58 +176,23 @@ function choose(view: EditorView, item: Item | undefined): boolean {
 }
 const turn = (by: number): Command => (view) => {
   const now = view.state.field(menu)
-  if (!now?.items.length) return false
-  const { at, items: { length } } = now
-  view.dispatch({ effects: turns.of(at < 0 ? (by > 0 ? 0 : length - 1) : (at + by + length) % length) })
+  if (!now?.rows.length) return false
+  view.dispatch({ effects: turns.of(turned(now.at, by, now.rows.length)) })
   return true
 }
 const keys = Prec.highest(keymap.of([
   { key: 'ArrowDown', run: turn(1) }, { key: 'ArrowUp', run: turn(-1) },
-  { key: 'Enter', run: (view) => { const now = view.state.field(menu); return choose(view, now?.items[now.at]) } },
+  { key: 'Enter', run: (view) => { const now = view.state.field(menu); return choose(view, now?.rows[now.at]) } },
   { key: 'Escape', run(view) {
-    if (!view.state.field(menu)?.items.length) return false
+    if (!view.state.field(menu)?.rows.length) return false
     view.dispatch({ effects: closes.of(null) }) // the `/` stays, as it was typed
     return true
   } },
 ]))
 const left = EditorView.domEventObservers({ blur(_event, view) { if (view.state.field(menu)) view.dispatch({ effects: closes.of(null) }) } })
 
-// One place in the text has one tooltip, whatever is typed behind it: `list` is drawn anew, it stays.
 const tooltip = ({ from }: Menu): Tooltip => ({ pos: from, create, above: false, arrow: false })
-function create(view: EditorView): ReturnType<Tooltip['create']> {
-  const box = document.createElement('div')
-  box.className = 'cm-menu'
-  const list = box.appendChild(document.createElement('div'))
-  list.id = 'cm-menu'
-  list.setAttribute('role', 'listbox')
-  list.setAttribute('aria-label', 'What to put here')
-  const foot = box.appendChild(document.createElement('div'))
-  foot.className = 'cm-menu-foot'
-  foot.textContent = '↓ to choose'
-  let drawn: Menu | null = null
-  const draw = (now: Menu | null) => {
-    if (!now || now === drawn) return
-    if (now.items.map(({ name }) => name).join() !== drawn?.items.map(({ name }) => name).join()) {
-      list.replaceChildren(...now.items.map((item, at) => {
-        const row = document.createElement('div')
-        row.id = `cm-menu-${at}`
-        row.setAttribute('role', 'option')
-        const sign = document.createElement('code')
-        sign.textContent = item.sign
-        row.append(item.name, ...(item.sign ? [sign] : []))
-        row.addEventListener('mousedown', (event) => { event.preventDefault() }) // the text keeps the focus
-        row.addEventListener('click', () => { choose(view, item) })
-        return row
-      }))
-    }
-    drawn = now
-    foot.hidden = now.at >= 0
-    ;[...list.children].forEach((row, at) => { row.setAttribute('aria-selected', String(at === now.at)) })
-    list.children[now.at]?.scrollIntoView?.({ block: 'nearest' })
-  }
-  draw(view.state.field(menu))
-  return { dom: box, update: ({ state }) => { draw(state.field(menu)) } }
-}
+const create = drawing({ id: ID, label: 'What to put here', now: (state) => state.field(menu), take: (view, at) => { choose(view, view.state.field(menu)?.rows[at]) } })
 
 /** `files`: whether the page takes files, so that one can be asked for. */
 export const slash = (files: boolean) => [takesFiles.of(files), menu, keys, left]

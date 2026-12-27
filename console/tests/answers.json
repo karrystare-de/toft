@@ -3154,6 +3154,22 @@
       "names": null,
       "warnings": []
     },
+    "linkable": {
+      "names": [
+        {
+          "id": "01K00000000000000000000043",
+          "type": "document",
+          "name": "Keep <b>orders</b>",
+          "status": "active",
+          "kind": "decision",
+          "level": "tenant",
+          "read_only": false,
+          "link": "Keep <b>orders</b>"
+        }
+      ],
+      "new": "keep",
+      "warnings": []
+    },
     "named": {
       "id": "01K00000000000000000000043",
       "title": "Keep <b>orders</b>",

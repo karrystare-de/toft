@@ -96,6 +96,12 @@ def follow(asked: Action) -> Report:
     return {"names": texts[0]["means"][target] if texts else None}
 
 
+def linkable(asked: Action) -> Report:
+    """What the `[[` that is typed in the text may go on with, by the `text` behind it. It only
+    reads, as `follow`, and the document itself is not among it."""
+    return asked.read("artifacts.linkable", from_cli=False, but=asked.path["id"], **asked.given)
+
+
 def shown(asked: Action) -> Report:
     """What each `![[...]]` of the text shows: a file of the library, or why there is none. It
     only reads, as `follow`."""
@@ -228,12 +234,14 @@ ROUTES = (
             "text",
             "tags",
             "description",
+            "unsorted",
         ),  # fmt: skip
         body=BODY,
     ),
     Route("POST", "documents/{id}/draft", draft, takes=WRITING, body=BODY),
     Route("POST", "documents/{id}/place", place, takes=("line", "letter")),
     Route("POST", "documents/{id}/follow", follow, takes=("target",)),
+    Route("POST", "documents/{id}/linkable", linkable, takes=("text", "shown")),
     Route("POST", "documents/{id}/shown", shown, takes=("links",)),
     Route("POST", "documents/{id}/aside", aside, takes=("text",), body=BODY),
     # a browser lets a closing page send no more than the console takes of any request

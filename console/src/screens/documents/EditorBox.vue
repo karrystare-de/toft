@@ -20,6 +20,7 @@ import { visible } from '../../text'
 import { useKept } from '../../visits'
 import type { Bringing } from './bringing'
 import type { Keeper } from './keeper'
+import { namingFor } from './naming'
 import { placeKept, usePlace } from './places'
 
 const props = defineProps<{
@@ -77,7 +78,7 @@ onMounted(async () => {
     editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
       place: place.value ?? undefined, start: { kept: placeKept(props.keeper.level, props.keeper.id, props.kept), log: props.log }, moved, typed() { props.keeper.typed(); leftOut.value = editor?.leftOut() ?? null },
-      untaken: props.keeper.missed, follow: (target) => emit('follow', target),
+      untaken: props.keeper.missed, follow: (target) => emit('follow', target), names: namingFor(props.keeper.level, props.keeper.id),
       sees: (links) => { sight.value = links },
       takes: (brought, spot, how) => { given.value = [...given.value, { ...brought, spot, how }] },
       asks(spot) { askedFor = spot; picker.value?.click() },
@@ -139,6 +140,7 @@ usePartKeys({
     ...(props.readOnly ? [] : [
       ['Go on with a list, a checklist or a quote; on an empty line of it, end it', 'Enter'], ['A new line, and nothing more', 'Shift+Enter'],
       ['Put in a heading, a table, a checklist, code, a diagram, a callout, a file or a link: at the start of a line, and behind words with ↓', '/'],
+      ['Link to anything by its name: what is typed behind the brackets finds it, and makes a new note of it', '[['],
       ['Tick the line, or take the tick off', 'Ctrl+.'], ['Bold, and not', 'Ctrl+B'], ['Italics, and not', 'Ctrl+I'],
       ['Move the line', 'Alt+ArrowUp | Alt+ArrowDown'], ['Copy the line', 'Shift+Alt+ArrowUp | Shift+Alt+ArrowDown'], ['Take the line out', 'Ctrl+Shift+K'],
       ['Line in, line out', 'Ctrl+] | Ctrl+['], ['Pick the next same word', 'Ctrl+D'], ['Undo what was typed', 'Ctrl+Z'], ['Type it again', 'Ctrl+Y'],
@@ -162,7 +164,7 @@ defineExpose({ focus, goTo })
     <p v-if="open" class="muted small editor-foot">
       <template v-if="leftOut">{{ leftOut }} </template>
       <template v-if="readOnly">Read-only here. Ctrl+F finds in the text, Ctrl+Enter opens the [[link]] the cursor is in.</template>
-      <template v-else>Markdown, and / puts in what you pick. Tab leaves the text (in a table press Esc first), Alt+E goes to it, and F1 shows its keys. Ctrl+Enter opens the [[link]] the cursor is in. Paste or drop a file, and the text shows it.</template>
+      <template v-else>Markdown, / puts in what you pick, and [[ links to anything by its name. Tab leaves the text (in a table press Esc first), Alt+E goes to it, and F1 shows its keys. Ctrl+Enter opens the [[link]] the cursor is in. Paste or drop a file, and the text shows it.</template>
     </p>
   </section>
 </template>
