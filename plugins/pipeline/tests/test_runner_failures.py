@@ -420,7 +420,8 @@ def test_ctrl_c_pressed_all_the_while_a_run_cleans_up_leaves_nothing(lakes):
 
 
 # what it runs, and where its process is killed: in a `look` step, as the run is planned, as its
-# document is loaded, or as run history is told of its end
+# document is loaded, as run history is told of its end, or once a table is written: before the run
+# index is told of that, or before the table is linked to the run
 KILLED = """
 import json, os, sys
 from pathlib import Path
@@ -434,7 +435,7 @@ from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
 from toft.testing import MemorySecrets
 from toft.vault.configs import VaultConfig
-from toft_pipeline import saved
+from toft_pipeline import handlers, saved
 from toft_pipeline.ops import register
 
 modules.MODULES = (*modules.MODULES, running.PROBE)
@@ -453,6 +454,12 @@ elif at == "end":
     RunHistory.finished = finished
 elif at == "plan":
     running.Numbers.planned_classification = killed
+elif at in ("_went_on", "_link"):
+    real = getattr(handlers._Kept, at)
+    def step_done(self, *told):
+        killed() if told[-1] else None
+        return real(self, *told)
+    setattr(handlers._Kept, at, step_done)
 configs = {
     "vault": VaultConfig(secret_store=MemorySecrets()),
     "runtimes": RuntimesConfig(auto_create=False, auto_install=False),

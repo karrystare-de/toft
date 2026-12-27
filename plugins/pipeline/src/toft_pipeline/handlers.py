@@ -22,7 +22,7 @@ import dataclasses
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from toft.contracts import Issue, json_value
+from toft.contracts import Issue, Status, json_value
 from toft.core.errors import HandlerError
 from toft.core.interrupts import unbroken
 from toft.core.params import date_words_in
@@ -32,7 +32,7 @@ from toft.dispatch.dispatcher import refuse_unless_caller
 from toft.dispatch.named import to_run
 from toft.dispatch.progress import write_progress
 from toft_pipeline import report
-from toft_pipeline.catalog import RUNNING, PipelineCatalog, RevisionRow
+from toft_pipeline.catalog import INTERRUPTED, RUNNING, PipelineCatalog, RevisionRow, RunRow
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.dates import run_day
 from toft_pipeline.document import PipelineDocument, digest, read_json
@@ -55,6 +55,7 @@ from toft_pipeline.params import (
     ShowParams,
 )
 from toft_pipeline.plan import (
+    LAKE_WRITE,
     Asked,
     Ready,
     asked,
@@ -517,7 +518,8 @@ class RecordRun(PipelineHandler):
 
     A job could write nothing here itself: what its steps did is in the result it is told of, or
     in its progress. The tables its write steps name (the document's, never what a job says) are
-    linked to the run now."""
+    linked to the run now. So is what a run in main wrote right before its process was killed, which
+    run history has."""
 
     name = RECORD_RUN
     params_cls = RecordRunParams
@@ -541,16 +543,20 @@ class RecordRun(PipelineHandler):
                 catalog.start_run(p.run, p.pipeline, p.rev)
             if p.status == RUNNING:
                 return Outcome(report={"run": p.run, "recorded": True})
-            ended = catalog.end_run(p.run, p.status, _ended_by(told))
             run = catalog.run(p.run)
             if run is None:
                 gone = {"run": p.run, "recorded": False}
                 return Outcome(report=gone, warnings=(_unknown(p.run),))
             row = catalog.revision(run.pipeline_id, run.rev)
             document = None if row is None else _document_of(catalog, row)
+            is_job = row is not None and _was_job(row, document)
             tables: Mapping[str, str] | None = {}
-            # a run in main has told of its steps itself, and linked its tables
-            if row is not None and _was_job(row, document):
+            # a run in main has told of its steps itself, and linked its tables, if it had the time
+            late: Sequence[Issue] = ()
+            if p.status == INTERRUPTED and run.finished_at is None and not is_job:
+                late = self.tell_late(catalog, run, _tables_of(document) or {})
+            ended = catalog.end_run(p.run, p.status, _ended_by(told))
+            if is_job:
                 if steps:
                     catalog.run_went_on(p.run, steps, writes)
                 # what is kept, not what is told: who told first may have been killed right here
@@ -567,11 +573,34 @@ class RecordRun(PipelineHandler):
         ]
         # a table without its link: a job's end is told again, as long as that is worth a try
         said = {"run": p.run, "recorded": ended, "tell_again": bool(warnings)}
+        warnings += late
         if tables is None:  # which none is worth
             names = dict.fromkeys(str(write.get("table")) for write in writes)
             why = f"revision {run.rev} of the pipeline can't be read any more"
             warnings = [_not_linked(name, why) for name in names]
         return Outcome(report=said, warnings=tuple(warnings))
+
+    def tell_late(
+        self, catalog: PipelineCatalog, run: RunRow, tables: Mapping[str, str]
+    ) -> Sequence[Issue]:
+        """Keep and link what a run in main wrote and had no time to tell: its process was killed
+        after a write, before the index had it or the table was linked. `tables`: by its steps."""
+        writes = list(run.writes)
+        shown = self.context.read("runs.show", run_id=run.run_id).report
+        made = [
+            call["run_id"]
+            for call in shown["children"]
+            if call["operation"] == LAKE_WRITE and call["status"] == Status.SUCCESS
+        ]
+        # its write steps made one call each, in their order
+        for (step, table), call in list(zip(tables.items(), made, strict=False))[len(writes) :]:
+            wrote = self.context.read("runs.show", run_id=call).report["result"]["report"]
+            writes.append(
+                {"step": step, "table": table, "version": wrote["version"], "rows": wrote["rows"]}
+            )
+            catalog.run_went_on(run.run_id, run.steps, writes)
+        linked = dict.fromkeys(str(one["table"]) for one in writes)
+        return [why for table in linked for why in _linked(self.context, table, run.run_id)]
 
 
 def _was_job(row: RevisionRow, document: PipelineDocument | None) -> bool:
