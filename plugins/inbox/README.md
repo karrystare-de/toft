@@ -57,6 +57,8 @@ Plugin `toft-inbox` (import `toft_inbox`), module `inbox`.
   | `file` | a file of the Library | what it is; it can stay empty |
   | `log` | a line of today's daily log, with the time | the line; it doesn't wait in the Inbox |
 
+- **From any program.** `toft capture --window` opens a small window for it, and `toft capture
+  --shortcut` has Windows open that by a key (`src/toft/capture/README.md`).
 - **Nothing is refused for its name.** The first line is the title and the rest the text. A line that
   is too long is cut (`…`), and marks that no title may begin with are left out; then the text holds
   the whole of it as you typed it. When another document has the title, it gets a number: `Call Anna

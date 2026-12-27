@@ -230,6 +230,9 @@ address for good, stop the console and delete `console.json`.
     have it under **More**, without the key.
   - *Keep it open for the next one* (`Alt`+`K`) is for several thoughts in a row: each leaves the box
     at once, and what could not be captured stands below it with the reason.
+  - *From another program* a small window does the same, whether or not the console runs: `toft capture
+    --shortcut` gives it a key ([how](../capture/README.md)). It begins in the level that you opened last in
+    the console, or whose page you came back to.
 - **Inbox** (screen 2) lists what you captured in this level and have not sorted, the last one first.
   Beside the list is what the capture could be, with the reason: a suggestion is made by rules on this
   computer ([how](../../../plugins/inbox/README.md)), and nothing is filed by one until you press.

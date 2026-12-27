@@ -51,7 +51,7 @@ def run(args: argparse.Namespace, given: Sequence[str]) -> tuple[ExecutionResult
         raise _wrong(f"{DRY_RUN} goes with {SHORTCUT}", f"Run: toft {COMMAND} --help")
     word = WINDOW if args.window else SHORTCUT
     if given:
-        raise _wrong(f"{word} takes no {given[0]}", "Leave it out: you type it in the window.")
+        raise _wrong(f"{word} takes no {given[0]}", "Leave it out: the window asks for it.")
     if args.environment is not None:
         raise _wrong(f"{word} takes no --environment", "Leave it out.")
     if args.window:

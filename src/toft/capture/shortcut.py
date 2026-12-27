@@ -84,7 +84,7 @@ def remove(home: Path, *, dry_run: bool = False) -> Shortcut:
         raise HandlerError(
             ErrorCategory.NOT_FOUND,
             "SHORTCUT_NOT_FOUND",
-            "toft has no shortcut in the Start menu for this home",
+            "the Start menu has no shortcut of toft's for this TOFT_HOME",
             "Make one: toft capture --shortcut. One that you moved or made yourself is yours to "
             "take away.",
         )
