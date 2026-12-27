@@ -7,9 +7,15 @@ permissions:
   contents: read
 jobs:
   look:
-    name: look
+    name: look (${{ matrix.part }})
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: 8/10, order: own quick}
+          - {part: 4/10, order: quick own}
     defaults:
       run:
         shell: bash
@@ -29,20 +35,20 @@ jobs:
           python-version: "3.12"
           enable-cache: true
       - run: uv sync --locked --all-packages --extra all
-      - name: The runner's own disk and one in memory
+      - name: One part on the runner's own disk and on one in memory
+        env:
+          PART: ${{ matrix.part }}
+          ORDER: ${{ matrix.order }}
         run: |
-          sysctl -n hw.memsize hw.ncpu; mount | head -5; echo "TMPDIR $TMPDIR"
-          time ( dev=$(hdiutil attach -nomount ram://6291456 | tr -d ' \t'); diskutil eraseDisk APFS quick "$dev" >/dev/null )
-          ls -ld /Volumes/quick; mkdir /Volumes/quick/tmp
-          own=$TMPDIR; quick=/Volumes/quick/tmp
-          for round in 1 2; do
-            TMPDIR=$own uv run python .github/try/try_disk.py
-            TMPDIR=$quick uv run python .github/try/try_disk.py
-          done
-          F="plugins/work/tests/test_halfway.py plugins/inbox/tests/test_halfway.py tests/unit/core/test_catalog.py tests/unit/console/test_backs.py"
-          for round in 1 2; do
-            for at in "$own" "$quick"; do
-              echo "== $at"; TMPDIR=$at uv run pytest $F -n logical --dist worksteal -q | tail -4
-              du -sh "$at" 2>/dev/null | tail -1; rm -rf "$at"/pytest-of-*
-            done
+          dev=$(hdiutil attach -nomount ram://6291456 | tr -d ' \t')
+          diskutil eraseDisk APFS quick "$dev" >/dev/null
+          mkdir /Volumes/quick/tmp
+          own=$TMPDIR
+          for where in $ORDER; do
+            at=$own; if [ "$where" = quick ]; then at=/Volumes/quick/tmp; fi
+            echo "== $where $at"
+            TMPDIR=$at uv run pytest -m "not integration and not e2e" -n logical --dist worksteal \
+              --part "$PART" -q | grep -vE "file time|^\.|SKIPPED" | tail -25 || true
+            df -h /Volumes/quick | tail -1; du -sh "$at" | tail -1; vm_stat | head -8
+            rm -rf "$at"/pytest-of-*
           done
