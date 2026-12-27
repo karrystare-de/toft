@@ -19,6 +19,7 @@ import { useTitle } from '../../title'
 import { undoRun } from '../../undoing'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
+import MakeTask from '../inbox/MakeTask.vue'
 import { useAnswer } from '../search/answer'
 import CallResult from '../search/CallResult.vue'
 import { cannotRerun, copyCommand, nameFor, saidSaved, shortId, useRerun } from './again'
@@ -67,6 +68,18 @@ const summary = computed(() => {
     ['Runs in', ranIn(of)],
     ['Environment', of.environment ?? '–'],
   ].map(([name, value]) => [name, visible(String(value))])
+})
+
+/** What a capture about it calls it: a pipeline by its name alone, all else by the operation too. */
+const calledSo = computed(() => {
+  const { operation = '', about } = run.value ?? {}
+  return about ? (operation === 'pipeline.run' ? about : `${operation} ${about}`) : operation
+})
+/** What a task about it says to begin with: of one that failed, that; of a pipeline's, in which step too. */
+const toLookAt = computed(() => {
+  if (run.value?.status !== 'failed') return ''
+  const { failed } = report.value
+  return `See why ${calledSo.value} failed${typeof failed === 'string' ? ` in step ${failed}` : ''}`
 })
 
 const asking = ref(false)
@@ -139,6 +152,7 @@ async function copy(): Promise<void> {
         <KeyButton alike :unavailable="cannot" @press="rerun(runId, true)">Change and run again</KeyButton>
         <KeyButton act="savePreset" :unavailable="never ?? archived" @press="saving = true">Save as preset</KeyButton>
         <KeyButton act="copyCall" :unavailable="never ?? (copying ? 'It is being copied' : null)" @press="copy">Copy as command</KeyButton>
+        <MakeTask :level="level" :about="{ id: `run:${run.run_id}`, what: 'run', name: calledSo }" :text="toLookAt" />
       </div>
       <RerunRun v-if="of" :level="level" :run-id="of" :changed="changes" @done="rerunDone" />
       <SavePreset

@@ -1,7 +1,8 @@
 // The sheet of keys (F1, and ? where nothing is typed): what it says is what works where the focus
 // is, in the buttons' own words, and it goes away and gives the focus back.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { keysNow, shownKeys } from '../src/keys'
+import { HARMS } from '../src/acts'
+import { keysNow, pageActs, shownKeys } from '../src/keys'
 import { onTop } from '../src/modal'
 import { addresses } from './addresses'
 import { saysOf } from './buttons'
@@ -22,7 +23,7 @@ function said(page: ShownPage): Record<string, string[]> {
   ]]))
 }
 async function shown(state: string): Promise<ShownPage> {
-  const place = addresses.find(({ path }) => path === state)
+  const place = addresses.find(({ path, address }) => path === state || address === state)
   const found = place ? { ...place, name: state, go: () => undefined } : FURTHER.find(({ name }) => name === state)
   if (!found) throw new Error(`no state is called “${state}”`)
   return there(found)
@@ -118,14 +119,14 @@ describe('it says', () => {
     await page.press('F1', document.body)
     const groups = said(page)
     expect(page.the(SHEET, '').textContent).toContain(`${name}. What stands here works now.`)
-    expect(groups).toEqual({ [name]: ['Close, and keep what I typed: Esc', 'Discard it: Alt+L'], 'In the SQL': ['Tab goes into the SQL. F1 there shows its keys.'], 'On every page': ['These keys: F1'] }) // a ? is typed in there
+    expect(groups).toEqual({ [name]: ['Close, and keep what I typed: Esc', 'Discard it: Alt+L'], 'In the SQL': ['Tab goes into the SQL. F1 there shows its keys.'], 'On every page': ['Capture: Ctrl+Shift+Space', 'These keys: F1'] }) // a ? is typed in there
   })
   it('and under a question its yes and its no', async () => {
     const page = await shown('vault/:profile')
     await page.press('Delete')
     await later(500)
     await page.press('F1')
-    expect(said(page)).toEqual({ 'Archive partner?': ['Archive it: Alt+Y', 'Keep it: Esc'], 'On every page': ['These keys: F1 or ?'] })
+    expect(said(page)).toEqual({ 'Archive partner?': ['Archive it: Alt+Y', 'Keep it: Esc'], 'On every page': ['Capture: Ctrl+Shift+Space', 'These keys: F1 or ?'] })
     await page.press('F1')
     await page.press('Delete') // the key that asked is no yes
     expect(page.the('[role=alertdialog]', 'Archive partner?')).toBeTruthy()
@@ -152,7 +153,7 @@ describe('it says', () => {
     expect(group?.lines.length, name).toBeGreaterThan(0)
     const missed: string[] = []
     // what goes elsewhere comes last; Enter and Tab are the browser's own on a link and in a text, and a sign is typed
-    const all = (group?.lines ?? []).flatMap(({ keys }) => keys.split(' | ')).filter((one) => !['Tab', '>'].includes(one) && !(one === 'Enter' && at?.matches('a, button')))
+    const all = (group?.lines ?? []).flatMap(({ keys }) => keys.split(' | ')).filter((one) => !['Tab', 'Shift+Tab', '>', '/'].includes(one) && !(one === 'Enter' && at?.matches('a, button')))
     const last = (one: string) => (/^Ctrl\+Enter$/.test(one) ? 2 : /^(Escape|Enter)$/.test(one) ? 1 : 0)
     for (const one of all.sort((a, b) => last(a) - last(b))) {
       const parts = one.split(/(?<=.)\+/)
@@ -181,7 +182,7 @@ describe('it says', () => {
     expect(right[1]).not.toEqual(left[1])
   })
 
-  it.each([...addresses.map((one) => ({ ...one, name: one.address, go: () => undefined })), ...FURTHER])('the key of each button that can be pressed, and of none that can’t: $name', async (state) => {
+  it.each([...addresses.map((one) => ({ ...one, name: one.address, go: () => undefined })), ...FURTHER])('the key of each button that can be pressed, and of none that can’t, and Ctrl+K has the same: $name', async (state) => {
     const page = await there(state)
     const shows = (one: Element | null): boolean => !one || (one as HTMLElement).style.display !== 'none' && shows(one.parentElement)
     const buttons = page.all<HTMLButtonElement>('button').filter((one) => (!onTop.value || onTop.value.contains(one)) && shows(one))
@@ -189,6 +190,13 @@ describe('it says', () => {
     const linesNow = () => keysNow().flatMap(({ lines }) => lines.flatMap(({ does, keys }) => keys.split(' | ').map((one) => `${shownKeys(one).join('+')}, ${does}`)))
     const [lines, waits] = [linesNow(), keysNow().map(({ later: how = '' }) => how).join()]
     expect(lines.filter((line) => line.endsWith(', '))).toEqual([])
+    const [acts, off] = [pageActs(), buttons.filter((one) => one.getAttribute('aria-disabled') === 'true').map(saysOf)]
+    for (const { does, act, goes } of acts) {
+      expect(lines.some((line) => line.endsWith(`, ${does}`)) || waits.includes(`, ${does}`), does).toBe(true) // the keys of some wait while one is in a field
+      expect(off.includes(does) && buttons.filter((one) => saysOf(one) === does).length === 1, does).toBe(false)
+      expect(goes, does).toBe([...HARMS, 'doIt', 'run'].includes(act))
+    }
+    expect(new Set(acts.map(({ does }) => does)).size, acts.map(({ does }) => does).join()).toBe(acts.length)
     const all = buttons.map((button) => ({ button, line: `${hintOf(button)}, ${saysOf(button)}`, isOff: button.getAttribute('aria-disabled') === 'true' }))
     for (const { button, line, isOff } of all) {
       const [keys] = line.split(', ')

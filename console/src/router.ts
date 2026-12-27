@@ -28,7 +28,7 @@ const routes = (): RouteRecordRaw[] => {
   return [
     ...screens.flatMap(routesOf),
     // Global's own addresses begin with /global; a level's screen under it asks for a level
-    ...(GLOBAL.pages ? pagesOf(GLOBAL, '') : [{ path: '/global', component: GlobalPage, meta: { title: 'Global' } }]),
+    ...pagesOf(GLOBAL, ''),
     ...screens.flatMap(({ path, label, across }) => (across ? [{ path: `/global/${path}`, component: across, meta: { title: label } }] : [])),
     { path: '/global/queries', redirect: '/global/scratch' }, // as Queries was called there first
     ...screens.flatMap((screen) => pagesOf(screen, '/global', (page) => !!page.global)),

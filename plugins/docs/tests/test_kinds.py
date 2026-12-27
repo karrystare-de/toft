@@ -8,7 +8,7 @@ import toft_docs.handlers
 from toft.artifacts.catalog import Stage
 from toft_docs.kinds import KINDS, StageName
 
-from .conftest import TEXT, new, ok, refused, show
+from .conftest import TEXT, new, ok, refused, runs, show
 
 
 def test_a_kind_can_be_given_later_and_keeps_what_was_written(s):
@@ -88,6 +88,15 @@ def test_a_kinds_fields_are_set_by_name_and_value(s):
     assert archived["status"] == "archived"
 
 
+def test_a_change_of_a_field_is_a_run_of_its_own_and_never_in_the_text(s):
+    id_ = new(s, kind="decision")
+    before = len(runs())
+    ok(s.dispatch("docs.set_fields", doc=id_, fields={"status": "accepted"}))
+    assert [op for op, caller in runs()[before:] if caller is None] == ["docs.set_fields"]
+    shown = show(s, id_)
+    assert (shown["fields"], shown["text"]) == ({"status": "accepted"}, TEXT)
+
+
 def test_a_field_the_kind_has_not_or_a_value_it_does_not_take_is_refused(s):
     id_ = new(s, kind="decision")
     e = refused(s.dispatch("docs.set_fields", doc=id_, fields={"stage": "building"}),
@@ -118,6 +127,7 @@ def test_a_page_can_draw_the_form_of_each_kind(s):
     (status,) = kinds["decision"]["fields"]
     assert (status["name"], status["default"]) == ("status", "proposed")
     assert status["choices"] == ["proposed", "accepted", "superseded", "rejected"]
+    assert [name for name, kind in kinds.items() if kind["dated"]] == ["daily log", "review"]
     assert kinds["note"]["fields"] == [] and kinds["note"]["template"] == KINDS["note"].template
 
 

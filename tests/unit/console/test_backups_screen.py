@@ -298,6 +298,25 @@ def test_a_size_that_is_being_counted_gives_way_to_a_restore(start):
         go.set()
 
 
+def test_a_restore_forgets_what_was_known_of_the_columns(start):
+    """What is restored may have other tables under the same marks."""
+    asked = []
+
+    def columns(session, tables, marks):
+        asked.append(marks)
+        told = {"mark": "1", "problem": None, "columns": [["customer_id", "string"]]}
+        return {"left": [], "tables": [{"table": name, **told} for name in tables]}
+
+    tables = {"tables": [{"table": "sales.orders", "artifact_id": "O"}]}
+    up = start({"dataset.tables": tables, "dataset.columns": columns, "backup.restore": {}})
+    for _ in range(2):
+        up.browser.get("/api/levels/acme/search/columns")
+    assert asked == [[""]]
+    call(up.browser, "backup.restore", name="a", passphrase=PASSPHRASE)
+    up.browser.get("/api/levels/acme/search/columns")
+    assert asked == [[""], [""]]
+
+
 def test_a_restore_that_is_run_again_has_the_level_to_itself_too(real):
     name = back_up(real)
     first = call(real, "backup.restore", name=name, passphrase=PASSPHRASE)

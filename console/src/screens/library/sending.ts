@@ -10,28 +10,28 @@ const SENT = 'application/vnd.toft.file'
 const READ_WHOLE = 256 * 1024 * 1024 // a file no larger is read to see whether it is here already
 
 /** What is said of a file as it comes: `file` is the id of the one that is missing it. */
-export interface Said { name: string; title?: string; source?: string; tags?: string[]; confirm?: boolean; file?: string }
-export interface Sending { answer: Promise<Added & Told>; stop: () => void }
+export interface Said { name: string; title?: string; source?: string; tags?: string[]; confirm?: boolean; file?: string; text?: string; about?: string; draft?: object }
+export interface Sending<Answer = Added> { answer: Promise<Answer & Told>; stop: () => void }
 
 /** Its reader stopped it: nothing of it is kept, and nothing went wrong. */
 export class Stopped extends Error {}
 
-/** Send `file`; `told` hears how many bytes of it have gone. */
-export function sendFile(level: string, file: Blob, said: Said, told: (gone: number) => void = () => undefined): Sending {
+/** Send `file`; `told` hears how many bytes of it have gone. `at`: what takes it, in the level. */
+export function sendFile<Answer = Added>(level: string, file: Blob, said: Said, told: (gone: number) => void = () => undefined, at = ['library', 'send']): Sending<Answer> {
   const request = new XMLHttpRequest()
   const head = new Blob([JSON.stringify(said), '\n'])
   let isStopped = false
-  const answer = new Promise<Added & Told>((done, failed) => {
+  const answer = new Promise<Answer & Told>((done, failed) => {
     const go = () => {
       if (isStopped) return failed(new Stopped())
       const { headers, check } = question()
       request.onload = () => {
         void Promise.resolve(check?.(request.getResponseHeader(PROOF))).then(() => {
           const said = readOf(request.responseText)
-          done(heard<Added & Told>(said !== null && request.status === 200, said))
+          done(heard<Answer & Told>(said !== null && request.status === 200, said))
         }).catch((error: unknown) => failed(unknownTo(error)))
       }
-      request.open('POST', inLevel(level, 'library', 'send'))
+      request.open('POST', inLevel(level, ...at))
       request.setRequestHeader('Content-Type', SENT)
       for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value)
       request.send(new Blob([head, file]))

@@ -44,6 +44,13 @@ def test_a_day_is_typed_as_a_person_says_it(s, typed, day):
     assert show(s, new(s, "x", due=typed))["due"] == day
 
 
+def test_a_task_can_have_tags_from_the_start(s):
+    made = ok(s.dispatch("work.create", title=DBA, tags=["oracle, Oracle", "dwh/exit"]))
+    assert made["tags"] == ["oracle", "dwh/exit"] == show(s, made["id"])["tags"]
+    refused(s.dispatch("work.create", title=DBA, tags=["a//b"]), "INVALID_PARAMS")
+    assert titles(s) == [DBA]
+
+
 def test_today_is_the_day_at_the_owner_s_computer(s, clock):
     from datetime import timedelta, timezone
 

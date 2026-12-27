@@ -8,12 +8,15 @@ from toft_docs.carrying import HANDLERS as CARRYING
 from toft_docs.catalog import DocsCatalog
 from toft_docs.configs import DocsConfig
 from toft_docs.daily import HANDLERS as DAILY
+from toft_docs.day_lines import HANDLERS as DAY_LINES
 from toft_docs.design_list import DesignList
 from toft_docs.designs import HANDLERS as DESIGNS
 from toft_docs.doctor import Doctor
 from toft_docs.editing import Edit
+from toft_docs.entries import HANDLERS as ENTRIES
 from toft_docs.handlers import HANDLERS
 from toft_docs.kinds import KINDS, STAGE
+from toft_docs.level_templates import TEMPLATE_TYPE
 from toft_docs.library_adding import HANDLERS as LIBRARY_ADDING
 from toft_docs.library_handlers import HANDLERS as LIBRARY
 from toft_docs.library_params import LIBRARY_FILE
@@ -22,20 +25,27 @@ from toft_docs.library_reading import HANDLERS as LIBRARY_READING
 from toft_docs.library_shown import HANDLERS as LIBRARY_SHOWN
 from toft_docs.library_trash import HANDLERS as LIBRARY_TRASH
 from toft_docs.library_uses import HANDLERS as LIBRARY_USES
+from toft_docs.own_templates import HANDLERS as OWN_TEMPLATES
 from toft_docs.params import DOCUMENT, KIND, TEMPLATE
+from toft_docs.reviewing import HANDLERS as REVIEWING
 from toft_docs.search import Search
 from toft_docs.start_project import DESIGN_PERSONAL
 from toft_docs.start_project import HANDLERS as STARTING
+from toft_docs.tally import TALLIED, TallyDocuments
 from toft_docs.trash import HANDLERS as TRASH
-from toft_docs.undoing import Undo, Undoable
+from toft_docs.undoing import Undo, Undoable, UndoRefused
 from toft_docs.unfinished import Unfinished
 from toft_docs.unsaved import LIBRARY as SCOPE
+from toft_docs.whereabouts import WhereIs
+from toft_docs.written import HANDLERS as WRITTEN
 
 MODULE = ModuleSpec(
     "docs",
     DocsConfig,
     (
         *HANDLERS,
+        *OWN_TEMPLATES,
+        *REVIEWING,
         DesignList,
         *DESIGNS,
         *STARTING,
@@ -44,6 +54,9 @@ MODULE = ModuleSpec(
         *TRASH,
         *DAILY,
         *CARRYING,
+        *ENTRIES,
+        *DAY_LINES,
+        *WRITTEN,
         *LIBRARY_ADDING,
         *LIBRARY,
         *LIBRARY_PLAN,
@@ -53,19 +66,24 @@ MODULE = ModuleSpec(
         *LIBRARY_USES,
         Undo,
         Undoable,
+        UndoRefused,
         Unfinished,
+        WhereIs,
+        TallyDocuments,
         Doctor,
     ),
     owns_scope=True,
     scope=SCOPE,
-    artifact_types=(DOCUMENT, LIBRARY_FILE),
+    artifact_types=(DOCUMENT, LIBRARY_FILE, TEMPLATE_TYPE),
     stages={
         DOCUMENT: Staged(
             kinds=tuple(kind.name for kind in KINDS.values() if kind.field(STAGE) is not None),
             unfinished=Unfinished.name,
         )
     },
+    whereabouts={kind: WhereIs.name for kind in (DOCUMENT, LIBRARY_FILE, TEMPLATE_TYPE)},
     catalog=DocsCatalog,
+    tally=TALLIED,
     names={
         # the titles: the tenant's, then personal:TITLE
         DOCUMENT: NameSource("artifacts.names", key="artifacts", where={"type": DOCUMENT}),

@@ -32,6 +32,8 @@ def test_one_that_is_too_long_is_refused_by_its_length_without_the_spaces_around
         "| password | hunter2-Marker |",
         "| **Password:** | hunter2-Marker |",
         "/back?code=4f0AbC7Qz9XkW2vB1nM5tR",
+        r"the body is {\"password\": \"hunter2Xy9\"}",
+        "password='hunter2Xy9",
     ],
     ids=[
         "a connection string",
@@ -40,6 +42,8 @@ def test_one_that_is_too_long_is_refused_by_its_length_without_the_spaces_around
         "a table's row",
         "a table's row with a colon",
         "an address's code",
+        "JSON in a string",
+        "a quote that is never closed",
     ],
 )
 def test_one_that_looks_like_it_holds_a_secret_is_refused_without_it(text):
@@ -60,6 +64,7 @@ def test_one_that_looks_like_it_holds_a_secret_is_refused_without_it(text):
         "| auth | service-v2 |",
         "| password | step_2 |",
         "| Password: | see vault |",
+        r"the body is {\"password\": \"required\"}",  # as JSON is written in a string
     ],
 )
 def test_words_about_a_secret_are_kept(text):

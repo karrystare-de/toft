@@ -3,12 +3,13 @@
 import type { Extension, Text } from '@codemirror/state'
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { changesOf } from './differ'
+import { hiddenTo } from './preview'
 
 const JUST = 1000 // ms after the browser changed the page: an exception later than that is about something else
 const SETTLED = 300 // ms after an exception, or after more was typed: all that is on its way is read by then
 
-/** What a line of the page says. A hidden character stands there as a sign, and of a very long
- * line only a part is drawn: for these it is what the text has there. */
+/** What a line of the page says. A hidden character stands there as a sign, the signs of Markdown are left
+ * out, and of a very long line only a part is drawn: for these it is what the text has there. */
 function saidIn(view: EditorView, line: Node): string {
   if (line.nodeType === Node.TEXT_NODE) return line.nodeValue ?? ''
   if (!(line instanceof HTMLElement) || line.contentEditable !== 'false') return [...line.childNodes].map((node) => saidIn(view, node)).join('')
@@ -16,6 +17,8 @@ function saidIn(view: EditorView, line: Node): string {
   const { state, visibleRanges } = view
   const at = view.posAtDOM(line)
   if (line.classList.contains('cm-specialChar')) return state.sliceDoc(at, at + 1)
+  const end = hiddenTo(view, at)
+  if (end !== null) return state.sliceDoc(at, end)
   return state.sliceDoc(at, Math.min(state.doc.lineAt(at).to, visibleRanges.find(({ from }) => from > at)?.from ?? Infinity))
 }
 

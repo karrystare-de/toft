@@ -20,6 +20,7 @@ DOCUMENT = "document"  # the `complete` type of a document: `artifacts.names` li
 KIND = "document_kind"  # and of a kind: `docs.kinds` lists them
 TEMPLATE = "document_template"  # and of a template: `docs.templates` does
 LISTED = 100
+PLACE_MAX = 1_000_000_000  # lines, or letters of one: more than any text has
 
 DOC: dict[str, Any] = {
     "help": "A document: its title in any case, its id, or @last. From a tenant, personal:TITLE "
@@ -119,10 +120,30 @@ class NewParams(Params):
             "unrecorded": True,
         },
     )
+    initiative: str | None = field(
+        default=None,
+        metadata={
+            "help": "The initiative it is made for: it belongs to that one then, and a template's "
+            "{{initiative}} says its name.",
+            "complete": "initiative",
+            "unrecorded": True,
+        },
+    )
     tags: list[str] | None = _tags()
     description: str | None = _description()
     dry_run: bool = field(
         default=False, metadata={"help": "Only say whether the document would be made."}
+    )
+    unsorted: bool = field(
+        default=False,
+        metadata={"help": "It waits in the inbox to be sorted.", "internal": True},
+    )
+    numbered: bool = field(
+        default=False,
+        metadata={
+            "help": "When another document has the title, put a number after it: `Call Anna (2)`.",
+            "internal": True,
+        },
     )
 
 
@@ -285,6 +306,9 @@ class SearchParams(Params):
         default=None,
         metadata={"help": "The date --since and --before compare: updated (default) or created."},
     )
+    unsorted: bool | None = field(
+        default=None, metadata={"help": "Only those in the inbox (--unsorted), or the sorted ones."}
+    )
     limit: int = field(default=20, metadata={"help": "At most this many (default 20)."})
 
 
@@ -351,6 +375,22 @@ class DraftParams(Writing):
     )
     text: str = field(metadata={"help": TEXT_HELP, "unrecorded": True, "piped": True})
     base: int = field(metadata={"help": BASE_HELP})
+
+
+@dataclass(frozen=True, kw_only=True)
+class PlaceParams(Params):
+    id: str = field(
+        metadata={"help": "The document's id, as list and show give it.", "positional": True}
+    )
+    line: int = field(metadata={"help": "The line its cursor is in, from 1."})
+    letter: int = field(metadata={"help": "How many letters of that line are before it."})
+
+    def __post_init__(self) -> None:
+        if not (1 <= self.line <= PLACE_MAX and 0 <= self.letter <= PLACE_MAX):
+            raise invalid(
+                "a text has no such place",
+                f"`line` counts from 1 and `letter` from 0, both up to {PLACE_MAX}.",
+            )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -447,6 +487,13 @@ class FieldsParams(DocParams):
             "status=accepted for a decision, stage=building for an idea or a design.",
             "unrecorded": True,
         }
+    )
+    earlier: bool = field(
+        default=False,
+        metadata={
+            "help": "Also take a field, or a choice, that the template has no more, as an earlier "
+            "version of it gave it: to put back what the document had."
+        },
     )
 
 

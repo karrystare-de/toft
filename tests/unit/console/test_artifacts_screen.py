@@ -5,12 +5,15 @@ another's, and personal's artifacts are read-only in a tenant."""
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing
 from typing import Any
 
 import pytest
 
 from toft.console.screens import base
 from toft.core.errors import ErrorCategory
+from toft.core.tenant import toft_home
 from toft.session import Session
 
 from .conftest import failed
@@ -172,6 +175,19 @@ def test_personals_artifact_opens_read_only_in_a_tenant(real, made):
     ok(real.post(f"{ACME}artifacts/{made['acme']}/link", {"type": "explains", "target": ref}))
     (link,) = ok(real.get(f"{ACME}artifacts/{ref}"))["links"]
     assert (link["direction"], link["id"]) == ("<-", made["acme"])  # the tenant's own link
+
+
+def test_a_name_close_to_what_was_typed_is_shown_and_not_kept(real, made):
+    with Session("acme") as s:
+        s.dispatch("docs.new", title="Zqsecret plan").raise_for_error()
+    typed = {"type": "explains", "target": "Zqsecrit plan"}
+    reply = real.post(f"{ACME}artifacts/{made['acme']}/link", typed)
+    assert reply.error["code"] == "ARTIFACT_NOT_FOUND"
+    assert "Did you mean `Zqsecret plan`?" in reply.error["hint"]
+    runs = toft_home() / "tenants" / "acme" / "catalogs" / "runs.sqlite"
+    with closing(sqlite3.connect(runs)) as db:
+        kept = "".join(db.iterdump())
+    assert "Zqsecrit plan" in kept and "Zqsecret" not in kept
 
 
 def test_each_change_is_a_run_and_its_undo_takes_back_just_that(real, made):

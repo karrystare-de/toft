@@ -4,6 +4,8 @@ its fix; `--repair` fixes them, never in an archived tenant (ticket 13, criterio
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from toft.artifacts import MODULE as ARTIFACTS
@@ -136,9 +138,6 @@ def test_doctor_skips_scopes_toft_makes_itself(s, home):
 
 
 def _sql(path: Path, sql: str, *args: object) -> None:
-    import sqlite3
-    from contextlib import closing
-
     with closing(sqlite3.connect(path)) as con, con:
         con.execute(sql, args)
 
@@ -232,10 +231,23 @@ def test_a_superseded_by_that_names_nothing_is_listed_and_cleared(s):
     assert (got["status"], got["superseded_by"]) == ("active", None)
 
 
-def _sql_all(path: Path, statements: list[tuple]) -> None:
-    import sqlite3
-    from contextlib import closing
+def test_the_names_in_its_findings_are_said_and_not_kept_in_run_history(s, home):
+    """Nobody typed them, and a document's name is its title."""
+    old, linked, new = reg(s, "zqsecret old"), reg(s, "zqsecret linked"), reg(s, "new")
+    ok(s.dispatch("artifacts.set_status", id=old, status="superseded", superseded_by=new))
+    ok(s.dispatch("artifacts.link", source=linked, type="depends_on", target=new))
+    ok(as_(s, "maker", "artifacts.remove", id=new))
+    result = doctor(s)
+    assert codes(result) == ["ARTIFACT_SUPERSEDER_GONE", "ARTIFACT_LINKS_BROKEN"]
+    assert "zqsecret old is superseded by" in result.warnings[0].message
+    assert result.warnings[1].message.startswith("zqsecret linked depends_on ")
+    picked = "SELECT result_json FROM runs WHERE operation = 'artifacts.doctor'"
+    with closing(sqlite3.connect(home / "tenants/acme/catalogs/runs.sqlite")) as con:
+        ((kept,),) = con.execute(picked)
+    assert "zqsecret" not in kept and new in kept
 
+
+def _sql_all(path: Path, statements: list[tuple]) -> None:
     with closing(sqlite3.connect(path)) as con, con:
         for sql, *args in statements:
             con.execute(sql, args)

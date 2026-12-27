@@ -41,10 +41,10 @@ const nameOf = (one: Element) => (one.matches('button') ? saysOf(one) : one.getA
 const HEADS: Record<string, string[]> = {
   'screens/artifacts/ArtifactPage.vue': ['Add link', 'Archive', 'Copy link', 'Supersede…'],
   'screens/artifacts/SavedViews.vue': ['Delete it', 'Unpin x', 'xpinned'], // of the view that is open, and no other
-  'screens/documents/MoreMenu.vue': ['Archive', 'Copy link', 'More', 'Move to trash', 'Rename…', 'Save version', 'Start a project from this design'],
+  'screens/documents/MoreMenu.vue': ['Archive', 'Copy link', 'Make a task…', 'More', 'Move to trash', 'Rename…', 'Save version', 'Start a project from this design'],
   'screens/initiatives/InitiativePage.vue': ['Archive', 'Copy link', 'Edit…'],
   'screens/lakes/ContractTab.vue': ['Check now', 'Clear it', 'Set other rules…'],
-  'screens/library/FileMenu.vue': ['Archive', 'Copy ![[…]]', 'Copy the link to this page', 'Download', 'More', 'Move to the trash', 'Rename', 'its title'],
+  'screens/library/FileMenu.vue': ['Archive', 'Copy ![[…]]', 'Copy the link to this page', 'Download', 'Make a task…', 'More', 'Move to the trash', 'Rename', 'its title'],
   'screens/runtimes/RuntimePage.vue': ['Doctor', 'Install…', 'Remove…', 'Reset…', 'Test a plugin…', 'Uninstall…'],
   'screens/storage/ScopePage.vue': ['Copy in…', 'Mark…', 'New folder…', 'Trash scope…'],
   'screens/tenants/TenantPage.vue': ['Archive'],
@@ -56,6 +56,14 @@ it.each(STATES)('$name: Del is the page’s only where the page’s own thing ha
   const page = await there(state)
   const its = [...live].find(({ act, can }) => act === 'remove' && can())
   if (!its || onTop.value) return
+  if (its.button?.()?.matches('[data-act]')) { // each row has its own: no other place has the key
+    for (const one of page.all(FOCUSABLE)) {
+      one.focus()
+      meant()
+      expect(pressing(DEL).acts.length > 0, nameOf(one)).toBe(!!document.activeElement?.closest('[data-del=row]'))
+    }
+    return
+  }
   const wrong: string[] = []
   const press = () => {
     meant() // who gets there with Tab did it on purpose
@@ -65,12 +73,13 @@ it.each(STATES)('$name: Del is the page’s only where the page’s own thing ha
     if (said !== works || waits === works) wrong.push(`the sheet says it ${said ? 'works' : waits ? 'waits' : 'is not there'}`)
     return works
   }
-  ;(document.activeElement as HTMLElement | null)?.blur()
+  ;(focusedNow() as HTMLElement | null)?.blur() // a document's text has it as its page opens
   expect(press(), 'while nothing has the focus').toBe(true)
   const through = () => {
     const button = its.button?.() ?? null
     for (const one of page.all(FOCUSABLE)) {
       one.focus()
+      if (one.closest('[data-del=row]')) continue // the row that the page is about while it has the focus: tests/inbox.test.ts
       if (document.activeElement !== one || !press() || one !== button && one.contains(button)) continue
       const name = one.matches('h1') ? 'its title' : nameOf(one)
       took.get(its.file)?.add(name)
@@ -109,6 +118,8 @@ const SAME: Record<string, string> = {
   'In the text Ctrl+Enter': 'it opens a link, as on a row', 'In the SQL Ctrl+D': 'the browser’s bookmark is no use in a text', 'In the text Ctrl+D': 'as in the SQL',
   'On the board Ctrl+Enter': 'it opens a row in a tab', 'On the board Alt+Enter': 'it opens a row beside', 'On a row Ctrl+Enter': 'the same', 'On a row Alt+Enter': 'the same',
   'On the board Tab': 'a card that is picked up stays with who holds it',
+  'In the week Ctrl+Enter': 'it opens an entry in a tab', 'In the week Alt+Enter': 'it opens an entry beside', 'In the month Ctrl+Enter': 'the same', 'In the month Alt+Enter': 'the same',
+  'In the week Tab': 'an entry that is picked up stays with who holds it',
 }
 /** What a text does with these is what the browser does, there: all of it, and the next one found. */
 const OWN = ['Ctrl+A', 'Ctrl+G', 'F3']

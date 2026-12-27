@@ -18,6 +18,7 @@ import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
+import MakeTask from '../inbox/MakeTask.vue'
 import { useVisit } from '../artifacts/visit'
 import ColumnsTab from './ColumnsTab.vue'
 import ContractTab from './ContractTab.vue'
@@ -156,6 +157,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
           <OtherNote :id="table.delta_id" :level="level" :name="name" />
         </div>
         <KeyButton act="copyCall" @press="copyName">{{ theirs ? 'Copy the call that reads it' : 'Copy name' }}</KeyButton>
+        <MakeTask v-if="artifactId" :level="level" :about="{ id: artifactId, what: 'table', name }" />
       </div>
       <TrustCard :level="level" :table="table" :judged="judged" :keyed="tab !== 'rows'">
         <KeyButton

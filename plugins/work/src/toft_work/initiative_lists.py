@@ -32,7 +32,8 @@ from toft_work.initiative_params import (
     OfParams,
 )
 from toft_work.initiatives import Initiatives
-from toft_work.listing import NAMES, is_late, refuse_no_level
+from toft_work.lateness import TOLD, is_late, is_to_chase, lateness
+from toft_work.listing import NAMES, refuse_no_level
 from toft_work.moved import MOVES, Move, moves, quiet
 from toft_work.params import TASK
 from toft_work.titled import REPAIR, key_of
@@ -52,6 +53,7 @@ LINE = {
     "next_status": str,
     "next_due": str,
     "next_late": bool,
+    "next_to_chase": bool,
     "waiting_for": str,
     "tasks_open": int,
     "tasks_waiting": int,
@@ -199,6 +201,7 @@ class List(WorkRead):
             "next_status": first.status if first else None,
             "next_due": first.due if first else None,
             "next_late": is_late(first, today) if first else False,
+            "next_to_chase": is_to_chase(first, today) if first else False,
             "waiting_for": first.waiting_for if first else None,
             "tasks_open": len(left),
             "tasks_waiting": sum(task.status == "waiting" for _, task in left),
@@ -237,7 +240,7 @@ class Show(WorkRead):
     params_cls = InitiativeParams
     tables = {
         "tasks": {
-            "title": str, "status": str, "due": str, "late": bool, "priority": str,
+            "title": str, "status": str, "due": str, **TOLD, "priority": str,
             "waiting_for": str, "subtasks": int, "subtasks_done": int, "closed_at": str,
             "link_id": str, "id": str,
         },
@@ -315,7 +318,7 @@ class Show(WorkRead):
                 "title": named[id_].name,
                 "status": by_id[id_].row.status,
                 "due": by_id[id_].row.due,
-                "late": is_late(by_id[id_].row, today),
+                **lateness(by_id[id_].row, today),
                 "priority": by_id[id_].row.priority,
                 "waiting_for": by_id[id_].row.waiting_for,
                 "subtasks": by_id[id_].subtasks,

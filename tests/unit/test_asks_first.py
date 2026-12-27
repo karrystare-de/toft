@@ -20,6 +20,7 @@ UNDONE = "artifacts.undo takes it back"
 MAKES = "it makes something new, and refuses to replace what is there unless a field says so"
 PUT_BACK = "the same operation, or its opposite, puts it back"
 DESIGN_UNDONE = "docs.undo takes it back for an hour, and it changes no text"
+INBOX_UNDONE = "inbox.undo takes it back for an hour, and the trash keeps what was deleted"
 KEPT_IN_GIT = "it changes the project's own files, which git keeps"
 OWN_TASK = "it runs what the project's owner wrote, in the project's folder"
 FINDS = "it reads, and says what it found"  # S0, and not in main or not sure enough: no reads_only
@@ -43,9 +44,16 @@ NEEDS_NO_QUESTION = {
     "db.download": MAKES,
     "docs.add": "it makes a new document; with mode=move the file's text is kept, and only then "
     "the file deleted",
+    "day.seen": "day.undo takes it back for an hour, and the runs stay in run history",
+    "day.tick": "day.undo gives the line its box and the task its status back for an hour",
+    "day.undo": PUT_BACK,
+    "day.week_finish": "it is refused while anything is left to decide, and day.undo takes it back "
+    "for an hour",
     "docs.archive": PUT_BACK,
     "docs.daily": MAKES,
     "docs.daily_carry": "docs.undo takes the lines out again, and the last log keeps them",
+    "docs.daily_line": "docs.undo takes the line out again for an hour",
+    "docs.daily_tick": "docs.undo takes the tick off again for an hour",
     "docs.design_add_line": DESIGN_UNDONE,
     "docs.design_baseline": DESIGN_UNDONE,
     "docs.design_remove_line": DESIGN_UNDONE,
@@ -67,11 +75,19 @@ NEEDS_NO_QUESTION = {
     "docs.set_fields": PUT_BACK,
     "docs.set_kind": PUT_BACK,
     "docs.start_project": "it makes new things, and docs.undo takes them back for an hour",
+    "docs.still_right": "it changes nothing of the thing, and docs.undo takes it back",
+    "docs.template_reset": "docs.undo takes it back for an hour, and every version is kept",
+    "docs.template_save": "docs.undo takes it back for an hour, and every version is kept",
+    "docs.tick_question": "docs.undo takes it back for an hour, and every version is kept",
     "docs.unarchive": PUT_BACK,
     "docs.undo": "it keeps what you typed since, and what it took back can be done again",
     "files.pack": MAKES,
     "files.unpack": MAKES,
     "files.write": MAKES,
+    "inbox.capture": MAKES,
+    "inbox.delete": INBOX_UNDONE,
+    "inbox.sort": INBOX_UNDONE,
+    "inbox.undo": PUT_BACK,
     "httpapi.download": MAKES,
     "lookups.copy": "it replaces only a copy of personal's",
     "mail.download": MAKES,
@@ -170,6 +186,16 @@ NEEDS_NO_QUESTION |= {
     "toolkit.show": FINDS,
     "toolkit.verify": FINDS,
     "vault.copy": "it replaces what is on the clipboard, as every copy does",
+    "schedule.create": MAKES,
+    "schedule.import": MAKES,
+    "schedule.notes": MAKES,
+    "schedule.doctor": "its repair brings the entries and their artifacts in step, and takes away "
+    "only a rule that toft can't read",
+    "schedule.put_back": "schedule.undo takes it back for an hour",
+    "schedule.remove": "schedule.undo takes it back for an hour, and the entry stays in toft's "
+    "artifacts, archived",
+    "schedule.undo": PUT_BACK,
+    "schedule.update": "schedule.undo takes it back for an hour",
     "work.add": MAKES,
     "work.create": MAKES,
     "work.doctor": "its repair brings the tasks and their artifacts in step, and takes away only "

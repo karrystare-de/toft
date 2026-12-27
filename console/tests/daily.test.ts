@@ -69,6 +69,11 @@ async function type(page: ShownPage, text: string): Promise<void> {
   editor(page).dispatch({ changes: { from: editor(page).state.doc.length, insert: text }, userEvent: 'input.type' })
   await settled()
 }
+/** Press a button's own key while it has the focus: the text has that as the page opens. */
+async function pressAt(page: ShownPage, says: string, keys: string): Promise<void> {
+  page.the('.carry button', says).focus()
+  await page.press(keys)
+}
 const posted = (page: ShownPage, what: string) => page.of(what, 'POST').map(({ body }) => body)
 const tick = (page: ShownPage, line: string) => page.click(page.the('.carry label', line).querySelector('input') as HTMLElement)
 
@@ -139,7 +144,7 @@ it('offers the unticked lines of the last log, and carries over only those that 
   expect(posted(page, '/daily/carry')).toEqual([])
   await tick(page, 'for ORDERS')
   await tick(page, 'Ask Ana')
-  await page.press('Alt+C')
+  await pressAt(page, 'Carry over', 'Alt+C')
   expect(posted(page, '/daily/carry')).toEqual([{ lines: [3], of: DAILY.offered.offer?.of }])
   expect(textOf(page)).toBe(`## Plan\n${NEW}\n`)
   expect(page.the('.notice', 'Carried').textContent).toContain('Carried 2 lines over into today’s log. The log of Fri 11 Dec stays as it is')
@@ -179,7 +184,7 @@ it('says that another call was first', async () => {
 describe('the focus goes on', () => {
   it('in the box that an undo brings back', async () => {
     const page = await show()
-    await page.press('Alt+C')
+    await pressAt(page, 'Carry over', 'Alt+C')
     expect(focused()).toContain('Look again')
     await page.press('Alt+Z')
     expect(page.all('.carry')).toHaveLength(1)
@@ -187,7 +192,7 @@ describe('the focus goes on', () => {
   })
   it('also from the Undo that was pressed', async () => {
     const page = await show()
-    await page.press('Alt+C')
+    await pressAt(page, 'Carry over', 'Alt+C')
     const undo = page.the('.notice button', 'Undo') as HTMLElement
     undo.focus()
     await page.click(undo)
@@ -282,6 +287,12 @@ it('lists the tasks that are due as the board does', async () => {
   expect(page.all('aside a').map((one) => one.textContent).filter((one) => one?.startsWith('Task'))).toEqual(['Task 2', 'Task 1', 'Task 0'])
 })
 
+it('leads to the others at the head of Tasks, whether they are late, due today or to chase', async () => {
+  const page = await show(undefined, { [`${AT}/daily/due`]: { ...REAL.due, total: 5 } })
+  expect(page.link('And 4 more').getAttribute('href')).toBe('/l/acme/tasks')
+  expect(page.the('aside .due-today', '').textContent).toBe('to chase since Tue 1 Dec')
+})
+
 it('keeps what was typed as the page is left, and nothing goes on after that', async () => {
   const page = await show()
   await type(page, 'Typed\n')
@@ -342,7 +353,7 @@ describe('a change of the lines elsewhere, that comes into what is typed here', 
     await type(page, 'Typed\n')
     await later(3000)
     expect(textOf(page)).toContain('Ask Ana')
-    expect(page.the('.notice', 'elsewhere').textContent).toMatch(/Lines were carried over into this log, or taken out of it, elsewhere/)
+    expect(page.the('.notice', 'elsewhere').textContent).toContain('A line was carried over into this text, taken out of it or ticked, elsewhere')
   })
   it('is told after lines were carried over here too', async () => {
     const page = await show()
@@ -350,7 +361,7 @@ describe('a change of the lines elsewhere, that comes into what is typed here', 
     brings(page, 4)
     await type(page, 'Typed\n')
     await later(3000)
-    expect(page.the('.notice', 'elsewhere').textContent).toMatch(/Lines were carried over/)
+    expect(page.the('.notice', 'elsewhere').textContent).toContain('A line was carried over')
   })
   it('and one made here is not: its notice, with Undo or of it, stays', async () => {
     const page = await show(undefined, { [`POST ${AT}/changes/${CARRIED}/undo`]: () => { log = { ...log, edit: 3 }; return { ...DAILY.undone, edit: 3 } } })
@@ -418,7 +429,7 @@ it('needs a line to carry over', async () => {
 
 it('leaves them, and shows them again when asked', async () => {
   const page = await show()
-  await page.press('Alt+L')
+  await pressAt(page, 'Leave', 'Alt+L')
   expect(posted(page, '/daily/carry')).toEqual([{ leave: true, of: DAILY.offered.offer?.of }]) // no other day's, just after midnight
   expect(page.text).toContain('nothing was carried over')
   expect(page.all('.carry')).toEqual([])

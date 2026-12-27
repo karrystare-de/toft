@@ -9,8 +9,11 @@ import type { Offered } from '../src/screens/designs/initiatives'
 import type { Counts as DesignCounts, Design, Library as Designs, ProjectMade, Templates } from '../src/screens/designs/shapes'
 import type { Aside, Diff, Document, Drafted, Found as Documents, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Counts as InitiativeCounts, Found as Initiatives, In, Linked, StatusSet as InitiativeSet, Whole as Initiative } from '../src/screens/initiatives/initiatives'
+import type { Captured, Found as Waiting, Sorted } from '../src/screens/inbox/shapes'
+import type { Found as Queue, SaidRight, Ticked as QuestionTicked } from '../src/screens/review/shapes'
 import type { Call, Listed, Past } from '../src/screens/promote/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
+import type { Deep, From } from '../src/screens/search/deeper'
 import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
 import type { BegunRows, Diff as SqlDiff, Drafted as Drafted_, LastRuns, LastText, Library, OnWhat, QueryAnswer, Remembered, Told as RowsTold, Typed } from '../src/screens/queries/shapes'
@@ -22,9 +25,14 @@ import type { Look as LookAtNew } from '../src/screens/pipelines/newone'
 import type { Uses } from '../src/screens/pipelines/uses'
 import type { Folder as Files, GitLine, Listed as Projects, Place, Project } from '../src/screens/projects/shapes'
 import type { Listed as Runtimes, Runtime, Sizes } from '../src/screens/runtimes/shapes'
+import type { Brought, Changed as EntryChanged, Free, Entry, Found as Schedule, Plan as SchedulePlan, Reading, Whole as WholeEntry } from '../src/screens/schedule/shapes'
 import type { Backups, Emptying, Folder, Help, Look, OneScope, Scopes, TrashFound, Used } from '../src/screens/storage/shapes'
 import type { Added as AddedTask, Counts as TaskCounts, DueSet, Found as Tasks, LineRead, PrioritySet, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
+import type { MyFree, Numbers, Week } from '../src/screens/global/shapes'
+import type { Saved as TemplateSaved, Template, Templates as OwnTemplates, Version } from '../src/screens/templates/shapes'
 import type { Changed as TenantChanged, Coloured, Coming, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
+import type { Answer as WeekAnswer, Counts as WeekCounts, FinishDone, Finished, Name as WeekPart, Parts as WeekParts } from '../src/screens/weekly/shapes'
+import type { Answer as DayAnswer, Counts as DayCounts, Name as DayPart, Parts as DayParts, Ticked, Update } from '../src/screens/today/shapes'
 import type { Tool } from '../src/screens/tools/tools'
 import type { Copied as UsedHere, Look as UseLook, Original } from '../src/screens/use/shapes'
 import type { Changed as ProfileChanged, Copied, Forms, OnClipboard, OneProfile, Profile } from '../src/screens/vault/shapes'
@@ -41,6 +49,8 @@ type Told<T> = T extends string ? string : T extends readonly (infer One)[] ? To
 /** Each has settings of its own: JSON's type of several has them all, some undefined. */
 type SavedProfile = Omit<Told<Profile>, 'settings' | 'connector'> & { settings: object; connector: object }
 type SavedOne = Omit<Told<OneProfile>, 'profile'> & { profile: SavedProfile }
+/** A page of an artifact, as JSON has it: a word of a few is any word there. */
+type AsAPage = Omit<ArtifactPage, 'links' | 'whereabouts'> & { links: object[]; whereabouts: object }
 interface Real {
   use: Record<'look' | 'again' | 'pinned', UseLook & { from: string }> & Record<'copy' | 'query' | 'document', UsedHere> & Record<'taken' | 'refused', { error: Issue }>
     & Record<'of_unchanged' | 'of_query' | 'of_document' | 'of_preset', { original: Original | null }>
@@ -54,11 +64,12 @@ interface Real {
   artifacts: Found & Warned
   artifact_counts: { counts: ArtifactCount[] } & Warned
   words: Words & Warned
-  artifact: Record<keyof typeof answers.artifact, Omit<ArtifactPage, 'links'> & { links: object[] }>
+  artifact: Record<keyof typeof answers.artifact, AsAPage>
   touched: RunPage & Warned
   changed: Warned
   search: Hits & Warned
   matches: { artifacts: number; more: boolean } & Warned
+  elsewhere: Record<From, Told<Deep> & Warned> & { closest: Pick<Hits, 'artifacts'> & Warned }
   graph: { level: GraphAnswer & Warned; near: GraphAnswer & Warned }
   views: Saved & Warned
   operations: Operation[]
@@ -85,6 +96,7 @@ interface Real {
   tenant_coloured: Coloured & Warned
   archived_tasks: { found: Told<Tasks> & Warned; page: Told<Whole> & Warned }
   tenant_command: { command: string } & Warned
+  global: Record<'every' | 'acme', Numbers & Warned> & { week: Week & Warned; mine: Told<{ entries: Entry[] }> & Warned; free: MyFree & Warned }
   library: {
     added: Added & Warned
     there: Added & Warned
@@ -93,7 +105,7 @@ interface Real {
     list: Told<LibraryFound> & Warned
     deleted: { restore_by: string } & Warned
     page: Record<Exclude<keyof typeof answers.library.page, 'none'>, Told<LibraryFile> & Warned> & { none: { error: Issue } }
-    artifact: Omit<ArtifactPage, 'links'> & { links: object[] }
+    artifact: AsAPage
     text: Lines & Warned
     plan: Told<Plan> & Warned
     looked: Looked & Warned
@@ -131,7 +143,7 @@ interface Real {
     versions: Versions & Warned
     diff: Diff & Warned
     stale: { error: Issue }
-    linked: Omit<ArtifactPage, 'links'> & { links: object[] }
+    linked: AsAPage
     followed: { names: Named | null } & Warned
     named_nothing: { names: Named | null } & Warned
     renamed: Renamed & Warned
@@ -183,6 +195,7 @@ interface Real {
     scope: Record<keyof typeof answers.storage.scope, OneScope & Warned>
     files: { top: Folder & Warned; empty: Folder & Warned; gone: { error: Issue } }
     used: Used & Warned
+    trashed: AsAPage & Warned
     backups: Backups & Warned
     plans: Record<keyof typeof answers.storage.plans, Started>
     doctor: { look: object } & Warned
@@ -310,6 +323,91 @@ interface Real {
     /** Of a reset while its uv runs, and of who asks that it is cancelled. */
     resetting: { now: Started; cancel: { error: Issue } }
   }
+  schedule: {
+    [Key in 'week' | 'month' | 'today' | 'summer' | 'autumn' | 'empty']: Told<Schedule> & Warned
+  } & {
+    plan: Told<SchedulePlan> & Warned; free: Free & Warned; counts: { week: number } & Warned
+    entry: Record<keyof typeof answers.schedule.entry, Told<WholeEntry> & Warned>
+    read: { [Key in 'new' | 'every' | 'day']: Told<Extract<Reading, { wrong: null }>> & Warned } & { wrong: Extract<Reading, { wrong: object }> & Warned }
+    brought: Told<Brought> & Warned
+    created: Told<EntryChanged> & Warned; moved: Told<EntryChanged> & Warned; put_back: Told<EntryChanged> & Warned
+    refused: { error: Issue }; missing: { error: Issue }
+    notes: { document: string; title: string; made: boolean } & Warned; noted: { document: string; title: string; made: boolean } & Warned
+    removed: { id: string; title: string; one_day: boolean } & Warned
+    gone: Told<WholeEntry> & Warned
+    of_the_totals: string
+  }
+  inbox: {
+    empty: Waiting & Warned
+    found: Waiting & Warned
+    made: Record<keyof typeof answers.inbox.made, Told<Captured> & Warned>
+    dry: Sorted & Warned
+    sorted: Sorted & Warned
+    deleted: Sorted & Warned
+    refused: { error: Issue }
+    counts: { waiting: number } & Warned
+  }
+  weekly: {
+    empty: { [part in WeekPart]: Told<WeekAnswer<part>> & Warned }
+    whole: { [part in WeekPart]: Told<WeekAnswer<part>> & Warned }
+    last: { [part in WeekPart]: Told<WeekAnswer<part>> & Warned }
+    update: Told<{ day: string; update: Update }> & Warned
+    counts: WeekCounts & Warned
+    planned: Told<DueSet> & Warned
+    dropped: Told<StatusSet> & Warned
+    filed: Told<Sorted> & Warned
+    coming: { error: Issue }
+    refused: { error: Issue }
+    finish: Told<FinishDone> & Warned
+    finished: { [part in WeekPart]: Told<WeekAnswer<part>> & Warned }
+    trashed: Told<Finished>
+    gone: Told<Finished>
+  }
+  review: {
+    empty: Queue & Warned
+    found: Queue & Warned
+    counts: { waiting: number } & Warned
+    right: Told<SaidRight> & Warned
+    ticked: Told<QuestionTicked> & Warned
+    refused: { error: Issue }
+  }
+  templates: {
+    builtin: { list: OwnTemplates & Warned; page: Told<Template> & Warned }
+    first: TemplateSaved & Warned
+    saved: TemplateSaved & Warned
+    /** A save of what is there already, which is no change and has no Undo. */
+    same: TemplateSaved & { warnings: Issue[] }
+    list: OwnTemplates & Warned
+    personal: OwnTemplates & Warned
+    counts: { own: number } & Warned
+    page: Told<Template> & Warned
+    earlier: Told<Template> & Warned
+    /** Personal's, in a tenant: before and after it is copied, and the copy. */
+    theirs: Told<Template> & Warned
+    copied_from: Told<Template> & Warned
+    copied: Told<Template> & Warned
+    copy: UsedHere & Warned
+    versions: { versions: Version[] } & Warned
+    unknown: { error: Issue }
+    unnamed: { error: Issue }
+    changed: { error: Issue }
+    /** A save that leaves out sections that toft itself reads. */
+    warned: TemplateSaved & { warnings: Issue[] }
+    reset: Omit<TemplateSaved, 'version'> & Warned
+  }
+  today: {
+    empty: { [part in DayPart]: Told<DayAnswer<part>> & Warned }
+    whole: { [part in DayPart]: Told<DayAnswer<part>> & Warned }
+    update: Told<{ day: string; update: Update }> & Warned
+    counts: DayCounts & Warned
+    ticked: Told<Ticked> & Warned
+    changed: { error: Issue }
+    line: Told<{ id: string; at: string; added: boolean }> & Warned
+    seen: Told<{ seen: number; left: number }> & Warned
+    after: Told<DayAnswer<'failures'>> & Warned
+    /** The log once the line that is under another one is ticked, after the first. */
+    nested: Told<DayTold['log']> & Warned
+  }
   notebooks: {
     none: NotebooksState & Warned
     running: NotebooksState & Warned
@@ -341,13 +439,13 @@ interface Real {
     kinds: string[]
     design: Design & Warned
     document: Document & Warned
-    page: Omit<ArtifactPage, 'links'> & { links: object[] } & Warned
+    page: AsAPage & Warned
     stopped: Design & Warned
     name_taken: { error: Issue }
     name_invalid: { error: Issue }
     text_changed: { error: Issue }
     started: ProjectMade & Warned
-    started_page: Omit<ArtifactPage, 'links'> & { links: object[] } & Warned
+    started_page: AsAPage & Warned
   }
   vault: {
     list: { profiles: SavedProfile[] } & Warned
@@ -379,6 +477,18 @@ export const initiativeOf = (name: keyof typeof answers.initiatives.page): Initi
 export const projectOf = (name: 'one' | 'bare' | 'torn'): Project => REAL.projects[name] as Project
 export const RUNTIMES = REAL.runtimes.list as Runtimes
 export const runtimeOf = (name: keyof typeof answers.runtimes.one): Runtime => REAL.runtimes.one[name] as Runtime
+export const weekOf = (name: 'week' | 'month' | 'today' | 'summer' | 'autumn' | 'empty'): Schedule => REAL.schedule[name] as Schedule
+export const entryOf = (name: keyof typeof answers.schedule.entry): WholeEntry => REAL.schedule.entry[name] as WholeEntry
+/** A day as each of its parts is told: of a level that holds nothing, and of one with some of everything. */
+export type DayTold = { [part in DayPart]: DayAnswer<part> & { [one in part]: DayParts[one] } }
+export const DAYS = { empty: REAL.today.empty as DayTold, whole: REAL.today.whole as DayTold }
+export const NESTED = REAL.today.nested as DayTold['log']
+/** A week as each of its parts is told: of a level that holds nothing, of one with some of everything, and the
+ * week before that. */
+export type WeekTold = { [part in WeekPart]: WeekAnswer<part> & { [one in part]: WeekParts[one] } }
+export const WEEKS = { empty: REAL.weekly.empty as WeekTold, whole: REAL.weekly.whole as WeekTold, last: REAL.weekly.last as WeekTold, finished: REAL.weekly.finished as WeekTold }
+/** What a week that is finished says of that, by where its document is. */
+export const FINISHED = { there: WEEKS.finished.done.finished as Finished, trash: REAL.weekly.trashed as Finished, gone: REAL.weekly.gone as Finished }
 export const LOOK = REAL.storage.doctor.look as Look
 export const artifactOf = (name: keyof typeof answers.artifact): ArtifactPage => REAL.artifact[name] as ArtifactPage
 const { vault: V } = REAL

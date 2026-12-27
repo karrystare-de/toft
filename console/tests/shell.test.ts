@@ -60,17 +60,17 @@ it('lets the keyboard skip the navigation, with no step in the history', async (
 describe('the level switcher', () => {
   it('opens on the level that was asked for', async () => {
     const page = await open('/')
-    expect(at()).toBe('/l/acme/runs')
+    expect(at()).toBe('/l/acme/today')
     expect(page.button('acme').getAttribute('aria-current')).toBe('true')
-    expect(document.title).toBe('Runs and jobs · acme · toft')
+    expect(document.title).toBe('Today · acme · toft')
   })
   it('opens on the level its shell is in, or on personal, when none was', async () => {
     await open('/', { '/api/start': { ...START, selected: null } })
-    expect(at()).toBe('/l/personal/runs')
+    expect(at()).toBe('/l/personal/today')
     close()
     const levels = START.levels.map((l) => ({ ...l, current: l.name === 'borealis' }))
     await open('/', { '/api/start': { levels, selected: null, version: '1' } })
-    expect(at()).toBe('/l/borealis/runs')
+    expect(at()).toBe('/l/borealis/today')
   })
   it('changes which level is asked, on the same screen, and shows none of the other', async () => {
     let borealis: (said: object) => void = () => {}
@@ -104,7 +104,7 @@ describe('the level switcher', () => {
     expect(page.the('main', '').textContent).toContain('There is no level nowhere')
     expect(page.asked.map((a) => a.path)).toEqual(['/api/start'])
     await page.click(page.the('main a', 'borealis'))
-    expect(at()).toBe('/l/borealis/runs')
+    expect(at()).toBe('/l/borealis/today')
   })
   it('marks an archived tenant', async () => { // the others: tests/levels.test.ts
     const levels = [...START.levels, level('old', 4, 'teal', { display_name: 'Old Co', status: 'archived' })]
@@ -134,8 +134,8 @@ describe('global', () => {
   })
 })
 
-it('global does not wait for a level that is busy', async () => {
-  const page = await open('/global', {
+it('a screen of the levels does not wait in Global for one that is busy', async () => {
+  const page = await open('/global/runs', {
     '/api/levels/acme/runs/counts': () => new Promise(() => undefined),
     '/api/levels/borealis/runs/counts': counts(4),
   })
@@ -179,12 +179,12 @@ describe('every button', () => {
   })
   it('says why it can’t be pressed when it can’t, and does nothing', async () => {
     const page = await open('/l/acme/runs')
-    const capture = page.button('Capture')
-    expect(capture.getAttribute('aria-disabled')).toBe('true')
-    expect(capture.textContent).toContain('Not built yet')
+    const forward = page.button('Forward')
+    expect(forward.getAttribute('aria-disabled')).toBe('true')
+    expect(forward.textContent).toContain('Nothing to go forward to')
     const before = page.text
-    await page.press('Ctrl+Shift+Space')
-    await page.click(capture)
+    await page.press('Alt+ArrowRight')
+    await page.click(forward)
     expect(page.text).toBe(before)
   })
 })
@@ -255,8 +255,8 @@ describe('a command the page names', () => {
 it('an address with nothing at it leads back', async () => {
   const page = await open('/l/acme/nonsense')
   expect(page.the('main', '').textContent).toContain('Nothing is at this address')
-  await page.click(page.the('main a', 'Runs and jobs'))
-  expect(at()).toBe('/l/acme/runs')
+  await page.click(page.the('main a', 'Today'))
+  expect(at()).toBe('/l/acme/today')
 })
 
 describe('an error in the page itself', () => {

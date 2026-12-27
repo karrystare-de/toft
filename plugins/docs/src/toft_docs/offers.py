@@ -83,6 +83,22 @@ def seen_offer(catalog: DocsCatalog, log: DayRow) -> tuple[Offer | None, tuple[I
         return None, () if log.answered else (Issue.from_error(exc),)
 
 
+def left_before(catalog: DocsCatalog, day: str) -> tuple[tuple[str, int] | None, tuple[Issue, ...]]:
+    """What waits for the log of a day that has none yet: the day of the last one, and how many of
+    its lines are not ticked. For who only looks, as `seen_offer` is."""
+    earlier = catalog.log_beside(day, after=False)
+    if earlier is None:
+        return None, ()
+    try:
+        source = readable(catalog, earlier)
+    except HandlerError as exc:
+        if exc.code != UNREADABLE_LOG:
+            raise
+        return None, (Issue.from_error(exc),)
+    many = 0 if source is None else len(unticked(source.text))
+    return ((earlier.day, many) if many else None), ()
+
+
 def readable(catalog: DocsCatalog, log: DayRow) -> Current | None:
     """A log's current text; None when its document is gone."""
     now = unless_damaged(partial(catalog.current, log.document_id))

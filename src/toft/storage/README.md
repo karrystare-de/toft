@@ -504,6 +504,10 @@ toft storage trash                     # what is in it, oldest first (or: toft s
 toft storage gc --only ID --older-than 0s   # empty that entry alone
 ```
 
+A scope's artifact is archived while the scope is in the trash, and only its restore makes it active
+again: `toft artifacts set-status ID active` is `ARTIFACT_TRASHED`, with the restore's command as its
+hint. (`storage.whereabouts` tells artifacts where a scope is, by its id.)
+
 `toft storage trash` with nothing after it is `trash_list`: every entry of the trash, oldest first,
 as `gc` lists one (its id, scope, path, kind, size and age), and `trash_days`, how long the trash keeps
 one. Each has

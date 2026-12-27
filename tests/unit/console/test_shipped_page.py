@@ -49,7 +49,7 @@ def test_the_licences_of_the_packages_in_it_ship_with_it():
     """MIT asks for its notice in every copy, and the build's own files hold none."""
     notice = (WEB / "licences.md").read_text(encoding="utf-8")
     uses = json.loads((CONSOLE / "package.json").read_text(encoding="utf-8"))["dependencies"]
-    editor = {"commands", "language", "search", "state", "view"}
+    editor = {"commands", "language", "legacy-modes", "search", "state", "view"}
     parts = {f"@codemirror/{part}" for part in editor} | {"@lezer/highlight", "@lezer/markdown"}
     diagrams = {"flowchart", "sequence", "er", "state"}
     drawing = {f"@mermaid-js/diagram-{kind}" for kind in diagrams} | {"@mermaid-js/mermaid-base"}

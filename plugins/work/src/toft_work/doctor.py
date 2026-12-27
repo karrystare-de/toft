@@ -10,11 +10,12 @@ from typing import Any
 from toft.core.errors import HandlerError
 from toft.core.personal import from_tenant
 from toft.core.repeats import parse_repeat
+from toft.core.undo_store import BegunRow
 from toft.dispatch import Outcome, Request, refuse_changes
 from toft.dispatch.doctor import Finding, of_personal, report_of
 from toft_work import clock
 from toft_work.base import WorkHandler
-from toft_work.catalog import BegunRow, InitiativeRow, TaskRow, WorkCatalog
+from toft_work.catalog import InitiativeRow, Left, TaskRow, WorkCatalog
 from toft_work.halfway import stopped
 from toft_work.initiative_params import INITIATIVE
 from toft_work.params import TASK, DoctorParams
@@ -50,7 +51,7 @@ class Doctor(WorkHandler):
     def findings(self, tasks: Tasks) -> Iterator[Finding]:
         kinds: tuple[Titled[Any], ...] = (tasks, self.initiatives)
         found = {its.TYPE: its.find(False, status="all", wide=True) for its in kinds}
-        catalog, begun = tasks.catalog(), list[BegunRow]()
+        catalog, begun = tasks.catalog(), list[BegunRow[Left]]()
         ids, rules = {its.TYPE: list[str]() for its in kinds}, dict[str, str]()
         if catalog is not None:
             with catalog:

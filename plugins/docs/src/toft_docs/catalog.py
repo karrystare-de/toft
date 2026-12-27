@@ -46,7 +46,11 @@ design ever gave a line: none is given twice, so a page or a script that names o
 another. `design_changes` holds what the last changes of these replaced, for Undo.
 `library_files` has the library's files (`toft_docs.library_catalog`): not their bytes, which are
 files of the module's own scope. `starts` has the projects that are being started from designs, and
-those that can be taken back (`toft_docs.starts_catalog`).
+those that can be taken back (`toft_docs.starts_catalog`). The level's own templates, and what the
+owner says of an artifact beside its text, are in `toft_docs.templates_catalog`.
+
+`places` has where the cursor of a document was last on its page: a line and a letter of it, and
+nothing of what stands there.
 
 Each text is the last column of its table: SQLite keeps a long one apart from its row, and reads
 none of it for a statement that names only the columns before it."""
@@ -67,6 +71,8 @@ from toft_docs.library_catalog import MIGRATION as LIBRARY_FILES
 from toft_docs.library_catalog import LibraryTable
 from toft_docs.starts_catalog import MIGRATION as STARTS
 from toft_docs.starts_catalog import StartsTable
+from toft_docs.templates_catalog import MIGRATION as TEMPLATES
+from toft_docs.templates_catalog import TemplatesTable
 
 SEARCH = "documents_words"
 MARKS = "documents_marks"
@@ -236,6 +242,17 @@ MIGRATIONS = (
     # 7: a search index that finds a word without its marks (`index_text`), and one that has them;
     # both are made from the texts by `IndexedCatalog.migrated`
     f"CREATE VIEW last_words AS SELECT num, {index_text('text')} AS words FROM last_texts",
+    # 8: where the cursor of a document was last
+    """
+    CREATE TABLE places (
+        document_id TEXT NOT NULL PRIMARY KEY
+            REFERENCES documents (id) ON UPDATE CASCADE ON DELETE CASCADE,
+        line INTEGER NOT NULL CHECK (line > 0),
+        letter INTEGER NOT NULL CHECK (letter >= 0)
+    ) STRICT, WITHOUT ROWID;
+    """,
+    # 9: the level's own templates, and what is still right (`toft_docs.templates_catalog`)
+    TEMPLATES,
 )
 WORDS_IN = 2  # the migrations that read the documents made before (`DocsCatalog.migrated`)
 LIBRARY_IN = MIGRATIONS.index(LIBRARY_FILES) + 1
@@ -266,7 +283,8 @@ _LOGS = """SELECT l.day, l.document_id, l.answered, d.trashed_at FROM daily_logs
     JOIN documents d ON d.id = l.document_id
     WHERE EXISTS (SELECT 1 FROM versions v WHERE v.document_id = d.id)"""
 
-_DESIGN = """SELECT g.document_id, g.template, v.version AS baseline, v.name AS baseline_name,
+_DESIGN = """SELECT g.document_id, g.template, g.template_version,
+        v.version AS baseline, v.name AS baseline_name,
         v.saved_at AS baseline_saved_at, g.baseline_at,
         (SELECT count(*) FROM versions a WHERE a.document_id = g.document_id
             AND a.version > v.version) AS since,
@@ -314,6 +332,19 @@ class VersionRow:
 
 
 @dataclass(frozen=True, kw_only=True)
+class WrittenRow:
+    """What was kept of a document between two moments: how many versions, the `first` and the
+    `last` of them (0 for none), whether its draft was typed then, and when the last of it was."""
+
+    id: str
+    versions: int
+    first: int
+    last: int
+    draft: int
+    at: str
+
+
+@dataclass(frozen=True, kw_only=True)
 class DayRow:
     """A day's log: its document, whether the owner said what to carry over into it, and since
     when it is in the trash."""
@@ -342,12 +373,14 @@ class CarriedRow:
 
 @dataclass(frozen=True, kw_only=True)
 class DesignRow:
-    """What is kept of a design beside its text: its template's name, the version that is its
-    baseline (when it was kept, its name, since when it is that, and how many came `since`),
+    """What is kept of a design beside its text: its template's name (`template_version`: the
+    version of the level's own that it was made of; None: the built-in one), the version that is
+    its baseline (when it was kept, its name, since when it is that, and how many came `since`),
     and how many lines its checklist has, and how many of them are ticked."""
 
     document_id: str
     template: str
+    template_version: int | None = None
     baseline: int | None = None
     baseline_name: str | None = None
     baseline_saved_at: str | None = None
@@ -491,7 +524,7 @@ def unless_damaged[T](read: Callable[[], T]) -> T | None:
         return None
 
 
-class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
+class DocsCatalog(LibraryTable, StartsTable, TemplatesTable, IndexedCatalog):
     NAME = "docs"
     MIGRATIONS = MIGRATIONS
     INDEX = INDEX
@@ -594,11 +627,11 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
         its index, which is broken, or knows a letter less, the best alone come first."""
         if typed:
             try:
-                return self._ranked(query, typed)
+                return self.sure(self._ranked(query, typed), typed)
             except HandlerError as exc:
                 if exc.code not in _INDEX_FAILS:
                     raise
-        return self._ranked(query)
+        return self.sure(self._ranked(query), typed)
 
     def _ranked(self, query: str, typed: Typed | None = None) -> list[tuple[str, Rank]]:
         others, asked = "0", ()
@@ -648,6 +681,23 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
         sql = f"SELECT {_ROW}, {_TEXT} {_FROM} AND d.id = ?"
         return self.one(sql, (id_,), row=_current)
 
+    def may_ask(self) -> list[tuple[str, str]]:
+        """The id and the current text of each document, but for those in the trash, that may have
+        an open question: it says the word, and has a box that is not ticked."""
+        sql = f"""SELECT id, text FROM (SELECT d.id, {_TEXT} {_FROM} AND d.trashed_at IS NULL)
+            WHERE instr(text, '[ ]') > 0 AND text LIKE '%questions%'"""
+        return [(r["id"], r["text"]) for r in self.query(sql)]
+
+    def drafts_since(self, after: str) -> set[str]:
+        """The documents with a draft that was typed in after that moment."""
+        sql = "SELECT document_id AS id FROM drafts WHERE saved_at > ?"
+        return {r["id"] for r in self.query(sql, (after,))}
+
+    def logs(self) -> dict[str, str]:
+        """The day of every document that is a daily log, by its id; none in the trash."""
+        rows = self.query(f"{_LOGS} AND d.trashed_at IS NULL", row=DayRow)
+        return {row.document_id: row.day for row in rows}
+
     def version(self, id_: str, version: int) -> VersionRow | None:
         if not 0 < version < 2**63:
             return None
@@ -676,6 +726,24 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
         """The documents that are the logs of these days, by the day; none in the trash."""
         sql = f"{_LOGS} AND d.trashed_at IS NULL AND l.day BETWEEN ? AND ? ORDER BY l.day"
         return {r.day: r.document_id for r in self.query(sql, (first, last), row=DayRow)}
+
+    def written_between(self, since: str, until: str) -> list[WrittenRow]:
+        """The documents that got a version or whose draft was typed from `since` on and before
+        `until`, the last one first: none that is in the trash, and none that is a day's log."""
+        return self.query(
+            """WITH kept AS (
+                SELECT document_id, version, 0 AS draft, saved_at FROM versions
+                    WHERE saved_at >= ?1 AND saved_at < ?2
+                UNION ALL SELECT document_id, NULL, 1, saved_at FROM drafts
+                    WHERE saved_at >= ?1 AND saved_at < ?2)
+            SELECT d.id, count(k.version) AS versions, ifnull(min(k.version), 0) AS first,
+                ifnull(max(k.version), 0) AS last, max(k.draft) AS draft, max(k.saved_at) AS at
+            FROM kept k JOIN documents d ON d.id = k.document_id
+            WHERE d.trashed_at IS NULL AND d.id NOT IN (SELECT document_id FROM daily_logs)
+            GROUP BY d.id ORDER BY at DESC, d.id DESC""",
+            (since, until),
+            row=WrittenRow,
+        )
 
     def log_beside(self, day: str, *, after: bool) -> DayRow | None:
         """The log of the nearest day after `day`, or before it, that has one; none in the
@@ -890,6 +958,23 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
             (edit, writer, number, id_),
         )
 
+    def place(self, id_: str) -> dict[str, int] | None:
+        """Where its cursor was last; None when its page never said."""
+        found = self.query("SELECT line, letter FROM places WHERE document_id = ?", (id_,))
+        return dict(found[0]) if found else None
+
+    def set_place(self, id_: str, line: int, letter: int) -> bool:
+        """False when there is no such document."""
+        with self.transaction():
+            if self.document(id_) is None:
+                return False
+            self.execute(
+                "INSERT INTO places (document_id, line, letter) VALUES (?, ?, ?) ON CONFLICT "
+                "(document_id) DO UPDATE SET line = excluded.line, letter = excluded.letter",
+                (id_, line, letter),
+            )
+        return True
+
     def set_fields(self, id_: str, fields: Mapping[str, str]) -> None:
         self.execute("UPDATE documents SET fields = ? WHERE id = ?", (json.dumps(fields), id_))
 
@@ -954,10 +1039,15 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
         """Forget those of `before` and earlier: nothing asks for them any more."""
         self.execute("DELETE FROM carried WHERE made_at <= ?", (before,))
 
-    def begin_design(self, id_: str, template: str, lines: Collection[LineRow]) -> None:
-        """Keep which template a design is made of, and its checklist, unless it has one."""
-        sql = "INSERT INTO designs (document_id, template) VALUES (?, ?) "
-        done = self.execute(f"{sql} ON CONFLICT DO NOTHING RETURNING 1 AS one", (id_, template))
+    def begin_design(
+        self, id_: str, template: str, lines: Collection[LineRow], version: int | None = None
+    ) -> None:
+        """Keep which template a design is made of (`version`: of the level's own), and its
+        checklist, unless it has one."""
+        sql = "INSERT INTO designs (document_id, template, template_version) VALUES (?, ?, ?) "
+        done = self.execute(
+            f"{sql} ON CONFLICT DO NOTHING RETURNING 1 AS one", (id_, template, version)
+        )
         for line in lines if done else ():
             self.put_line(id_, line)
 
@@ -1027,11 +1117,15 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
         over into one can be undone any more, nor is it put into a text (`carried`). A design has
         the baseline and the ticks it had then, and none of them can be undone either; a line that
         was added since is gone, and its number is given to no other. Nor can the start of a
-        project; one that the backup caught halfway goes on by `docs.doctor --repair`."""
+        project, or a change of a template; a start that the backup caught halfway goes on by
+        `docs.doctor --repair`. Nor a question that was ticked, and a text from before is refused
+        as it is, so no tick is put into one."""
         with self.transaction():
             self.execute("UPDATE documents SET writer = NULL, number = NULL")
             self.execute("DELETE FROM carried")
             self.execute("DELETE FROM design_changes")
+            self.execute("DELETE FROM kept_changes")
+            self.execute("DELETE FROM question_ticks")
             self.execute("DELETE FROM starts WHERE state = 'made'")
             self.execute("UPDATE renamings SET stopped = 1 WHERE edit IS NULL")
             for row in today.query("SELECT id, edit FROM documents") if today is not None else ():

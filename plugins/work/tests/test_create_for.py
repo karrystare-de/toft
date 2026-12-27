@@ -12,10 +12,11 @@ import pytest
 import toft_work
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.undo_store import CHANGES_KEPT
 from toft.dispatch import HandlerContext
 from toft.session import Session
 from toft.testing import inline_session
-from toft_work.catalog import CHANGES_KEPT, WorkCatalog
+from toft_work.catalog import WorkCatalog
 from toft_work.params import AT_ONCE
 
 from .conftest import MAKER, catalog_file, listed, new, ok, refused, start, titles

@@ -27,6 +27,7 @@ from toft.core.names import MAX_NAME_BYTES
 from toft.core.personal import PREFIX, from_tenant, own_part
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.sizes import Progress
+from toft.core.titled import EVERY
 from toft.core.titles import TITLE_MAX
 from toft.dispatch import HandlerContext
 from toft.dispatch.files import safe_name
@@ -37,17 +38,17 @@ from toft_docs.documents import restore_by
 from toft_docs.library_catalog import LibraryRow
 from toft_docs.library_params import LIBRARY_FILE, SOURCE_MAX
 from toft_docs.library_types import HEAD, FileType, ending_of, type_of
-from toft_docs.titled import EVERY, Named, Titled, Words
+from toft_docs.titled import Named, Titled, Words
 from toft_docs.unsaved import LIBRARY
 
 FILES = "files"  # the library's folder of the scope
 WORDS = Words(
-    type=LIBRARY_FILE,
-    one="library file",
-    many="library files",
     code="LIBRARY_FILE",
-    list="toft docs library-list",
+    a="a library file",
+    many="library files",
     show="toft docs library-show",
+    every="toft docs library-list",
+    find="toft docs library-list",
     restore="toft docs library-restore",
     unarchive="toft artifacts set-status ID active",
     example="toft docs library-add slides.pdf --title 'Kafka slides'",
@@ -86,6 +87,7 @@ class LibraryFiles(Titled[LibraryFile]):
     """The library files a call of `context` reaches: its level's own and, from a tenant,
     personal's."""
 
+    TYPE = LIBRARY_FILE
     words = WORDS
     keeps_title = True  # while it is archived too: what documents show is one file
 

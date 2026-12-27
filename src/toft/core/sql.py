@@ -1283,6 +1283,48 @@ def json_whole(text: str, item: str, *, broken: str = "") -> str:
     return f"list_transform([{read}], lambda {value}: CASE {kept} ELSE {value} END)[1]"
 
 
+def holds_json(type_: str) -> bool:
+    """Whether a value of the DuckDB type `type_` is JSON, or a list, a struct or a map with JSON in
+    it: DuckDB's `to_json` reads that again, and rounds. A map's keys it writes as texts."""
+    kind, held = _inside(type_)
+    values = [held["value"]] if kind == "MAP" else [*held.values()]
+    return type_ == "JSON" or any(map(holds_json, values))
+
+
+def json_written(value: str, type_: str, item: str) -> str:
+    """The SQL of `value`, SQL too, of the DuckDB type `type_`, as DuckDB's `to_json` writes it, but
+    with every digit of the JSON in it: as `json_whole` has it. `value` is named again and again.
+    `item` is as in `json_whole`."""
+    if type_ == "JSON":
+        return json_whole(value, item)
+    if not holds_json(type_):
+        return f"to_json({value})"
+    kind, held = _inside(type_)
+    one = f"{item}_in"
+
+    def text(part: str, of: str) -> str:
+        return f"coalesce(CAST({json_written(part, of, one)} AS VARCHAR), 'null')"
+
+    def joined(values: str, each: str) -> str:
+        parts = f"list_transform({values}, lambda {one}: {each})"
+        return f"coalesce(list_aggregate({parts}, 'string_agg', ','), '')"
+
+    if kind == "[]":
+        opened, inside, closed = "[", joined(value, text(one, held[""])), "]"
+    elif kind == "MAP":
+        key = f"to_json(CAST({one}.key AS VARCHAR))"
+        each = f"{key} || ':' || {text(f'{one}.value', held['value'])}"
+        opened, inside, closed = "{", joined(f"map_entries({value})", each), "}"
+    else:
+        fields = [
+            f"to_json({literal(name)}) || ':' || {text(f'{value}[{literal(name)}]', of)}"
+            for name, of in held.items()
+        ]
+        opened, inside, closed = "{", " || ',' || ".join(fields), "}"
+    whole = f"CAST('{opened}' || {inside} || '{closed}' AS JSON)"
+    return f"CASE WHEN {value} IS NOT NULL THEN {whole} END"
+
+
 def _is_rounded(text: str, item: str) -> str:
     """Whether DuckDB rounds a number in the JSON `text`. A text that the JSON holds may have what
     only looks like one. Where DuckDB can't read that, TRY gives a null, which is not counted; else

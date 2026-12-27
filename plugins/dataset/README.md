@@ -16,6 +16,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 |---|---|---|---|
 | `dataset.annotate` | main | S1 | Keep a note with a lake table, which dataset show says; an empty note clears it. |
 | `dataset.check` | runtime | S0 | Check a lake table against quality rules: one verdict per rule, with sample rows. |
+| `dataset.columns` | main | S0 | Tell of lake tables their columns with their types, a part at a time. |
 | `dataset.contract` | main | S1 | Set a lake table's contract: quality rules every write to the table must keep. |
 | `dataset.contract_rules` | main | S0 | Read a lake table's contract rules, for a write or a check (none when it has none). |
 | `dataset.contracts` | main | S0 | Tell which lake tables have a contract that looks at tables, and at which. |
@@ -36,6 +37,8 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.show` | main | S0 | Show a lake table: version, rows, files, columns, level, artifact, note and contract. |
 | `dataset.stats` | runtime | S0 | Summarize a lake table: each column's type, minimum, maximum, distinct and null counts. |
 | `dataset.tables` | main | S0 | List the lakes' tables: each folder that holds a Delta log, its level and artifact. |
+| `dataset.tally` | main | S0 | Count the lakes' tables and, when asked, how large they were on each day (modules only). |
+| `dataset.whereabouts` | main | S0 | Where the table of an artifact is: there, in the trash, or gone from it. |
 | `dataset.write` | main | S1 | Write rows to a lake table: append, overwrite or merge by key; the first write makes it. |
 
 ## Features

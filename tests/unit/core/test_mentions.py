@@ -22,7 +22,7 @@ from toft.core.mentions import (
     reworded,
 )
 
-from .conftest import is_quicker
+from ..conftest import is_quicker
 
 
 def targets(text: str) -> list[str]:

@@ -1,6 +1,6 @@
 // Where the focus goes when what had it is taken from the page: never nowhere, as a keyboard and a
 // screen reader go on from it.
-import { nextTick, watch, type WatchSource } from 'vue'
+import { nextTick, onBeforeUnmount, onUnmounted, watch, type WatchSource } from 'vue'
 import { type Router, START_LOCATION } from 'vue-router'
 import type { Visit } from './visits'
 
@@ -9,6 +9,24 @@ export type Focusable = Pick<HTMLElement, 'focus'>
 /** Give the focus to `to`, when nothing has it, without scrolling to it. */
 export function focusIfLost(to: Focusable | null | undefined): void {
   if (lost()) to?.focus({ preventScroll: true })
+}
+
+const TAKES = 'a[href], button, input, select, textarea, [tabindex="0"]'
+/** Give the focus to what comes after `what` in its page, as Tab would, when that is taken away with it. */
+export function followGone(what: () => HTMLElement | null): void {
+  let after: HTMLElement[] = []
+  onBeforeUnmount(() => {
+    const it = what()
+    const all = it?.contains(document.activeElement) ? it.closest('.page, main')?.querySelectorAll<HTMLElement>(TAKES) ?? [] : []
+    after = [...all].filter((one) => !it?.contains(one) && it && it.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+  onUnmounted(async () => {
+    await nextTick()
+    for (const one of after) {
+      if (!lost()) return
+      if (one.isConnected) focusIfLost(one)
+    }
+  })
 }
 
 /** Give the focus to `to`, part of a page that was just opened, when the reader is still at the page's

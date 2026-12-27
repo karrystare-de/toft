@@ -71,9 +71,6 @@ class FindFilters(FilterParams):
     status: ArtifactStatus | Literal["all"] = field(
         default="active", metadata={"help": "Only this status (default active), or all."}
     )
-    unsorted: bool | None = field(
-        default=None, metadata={"help": "Only those in the inbox (--unsorted), or the sorted ones."}
-    )
     broken: bool = field(
         default=False, metadata={"help": "Only those with a link to an artifact that is gone."}
     )
@@ -249,7 +246,6 @@ class Finding(Read):
             name_words=tuple(folded_words(at.key)) if name and not p.exact else (),
             words=tuple(folded_words(p.text or "")),
             status=None if p.status == "all" else p.status,
-            unsorted=p.unsorted,
         )
         if not p.broken:
             return [(at, wanted) for at in places]
@@ -303,6 +299,7 @@ def wide(levels: Levels, found: Found) -> Report:
         "module": found.row.module,
         "links": link_count(levels, found.ref),
         "broken": any(is_broken(levels, as_seen(k.target, at.personal)) for k in away),
+        "unsorted": found.row.unsorted,
         "created_at": found.row.created_at,
         "updated_at": found.row.updated_at,
     }

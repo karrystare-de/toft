@@ -28,16 +28,30 @@ def found(asked: Asked) -> Report:
     if asked.level != PERSONAL:
         with contextlib.suppress(HandlerError):  # the list left personal's out too, and said why
             counts[PERSONAL] = asked.read("work.counts", level=PERSONAL)
-    return {**listed, "counts": counts}
+    waiting = _waiting(asked)
+    tasks = [{**one, "unsorted": one["id"] in waiting} for one in listed["tasks"]]
+    return {**listed, "tasks": tasks, "counts": counts}
+
+
+def _waiting(asked: Asked) -> set[str]:
+    """The ids of the level's own tasks that wait in the Inbox: the list marks them."""
+    own = PERSONAL if asked.level == PERSONAL else "tenant"
+    found = asked.read(
+        "artifacts.find", type="task", unsorted=True, status="all", level=own, limit=SHOWN
+    )
+    return {one["id"] for one in found["artifacts"]}
 
 
 def counts(asked: Asked) -> Report:
-    """What Global says of a level: how many of its own are open and late, never which."""
+    """What Global says of a level: how many of its own are open, late and to chase, never which."""
     return asked.read("work.counts")
 
 
 def task(asked: Asked) -> Report:
-    return asked.read("work.show", task=asked.path["id"])
+    shown = asked.read("work.show", task=asked.path["id"])
+    if shown["read_only"]:
+        return {**shown, "unsorted": False}
+    return {**shown, "unsorted": asked.read("artifacts.get", id=shown["id"])["unsorted"]}
 
 
 def create(asked: Action) -> Report:

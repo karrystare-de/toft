@@ -28,7 +28,7 @@ from toft.dispatch.handler import raised_or_errors
 from toft.dispatch.named import ranges, to_run
 from toft_query.catalog import INDEX, RevisionRow
 from toft_query.configs import QueriesConfig
-from toft_query.listing import LINE, found, levels
+from toft_query.listing import LINE, Hit, found, levels
 from toft_query.params import (
     BindsParams,
     CompareParams,
@@ -205,18 +205,25 @@ class Search(QueryHandler):
     name = "query.search"
     params_cls = SearchParams
     reads_only = True
-    tables = {"queries": {**LINE, "snippet": str}}
+    tables = {"queries": {**LINE, "line": int, "snippet": str}}
 
     def on_handle(self, request: Request[SearchParams]) -> Outcome:
         p = request.params
         words = search_words(p.text, SEARCH_EXAMPLE)
         check_limit(p.limit)
         warnings: list[Issue] = []
-        hits = [
-            hit for level in levels(self.saved, warnings) for hit in found(level, words, p.limit)
-        ]
+        hits: list[Hit] = []
+        ids = None if p.ids is None else {*p.ids}
+        for level in levels(self.saved, warnings, p.level):
+            try:
+                hits += found(level, words, p.limit, starts=p.part, sql_alone=p.sql, ids=ids)
+            except HandlerError as exc:
+                if not level.personal or exc.code != INDEX_STALE:
+                    raise
+                what = f"personal's queries are left out: {exc.message}"
+                warnings.append(Issue(exc.code, what, exc.hint, exc.category))
         hits.sort(key=lambda hit: not hit.as_typed)
-        rows = [{**hit.query.told(p.wide), "snippet": hit.snippet} for hit in hits[: p.limit]]
+        rows = [hit.told(p.wide) for hit in hits[: p.limit]]
         report, metrics = {"queries": rows}, {"queries": len(rows)}
         return Outcome(report=report, warnings=tuple(warnings), metrics=metrics)
 

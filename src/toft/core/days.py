@@ -1,14 +1,15 @@
 """A day as a person types one (`24 Dec`, `fri`, `tomorrow`, `2026-12-24`), by itself or at the
 end of a line, and how toft writes one; and a date word (`@yesterday`), which stands for another
 day each day, for what runs again and again. Which day today is belongs to whoever asks: it is the
-owner's own, at their computer, never UTC's, so nothing here reads a clock."""
+owner's own, at their computer, never UTC's, so nothing here reads a clock. When a day began there
+is known here (`begins`)."""
 
 from __future__ import annotations
 
 import calendar
 import difflib
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -247,6 +248,16 @@ def _one_off(text: str, word: str) -> bool:
     while text and word and text[-1] == word[-1]:
         text, word = text[:-1], word[:-1]
     return max(len(text), len(word)) <= 1 or (len(text) == 2 and text == word[::-1])
+
+
+def begins(day: date) -> datetime:
+    """The first moment of the day at this computer, with summer time or without, as it is then.
+    Windows knows no zone of a day before 1970: such a one begins as those of 1971 do."""
+    at = datetime.combine(day, time())
+    try:
+        return at.astimezone()
+    except OSError:
+        return at.replace(tzinfo=datetime(1971, 1, 1).astimezone().tzinfo)
 
 
 def monday(day: date) -> date:

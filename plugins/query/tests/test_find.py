@@ -16,6 +16,7 @@ from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.testing import inline_session
+from toft_query import listing
 
 from .conftest import MODULES, ORDERS, folder, names, ok, refused, save
 
@@ -249,6 +250,107 @@ def test_words_are_found_without_their_marks_in_any_order(s, typed):
         "written": "SELECT 1 -- **Đối** **soát**, **Đơn** **hàng**",
         "both": "SELECT 1 -- **đơn** **hàng**",
     }
+
+
+def test_the_start_of_a_word_is_enough_while_somebody_types(s):
+    save(s, name="ledger", sql="SELECT customer_id\nFROM invoices")
+    for text in ("cust", "customer_i", "inv CUSTOMER"):
+        assert names(s.dispatch("query.search", text=text)) == []
+        assert names(s.dispatch("query.search", text=text, part=True)) == ["ledger"], text
+    assert names(s.dispatch("query.search", text="ustomer", part=True)) == []  # not inside one
+
+
+def test_a_hit_says_the_line_of_the_sql_that_holds_the_most_words(s):
+    sql = "SELECT region,\r\n  sum(amount)\r\nFROM orders\r\nWHERE region = 'EU'  AND amount > 1\n"
+    save(s, sql=sql)
+
+    def said(text: str, **more) -> tuple:
+        (row,) = ok(s.dispatch("query.search", text=text, wide=True, **more))["queries"]
+        return row["line"], row["in_line"]
+
+    assert said("region") == (1, "SELECT **region**,")
+    assert said("amount region") == (4, "WHERE **region** = 'EU' AND **amount** > 1")
+    assert said("reg am", part=True) == (4, "WHERE **region** = 'EU' AND **amount** > 1")
+    assert said("orders") == (3, "FROM **orders**")
+    save(s, sql="SELECT 1")
+    assert said("orders") == (None, None)  # it is only called so
+    save(s, sql="SELECT customer\n_id FROM t")
+    assert said("customer_id") == (None, None)  # one word on two lines: the snippet has both
+
+
+FAR = "x" * 55  # what stands before it takes the value over the place where the text is cut
+
+
+@pytest.mark.parametrize(
+    ("line", "word", "shown"),
+    [
+        ("UPDATE accounts SET password = 'Hunter2zz'", "accounts", "**accounts** SET password = "),
+        ("SELECT f('api_key=Hunter2zz') FROM accounts", "accounts", "FROM **accounts**"),
+        ("SELECT * FROM read_csv('https://a.example/accounts?sig=Hunter2zzHunter2zz%3D')",
+         "accounts", "**accounts**?sig="),
+        (f"SELECT accounts, '{FAR}' WHERE password = 'Hunter2zz'", "accounts", "**accounts**"),
+        (f"SELECT 1 WHERE password = 'Hunter2zzHunter2zz' /* {FAR} */ AND accounts = 1", "accounts",
+         "**accounts** = 1"),
+        ("SELECT accounts WHERE password = 'Hunter2zz'", "hunter2zz", "SELECT accounts WHERE"),
+        ("SELECT accounts WHERE password = 'Hunter2zz'", "hunt", "SELECT accounts WHERE"),
+        (f"SELECT '{FAR * 9}' WHERE password = 'Hunter2zz'", "hunter2zz", "SELECT 'xxx"),
+    ],
+)  # fmt: skip
+def test_a_line_of_the_sql_is_shown_without_the_secret_in_it(s, line, word, shown):
+    """Also when the secret is what was looked for: it finds the query, and marks nothing."""
+    save(s, sql=f"-- one\r\n-- two\n{line}\nLIMIT 5")
+    result = s.dispatch("query.search", text=word, wide=True, part=True)
+    (row,) = ok(result)["queries"]
+    assert row["line"] == 3 and shown in row["in_line"], row
+    assert shown in row["snippet"], row
+    for text in (row["in_line"], row["snippet"]):
+        assert len(text) < 400 and "hunt" not in text.lower() and "zz" not in text, row
+        assert ("**" in text) == (word == "accounts"), row
+    assert "Hunter2" not in repr(result)
+
+
+def test_a_secret_of_several_lines_leaves_the_number_of_each_line_as_it_is(s):
+    key = "-----BEGIN PRIVATE KEY-----\nMIIBhunter2zz\nMIIBhunter3zz\n-----END PRIVATE KEY-----"
+    text = listing.shown_lines(f"SELECT 1 -- {key} tail\nFROM orders")
+    assert text == ["SELECT 1 -- <redacted>", "", "", " tail", "FROM orders"]
+    assert listing.shown_lines("a\r\nb\rc\n") == ["a", "b", "c", ""]
+
+
+def test_a_search_of_the_sql_alone_goes_by_the_sql_alone(s, personal):
+    save(s, name="amounts", sql="SELECT 1", description="amount of a region")
+    save(s, name="amount-too", sql="SELECT 1, 2, 3, 4, amount, 5, 6, 7 FROM t")
+    save(s, name="often", sql="SELECT amount, amount, amount")
+    save(s, name="split-region", sql="SELECT amount, 1, 2, 3, 4, 5, 6, 7, 8, 9")
+    save(personal, name="mine", sql="SELECT amount FROM region")
+    assert names(s.dispatch("query.search", text="amount"))[0] == "amounts"
+    found = names(s.dispatch("query.search", text="amount", sql=True))
+    assert found[0] == "often" and set(found) == {
+        "often", "amount-too", "split-region", "personal:mine",
+    }  # fmt: skip
+    assert names(s.dispatch("query.search", text="amount region", sql=True)) == ["personal:mine"]
+
+
+def test_a_search_of_one_level_leaves_the_other_out(s, personal):
+    save(s, name="ours", sql="SELECT amount FROM t")
+    save(personal, name="mine", sql="SELECT amount FROM t")
+    assert names(s.dispatch("query.search", text="amount", level="tenant")) == ["ours"]
+    assert names(s.dispatch("query.search", text="amount", level="personal")) == ["personal:mine"]
+    assert names(personal.dispatch("query.search", text="amount", level="personal")) == ["mine"]
+    issue = refused(personal.dispatch("query.search", text="x", level="tenant"), "INVALID_PARAMS")
+    assert "no tenant level" in issue.message and "own session" in issue.hint
+
+
+def test_some_of_them_alone_are_looked_among(s, personal):
+    mine = save(personal, "mine", CUSTOMERS)["id"]
+    ids = {name: save(s, name, CUSTOMERS)["id"] for name in ("a", "b", "c")}
+
+    def among(*some: str, **more):
+        return names(s.dispatch("query.search", text="customers", ids=[*some], **more))
+
+    for how in ({}, {"sql": True}):
+        assert among(ids["c"], limit=1, **how) == ["c"]
+        assert among(ids["b"], f"personal:{mine}", **how) == ["b", "personal:mine"]
+        assert among(mine, **how) == [] and among(**how) == []
 
 
 def test_what_has_the_marks_as_they_were_typed_comes_first(s, personal):

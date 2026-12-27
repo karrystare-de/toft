@@ -198,7 +198,7 @@ def test_limit_cuts_the_list_and_must_be_one_or_more(s):
 def test_filters_on_type_kind_tag_and_stage_narrow_and_combine(s):
     a = reg(s, "plum design", kind="design", tags=["oracle/performance"], stage="designed")
     b = reg(s, "plum idea", kind="idea", tags=["oracle"], stage="captured")
-    c = reg(s, "plum list", "note", tags=["oracleish"])
+    c = reg(s, "plum list", "note", tags=["oracleish"], unsorted=True)
 
     def ids(**kw) -> set[str]:
         return {r["id"] for r in hits(s, "plum", **kw)}
@@ -209,6 +209,7 @@ def test_filters_on_type_kind_tag_and_stage_narrow_and_combine(s):
     assert ids(tags=["oracle"]) == {a, b}  # oracle/performance counts for oracle
     assert ids(tags=["Oracle/Performance"]) == {a}
     assert ids(stage="captured") == {b}
+    assert ids(unsorted=True) == {c} and ids(unsorted=False) == {a, b}  # waits in the inbox
     assert ids(type="report", tags=["oracle"], stage="designed") == {a}  # they combine
     assert ids(type="note", stage="designed") == set()
 

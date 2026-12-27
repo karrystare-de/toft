@@ -244,6 +244,26 @@ describe('a run', () => {
     expect(page.the('.error', 'READ_ONLY_SQL')).toBeTruthy()
     expect([page.all('[role=grid]'), questions(page)]).toEqual([[], []])
   })
+  it('is not run by the second of two quick presses in quick capture, which was over it', async () => {
+    const server = new Server({ more: { [`POST ${AT}/inbox/capture`]: () => ({ ...REAL.inbox.made.note, ...undoneBy() }), [`POST ${AT}/inbox/line`]: { title: 'Ask Bo', read: [], left: [], read_on: '2026-12-22' } } })
+    const page = await show(server)
+    await write(page, 'delete from orders')
+    await page.press('Ctrl+Shift+Space')
+    await page.fill('What to capture', 'Ask Bo')
+    await page.press('Ctrl+Enter')
+    expect(page.all('dialog.capture-box')).toEqual([])
+    const { contentDOM } = await editorOf(page)
+    contentDOM.focus()
+    for (const gap of [0, 150, 200]) {
+      await later(gap)
+      await page.press('Ctrl+Enter', contentDOM)
+    }
+    await later(200)
+    expect([page.of('/scratch/rows', 'POST').length, await textIn(page)]).toEqual([0, 'delete from orders'])
+    await page.press('Ctrl+Enter', contentDOM)
+    await later(200)
+    expect(page.of('/scratch/rows', 'POST').length).toBe(1)
+  })
   it('does not run a text that was changed while its values were asked for', async () => {
     const server = new Server()
     let answer: (said: object) => void = () => undefined

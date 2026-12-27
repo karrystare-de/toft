@@ -285,24 +285,30 @@ def test_what_comes_next_is_the_soonest_and_what_waits_is_last(s, billing):
     new(s, "waits", initiative=billing, due="18 dec 2026")
     ok(s.dispatch("work.set_status", status="waiting", tasks=["waits"], waiting_for="the DBA"))
     (line,) = initiatives(s)
-    assert (line["next"], line["next_status"], line["waiting_for"], line["next_late"]) == (
-        "waits", "waiting", "the DBA", True,
-    )  # fmt: skip
+    assert (line["next"], line["next_status"], line["waiting_for"]) == (
+        "waits",
+        "waiting",
+        "the DBA",
+    )
+    assert (line["next_late"], line["next_to_chase"], line["tasks_late"]) == (False, True, 0)
+    new(s, "late", initiative=billing, due="18 dec 2026")
+    (line,) = initiatives(s)
+    assert (line["next_late"], line["next_to_chase"], line["tasks_late"]) == (True, False, 1)
+    done(s, "late")
     new(s, "no day", initiative=billing, priority="high")
     new(s, "low", initiative=billing, due="fri", priority="low")
     new(s, "high", initiative=billing, due="fri", priority="high")
     ok(s.dispatch("work.set_status", status="dropped", tasks=[new(s, "gone", initiative=billing)]))
     (line,) = initiatives(s)
     assert (line["next"], line["next_due"], line["next_late"]) == ("high", "2026-12-25", False)
-    assert [line[k] for k in ("tasks_open", "tasks_waiting", "tasks_late", "things")] == [
-        4,
-        1,
-        1,
-        5,
-    ]
+    assert (line["tasks_open"], line["tasks_waiting"], line["tasks_late"]) == (4, 1, 0)
+    assert line["things"] == 6
     one = initiative(s, billing)
-    assert [task["title"] for task in one["tasks"]] == ["high", "low", "no day", "waits", "gone"]
-    assert (one["tasks_open"], one["tasks_waiting"], one["tasks_late"]) == (4, 1, 1)
+    left = [task["title"] for task in one["tasks"] if task["closed_at"] is None]
+    assert left == ["high", "low", "no day", "waits"] and len(one["tasks"]) == 6
+    assert (one["tasks_open"], one["tasks_waiting"], one["tasks_late"]) == (4, 1, 0)
+    assert [task["title"] for task in one["tasks"] if task["to_chase"]] == ["waits"]
+    assert not any(task["late"] for task in one["tasks"])
 
 
 def test_the_names_complete_those_that_go_on_first(s, personal):

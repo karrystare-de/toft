@@ -13,6 +13,7 @@ from typing import ClassVar
 
 from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.search import pages
 from toft.core.search.words import Typed
 from toft.core.sizes import Progress
 
@@ -86,8 +87,9 @@ class IndexedCatalog(Catalog):
     """A catalog with a search index (`INDEX`). A damaged one, or a write that fails because
     it, or a part of it, is gone (a trigger writes to it), is SEARCH_INDEX_STALE,
     whose hint rebuilds it: what it is made from is whole, so it is never restored from a backup.
-    `index_problem` tells a doctor what is wrong with it; `rebuild_index` makes it again, and
-    `replace_index` makes it in a migration that changes how it is made.
+    Each search gives what it found through `sure`: a damaged index may find nothing and say nothing
+    of it. `index_problem` tells a doctor what is wrong with it; `rebuild_index` makes it again,
+    and `replace_index` makes it in a migration that changes how it is made.
 
     Its connection knows `has_marks(text, asked)`: whether a text has the marks that were typed
     (`Typed.asked`), to order the hits by."""
@@ -98,12 +100,31 @@ class IndexedCatalog(Catalog):
         super()._set_up(con, synchronous)
         con.create_function("has_marks", 2, _has_marks, deterministic=True)
 
+    def sure[T](self, found: T, typed: Typed) -> T:
+        """`found`, what the search index gave for the words that were `typed`. When that is
+        nothing, the pages the words are looked up in are read first, and SEARCH_INDEX_STALE says
+        that they were overwritten: FTS5 takes many such a page for one without the word."""
+        if not found and self._misleads(typed.terms):
+            raise self._index_broken("is damaged")
+        return found
+
+    def _misleads(self, terms: list[bytes]) -> bool:
+        with self.beside() as cat:
+            try:
+                cat.execute("BEGIN")  # one moment: a merge replaces the pages it was led to
+                return pages.misleads(cat, self.INDEX.name, terms)
+            except HandlerError as exc:
+                if exc.code != INDEX_STALE:
+                    raise
+                return True
+
     def index_problem(self) -> str | None:
         """What is wrong with the search index, or None when it is whole and in step: it is missing,
         a trigger that keeps it in step is gone, FTS5's integrity check fails (a damaged
-        block), or it holds other text than the rows (a VACUUM renumbered them). The
-        integrity check is an INSERT, so a read-only catalog (personal's, read from a
-        tenant) leaves it out; a damaged block there still fails a search, saying so."""
+        block), no search comes to a page of it, or it holds other text than the rows (a VACUUM
+        renumbered them). The integrity check is an INSERT, so a read-only catalog (personal's,
+        read from a tenant) leaves it out; a damaged block there still fails a search, saying
+        so."""
         index = self.INDEX
         held = self.query("SELECT name FROM sqlite_master WHERE type IN ('table', 'trigger')")
         missing = {*index.names, *index.triggers} - {r["name"] for r in held}
@@ -114,9 +135,12 @@ class IndexedCatalog(Catalog):
         try:
             for name in index.names if not self.read_only else ():
                 self.execute(f"INSERT INTO {name} ({name}) VALUES ('integrity-check')")
+            unreached = any(pages.unreached(self, name) for name in index.names)
         except HandlerError as exc:
             if exc.code != INDEX_STALE:
                 raise
+            unreached = True
+        if unreached:
             return "the search index is damaged"
         if not self.index_in_step():
             return f"the search index holds other text than {index.what}"
@@ -253,8 +277,12 @@ class IndexedCatalog(Catalog):
 
     def _statement_failed(self, code: int, name: str) -> HandlerError:
         """A statement that failed while the search index is gone (a trigger writes to it)
-        failed for that."""
+        failed for that. So did one that broke a rule of no name: that of a table has a code of its
+        own (SQLITE_CONSTRAINT_CHECK), and FTS5's is this one, when its list of parts was
+        overwritten and it gives a new part the number of one that is there."""
         broken = self._index_lack() if code == sqlite3.SQLITE_ERROR else None
+        if code == sqlite3.SQLITE_CONSTRAINT:
+            broken = "is damaged"
         return (
             super()._statement_failed(code, name) if broken is None else self._index_broken(broken)
         )

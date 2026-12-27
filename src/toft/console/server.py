@@ -36,6 +36,7 @@ from tornado.web import Application, RequestHandler, stream_request_body
 from toft import __version__
 from toft.console.address import ASKS, PROVES, Address
 from toft.console.backs import Backs
+from toft.console.columns import Columns
 from toft.console.cursors import Cursors, OpenIn
 from toft.console.doctors import Doctors
 from toft.console.guard import NO_TOKEN, PASSED_ON, Guard, Refusal
@@ -45,6 +46,7 @@ from toft.console.levels import (
     Levels,
     LevelSession,
     OpenCommands,
+    OpenReader,
     OpenSession,
     bug,
     problem_shown,
@@ -63,6 +65,7 @@ from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.jupyter import Server as JupyterLab
 from toft.core.personal import PERSONAL
+from toft.core.tenant import locked_tenant
 
 API = "/api/"
 LEVELS = "/api/levels/"
@@ -184,7 +187,7 @@ class Console:
         self,
         *,
         open_session: OpenSession,
-        open_reader: OpenSession,
+        open_reader: OpenReader,
         open_passing: OpenSession,
         open_in: OpenIn,
         open_commands: OpenCommands,
@@ -211,6 +214,7 @@ class Console:
         self.cursors = Cursors(open_in)
         self.yeses = Yeses()
         self.sizes = Sizes(open_reader)
+        self.columns = Columns()
         self.doctors = Doctors(open_passing, open_commands)
         self.began = stamp(datetime.now(UTC))
         self.environment = environment  # what every session of it was given, else None
@@ -338,6 +342,7 @@ class Console:
             self.starts,
             self.cursors,
             self.sizes,
+            self.columns,
             self.doctors,
             self.environment,
             self.began,
@@ -727,6 +732,7 @@ class _Handler(RequestHandler):
         return {
             "levels": [{key: level.get(key) for key in LEVEL_KEYS} for level in listed],
             "selected": self.console.selected,
+            "held_to": locked_tenant(),
             "toft": self.console.toft,
             "version": __version__,
             "built": self.console.pages.built,
@@ -768,6 +774,8 @@ class _Handler(RequestHandler):
                 return work(None)
             said = await asyncio.to_thread(work, None)  # texts, which may be long to get ready
         elif level is None:
+            if route.apart:
+                return await levels.across(work, self._gone, **named)
             return await levels.command(work)
         else:
             if route.apart or route.brings:

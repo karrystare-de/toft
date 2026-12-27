@@ -18,12 +18,19 @@ of the other text stands for one, so of two "Follow up" the one that is not ther
 **Lines are taken out where they were put in**, and only those that are still as they were: never
 one that says the same and was typed or ticked by hand.
 
-The time all this takes grows with the length of the texts alone."""
+The time all this takes grows with the length of the texts alone.
+
+An entry of the day's log (`- 14:32 Called Anna`) is no checklist line, but goes into a text and out
+of it by the same means: `put_entry`, `take_entry_out`.
+
+**A tick** changes one character of a text (`tick`), and `untick` takes it off again, while the line
+is as it was ticked. `tick_all` ticks a line wherever a text says it, and `untick_all` those again.
+`points_under` tells what stands in a section, point by point."""
 
 from __future__ import annotations
 
 import re
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
@@ -33,11 +40,12 @@ from itertools import islice
 from typing import NamedTuple
 
 from toft.core.diff import text_diff
-from toft.core.markdown import Heading, Outline, Point, outline_of
+from toft.core.markdown import Heading, Outline, Point, as_name, outline_of
 
-PLAN = "plan"
+PLAN, LOG = "plan", "log"
 TRIES = 100  # lines of the other text that say the same, of which each is looked at
 _MARK = "- [ ] "
+TICK, _NO_TICK = "x", " "  # what a box holds
 _INSIDE = 2  # the column of what is in a point that starts with `- `
 _LINE = re.compile(r"([^\r\n]*)(\r\n|\r|\n|\Z)")
 _BOX = re.compile(r"\[([ xX])\](?:[ \t]+|\Z)")
@@ -69,11 +77,40 @@ class Put:
 @dataclass(frozen=True)
 class Taken:
     """A text without the lines that were put into it: how many are `gone`, and how many `stay`,
-    as they are not what they were."""
+    as they are not what they were; or, when it is not sure, as nobody can tell which of several
+    that say the same they are."""
 
     text: str
     gone: int
     stay: int
+    is_sure: bool = True
+
+
+@dataclass(frozen=True)
+class Said:
+    """A point of a list as a page shows it: the number of its line, where in the text what it says
+    starts and ends, and how many points of its section it is in. `ticked` is None for one that has
+    no box, and `key` is empty then: it tells the line from every other, whatever is ticked by now
+    (`_Text.key`). It says `more` than its first line."""
+
+    line: int
+    start: int
+    end: int
+    deep: int
+    ticked: bool | None
+    key: str
+    more: bool
+
+
+@dataclass(frozen=True)
+class Ticked:
+    """A text with the box of its line `line` ticked, the one at `at`; or as it was, when that was
+    ticked `already`."""
+
+    text: str
+    at: int
+    line: int
+    already: bool
 
 
 @dataclass(eq=False)
@@ -139,13 +176,24 @@ class _Text:
         self.eol = (self.ends and self.ends[0]) or "\n"
         self.ended = not found or bool(self.ends[-1])
         outline = outline_of(text)
-        self.headings = outline.headings
+        self.headings, self.points = outline.headings, outline.points
         self.boxed: dict[int, _Line] = {}  # by the line each starts in
         self.listed = [False] * len(found)
         self._read(outline)
 
     def blank(self, at: int) -> bool:
         return not self.lines[at].strip(" \t")
+
+    @cached_property
+    def bare(self) -> _Text:
+        """The text with nothing ticked, which has the same lines in the same places."""
+        text = _boxed(self.text, self.boxed.values(), _NO_TICK)
+        return self if text == self.text else _Text(text)
+
+    def key(self, line: _Line) -> str:
+        """What tells a line from the others: what it is while nothing is ticked. (`whole` is
+        another one once the line under it is ticked, or one that is under the same.)"""
+        return self.bare.boxed[line.start].whole.hex()
 
     # -- reading -------------------------------------------------------------------------------
 
@@ -161,7 +209,7 @@ class _Text:
                 box = _BOX.match(self.lines[point.line], says)
             innermost = n + 1 == len(points) or points[n + 1].line > point.line
             rest = self.lines[point.line][box.end() if box else says :] if innermost else ""
-            words, line = _words(rest), None
+            words, line = as_name(rest), None
             if box is not None:
                 deep = 0 if at.above is None else at.above.deep + 1
                 line = _Line(
@@ -199,18 +247,28 @@ class _Text:
     def sections(self, title: str) -> Iterator[tuple[Heading, int]]:
         """Each heading that says `title`, and the line that what stands under it ends before."""
         for n, heading in enumerate(self.headings):
-            if _title(heading) == title:
+            if heading.name == title:
                 after = (h.line for h in self.headings[n + 1 :] if h.level <= heading.level)
                 yield heading, next(after, len(self.lines))
+
+    def within(self, section: str) -> list[bool]:
+        """For each line, whether it stands under a heading that says `section`, in any case."""
+        within = [False] * len(self.lines)
+        for heading, end in self.sections(as_name(section)):
+            within[heading.line : end] = [True] * (end - heading.line)
+        return within
+
+    def last_of(self, heading: Heading, end: int) -> int:
+        """The last line that says something under `heading`, before line `end`; or its own."""
+        while end > heading.end and self.blank(end - 1):
+            end -= 1
+        return end - 1
 
     def plan(self) -> list[int]:
         """The lines that something may be put after, the best first: the last one of the plan, and
         its heading; the text's title, when it has no plan; the top (-1), and the end."""
         for plan, end in self.sections(PLAN):
-            last = end - 1
-            while last >= plan.end and self.blank(last):
-                last -= 1
-            return [last, plan.end - 1, -1, len(self.lines) - 1]
+            return [self.last_of(plan, end), plan.end - 1, -1, len(self.lines) - 1]
         for title in self.headings[:1]:  # the text's own, when nothing is before it
             if title.level == 1 and all(map(self.blank, range(title.line))):
                 return [title.end - 1, -1, len(self.lines) - 1]
@@ -274,7 +332,7 @@ def _wholes(
             within.append(n)
             nearest.append(boxed[n] or (nearest[p] if (p := points[n].under) is not None else None))
             n += 1
-        if not within or not (words := _words(text)):
+        if not within or not (words := as_name(text)):
             continue
         box = boxed[within[-1]] if n > first else None
         made[within[-1]].update(b"\n" + _bytes(words if box is None else box.words))
@@ -294,7 +352,7 @@ def _titles(headings: Sequence[Heading], points: Sequence[Point]) -> list[bytes]
             while over and over[-1][0] >= headings[n].level:
                 over.pop()
             over.append(
-                (headings[n].level, _digest(over[-1][1] if over else b"", _title(headings[n])))
+                (headings[n].level, _digest(over[-1][1] if over else b"", headings[n].name))
             )
             n += 1
         found.append(over[-1][1] if over else b"")
@@ -328,20 +386,15 @@ def _outdent(line: str, columns: int) -> str:
     return ""
 
 
-def _words(text: str) -> str:
-    return " ".join(text.casefold().split())
-
-
-def _title(heading: Heading) -> str:
-    return _words(heading.title).rstrip(": ")
-
-
 # -- which lines -------------------------------------------------------------------------------
 
 
 def unticked(text: str, but: str = "") -> list[Unticked]:
     """The lines of `text` that are not ticked, in order, but for those that `but` has."""
-    read = _Text(text)
+    return _unticked(_Text(text), but)
+
+
+def _unticked(read: _Text, but: str) -> list[Unticked]:
     first: dict[bytes, _Line] = {}
     times: Counter[bytes] = Counter()
     for line in read.boxed.values():
@@ -434,23 +487,87 @@ def _holds(all_: Counter[str], some: Counter[str]) -> bool:
     return all(all_[one] >= many for one, many in some.items())
 
 
-def unticked_under(text: str, section: str) -> list[tuple[Unticked, str]]:
-    """The lines that are not ticked under each heading that says `section`, in any case, with
-    what else each says: its other paragraphs and the plain points under it."""
+@dataclass(frozen=True)
+class Under:
+    """The checklist lines under a heading: those that are not `ticked`, each with what else it
+    says, and how many are."""
+
+    open: list[tuple[Unticked, str]]
+    ticked: int
+
+
+def lines_under(text: str, section: str, but: str = "") -> Under:
+    """The lines under each heading that says `section`, in any case. What else one says is its
+    other paragraphs and the plain points under it. Those that are not ticked and that the text
+    `but` has are left out."""
     read = _Text(text)
-    places = [(heading.line, end) for heading, end in read.sections(_words(section))]
-    if not places:
-        return []
-    within = [False] * len(read.lines)
-    for start, end in places:
-        within[start:end] = [True] * (end - start)
+    within = read.within(section)
+    if not any(within):
+        return Under([], 0)
     found = []
-    for one in unticked(text):
+    for one in _unticked(read, but):
         if within[one.line - 1]:
             _, _, more = read.chunk(read.boxed[one.line - 1], ()).partition("\n")
             says = "\n".join(_outdent(line, _INSIDE) for line in more.split("\n")).strip("\n")
             found.append((one, says))
-    return found
+    return Under(found, sum(line.ticked and within[at] for at, line in read.boxed.items()))
+
+
+@dataclass(frozen=True)
+class Section:
+    """What stands under the headings that say one title: its points, in order, and whether it says
+    something beside them."""
+
+    points: list[Said]
+    says_more: bool
+
+
+def points_under(text: str, title: str) -> Section | None:
+    """What the sections `title` of a text hold; None when it has none."""
+    read = _Text(text)
+    places = {n for heading, end in read.sections(title) for n in range(heading.end, end)}
+    if not places and not any(read.sections(title)):
+        return None
+    points = [one for one in _said(read) if one.line - 1 in places]
+    within = {n for p in read.points if p.line in places for n in range(p.line, p.end)}
+    titles = {n for heading in read.headings for n in range(heading.line, heading.end)}
+    return Section(points, any(not read.blank(n) for n in places - within - titles))
+
+
+def boxed_points(text: str, but: str = "") -> list[Said]:
+    """Every checklist line of a text, but for those of its sections `but`."""
+    read = _Text(text)
+    out = {n for heading, end in read.sections(but) for n in range(heading.line, end)}
+    return [one for one in _said(read) if one.ticked is not None and one.line - 1 not in out]
+
+
+def _said(read: _Text) -> Iterator[Said]:
+    deep: list[int] = []
+    for n, point in enumerate(read.points):
+        deep.append(0 if point.under is None else deep[point.under] + 1)
+        inner = read.points[n + 1] if n + 1 < len(read.points) else None
+        if inner is not None and inner.line == point.line:
+            continue  # `- - a`: the innermost is what the line says
+        line = read.boxed.get(point.line)
+        start = point.text if line is None else read.starts[point.line] + line.says
+        said = read.lines[point.line][start - read.starts[point.line] :].rstrip()
+        below = {m for p in _in(read.points, n) for m in range(p.line, p.end)}
+        rest = range(point.line + 1, point.end)
+        yield Said(
+            line=point.line + 1, start=start, end=start + len(said), deep=deep[n],
+            ticked=None if line is None else line.ticked,
+            key="" if line is None else read.key(line),
+            more=any(m not in below and not read.blank(m) for m in rest),
+        )  # fmt: skip
+
+
+def _in(points: Sequence[Point], n: int) -> Iterator[Point]:
+    """The points that are right in the point `n`."""
+    for m in range(n + 1, len(points)):
+        if points[m].line >= points[n].end:
+            return
+        if points[m].under == n:
+            yield points[m]
 
 
 def picked(text: str, lines: Iterable[int]) -> list[str]:
@@ -582,3 +699,197 @@ def _cut(
     if (closed and not now.ends[end]) or now.text[here - len(lead) : here] != lead:
         return None
     return now.text[: here - len(lead)] + now.text[to:]
+
+
+# -- a tick --------------------------------------------------------------------------------------
+
+
+def tick(text: str, number: int, key: str | None = None) -> Ticked | None:
+    """`text` with its checklist line `number` ticked. With a `key`, the line that has it, wherever
+    it stands by now: when several have it, the one of that number. None when there is no such
+    line."""
+    read = _Text(text)
+    line = read.boxed.get(number - 1)
+    if key is not None and (line is None or read.key(line) != key):
+        same = [one for one in read.boxed.values() if read.key(one) == key]
+        line = same[0] if len(same) == 1 else None
+    if line is None:
+        return None
+    return Ticked(_with(read, line, TICK), _box(line), line.start + 1, line.ticked)
+
+
+def tick_too(text: str, ticked: str, at: int) -> str:
+    """Another text with the line ticked that was ticked in `ticked`, at `at`, when it has it."""
+    before = ticked[:at] + _NO_TICK + ticked[at + 1 :]
+    now = _Text(text)
+    line, _ = _same_line(_Text(before), now, at)
+    return text if line is None or line.ticked else _with(now, line, TICK)
+
+
+def untick(text: str, was: str, at: int, since: Callable[[str], str] | None = None) -> Taken:
+    """`text` without the tick that was put at `at` when it was `was`, as `take_out` has it."""
+    starts = [m.start() for m in _LINE.finditer(was) if m[0]]
+    before, now = _Text(since(was) if since else was), _Text(text)
+    line, is_sure = _same_line(before, now, before.starts[bisect_right(starts, at) - 1])
+    if line is None or not line.ticked or not is_sure:
+        return Taken(text, 0, 1, is_sure=is_sure)
+    return Taken(_with(now, line, _NO_TICK), 1, 0)
+
+
+def tick_all(text: str, key: str) -> tuple[str, str] | None:
+    """`text` with the line of this `key` (`Unticked.key`) ticked: every one of it that is not, as
+    the same line said twice is one. And which those were, for `untick_all`: what they say, their
+    places among all that say it, and how many those are. None when there is none to tick."""
+    found = _said_by(text)
+    says = next((says for line, says in found if line.whole.hex() == key), None)
+    same = [line for line, its in found if its == says]
+    places = [n for n, line in enumerate(same) if not line.ticked and line.whole.hex() == key]
+    if not places:
+        return None
+    which = f"{says} {','.join(map(str, places))} {len(same)}"
+    return _boxed(text, [same[n] for n in places], TICK), which
+
+
+def tick_all_too(text: str, which: str) -> str:
+    """Another `text` with those lines ticked that `tick_all` ticked: every one that says it, when
+    there are more or fewer of them there."""
+    same, ticked = _those(text, which)
+    return _boxed(text, same if ticked is None else ticked, TICK)
+
+
+def untick_all(text: str, which: str) -> str | None:
+    """`text` with those lines not ticked any more that `tick_all` ticked, and no other that says
+    the same. None when that can't be said: there are more or fewer of them by now, or one of
+    those is not ticked."""
+    _, ticked = _those(text, which)
+    if ticked is None or not all(line.ticked for line in ticked):
+        return None
+    return _boxed(text, ticked, _NO_TICK)
+
+
+def _those(text: str, which: str) -> tuple[list[_Line], list[_Line] | None]:
+    """The lines of a text that say what `tick_all` ticked, and those of them that it ticked: None
+    when that can't be said, as there are more or fewer."""
+    says, places, many = which.split(" ")
+    same = [line for line, its in _said_by(text) if its == says]
+    return same, [same[int(n)] for n in places.split(",")] if len(same) == int(many) else None
+
+
+def _said_by(text: str) -> list[tuple[_Line, str]]:
+    """Each checklist line of a text, in order, with its key."""
+    read = _Text(text)
+    return [(line, read.key(line)) for line in read.boxed.values()]
+
+
+def _boxed(text: str, lines: Iterable[_Line], holds: str) -> str:
+    letters = list(text)
+    for line in lines:
+        letters[_box(line)] = holds
+    return "".join(letters)
+
+
+def _same_line(before: _Text, now: _Text, at: int) -> tuple[_Line | None, bool]:
+    """The checklist line of `now` that is the one at `at` in `before`, when nothing in it changed
+    but what is ticked; and whether that is sure. Of several that say the same it is the one at the
+    same place among them, between two lines that are there once and stayed: sure while there are
+    as many."""
+    old, new, n = before.bare.lines, now.bare.lines, bisect_right(before.starts, at) - 1
+    same, were, are = _same_lines(old, new), Counter(old), Counter(new)
+    stayed = [m for m in same if were[old[m]] == 1 == are[old[m]]]
+    first = max((m for m in stayed if m < n), default=-1)
+    last = min((m for m in stayed if m > n), default=len(old))
+    alike = [m for m in range(first + 1, last) if old[m] == old[n]]
+    between = range(same.get(first, -1) + 1, same.get(last, len(new)))
+    there = [m for m in between if new[m] == old[n]]
+    is_sure = not there or len(there) == len(alike)
+    line = there[alike.index(n)] if there and is_sure else same.get(n)
+    return None if line is None else now.boxed.get(line), is_sure
+
+
+def _box(line: _Line) -> int:
+    return line.point.text + 1
+
+
+def _with(read: _Text, line: _Line, holds: str) -> str:
+    if line.ticked == (holds == TICK):
+        return read.text
+    at = _box(line)
+    return read.text[:at] + holds + read.text[at + 1 :]
+
+
+# -- an entry of the day's log -------------------------------------------------------------------
+
+
+def are_lines(added: str) -> bool:
+    """Whether what was put into a text is checklist lines (`put_in`), and no entry of the log
+    (`put_entry`) or tick."""
+    return added.lstrip("\r\n").startswith(_MARK)
+
+
+def is_tick(added: str) -> bool:
+    return added == TICK
+
+
+def is_entry(added: str) -> bool:
+    return not are_lines(added) and not is_tick(added)
+
+
+def put_entry(text: str, entry: str) -> Put:
+    """`text` with an entry, a point of a list (`- 14:32 Called Anna`), at the end of its log. A
+    text whose log was renamed or taken out gets a new one at its end."""
+    read, lines = _Text(text), entry.split("\n")
+    puts = [read.put(lines, read.last_of(log, end)) for log, end in read.sections(LOG)][:1]
+    last = len(read.lines) - 1
+    while last >= 0 and read.blank(last):
+        last -= 1
+    apart = [""] if last >= 0 and read.listed[last] else []
+    puts.append(read.put([*apart, "## Log", "", *lines], last))
+    for put in puts:
+        if _entry_in(_Text(put.text), put.at, len(lines)) is not None:
+            return put
+    return read.put(["## Log", "", *lines], -1)  # code that nothing closes would swallow it
+
+
+def _entry_in(read: _Text, at: int, many: int) -> int | None:
+    """The line where the entry of `many` lines starts that was put into a text at `at`; None when
+    it is no point of its own there."""
+    first = bisect_left(read.starts, at)
+    for point in read.points:
+        if point.under is None and point.line >= first:
+            return point.line if point.end == point.line + many else None
+    return None
+
+
+def take_entry_out(
+    text: str, was: str, at: int, length: int, since: Callable[[str], str] | None = None
+) -> Taken:
+    """`text` without the entry that was put into it when it was `was`, as `take_out` has it. The
+    log that was begun for it goes too, unless something else is in it by now."""
+    starts = [m.start() for m in _LINE.finditer(was) if m[0]]
+    first, last = bisect_left(starts, at), bisect_left(starts, at + length)
+    lead = was[at : starts[first]] if first < last else ""
+    before, now = _Text(since(was) if since else was), _Text(text)
+    kept = Taken(text, 0, 1)
+    its = [p for p in before.points if p.under is None and first <= p.line < last]
+    if not its:
+        return kept
+    start, end = its[0].line, its[0].end
+    same = _same_lines(before.lines, now.lines)
+    here = same.get(start)
+    if here is None or any(same.get(n) != here + n - start for n in range(start, end)):
+        return kept
+    if not any(p.under is None and p.line == here and p.end == here + end - start
+               for p in now.points):  # fmt: skip
+        return kept  # more was written under it
+    if start - first <= 1 or _alone(now, here + end - start):
+        out = _cut(before, now, same, first, last, lead)
+        if out is not None:
+            return Taken(out, 1, 0)
+    return Taken(now.without(range(here, here + end - start)), 1, 0)
+
+
+def _alone(read: _Text, after: int) -> bool:
+    """Whether nothing follows in a section after line `after`: its end, or the next heading."""
+    while after < len(read.lines) and read.blank(after):
+        after += 1
+    return after == len(read.lines) or any(one.line == after for one in read.headings)

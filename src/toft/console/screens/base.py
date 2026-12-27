@@ -16,10 +16,11 @@ from typing import Any, Literal
 from toft import modules
 from toft.cli.complete import LazyRunner, NameFinder
 from toft.console.backs import Backs, reads_in
+from toft.console.columns import Columns
 from toft.console.cursors import Cursor, Cursors, Still
 from toft.console.doctors import Doctors, Look, Tell
 from toft.console.leaving import Leaving
-from toft.console.levels import LevelSession, OpenSession, Worker
+from toft.console.levels import LevelSession, OpenReader, Worker
 from toft.console.sizes import Sizes
 from toft.console.starts import Saves, Started, Starts
 from toft.console.transfers import Coming
@@ -41,11 +42,12 @@ class Place:
     """The level a request asks, and what the console has for it beside its session."""
 
     level: str
-    open_reader: OpenSession
+    open_reader: OpenReader
     worker: Callable[[], Worker[LevelSession]]  # the level's own, once it has a session
     starts: Starts
     cursors: Cursors
     sizes: Sizes
+    columns: Columns
     doctors: Doctors
     environment: str | None
     began: str  # when the console did
@@ -79,6 +81,17 @@ class Asked:
         page to show. Text is read as the CLI reads it, unless `from_cli` is off: then every
         param is just what the page gave."""
         return self._report(self._session.read(operation, from_cli=from_cli, **params))
+
+    def read_in(self, environment: str | None, operation: str, /, **params: Any) -> Report:
+        """`read` in `environment`, as a run with a profile of it is made there: the vault gives
+        such a profile to no session of another. None is the console's own environment."""
+        if environment is None or environment == self.environment:
+            return self.read(operation, **params)
+        session = self._place.open_reader(self._place.level, environment)
+        try:
+            return self._report(session.read(operation, from_cli=True, **params))
+        finally:
+            session.close()
 
     def opened(self, operation: str, /, **params: Any) -> tuple[Report, Any]:
         """The report of a read, and its value: a file to read. It is recorded as no run either."""
@@ -127,6 +140,11 @@ class Asked:
     def sizes(self) -> Sizes:
         """What scopes take, counted beside the page: asking for it is no run."""
         return self._place.sizes
+
+    @property
+    def columns(self) -> Columns:
+        """What is known of the columns of the levels' tables: asking for it is no run."""
+        return self._place.columns
 
     def looked(self) -> Look | None:
         """The last look of Doctor at the level."""
@@ -300,6 +318,7 @@ class Action(Asked):
             )
         own = self._place.worker()
         self._place.sizes.give_way(self.level)
+        self._place.columns.forget(self.level)
         return starts.start(
             self.level,
             operation,
@@ -357,7 +376,8 @@ class Route:
 
     A route `beside` asks only what the console itself holds for the level's pages (its cursors),
     so it waits for no call of the level's. One `apart` only reads, and may take long: a reader of
-    its own answers it (`Levels.apart`), whatever the level's session does meanwhile.
+    its own answers it (`Levels.apart`), whatever the level's session does meanwhile. One `of` the
+    tenants reads every level, or the `{level}` of its path (`Levels.across`).
 
     A POST that `brings` a file has it in its body, after a line of JSON (`toft.console.transfers`),
     and is answered in a session of its own, too. A GET that `gives` one answers with the file
