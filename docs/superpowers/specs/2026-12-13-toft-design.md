@@ -7891,8 +7891,8 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   can read the rest of it: the files, each query's SQL, the hosts and users of the profiles. The other way
   was to encrypt all of it. A lost passphrase then costs the whole backup, and now only the passwords: the
   catalogs and files lie there as they are. The pages and the README say so. `restore` still wants the
-  passphrase and puts back nothing without it, so today the rest is then copied out by hand; a restore that
-  leaves the secrets out would be a ticket of its own.
+  passphrase and puts back nothing without it, so today the rest is then copied out by hand. A restore that
+  leaves the secrets out is ticket 143's.
 - **What a backup holds.** One level's folder:
   - catalogs are copied with SQLite's backup API, which is safe while they are open;
   - keyring entries are exported encrypted through `vault.export` (child); restore copies
