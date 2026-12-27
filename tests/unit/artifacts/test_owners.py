@@ -101,6 +101,26 @@ def test_a_module_says_that_what_its_artifact_stands_for_changed(s):
     assert ok(s.dispatch("artifacts.get", id=b))["kind"] == "design"
 
 
+def test_one_whose_making_stopped_gets_what_it_would_have_been_made_with(s):
+    """At once, and back again unless something changed it since."""
+    a = reg(s, "a", "note", kind="note", tags=["old"], description="Before", stage="captured")
+    seen = lambda: [  # noqa: E731
+        ok(s.dispatch("artifacts.get", id=a))[name]
+        for name in ("kind", "stage", "tags", "description", "unsorted")
+    ]
+    before = seen()
+    asked = {"kind": "idea", "stage": None, "tags": ["new, x"], "description": "Now",
+             "unsorted": True}  # fmt: skip
+    done = ok(as_(s, "maker", "artifacts.update", id=a, made_as=asked))
+    assert seen() == ["idea", None, ["new", "x"], "Now", True] != before
+    ok(as_(s, "maker", "artifacts.update", id=a, made_as=done["was"], last=done["at"]))
+    assert seen() == before
+    done = ok(as_(s, "maker", "artifacts.update", id=a, made_as={"kind": "idea"}))
+    ok(s.dispatch("artifacts.tag", id=a, tags=["mine"]))
+    ok(as_(s, "maker", "artifacts.update", id=a, made_as=done["was"], last=done["at"]))
+    assert seen()[:3] == ["idea", "captured", ["old", "mine"]]
+
+
 def test_a_module_says_so_of_several_at_once_or_of_none(s):
     a, b, c = reg(s, "a", kind="note"), reg(s, "b"), reg(s, "c")
     names = lambda: [r["name"] for r in ok(s.dispatch("artifacts.find"))["artifacts"]]  # noqa: E731

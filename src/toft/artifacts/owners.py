@@ -5,7 +5,9 @@ hidden, as a person makes an artifact through its module's own commands."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 from toft.artifacts import fields
 from toft.artifacts.base import (
@@ -100,6 +102,23 @@ class IdsParams(Params):
 class UpdateParams(IdParams):
     kind: str | None = field(
         default=None, metadata={"help": "What it is within its type now (default: as it was)."}
+    )
+    made_as: dict[str, Any] = field(
+        default_factory=dict,
+        metadata={
+            "help": "What it would have been registered with, for one whose making stopped: any of "
+            "its kind, stage, tags, description and unsorted. The report's `was` puts them back.",
+            "unrecorded": True,
+            "internal": True,
+        },
+    )
+    last: str | None = field(
+        default=None,
+        metadata={
+            "help": "Only when it was last changed then: `at` of the report of the change that "
+            "this one takes back.",
+            "internal": True,
+        },
     )
 
 
@@ -290,6 +309,15 @@ def _already(there: ArtifactRow) -> Report:
     return {"id": there.id, "type": there.type, "created": False, "note": note}
 
 
+MADE_AS: dict[str, Callable[[Any], Any]] = {
+    "kind": fields.kind,
+    "stage": lambda stage: stage,
+    "tags": lambda tags: tuple(checked_tags(tags)) if tags else (),
+    "description": description,
+    "unsorted": bool,
+}
+
+
 class Update(ArtifactsHandler):
     """Say that what an artifact stands for changed, or its kind did (its module only)."""
 
@@ -298,11 +326,19 @@ class Update(ArtifactsHandler):
     hidden = True
 
     def run(self, levels: Levels, p: UpdateParams, r: Request) -> Report:
-        row = self.changeable(levels, p.id).row
-        owned(row, r.caller)
-        kind = row.kind if p.kind is None else fields.kind(p.kind)
-        change(self.catalog(levels), row, kind=kind)  # which notes when it changed
-        return {"id": row.id, "kind": kind}
+        its = {name: MADE_AS[name](value) for name, value in p.made_as.items()}
+        its |= {"kind": fields.kind(p.kind)} if p.kind is not None else {}
+        cat = self.catalog(levels)
+        with cat.transaction():
+            row = self.changeable(levels, p.id).row
+            owned(row, r.caller)
+            if p.last in (None, row.updated_at):
+                change(cat, row, **({"kind": row.kind} | its))  # which notes when it changed
+            now = cat.artifact(row.id) or row
+        report: Report = {"id": row.id, "kind": now.kind}
+        if p.made_as:
+            report |= {"at": now.updated_at, "was": {name: getattr(row, name) for name in its}}
+        return report
 
 
 @dataclass(frozen=True, kw_only=True)

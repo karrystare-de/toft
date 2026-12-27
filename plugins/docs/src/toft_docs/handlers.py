@@ -68,9 +68,9 @@ from toft_docs.renaming import (
     unfinished,
 )
 from toft_docs.starting import (
+    Links,
     initiative_named,
-    link_to_start,
-    put_in_initiative,
+    refuse_outside,
     start_named,
     started,
 )
@@ -128,6 +128,7 @@ class New(DocsChange):
             text = used.begins(title, initiative=None if within is None else within.name)
             return checked_text(text if start is None else started(text, start.text), most)
 
+        links = Links(documents, None if start is None else start.document, within)
         new = NewDocument(
             title=title,
             kind=kind,
@@ -140,6 +141,7 @@ class New(DocsChange):
             checklist=checklist,
             unsorted=p.unsorted,
             numbered=p.numbered,
+            links=links,
         )
         of: Report = {"template": template.name}
         if start is not None:
@@ -150,13 +152,12 @@ class New(DocsChange):
             about = {"title": new.title, "kind": kind.name, **of, "bytes": size, "dry_run": True}
             return Outcome(report=about)
         id_ = make(documents, new)
-        if within is not None:
-            put_in_initiative(documents, id_, within)
+        refuse_outside(documents, id_, links)
         if new.begun is not None and used.version and (place := begins_at(new.text)):
             with documents.to_write() as catalog:
                 catalog.set_place(id_, *place)
-        warnings = () if start is None else link_to_start(documents, id_, start.document)
-        return Outcome(report=made(documents, id_) | of, warnings=warnings, artifacts=(id_,))
+        report = made(documents, id_) | of
+        return Outcome(report=report, warnings=links.warnings, artifacts=(id_,))
 
 
 class Add(DocsChange):

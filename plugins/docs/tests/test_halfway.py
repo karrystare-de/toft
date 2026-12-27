@@ -163,6 +163,44 @@ def test_making_a_document_that_dies_at_any_step_is_finished_by_the_next(
         assert ok(s.dispatch("docs.doctor"))["found"] == 0
 
 
+def half_made(s, monkeypatch, title: str) -> str:
+    """The id of a document that a kill left without a text."""
+    with monkeypatch.context() as patch:
+        patch.setattr("toft_docs.making.add_text", lambda *_: (_ for _ in ()).throw(Died))
+        with pytest.raises(Died):
+            s.dispatch("docs.new", title=title)
+    return ok(s.dispatch("artifacts.find", name=title, exact=True))["artifacts"][0]["id"]
+
+
+@pytest.mark.parametrize("there", [False, True], ids=["new", "over one made halfway"])
+def test_a_new_document_that_has_its_text_has_all_it_was_made_with(s, dies_at, monkeypatch, there):
+    """Wherever the call dies: its kind, stage, tags and description, the initiative it is made for
+    and the document it comes from. The next call leaves one that has a text as it is."""
+    ok(s.dispatch("work.initiative_create", name="Billing", goal="Off the old one"))
+    new(s, "Why", OLD)
+    asked = {"kind": "idea", "text": NEW, "tags": ["ops"], "description": "Nightly",
+             "initiative": "Billing", "derived_from": "Why"}  # fmt: skip
+    for n in range(300):
+        if there:
+            half_made(s, monkeypatch, f"Doc {n}")
+        dies_at(n)
+        try:
+            ok(s.dispatch("docs.new", title=f"Doc {n}", **asked))
+            break
+        except Died:
+            if rows("SELECT count(*) FROM documents") == [(n + 1,)]:  # no text yet, but in `Why`
+                ok(s.dispatch("docs.new", title=f"Doc {n}", **asked))
+    dies_at(None)
+    assert n > 20 and ok(s.dispatch("docs.doctor"))["found"] == 0
+    assert rows("SELECT count(*) FROM versions WHERE text = ?", NEW) == [(n + 1,)]
+    found = ok(s.dispatch("artifacts.find", name="Doc", wide=True, limit=500))["artifacts"]
+    has = [(one["kind"], one["stage"], one["tags"], one["description"]) for one in found]
+    assert has == [("idea", "captured", "ops", "Nightly")] * (n + 1), n
+    links = ok(s.dispatch("artifacts.linked", ids=[one["id"] for one in found]))["links"]
+    named = sorted((one["type"], one["name"]) for one in links)
+    assert named == [("derived_from", "Why")] * (n + 1) + [("part_of", "Billing")] * (n + 1)
+
+
 def test_making_a_design_that_dies_at_any_step_is_finished_with_its_template_and_lines(s, dies_at):
     """The checklist comes with the text, or not at all."""
     line = "- [x] Ask Ana\n"

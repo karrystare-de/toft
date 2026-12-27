@@ -164,9 +164,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     (`FILL_IN_UNKNOWN`), with the nearest one and the list of them. `\{{date}}` stays `{{date}}` in the
     document. What is filled in is not looked at again: a document called `{{date}}` keeps that title.
   - **An initiative that is archived** takes no new document (`INITIATIVE_ARCHIVED`). When a document can't
-    be linked, it goes to the trash and the call says so. When toft itself is stopped between the two, the
-    document is there and not linked, as if you had taken it out of the initiative: `docs doctor` can't
-    tell those apart. Link it with `toft work initiative-link`.
+    be linked, it goes to the trash and the call says so. It is linked before it has its text. So when
+    toft itself is stopped, one that has its text is whole, and one that has none is listed as unfinished:
+    the same call again finishes it, with its links, kind, tags and description.
   - **Sections** are the `##` headings. Each needs a name (`SECTION_UNNAMED`). toft reads some of them: a
     daily log's Plan, Log and Open questions, a design's Context and Open questions, and all that a
     weekly review starts with, where its lists go. It finds them by their name, in any case and with or
