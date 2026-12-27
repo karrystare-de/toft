@@ -1,16 +1,31 @@
-// The screens and the levels there are, by part of their name: for Ctrl+K and the search page.
+// The screens and the levels there are, by part of their name, for Ctrl+K and the search page; and the way
+// from one level to another.
+import type { Router } from 'vue-router'
 import { ACTS, LEVELS } from './acts'
 import { shownKeys } from './keys'
 import { labelOf, pageIn, start } from './levels'
 import type { Place } from './looking'
 import { folded, holds, marked, type Piece, wordsOf } from './marks'
-import { FIRST, GLOBAL, type Screen, SCREENS } from './screens'
+import { FIRST, GLOBAL, type Screen, screenAt, SCREENS } from './screens'
+import { goToLevel } from './tabs'
 
 export interface Way { key: string; label: Piece[]; hint: string; to: Place }
 
 /** Where a screen is in `level`; in Global (null), the page that shows it for each level. */
 export const screenIn = (level: string | null, screen: Screen): string =>
   (screen === GLOBAL ? pageIn(null) : pageIn(level, ...screen.path.split('/')))
+/** The list in `level` of the screen that the page at `path` is of. */
+function sameIn(level: string | null, path: string): string {
+  const own = path.split('/').slice(level === null || path.startsWith('/l/') ? 3 : 2)
+  return screenIn(level, screenAt(own.join('/')) ?? FIRST)
+}
+/** Another level is gone to where it was left, and at the same screen when it was not open yet; the one
+ * the reader is in (`here`), at the list of their screen, as a run is one of its own level. */
+export function openLevel(router: Router, level: string | null, here: string | null): void {
+  const list = sameIn(level, router.currentRoute.value.path)
+  if (level === here) void router.push(list)
+  else goToLevel(router, level, list)
+}
 /** `not built yet`, as the menu says it too. */
 export const isBuilt = (screen: Screen): boolean => !!screen.pages
 
@@ -73,8 +88,9 @@ export function screensLike(typed: string, level: string | null): { first: Way[]
 }
 
 /** The levels beside `here` whose name, or what they are called, has each of `words`: the archived ones
- * too, and those that have no key. None for no words. */
-export function levelsLike(words: readonly string[], here: string | null): Way[] {
+ * too, and those that have no key. None for no words. Each leads from the page at `path` to its screen
+ * there; to go to the level as its key does is `openLevel`. */
+export function levelsLike(words: readonly string[], here: string | null, path: string): (Way & { level: string })[] {
   if (!words.length) return []
   return (start.value?.levels ?? [])
     .filter(({ name, display_name }) => name !== here && holds(`${labelOf(name)} ${display_name ?? ''}`, words))
@@ -83,7 +99,7 @@ export function levelsLike(words: readonly string[], here: string | null): Way[]
       return {
         key: `go to level ${name}`, label: marked(`Go to ${labelOf(name)}`, words),
         hint: [status === 'active' ? 'level' : status, act && shownKeys(ACTS[act]).join('+')].filter(Boolean).join(' · '),
-        to: pageIn(name, FIRST.path),
+        to: sameIn(name, path), level: name,
       }
     })
 }

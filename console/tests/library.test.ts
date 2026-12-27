@@ -282,6 +282,21 @@ describe('adding files', () => {
     expect(location.pathname).toBe('/l/acme/library/NEW1')
   })
 
+  it('leads to a list that has them, whatever that one was left with: from the list, and from the page of a file', async () => {
+    const kept: Answers = { '/api/levels/acme/screens/library': { kept: { type: 'pdf', sort: 'title' }, names: {}, gone: [] } }
+    for (const from of ['/l/acme/library', `/l/acme/library/${SLIDES.id}`]) {
+      const page = await show({ ...kept, ...adding(), [`${AT}/${SLIDES.id}`]: of('other') }, from)
+      drag('drop', page.the('h1', ''), [file('board.jpg')])
+      await later(600)
+      await page.press('Ctrl+Enter')
+      await later(1000)
+      expect(page.of('/library/send', 'POST'), from).toHaveLength(1)
+      expect([location.pathname + location.search, page.all('.as-left')], from).toEqual(['/l/acme/library', []])
+      expect(titles(page), from).toContain('whiteboard.png') // no PDF
+      close()
+      queueOf('acme').last.value = []
+    }
+  })
   it('says of each what is in its way: here, in the trash, too large, a title that is taken', async () => {
     const [, there, , trashed, taken, , large] = said.plan.files as Planned[]
     const by: Record<string, Planned | undefined> = { 'types.pdf': there, 'old.csv': trashed, 'Whiteboard.png': taken, 'disk.img': large }

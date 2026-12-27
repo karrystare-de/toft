@@ -131,7 +131,7 @@ describe('the list', () => {
     await later(16_000)
     expect(page.text).toContain('No pipelines match these filters') // which is no word on this one
     expect(page.text).toContain('Not among these: 1 with an input that is not known.')
-    expect(page.asked.every(({ method, path }) => method === 'GET' || path.endsWith('/visit'))).toBe(true)
+    expect(page.asked.every(({ method, path }) => method === 'GET' || path.endsWith('/visit') || path.endsWith('/screens/pipelines'))).toBe(true)
   })
   it('asks again soon while a run goes on, and shows how it goes', async () => {
     const last = lineOf('by_region').last

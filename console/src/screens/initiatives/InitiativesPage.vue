@@ -28,7 +28,7 @@ const router = useRouter()
 const name = computed(() => visible(labelOf(props.level)))
 const inTenant = computed(() => props.level !== 'personal')
 
-const { filters, pick, one } = useFilters(['status', 'personal', 'archived'])
+const { filters, pick, clear, one } = useFilters(['status', 'personal', 'archived'])
 const status = one('status')
 const withPersonal = computed(() => filters.value.personal !== 'no')
 const withOld = computed(() => filters.value.archived === 'yes')
@@ -115,7 +115,7 @@ async function opened(ended?: Started): Promise<void> {
         </span>
       </EmptyState>
       <EmptyState v-else-if="!groups.length" :title="none">
-        <KeyButton act="clearFilters" @press="pick({ status: '' })">Show all of them</KeyButton>
+        <KeyButton act="clearFilters" @press="clear">Show all of them</KeyButton>
       </EmptyState>
       <section v-for="group in groups" :key="group.name" class="stack" :aria-label="group.name">
         <div class="row tight"><h2>{{ group.name }}</h2><span class="muted">{{ group.note }}</span></div>

@@ -3,8 +3,9 @@
 // is for names, tags and the SQL itself. What is typed for it may be a value out of a query, so it is
 // kept with the visit, in the page's memory, and never in the address.
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel } from '../../api'
+import { useAllShown } from '../../asleft'
 import { useAsked } from '../../behind'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -53,9 +54,13 @@ useAsked({ behind: () => typed.value.trim() !== text.value, now: askNow })
 onBeforeUnmount(() => clearTimeout(pause))
 const textBox = useTemplateRef('textBox')
 useFilterKey(() => textBox.value)
-function clear(): void {
+function noText(): void {
   clearTimeout(pause)
   typed.value = text.value = ''
+}
+useAllShown(useRouter(), noText)
+function clear(): void {
+  noText()
   if (tag.value) void clearTag()
 }
 

@@ -34,9 +34,8 @@ const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
 const inTenant = computed(() => props.level !== 'personal')
 
-const NARROWS = ['title', 'stages', 'initiative', 'project', 'implemented', 'level'] as const
-const { filters, pick, one, typing } = useFilters(['stages', 'initiative', 'project', 'implemented', 'level', 'sort', 'show'] as const, ['title'])
-const filtered = computed(() => NARROWS.some((filter) => filters.value[filter]) || !!text.value.trim())
+const { filters, filtered: narrowed, pick, clear, one, typing } = useFilters(['stages', 'initiative', 'project', 'implemented', 'level', 'sort', 'show'] as const, ['title'])
+const filtered = computed(() => narrowed.value || !!text.value.trim())
 const text = typing('title')
 const textBox = useTemplateRef('textBox')
 useFilterKey(() => textBox.value)
@@ -45,10 +44,6 @@ const initiative = one('initiative')
 const byStage = computed(() => filters.value.show === 'stages')
 const show = (as: '' | 'stages') => pick({ show: as })
 useKey(() => 'view', () => void show(byStage.value ? '' : 'stages'), { does: () => (byStage.value ? 'Show as a table' : 'Show by stage') })
-function clear(): void {
-  text.value = ''
-  void pick({ title: '', stages: '', initiative: '', project: '', implemented: '', level: '' })
-}
 
 const library = shallowRef<Library | null>(null)
 useKept('library', library)

@@ -12,6 +12,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useKey } from '../../keys'
 import { notActive, pageIn } from '../../levels'
+import { asItIs } from '../../looking'
 import { MOMENT } from '../../moment'
 import { inRow } from '../../rows'
 import { visible } from '../../text'
@@ -119,7 +120,7 @@ defineExpose({ box: () => card.value?.box })
       </template>
     </WeekRows>
     <section v-if="captures.length" class="week-list" tabindex="-1" aria-label="Not sorted yet" data-rows="captures">
-      <div class="row tight week-sub"><h3 class="grow">Not sorted yet</h3><RouterLink class="button small" :to="pageIn(level, 'inbox')">Sort them in the Inbox</RouterLink></div>
+      <div class="row tight week-sub"><h3 class="grow">Not sorted yet</h3><RouterLink class="button small" :to="asItIs(pageIn(level, 'inbox'))">Sort them in the Inbox</RouterLink></div>
       <WeekRows :rows="captures" name="captures">
         <template #default="{ row: one }">
           <div :key="one.id" class="week-row" :data-row="one.id" data-del="row">

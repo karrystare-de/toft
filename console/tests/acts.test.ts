@@ -28,9 +28,9 @@ const OWNERS: Record<string, readonly (keyof typeof TABLE)[]> = {
   'Find or do anything': ['search'], 'Quick capture': ['capture'], 'Go to a screen': ['goTo'], 'Change the level': [...LEVELS], 'All keys of this page': ['keys', 'keysToo'],
   'To the filter of a list': ['filter'], 'Walk a list': [], 'Open a row; in a tab; beside': ['open', 'openInTab', 'openBeside'], 'Tick a row': [], 'Find inside this page': [],
   'Do it: run, save a form': ['doIt'], 'Run or run again, from a page': ['run'], 'Keep a version': ['keepVersion'], Rename: ['rename'], 'Trash, archive, delete': ['remove'],
-  'Clear the filters': ['clearFilters'], 'Show more rows': ['showMore'], Undo: ['undo', 'undoToo'], 'Fold or open the menu': [],
+  'Clear the filters': ['clearFilters'], 'Show more rows': ['showMore'], Undo: ['undo', 'undoToo'], 'Fold or open the menu': ['foldMenu'],
 }
-const FREE = ['ArrowDown', 'ArrowUp', 'Space', 'Ctrl+F', 'Ctrl+\\']
+const FREE = ['ArrowDown', 'ArrowUp', 'Space', 'Ctrl+F']
 /** Each row of the second table: its first words, and its acts. */
 const OTHERS: [row: string, ...acts: (keyof typeof SHARED)[]][] = [
   ['The yes of a question', 'confirm', 'cancel'], ['The yes that Enter must not give', 'yes'], ['New;', 'add', 'useHere'], ['Edit the text', 'edit', 'intoText', 'intoLab'],

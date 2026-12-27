@@ -5,6 +5,7 @@ import { computed, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { stripDay } from '../../days'
 import { pageIn } from '../../levels'
+import { asItIs } from '../../looking'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { openIn } from '../artifacts/address'
@@ -35,7 +36,7 @@ defineExpose({ box: () => card.value?.box })
           <span class="muted small" :title="wholeMoment(one.written)">{{ startedAt(one.written) }}</span>
         </div>
       </template>
-      <template #cut="{ many: more }">And <RouterLink :to="pageIn(level, 'knowledge')">{{ more }} more in the knowledge base</RouterLink>.</template>
+      <template #cut="{ many: more }">And <RouterLink :to="asItIs(pageIn(level, 'knowledge'))">{{ more }} more in the knowledge base</RouterLink>.</template>
     </WeekRows>
     <p v-if="!part.is?.total && part.whole" class="muted">No document was made or changed in this week.</p>
     <p v-if="logs.length" class="small">{{ many(logs.length, 'daily log') }}: <template v-for="(log, at) in logs" :key="log.day">{{ at ? ', ' : '' }}<RouterLink :to="pageIn(level, 'daily', log.day)">{{ stripDay(log.day) }}</RouterLink></template>.</p>

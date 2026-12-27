@@ -85,6 +85,17 @@ const SCHEDULE = 'Schedule'
 const gone = () => refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.')
 
 describe('what the day holds', () => {
+  it('leads to all that it speaks of, whatever those screens were left with', async () => {
+    const left = (kept: object) => ({ kept, names: {}, gone: [] })
+    const screens = { [`${AT}/screens/tasks`]: left({ priority: 'high' }), [`${AT}/screens/inbox`]: left({ kind: 'idea' }), [`${AT}/screens/schedule`]: left({ show: 'month' }) }
+    for (const [title, link, there] of [[TASKS, 'All tasks', 'tasks'], ['Inbox', 'Sort now', 'inbox'], [SCHEDULE, 'Open the schedule', 'schedule?show=month']] as const) {
+      const page = await show(screens)
+      await page.click([...card(page, title).querySelectorAll('a')].find((one) => one.textContent?.trim() === link) as HTMLElement)
+      expect(location.pathname + location.search).toBe(`/l/acme/${there}`)
+      expect(page.all('.as-left')).toEqual([])
+      close()
+    }
+  })
   it('shows with every part of it, and is no change and no more than one visit', async () => {
     const page = await show()
     expect(page.all('h1')[0]?.textContent).toBe('Today')

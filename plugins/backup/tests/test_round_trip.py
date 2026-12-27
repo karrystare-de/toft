@@ -281,8 +281,9 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     the place of the cursor in a document (ticket 58), nor weeks that were finished (ticket 66), nor
     drafts of queries (ticket 120) or of what is typed for an artifact (ticket 119). Nor do its
     links say which revision they mean (ticket 98), and one that the owner made is there afterwards
-    all the same. And its search indexes have the words as they were written (ticket 117). It has
-    no templates of its own either (ticket 61)."""
+    all the same. Nor does it say how the console's screens were left (ticket 135). And its search
+    indexes have the words as they were written (ticket 117). It has no templates of its own
+    either (ticket 61)."""
     orders = new(filled, "Orders")
     a = new(filled, "A", "alpha, see [[Orders]]")
     query = {"name": "orders", "engine": "sqlite"}
@@ -339,10 +340,11 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             "DELETE FROM links WHERE type = 'mentions'",
             "ALTER TABLE links DROP COLUMN revision",
             "DROP TABLE drafts",
+            "DROP TABLE screens",
         ],
     }
     # how many the steps take back, where it is not one
-    migrations = {"runs": 3, "docs": 8, "artifacts": 4, "query": 3}
+    migrations = {"runs": 3, "docs": 8, "artifacts": 5, "query": 3}
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:

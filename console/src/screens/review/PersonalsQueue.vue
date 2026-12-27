@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import { pageIn } from '../../levels'
+import { asItIs } from '../../looking'
 import { usePoll } from '../../poll'
 
 const waiting = ref(0)
@@ -15,5 +16,5 @@ usePoll<{ waiting: number }>({
 </script>
 
 <template>
-  <RouterLink v-if="waiting" :to="pageIn('personal', 'review-queue')">Personal has {{ waiting.toLocaleString('en') }} of its own</RouterLink>
+  <RouterLink v-if="waiting" :to="asItIs(pageIn('personal', 'review-queue'))">Personal has {{ waiting.toLocaleString('en') }} of its own</RouterLink>
 </template>

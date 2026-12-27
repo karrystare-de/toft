@@ -9,6 +9,7 @@ import SaidWords from '../../components/SaidWords.vue'
 import StatusDot from '../../components/StatusDot.vue'
 import { dayOfMoment } from '../../days'
 import { notActive, pageIn, withQuery } from '../../levels'
+import { asItIs } from '../../looking'
 import { statusLabel } from '../../status'
 import { visible } from '../../text'
 import { ago, startedAt, wholeMoment } from '../../time'
@@ -60,7 +61,7 @@ const noted = (run: Failed) => `${run.operation}${run.about ? ` ${run.about}` : 
     <p v-if="hidden" class="muted small">{{ many(hidden, 'failure') }} from before the last 3 days {{ hidden === 1 ? 'is' : 'are' }} further down.</p>
     <div v-if="runs.length > FIRST" :data-rest="all ? undefined : ''"><KeyButton alike small @press="all = !all">{{ all ? 'Show fewer' : `Show ${runs.length - FIRST} more` }}</KeyButton></div>
     <p v-if="cut > 0" class="small" :data-rest="runs.length > FIRST ? undefined : ''">And {{ cut.toLocaleString('en') }} more among the runs that <RouterLink :to="among('failed')">failed</RouterLink>, <RouterLink :to="among('interrupted')">were interrupted</RouterLink>, or <RouterLink :to="among('partial')">did a part of it</RouterLink>.</p>
-    <p v-if="!runs.length && part.whole" class="muted">Nothing failed in the last 3 days. <RouterLink :to="pageIn(level, 'runs')">Every run</RouterLink> is in Runs and jobs.</p>
+    <p v-if="!runs.length && part.whole" class="muted">Nothing failed in the last 3 days. <RouterLink :to="asItIs(pageIn(level, 'runs'))">Every run</RouterLink> is in Runs and jobs.</p>
     <div v-if="older.length" class="row tight">
       <span class="muted small grow">{{ many(older.length, 'failure') }} here from before the last 3 days.</span>
       <KeyButton alike small :unavailable="notActive(level) ?? making" @press="emit('seen', older)">Seen</KeyButton>

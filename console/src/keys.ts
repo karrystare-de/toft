@@ -4,7 +4,7 @@
 // In one view a key is for one thing: for two is an error, which the page shows. Which key an act has is
 // in `acts.ts`; what works now, in words, is `keysNow`; and which letter is typed to nobody, and so is no
 // page's, is in `letters.ts`.
-import { type ComponentInternalInstance, getCurrentInstance, inject, type InjectionKey, nextTick, onBeforeUnmount, onUnmounted, provide, shallowReactive, watch } from 'vue'
+import { type ComponentInternalInstance, computed, type ComputedRef, getCurrentInstance, inject, type InjectionKey, nextTick, onBeforeUnmount, onUnmounted, provide, shallowReactive, shallowRef, type ShallowRef, watch } from 'vue'
 import { type Act, ACTS, HARMS, LEVELS } from './acts'
 import { cameTo, clicked, INTO_TEXT, isTextAwaited, isTyped, mayCome, meant, takesLetters, toText, typing, unheard } from './letters'
 import { isSecond, isSecondClick } from './moment'
@@ -49,6 +49,7 @@ interface View {
 }
 const VIEW: InjectionKey<View> = Symbol('the view whose keys these are')
 const SHELL: View = { above: 0 }
+const OVER: InjectionKey<ShallowRef<Act | null>> = Symbol('the act that something over the page has the key of')
 const own = new WeakMap<ComponentInternalInstance, View>() // `inject` gives a component its parent's
 const modals: View[] = [] // those that are open, the last one on top
 let dialogs = 1 // the last one that opened is above the others
@@ -138,8 +139,23 @@ export function useKeysAnywhere(): void {
 export function usePageKeys(here: () => boolean, page: boolean): void {
   const view = { above: 1, here, page }
   provide(VIEW, view)
+  provide(OVER, shallowRef(null))
   const me = getCurrentInstance()
   if (me) own.set(me, view)
+}
+
+/** What stands over a page, as what it hides, has the key of `act` while it says so: a button of the page
+ * that does the same has none then, and shows none. */
+export function useOverPage(act: () => Act | null): void {
+  const over = inject(OVER, shallowRef(null))
+  watch(act, (now) => { over.value = now }, { immediate: true })
+  onBeforeUnmount(() => { over.value = null })
+  provide(OVER, shallowRef(null)) // its own button has it
+}
+/** The act that a button has the key of: none while something over its page has that. */
+export function useActOf(act: () => Act | undefined): ComputedRef<Act | undefined> {
+  const over = inject(OVER, null)
+  return computed(() => (over?.value && over.value === act() ? undefined : act()))
 }
 
 /** What is in this component has its keys only while `here` says so too: a part of a page that is

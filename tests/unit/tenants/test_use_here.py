@@ -155,6 +155,14 @@ def test_the_copy_and_its_original_are_apart_from_then_on(s, personal):
         assert link(s, made["id"]) == ("derived_from", f"personal:{theirs}", "1")
 
 
+def test_how_the_console_was_left_in_personal_is_not_copied(s, personal):
+    query(personal)
+    keep = {"screen": "queries", "changed": {"tag": "mine"}}
+    ok(personal.dispatch("artifacts.keep_screen", **keep))
+    used(s, "personal:orders")
+    assert ok(s.dispatch("artifacts.screen", screen="queries")).report["kept"] == {}
+
+
 def test_a_deleted_original_leaves_the_copy_and_the_link(s, personal):
     theirs = note(personal, "Order rules")
     made = used(s, "personal:Order rules")

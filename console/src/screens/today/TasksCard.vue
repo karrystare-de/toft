@@ -9,6 +9,7 @@ import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import { useKey } from '../../keys'
 import { notActive, pageIn, withQuery } from '../../levels'
+import { asItIs } from '../../looking'
 import { inRow, toRow } from '../../rows'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
@@ -76,6 +77,6 @@ useKey(() => (due.value.length ? 'intoNext' : undefined), () => void toRow(card.
       Nothing is late or due today.
       <template v-if="!notActive(level)">Give a task a day in <RouterLink :to="pageIn(level, 'tasks')">Tasks</RouterLink>, or capture one that ends in “today”.</template>
     </p>
-    <div v-else-if="due.length"><RouterLink class="button small" :to="pageIn(level, 'tasks')">All tasks</RouterLink></div>
+    <div v-else-if="due.length"><RouterLink class="button small" :to="asItIs(pageIn(level, 'tasks'))">All tasks</RouterLink></div>
   </PartCard>
 </template>
