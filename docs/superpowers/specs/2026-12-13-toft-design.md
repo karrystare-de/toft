@@ -8696,9 +8696,8 @@ marked line says, and who types a name gets what they got before.
   Enter that picked it. Letters typed on the way are for the form; Esc, a click or another key gives it up. Who
   leaves the form by Esc or its Cancel is back where Ctrl+K was opened, one step back in the history, as its page
   was only the way there; what is made in it stays in sight. In a tab or beside the page it stays: its reader asked
-  for that. In an
-  archived level a line says why it can't be done; Global has New tenant and New note alone. New note goes to no
-  page: it opens quick capture.
+  for that. In an archived level the group's head says once why none of them can be done; Global has New tenant and
+  New note alone. New note goes to no page: it opens quick capture.
 - **On this page** has the buttons that F1 lists for the side with the focus, in their own words, and leaves out
   one that can't be pressed now, as F1 does. One that is called just what was typed (`versions`, `move to trash`)
   stands before the operations that have the word in their name; what comes to a page that still loads stands

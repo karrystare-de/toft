@@ -120,17 +120,28 @@ describe('what is begun', () => {
       close()
     }
   })
-  it('in an archived level says why not, and Enter passes it by', async () => {
+  it('in an archived level says why not, once over them all, and Enter passes them by', async () => {
     const page = await box('/l/old/runs', { '/api/start': { ...START, levels: [...START.levels, level('old', 4, 'red', { status: 'archived' })] } })
+    const why = 'old is archived: nothing in it can be changed'
+    const times = () => (page.the('.palette', '').textContent ?? '').split(why).length - 1
+    const head = () => said(page.all('.palette-group')).find((one) => one.startsWith('Do it'))
+    await look(page, 'new')
+    expect(inGroup(page, 'Do it').length).toBeGreaterThan(10)
+    expect([head(), times()]).toEqual([expect.stringContaining(why), 1])
+    expect(options(page).filter((one) => one.getAttribute('aria-disabled') === 'true').length).toBe(inGroup(page, 'Do it').length) // but New tenant, and the note at the end
+    await look(page, 'orders')
+    expect([lines(page).at(-1)?.includes(why), times()]).toEqual([true, 1]) // where no other line says it, New note does
     await look(page, 'new task')
-    expect(inGroup(page, 'Do it')).toEqual([expect.stringContaining('old is archived: nothing in it can be changed')])
+    expect([head(), times()]).toEqual([expect.stringContaining(why), 1])
     expect(marked(page)).toBe('')
     await page.press('Enter')
     await page.click(options(page)[0] as HTMLElement)
     expect(at()).toBe('/l/old/runs')
-    expect(lines(page).at(-1)).toContain('nothing in it can be changed') // no note either
+    await page.click(options(page).at(-1) as HTMLElement) // no note either
+    expect(page.all('dialog.capture-box')).toEqual([])
     await look(page, 'today’s')
     expect(marked(page)).toContain('Today’s log') // its page only shows it
+    expect(head()).toBe('Do it')
     await look(page, 'new tenant')
     expect(marked(page)).toContain('New tenant') // which is no part of this one
   })

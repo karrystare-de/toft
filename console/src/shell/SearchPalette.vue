@@ -51,7 +51,7 @@ const SEEN = 300 // ms in which nobody can have seen that another line stands th
  * does not say itself that it was opened, by its id. `press`: what is pressed on the page that opens.
  * `begin`: what it does right here, over the page; one with a `to` as well opens that in a tab or beside. `why`: it can't be picked now. */
 interface Pick extends Omit<Way, 'to'> { under?: Piece[]; to?: Place; used?: string; quiet?: boolean; act?: PageAct; press?: Wanted; begin?: () => void; why?: string | null }
-interface Group { name: string; picks: Pick[]; old?: boolean; besides?: string }
+interface Group { name: string; picks: Pick[]; old?: boolean; /** Said once, beside its name. */ besides?: string }
 
 const here = shallowRef(pageActs()) // before this is over the page
 useOwnKeys(true)
@@ -201,8 +201,8 @@ function deepGroups(level: string): Group[] {
 const HINTS = { sql: 'query', tasks: 'task', columns: 'table' }
 
 const some = computed(() => (props.level === null ? [] : matching(operations.value, words.value)))
-const begins = computed(() => (onlyOperations(typed.value) ? [] : beginsLike(words.value, props.level)).map(({ name, why, ...one }) => ({
-  ...one, key: `begin ${name}`, label: marked(name, words.value), why, under: why ? plain(why) : undefined,
+const begins = computed(() => (onlyOperations(typed.value) ? [] : beginsLike(words.value, props.level)).map(({ name, ...one }) => ({
+  ...one, key: `begin ${name}`, label: marked(name, words.value),
 })))
 /** What the page can do, but for what is begun above: all of it while nothing is typed, when only the
  * arrows mark one. */
@@ -220,7 +220,7 @@ const there = computed<Group[]>(() => {
   const { level } = props
   // before the operations when Enter opens a screen anyway, when its thing is named, or it is called so and none
   // of them is: who types an operation's name gets that
-  const doIt = { name: 'Do it', picks: begins.value }
+  const doIt = { name: 'Do it', picks: begins.value, besides: begins.value.find(({ why }) => why)?.why ?? undefined } // one reason for all: the level's
   const isBefore = screens.value.first.length > 0 || begins.value.some(({ isNamed }) => isNamed) || begins.value.some(({ isCalled }) => isCalled) && !some.value.some(({ name }) => holds(name, [words.value.join(' ')]))
   if (level !== null && !looked.value && !onlyOperations(typed.value)) {
     const { views, pins, recent } = saved.value
@@ -279,6 +279,8 @@ const note = computed<Pick>(() => {
   const under = typed.value.length < LETTERS ? undefined : plain(`Its first ${LETTERS} letters: this field takes no more, so paste a longer text there`)
   return { key: 'new note', label: plain(text ? `New note: “${text}”` : 'New note'), under, hint: noteHint(props.level), quiet: true, ...newNote(text, props.level) }
 })
+/** Why it can't be made, unless that is said over the others already. */
+const noteWhy = computed(() => (groups.value.some(({ besides }) => besides === note.value.why) ? null : note.value.why))
 const shown = computed(() => groups.value.flatMap((group) => (group.old ? [] : group.picks)))
 const picks = computed(() => [...shown.value, note.value].filter(({ why }) => !why))
 // nothing comes above a screen that starts with what is typed, so that one needs no waiting for
@@ -388,7 +390,7 @@ const said = computed(() => {
       >
         <span class="grow">
           <span class="palette-label"><MarkedText :pieces="note.label" /></span>
-          <span v-if="note.why" class="palette-under">{{ note.why }}</span>
+          <span v-if="noteWhy" class="palette-under">{{ noteWhy }}</span>
           <span v-else-if="note.under" class="palette-under"><MarkedText :pieces="note.under" /></span>
         </span>
         <span class="palette-hint">{{ note.hint }}</span>
