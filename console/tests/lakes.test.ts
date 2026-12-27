@@ -43,7 +43,7 @@ const pathOf = (name: string) => `${AT}/lakes/table/${encodeURIComponent(name)}`
 const addressOf = (name: string) => `/l/acme/lakes/${encodeURIComponent(name)}`
 /** A table's page, which answers `same` to who has its mark. */
 const pageOf = (table: Table, more: Answers = {}): Answers => ({
-  [pathOf(table.table)]: ({ query }: Asked) => (query.mark === table.mark ? { same: true } : table),
+  [pathOf(table.table)]: ({ query }: Asked) => (query.mark === table.mark ? { same: true, archived_lakes: table.archived_lakes } : table),
   [`${pathOf(table.table)}/history`]: said.history, [`${pathOf(table.table)}/links`]: said.links, [`${AT}/lakes/last`]: said.last, ...more,
 })
 const show = (table: Table, more: Answers = {}, query = '') => open(addressOf(table.table) + query, pageOf(table, more))

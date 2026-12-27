@@ -196,12 +196,15 @@ def _texts_of(asked: Asked, name: str) -> list[str]:
 
 def table(asked: Asked) -> Report:
     """A table as it is now: what `dataset.show` says; only that it is the `same` when it has the
-    `mark` that the page knows, as a long log takes long to read again."""
+    `mark` that the page knows, as a long log takes long to read again. `archived_lakes`: those that
+    no SQL statement reads, by alias; each rule says which table it looks into (`to`)."""
     read, level, name = reached(asked, asked.path["table"])
+    listed = read("storage.list", kind="lake", status="archived")["scopes"]
+    archived = {"archived_lakes": sorted(str(row["alias"]) for row in listed)}
     if mark := str(asked.given.get("mark", "")):
         (told,) = read("dataset.facts", tables=[name], marks=[mark], compare=True)["tables"]
         if told.get("same"):
-            return {"same": True}
+            return {"same": True, **archived}
     shown = read("dataset.show", table=name)
     columns, contract = shown["columns"], dict(shown["contract"])
     rules = contract.pop("rules", None)
@@ -218,6 +221,7 @@ def table(asked: Asked) -> Report:
         "columns": columns[:COLUMNS],
         "more_columns": max(0, len(columns) - COLUMNS),
         "contract": contract,
+        **archived,
     }
 
 
@@ -228,6 +232,7 @@ def _rule(place: int, rule: Mapping[str, Any]) -> Report:
         "type": rule["type"],
         "name": rule.get("name"),
         "level": rule["level"],
+        "to": rule.get("to"),
         "holds": holds if len(holds) <= HOLDS_MAX else holds[: HOLDS_MAX - 1] + "…",
     }
 

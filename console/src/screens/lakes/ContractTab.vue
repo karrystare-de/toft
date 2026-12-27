@@ -26,7 +26,7 @@ import { clearContract, keepTyped, typedOf } from './contract'
 import JobCard from './JobCard.vue'
 import type { OneJob } from './jobs'
 import type { Rule, RuleQuery, Table, Verdict } from './shapes'
-import { finds, hasRows } from './statement'
+import { archivedOf, finds, hasRows } from './statement'
 import { type Judged, type Went, wentOf } from './trust'
 import { bare, many } from './words'
 
@@ -126,7 +126,10 @@ const howWent = (place: number, broken: Went[] | null | undefined = went.value?.
 const broke = ({ violations }: Went) => (violations === null ? 'could not run' : many(violations, 'violation'))
 /** Whether a statement can find the rows that break the rule: they are in the table, and it is one of the
  * level's own, as a statement on the Scratch page reads no other. */
-const canFind = (rule: Rule) => !!howWent(rule.place)?.violations && hasRows(rule) && props.table.table === bare(props.table.table)
+const isThere = (rule: Rule) => !!howWent(rule.place)?.violations && hasRows(rule) && props.table.table === bare(props.table.table)
+/** The archived lake that such a statement would have to read. */
+const putAway = (rule: Rule) => archivedOf([props.table.table, rule.to], props.table)
+const canFind = (rule: Rule) => isThere(rule) && !putAway(rule)
 /** Where the rows are that the refused write is told of: in the table, or nowhere. */
 const where = computed((): string | null => {
   if (!notWritten.value) return null
@@ -205,6 +208,7 @@ const said = computed(() => {
                 <template v-if="at === tests.length - 1">
                   <div v-if="verdictOf(rule.place)?.detail" class="muted under">{{ visible(verdictOf(rule.place)?.detail ?? '') }}</div>
                   <KeyButton v-if="canFind(rule)" alike small :unavailable="writing" @press="query(rule)">Query them</KeyButton>
+                  <div v-else-if="isThere(rule)" class="muted under">The lake {{ visible(putAway(rule) ?? '') }} is archived, so no statement finds them</div>
                 </template>
               </td>
             </tr>

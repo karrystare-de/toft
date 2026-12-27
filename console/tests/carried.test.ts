@@ -301,6 +301,13 @@ describe('Query them', () => {
       expect(page.text).toContain('The refused write was to replace the table, so it was tested by its own rows alone. They are in no table, as nothing of it was kept: what wrote them has them.')
     })
   })
+  it('is not for a rule that looks into an archived lake, which no statement reads, and says so', async () => {
+    const [first, second, third] = CHECKED.contract.rules as [Rule, Rule, Rule]
+    const looks = { ...CHECKED, archived_lakes: ['crm'], contract: { ...CHECKED.contract, rules: [{ ...first, type: 'relationship', to: 'crm.people' }, second, third] } } as Table
+    const page = await contract(ran('1:4 2:2'), looks)
+    expect(offered(page)).toEqual([false, true, false])
+    expect(page.all('.rules tbody tr')[0]?.textContent).toContain('4 violationsThe lake crm is archived, so no statement finds them')
+  })
   it('is not for personal’s in a tenant', async () => {
     expect(offered(await contract(ran('2:2'), { ...CHECKED, table: `personal:${CHECKED.table}`, level: 'personal' }))).toEqual([false, false, false])
   })
@@ -309,6 +316,34 @@ describe('Query them', () => {
     expect(of('not_null')).toEqual(['SELECT 1'])
     expect(of('unique')).toEqual(['-- each value that is there more than once, and how often', 'SELECT 1'])
     expect(of('relationship', ['crm.people'])).toEqual(['-- crm.people is read as it is now', 'SELECT 1'])
+  })
+})
+
+describe('a table of an archived lake', () => {
+  const PUT_AWAY = { ...LAKES.table['sales.checked'], level: 'acme', version: 3, archived_lakes: ['sales'] } as Table
+  const why = 'The lake sales is archived, and a statement reads the active lakes alone'
+  it('has none of the buttons that lead to a statement, and each place says why', async () => {
+    let page = await show(server(null, { table: PUT_AWAY }), '?tab=history', PUT_AWAY)
+    expect(page.button('Query it').textContent).toContain(why)
+    await page.press('Alt+P')
+    expect(window.location.pathname).toContain('/lakes/')
+    expect(page.all('.versions button')).toEqual([])
+    expect(page.text).toContain(`${why}. An older version is read by its number: `)
+    expect(page.text).toContain('toft --tenant acme dataset fetch-all sales.checked@2')
+    close()
+    const broken = { ...LAKES.last, checks: { [PUT_AWAY.contract.checked_as ?? '']: { ...Object.values(LAKES.last.checks)[0], broken: '2:2' } } }
+    page = await show(server(null, { table: PUT_AWAY, more: { [`${AT}/lakes/last`]: broken } }), '?tab=contract', PUT_AWAY)
+    expect(page.all('.rules tbody button')).toEqual([])
+    expect(page.all('.rules tbody tr')[1]?.textContent).toContain('2 violationsThe lake sales is archived, so no statement finds them')
+  })
+  it('has them no more once its lake is archived while the page is open', async () => {
+    const table = { ...PUT_AWAY, archived_lakes: [] }
+    let archived: string[] = []
+    const page = await show(server(null, { table, more: { [pathOf(table.table)]: ({ query }: Asked) => (query.mark ? { same: true, archived_lakes: archived } : table) } }), '?tab=history', table)
+    expect(page.all('.versions button')).toHaveLength(2)
+    archived = ['sales']
+    await later(11_000)
+    expect(page.all('.versions button')).toEqual([])
   })
 })
 

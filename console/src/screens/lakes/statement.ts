@@ -1,5 +1,6 @@
 // A lake's table in SQL, as `dataset.fetch_*(sql=...)` and the Scratch page read it.
-import type { Rule, RuleQuery } from './shapes'
+import { visible } from '../../text'
+import type { Rule, RuleQuery, Table } from './shapes'
 import { bare } from './words'
 
 /** The words that DuckDB does not take for a lake's alias without quotes: its reserved ones and those of
@@ -23,6 +24,15 @@ export function inSql(table: string, version?: number): string {
   const alias = PLAIN.test(lake) && !TAKEN.has(lake) ? lake : `"${lake}"`
   // after the dot DuckDB takes every word for a name
   return `${alias}.${version === undefined && PLAIN.test(name) ? name : `"${name}${version === undefined ? '' : `@${version}`}"`}`
+}
+
+/** The archived lake that a statement would have to read of `names`, which it can't; null when there is none. */
+export const archivedOf = (names: (string | null)[], { archived_lakes: archived }: Table): string | null =>
+  names.map((name) => name?.split('.')[0] ?? '').find((lake) => archived.includes(lake)) ?? null
+/** Why no statement reads the table; null where one can. A table of personal's says so in its own way. */
+export function whyNoSql(table: Table): string | null {
+  const lake = archivedOf([table.table], table)
+  return lake && `The lake ${visible(lake)} is archived, and a statement reads the active lakes alone`
 }
 
 /** Those that say something of the table as a whole: no row breaks one, so none is to be found. */

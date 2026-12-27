@@ -9332,6 +9332,15 @@ kept with it, never a value.
   "Query it in SQL". The statement names the table
   without quotes where DuckDB takes it so (`sales.orders`), and with them for a word of SQL, a dash or a
   number at the start (`"order".orders`).
+- **A table of an archived lake has no statement** *(call, ticket 124)*. A query sees the active lakes
+  alone, so "Query it", "Read these rows" and "Query them" would each end in "there is no such table".
+  They are not there, or can't be pressed, and each place says why; History names the command that reads
+  an older version still (`toft dataset fetch-all TABLE@N`), and a check goes on working. The same holds
+  for a rule that looks into an archived lake. *Rejected:* a query that reads an archived lake when it
+  names it: its level would depend on what is archived, and "archived" would mean something else in SQL
+  than in every list. A lake is archived while a page is open and its tables stay as they are, so each
+  answer about a table says which lakes are (`archived_lakes`), and `dataset.rule_query` refuses too
+  (`LAKE_ARCHIVED`).
 - **A table that is gone** (dropped, renamed, its lake in the trash) shows the error with its hint in
   place of its page, with a way back to the list. The rows that had come stay, and a note that was
   typed can be copied. A table that can't be read says why in its line of the list, and the others

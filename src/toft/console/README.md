@@ -886,7 +886,8 @@ address for good, stop the console and delete `console.json`.
   rows as that write would have left them, for an append the table's own too. The column beside it says
   how many of those are in the table, once a write or a check tested it, and has the button. A table of
   personal's has none of these in a tenant, where a statement reads the tenant's own lakes: open it in
-  Personal.
+  Personal. Nor has a table of an archived lake, or a rule that looks into one, as SQL reads the active
+  lakes alone: **History** names the command that reads an older version there.
 - **Pipelines** (screen 22) lists the level's pipelines, and personal's beside them, read-only in a
   tenant: the latest revision, how the last run went and the ones before it, and the tables each writes.
   What failed is first, and the newest of those stands above the list with why. The filter
@@ -1523,7 +1524,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/lakes`, `…/lakes/count` | `storage.list`, `dataset.tables`: the lakes with their tables' names, and personal's; how many, for Global |
 | `POST …/lakes/facts` | `dataset.facts`: what the list says of up to 500 tables, only of those that changed since their `marks`. It reads, and is no run |
 | `GET …/lakes/last` | `runs.latest`: the last write of each table by the table's id (`writes`), or by the name it was given when it kept no id (`named`), and the last check of each contract at a version (`checks`), each with how the rules went |
-| `GET …/lakes/table/TABLE` | `dataset.show`; with its `mark`, nothing while the table is as it was. Personal's is `personal:TABLE` |
+| `GET …/lakes/table/TABLE` | `dataset.show`; with its `mark`, nothing while the table is as it was. Either way `archived_lakes`, which no statement reads (`storage.list`). Personal's is `personal:TABLE` |
 | `GET …/lakes/table/TABLE/rule` | `dataset.rule_query`: the statement that finds the rows that break the rule at `place` of the contract at a version (`checked_as`). It reads no row, and is no run |
 | `GET …/lakes/table/TABLE/history`, `…/links` | `dataset.history`, with who made each version (`runs.makers`); `artifacts.graph` |
 | `POST …/lakes/table/TABLE/note`, `…/contract` | `dataset.annotate`, in the place of the note that was read (`was`); `dataset.contract`, of the contract that was (`replaces`): to clear it, or to put rules back as they were (`put_back`) |

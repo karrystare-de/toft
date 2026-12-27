@@ -6013,6 +6013,7 @@
               "type": "unique",
               "name": "one row an order",
               "level": "error",
+              "to": null,
               "holds": "id: no value twice"
             },
             {
@@ -6020,6 +6021,7 @@
               "type": "accepted_values",
               "name": null,
               "level": "error",
+              "to": null,
               "holds": "status is one of open"
             },
             {
@@ -6027,6 +6029,7 @@
               "type": "row_count",
               "name": null,
               "level": "warn",
+              "to": null,
               "holds": "at most 2 rows"
             }
           ],
@@ -6035,6 +6038,7 @@
         "mark": "1.2.3",
         "classification": "confidential",
         "more_columns": 0,
+        "archived_lakes": [],
         "warnings": []
       },
       "sales.customers": {
@@ -6079,6 +6083,7 @@
               "type": "unique",
               "name": "one row an order",
               "level": "error",
+              "to": null,
               "holds": "id: no value twice"
             }
           ],
@@ -6087,6 +6092,7 @@
         "mark": "1.2.3",
         "classification": "confidential",
         "more_columns": 0,
+        "archived_lakes": [],
         "warnings": []
       },
       "sales.loose": {
@@ -6125,6 +6131,7 @@
         "mark": "1.2.3",
         "classification": "confidential",
         "more_columns": 0,
+        "archived_lakes": [],
         "warnings": []
       },
       "sales.odd": {
@@ -6163,6 +6170,7 @@
         "mark": "1.2.3",
         "classification": "confidential",
         "more_columns": 0,
+        "archived_lakes": [],
         "warnings": []
       },
       "sales.orders": {
@@ -6207,6 +6215,7 @@
               "type": "unique",
               "name": "one row an order",
               "level": "error",
+              "to": null,
               "holds": "id: no value twice"
             }
           ],
@@ -6215,6 +6224,7 @@
         "mark": "1.2.3",
         "classification": "confidential",
         "more_columns": 0,
+        "archived_lakes": [],
         "warnings": []
       },
       "sales.returns": {
@@ -6259,6 +6269,7 @@
               "type": "unique",
               "name": "one row an order",
               "level": "error",
+              "to": null,
               "holds": "id: no value twice"
             }
           ],
@@ -6267,6 +6278,7 @@
         "mark": "1.2.3",
         "classification": "confidential",
         "more_columns": 0,
+        "archived_lakes": [],
         "warnings": []
       },
       "personal:mine.budget": {
@@ -6305,6 +6317,7 @@
         "mark": "1.2.3",
         "classification": "internal",
         "more_columns": 0,
+        "archived_lakes": [],
         "warnings": []
       }
     },

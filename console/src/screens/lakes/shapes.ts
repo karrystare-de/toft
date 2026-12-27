@@ -90,6 +90,8 @@ export interface Rule {
   level: string
   /** What must hold, in words. */
   holds: string
+  /** The other table that it looks into. */
+  to: string | null
 }
 /** What finds the rows that break one of them: its SQL, the version of the table it reads, and the
  * other tables it reads, as they are when it runs. */
@@ -109,7 +111,11 @@ export interface Table extends Written {
   /** `text` is its rules as they were given, as JSON. */
   contract: Promised & { rules?: Rule[]; text?: string }
   mark: string
+  /** The lakes of its level that no statement reads, by alias: it may be in one, or a rule look into one. */
+  archived_lakes: string[]
 }
+/** It is as it was, by its mark: but for the lakes, which it has no part in. */
+export type SameTable = { same: true } & Pick<Table, 'archived_lakes'>
 /** What made a version's run: the run it is a part of and what that was about, or where it was started. */
 export interface Maker { opened_by: string | null; notebook: string | null; parent_operation: string | null; parent_about: string | null }
 /** `maker`: null when the level's history has no such run. */

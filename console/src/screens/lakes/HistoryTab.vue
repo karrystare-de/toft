@@ -12,7 +12,7 @@ import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { carry } from '../queries/carried'
 import type { Table, Version, Versions } from './shapes'
-import { inSql } from './statement'
+import { inSql, whyNoSql } from './statement'
 import { bare, maker, number, readInTenant } from './words'
 
 const props = defineProps<{ level: string; table: Table }>()
@@ -27,6 +27,7 @@ const { rows, more, failure, loadingMore, full, loadMore, now } = useSortedList(
 watch(() => props.table.version, () => void now())
 const theirs = computed(() => props.table.table !== bare(props.table.table))
 const earlier = computed(() => readInTenant(`${bare(props.table.table)}@${Math.max(0, props.table.version - 1)}`))
+const noSql = computed(() => whyNoSql(props.table))
 const router = useRouter()
 /** Its rows, in the grid of the Scratch page: the statement over them says which version they are of. */
 function read({ version, at }: Version): Promise<void> {
@@ -40,7 +41,7 @@ function read({ version, at }: Version): Promise<void> {
   <div class="stack">
     <div v-if="rows.length" class="scroll">
       <table class="versions" aria-label="Versions">
-        <thead><tr><th scope="col">Version</th><th scope="col">When</th><th scope="col">Operation</th><th scope="col" class="amount">Rows written</th><th scope="col">Made by</th><th v-if="!theirs" scope="col"><span class="hidden">Its rows</span></th></tr></thead>
+        <thead><tr><th scope="col">Version</th><th scope="col">When</th><th scope="col">Operation</th><th scope="col" class="amount">Rows written</th><th scope="col">Made by</th><th v-if="!theirs && !noSql" scope="col"><span class="hidden">Its rows</span></th></tr></thead>
         <tbody>
           <tr v-for="one in rows" :key="one.version" :data-row="one.version">
             <td><b>{{ one.version }}</b> <span v-if="one.version === table.version" class="pill is-running">now</span></td>
@@ -48,7 +49,7 @@ function read({ version, at }: Version): Promise<void> {
             <td class="mono">{{ visible(one.operation ?? '–') }}</td>
             <td class="amount">{{ one.rows === null ? '–' : number(one.rows) }}</td>
             <td><template v-if="one.run_id">{{ one.maker ? `${visible(maker(one.maker))} ` : '' }}</template><RouterLink v-if="one.run_id" class="mono" :to="pageIn(table.level, 'runs', one.run_id)">{{ visible(one.run_id) }}</RouterLink><span v-else>outside toft: no run made it</span></td>
-            <td v-if="!theirs">
+            <td v-if="!theirs && !noSql">
               <template v-if="one.version !== table.version">
                 <span v-if="one.readable === false" class="muted small" title="A vacuum takes the files that only older versions have">its files are gone</span>
                 <KeyButton v-else alike small @press="read(one)">Read these rows</KeyButton>
@@ -63,6 +64,7 @@ function read({ version, at }: Version): Promise<void> {
       <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">Older versions</KeyButton>
       <span v-else class="small"><b>The list stops at {{ number(MOST) }} versions.</b> <TypedCommand :command="`--tenant ${table.level} dataset history ${bare(table.table)} --limit N`" /> shows more.</span>
     </div>
+    <p v-if="rows.length && noSql && table.version" class="muted small">{{ noSql }}. An older version is read by its number: <TypedCommand :command="`--tenant ${table.level} dataset fetch-all ${table.table}@${table.version - 1}`" /></p>
     <p v-if="rows.length && theirs" class="muted small">Read an earlier one by its number, in a notebook: <code>{{ visible(earlier) }}</code></p>
   </div>
 </template>

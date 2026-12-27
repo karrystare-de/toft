@@ -369,7 +369,8 @@ def test_a_table_shows_what_it_holds_and_looking_is_no_run(page):
     assert said["columns"] == [{"name": "id", "type": "int64"}, {"name": "name", "type": "string"}]
     assert (said["level"], said["classification"]) == ("acme", "internal")
     assert said["contract"] == {"count": 0, "rules": [], "text": ""}
-    assert page.get(f"{ORDERS}?mark={said['mark']}").json() == {"same": True, "warnings": []}
+    same = page.get(f"{ORDERS}?mark={said['mark']}").json()
+    assert same == {"same": True, "archived_lakes": [], "warnings": []}
     assert page.get(f"{ORDERS}?mark=old").json() == said
     versions = page.get(f"{ORDERS}/history").json()
     assert [v["run_id"] for v in versions["versions"]] == [said["run_id"]]
@@ -757,6 +758,25 @@ def test_a_broken_rule_has_the_statement_that_finds_its_rows(page):
         ("place=2", "INVALID_REQUEST"),
     ):
         assert page.get(f"{ORDERS}/rule?{bad}").json()["error"]["code"] == code, bad
+
+
+def test_a_table_says_which_lakes_no_statement_reads(page):
+    """SQL sees the active lakes alone. A lake can be archived while the table stays as it is, so
+    it is in the answer for a page that has the table already too."""
+    with inline_session("acme") as s:
+        ok(s.dispatch("storage.create", scope="work/crm", kind="lake"))
+        ok(s.dispatch("dataset.write", rows(), table="crm.people"))
+    looks = {"type": "relationship", "column": "id", "to": "crm.people", "to_column": "id"}
+    put(page, rules=json.dumps([looks, {"type": "not_null", "column": "id"}]))
+    said = shown(page)
+    assert said["archived_lakes"] == []
+    assert [rule["to"] for rule in said["contract"]["rules"]] == ["crm.people", None]
+    for scope, archived in (("work/crm", ["crm"]), ("work/sales", ["crm", "sales"])):
+        with inline_session("acme") as s:
+            ok(s.dispatch("storage.mark", scope=scope, status="archived"))
+        same = page.get(f"{ORDERS}?mark={said['mark']}").json()
+        assert same == {"same": True, "archived_lakes": archived, "warnings": []}
+        assert shown(page)["archived_lakes"] == archived
 
 
 def test_a_refused_write_is_known_though_the_lake_has_another_alias_since(page):

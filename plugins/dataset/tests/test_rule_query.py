@@ -272,6 +272,36 @@ def test_a_table_whose_other_table_is_gone_has_no_statement(t):
     assert issue.code == "INVALID_RULES" and "rule 21 (relationship)" in issue.message
 
 
+def test_there_is_none_that_would_read_an_archived_lake(s):
+    """A query sees the active lakes alone, so it would be refused: of the table's own lake, and of
+    one that a rule looks into. A check reads both still."""
+    ok(s.dispatch("storage.create", scope="work/crm", kind="lake"))
+    ok(write(s, "crm.people", pa.table({"id": [1, 2]})))
+    ok(write(s, "sales.orders", pa.table({"id": [1, 2, 9]})))
+    looks = {"type": "relationship", "column": "id", "to": "crm.people", "to_column": "id"}
+    rules = [looks, {"type": "range", "column": "id", "max": 5}]
+    rules += [{"type": "sql", "sql": "SELECT * FROM data WHERE id NOT IN (SELECT id FROM __to_0)"}]
+    ok(contract(s, "sales.orders", rules=[{**rule, "level": "warn"} for rule in rules]))
+    ok(s.dispatch("storage.mark", scope="work/crm", status="archived"))
+    counted = ok(s.dispatch("dataset.check", table="sales.orders")).report["verdicts"]
+    assert [one["violations"] for one in counted] == [1, 1, 1]
+    of = {"table": "sales.orders"}
+    of["checked_as"] = shown(s, "sales.orders")["contract"]["checked_as"]
+    for place in (1, 3):
+        issue = error(s.dispatch("dataset.rule_query", place=place, **of))
+        assert (issue.code, issue.category) == ("LAKE_ARCHIVED", ErrorCategory.CONFLICT)
+        assert "crm is archived" in issue.message
+        assert "toft storage mark work/crm --status open" in issue.hint
+        assert "toft dataset check sales.orders" in issue.hint
+    text = ok(s.dispatch("dataset.rule_query", place=2, **of)).report["sql"]
+    assert ok(sql(s, text)).value.to_pylist() == [{"id": 9}]
+    (made,) = [r for r in ok(s.dispatch("storage.list", kind="lake")).report["scopes"]
+               if r["alias"] == "sales"]  # fmt: skip
+    ok(s.dispatch("storage.mark", scope=made["name"], status="archived"))
+    issue = error(s.dispatch("dataset.rule_query", place=2, **of))
+    assert issue.code == "LAKE_ARCHIVED" and "sales is archived" in issue.message
+
+
 def test_the_values_of_a_rule_are_in_the_answer_alone(s):
     """The statement holds them, as the page shows them; a message and run history do not."""
     ok(write(s, "sales.people", people()))

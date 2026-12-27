@@ -18,7 +18,7 @@ sample rows) survive in the report; so is a reconcile that finds differences.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -159,7 +159,8 @@ class RuleQuery(DatasetHandler):
     looks into another table, which it reads as that is by then (`others`). `checked_as` says which
     contract at which version the caller means: CONTRACT_REPLACED when the table has another. A
     rule about the table as a whole has none (RULE_HAS_NO_ROWS), and neither has a `sql` rule that
-    names its rows as only a check can (RULE_NOT_A_QUERY). It reads no row."""
+    names its rows as only a check can (RULE_NOT_A_QUERY), nor one that would read an archived lake,
+    which no query sees (LAKE_ARCHIVED). It reads no row."""
 
     name = "dataset.rule_query"
     params_cls = RuleQueryParams
@@ -187,11 +188,27 @@ class RuleQuery(DatasetHandler):
                 "whole, so no row breaks it",
                 f"A check says how far off it is: toft dataset check {name}.",
             )
+        _refuse_archived(refs.lakes(ask), name, told.others)
         report = {"table": name, "version": told.version.number, "sql": told.sql}
         return Outcome(
             report={**report, "others": told.others},
             classification=strictest(found.level, *tested.levels),
         )
+
+
+def _refuse_archived(lakes: Iterable[Mapping[str, Any]], table: str, others: Iterable[str]) -> None:
+    """Refuse the statement of `table`'s rule when a query can't see each lake that it reads."""
+    read = {name.partition(".")[0] for name in (table, *others)}
+    for row in lakes:
+        if row["alias"] in read and row.get("status") == "archived":
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "LAKE_ARCHIVED",
+                f"the lake {row['alias']} is archived, and a query reads the active lakes alone",
+                "A check shows some of the rows that break a rule all the same: toft dataset check "
+                f"{table}. To query them, open the lake again: toft storage mark {row['name']} "
+                "--status open.",
+            )
 
 
 def _another_contract(table: str) -> HandlerError:
