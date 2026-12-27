@@ -415,9 +415,14 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   `linknames.ts` have them (that one asks the server), which opens only for what is typed, and writes nothing until something is chosen; `held.ts`'s
   `chosen` keeps a held Enter, and a second quick one, from writing a line after that. What a line shows in place of its text (a card, a preset): a part of
   `preview.ts`, inside the line and never a block of its own (see the next point), and only where `isBare` says no.
-  Going to a place in an open text: `Editor.goTo`, which takes a heading; a hit needs one that takes a
-  place. As a text opens, `comeIn` in `EditorBox.vue` says which comes first: a heading that was asked for,
-  where this visit left it, then `startOf`. What brings the reader there says `toText()` (`letters.ts`), and takes
+  Going to a place in an open text: `Editor.goTo` takes a heading, `goToSpot` a line, and `light` the words and the
+  line of a hit; all of them go by `goAnd` (`sight.ts`). **What stays at the top of a page over a text** is said once,
+  in the `scroll-margin` of `.editor` (`style.css`): a bar that comes to stay there is added to that line and nowhere
+  else. As a text opens, `EditorBox.vue` says which comes first: a heading that was asked for, what a search found it
+  by, where this visit left it, then `startOf`.
+  A link to a hit is made with `atWords(address, { id, text, snippet })` (`sought.ts`), never with the words in its
+  address, and has `:data-found="foundOf(place)"`, which Ctrl+Enter and Alt+Enter on its row read. A page with a text
+  has Ctrl+F by `useTextFind` (`textfind.ts`), and gives its editor `pageFinds`. What brings the reader there says `toText()` (`letters.ts`), and takes
   it back when no cursor comes; `useComing` in `documents/fresh.ts` does for a text that comes by itself. Something in `/`: a line in `BLOCKS` or `itemsAt`,
   and in the table of `src/toft/console/README.md`, which `tests/menu.test.ts` reads. Its text in full is `Editor.text`; a print shows
   the signs of no line, as none has the focus.

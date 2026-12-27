@@ -88,6 +88,21 @@ describe('from the Search page', () => {
     expect([lit(page), bar(page)]).toEqual([[], []])
     expect(await taken(page, 'F3')).toBe(false) // the browser's again
   })
+  it.each([
+    ['Personal’s document from a tenant', { id: `personal:${ID}`, level: 'personal', read_only: true }, `/l/acme/documents/personal%3A${ID}`],
+    ['a design', { kind: 'design' }, `/l/acme/design/${ID}`],
+  ])('opens %s at its line as well', async (_what, more, address) => {
+    const found = hit(more)
+    const its = encodeURIComponent(found.id)
+    const text = { ...DOCS.document, id: found.id, title: 'Retention', kind: found.kind, text: TEXT, draft: false, read_only: found.level === 'personal' }
+    const page = await search({
+      [`${AT}/search`]: { artifacts: [found], more: false }, [`${AT}/designs/${its}`]: { ...REAL.designs.design, id: ID, title: 'Retention' }, [`${AT}/documents/${its}`]: text,
+      [`${AT}/artifacts/${its}`]: { ...DOCS.linked, links: [] }, [`POST ${AT}/artifacts/${its}/visit`]: {}, [`${AT}/designs/templates`]: REAL.designs.templates,
+    })
+    await page.click(page.link('Retention'))
+    await ready(page)
+    expect([location.pathname, lineOf(page), lit(page)]).toEqual([address, 'We keep the orders for seven years.', ['orders', 'Orders']])
+  })
   it('stands at the start of a text that says it no longer, and says so in one line', async () => {
     const page = await search({}, TEXT.replace('for seven years', 'for five years'))
     await page.click(page.link('Retention'))

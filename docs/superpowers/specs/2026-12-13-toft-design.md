@@ -8927,8 +8927,10 @@ marked line says, and who types a name gets what they got before.
   under the others. Before anything is typed only the arrows mark one, and
   an Enter from before they were seen does none. What ends or replaces something, and Run, gets the focus and
   is not pressed. Ctrl+Enter and Alt+Enter do nothing there, as another tab is another page.
-- **A document that was found** opens as from anywhere else: where its cursor last was, not at the words that
-  were found in it. The Enter that picked it writes nothing in its text, however long it is held.
+- **A document that was found** by a line of its text opens at that line *(ticket 138)*; "Opening at what was
+  found" below says how. One whose name has every word that was typed was looked for by that name: it shows no line
+  of its text, and opens where its cursor last was. The Enter that picked it writes nothing in its text, however
+  long it is held.
 - **New note** is always there and never marked by itself, and no arrow reaches it while anything is still looked
   for: a mark on it would stay there as the hits come above. It opens quick capture over the page, with what was
   typed as if it was typed there: a draft on the server like every other, in no address and in nothing the browser
@@ -10097,6 +10099,33 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   "add missing sections" brings an older document up to its template; a checklist line can be
   turned into a real task, linked both ways (never automatically); print (and so save as PDF)
   and copy a link to any document. "Your own templates" below says what was settled.
+
+**Opening at what was found** *(calls, ticket 138)*. The Search page, Ctrl+K and the Knowledge home show a line of a
+text; the document opens at that very line, and never says it is there when it is somewhere else.
+
+- **One rule for a match.** A word is lit where the search index finds it: in any case, with or without its marks,
+  `đ` as `d`, from its start. The page works that out itself, by one table of cases that the server is held to as
+  well (`console/tests/found.json`). It goes to the first place whose own line is, letter for letter, the line that
+  the hit showed. *(A: the place where most of the words stand together, which may be another one than the reader
+  saw. B, taken.)*
+- **When that line is gone.** A search finds the last version, and what opens may be a draft that was typed on since.
+  Then the text stands at its start, and a line over it says so, and in how many places the words stand now. It
+  never goes to another place that has the word and passes for the line.
+- **Lit until Esc.** All places of the words are lit, and a bar over the text says by what it was found, which place
+  of how many the cursor is at, and leads on with F3 and back with Shift+F3, around the end. They are the page's
+  keys only while something is lit. A letter that is typed puts nothing out: a place whose own letters are
+  changed goes out by itself, and what is typed since is not lit. Esc closes a menu or a preview first, then
+  puts the places out, and only then is it the text's own again.
+- **The words are the reader's.** They go in no address, no title and nothing that the browser keeps: the step in
+  the history has a number, and the page's memory has the words of it. So Back finds the text as it was left, with
+  what was lit then. A tab that a middle click opens, and a page that was loaded anew, know nothing of it, and
+  open the document as from anywhere else. Ctrl+Enter and Alt+Enter open it at the line, as Enter does.
+- **Two finds, and the page says which is which.** What a search lights is found as the search finds it. Ctrl+F is
+  the text's own find: it finds letter for letter, as it replaces too, and as it opens it puts the other out.
+- **Ctrl+F goes into the text** from anywhere on the page, from a side panel too: on a document, a design, the daily
+  log and a template. Of two texts side by side it is the one of the side with the focus; while neither has it, the
+  one that had it last. A project's README, a SQL box, rows and a run's log keep their own find for while they
+  have the focus, and on a list Ctrl+F stays the browser's.
 
 **What a document can do** *(calls, ticket 139)*. Nothing of this happens because a document was opened,
 read or saved: each needs a press on that very thing.
