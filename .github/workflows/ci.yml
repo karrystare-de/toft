@@ -179,9 +179,10 @@ jobs:
           echo "The Windows parts: $RESULT"
           [ "$RESULT" = success ]
 
-  # macOS runs them in nine parts: its runners vary as much, and have three cores, not four. In
-  # eight, a part took about 200 s on a usual runner and 270 s on a slow one. Each part takes 31 s
-  # or so to set up, so make the tests quicker before you add a tenth.
+  # macOS runs them in ten parts: its runners vary as much, and have three cores, not four. In
+  # nine, a part took 250 s on a usual runner and up to 312 s on a slow one. Five run at once (see
+  # below), so ten take the two rounds that nine did. Each part takes 31 s or so to set up, so make
+  # the tests quicker before you add an eleventh, which would begin a third round.
   #
   # They run after each merge to main, not on a pull request: GitHub gives the account five macOS
   # runners at once, and with six pull requests open each waited 20 to 50 minutes for them, its
@@ -196,8 +197,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest]
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9]
-        parts: [9]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        parts: [10]
     defaults:
       run:
         shell: bash
