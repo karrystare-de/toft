@@ -225,6 +225,27 @@ def test_the_call_is_as_strict_as_the_lake_a_dry_run_and_a_skipped_one_too(t, ou
     assert done[1].metrics["rows"] == 2
 
 
+@pytest.mark.parametrize("sql", [None, "SELECT count(*) AS n FROM sales.orders"])
+def test_a_lake_made_stricter_since_it_was_looked_at_makes_the_file_stricter(
+    t, out, monkeypatch, sql
+):
+    """Somebody marks it between the look, which its scope passed, and the read of its rows."""
+    source = handlers._TableRows if sql is None else handlers._QueryRows
+    read = source.batches
+
+    def marked_first(self: Any, *args: Any) -> Any:
+        ok(t.dispatch("storage.mark", scope="work/sales", classification="restricted"))
+        return read(self, *args)
+
+    monkeypatch.setattr(source, "batches", marked_first)
+    asked = {"table": None if sql else "sales.orders", **({"sql": sql} if sql else {})}
+    assert error(download(t, **asked)).code == "CLASSIFICATION_BLOCKED"
+    assert not list(out.iterdir())
+    ok(t.dispatch("storage.mark", scope="work/sales", classification="internal"))
+    done = ok(download(t, **asked, allow_classification="restricted"))
+    assert done.classification == "restricted" and done.report["classification_override"]
+
+
 def test_storage_is_told_what_the_file_was_made_of(t, out):
     ok(download(t))
     ok(download(t, None, sql="SELECT 1 AS one", to_name="one.parquet"))

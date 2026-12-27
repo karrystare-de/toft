@@ -1043,7 +1043,7 @@ it('the library beside a query asks for the last runs again once a run of this p
 it('a run takes a profile, a value for each bind and a size, and shows the first batch', async () => {
   const { page } = await runs()
   const [{ body }] = page.of('/rows', 'POST') as [Asked]
-  expect(body).toEqual({ profile: 'app', size: 200, binds: [{ name: 'region', kind: 'text', value: 'EU' }], rev: 2, once: expect.any(String) })
+  expect(body).toEqual({ profile: 'app', size: 200, binds: [{ name: 'region', kind: 'text', value: 'EU' }], rev: 2, of: ID, once: expect.any(String) })
   expect(cells(page)[1]?.[0]).toBe('9007199254740993')
   expect(page.text).toContain('The first 3 rows')
   expect(page.text).toContain('There are more. The cursor stays open while you are on this page')
@@ -1689,6 +1689,21 @@ it('what was asked about is what runs, though the text is another when the quest
   await later(1000)
   await page.press('Enter')
   expect(page.of('/rows', 'POST').map(({ body }) => (body as { sql: string }).sql)).toEqual(['SELECT 1', 'SELECT 1'])
+})
+it('a run says which query it means, and the page shows the one that has the name by now at once', async () => {
+  let isTheirs = false
+  const failed = { ...said.rows.opened, state: 'ended', how: 'failed', batch: null, error: { code: 'QUERY_REPLACED', message: 'the name `orders` is another query’s by now', hint: 'See what there is: toft query list.' } }
+  const page = await edit({
+    ...served(failed).answers,
+    [ONE]: () => (isTheirs ? { ...said.query.orders, query: { ...said.query.orders.query, id: 'OTHER', sql: "SELECT 'theirs'" } } : said.query.orders),
+  })
+  isTheirs = true
+  await page.fill('Profile', 'app')
+  await page.fill(':region', 'EU')
+  await page.press('Ctrl+Enter')
+  expect(page.of('/rows', 'POST').map(({ body }) => body)).toEqual([expect.objectContaining({ rev: 2, of: ID })])
+  expect(page.text).toContain('is another query’s by now')
+  expect(await sqlIn(page)).toBe("SELECT 'theirs'")
 })
 it('what was asked about is what runs, though another revision is saved while the question waits', async () => {
   let now = said.query.orders

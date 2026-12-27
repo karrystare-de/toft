@@ -161,6 +161,15 @@ def test_fetch_all_sql_queries_the_lakes_from_the_cli(tenant, run):
         assert f"toft dataset {verb} sales.orders" in problem["hint"]
 
 
+def test_an_interval_is_said_in_words_in_the_terminal_and_in_json(tenant, run):
+    ok(write(tenant, "sales.orders", orders(1)))
+    sql = "select interval '1 month 2 days 3 hours' as i, [interval 1 day] as l from sales.orders"
+    code, out, _ = run("dataset", "fetch-all", "--sql", sql)
+    assert code == 0 and '1 month 2 days 03:00:00  ["1 day"]' in out
+    code, out, _ = run("--json", "dataset", "fetch-all", "--sql", sql)
+    assert json.loads(out)["value"] == [{"i": "1 month 2 days 03:00:00", "l": ["1 day"]}]
+
+
 def test_a_terminal_asks_for_the_table_when_no_query_is_given(tenant, capsys, monkeypatch):
     """`table` is optional now that `sql` can stand in for it: a terminal still asks for the
     table when neither is given, and asks nothing when the query is."""

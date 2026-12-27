@@ -13,6 +13,7 @@ import type { Values } from '../search/form'
 import { type Left, useLeft } from '../search/left'
 import RunForm from '../search/RunForm.vue'
 import { number } from '../lakes/words'
+import type { Run as InHistory } from '../runs/shapes'
 import FormCommand from '../tools/FormCommand.vue'
 import { formOf, placed, varsOf, wrongIn } from './given'
 import type { Pipeline } from './shapes'
@@ -24,14 +25,15 @@ const props = defineProps<{
   /** The revision to run, as the form opens. */
   rev: number
   dry: boolean
-  /** Whether a dry run is to show the rows that broke a rule of a run, which `read` so many rows of
-   * a source; 0: nobody knows how many. */
-  seeks: boolean
+  /** The run whose rows broke a rule, for a dry run that is to show them; it `read` so many rows of
+   * a source, 0: nobody knows how many. */
+  seeks: string | null
   read: number
   /** Whether a run of it goes on now. */
   going: boolean
 }>()
 const emit = defineEmits<{ started: [id: string, rev: number]; cancel: [] }>()
+const SOON = 5000 // ms, until it is asked again for what could not be read
 const opened = props.pipeline
 const { id, name, latest: was } = opened
 const wanted = ref(props.rev)
@@ -47,6 +49,15 @@ const { failure, now: ask } = usePoll<Pipeline | null>({
   got: (found) => { pipeline.value = found ?? pipeline.value },
   every: () => null,
   key: () => wanted.value,
+  own: 'all',
+})
+/** The day which that run's date words counted from: another day's rows may break no rule. History
+ * has none of a run without a date word; undefined: it is not known yet. */
+const day = ref<string | null | undefined>(props.seeks ? undefined : null)
+const { failure: noDay } = usePoll<InHistory | null>({
+  ask: async (signal) => (props.seeks && day.value === undefined ? get<InHistory>(inLevel(props.level, 'runs', props.seeks), {}, signal) : null),
+  got: (said) => { if (said) day.value = typeof said.params?.today === 'string' ? said.params.today : null },
+  every: () => (day.value === undefined ? SOON : null),
   own: 'all',
 })
 const rev = computed(() => pipeline.value?.rev ?? props.rev)
@@ -81,7 +92,7 @@ const kept: Left = {
   keep: (values) => all.keep({ ...all.now(), ...typedOnly(values) }),
   drop: () => all.keep(ofForm(false)),
 }
-const dryRun = () => (props.dry ? { dry_run: true } : {})
+const dryRun = () => ({ ...(day.value ? { today: day.value } : {}), ...(props.dry ? { dry_run: true } : {}) })
 /** By its id the server refuses to run another pipeline that has the name by now. */
 const sends = (typed: Record<string, unknown>) =>
   ({ name, id, rev: String(rev.value), ...(pipeline.value ? varsOf(pipeline.value, typed) : {}), ...dryRun() })
@@ -103,7 +114,7 @@ const asCommand = (typed: Record<string, unknown>) =>
     </p>
     <p v-if="going && !dry" class="small" role="alert"><b>A run of it goes on now.</b> This one would write beside it.</p>
     <RunForm
-      v-if="pipeline && form" :level="level" :form="form" :at="['commands', 'pipeline.run', 'start']" :keeps="kept" :filled="filled" :shown="names" :sends="sends"
+      v-if="pipeline && form && day !== undefined" :level="level" :form="form" :at="['commands', 'pipeline.run', 'start']" :keeps="kept" :filled="filled" :shown="names" :sends="sends"
       :wrong-in="(typed) => (pipeline ? wrongIn(pipeline, typed) : [])" :placed="placed" :does="dry ? 'Start the dry run' : 'Run'" in-box @started="emit('started', $event, rev)" @cancel="emit('cancel')"
     >
       <template #command="{ typed, show }">
@@ -112,7 +123,7 @@ const asCommand = (typed: Record<string, unknown>) =>
       </template>
     </RunForm>
     <template v-else>
-      <ErrorBox v-if="failure" :issue="failure" />
+      <ErrorBox v-if="failure ?? noDay" :issue="(failure ?? noDay)!" />
       <p v-else class="muted">Asking for its variables…</p>
       <div class="row end"><KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton></div>
     </template>

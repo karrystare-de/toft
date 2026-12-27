@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from toft.api import cell, heading, is_records, is_table, table_text, text_table, visible
 from toft.cli.flags import flag
 from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.arrow import lengths_said
 from toft.core.errors import ErrorCategory
 from toft.core.params import FieldInfo
 
@@ -186,12 +187,12 @@ def render(
     the result contract and nothing else. Params errors name the CLI's flags either way.
     `value` is a fetched table: plain output shows it instead of the report, or after it when
     it is a `preview`, and JSON adds its rows as `value` (readers ignore a field they do not
-    know)."""
+    know), a length of time in the words that plain output has."""
     result = as_cli(result, fields)
     if as_json:
         data = result.to_dict()
         if value is not None:
-            data["value"] = value.to_pylist()
+            data["value"] = lengths_said(value.to_pylist())
         print(json_text(data))
         return exit_code(result)
     report, shape = result.report, result.own_report()

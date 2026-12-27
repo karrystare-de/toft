@@ -389,7 +389,8 @@ scan looks for the tenant's name alone, and says so (`NO_PROMOTE_WORDS`).
   else it is linked with.
 - **What it names is not copied with it**: the query a preset runs, a pipeline's lake tables, the
   scope of a file it reads, a lookup, a profile (also one in a project's `[tool.toft.secrets]`). The
-  dry run has a note for each, and says whether personal has one of that name.
+  dry run has a note for each, and says whether personal has one of that name. A lake table that the
+  copy writes is made by its first run, in a lake that has to be there.
 - **A pipeline that runs a saved query** needs one of that name in personal, or it is refused there:
   take the query along in the same call, and it is copied first. The copy runs the revision that
   personal's query is at.
@@ -441,8 +442,8 @@ and `--json` prints the result contract. In a notebook it is `s.tenant.use_here(
   a preset has, wherever one stands (a lookup in an expression too), so a step that read
   `personal:rates` reads the tenant's `rates`. Nothing of that is copied along. A dry run and the
   call both say what the tenant doesn't have (`COPY_NAMES_MISSING`), with the command that gets each:
-  a query first, say, or a profile. A lake table that a pipeline writes and never reads is not
-  missing, as its first run makes it; the lake it goes in may be. A `[[link]]` in a document still
+  a query first, say, or a profile. A lake table that a pipeline writes and never reads, or that a
+  preset's rows go to, is not missing, as its first run makes it; the lake it goes in may be. A `[[link]]` in a document still
   means personal's, and so does a file it shows: `[[Columns]]` is `[[personal:Columns]]` in the copy.
   The links that personal has of the original stay there, and the report's `notes` say so.
 - **A revision of personal's means nothing in the tenant,** so no copy keeps to one: a preset's
