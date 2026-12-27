@@ -10,7 +10,7 @@ import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.level_backup import Level
-from toft.testing import add_profile, tenant_cli
+from toft.testing import MemorySecrets, add_profile, tenant_cli
 
 from .conftest import (
     PASSPHRASE,
@@ -23,6 +23,7 @@ from .conftest import (
     session,
     write,
 )
+from .test_restore import snapshot, unchanged
 
 NEWER = "N3WER-SECRET-MARKER-41ac"
 
@@ -127,6 +128,19 @@ def test_a_secret_that_can_t_be_looked_at_is_not_written_over(
             result = restore(there, name)
         assert "SECRET_STORE_FAILED" in [e.code for e in result.errors]
         assert only(secrets) == NEWER
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_locked_keyring_is_said_before_anything_is_touched(filled, name, monkeypatch, dry_run):
+    def refuse(self, service, key):
+        raise HandlerError(ErrorCategory.RESOURCE, "KEYRING_UNAVAILABLE", "it is locked", "Unlock")
+
+    before = snapshot()
+    with monkeypatch.context() as locked:
+        locked.setattr(MemorySecrets, "get", refuse)
+        error = failed(restore(filled, name, dry_run=dry_run), "KEYRING_UNAVAILABLE")
+    assert f"toft backup restore {name} --without-secrets" in error.hint
+    unchanged(before)
 
 
 @pytest.mark.parametrize("newer", [True, False])

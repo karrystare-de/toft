@@ -323,11 +323,13 @@ def test_a_missing_or_wrong_passphrase_changes_nothing_and_says_the_other_way(
     before, kept = snapshot(), dict(secrets.entries)
     for error in (
         failed(filled.dispatch("backup.restore", name=name), "PASSPHRASE_REQUIRED"),
+        failed(restore(filled, name, ""), "PASSPHRASE_REQUIRED"),
         failed(restore(filled, name, "WRONG"), "EXPORT_NOT_DECRYPTED"),
         failed(restore(filled, name, "WRONG", dry_run=True), "EXPORT_NOT_DECRYPTED"),
     ):
         assert f"toft backup restore {name} {WAY}" in error.hint
         assert "set again" in error.hint  # what it costs
+    ok(restore(filled, name, "", dry_run=True))  # it needs none
     unchanged(before)
     assert secrets.entries == kept
 

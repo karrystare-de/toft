@@ -49,13 +49,15 @@ SECRETS_HERE, NOTE_SECRETS = "vault.secrets_here", "vault.note_secrets"
 @dataclass(frozen=True)
 class Checked:
     """A backup that can be restored: the passphrase that opens its `secrets`, which are None when
-    the restore brings none back; its settings, and the tenant's number and colour (`mark`)."""
+    the restore brings none back; its settings, and the tenant's number and colour (`mark`).
+    `copies`: `_copies_since` the level was set aside, when it has none of its own."""
 
     backup: Backup
     passphrase: str | None
     secrets: bytes | None
     settings: bytes
     mark: Mapping[str, Any]
+    copies: Mapping[str, str]
 
 
 class Restore(BackupHandler):
@@ -114,6 +116,7 @@ class Restore(BackupHandler):
         level.refuse_blocked()
         level.room_to_restore(backup)
         report = self.report(backup, level, dry_run=p.dry_run) | {"without_secrets": blob is None}
+        copies = _copies_since(level, backup)
         if p.dry_run:
             busy = (Issue.from_error(in_use(found)),) if found else ()
             gone = (*_taken_off(would.report["removed"], None), *would.warnings)
@@ -122,10 +125,10 @@ class Restore(BackupHandler):
             if blob is None:
                 logins, kept = self.logins(backup, restored=False)
                 report |= {"secrets": 0, **logins}
-                older = _may_be_older(level, backup, logins)
+                older = _may_be_older(copies, logins)
                 kept = (*older, *kept, *self.left_here(restored=False))
             return Outcome(report=report, warnings=(*busy, *known, *gone, *kept))
-        checked = Checked(backup, passphrase, blob, settings, mark)
+        checked = Checked(backup, passphrase, blob, settings, mark, copies)
         return self.restore(request, level, checked, report)
 
     def report(self, backup: Backup, level: Level, *, dry_run: bool) -> dict[str, Any]:
@@ -210,7 +213,7 @@ class Restore(BackupHandler):
         if not brings:  # last: a keyring that asks its owner something holds nobody up
             found_here, logins = self.logins(backup, restored=True)
             secrets |= found_here
-            logins = (*_may_be_older(level, backup, found_here), *logins)
+            logins = (*_may_be_older(checked.copies, found_here), *logins)
         # the words first: the console's notice has the first alone, and they can wait an hour
         warnings = [
             *gone, *self.of_backup(backup), *unchecked, *logins, *noted,
@@ -474,23 +477,27 @@ def _untold(warning: Issue, names: Sequence[str]) -> Issue:
     )
 
 
-def _may_be_older(level: Level, backup: Backup, logins: Mapping[str, Any]) -> tuple[Issue, ...]:
-    """SECRET_MAY_BE_OLDER: the level that goes back has no copy of its logins' secrets, and a
-    restore since then put a backup's into the keyring. Nothing of a secret is kept that could tell
-    whether they are others: the levels which such restores set aside have those from before."""
+def _copies_since(level: Level, backup: Backup) -> dict[str, str]:
+    """For a level that was set aside without a copy of its secrets: the profiles that a level which
+    was set aside later has one of, each with the first such level. The restore that set that one
+    aside put a backup's secrets into the keyring, and it has those from before them all."""
+    copies: dict[str, str] = {}
     if backup.manifest.has_secrets:
-        return ()
+        return copies
+    for one in reversed(level.found()[0]):  # the oldest first
+        m = one.manifest
+        if m.replaced and m.made_at > backup.manifest.made_at:
+            for name in m.with_secret:
+                copies.setdefault(name, one.name)
+    return copies
+
+
+def _may_be_older(copies: Mapping[str, str], logins: Mapping[str, Any]) -> tuple[Issue, ...]:
+    """SECRET_MAY_BE_OLDER: a restore since the level was set aside put a backup's secrets into the
+    keyring, which its logins use too. Nothing of a secret is kept that could tell whether they are
+    others than before."""
     names = {*logins["secrets_here"], *logins["without_secret"], *logins["secrets_untold"]}
-    since = [
-        b
-        for b in reversed(level.found()[0])  # the oldest first: what it has is from before them all
-        if b.manifest.replaced and b.manifest.has_secrets and level.is_from_here(b)
-        and b.manifest.made_at > backup.manifest.made_at
-    ]  # fmt: skip
-    has: dict[str, str] = {}
-    for one in since:
-        for name in names.intersection(one.manifest.with_secret):
-            has.setdefault(name, one.name)
+    has = {name: copies[name] for name in names if name in copies}
     if not has:
         return ()
     commands = _commands(f"toft backup take-secret {has[name]} {name}" for name in sorted(has))
