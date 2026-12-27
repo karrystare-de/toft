@@ -14,13 +14,18 @@
 // so. Tried the other way too, with what this one knows first and the server's word after it: with
 // 100,000 runs that shows the address 35 ms sooner and the list no sooner, and asks for it twice each
 // time another tab picked.
-import { shallowReactive, shallowRef, type ShallowRef } from 'vue'
+//
+// The server can't keep all of it: another process may have its catalog, and an archived level keeps
+// nothing. What it did not say it has is `unkept`: this page goes by that before the server's word, as
+// long as it is open, and sends it with the next thing that is picked. Nobody is told, and nothing is
+// sent again by the clock.
+import { onBeforeUnmount, shallowReactive, shallowRef, type ShallowRef } from 'vue'
 import { type RouteLocationNormalized, type Router, START_LOCATION } from 'vue-router'
 import { get, inLevel, post, sayLast } from './api'
 import { type Keeps, keepsAt, lapsed } from './keeps'
 import { useLastWord } from './lastword'
 import { notActive } from './levels'
-import { cameTo, type Step } from './looking'
+import { cameTo, type Step, typedOn } from './looking'
 
 type Values = Record<string, string>
 /** A filter that was kept and names what is not there any more; its name is not known of a thing that
@@ -40,74 +45,117 @@ const known = shallowReactive(new Map<string, Values>()) // by the address, as t
 /** What the things are called that filters hold the ids of: in no address and no step, so a page that
  * is reloaded asks for them again. */
 export const names = shallowReactive(new Map<string, string>())
-const waiting = new Map<string, Values>() // picked, and not sent yet
-const toSend = shallowRef(false)
+/** What was picked here and the server has not said it has, by the address and the name; `sent`: it is on
+ * its way. */
+const unkept = new Map<string, { level: string; picks: Map<string, { value: string; sent: boolean }> }>()
+const turned = new Map<string, number>() // how often something was picked, by the address
+const toSend = shallowRef(false) // something was picked that was not sent yet
 let timer: number | undefined
 let sent: Promise<unknown> = Promise.resolve() // the last one that went, over when it is answered
 
 const addressOf = (level: string, screen: string): string => inLevel(level, 'screens', screen)
+const EVERYWHERE = addressOf('personal', 'everywhere')
 export const keptOf = (level: string, screen: string): Values | undefined => known.get(addressOf(level, screen))
 const without = (some: Values): Values => Object.fromEntries(Object.entries(some).filter(([, value]) => value))
+const timesAt = (address: string): number => turned.get(address) ?? 0
 
 /** Keep what `changed` on a screen, by its name; '' is the default. Quick picks go in one request, in
- * their order. A level that can't be changed keeps nothing, and that is no error; nor is a console that
- * is away: the page is right as it is, and only the next one is not. */
+ * their order. */
 export function keep(level: string, screen: string, changed: Values): void {
   const address = addressOf(level, screen)
+  const { picks } = unkept.get(address) ?? { picks: new Map() }
+  unkept.set(address, { level, picks })
+  for (const [name, value] of Object.entries(changed)) picks.set(name, { value, sent: false })
+  turned.set(address, timesAt(address) + 1)
   known.set(address, without({ ...known.get(address), ...changed }))
   if (notActive(level)) return
-  waiting.set(address, { ...waiting.get(address), ...changed })
   toSend.value = true
   clearTimeout(timer)
   timer = window.setTimeout(send, PAUSE)
 }
-function take(): [string, Values][] {
+/** What is to be sent once something was picked, a request for each address: what could not be kept
+ * before goes with it. `over` is told whether the server has it. */
+function take(): { address: string; changed: Values; over: (kept: boolean) => void }[] {
   clearTimeout(timer)
-  const all = [...waiting]
-  waiting.clear()
+  if (!toSend.value) return []
   toSend.value = false
-  return all
+  return [...unkept].flatMap(([address, { level, picks }]) => {
+    const now = notActive(level) ? [] : [...picks].filter(([, pick]) => !pick.sent)
+    for (const [, pick] of now) pick.sent = true
+    const over = (kept: boolean) => {
+      for (const [name, pick] of now) {
+        pick.sent = false
+        if (kept && picks.get(name) === pick) picks.delete(name) // else another was picked meanwhile
+      }
+    }
+    return now.length ? [{ address, changed: Object.fromEntries(now.map(([name, { value }]) => [name, value])), over }] : []
+  })
 }
-/** Send what is not sent yet: done when the server has all of it. */
+/** Send what is not sent yet: done when the server has answered to all of it. */
 function send(): Promise<unknown> {
-  for (const [address, changed] of take()) {
-    sent = sent.then(() => post(address, { changed })).catch(() => undefined)
+  for (const { address, changed, over } of take()) {
+    sent = sent.then(() => post(address, { changed })).then(() => over(true), () => over(false))
   }
   return sent
 }
 /** For the whole page: what was picked last goes out with it. */
 export function useKeeping(): void {
-  useLastWord(() => toSend.value, () => { for (const [address, changed] of take()) sayLast(address, { changed }) })
+  useLastWord(() => toSend.value, () => {
+    for (const { address, changed, over } of take()) {
+      sayLast(address, { changed })
+      over(true) // nobody hears whether it does
+    }
+  })
 }
 /** For a test: a page that starts anew knows nothing. */
 export function forgetLeft(): void {
   take()
-  known.clear()
-  names.clear()
+  for (const all of [known, names, unkept, turned]) all.clear()
   sent = Promise.resolve()
 }
 
-/** How a screen was left, once what was just picked is kept; what this page knows when the server is
- * late or can't say. */
+/** Go by the server's word of how the screen at `address` was left, but for what was picked here and it
+ * does not have. `times`: how often something had been picked there when it was asked; since then its
+ * word is an old one. */
+function hear(address: string, kept: Values, times: number): void {
+  if (timesAt(address) !== times) return
+  const mine = [...unkept.get(address)?.picks ?? []].map(([name, { value }]) => [name, value])
+  known.set(address, without({ ...kept, ...Object.fromEntries(mine) }))
+}
+/** Ask how a screen was left, once what was just picked is sent: null when the server can't say, else
+ * what has this page go by the answer. */
+function ask(address: string): Promise<(() => Left) | null> {
+  const [times, folds] = [timesAt(address), timesAt(EVERYWHERE)]
+  return send().then(() => get<Left>(address)).then((said) => () => {
+    hear(address, said.kept, times)
+    if (said.everywhere) hear(EVERYWHERE, said.everywhere, folds)
+    for (const [filter, name] of Object.entries(said.names ?? {})) names.set(said.kept[filter] ?? '', name)
+    const picks = unkept.get(address)?.picks
+    return { ...said, kept: known.get(address) ?? {}, gone: said.gone?.filter(({ filter }) => !picks?.has(filter)) }
+  }, () => null)
+}
+/** What `asked` comes to; null once the server is late (`waitsFor`). */
+async function inTime<T>(asked: Promise<T>, address: string): Promise<T | null> {
+  let late: number | undefined
+  const over = new Promise<null>((done) => { late = window.setTimeout(() => done(null), waitsFor(address)) })
+  return Promise.race([asked, over]).finally(() => clearTimeout(late))
+}
+
+/** How a screen was left; what this page knows of it when the server is late or can't say. */
 export async function leftOf(level: string, screen: string): Promise<Left> {
   const address = addressOf(level, screen)
-  let late: number | undefined
-  const said = await Promise.race([
-    send().then(() => get<Left>(address)).catch(() => null),
-    new Promise<null>((over) => { late = window.setTimeout(() => over(null), waitsFor(address)) }),
-  ])
-  clearTimeout(late)
-  if (said) known.set(address, said.kept)
-  if (said?.everywhere) known.set(addressOf('personal', 'everywhere'), said.everywhere)
-  for (const [filter, name] of Object.entries(said?.names ?? {})) names.set(said?.kept[filter] ?? '', name)
-  return said ?? { kept: known.get(address) ?? {} }
+  return (await inTime(ask(address), address))?.() ?? { kept: known.get(address) ?? {} }
 }
-/** Ask how it was left, unless this page knows; when the server can't say, it is as it is by default. */
+/** Ask how it was left, unless this page knows. It is as it is by default when the server can't say, and
+ * while it is late: its answer then counts all the same, unless something was picked meanwhile. */
 export async function knowLeft(level: string, screen: string): Promise<void> {
   const address = addressOf(level, screen)
   if (known.has(address)) return
-  await leftOf(level, screen)
-  if (!known.has(address)) known.set(address, {})
+  const asked = ask(address)
+  ;(await inTime(asked, address))?.()
+  if (known.has(address)) return
+  known.set(address, {})
+  void asked.then((late) => { if (!turned.has(address)) late?.() })
 }
 
 // -- what is picked --------------------------------------------------------------------------------
@@ -115,11 +163,11 @@ export async function knowLeft(level: string, screen: string): Promise<void> {
 /** What to keep of a pick that `changed` something on a page, whose filters are `all` now: what hides
  * something is kept as it now is, but for what a link brought (`came`), and an order or a view when it
  * is what changed. */
-function picked({ hides, looks = [] }: Keeps, changed: Values, all: Values, came: readonly string[]): Values {
+function picked({ hides, looks = {} }: Keeps, changed: Values, all: Values, came: readonly string[]): Values {
   const filters = Object.keys(hides)
   return {
     ...(filters.some((name) => name in changed) ? Object.fromEntries(filters.map((name) => [name, came.includes(name) ? '' : all[name] ?? ''])) : {}),
-    ...Object.fromEntries(looks.filter((name) => name in changed).map((name) => [name, all[name] ?? ''])),
+    ...Object.fromEntries(Object.keys(looks).filter((name) => name in changed).map((name) => [name, all[name] ?? ''])),
   }
 }
 /** The page picks: what its next step in the history says of it, and what of it is kept. `changed`: what
@@ -135,8 +183,29 @@ export function pickedOn(router: Router, changed: Values, all: Values): Pick<Ste
 }
 /** What "Clear filters" takes back on the page at `path`, of `names`: an order and a view stay. */
 export function clearedOn(path: string, names: readonly string[]): string[] {
-  const { looks = [], places = [] } = keepsAt(path)?.keeps ?? {}
-  return names.filter((name) => !looks.includes(name) && !places.includes(name))
+  const { looks = {}, places = [] } = keepsAt(path)?.keeps ?? {}
+  return names.filter((name) => !(name in looks) && !places.includes(name))
+}
+
+const typedIn = new WeakMap<Router, Set<() => void>>()
+/** For a page with a field to look for something: `drop` empties it as the line over the page shows all.
+ * What is in it may not be asked for yet, or be in the page's memory alone. */
+export function useAllShown(router: Router, drop: () => void): void {
+  const its = typedIn.get(router) ?? new Set()
+  typedIn.set(router, its.add(drop))
+  onBeforeUnmount(() => { its.delete(drop) })
+}
+/** Show all there is on the page of `router`: an order and a view stay. */
+export function showAll(router: Router): void {
+  const { path, query: now } = router.currentRoute.value
+  const isOfTyped = keepsAt(path)?.keeps.ofTyped
+  const typed = isOfTyped ? typedOn(router) : {}
+  if (!isOfTyped) for (const drop of typedIn.get(router) ?? []) drop()
+  const all = Object.fromEntries(Object.entries(now).map(([name, value]) => [name, String(value)]))
+  const cleared = clearedOn(path, Object.keys(all))
+  const query = Object.fromEntries(Object.entries(all).filter(([name]) => !cleared.includes(name)))
+  const step = pickedOn(router, Object.fromEntries(cleared.map((name) => [name, ''])), query)
+  void router.push({ path, query, state: { typed, ...step }, force: true })
 }
 
 // -- how a page opens ------------------------------------------------------------------------------
@@ -155,14 +224,32 @@ const leaving = new WeakMap<Router, RouteLocationNormalized>() // where a router
 export const isLeaving = (router: Router): boolean =>
   (leaving.get(router)?.path ?? router.currentRoute.value.path) !== router.currentRoute.value.path
 
+/** A link of a page to itself with other filters, as a module of Tools: those that stay are what they
+ * were, brought by a link, opened as they were left or picked, and the page says so still. */
+function goesOn(router: Router, to: Parameters<Router['push']>[0]): Parameters<Router['push']>[0] {
+  if (typeof to === 'object' && to.state) return to
+  const now = router.currentRoute.value
+  const { path, query } = router.resolve(to)
+  if (path !== now.path || !Object.keys(query).length || !keepsAt(path)) return to
+  const { came, left } = cameTo(router)
+  const stays = (name: string) => query[name] === now.query[name]
+  const its = { came: Object.keys(query).filter((name) => !stays(name) || came.includes(name)), left: left.filter((name) => name in query && stays(name)) }
+  return { ...(typeof to === 'object' ? to : {}), path, query, state: its }
+}
+
 const BACK: Step = {} // of the browser's own steps: they are as they were
 /** Have `router` open a screen as it was left. To be called before anything else wraps its `push`. */
 export function followLeft(router: Router): void {
   let going: Step | null = null // to the place that is gone to, by its state; none as the page loads
   const { push, replace } = router
-  const told = (to: Parameters<typeof push>[0]) => { going = { ...(typeof to === 'object' ? to.state as Step | undefined : undefined) } }
-  router.push = (to) => { told(to); return push(to) }
-  router.replace = (to) => { told(to); return replace(to) }
+  type To = Parameters<typeof push>[0]
+  function told(to: To): To {
+    const its = goesOn(router, to)
+    going = { ...(typeof its === 'object' ? its.state as Step | undefined : undefined) }
+    return its
+  }
+  router.push = (to) => push(told(to))
+  router.replace = (to) => replace(told(to))
   router.options.history.listen(() => { going = BACK })
 
   /** Whether `to` opens as it was left. */
@@ -180,10 +267,11 @@ export function followLeft(router: Router): void {
     if (!at || !opensAsLeft(to, from)) return true
     const said = await leftOf(at.level, at.screen)
     if (mine !== going) return true // the reader went on meanwhile
-    const { hides, looks = [] } = at.keeps
-    const old = Object.keys(hides).filter((name) => lapsed(at.keeps, name, said.kept[name] ?? ''))
-    left = [...said.gone ?? [], ...old.map((filter): Gone => ({ filter, value: said.kept[filter] ?? '', name: null, why: 'lapsed' }))]
-    const query = without(Object.fromEntries([...Object.keys(hides), ...looks].map((name) => [name, old.includes(name) ? '' : said.kept[name] ?? ''])))
+    const all = [...Object.keys(at.keeps.hides), ...Object.keys(at.keeps.looks ?? {})]
+    const old = all.flatMap((filter) => lapsed(at.keeps, filter, said.kept[filter] ?? '').map((value): Gone => ({ filter, value, name: null, why: 'lapsed' })))
+    left = [...said.gone ?? [], ...old]
+    const still = (name: string) => (said.kept[name] ?? '').split(',').filter((value) => !old.some((one) => one.filter === name && one.value === value)).join(',')
+    const query = without(Object.fromEntries(all.map((name) => [name, still(name)])))
     if (left.length) keep(at.level, at.screen, Object.fromEntries(left.map(({ filter }) => [filter, query[filter] ?? ''])))
     return Object.keys(query).length ? { path: to.path, query, state: { came: [], left: Object.keys(query) } } : true
   })

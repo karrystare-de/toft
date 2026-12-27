@@ -463,9 +463,9 @@ what changed, so two pages never take back each other's; an empty value is the d
 that is at its default has no row.
 
 It is no run, and it never holds a word that was typed to find something: the console sends none. A
-value that looks like a password is refused (`SECRET_IN_TEXT`). A backup has it, a promote and a copy
-into another level leave it, and `toft tenant purge` takes it with the level. An archived tenant keeps
-nothing new.
+value that looks like a password is refused (`SECRET_IN_TEXT`), and so is what is no size of a screen's:
+a level keeps at most 60 screens (`TOO_MANY_SCREENS`), each at most 40 names. A backup has it, and a
+promote and a copy into another level leave it. An archived tenant keeps nothing new.
 
 ## Views, pins and recent artifacts
 

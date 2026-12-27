@@ -4,10 +4,12 @@ ticket 135): beside the artifacts, in no run, and in no other level."""
 from __future__ import annotations
 
 import shutil
+import threading
 
 import pytest
 
 from toft.artifacts.catalog import ArtifactCatalog
+from toft.artifacts.screens import SCREENS_MAX
 from toft.cli.main import main
 from toft.core.level_copy import carry_over
 from toft.session import Session
@@ -92,6 +94,44 @@ def test_a_screen_holds_so_many_and_says_so(s):
     keep(s, **{f"n{n}": "x" for n in range(40)})
     err(s.dispatch(KEEP, screen="runs", changed={"another": "x"}), "INVALID_PARAMS")
     assert len(keep(s, n0="", another="x")) == 40
+
+
+def test_a_level_holds_so_many_screens_and_says_so(s):
+    """The console has some thirty: whatever calls with names of its own fills no catalog."""
+    names = [f"screen-{chr(97 + n // 26)}{chr(97 + n % 26)}" for n in range(SCREENS_MAX)]
+    for name in names:
+        keep(s, name, status="x")
+    refused = err(s.dispatch(KEEP, screen="another", changed={"status": "x"}), "TOO_MANY_SCREENS")
+    assert str(SCREENS_MAX) in str(refused)
+    assert keep(s, "another", status="") == {}  # at its default it takes no place
+    assert keep(s, names[0], module="docs") == {"status": "x", "module": "docs"}
+    keep(s, names[1], status="")
+    assert keep(s, "another", status="x") == {"status": "x"}
+
+
+def test_two_that_change_it_at_once_leave_both_changes(s, monkeypatch):
+    """What another process keeps between this one's look and its write is not lost: both are one
+    transaction, so the other one waits."""
+    began, looked = threading.Event(), ArtifactCatalog.screen
+
+    def other() -> None:
+        with Session("acme", opened_by="script") as second:
+            began.set()
+            keep(second, module="docs")
+
+    def slow(cat: ArtifactCatalog, name: str) -> dict[str, str]:
+        found = looked(cat, name)
+        if threading.current_thread() is threading.main_thread() and not began.is_set():
+            thread.start()
+            assert began.wait(20)
+            thread.join(0.5)  # it can't be done before this one has written
+        return found
+
+    thread = threading.Thread(target=other)
+    monkeypatch.setattr(ArtifactCatalog, "screen", slow)
+    keep(s, status="failed")
+    thread.join(20)
+    assert left(s) == {"status": "failed", "module": "docs"}
 
 
 def test_an_archived_level_says_how_it_was_left_and_keeps_nothing_more(s, home):

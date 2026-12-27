@@ -40,14 +40,13 @@ const name = computed(() => visible(labelOf(props.level)))
 const inTenant = computed(() => props.level !== 'personal')
 const shut = computed(() => notActive(props.level))
 
-const { filters: picked, pick, clear, one, typing } = useFilters(['type', 'level', 'status', 'tags', 'sort'] as const, ['text'])
+const { filters: picked, filtered, pick, clear, one, typing } = useFilters(['type', 'level', 'status', 'tags', 'sort'] as const, ['text'])
 const filters = computed(() => picked.value as Filters)
 const [type, ofLevel, status] = [one('type'), one('level'), one('status')]
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useFilterKey(() => textBox.value)
 const isTrash = computed(() => filters.value.status === 'trashed')
-const filtered = computed(() => ['text', 'type', 'level', 'status', 'tags'].some((name) => filters.value[name as keyof Filters]))
 
 const found = shallowRef<Found | null>(null)
 useKept('library', found)

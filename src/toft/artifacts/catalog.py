@@ -1052,6 +1052,10 @@ class ArtifactCatalog(IndexedCatalog):
         found = self.one("SELECT kept FROM screens WHERE screen = ?", (name,))
         return {} if found is None else json.loads(found["kept"])
 
+    def screens(self) -> int:
+        """How many screens are kept."""
+        return int(self.query("SELECT count(*) AS n FROM screens")[0]["n"])
+
     def put_screen(self, name: str, kept: Mapping[str, str]) -> None:
         if not kept:
             self.execute("DELETE FROM screens WHERE screen = ?", (name,))

@@ -98,7 +98,8 @@ defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), toLast: () 
         <KeyButton alike look="icon" small label="Close this side" @press="beside = null"><ShapeIcon shape="close" /></KeyButton>
       </div>
     </PageKeys>
-    <AsLeft v-if="ready" />
-    <PageKeys ref="page" :here="here" :pane="() => box"><RouterView v-if="ready" :key="route.path" /></PageKeys>
+    <PageKeys ref="page" :here="here" :pane="() => box">
+      <template v-if="ready"><AsLeft /><RouterView :key="route.path" /></template>
+    </PageKeys>
   </section>
 </template>

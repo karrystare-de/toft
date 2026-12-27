@@ -3,7 +3,7 @@
 // (`looking.ts`). The screen opens again with those picked (`asleft.ts`).
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { clearedOn, isLeaving, pickedOn } from './asleft'
+import { clearedOn, isLeaving, pickedOn, useAllShown } from './asleft'
 import { useAsked } from './behind'
 import { typedOn } from './looking'
 
@@ -28,6 +28,8 @@ export function useFilters<Picked extends string, Typed extends string = never>(
   /** What takes something away: neither an order nor a view does. */
   const narrow = () => clearedOn(route.path, names) as Name[]
   const filtered = computed(() => narrow().some((name) => filters.value[name]))
+  /** The filters that are set and take something away, but for what is typed. */
+  const narrowing = computed(() => picked.filter((name) => filters.value[name] && narrow().includes(name)))
 
   function pick(changed: Partial<Filters>, how: 'push' | 'replace' = 'push') {
     const all = { ...filters.value, ...changed }
@@ -36,6 +38,7 @@ export function useFilters<Picked extends string, Typed extends string = never>(
     return router[how]({ query: set(picked), state: { typed: set(typed), ...pickedOn(router, changed as Record<string, string>, all) }, force: true })
   }
   const drops: (() => void)[] = [] // what is typed and not asked for yet
+  if (typed.length) useAllShown(router, () => { for (const drop of drops) drop() })
   /** Show all there is: an order and a view stay. */
   function clear() {
     for (const drop of drops) drop()
@@ -75,5 +78,5 @@ export function useFilters<Picked extends string, Typed extends string = never>(
       },
     })
   }
-  return { filters, filtered, pick, clear, one, typing }
+  return { filters, filtered, narrowing, pick, clear, one, typing }
 }

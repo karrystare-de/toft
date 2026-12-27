@@ -39,9 +39,7 @@ const inTenant = computed(() => props.level !== 'personal')
 const fixed = computed(() => notActive(props.level))
 const MOST = 500 // artifacts in one picture
 
-const NARROW = ['level', 'kinds', 'tags', 'links', 'linked'] as const
-const { filters, pick, clear, one, typing } = useFilters([...NARROW, 'near', 'depth', 'picked'] as const, ['name'] as const)
-const narrowed = computed(() => NARROW.some((filter) => filters.value[filter]))
+const { filters, narrowing, pick, clear, one, typing } = useFilters(['level', 'kinds', 'tags', 'links', 'linked', 'near', 'depth', 'picked'] as const, ['name'] as const)
 const chosenLevel = one('level')
 /** A filter of several values, which the address has with commas between them. */
 const several = (filter: 'kinds' | 'links') => computed({
@@ -193,7 +191,7 @@ function follow(id: string): void {
  * focus then, or what the page says to do when that is gone too. */
 followLost(answer, () => graph.value ?? page.value?.querySelector<HTMLElement>('.empty a, .empty button') ?? textBox.value)
 /** Nothing in the level is its own, whatever Personal has: what to do first is said. */
-const isNew = computed(() => !!answer.value && !near.value && NARROW.every((filter) => filter === 'level' || !filters.value[filter])
+const isNew = computed(() => !!answer.value && !near.value && narrowing.value.every((filter) => filter === 'level')
   && !countOf(counts.value, 'level', inTenant.value ? 'tenant' : 'personal'))
 const router = useRouter()
 async function open(at: GraphNode): Promise<void> {
@@ -231,7 +229,7 @@ async function open(at: GraphNode): Promise<void> {
           <template #default="{ choice }"><GraphSign :link="choice.value" /></template>
         </CheckRow>
         <label class="check"><input type="checkbox" :checked="!!filters.linked" @change="toggleLinked">Hide those with no links <KeyHint act="unlinked" /></label>
-        <KeyButton v-if="narrowed || wanted" act="clearFilters" @press="clear">Clear filters</KeyButton>
+        <KeyButton v-if="narrowing.length || wanted" act="clearFilters" @press="clear">Clear filters</KeyButton>
       </aside>
       <div class="graph-side">
         <div class="stack graph-main">

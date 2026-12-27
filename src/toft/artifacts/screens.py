@@ -3,15 +3,14 @@ each by its name (screens only). The console opens it so again, the next day too
 
 It stands here, beside the saved views, the pins and the recent artifacts, because it is of the
 level as they are: a filter's value may be a tag or an initiative, which no other level may see. So
-a backup has it, a restore brings it back, and a purge takes it away; Promote copies artifacts, and
-leaves it. What the screens of every level share (whether the menu is folded) the console keeps in
-personal.
+a backup has it, and a restore brings it back; Promote copies artifacts, and leaves it. What the
+screens of every level share (whether the menu is folded) the console keeps in personal.
 
 `keep_screen` is told what changed, and the rest stays: so two pages of the browser that each fold
 one group of the menu leave both as they were. An empty value is the screen's default, and a screen
 that is at its default has no row. Which screens there are, and what each of them keeps, is the
-console's to know (`console/src/keeps.ts`); this module only holds it to short text, none of which
-is a credential.
+console's to know (`console/src/keeps.ts`); this module only holds it to so many screens and to
+short text, none of which is a credential.
 
 Neither is a run: opening a screen, and picking a filter on it, is no work."""
 
@@ -32,6 +31,7 @@ SCREEN = re.compile(r"[a-z][a-z-]*(/[a-z-]+)*")  # as an address has it: `storag
 NAME_MAX = 60  # characters of a screen's name, and of a filter's
 VALUE_MAX = 2000  # of what one holds: several tags, say
 NAMES_MAX = 40  # that one screen keeps
+SCREENS_MAX = 60  # that a level keeps: twice as many as the console has
 
 _SCREEN = {"help": "The screen, as its address has it: runs, or storage/trash."}
 
@@ -89,6 +89,12 @@ class KeepScreen(ArtifactsHandler):
             now = {name: value for name, value in (was | changed).items() if value}
             if len(now) > NAMES_MAX:
                 raise _invalid(f"a screen keeps at most {NAMES_MAX} things")
+            if now and not was and cat.screens() >= SCREENS_MAX:
+                raise HandlerError(
+                    ErrorCategory.INVALID_INPUT, "TOO_MANY_SCREENS",
+                    f"a level keeps how at most {SCREENS_MAX} screens were left",
+                    "The console has fewer: reload its page, which may be older than the console.",
+                )  # fmt: skip
             if now != was:
                 cat.put_screen(p.screen, now)
         return {"screen": p.screen, "kept": now}

@@ -136,6 +136,20 @@ it('a tag narrows the list, and a search that finds none says so', async () => {
   await page.type('Search queries', 'nothing')
   expect(page.text).toContain('No query tagged sales has “nothing” in its name, its tags or its SQL.')
 })
+it('all of them show once the line over a kept tag is pressed, whatever is typed beside it', async () => {
+  const { queries: [sales, ...more] } = said.library
+  const page = await open('/l/acme/queries', {
+    ...LIBRARY, [`${AT}/queries`]: ({ query: { tag, text } }: Asked) => (tag || text ? { ...said.library, queries: [sales], found: 1 } : said.library),
+    [`${AT}/screens/queries`]: { kept: { tag: 'sales' }, names: {}, gone: [] },
+  })
+  await page.type('Search queries', 'orders')
+  expect([page.all('.as-left').length, page.all('table.queries tbody tr').length]).toEqual([1, 1])
+  await page.press('Alt+X')
+  expect([page.all('.as-left').length, field(page, 'Search queries').value]).toEqual([0, ''])
+  expect(page.all('table.queries tbody tr')).toHaveLength(more.length + 1)
+  await later(1000)
+  expect(page.of('/screens/queries', 'POST').map(({ body }) => (body as { changed: object }).changed)).toEqual([{ tag: '' }]) // no word of what was typed
+})
 it('a draft that this page threw away is not said of its query by a list from before', async () => {
   const drafts = drafting()
   const line = said.typed.library.drafts.find(({ of }) => of === ID)

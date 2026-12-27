@@ -40,3 +40,7 @@ the next day too, and changing the level goes to where the owner was in it.
   queue keep their filter; the schedule keeps week or month, and never which one; Global keeps how its
   trends are looked at. Today, Templates and the weekly review have no filter and keep nothing. A choice
   that a screen has no more, as `due` in Tasks had `overdue`, is left out and said.
+- 2026-12-27, after the reviews: the line has Alt+X wherever it stands; Ctrl+K's "Go to LEVEL" does what the
+  level's key does; Global's counts lead to all that was counted; a pick that the catalog had no time for goes
+  with the next one; a level keeps 60 screens at most. No `toft tenant purge` exists: what is kept goes with the
+  level's folder.

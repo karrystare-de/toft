@@ -3,13 +3,12 @@ import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import KeyButton from '../components/KeyButton.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
-import { screenIn } from '../goto'
+import { openLevel } from '../goto'
 import { type Level, levelNamed, start } from '../levels'
-import { FIRST, screenAt } from '../screens'
 import { capturing } from '../screens/inbox/capturing'
 import { placeOf } from '../looking'
 import { fold, folded } from '../menu'
-import { beside, goToLevel, openTab } from '../tabs'
+import { beside, openTab } from '../tabs'
 import { visible } from '../text'
 import { toneOf } from '../tones'
 import ArchivedLevels from './ArchivedLevels.vue'
@@ -35,14 +34,7 @@ const isArchived = ({ status }: Level) => status !== 'active'
 /** Those that stand in the row: an archived one only while it is open. */
 const inRow = computed(() => levels.value.filter((one) => !isArchived(one) || one.name === props.level))
 const archived = computed(() => levels.value.filter(isArchived))
-/** Another level is gone to where it was left, and at the same screen when it was not open yet; the one
- * the reader is in, at the list of their screen, as a run is one of its own level. */
-function go(level: string | null): void {
-  const path = route.path.split('/').slice(level === null || route.path.startsWith('/l/') ? 3 : 2)
-  const list = screenIn(level, screenAt(path.join('/')) ?? FIRST)
-  if (level === props.level) void router.push(list)
-  else goToLevel(router, level, list)
-}
+const go = (level: string | null) => openLevel(router, level, props.level)
 </script>
 
 <template>

@@ -3,13 +3,26 @@ and screen, in no run, without a filter on what is gone since."""
 
 from __future__ import annotations
 
+import json
+import os
+import sqlite3
+import time
+from contextlib import closing
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from toft.artifacts.catalog import SHOWN
+from toft.console.screens.asleft import STILL
+from toft.contracts import Issue
 from toft.core.errors import ErrorCategory
+from toft.core.params import describe
+from toft.core.personal import NOT_READ
+from toft.core.tenant import TenantContext, toft_home
+from toft.modules import MODULES
 
-from .conftest import Browser, failed
+from .conftest import Browser, failed, result
 
 ACME, BETA = "/api/levels/acme/", "/api/levels/beta/"
 PERSONAL = "/api/levels/personal/"
@@ -77,7 +90,8 @@ def test_of_several_tags_the_others_stay(start):
         assert (params["status"], params["level"]) == ("all", "all")
         return {"artifacts": [{}] if params["tags"] == ["q3"] else []}
 
-    up = start({"artifacts.screen": {"kept": {"tags": "gone one,q3"}}, "artifacts.find": find})
+    kept = {"artifacts.screen": {"kept": {"tags": "gone one,q3"}}}
+    up = start({**kept, "artifacts.find": find, "artifacts.counts": {"counts": []}})
     said = up.browser.get(f"{ACME}screens/artifacts").json()
     assert said["kept"] == {"tags": "q3"}
     assert [one["name"] for one in said["gone"]] == ["gone one"]
@@ -120,3 +134,196 @@ def test_over_toft_s_own_sessions_a_tag_that_nothing_has_is_left_out(real):
     said = real.get(f"{ACME}screens/knowledge").json()
     assert said["kept"] == {"kind": "note"}
     assert said["gone"] == [{"filter": "tags", "value": "q3", "name": "q3", "why": "gone"}]
+
+
+# -- another process, and a personal that is left out ----------------------------------------------
+
+
+def _catalog(level: str) -> Path:
+    return TenantContext.at(toft_home(), level).catalog_path("artifacts")
+
+
+def test_a_pick_is_kept_at_once_or_not_at_all_and_holds_up_nothing_else(real):
+    """Another process writes the level's artifacts catalog: what was picked is not worth the 5 s
+    that a change waits for it, as the level's next lists would wait for it too."""
+    assert real.post(f"{ACME}screens/runs", {"changed": {"status": "failed"}}).status == 200
+    other = sqlite3.connect(_catalog("acme"), isolation_level=None)
+    with closing(other):
+        other.execute("BEGIN IMMEDIATE")
+        before = time.perf_counter()
+        refused = real.post(f"{ACME}screens/runs", {"changed": {"status": "success"}})
+        took = time.perf_counter() - before
+        assert (refused.error["code"], took < 2) == ("CATALOG_BUSY", True), took
+        assert real.get(f"{ACME}screens/runs").json()["kept"] == {"status": "failed"}
+        other.execute("ROLLBACK")
+    assert real.post(f"{ACME}screens/runs", {"changed": {"status": "success"}}).status == 200
+    assert real.get(f"{ACME}screens/runs").json()["kept"] == {"status": "success"}
+
+
+def test_nor_does_a_page_wait_long_to_hear_how_it_was_left(real):
+    real.post(f"{ACME}screens/runs", {"changed": {"status": "failed"}})
+    other = sqlite3.connect(_catalog("acme"), isolation_level=None)
+    with closing(other):
+        other.execute("PRAGMA locking_mode = EXCLUSIVE")
+        other.execute("BEGIN EXCLUSIVE")
+        before = time.perf_counter()
+        assert real.get(f"{ACME}screens/runs").error["code"] == "CATALOG_BUSY"
+        assert time.perf_counter() - before < 2
+        other.execute("ROLLBACK")
+
+
+@pytest.mark.parametrize("code", sorted(NOT_READ))
+@pytest.mark.parametrize(
+    ("screen", "kept", "answers"),
+    [
+        ("artifacts", {"tags": "q3,ours"},
+         {"artifacts.find": {"artifacts": []}, "artifacts.counts": {"counts": []}}),
+        ("artifacts", {"kind": "essay"}, {"artifacts.find": {"artifacts": []}}),
+        ("graph", {"kinds": "essay"},
+         {"artifacts.types": {"types": []}, "artifacts.find": {"artifacts": []}}),
+        ("knowledge", {"kind": "essay"}, {"docs.kinds": {"kinds": [{"name": "note"}]}}),
+        ("inbox", {"kind": "essay"}, {"docs.kinds": {"kinds": [{"name": "note"}]}}),
+        ("designs", {"project": "etl"}, {"docs.design_list": {"projects": []}}),
+        ("designs", {"initiative": A}, named("missing", None)),
+        ("tasks", {"initiative": A}, named("missing", None)),
+    ],
+)  # fmt: skip
+def test_what_only_a_personal_that_is_left_out_may_have_is_not_gone(
+    start, screen, kept, answers, code
+):
+    """As after an update, until Personal is opened: what is not found then can't be told."""
+    out = Issue(code, "personal's are left out", "Open Personal.")
+    told = {op: result(op, answer, warnings=(out,)) for op, answer in answers.items()}
+    up = start({"artifacts.screen": {"screen": screen, "kept": kept}, **told})
+    said = up.browser.get(f"{ACME}screens/{screen}").json()
+    assert (said["kept"], said["gone"]) == (kept, [])
+
+
+def _behind(level: str) -> None:
+    """Its artifacts catalog is as an older toft left it."""
+    with closing(sqlite3.connect(_catalog(level))) as con:
+        (now,) = con.execute("PRAGMA user_version").fetchone()
+        con.execute(f"PRAGMA user_version = {now - 1}")
+
+
+def test_over_toft_s_own_sessions_a_tag_of_personal_s_outlives_an_update(real):
+    note = {"title": "Mine", "kind": "note", "text": "x"}
+    made = real.post(f"{PERSONAL}documents/new", note).json()
+    assert real.post(f"{PERSONAL}artifacts/{made['id']}/tag", {"tags": ["only-mine"]}).status == 200
+    kept = {"tags": "only-mine"}
+    real.post(f"{ACME}screens/artifacts", {"changed": kept})
+    assert real.get(f"{ACME}screens/artifacts").json()["kept"] == kept
+    _behind("personal")
+    said = real.get(f"{ACME}screens/artifacts").json()
+    assert (said["kept"], said["gone"]) == (kept, [])
+
+
+@pytest.mark.parametrize("menu", ["acme/screens/menu", "personal/screens/global-menu"])
+def test_a_menu_opens_though_what_every_level_shares_can_t_be_read(start, menu):
+    shared = "artifacts.screen" if menu.startswith("personal") else "personal:artifacts.screen"
+    broken = failed("artifacts.screen", "CATALOG_OUTDATED", ErrorCategory.UNSUPPORTED, "older")
+
+    def screen(_session: Any, screen: str) -> Any:
+        if screen == "everywhere":
+            return broken
+        return {"screen": screen, "kept": {"Data": "open"}}
+
+    up = start({"artifacts.screen": screen, shared: screen})
+    said = up.browser.get(f"/api/levels/{menu}")
+    assert said.status == 200, said.text
+    assert (said.json()["kept"], said.json()["everywhere"]) == ({"Data": "open"}, {})
+
+
+def test_global_s_menu_says_what_every_level_shares_too(real):
+    real.post(f"{PERSONAL}screens/everywhere", {"changed": {"folded": "yes"}})
+    real.post(f"{PERSONAL}screens/global-menu", {"changed": {"Build": "shut"}})
+    said = real.get(f"{PERSONAL}screens/global-menu").json()
+    assert (said["kept"], said["everywhere"]) == ({"Build": "shut"}, {"folded": "yes"})
+
+
+@pytest.mark.parametrize(
+    ("screen", "name", "of"),
+    [("knowledge", "tags", "document"), ("library", "tags", "library_file"),
+     ("queries", "tag", "query"), ("artifacts", "tags", None), ("graph", "tags", None),
+     ("search", "tags", None)],
+)  # fmt: skip
+def test_a_tag_is_there_as_long_as_its_screen_can_have_it(start, screen, name, of):
+    """A tag that only a query has is no tag of a document: Knowledge would open empty with it."""
+
+    def find(_session: Any, **params: Any) -> dict[str, Any]:
+        return {"artifacts": [{}] if params.get("type") in (None, "other") else []}
+
+    def counts(_session: Any, **params: Any) -> dict[str, Any]:
+        asked.append(params)
+        there = params.get("type") is None
+        return {"counts": [{"filter": "tag", "value": "a", "artifacts": 1}] if there else []}
+
+    asked: list[dict[str, Any]] = []
+    kept = {"artifacts.screen": {"kept": {name: "a,b"}}}
+    up = start({**kept, "artifacts.find": find, "artifacts.counts": counts})
+    said = up.browser.get(f"{ACME}screens/{screen}").json()
+    assert said["kept"] == ({} if of else {name: "a,b"})
+    finds = [params for _, op, params in up.session("acme").calls if op == "artifacts.find"]
+    assert {params.get("type") for params in [*finds, *asked]} == {of}
+
+
+def test_several_tags_are_looked_for_together(real):
+    note = {"title": "A note", "kind": "note", "text": "x"}
+    made = real.post(f"{ACME}documents/new", note).json()
+    tags = ["q1", "q2", "area/north"]
+    assert real.post(f"{ACME}artifacts/{made['id']}/tag", {"tags": tags}).status == 200
+    kept = {"tags": "q1,Q2,area,area/north"}
+    real.post(f"{ACME}screens/knowledge", {"changed": kept})
+    assert real.get(f"{ACME}screens/knowledge").json()["kept"] == kept
+    real.post(f"{ACME}screens/knowledge", {"changed": {"tags": "q1,gone one,area"}})
+    said = real.get(f"{ACME}screens/knowledge").json()
+    assert (said["kept"], [one["name"] for one in said["gone"]]) == (
+        {"tags": "q1,area"}, ["gone one"],
+    )  # fmt: skip
+
+
+# -- against the page's own table (`console/src/keeps.ts`, `console/tests/keeps.test.ts`) ----------
+
+KEPT = Path(__file__).parents[3] / "console" / "tests" / "kept.json"
+# the operation whose param says which values a filter can have, by the screen and the filter
+VALUES = {
+    "artifacts stage": ("artifacts.find", "stage"),
+    "artifacts status": ("artifacts.find", "status"),
+    "artifacts level": ("artifacts.find", "level"),
+    "designs stages": ("artifacts.set_stage", "stage"),
+    "designs level": ("docs.design_list", "level"),
+    "designs sort": ("docs.design_list", "sort"),
+    "graph level": ("artifacts.graph", "level"), "graph links": ("artifacts.link", "type"),
+    "knowledge stage": ("docs.list", "stage"), "knowledge status": ("docs.list", "status"),
+    "knowledge level": ("docs.list", "level"), "knowledge sort": ("docs.list", "sort"),
+    "projects kind": ("docs.start_project", "kind"),
+    "projects stage": ("artifacts.set_stage", "stage"),
+    "runs status": ("runs.list", "status"), "runs opened_by": ("runs.list", "opened_by"),
+    "search level": ("artifacts.search", "level"), "search stage": ("artifacts.search", "stage"),
+    "storage kind": ("storage.list", "kind"), "storage status": ("storage.list", "status"),
+    "storage classification": ("storage.create", "classification"),
+}  # fmt: skip
+
+
+def test_the_page_s_tests_have_what_the_server_knows_of_each_filter():
+    """`kept.json`: which filters the server looks after (`STILL`), and the values that each of the
+    others can have. `keeps.test.ts` holds the page's own table to it, both ways."""
+    asked = {op for op, _ in VALUES.values()}
+    of = {h.name: h for spec in MODULES for h in spec.handlers if h.name in asked}
+    takes = {
+        name: [
+            str(one)
+            for f in describe(of[op].params_cls)
+            if f.name == param
+            for one in f.choices or ()
+        ]
+        for name, (op, param) in VALUES.items()
+    }
+    assert all(takes.values())
+    told = {
+        "still": sorted(" ".join(one) for one in STILL),
+        "takes": takes | {"artifacts sort": list(SHOWN)},
+    }
+    if os.environ.get("TOFT_WRITE_ANSWERS"):
+        KEPT.write_text(json.dumps(told, indent=1) + "\n", encoding="utf-8", newline="\n")
+    assert json.loads(KEPT.read_text(encoding="utf-8")) == told

@@ -325,17 +325,19 @@ address for good, stop the console and delete `console.json`.
   a reload leaves the page you are on.
 - **A screen opens as you left it**, the next day too, in each level by itself: the filters you picked,
   its order, its columns, board or list. When a filter hides something, a line over the page says so
-  ("Opened as you left it: Status failed"), and **Show all of them** takes the filters off, as
-  **Clear filters** (`Alt`+`X`) does. An order and a view stay.
-  - *A link, a bookmark, back and a reload* show what they say, and nothing that was kept. Nor is what
-    they brought kept, until you pick something on the page.
+  ("Opened as you left it: Status failed"), and **Show all of them** (`Alt`+`X`) takes the filters off,
+  as **Clear filters** does. An order and a view stay.
+  - *A link, a bookmark, back and a reload* show what they say, and nothing that was kept. What they
+    brought is not kept either: only what you pick on the page is.
   - *What you type to find something* is never kept, and open tabs do not come back.
   - *A filter on something that is gone*, such as a tag that nothing has any more, is left out, and the
     line says which.
   - *A day is not kept.* The schedule opens with this week, or with this month when you left it as a
     month.
   - *What speaks of all of something shows all of it*: "All tasks" or "Sort now" on Today opens the list
-    without the filters you left there.
+    without the filters you left there, as a level's count in Global does.
+  - *When something else is writing in the level*, as a backup is, a pick may not be kept at once. Your page
+    goes by it all the same, and it is kept with the next thing you pick.
 - **The menu** opens with the groups you left open in that level. The button before **Back**, or
   `Ctrl`+`\`, folds it away, for every level, until you open it again; the key works inside a text too.
 - **Projects** (screen 24) lists the level's own projects: kind, stage, purpose, how the last lint

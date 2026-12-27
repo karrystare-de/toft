@@ -24,7 +24,7 @@ const BY_NAME: Record<string, readonly Act[]> = {
   'shell/LevelButton.vue: act': [...LEVELS, 'global'], 'shell/ArchivedLevels.vue: act': LEVELS.slice(1),
   'components/ConfirmBox.vue: by': ['confirm', 'yes'],
   // who has one of these names its act, and is read there
-  'components/KeyButton.vue: props.act': [], 'components/ChoiceRow.vue: props.act': [], 'components/CheckRow.vue: props.act': [],
+  'components/KeyButton.vue: act.value': [], 'components/ChoiceRow.vue: props.act': [], 'components/CheckRow.vue: props.act': [],
 }
 /** The acts of an expression, `now ? 'pin' : 'remove'`: all that can come of it. One that can't be read
  * here is refused, or no test would know of it before a page shows it. */

@@ -24,7 +24,7 @@ describe('a screen that was left with filters', () => {
     const page = await open('/l/acme/runs', kept({ status: 'failed', started: '7d', children: '1' }))
     expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual({ status: 'failed', started: '7d', children: '1' })
     expect(asked(page)).toEqual([{ status: 'failed', since: '7d', all: 'true' }])
-    expect(line(page)).toEqual(['Opened as you left it: Started Last 7 days · Status failedShow all of themEnter'])
+    expect(line(page)).toEqual(['Opened as you left it: Started Last 7 days · Status failedShow all of themAltX'])
     expect(page.all('main > *')[0]?.className).toBe('as-left')
     await page.click(page.button('Show all of them'))
     expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual({ children: '1' })
@@ -35,7 +35,7 @@ describe('a screen that was left with filters', () => {
   it('says it until each of those filters was changed by its reader, or taken off', async () => {
     const page = await open('/l/acme/runs', kept({ status: 'failed', module: 'db' }))
     await pick(page, 'etl')
-    expect(line(page)).toEqual(['Opened as you left it: Status failedShow all of themEnter'])
+    expect(line(page)).toEqual(['Opened as you left it: Status failedShow all of themAltX'])
     await pick(page, 'succeeded')
     expect(line(page)).toEqual([])
   })
@@ -61,6 +61,48 @@ describe('a screen that was left with filters', () => {
     expect(line(page, '.beside-page')).toHaveLength(1)
     await page.click(page.button('Show all of them'))
     expect(line(page, '.beside-page')).toEqual([])
+  })
+  it('shows all of them also with a word that was typed just before, and not looked for yet', async () => {
+    const page = await open('/l/acme/runs', kept({ status: 'failed' }))
+    await page.fill('Filter runs', 'orders')
+    await page.press('Alt+X')
+    await later(1000)
+    expect([line(page), location.search, asked(page).at(-1)]).toEqual([[], '', {}])
+    expect((page.the('input[type=search]', 'Filter runs') as HTMLInputElement).value).toBe('')
+  })
+  it('says it of those that a link on the page itself carries on, and of no other that the link brings', async () => {
+    const page = await open('/l/acme/runs', kept({ status: 'failed', module: 'db' }))
+    await page.click(page.the('a.running', ''))
+    expect([location.search, line(page)]).toEqual(['?status=running', []])
+    await pick(page, 'etl')
+    await later(1000)
+    expect(told(page).at(-1)).toMatchObject({ status: '', module: 'etl' }) // the link's own is not kept
+    close()
+    const again = await open('/l/acme/runs', kept({ status: 'running', module: 'db' }))
+    await again.click(again.the('a.running', ''))
+    expect([location.search, line(again)]).toEqual(['?status=running', ['Opened as you left it: Status runningShow all of themAltX']])
+    await pick(again, 'etl')
+    await later(1000)
+    expect(told(again).at(-1)).toMatchObject({ status: 'running', module: 'etl' })
+  })
+  it('has the key of “Clear filters” on the side that it is on, and leaves it to the page once it is gone', async () => {
+    const page = await open('/l/acme/runs', kept({ status: 'failed', module: 'db' }))
+    const holders = (of = '') => page.all(`${of} [aria-keyshortcuts="Alt+X"]`).map((button) => button.textContent?.replace(/\s+/g, ' ').trim())
+    expect(holders()).toEqual(['Show all of themAltX'])
+    expect(page.button('Clear filters').querySelector('.keys')?.classList.contains('focused')).toBe(true) // Enter, as any other
+    await page.press('Alt+J') // the same page beside it, with its own line
+    expect([holders('main'), holders('.beside-page')]).toEqual([['Show all of themAltX'], ['Show all of themAltX']])
+    page.the('main', '').focus()
+    await page.press('Alt+X')
+    expect([line(page), location.search, line(page, '.beside-page')]).toEqual([[], '', [expect.stringContaining('Status failed')]])
+    page.the('.beside-page', '').focus()
+    await page.press('Alt+X')
+    expect(line(page, '.beside-page')).toEqual([])
+    page.the('main', '').focus()
+    await page.click(page.the('main label', 'etl').querySelector('input') as HTMLElement)
+    expect(holders('main')).toEqual(['Clear filtersAltX'])
+    await page.press('Alt+X')
+    expect(location.search).toBe('')
   })
   it('the menu’s link of the screen one is on drops what was typed, and not what is kept', async () => {
     const page = await open('/l/acme/runs', kept({ status: 'failed' }))
@@ -132,6 +174,79 @@ describe('what is kept', () => {
   })
 })
 
+describe('what was picked and the server could not keep', () => {
+  const BUSY = refused(500, 'CATALOG_BUSY', 'locked', 'Wait.')
+  /** Another screen, and back. */
+  const again = async (page: Page) => {
+    await page.click(page.the('nav a', 'Vault'))
+    await page.click(page.the('nav a', 'Runs and jobs'))
+  }
+  it('is there all the same as long as the page is open, over what the server says, and goes with what is picked next', async () => {
+    const page = await open('/l/acme/runs', { ...kept({ status: 'failed', module: 'db' }), [`POST ${KEPT}`]: BUSY })
+    await page.click(page.button('Show all of them'))
+    await later(1000)
+    await again(page)
+    expect([location.search, line(page)]).toEqual(['', []])
+    await later(30_000)
+    await again(page)
+    expect(told(page)).toHaveLength(1) // not again and again by the clock, nor with each page
+    expect(page.all('[role=alert]')).toEqual([])
+    page.answers[`POST ${KEPT}`] = {}
+    await page.click(page.the('nav a', 'Vault'))
+    await page.press('Ctrl+\\')
+    await page.press('Ctrl+\\')
+    await later(1000)
+    expect(told(page, 'everywhere')).toEqual([{ folded: '' }])
+    expect(told(page)).toHaveLength(2)
+    expect(told(page).at(-1)).toEqual({ started: '', status: '', runtime: '', module: '', in_environment: '', opened_by: '' })
+    page.answers[KEPT] = { kept: { status: 'success' }, names: {}, gone: [] } // as another window picked since
+    await page.click(page.the('nav a', 'Runs and jobs'))
+    expect(location.search).toBe('?status=success')
+  })
+  it('is nothing that another window, or a later pick here, has changed since', async () => {
+    let answer: (said: object) => void = () => undefined
+    const page = await open('/l/acme/runs', { ...ANSWERS, [`POST ${KEPT}`]: () => new Promise((done) => { answer = done }) })
+    await pick(page, 'failed')
+    await later(1000)
+    await pick(page, 'succeeded') // while the first is on its way
+    await later(1000)
+    expect(told(page)).toHaveLength(1) // one after the other
+    answer({})
+    await settled()
+    expect(told(page).map((one) => (one as { status?: string }).status)).toEqual(['failed', 'success'])
+    answer(BUSY) // it has the first, and not the second
+    await settled()
+    page.answers[KEPT] = { kept: { status: 'failed' }, names: {}, gone: [] }
+    await again(page)
+    expect(location.search).toBe('?status=success')
+  })
+  it('is all of an archived level: its page goes by what was picked on it, and by “Show all of them”', async () => {
+    const start = { ...START, levels: [...START.levels, level('old', 4, null, { status: 'archived' })] }
+    const runs = '/api/levels/old/screens/runs'
+    const page = await open('/l/old/runs', { ...ANSWERS, '/api/start': start, '/api/levels/old/runs/counts': COUNTED, [runs]: { kept: {}, names: {}, gone: [] } })
+    await pick(page, 'failed')
+    await later(1000)
+    await again(page)
+    expect([location.search, line(page)]).toEqual(['?status=failed', ['Opened as you left it: Status failedShow all of themAltX']])
+    page.answers[runs] = { kept: { status: 'failed', children: '1' }, names: {}, gone: [] } // from before it was archived
+    await page.click(page.button('Show all of them'))
+    await again(page)
+    expect([location.search, line(page)]).toEqual(['?children=1', []])
+    await page.press('Ctrl+\\') // which Personal keeps
+    await later(1000)
+    expect(told(page, 'everywhere')).toHaveLength(1)
+    expect(told(page)).toEqual([])
+  })
+  it('stays out of what is said to be gone', async () => {
+    const GONE = kept({}, { gone: [{ filter: 'module', value: 'etl', name: 'etl', why: 'gone' }] })
+    const page = await open('/l/acme/runs', { ...GONE, [`POST ${KEPT}`]: BUSY })
+    expect(line(page)[0]).toContain('Module etl is left out')
+    await later(1000)
+    await again(page)
+    expect(line(page)).toEqual([]) // said once
+  })
+})
+
 describe('what wins over what was kept', () => {
   it('is Back, Forward, a reload and a tab that is gone back to', async () => {
     const page = await open('/l/acme/runs', ANSWERS)
@@ -158,6 +273,47 @@ describe('what wins over what was kept', () => {
     close()
     const again = await open('/l/acme/runs?status=failed', kept({ status: 'failed' }), {}, undefined, step)
     expect(line(again)).toHaveLength(1)
+  })
+  it('and the line with it: by Back, in a tab and a level that are gone back to, and beside the page', async () => {
+    const page = await open('/l/acme/runs', kept({ status: 'failed' }))
+    const stands = (pane?: string) => expect(line(page, pane), location.pathname + location.search).toEqual(['Opened as you left it: Status failedShow all of themAltX'])
+    stands()
+    await page.click(page.the('nav a', 'Vault'))
+    expect(line(page)).toEqual([])
+    history.back()
+    await settled()
+    stands()
+    await page.press('Alt+A') // the same page in a new tab
+    stands()
+    await page.click(page.the('nav a', 'Vault'))
+    await page.press('Alt+PageUp')
+    stands()
+    await page.press('Alt+3')
+    await page.press('Alt+2')
+    stands()
+    await page.press('Alt+J')
+    await later(500)
+    stands('.beside-page')
+  })
+  it('and no line of what a link brought, wherever it is gone back to', async () => {
+    const page = await open('/l/acme/runs?status=failed', ANSWERS)
+    await page.press('Alt+A')
+    await page.press('Alt+J')
+    await later(500)
+    await page.press('Alt+3')
+    await page.press('Alt+2')
+    expect([location.search, page.all('.as-left')]).toEqual(['?status=failed', []])
+    await pick(page, 'etl') // and it is still not its reader's
+    await later(1000)
+    expect(told(page)).toEqual([expect.objectContaining({ status: '', module: 'etl' })])
+  })
+  it('a page that opened with nothing kept is reloaded as it is, though another window has picked since', async () => {
+    await open('/l/acme/runs', ANSWERS)
+    const step = history.state as object
+    expect(step).not.toHaveProperty('came')
+    close()
+    const again = await open('/l/acme/runs', kept({ status: 'failed' }), {}, undefined, step)
+    expect([location.search, line(again), asked(again)]).toEqual(['', [], [{}]])
   })
   it('an open page stays when another one picks', async () => {
     const page = await open('/l/acme/runs', kept({ status: 'failed' }))
@@ -253,6 +409,27 @@ describe('what is gone since', () => {
     await open('/l/acme/tasks', { [tasks]: { kept: { due: 'late' }, names: {}, gone: [] } })
     expect(location.search).toBe('?due=late')
   })
+  it.each([
+    ['artifacts', { sort: 'colour', type: 'dataset' }, 'Order colour is left out: this screen has no such order any more.', { type: 'dataset' }],
+    ['knowledge', { sort: 'colour', stage: 'polished', tags: 'q3' }, 'Stage polished is left out: this screen has no such filter any more.', { tags: 'q3' }],
+    ['designs', { sort: 'colour', stages: 'building,polished', show: 'gantt' }, 'Stage polished is left out', { stages: 'building' }],
+    ['designs', { show: 'gantt' }, 'View gantt is left out: this screen has no such view any more.', {}],
+    ['graph', { links: 'glues,explains', level: 'team' }, 'Link type glues is left out', { links: 'explains' }],
+    ['runs', { status: 'melted', opened_by: 'robot' }, 'Status melted is left out', {}],
+    ['storage', { classification: 'secretish', kind: 'lake' }, 'Classification secretish is left out', { kind: 'lake' }],
+  ])('of %s never opens a page that the server refuses: %o', async (screen, kept, words, rest) => {
+    const page = await open(`/l/acme/${screen}`, { [`/api/levels/acme/screens/${screen}`]: { kept, names: {}, gone: [] } })
+    expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual(rest)
+    expect(line(page)[0]).toContain(words)
+    await later(1000)
+    const changed = Object.fromEntries(Object.entries(kept).filter(([name, value]) => (rest as Record<string, string>)[name] !== value).map(([name]) => [name, (rest as Record<string, string>)[name] ?? '']))
+    expect(told(page, screen)).toEqual([changed])
+  })
+  it('is no matter of an address that somebody typed: that goes as it is', async () => {
+    const page = await open('/l/acme/artifacts?sort=colour&stage=polished', {})
+    expect([location.search, line(page)]).toEqual(['?sort=colour&stage=polished', []])
+    expect(page.of('/acme/artifacts').at(0)?.query).toMatchObject({ sort: 'colour', stage: 'polished' })
+  })
   it('says so also when nothing else was kept', async () => {
     const page = await open('/l/acme/runs', kept({}, { gone: [{ filter: 'module', value: 'etl', name: 'etl', why: 'gone' }] }))
     expect(line(page)).toEqual(['Module etl is left out: nothing here has it any more.'])
@@ -266,10 +443,25 @@ describe('every other screen', () => {
       '/api/levels/acme/screens/artifacts': { kept: { type: 'dataset', sort: 'name', columns: 'type' }, names: {}, gone: [] },
     })
     expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual({ type: 'dataset', sort: 'name', columns: 'type' })
-    expect(line(page)).toEqual(['Opened as you left it: Type datasetShow all of themEnter'])
+    expect(line(page)).toEqual(['Opened as you left it: Type datasetShow all of themAltX'])
     await page.click(page.button('Clear filters'))
     expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual({ sort: 'name', columns: 'type' })
     expect(page.all('main button').map((e) => e.textContent)).not.toContain('Clear filters')
+  })
+  it('“Clear filters” takes back all that hides something, and leaves where in the screen one is, and what is looked for', async () => {
+    const page = await open('/l/acme/graph?near=01J&depth=2&kinds=note&linked=true', {})
+    await page.press('Alt+X')
+    expect(location.search).toBe('?near=01J&depth=2')
+    close()
+    const search = await open('/l/acme/search?type=query&kind=note&tags=q3&level=tenant&stage=building&since=7d&unsorted=true&sort=newest', {}, { text: 'orders' })
+    await search.press('Alt+X')
+    expect([location.search, history.state.typed]).toEqual(['?sort=newest', { text: 'orders' }])
+    close()
+    const left = await open('/l/acme/search', { '/api/levels/acme/screens/search': { kept: { type: 'query', sort: 'newest' }, names: {}, gone: [] } })
+    await left.type('Search', 'orders')
+    expect(line(left)).toHaveLength(1)
+    await left.press('Alt+X') // the line's: all that has the word
+    expect([line(left), location.search, history.state.typed]).toEqual([[], '?sort=newest', { text: 'orders' }])
   })
   it('keeps the view and the filters that a saved view shows once it is pressed, and what its reader opens from Ctrl+K not', async () => {
     const view = { name: 'Mine', filter: { type: 'query', text: 'orders' }, columns: ['name', 'type'], sort: 'name', pinned: true, artifacts: 1 }
@@ -290,15 +482,15 @@ describe('every other screen', () => {
   it('says what an id is the id of, also when the page is reloaded', async () => {
     const answers = { [tasks]: { kept: { initiative: 'i1', show: 'list' }, names: { initiative: 'Migrate billing' }, gone: [] } }
     const page = await open('/l/acme/tasks', answers)
-    expect(line(page)).toEqual(['Opened as you left it: Initiative Migrate billingShow all of themEnter'])
+    expect(line(page)).toEqual(['Opened as you left it: Initiative Migrate billingShow all of themAltX'])
     expect(JSON.stringify(history.state)).not.toContain('billing')
     const step = history.state as object
     close()
     const again = await open('/l/acme/tasks?initiative=i1&show=list', answers, {}, undefined, step)
-    expect(line(again)).toEqual(['Opened as you left it: Initiative Migrate billingShow all of themEnter'])
+    expect(line(again)).toEqual(['Opened as you left it: Initiative Migrate billingShow all of themAltX'])
     close()
     const other = await open('/l/acme/tasks?initiative=i1&show=list', {}, {}, undefined, step) // it is kept no more, and still hides
-    expect(line(other)).toEqual(['Opened as you left it: Initiative pickedShow all of themEnter'])
+    expect(line(other)).toEqual(['Opened as you left it: Initiative pickedShow all of themAltX'])
   })
   it('shows all of a library that files were added to, whatever it was left with', async () => {
     const page = await open('/l/acme/library', { '/api/levels/acme/screens/library': { kept: { type: 'pdf' }, names: {}, gone: [] } })
@@ -358,6 +550,48 @@ describe('the menu', () => {
     await later(1000)
     expect(told(page, 'menu')).toEqual([{ Home: '', Build: '' }]) // as they are by default
     await page.click(page.the('nav a', 'Vault'))
+    expect(page.of('/screens/menu')).toHaveLength(1)
+  })
+  it('that is told late comes when it is told, and is asked for no more', async () => {
+    let answer: (said: object) => void = () => undefined
+    const page = await open('/l/acme/runs', { ...ANSWERS, '/api/levels/borealis/screens/menu': () => new Promise((done) => { answer = done }) })
+    await page.press('Alt+3')
+    await later(1600)
+    expect([location.pathname, isOpen(page, 'Work', 'Build')]).toEqual(['/l/borealis/runs', [false, true]])
+    answer({ kept: { Work: 'open', Build: 'shut' }, everywhere: {} })
+    await settled()
+    expect(isOpen(page, 'Work', 'Build')).toEqual([true, false])
+    await page.click(page.the('nav a', 'Vault'))
+    expect(page.of('/borealis/screens/menu')).toHaveLength(1)
+  })
+  it('stays as it is once its reader has turned a group, whatever is told late', async () => {
+    let answer: (said: object) => void = () => undefined
+    const page = await open('/l/acme/runs', { ...ANSWERS, '/api/levels/borealis/screens/menu': () => new Promise((done) => { answer = done }) })
+    await page.press('Alt+3')
+    await later(1600)
+    await turn(page, 'Build')
+    await later(1000)
+    expect(told(page, 'menu')).toEqual([{ Build: 'shut' }])
+    answer({ kept: { Work: 'open' }, everywhere: { folded: 'yes' } })
+    await settled()
+    expect(isOpen(page, 'Work', 'Build')).toEqual([false, false]) // nothing opens under its reader's hand
+  })
+  it('stays folded though the menu of a level, asked for before, says that it was not', async () => {
+    let answer: (said: object) => void = () => undefined
+    const page = await open('/l/acme/runs', { ...ANSWERS, '/api/levels/borealis/screens/menu': () => new Promise((done) => { answer = done }) })
+    await page.press('Alt+3')
+    await page.press('Ctrl+\\')
+    await later(1000)
+    expect(told(page, 'everywhere')).toEqual([{ folded: 'yes' }])
+    answer({ kept: {}, everywhere: {} })
+    await settled()
+    expect([location.pathname, page.all('nav')]).toEqual(['/l/borealis/runs', []])
+  })
+  it('of a console that can’t say is as it is by default, and is not asked for with each page', async () => {
+    const page = await open('/l/acme/runs', { ...ANSWERS, '/api/levels/acme/screens/menu': refused(500, 'INTERNAL', 'no', 'Look.') })
+    expect(isOpen(page, 'Home', 'Build')).toEqual([false, true])
+    await page.click(page.the('nav a', 'Vault'))
+    await page.click(page.the('nav a', 'Runs and jobs'))
     expect(page.of('/screens/menu')).toHaveLength(1)
   })
   it('of a level is its own, and Global’s is another', async () => {

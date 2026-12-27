@@ -5,28 +5,40 @@ personal's what every level shares: whether the menu is folded.
 **A filter on what is gone is left out here**, before the page asks for its list with it: a tag that
 nothing has any more, an initiative that was put away, a kind that an update took away. The page
 says which (`gone`), and drops it from what is kept. What can't be told is not gone: it stays, and
-the list says what is wrong with it.
+the list says what is wrong with it. So does what is not found while personal is left out, as after
+an update until Personal is opened: it may be a tag, or a thing, that only personal has.
+
+**None of it is worth waiting for** what another process has locked (`WAIT_MS`): the level's next
+lists would wait with it. The open page still knows what it could not have kept.
 
 A filter that holds an id says what that is called (`names`), so the page can say it at once."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from typing import Any
 
 from toft.console.screens.base import Action, Asked, Report, Route
+from toft.core.catalog import brief_waits
 from toft.core.errors import HandlerError
 from toft.core.personal import PERSONAL
+from toft.dispatch.named import refuse_unread
 
 EVERYWHERE = "everywhere"  # the screen, in personal, of what every level shares
 MENUS = ("menu", "global-menu")  # a level's, and Global's, which personal has
 NONE = "none"  # as an initiative: in none
+WAIT_MS = 100  # for a catalog that another process has locked, not the 5 s of a change
 
 type Went = str | None  # why a thing is gone: `gone`, or `archived`; None while it is there
 
 
 def left(asked: Asked) -> Report:
     """What the screen was left with, without what is gone since, and what that was."""
+    with brief_waits(WAIT_MS):
+        return _left(asked)
+
+
+def _left(asked: Asked) -> Report:
     screen = asked.path["screen"]
     kept = asked.read("artifacts.screen", screen=screen)["kept"]
     if screen in MENUS:
@@ -50,9 +62,9 @@ def left(asked: Asked) -> Report:
 
 def keep(asked: Action) -> Report:
     """Keep what changed on the screen, by its name; an empty value is the default."""
-    return asked.do(
-        "artifacts.keep_screen", from_cli=False, screen=asked.path["screen"], **asked.given
-    )
+    screen = asked.path["screen"]
+    with brief_waits(WAIT_MS):
+        return asked.do("artifacts.keep_screen", from_cli=False, screen=screen, **asked.given)
 
 
 def _shared(asked: Asked) -> dict[str, str]:
@@ -71,13 +83,18 @@ def _shared(asked: Asked) -> dict[str, str]:
 type Still = Callable[[Asked, str], tuple[str, list[Report], str | None]]
 
 
-def _each(why: Callable[[Asked, str], Went]) -> Still:
-    """Of a filter that holds one value or several, split by commas."""
+def _each(
+    why: Callable[[Asked, str], Went], some: Callable[[Asked], Container[str]] | None = None
+) -> Still:
+    """Of a filter that holds one value or several, split by commas. `some`: many that are there, by
+    one question, so that of several only the others are asked for one by one."""
 
     def still(asked: Asked, value: str) -> tuple[str, list[Report], None]:
         there, gone = [], []
-        for one in filter(None, value.split(",")):
-            if (went := why(asked, one)) is None:
+        named = [one for one in value.split(",") if one]
+        known = some(asked) if some is not None and len(named) > 1 else ()
+        for one in named:
+            if one in known or (went := why(asked, one)) is None:
                 there.append(one)
             else:
                 gone.append({"value": one, "name": one, "why": went})
@@ -86,14 +103,31 @@ def _each(why: Callable[[Asked, str], Went]) -> Still:
     return still
 
 
+def _gone(asked: Asked) -> Went:
+    """Of what was looked for and not found: it is gone, unless personal may have it, which was left
+    out: that is an error here, as `left` takes those."""
+    refuse_unread(asked.warnings)
+    return "gone"
+
+
+EVERY = {"status": "all", "level": "all"}  # of any status, here or in personal
+
+
 def _found(asked: Asked, **by: Any) -> Went:
-    """Whether any artifact is found so, of any status, here or in personal."""
-    said = asked.read("artifacts.find", from_cli=False, status="all", level="all", limit=1, **by)
-    return None if said["artifacts"] else "gone"
+    """Whether any artifact is found so."""
+    said = asked.read("artifacts.find", from_cli=False, limit=1, **EVERY, **by)
+    return None if said["artifacts"] else _gone(asked)
 
 
 def _tag(type_: str | None = None) -> Still:
-    return _each(lambda asked, tag: _found(asked, type=type_, tags=[tag]))
+    """Of 20,000 artifacts a tag that few have takes 0.1 s to find, and the most used ones 0.04 s
+    all together: a page waits 0.3 s."""
+
+    def used(asked: Asked) -> set[str]:
+        said = asked.read("artifacts.counts", from_cli=False, type=type_, **EVERY)
+        return {one["value"] for one in said["counts"] if one["filter"] == "tag"}
+
+    return _each(lambda asked, tag: _found(asked, type=type_, tags=[tag]), used)
 
 
 def _types(asked: Asked) -> set[str]:
@@ -113,7 +147,8 @@ def _kind_or_type(asked: Asked, value: str) -> Went:
 
 
 def _document_kind(asked: Asked, value: str) -> Went:
-    return None if value in {one["name"] for one in asked.read("docs.kinds")["kinds"]} else "gone"
+    kinds = asked.read("docs.kinds")["kinds"]
+    return None if value in {one["name"] for one in kinds} else _gone(asked)
 
 
 def _captured_as(asked: Asked, value: str) -> Went:
@@ -123,7 +158,7 @@ def _captured_as(asked: Asked, value: str) -> Went:
 
 def _project(asked: Asked, value: str) -> Went:
     projects = asked.read("docs.design_list", limit=1)["projects"]
-    return None if value in {one["name"] for one in projects} else "gone"
+    return None if value in {one["name"] for one in projects} else _gone(asked)
 
 
 def _doctor(asked: Asked, value: str) -> Went:
@@ -136,7 +171,7 @@ def _initiative(asked: Asked, value: str) -> tuple[str, list[Report], str | None
     one = asked.read("artifacts.named", ids=[value])["artifacts"][0]
     if one["status"] == "active":
         return value, [], one["name"]
-    why = "gone" if one["status"] == "missing" else "archived"
+    why = _gone(asked) if one["status"] == "missing" else "archived"
     return "", [{"value": value, "name": one["name"], "why": why}], None
 
 

@@ -4,9 +4,10 @@
 // filters, or taken it off, and says once what it was left with and is gone by now.
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { clearedOn, type Gone, goneOn, leftOf, names, pickedOn } from '../asleft'
+import { type Gone, goneOn, leftOf, names, showAll } from '../asleft'
 import KeyButton from '../components/KeyButton.vue'
 import { keepsAt, saidOf } from '../keeps'
+import { useOverPage } from '../keys'
 import { cameTo } from '../looking'
 
 const route = useRoute()
@@ -35,17 +36,11 @@ const gone = computed(() => went.value.flatMap(({ filter, value, name, why }: Go
   if (!at.value) return []
   const said = saidOf(at.value.keeps, filter, value, at.value.level, () => name ?? '')
   const thing = `${said.name} ${said.value}`.trim()
-  const because = why === 'lapsed' ? 'this screen has no such filter any more' : why === 'archived' ? 'it is archived' : name === null ? 'it is gone' : 'nothing here has it any more'
+  const because = why === 'lapsed' ? `this screen has no such ${filter in at.value.keeps.hides ? 'filter' : said.name.toLowerCase()} any more` : why === 'archived' ? 'it is archived' : name === null ? 'it is gone' : 'nothing here has it any more'
   return [`${thing} is left out: ${because}.`]
 }))
 
-function showAll(): void {
-  const all = Object.fromEntries(Object.entries(route.query).map(([name, value]) => [name, String(value)]))
-  const cleared = clearedOn(route.path, Object.keys(all))
-  const query = Object.fromEntries(Object.entries(all).filter(([name]) => !cleared.includes(name)))
-  const step = pickedOn(router, Object.fromEntries(cleared.map((name) => [name, ''])), query)
-  void router.push({ path: route.path, query, state: { typed: {}, ...step }, force: true })
-}
+useOverPage(() => (on.value.length ? 'clearFilters' : null))
 </script>
 
 <template>
@@ -53,7 +48,7 @@ function showAll(): void {
     <span v-for="said in gone" :key="said">{{ said }}</span>
     <template v-if="on.length">
       <span class="grow">Opened as you left it: <template v-for="({ filter, name, value }, n) in on" :key="filter">{{ n ? ' · ' : '' }}{{ name }} <b>{{ value }}</b></template></span>
-      <KeyButton alike small @press="showAll">Show all of them</KeyButton>
+      <KeyButton act="clearFilters" small @press="showAll(router)">Show all of them</KeyButton>
     </template>
   </div>
 </template>

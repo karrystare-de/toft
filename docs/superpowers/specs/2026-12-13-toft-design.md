@@ -8880,8 +8880,13 @@ criteria of the tickets that were still open.
   *(ticket 135)*
   - **What hides something is said.** A screen that opens with a kept filter says over its page, at any
     width, that it is as it was left, by which filters, and has a button that shows all. The line stands
-    until its reader has changed or taken off each of them. "Clear filters" is one rule for every screen: the filters go, an order and
-    a view stay.
+    until its reader has changed or taken off each of them: also in a tab, beside the page, by Back, and
+    where a link of the page itself carries the filter on, as a module of Tools does. "Clear filters" is
+    one rule for every screen: the filters go, an order and a view stay.
+  - *(call)* **While the line stands, its button has the key of "Clear filters"** (Alt+X), on every screen
+    alike, also on one that has no such button or shows none while its list is empty. The page's own button
+    has the key again once the line is gone. It empties the field of typed words too, but for Search,
+    whose page is of those words.
   - **An address wins, whole.** One with a filter in it opens with that alone, and so does a step back
     or forward, a reload, a tab, and a link that looks for something typed. What a link brought is not
     kept: only what is picked on the page is. A saved view that is pressed on the list is picked.
@@ -8889,18 +8894,28 @@ criteria of the tickets that were still open.
     1.5 s the first time. So its list is asked for once, with the filters. Showing what the page
     remembered and putting it right afterwards was tried: with 100,000 runs it shows the address 35 ms
     sooner and the rows no sooner, it asks twice after another tab picked, and it can't know what is gone.
-    An answer that is late changes nothing on the page that is open.
+    An answer that is late changes nothing on the page that is open. The menu's is taken when it comes,
+    unless its reader has opened or closed a group meanwhile.
+  - *(call)* **A pick is kept without a word, or later.** Another process may have the level's catalog, as a
+    backup or a long write does: the page waits 0.1 s for it, says nothing, and goes by what was picked for
+    as long as it is open. That goes again with the next thing that is picked, and never by the clock. What
+    is picked in an archived level counts in the open page alone.
   - **A filter on what is gone is left out,** and the line says which: a tag that nothing has any more,
-    an initiative that was archived, a choice that the screen has no more since an update. It is kept
-    no longer.
+    an initiative that was archived, a choice, an order or a view that the screen has no more since an
+    update. It is kept no longer. A tag or a kind that only Personal may have is not called gone while
+    Personal can't be read. What somebody typed into the address is not looked at: the server refuses it, as
+    before.
   - *(call)* **A day is not kept.** The schedule opens with today's week, or today's month when it was
     left as a month, and Global's trends without the month, week or day that was looked into: what was
     last week's would hide today. A page of one thing, and Today, the weekly review and Templates, which
     have no filter, keep nothing.
-  - *(call)* **A link that speaks of all shows all:** "All tasks", "Sort now", a count of what waits, and
-    a capture that was just saved open their list without what was kept. The menu, "back to the list" and
-    the schedule open as they were left.
-  - *(call)* It is in the level's own artifacts catalog, so a backup has it and a purge takes it. No
+  - *(call)* **A link that speaks of all shows all:** "All tasks", "Sort now", a count of what waits, each
+    level's count in Global, a file that was just added and a capture that was just saved open their list
+    without what was kept. The menu, a screen's own tabs, "back to the list" and the schedule open as they
+    were left. Every way to a list stands in one table of `console/tests/keeps.test.ts`, with its reason
+    where it opens as left.
+  - *(call)* It is in the level's own artifacts catalog, so a backup has it, and it goes with the level's
+    folder. A level keeps 60 screens at most, with a refusal of its own past that. No
     promote and no copy into another level reads it. An archived level keeps nothing new. A browser's
     storage was refused, as it outlives the level and goes in no backup; so was a list in the tenants'
     settings, which each change there would write again.

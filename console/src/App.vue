@@ -185,10 +185,12 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
       <OlderPage />
       <NotAnswered />
       <LeftOut />
-      <AsLeft v-if="start && known" />
       <template v-if="start">
-        <!-- made anew for each tab, level and page, so nothing of one stays for another -->
-        <PageKeys v-if="known" ref="mainRows" :here="() => !inSide()" :pane="() => main"><RouterView :key="`${current?.id} ${route.path}`" /></PageKeys>
+        <PageKeys v-if="known" ref="mainRows" :here="() => !inSide()" :pane="() => main">
+          <AsLeft />
+          <!-- made anew for each tab, level and page, so nothing of one stays for another -->
+          <RouterView :key="`${current?.id} ${route.path}`" />
+        </PageKeys>
         <section v-else class="page">
           <EmptyState :title="`There is no level ${visible(level ?? '')}`">
             <span>It may have been removed. Make a tenant with <TypedCommand command="tenant create NAME" />, or open one of these:</span>

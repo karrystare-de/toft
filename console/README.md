@@ -198,14 +198,21 @@ Its server part comes first: "Add a screen" in the server's README. Then:
      // kept, and named as the page opens. Give the words of every value: one that is not here is taken
      // for a choice the page has no more, and left out. For names of the level's own, give a function.
      hides: { type: ['Type', { soup: 'Soups' }], tag: ['Tag', visible] },
-     looks: ['sort'],                              // kept; "Clear filters" leaves it
+     looks: { sort: ['newest'] },                  // kept, with each value it can have; "Clear filters" leaves it
      // links: only a link sets it, so it is not kept; places: where in the page one is, as a tab or a day
    },
    ```
 
    When a filter names a thing of the level, as a tag or an initiative, it gets a line in `STILL` of the
-   server's `screens/asleft.py` too: one that is gone would hide everything. Words that are typed are
+   server's `screens/asleft.py` too: one that is gone would hide everything. `tests/kept.json` has those lines
+   and the values that the server takes, for `keeps.test.ts` to compare: write it anew with
+   `TOFT_WRITE_ANSWERS=1 uv run pytest tests/unit/console/test_asleft.py`. Words that are typed are
    in no list. A page with no filter goes into `KEEPS_NOTHING` with the reason.
+
+   While the line over a page says what is hidden, its button has `clearFilters`, and yours with the same act
+   shows no key (`useOverPage` in `keys.ts`). A page that has typed words elsewhere than in `useFilters` empties
+   them with `useAllShown`. A link to a list says `asItIs(pageIn(…))` when it speaks of all there is, or how many
+   that are; any other gets its place in the table `AS_LEFT` of `keeps.test.ts`.
 
    The server answers `{rows, more}`, 50 rows or so at a time. `tests/parts.test.ts` has such a
    screen whole. A filter by text goes by one rule in both: `holds(row.name, wordsOf(text))` in a
