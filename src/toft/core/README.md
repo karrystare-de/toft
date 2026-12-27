@@ -554,7 +554,10 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
   moment, the process that has just moved a new catalog in), an open waits for it, for 2 seconds
   at most. SQLite alone would open it to read only, and say nothing until a write fails; its
   `BEGIN IMMEDIATE` would keep nobody out. `held_to_write(path)` is that wait, for core code that
-  opens a catalog with `sqlite3.connect` itself, as a backup does (`one_moment`).
+  opens a catalog with `sqlite3.connect` itself, as a backup does (`one_moment`). A process that
+  was killed maps the catalog's `-shm` file for some milliseconds after its locks are gone, and
+  SQLite refuses whoever opens the catalog in that time: an open waits for that too
+  (`once_it_died`), as long, or as long as `brief_waits` says.
 - **A catalog that a restore replaced.** A backup's copy takes the catalog's place, and the
   tenant's `temp/` and whatever runs stay as they are. A catalog with rows about those (what is
   in the trash, which sessions are open, which runs still run) defines `carry_over(today)`: it

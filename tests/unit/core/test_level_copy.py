@@ -33,7 +33,7 @@ from toft.core.level_copy import (
     put_back,
 )
 
-from .conftest import READ, SHARE_READ, held_by_another
+from .conftest import READ, SHARE_READ, held_by_another, still_mapped
 
 WINDOWS = sys.platform == "win32"
 NONE = Skips()
@@ -1110,6 +1110,32 @@ def test_a_catalog_someone_holds_for_a_moment_is_settled_and_not_called_damaged(
     assert [p.name for p in path.parent.iterdir()] == ["notes.sqlite"]  # one file
     with contextlib.closing(sqlite3.connect(path)) as con:
         assert con.execute("SELECT x FROM t").fetchall() == [(7,)]
+
+
+@pytest.mark.skipif(not WINDOWS, reason="Windows empties no file that is mapped")
+@pytest.mark.parametrize("act", ["copied", "settled"])
+def test_a_catalog_of_a_process_that_is_just_dying_is_waited_for(tmp_path, act):
+    folder, copy = tmp_path / "catalogs", tmp_path / "copy"
+    copy.mkdir()
+    left_in_its_wal_file(folder / "notes.sqlite")
+    with still_mapped(folder / "notes.sqlite") as mapped:
+        threading.Timer(0.1, mapped.close).start()
+        if act == "copied":
+            copy_catalog(folder, "notes", copy)
+        else:
+            level_copy.settle_catalog(folder, "notes")
+    made = copy if act == "copied" else folder
+    with contextlib.closing(sqlite3.connect(made / "notes.sqlite")) as con:
+        assert con.execute("SELECT x FROM t").fetchall() == [(7,)]
+
+
+@pytest.mark.skipif(not WINDOWS, reason="Windows empties no file that is mapped")
+def test_a_catalog_that_stays_mapped_is_not_called_damaged(tmp_path, monkeypatch):
+    monkeypatch.setattr(catalog, "DENIED_S", 0.05)
+    left_in_its_wal_file(tmp_path / "catalogs/notes.sqlite")
+    with still_mapped(tmp_path / "catalogs/notes.sqlite"), pytest.raises(HandlerError) as refused:
+        copy_catalog(tmp_path / "catalogs", "notes", tmp_path)
+    assert refused.value.code == "CATALOG_UNAVAILABLE" and "aside" not in refused.value.hint
 
 
 @pytest.mark.skipif(not WINDOWS, reason="Windows' sharing modes")

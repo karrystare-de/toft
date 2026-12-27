@@ -61,7 +61,14 @@ DELTA_LOG, LAST_CHECKPOINT = "_delta_log", "_last_checkpoint"
 RUNTIME_TOML = "runtime.toml"
 UNREADABLE = frozenset({"CATALOG_CORRUPT", "CATALOG_TOO_NEW"})  # no toft here reads it again
 # what SQLite says of a file that another program holds, or that this user may not open: no damage
-_REFUSED = frozenset({sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY, sqlite3.SQLITE_IOERR_LOCK})
+_REFUSED = frozenset(
+    {
+        sqlite3.SQLITE_CANTOPEN,
+        sqlite3.SQLITE_READONLY,
+        sqlite3.SQLITE_IOERR_LOCK,
+        sqlite3.SQLITE_IOERR_TRUNCATE,  # its -shm file, which another process maps
+    }
+)
 REBUILT = frozenset({".venv", "node_modules", "__pycache__"})  # in a project: its tools make them
 _WINDOWS = sys.platform == "win32"
 _FULL = (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
@@ -203,7 +210,8 @@ def _lock_all(writers: Mapping[Path, sqlite3.Connection]) -> list[sqlite3.Connec
         locked: list[sqlite3.Connection] = []
         for path, writer in wanted.items():
             try:
-                _attempt(path, partial(writer.execute, "BEGIN IMMEDIATE"))
+                begin = partial(writer.execute, "BEGIN IMMEDIATE")
+                _attempt(path, partial(catalog.once_it_died, begin))
             except HandlerError as exc:
                 if exc.code != "CATALOG_BUSY":
                     raise
@@ -271,7 +279,7 @@ def settle_catalog(folder: Path, name: str) -> CatalogCopy:
     CATALOG_CORRUPT when it is damaged, or fails SQLite's own test; CATALOG_UNAVAILABLE when it
     can't be opened."""
     path = folder / f"{name}{SUFFIX}"
-    return _described(path, _attempt(path, partial(_one_file, path)))
+    return _described(path, _attempt(path, partial(catalog.once_it_died, partial(_one_file, path))))
 
 
 def _one_file(path: Path) -> int:

@@ -5,6 +5,7 @@ program holds open, and stand-ins for the DuckDB pieces `toft.core.sql` and `tof
 from __future__ import annotations
 
 import contextlib
+import mmap
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
@@ -34,6 +35,16 @@ def seed() -> Callable[..., Path]:
     with their folders, as `tenant.create` leaves them, without the tenants module. Gives
     TOFT_HOME."""
     return _seed
+
+
+@contextlib.contextmanager
+def still_mapped(path: Path) -> Iterator[mmap.mmap]:
+    """The -shm file of the catalog at `path` as a process that was killed a moment ago leaves it
+    on Windows: its locks are gone, and its memory still maps the file, so nobody may empty it."""
+    with open(f"{path}-shm", "w+b") as shm:
+        shm.truncate(32768)
+        with mmap.mmap(shm.fileno(), 32768) as mapped:
+            yield mapped
 
 
 @contextlib.contextmanager
