@@ -296,14 +296,15 @@ describe('the page of a project', () => {
     expect(status).toContain('no venv yet: Sync makes it')
     expect(status).toContain('no uv.lock yet')
     expect(status).toContain('NOT_LOCKED')
+    expect(status).toContain('Newer releases: never asked')
+    expect(textOf(card(page, 'Secrets it asks for'))).toContain('It asks for none.')
+    expect(page.shown).not.toMatch(/\bnull\b|undefined|NaN/)
     close()
     const torn = { code: 'BAD_PROJECT', message: "the project's uv.lock: is not valid TOML", hint: 'Mend it.' }
     const { page: other } = await show({ ...BARE, warnings: [torn] } as Project)
     expect(textOf(card(other, 'Status'))).toContain('its uv.lock can’t be read')
     expect(textOf(card(other, 'Status'))).not.toContain('no uv.lock yet')
-    expect(status).toContain('Newer releases: never asked')
-    expect(textOf(card(page, 'Secrets it asks for'))).toContain('It asks for none.')
-    expect(page.shown).not.toMatch(/\bnull\b|undefined|NaN/)
+    expect(other.shown).not.toMatch(/\bnull\b|undefined|NaN/)
   })
   it('whose pyproject.toml is broken still shows, with how to mend it, and what needs it says so', async () => {
     const { page } = await show(TORN)
