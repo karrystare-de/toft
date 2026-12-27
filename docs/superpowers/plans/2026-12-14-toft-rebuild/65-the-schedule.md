@@ -86,5 +86,7 @@ plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "S
 - 2026-12-27: what the reviews found last is mended, with no change of the schedule's catalog: a day
   with a time of its own goes along when every one is changed from it, control and direction marks in a
   file's text are taken out, a file made to be slow takes a second, and a few words are put right.
-- 2026-12-27: a pull request of its own follows. It moves to core what `docs`, `work` and the schedule
-  share: the changes that Undo takes back, and finding a thing by its name or id.
+- 2026-12-27: what `docs`, `work` and the schedule share is in core now, in a pull request of its own:
+  `toft.core.undo_store` has the changes that Undo takes back and what a killed one was about to do
+  (`work` and the schedule; `docs` keeps a store of its own), and `toft.core.titled` finds a thing by
+  its name or id. It is a move: no answer, no catalog and no migration changed.

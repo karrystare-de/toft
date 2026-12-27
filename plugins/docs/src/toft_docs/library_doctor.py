@@ -17,8 +17,9 @@ from functools import partial
 from toft.core.ages import stamp
 from toft.core.personal import from_tenant
 from toft.core.sizes import human_size
+from toft.core.titled import EVERY
 from toft.dispatch.doctor import Finding
-from toft_docs.documents import EVERY, Documents, left_halfway, past_restoring
+from toft_docs.documents import Documents, left_halfway, past_restoring
 from toft_docs.library import LibraryFiles, Shelf, look_at, seen_of, title_of
 from toft_docs.library_adding import keep, keep_contents
 from toft_docs.library_catalog import LibraryRow

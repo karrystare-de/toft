@@ -305,6 +305,12 @@ def test_a_day_that_every_one_makes_as_the_others_goes_by_their_clock(s):
         undo(s, changed)
 
 
+def test_a_new_clock_for_every_one_is_the_named_day_s_too(s, weekly):
+    update(s, weekly, on="24 Dec", at="15:00")
+    update(s, weekly, on="24 Dec", every=True, clock=NEW_YORK)
+    assert rows("SELECT start, zone FROM days") == [("2026-12-24T09:00", NEW_YORK)]
+
+
 def test_a_time_of_its_own_that_reads_as_the_others_is_no_news(s, weekly):
     update(s, weekly, on="24 Dec", at="14:30", clock="Europe/Copenhagen")
     changed = update(s, weekly, on="24 Dec", every=True, title="Grants")

@@ -11,6 +11,7 @@ from typing import Any
 
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
+from toft.core.titled import EVERY
 from toft.core.titles import TITLE_MAX, of_title
 from toft_docs import clock
 from toft_docs.catalog import LineRow, names_in
@@ -19,7 +20,6 @@ from toft_docs.documents import Documents, exists_error
 from toft_docs.kinds import STAGE, Kind
 from toft_docs.params import DOCUMENT
 from toft_docs.templates import lines_of
-from toft_docs.titled import EVERY
 from toft_docs.titles import give, put_away
 
 _NUMBERED = re.compile(r" \(\d{1,3}\)\Z")

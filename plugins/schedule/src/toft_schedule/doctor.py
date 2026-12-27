@@ -10,11 +10,12 @@ from itertools import chain
 
 from toft.core.errors import HandlerError
 from toft.core.personal import from_tenant
+from toft.core.undo_store import BegunRow
 from toft.dispatch import Outcome, Request, refuse_changes
 from toft.dispatch.doctor import Finding, of_personal, report_of
 from toft_schedule import clock
 from toft_schedule.base import ScheduleHandler
-from toft_schedule.catalog import BegunRow, EntryRow, ScheduleCatalog
+from toft_schedule.catalog import EntryRow, Left, ScheduleCatalog
 from toft_schedule.entries import REPAIR, UPGRADE, Entries, left_halfway
 from toft_schedule.halfway import stopped
 from toft_schedule.occurring import last_of
@@ -51,7 +52,7 @@ class Doctor(ScheduleHandler):
         except HandlerError as exc:
             yield Finding(exc.code, exc.message, exc.hint or "")
         found = its.find(False, status="all", wide=True)
-        catalog, begun, rows = its.catalog(), list[BegunRow](), list[EntryRow]()
+        catalog, begun, rows = its.catalog(), list[BegunRow[Left]](), list[EntryRow]()
         zones: set[str] = set()
         if catalog is not None:
             with catalog:

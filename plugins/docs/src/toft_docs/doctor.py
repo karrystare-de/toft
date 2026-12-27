@@ -11,19 +11,13 @@ from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 from toft.core.personal import from_tenant
 from toft.core.search import INDEX_STALE
+from toft.core.titled import EVERY
 from toft.dispatch import Outcome, Request, refuse_changes
 from toft.dispatch.doctor import DoctorNote, Finding, of_personal, report_of
 from toft_docs import clock, library_doctor
 from toft_docs.base import DocsHandler
 from toft_docs.catalog import DocsCatalog
-from toft_docs.documents import (
-    EVERY,
-    TRASH_DAYS,
-    UPGRADE,
-    Documents,
-    left_halfway,
-    past_restoring,
-)
+from toft_docs.documents import TRASH_DAYS, Documents, left_halfway, past_restoring
 from toft_docs.kinds import KINDS, NOTE, kind_of
 from toft_docs.level_templates import templates_in
 from toft_docs.linking import link_again, make_links, out_of_step
@@ -34,6 +28,7 @@ from toft_docs.renaming import change_texts, unfinished
 from toft_docs.starts import Starting, is_stopped, put_right
 from toft_docs.starts_catalog import StartRow
 from toft_docs.templates import template_of
+from toft_docs.titled import UPGRADE
 from toft_docs.titles import put_away
 from toft_docs.unsaved import unsaved_texts
 

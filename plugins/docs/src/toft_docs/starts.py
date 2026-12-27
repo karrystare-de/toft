@@ -40,8 +40,9 @@ from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError, add_hint
 from toft.core.personal import linked_personal
 from toft.core.processes import Liveness, ProcessIdentity, liveness, own_start
+from toft.core.titled import MAKING_S
 from toft_docs import clock
-from toft_docs.documents import MAKING_S, Document, Documents, trashed_error
+from toft_docs.documents import Document, Documents, trashed_error
 from toft_docs.kinds import STAGE
 from toft_docs.starts_catalog import Made, Plan, StartRow
 from toft_docs.titles import set_stage

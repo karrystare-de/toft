@@ -20,6 +20,7 @@ from typing import Any
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.undo_store import changed_since
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange
@@ -218,12 +219,8 @@ def take_back(
                 why = (
                     "a line that says the same came or went since, so which was ticked isn't known"
                 )
-            raise HandlerError(
-                ErrorCategory.CONFLICT,
-                "CHANGED_SINCE",
-                f"it can't be undone any more: {why}",
-                f"Change the log as you want it now: toft docs edit {row.document_id}",
-            )
+            how = f"Change the log as you want it now: toft docs edit {row.document_id}"
+            raise changed_since(why, how)
         return out.text
 
     def also(now: DocumentRow, is_new: bool) -> None:

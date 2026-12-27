@@ -20,6 +20,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import PREFIX, from_tenant, own_part
 from toft.core.search import check_limit, folded, folded_words, holds_words
+from toft.core.titled import EVERY
 from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkRead
@@ -29,7 +30,7 @@ from toft_work.lateness import OWN, TOLD, late, lateness, to_chase
 from toft_work.params import TASK, CountsParams, ListParams, NamesParams, TaskParams, invalid
 from toft_work.repeating import rule_of
 from toft_work.tasks import Tasks
-from toft_work.titled import EVERY, REPAIR, Titled
+from toft_work.titled import REPAIR, Titled
 
 type Line = dict[str, Any]
 LEFT = tuple(status for status in STATUSES if status not in CLOSED)  # still to do
