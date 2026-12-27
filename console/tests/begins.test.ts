@@ -349,6 +349,8 @@ describe('on this page', () => {
     const page = await box('/l/acme/tasks', SAMPLES.tasks?.answers)
     const acts = inGroup(page, 'On this page')
     for (const line of [/^To the filter ?Alt\+Q$/, /^Show the list ?Alt\+B$/, /^To due ?Alt\+U$/, /^To what is late or due today ?Alt\+F$/]) expect(acts).toEqual(expect.arrayContaining([expect.stringMatching(line)]))
+    await later(1000) // it looks again for what came to the page meanwhile, which none of its own keys did
+    expect(inGroup(page, 'On this page')).toEqual(acts)
     await look(page, 'show the list')
     expect(marked(page)).toContain('Show the list')
     await page.press('Enter')

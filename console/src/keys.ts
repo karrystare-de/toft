@@ -292,7 +292,7 @@ const SEEN: readonly Act[] = [...HARMS, 'doIt', 'run']
  * its keys that no button shows. `isUnder`: of the page under the box that is on top. */
 export function pageActs(isUnder = false): PageAct[] {
   const over = isUnder ? modals.pop() : undefined
-  const able = bound.filter((one) => !NONE.includes(one.act) && !everywhere(one) && isAble(one) && words(one))
+  const able = bound.filter((one) => !NONE.includes(one.act) && !everywhere(one) && viewOf(one).above < (over?.above ?? Infinity) && isAble(one) && words(one))
   if (over) modals.push(over)
   return onTopOf(able).sort((a, b) => ORDER.indexOf(a.act) - ORDER.indexOf(b.act)).map((one) => {
     const goes = SEEN.includes(one.act)
