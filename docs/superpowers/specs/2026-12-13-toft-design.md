@@ -9838,6 +9838,15 @@ read or saved: each needs a press on that very thing.
   title that a task has already is refused, with the two ways out. *(A: a number behind the title.)*
 - **Nothing is ticked by itself:** the line's box is the text's, the task's status is the task's. A ticked line, and
   one that links to a task already, makes none. One Undo takes back both, while nothing was done to the task.
+- **A preset in a text is a card:** `![[preset:NAME]]` alone on its line, or behind the sign of a list or a
+  quote, shows what it calls, its last run at the page's level and "Run in LEVEL…". That is a link to the
+  preset's page, where the form is filled in and its own Run starts it, asking first for production. *(A:
+  the form in the text. B: a Run that starts at once.)* So no text, whoever wrote it, starts anything by
+  being opened. The presets are read once for all the cards in sight, and again every 15 seconds.
+- **Between other words** it is a line that says it is a preset, with the link. A card stands for a step.
+- **What can't run says why, in one line:** no preset of that name, archived, without its call, or of an operation
+  that is no more. Personal's in a tenant is refused there already, with Use here on its page as the way to a
+  copy, or with the tenant's own when it has one of that name.
 
 **Your own templates** *(calls, ticket 61)*:
 

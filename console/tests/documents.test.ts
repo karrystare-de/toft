@@ -953,7 +953,7 @@ describe('a line of its checklist that becomes a task', () => {
     const was = now.text
     const has = (text: string) => { now = { ...now, text, edit: now.edit + 1, latest: now.latest + 1, draft: false } }
     has(was.replace(says, says + LINK))
-    return { ...DOCS.task_made, task_title: 'Ask the DBA', due: null, ...undoneBy(() => { has(was); return {} }) }
+    return { ...REAL.in_text.task_made, task_title: 'Ask the DBA', due: null, ...undoneBy(() => { has(was); return {} }) }
   }
   async function shown(more: Answers = {}, text = LIST): Promise<ShownPage> {
     const answers = served({ [TASK]: makes, ...more })
@@ -985,10 +985,10 @@ describe('a line of its checklist that becomes a task', () => {
   })
 
   it('is said with its day, as the server read it', async () => {
-    const page = await shown({ [TASK]: DOCS.task_made })
+    const page = await shown({ [TASK]: REAL.in_text.task_made })
     goTo(page, 'the DBA')
     await key(page)
-    expect(page.text).toMatch(/Made the task “Ask the DBA”, due [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}.* \(docs\.make_task\)\./)
+    expect(page.text).toMatch(/Made the task “Count the folders”, due [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}.* \(docs\.make_task\)\./)
   })
 
   it('is one that is to do: any other says why, and nothing is asked', async () => {

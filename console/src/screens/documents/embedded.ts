@@ -1,5 +1,5 @@
-// What a document's text shows with `![[name]]`: a file of the library, or in one line why it is
-// not there. It is asked for the links in sight, and again now and then: a file may be renamed,
+// What a document's text shows with `![[name]]`: a file of the library, a preset (`preset.ts`), or in
+// one line why it is not there. It is asked for the links in sight, and again now and then: a file may be renamed,
 // lost or moved to the trash while the document is open.
 import { onBeforeUnmount, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -11,6 +11,8 @@ import { visible } from '../../text'
 import { openIn } from '../artifacts/address'
 import { COLOURS, groupOf, signOf } from '../library/kinds'
 import { bareOf, briefly, inPlaceOf, type Shown } from '../library/shapes'
+import { line, link, type Open, part } from './parts'
+import { presetDrawn } from './preset'
 
 const RESTED = 200 // ms without another change of the links in sight
 const EVERY = 15_000
@@ -50,10 +52,10 @@ export function useEmbedded({ level, id, sight, draw }: Page): void {
   })
 }
 
-type Open = (to: string) => void
 const drawnAs = (level: string, link: string, shown: Shown | null, open: Open): Drawn => ({
   same: JSON.stringify(shown ?? link),
   make: () => (shown ? showing(level, shown, open) : line(`No file of the library is called ${briefly(visible(link.slice(3, -2)))}.`)),
+  ...presetDrawn(level, link, shown, open),
 })
 function showing(level: string, shown: Shown, open: Open): HTMLElement {
   const { id, title, is, kind, type, size, status } = shown
@@ -75,28 +77,6 @@ function showing(level: string, shown: Shown, open: Open): HTMLElement {
   return around
 }
 
-function part(tag: string, ...inside: (Node | string)[]): HTMLElement {
-  const element = document.createElement(tag)
-  element.append(...inside)
-  return element
-}
-function line(...inside: (Node | string)[]): HTMLElement {
-  const element = part('span', ...inside)
-  element.className = 'cm-shows-line'
-  return element
-}
-/** A link that a click opens in the console. The keyboard's way is Ctrl+Enter in the `![[link]]`:
- * in the middle of a text Tab would stop at each. */
-function link(to: string, open: Open, look: string, ...inside: (Node | string)[]): HTMLElement {
-  const element = part('a', ...inside) as HTMLAnchorElement
-  Object.assign(element, { href: to, className: look, tabIndex: -1 })
-  element.addEventListener('click', (event) => {
-    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-    event.preventDefault()
-    open(to)
-  })
-  return element
-}
 /** The sign of a file's type, as in the library (`TypeSign.vue`). */
 function sign({ name, type, kind }: Shown): HTMLElement {
   const [ground, ink] = COLOURS[groupOf(name, kind)]

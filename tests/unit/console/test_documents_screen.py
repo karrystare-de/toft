@@ -11,6 +11,7 @@ import socket
 import threading
 import zlib
 from contextlib import suppress
+from copy import deepcopy
 from typing import Any
 
 import pytest
@@ -559,3 +560,71 @@ def test_a_document_that_holds_the_consoles_link_is_not_shown_with_another_text(
     refused(real.get(f"{ACME}documents/{made['id']}"), "HOLDS_LINK")
     real.enter()
     assert show(real, made["id"])["text"] == f"see {link}"
+
+
+# -- a preset that a text shows --------------------------------------------------------------------
+
+
+def of_type(type_: str, name: str = "daily", **more: Any) -> dict[str, Any]:
+    return {"id": name.upper(), "title": name, "is": type_, "status": "active", **more}
+
+
+def test_the_presets_are_read_once_for_all_that_a_text_shows_and_only_then(start):
+    shown: dict[str, Any] = {"![[a.png]]": of_type("library_file"), "![[none]]": None}
+    never = {"last_status": None, "last_run_at": None, "last_run": None}
+    half = {"id": "HALF", "name": "half", "operation": None, "asks_for": None, **never}
+    up = start(
+        {
+            "docs.library_shown": lambda s, **p: {"shown": deepcopy(shown)},
+            "runs.presets": {"presets": [half]},
+        }
+    )
+    asked = {"links": list(shown)}
+    assert up.browser.post(f"{ACME}documents/{D}/shown", asked).json()["shown"] == shown
+    assert [call[1] for call in up.session("acme").calls] == ["docs.library_shown"]
+    shown |= {"![[preset:half]]": of_type("preset", "half"), "![[lost]]": of_type("preset", "lost")}
+    up.session("acme").calls.clear()
+    said = up.browser.post(f"{ACME}documents/{D}/shown", asked).json()["shown"]
+    called = [call[:2] for call in up.session("acme").calls]
+    assert called == [("read", "docs.library_shown"), ("read", "runs.presets")]
+    # one that a save left without its call can't run; the list may have one no more
+    assert said["![[preset:half]]"]["preset"] == {
+        **never, "operation": None, "runs": False, "own": False,
+    }  # fmt: skip
+    assert said["![[lost]]"]["preset"] is None
+
+
+def test_a_text_that_shows_a_preset_says_its_call_and_its_last_run_and_starts_none(real):
+    save = {"operation": "storage.list", "params": {"kind": "folder"}}
+    with Session("personal", opened_by="script") as mine:
+        for name in ("daily", "theirs"):
+            mine.dispatch("runs.preset_save", name=name, **save).raise_for_error()
+    with Session("acme", opened_by="script") as s:
+        for name in ("daily", "idle", "old"):
+            s.dispatch("runs.preset_save", name=name, **save).raise_for_error()
+        s.dispatch("runs.preset_run", name="daily").raise_for_error()
+        ran = s.read("runs.presets").report["presets"][0]
+        assert (ran["name"], ran["last_status"]) == ("daily", "success")
+        (old,) = s.read("artifacts.find", name="old", exact=True).report["artifacts"]
+        s.dispatch("artifacts.set_status", id=old["id"], status="archived").raise_for_error()
+    links = ["![[preset:daily]]", "![[idle]]", "![[personal:preset:daily]]", "![[personal:theirs]]"]
+    links += ["![[preset:old]]", "![[preset:gone]]"]
+    doc = new(real, text="\n".join(links))["id"]
+    before = len(history("acme"))
+    reply = real.post(f"{ACME}documents/{doc}/shown", {"links": links})
+    assert reply.status == 200, reply.text
+    daily, idle, copied, theirs, old, gone = (reply.json()["shown"][one] for one in links)
+    assert (daily["is"], daily["title"], daily["status"]) == ("preset", "daily", "active")
+    never = {"last_status": None, "last_run_at": None, "last_run": None}
+    can = {"operation": "storage.list", "runs": True, "own": False}
+    assert daily["preset"] == {
+        **can, "last_status": "success", "last_run": ran["last_run"],
+        "last_run_at": ran["last_run_at"],
+    }  # fmt: skip
+    assert idle["preset"] == {**can, **never}
+    # personal's runs only as the tenant's own: whether there is one of that name
+    assert copied["preset"] == {**can, **never, "own": True}
+    assert theirs["preset"] == {**can, **never}
+    assert (old["status"], old["preset"]) == ("archived", None)
+    assert gone is None
+    assert len(history("acme")) == before

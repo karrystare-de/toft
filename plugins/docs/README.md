@@ -310,7 +310,13 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     artifact of that type, and `personal:` one of personal's. A name with a `#`, `|` or `:` in it
     needs nothing: the longest start that is a name is the name, also of a document that is archived
     or in the trash. A bracket in one needs a backslash (`[[Notes \[old\]]]`).
-    `![[Name]]` links too, and shows a library file in the text (below).
+    `![[Name]]` links too, and shows a library file in the text (below), or a preset:
+  - **A preset in a runbook.** `![[preset:nightly]]` alone on a line, also as a step of a list, draws a
+    card in the console: what the preset calls, its last run at this level, and Run, which opens its form,
+    filled in. Nothing starts from a text: only Run in that form does it, and production asks as ever.
+    Ctrl+Enter in the link opens the form too. The card is drawn under the line, and the text stays as
+    it was typed. A preset that is gone, archived or can't run now is a line that says so. A tenant
+    runs no preset of personal's: the line leads to its page, where Use here takes a copy.
   - None is one in a code block or a code span, over two lines, or longer than 1,000 characters.
   - Of several artifacts with the name, it is an active one before one put away, a document before
     any other type, and then the one made first: a link to a task that repeats stays with the one

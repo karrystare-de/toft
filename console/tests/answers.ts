@@ -134,7 +134,6 @@ interface Real {
     missing: MissingSections
     sections_added: MissingSections
     none_missing: MissingSections
-    task_made: MadeTask
     fielded: { fields: Record<string, string> }
     kinded: { was: string; edit: number }
     deleted: { restore_by: string }
@@ -352,6 +351,7 @@ interface Real {
     refused: { error: Issue }
     counts: { waiting: number } & Warned
   }
+  in_text: { shown: { shown: Record<string, Shown | null> } & Warned; task_made: MadeTask & Warned }
   weekly: {
     empty: { [part in WeekPart]: Told<WeekAnswer<part>> & Warned }
     whole: { [part in WeekPart]: Told<WeekAnswer<part>> & Warned }

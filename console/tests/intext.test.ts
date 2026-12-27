@@ -4,7 +4,7 @@ import { EditorView } from '@codemirror/view'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Component, defineComponent, h } from 'vue'
 import '../src/screens/documents/InText.vue' // loaded before the page asks for it
-import type { Offered, Planned, Shown } from '../src/screens/library/shapes'
+import type { Card, Offered, Planned, Shown } from '../src/screens/library/shapes'
 import { notice } from '../src/notices'
 import { undoNow as undoIn } from '../src/undoing'
 import { keepers } from '../src/screens/documents/keeper'
@@ -177,6 +177,99 @@ describe('what a text shows', () => {
     await page.press('Ctrl+Enter', view(page).contentDOM)
     expect(bodies(page, '/follow')).toEqual([{ target: PICTURE }])
     expect(window.location.pathname).toBe('/l/acme/library/F1')
+  })
+})
+
+describe('a preset that a text shows', () => {
+  const PRESETS = REAL.in_text.shown.shown as Record<string, Shown | null>
+  const NIGHTLY = '![[preset:nightly]]'
+  const its = (changed: Record<string, Shown | null> = {}): Answers => ({
+    [`POST ${LEVEL}/documents/${ID}/shown`]: ({ body }: Asked) => ({ shown: Object.fromEntries((body as { links: string[] }).links.map((link) => [link, { ...PRESETS, ...changed }[link] ?? null])) }),
+  })
+  const linksOf = (one: Element | undefined) => [...(one?.querySelectorAll('a') ?? [])].map((a) => [a.textContent, a.getAttribute('href')])
+  const LAST = PRESETS[NIGHTLY]?.preset?.last_run
+
+  it('is a card with its name, what it calls, its last run here and the way to run it', async () => {
+    const page = await show(served(`# Every night\n\n${NIGHTLY}\n![[preset:count-folders]]\n`, its()))
+    const [card, never] = shownIn(page)
+    expect(card?.className).toContain('cm-shows-card')
+    expect(card?.querySelector('b')?.textContent).toBe('nightly')
+    expect(card?.textContent).toMatch(/^nightlystorage\.listsucceeded .+Run in acme…$/)
+    expect(linksOf(card)).toEqual([[expect.stringMatching(/^succeeded (just now|\d+ )/), `/l/acme/runs/${LAST}`], ['Run in acme…', '/l/acme/presets/nightly']])
+    expect(card?.querySelector('.cm-dot')?.className).toContain('ran-success')
+    expect(never?.textContent).toBe('count-foldersstorage.listnot run here yetRun in acme…')
+  })
+  it('is run by nothing here: Run opens its form, filled in, and the text stays as it is typed', async () => {
+    const PRESET = { ...REAL.preset, name: 'nightly' }
+    const page = await show(served(NIGHTLY, { ...its(), [`${LEVEL}/presets/nightly`]: PRESET, [`${LEVEL}/presets/nightly/run`]: REAL.again.whole }))
+    await later(60_000)
+    cursor(page, 5)
+    expect(page.asked.filter(({ path }) => path.includes('/presets/'))).toEqual([])
+    await page.click(shownIn(page)[0]?.querySelectorAll('a')[1] as HTMLElement)
+    await later(1000)
+    expect(window.location.pathname).toBe('/l/acme/presets/nightly')
+    expect(page.all('form, .run-form').length).toBeGreaterThan(0)
+    // and only its own button there starts it
+    expect(page.asked.filter(({ method, path }) => method === 'POST' && !/\/(shown|visit|seen|days|place|command)$/.test(path)).map(({ path }) => path)).toEqual([])
+    expect(now.text).toBe(NIGHTLY)
+  })
+  it('opens with Ctrl+Enter in its link too', async () => {
+    const page = await show(served(NIGHTLY, { ...its(), [`POST ${LEVEL}/documents/${ID}/follow`]: { names: { id: 'P1', type: 'preset', name: 'nightly', status: 'active', heading: null } } }))
+    cursor(page, 6)
+    await page.press('Ctrl+Enter', view(page).contentDOM)
+    expect(window.location.pathname).toBe('/l/acme/presets/nightly')
+  })
+  it('is refused as personal’s in a tenant, with the way to a copy, or to the tenant’s own', async () => {
+    const [ownIs, noOwn] = ['![[personal:preset:nightly]]', '![[personal:folders]]']
+    const page = await show(served(`${ownIs}\n${noOwn}`, its({ [noOwn]: { ...(PRESETS[noOwn] as Shown), preset: { ...(PRESETS[noOwn]?.preset as Card), own: false } } })))
+    const [own, none] = shownIn(page)
+    expect(none?.textContent).toBe('“folders” is Personal’s preset, and acme runs only its own: take a copy first. Use here…')
+    expect(linksOf(none)).toEqual([['Use here…', '/l/acme/presets/personal%3Afolders']])
+    expect(own?.textContent).toBe('“nightly” is Personal’s preset, and acme runs only its own, which it has under that name. Open acme’s')
+    expect(linksOf(own)).toEqual([['Open acme’s', '/l/acme/presets/nightly']])
+    expect(shownIn(page).every((one) => one.classList.contains('cm-shows-line'))).toBe(true)
+  })
+  it('says what is not there: gone, archived, without a call, or one that can’t run now', async () => {
+    const card = (more: Partial<Card> | null): Shown => ({ ...(PRESETS[NIGHTLY] as Shown), preset: more && { ...(PRESETS[NIGHTLY]?.preset as Card), ...more } })
+    const changed = { '![[a]]': card(null), '![[b]]': card({ runs: false }), '![[c]]': card({ runs: false, operation: null }) }
+    const text = ['![[preset:nobody]]', '![[personal: preset:x|the load]]', '![[preset:old-count]]', '![[a]]', '![[b]]', '![[c]]']
+    const page = await show(served(text.join('\n'), its(changed)))
+    expect(shownIn(page).map((one) => one.textContent)).toEqual([
+      'No preset is called “nobody” here. See the presets there are',
+      'No preset is called “x|the load” here. See the presets there are',
+      'The preset “old-count” is archived, so nothing runs it here. Open it',
+      'The preset “nightly” could not be read. Open it',
+      'The preset “nightly” can’t run now. Its page says why',
+      'The preset “nightly” has no call to make: its save did not finish. Open it',
+    ])
+    expect(shownIn(page).map((one) => one.querySelector('a')?.getAttribute('href'))).toEqual([
+      '/l/acme/presets', '/l/acme/presets', `/l/acme/artifacts/${PRESETS['![[preset:old-count]]']?.id}`, '/l/acme/presets/nightly', '/l/acme/presets/nightly', '/l/acme/presets/nightly',
+    ])
+  })
+  it('has its card alone on a line, a step of a list too; between words only a line says what it is', async () => {
+    const text = [`1. ${NIGHTLY}`, `- [ ] ${NIGHTLY}  `, `> ${NIGHTLY}`, `Then ${NIGHTLY}`, `${NIGHTLY} at 2`, `${NIGHTLY} ${NIGHTLY}`].join('\n\n')
+    const page = await show(served(text, its()))
+    const looks = shownIn(page).map((one) => (one.classList.contains('cm-shows-card') ? 'card' : one.textContent))
+    const between = '“nightly” is a preset: alone on a line it shows as a card with Run. Open it'
+    expect(looks).toEqual(['card', 'card', 'card', between, between, between, between])
+    // the other words of its line go, and it is alone
+    const at = textIn(page).indexOf('Then ')
+    view(page).dispatch({ changes: { from: at, to: at + 5 } })
+    expect(shownIn(page)[3]?.className).toContain('cm-shows-card')
+  })
+  it('says how a run went that ended since, asked once for all cards', async () => {
+    let said = PRESETS[NIGHTLY] as Shown
+    const page = await show(served(`${NIGHTLY}\n`.repeat(3) + '![[preset:count-folders]]', { [`POST ${LEVEL}/documents/${ID}/shown`]: ({ body }: Asked) => ({ shown: Object.fromEntries((body as { links: string[] }).links.map((link) => [link, link === NIGHTLY ? said : PRESETS[link] ?? null])) }) }))
+    expect(bodies(page, '/shown')).toEqual([{ links: [NIGHTLY, '![[preset:count-folders]]'] }])
+    said = { ...said, preset: { ...(said.preset as Card), last_status: 'failed', last_run: 'R2' } }
+    await later(16_000)
+    expect(shownIn(page)[2]?.textContent).toMatch(/failed/)
+    expect(linksOf(shownIn(page)[2])[0]?.[1]).toBe('/l/acme/runs/R2')
+    expect(bodies(page, '/shown')).toHaveLength(2)
+  })
+  it('is read-only with its document and can be opened all the same', async () => {
+    const page = await show({ ...served(NIGHTLY, its()), [`${LEVEL}/documents/${ID}`]: { ...DOCS.document, text: NIGHTLY, status: 'archived' } })
+    expect(linksOf(shownIn(page)[0]).at(-1)).toEqual(['Run in acme…', '/l/acme/presets/nightly'])
   })
 })
 

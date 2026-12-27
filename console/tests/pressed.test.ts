@@ -55,7 +55,7 @@ const SAYS: [asked: RegExp, answer: Answers[string]][] = [
   [/^POST .*\/queries\/.*\/draft$/, REAL.queries.typed.drafted],
   [/^POST .*\/daily\/carry$/, () => ({ ...REAL.daily.carried, ...undoneBy() })],
   [/^POST .*\/add_sections$/, () => ({ ...REAL.documents.missing, ...undoneBy() })],
-  [/^POST .*\/make_task$/, () => ({ ...REAL.documents.task_made, ...undoneBy() })],
+  [/^POST .*\/make_task$/, () => ({ ...REAL.in_text.task_made, ...undoneBy() })],
   [/^POST .*\/tasks\/status$/, () => ({ ...REAL.tasks.done, ...undoneBy() })],
   [/^POST .*\/tasks\/[^/]+\/update$/, () => ({ ...REAL.tasks.renamed, ...undoneBy() })],
   [/^POST .*\/vault\/.*\/copy$/, REAL.vault.copied],

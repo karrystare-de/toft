@@ -97,6 +97,16 @@ export const look = EditorView.theme({
   '.cm-shows-card > :last-child': { color: 'var(--muted)', whiteSpace: 'nowrap' },
   '.cm-shows-sign': { flex: 'none', minWidth: '40px', padding: '5px 3px', borderRadius: '4px', textAlign: 'center', font: '600 10.5px/1.15 var(--mono)' },
   '.cm-shows-line': { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px', border: '1px dashed #b9a06e', borderRadius: '8px', backgroundColor: '#fffbf3', fontSize: '13px', lineHeight: '1.4' },
+  '.cm-shows-card.of-preset': { flexWrap: 'wrap', gap: '4px 12px' },
+  '.cm-shows-card .cm-shows-run': { marginLeft: 'auto', padding: '2px 10px', border: '1px solid var(--line-strong)', borderRadius: '6px', backgroundColor: 'var(--white)', color: 'var(--ink)', fontWeight: '600', textDecoration: 'none' },
+  '.cm-shows-card .cm-shows-run:hover': { borderColor: 'var(--accent)', color: 'var(--accent-dark)' },
+  '.cm-shows-card code': { font: '12px/1.4 var(--mono)', color: 'var(--ink-2)', overflowWrap: 'anywhere' },
+  '.cm-shows-card .cm-shows-ran': { display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--muted)', whiteSpace: 'nowrap' },
+  // how a run ended, as `StatusDot` has it, which no text of the console's own style reaches in here
+  '.cm-dot': { flex: 'none', width: '8px', height: '8px', borderRadius: '50%', backgroundColor: 'var(--muted)' },
+  '.cm-dot.ran-success': { backgroundColor: 'var(--good)' },
+  '.cm-dot.ran-failed': { backgroundColor: 'var(--bad)' },
+  '.cm-dot.ran-running': { backgroundColor: 'var(--accent)' },
   // what CodeMirror puts after a widget would be a line of its own under it
   '.cm-shows + :is(.cm-widgetBuffer, br)': { display: 'none' },
   '.cm-shows a': { color: 'var(--accent-dark)' },

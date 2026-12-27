@@ -164,7 +164,7 @@ class MakeTask(DocsChange):
                 ErrorCategory.INVALID_INPUT,
                 "SECRET_IN_TEXT",
                 f"line {line.line} looks like it holds a secret, and a task keeps what it is given",
-                "Take it out of the document: toft vault keeps it.",
+                "Take it out of the document, and keep it in the vault.",
             )
         links = Links.of(self, now, [line])
         if has := tasks_of(links, line):
