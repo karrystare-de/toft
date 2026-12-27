@@ -218,6 +218,10 @@ def late(s, text, typed):
         ("- [ ] Ask\n- [ ] Tell\n", "- [ ] Tell\n- [ ] Ask\n", "- [ ] Tell\n- [ ] Ask{}\n"),
         ("- [ ] Ask\n- [ ] Tell\n", "- [ ] Ask Ana\n- [ ] Tell\n- [ ] Ask\n",
          "- [ ] Ask Ana\n- [ ] Tell\n- [ ] Ask{}\n"),
+        ("- [ ] Ask\n- [ ] Tell\n- [ ] Read\n", "- [ ] Tell\n- [ ] Read\n- [ ] Ask\n",
+         "- [ ] Tell\n- [ ] Read\n- [ ] Ask{}\n"),
+        # its writer has the link there already, typed or pasted
+        ("- [ ] Ask\n", "- [ ] Ask [[task:Ask|task]] fri\n\nMore.\n", "- [ ] Ask{} fri\n\nMore.\n"),
         ("- [ ] Ask\n- [ ] Ask Ana\n", "- [ ] Ask Bo\n- [ ] Ask Ana\n\nMore.\n",
          "- [ ] Ask Bo{}\n- [ ] Ask Ana\n\nMore.\n"),
     ],
@@ -346,6 +350,16 @@ def test_a_line_that_is_none_is_refused(s, text, line, code):
     assert show(s, id_) == was and tasks(s) == []
 
 
+@pytest.mark.parametrize("before", ["", "See [[Notes]].\n\n"])
+def test_a_line_that_leaves_code_open_is_refused(s, before):
+    """A link behind it would be code, whatever other links the text has."""
+    text = f"{before}- [ ] Run `load\n  all` again\n"
+    id_ = new(s, text=text)
+    for params in ({"dry_run": True}, {}):
+        refused(make(s, id_, before.count("\n") + 1, **params), "LINE_TAKES_NO_LINK")
+    assert tasks(s) == [] and text_of(s, id_) == text
+
+
 @pytest.mark.parametrize("one", TEXTS, ids=lambda one: one["text"][:30])
 def test_the_lines_that_may_become_one_are_those_that_the_page_offers(s, one):
     """`console/tests/ticks.test.ts` reads the same table."""
@@ -440,6 +454,14 @@ def test_one_that_was_put_away_and_that_a_text_links_to_keeps_its_title(s):
     ok(s.dispatch("artifacts.set_status", id=made(s, first, 1)["task"], status="archived"))
     e = refused(make(s, new(s, "Second", text="- [ ] Ask\n"), 1), "TASK_TITLE_TAKEN")
     assert first in e.hint
+
+
+def test_a_text_in_the_trash_keeps_no_title(s):
+    first = new(s, "First", text="- [ ] Ask\n")
+    ok(s.dispatch("work.update", task=made(s, first, 1)["task"], title="Asked by now"))
+    ok(s.dispatch("docs.delete", doc=first))
+    second = new(s, "Second", text="- [ ] Ask\n")
+    assert leads_to(s, second, made(s, second, 1)["task"])
 
 
 def leads_to(s, id_, only=None):
@@ -554,6 +576,9 @@ def stops(s, monkeypatch, id_, line=1):
         return refused(make(s, id_, line), "CATALOG_BUSY")
 
 
+SAID = ("due", "priority", "tags")  # of a task, by the line it was made of
+
+
 def busy(*_args, **_params):
     raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "it is locked", "Again.")
 
@@ -588,6 +613,25 @@ def test_one_that_stopped_is_no_other_documents(s, monkeypatch):
     stops(s, monkeypatch, id_)
     refused(make(s, new(s, "Second", text="- [ ] Ask\n"), 1), "TASK_TITLE_TAKEN")
     made(s, id_, 1)
+
+
+def test_one_that_stopped_says_its_own_day_whatever_the_line_says_by_now(s, monkeypatch):
+    id_ = new(s, text="- [ ] Ask fri !high #oracle\n")
+    stops(s, monkeypatch, id_)
+    (left,) = ok(s.dispatch("work.list", status="all"))["tasks"]
+    ok(s.dispatch("docs.save", doc=id_, text="- [ ] Ask mon\n"))
+    for params in ({"dry_run": True}, {}):
+        said = made(s, id_, 1, **params)
+        assert [said[one] for one in SAID] == [left[one] for one in SAID] and left["due"]
+    assert tasks(s) == ["Ask"]
+
+
+def test_one_whose_link_was_taken_out_by_hand_did_not_stop(s):
+    id_ = new(s, text="- [ ] Ask\n")
+    made(s, id_, 1)
+    ok(s.dispatch("docs.save", doc=id_, text="- [ ] Ask\n"))
+    refused(make(s, id_, 1), "TASK_TITLE_TAKEN")
+    assert tasks(s) == ["Ask"] and text_of(s, id_) == "- [ ] Ask\n"
 
 
 def test_one_that_a_text_links_to_did_not_stop(s, monkeypatch):
@@ -728,6 +772,17 @@ def test_who_types_over_such_an_undo_has_no_link_again(s):
         ("See {} there\n\n- [ ] Ask Ana {}\n", "See {} there\n\n- [ ] Ask Ana\n", 1, 1),
         ("- [ ] Ask {}\n\nWaiting for [[task:Ask]].\n", "- [ ] Ask\n\nWaiting for [[task:Ask]].\n",
          1, 1),
+        # moved over two others, and it's still known which of the two is ours
+        ("- [ ] Tell\n- [ ] Read\n- [ ] Ask {}\n\nAs {} says.\n",
+         "- [ ] Tell\n- [ ] Read\n- [ ] Ask\n\nAs {} says.\n", 1, 1),
+        # its line is gone, and the link was pasted behind another one
+        ("- [ ] Tell {}\n", "- [ ] Tell {}\n", 0, 1),
+        # what links elsewhere is none of it
+        ("- [ ] Ask\n\nSee [[Notes]].\n", "- [ ] Ask\n\nSee [[Notes]].\n", 0, 0),
+        ("- [ ] Ask {}\n\nSee [[task:Ask Ana]].\n", "- [ ] Ask\n\nSee [[task:Ask Ana]].\n", 1, 0),
+        # without it a link would be there that nobody typed; and in code it's none any more
+        ("- [ ] Ask [ {}[Notes]]\n", "- [ ] Ask [ {}[Notes]]\n", 0, 1),
+        ("- [ ] Ask `as {} was`\n", "- [ ] Ask `as {} was`\n", 0, 0),
         # typed on behind it, or the line went elsewhere with it
         ("- [ ] Ask {} on Monday\n", "- [ ] Ask on Monday\n", 1, 0),
         ("First.\n\n## Later\n\n- [ ] Ask {}\n", "First.\n\n## Later\n\n- [ ] Ask\n", 1, 0),

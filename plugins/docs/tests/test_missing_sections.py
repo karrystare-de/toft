@@ -216,6 +216,16 @@ def test_of_two_sections_with_one_name_each_can_be_asked_for(s):
     assert text_of(s, id_) == "## Talk\n\n## Notes\n\nof Bo\n"  # called as the template has it
 
 
+def test_so_can_each_of_two_that_differ_by_their_number_alone(s):
+    template(s, "## 1. Stop\n\nthe load\n\n## 2. Stop\n\nthe database\n")
+    id_ = made(s, "Nothing yet.\n")
+    done = add(s, id_, sections=["2. Stop"])
+    assert [(one["section"], one["adds"]) for one in done["missing"]] == [
+        ("1. Stop", False), ("2. Stop", True),
+    ]  # fmt: skip
+    assert text_of(s, id_) == "Nothing yet.\n\n## 2. Stop\n\nthe database\n"
+
+
 # -- a section of the template that has headings of its own ----------------------------------------
 
 DRAWN = """# My system

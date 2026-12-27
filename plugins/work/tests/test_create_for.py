@@ -313,6 +313,12 @@ def test_a_module_hears_for_which_run_a_task_was_made_while_it_is_as_it_was(s, p
     assert made_for(s, first) is None
 
 
+def test_one_that_its_owner_put_another_of_the_run_under_is_the_owners(s, project):
+    first, second = (one["id"] for one in ok(create(s, project))["tasks"])
+    ok(s.dispatch("work.update", task=second, parent=first))
+    assert [made_for(s, first), made_for(s, second)] == [None, None]
+
+
 def test_a_task_that_its_owner_made_is_of_no_run(s):
     assert made_for(s, "01K0000000000000000000GONE") is None  # no catalog yet
     assert made_for(s, new(s, "Ask Ana")) is None
