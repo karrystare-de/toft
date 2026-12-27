@@ -51,6 +51,13 @@ describe('on hover', () => {
     expect(seen(view)?.getAttribute('role')).toBe('tooltip')
     expect(shows).toEqual([true])
   })
+  it('of one that leads nowhere it offers no click, and a click does nothing', async () => {
+    answer = async () => look('Plan', { about: '', text: '', note: 'Nothing has that name here.', nowhere: true })
+    const view = await rested('See [[Plan]].¦')
+    expect(said(view)).toEqual(['Plan', 'Nothing has that name here.'])
+    seen(view)?.click()
+    expect(followed).toEqual([])
+  })
   it('asks nothing for one that the pointer only passes, and nothing on a touch', async () => {
     const view = box('[[Plan]] and [[Other]] here¦')
     move(linkIn(view))

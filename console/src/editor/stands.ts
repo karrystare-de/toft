@@ -1,7 +1,7 @@
 // A part of the text that was put there, wherever it stands by now: so its Undo changes that part and
 // nothing else, and only while nobody changed it since.
 import { isolateHistory } from '@codemirror/commands'
-import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view'
+import { type EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import type { Put } from './files'
 
 interface Range { from: number; to: number }
@@ -40,13 +40,13 @@ export const standing = ViewPlugin.define((view) => {
 const GONE: Standing = { now: () => null, line: () => '', put: () => undefined }
 export const standsAt = (view: EditorView, from: number, to: number): Standing => view.plugin(standing)?.keep(from, to) ?? GONE
 
-/** Put `to` in the place of `was`, which stands at `from`; null when it does not. */
+/** Put `to` in the place of `was`, which stands at `from`; null when it does not. The page stays where it
+ * is, as who fixes one link of a list goes on with the next. */
 export function swap(view: EditorView, from: number, was: string, to: string): Put | null {
   const { state } = view
   if (state.readOnly || !was || state.sliceDoc(from, from + was.length) !== was) return null
   view.dispatch({
     changes: { from, to: from + was.length, insert: to }, annotations: isolateHistory.of('full'), userEvent: 'input.link',
-    effects: EditorView.scrollIntoView(from, { y: 'center' }),
   })
   const { now, put } = standsAt(view, from, from + to.length)
   return {

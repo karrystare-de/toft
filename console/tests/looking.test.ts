@@ -37,12 +37,12 @@ describe('what it says', () => {
     ['a query', preview({ type: 'query', kind: null, status: 'archived' }, { text: 'SELECT 1', facts: { engine: 'sqlite' } }), ['Plan', 'query · archived · sqlite', 'SELECT 1', true, '']],
     ['a table', preview({ type: 'lake_table', kind: null }, { text: 'id BIGINT' }), ['Plan', 'lake table', 'id BIGINT', true, '']],
     ['one that can’t be read', preview({}, { text: '', problem: { message: 'the file is gone' } }), ['Plan', 'design', '', false, 'The rest of it can’t be read: the file is gone.']],
-    ['nothing', preview(null), ['Plan#x', '', '', false, 'Nothing has that name here. It is a link once something is called that.']],
+    ['nothing', preview(null), ['Plan#x', '', '', false, 'Nothing has that name here. The Links panel lists it.', true]],
   ])('of %s', (_what, of, words) => {
     expect(said(of, of.names ? 'Plan' : 'Plan#x')).toEqual(words)
   })
   it('names a file that is gone without its signs', () => {
-    expect(said(preview(null), '![[plan.png]]')[0]).toBe('plan.png')
+    expect(said(preview(null), '![[plan.png]]')).toEqual(['plan.png', '', '', false, 'The library has no file of that name. The Links panel lists it.', true])
   })
 })
 

@@ -18,6 +18,8 @@ export interface Look {
   code: boolean
   /** What else is to know, as that it is in the trash. */
   note: string
+  /** Whether there is nothing to open: a click does nothing then. */
+  nowhere?: boolean
 }
 /** What the page does for it. */
 export interface Peeks {
@@ -63,12 +65,13 @@ const drawn = ({ look, link }: Open) => (view: EditorView): TooltipView => {
   say('span', look.about, 'is-about')
   say('pre', look.text, look.code ? 'is-code' : 'is-text')
   say('span', look.note, 'is-note')
-  say('span', OPENS, 'is-foot')
+  if (!look.nowhere) say('span', OPENS, 'is-foot')
   const pointer = view.plugin(pointing)
   box.addEventListener('pointerenter', () => { pointer?.stays() })
   box.addEventListener('pointerleave', () => { pointer?.leaves() })
   box.addEventListener('mousedown', (event) => { event.preventDefault() }) // the text keeps the focus
-  box.addEventListener('click', () => {
+  if (look.nowhere) box.classList.add('is-nowhere')
+  else box.addEventListener('click', () => {
     unpeek(view)
     view.state.facet(page)?.open?.(link)
   })

@@ -24,7 +24,10 @@ export const lookingFor = (level: string, id: string): Peeks['look'] => async (l
 const said = (link: string): string => link.replace(/^!\[\[|\]\]$/g, '')
 
 export function lookOf(link: string, { names, text, more, section, facts, problem }: Preview, today: string): Look {
-  if (!names) return { title: said(link), about: '', text: '', code: false, note: 'Nothing has that name here. It is a link once something is called that.' }
+  if (!names) {
+    const note = `${link.startsWith('!') ? 'The library has no file of that name.' : 'Nothing has that name here.'} The Links panel lists it.`
+    return { title: said(link), about: '', text: '', code: false, note, nowhere: true }
+  }
   const { type, kind, status, heading } = names
   const waits = facts.status === 'waiting'
   const about = [
