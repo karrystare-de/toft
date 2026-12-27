@@ -506,7 +506,12 @@ def test_a_repair_that_gives_one_a_new_id_and_stops_is_ended_by_the_next(
     """All that is linked to it follows: also what a kill found under neither id."""
     billing, task = start(s, "Billing", end="2027-01-31"), weekly(s)
     link(s, billing, task)
-    ok(s.dispatch("artifacts.link", source=new(s, "Notes"), type="references", target=task))
+    ok(
+        s.dispatch(
+            "artifacts.link", source=(notes := new(s, "Notes")), type="references", target=task
+        )
+    )
+    rows("UPDATE links SET written_by = 'docs' WHERE source_id = ?", notes, module="artifacts")
     id_ = task if lost == "task" else billing
     rows("DELETE FROM artifacts WHERE id = ?", id_, module="artifacts")
     homes = Homes(tmp_path / "kills")
@@ -515,6 +520,8 @@ def test_a_repair_that_gives_one_a_new_id_and_stops_is_ended_by_the_next(
         ok(s.dispatch("work.doctor", repair=True))
     after = state(s)
     assert f"Recovered {lost} {id_}" in str(after) and len(homes.kept) > 2
+    (its,) = ok(s.dispatch("artifacts.linked", ids=[notes], direction="out"))["links"]
+    assert its["written_by"] == "docs"  # it is its module's still, that takes it away one day
     s.close()
     for home in homes.kept:
         with session_in(monkeypatch, home) as killed:

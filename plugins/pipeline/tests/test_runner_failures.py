@@ -420,9 +420,9 @@ def test_ctrl_c_pressed_all_the_while_a_run_cleans_up_leaves_nothing(lakes):
 
 
 # what it runs, and where its process is killed: in a `look` step, as the run is planned, as its
-# document is loaded, as run history is told of its end; or at a write, which calls the first of
-# these before its commit and the other after it, or once that is done: before the run index is told
-# of it, or before the table is linked to the run
+# document is loaded, as run history is told of its end or of its first write's; or in a write,
+# which calls the first of these before its commit, and the other after it for a new table; or once
+# that is done: before the run index is told of it, or before the table is linked to the run
 KILLED = """
 import json, os, sys
 from pathlib import Path
@@ -449,17 +449,18 @@ def killed(*args, **kwargs):
 at = sys.argv[3] if len(sys.argv) > 3 else "look"
 if at == "look":
     running.Look.act = killed
-elif at == "end":
-    real = RunHistory.finished
+elif at in ("end", "written"):
+    ends, real = "pipeline.run" if at == "end" else "dataset.write", RunHistory.finished
     def finished(self, result, **more):
-        killed() if result.operation == "pipeline.run" else real(self, result, **more)
+        killed() if result.operation == ends else real(self, result, **more)
     RunHistory.finished = finished
 elif at == "plan":
     running.Numbers.planned_classification = killed
 elif at in ("dataset.contract_rules", "artifacts.ensure"):
-    real = HandlerContext.dispatch
+    real, writes = HandlerContext.dispatch, []
     def dispatch(self, operation, *given, **more):
-        killed() if operation == at and self.module == "dataset" else None
+        killed() if writes and operation == at else None  # a plan asks for the first as well
+        writes.append(1) if operation == "dataset.write" else None
         return real(self, operation, *given, **more)
     HandlerContext.dispatch = dispatch
 elif at in ("_went_on", "_link"):

@@ -215,10 +215,8 @@ class TakesBack(InboxHandler):
             first = next(at for at, step in enumerate(steps) if step["of"] == id_)
             if steps[first]["did"] != "task":
                 continue
-            if steps[-1]["did"] == "trashed" and "doing" not in steps[-1]:
-                continue  # it was whole: the owner took the note out of the trash
             steps = self.finish_begun(kept.run_id, steps)
-            if not self.look(steps[first:]):
+            if not self.look(steps[first:]):  # one that was whole is: its note is in no trash
                 go_back(self.context, steps, first, partial(self.keep, kept, steps))
                 self.keep(kept, steps)
 

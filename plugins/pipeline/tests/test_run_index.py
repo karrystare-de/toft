@@ -299,12 +299,29 @@ def test_what_one_wrote_right_before_it_was_killed_is_the_run_s_and_linked_to_it
         assert (kept["status"], bool(kept["finished_at"])) == ("interrupted", True)
 
 
+def test_a_table_that_was_there_names_the_killed_run_s_write_too(lakes):
+    ok(run(lakes, LAKE, write("sales.a")))
+    run_and_be_killed(chain(LAKE, write("sales.a")), "written")
+    with real_session() as s:
+        assert finish_dead_sessions(s) == []
+        kept, first = past(s)
+        assert [one["version"] for one in kept["writes"]] == [1]
+        assert set(linked(s, "sales.a")) == {f"run:{one['run_id']}" for one in (kept, first)}
+        (table,) = ok(s.dispatch("artifacts.find", name="sales.a"))["artifacts"]
+        # in run history, for what asks that when a table was written
+        after = ok(s.dispatch("runs.recent", limit=500))["runs"]
+        named = [one for one in after if table["id"] in one["artifacts"]]
+        assert any(one["run_id"] > kept["run_id"] for one in named)
+
+
 def test_one_killed_before_it_wrote_is_told_to_have_written_nothing(lakes):
     ok(run(lakes, LAKE, write("sales.a")))
     run_and_be_killed(chain(LAKE, write("sales.a")), "dataset.contract_rules")
     with real_session() as s:
         assert finish_dead_sessions(s) == []
         kept, first = past(s)
+        begun = ok(s.dispatch("runs.show", run_id=kept["run_id"]))["children"]
+        assert "dataset.write" in [one["operation"].strip() for one in begun]
         assert (kept["writes"], kept["status"]) == ([], "interrupted")
         assert linked(s, "sales.a") == [f"run:{first['run_id']}"]
 

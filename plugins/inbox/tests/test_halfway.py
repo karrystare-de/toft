@@ -16,6 +16,7 @@ from toft.core.tenant import toft_home
 from toft.dispatch import HandlerContext
 from toft.session import Session
 from toft.testing import inline_session
+from toft_docs import making
 from toft_inbox.catalog import InboxCatalog
 
 from .conftest import MODULES, capture, ok, refused
@@ -182,7 +183,7 @@ CALLS = []
 
 
 def stopped(s: Session, monkeypatch, tmp_path: Path, case: Any) -> tuple[Any, ...]:
-    """The run of the call, the state before it and after it, and the home after each step of it."""
+    """What the call gave, the state before it and after it, and the home after each step of it."""
     (folder := tmp_path / "given").mkdir()
     operation, params = case(s, folder)
     CALLS.append((operation, params))
@@ -191,7 +192,7 @@ def stopped(s: Session, monkeypatch, tmp_path: Path, case: Any) -> tuple[Any, ..
     with after_each_step(monkeypatch, homes.keep):
         done = s.dispatch(operation, **params)
         assert done.ok
-    return done.run_id, before, state(s), homes.kept[:-1]
+    return done, before, state(s), homes.kept[:-1]
 
 
 def tidied(s: Session, clock: Any) -> tuple[Any, ...]:
@@ -204,7 +205,8 @@ def tidied(s: Session, clock: Any) -> tuple[Any, ...]:
 
 @pytest.mark.parametrize("case", CASES)
 def test_undo_takes_back_all_that_a_killed_call_did(s, monkeypatch, tmp_path, clock, case):
-    ran, before, _, homes = stopped(s, monkeypatch, tmp_path, case)
+    done, before, _, homes = stopped(s, monkeypatch, tmp_path, case)
+    ran = done.run_id
     offered = []
     for home in homes:
         with session_in(monkeypatch, home) as after:
@@ -220,13 +222,15 @@ def test_undo_takes_back_all_that_a_killed_call_did(s, monkeypatch, tmp_path, cl
 
 @pytest.mark.parametrize("case", CASES)
 def test_the_same_call_again_ends_what_a_killed_one_began(s, monkeypatch, tmp_path, clock, case):
-    _, _, after_it, homes = stopped(s, monkeypatch, tmp_path, case)
+    whole, _, after_it, homes = stopped(s, monkeypatch, tmp_path, case)
     wrong = {}
     for home in homes:
         with session_in(monkeypatch, home) as after:
             done = after.dispatch(*CALLS[-1][:1], **CALLS[-1][1])
             if not done.ok and done.errors[0].code != "CAPTURE_NOT_FOUND":  # it was all done
                 wrong[home.name] = done.errors[0].code, done.errors[0].message
+            for name in ("day", "at"):  # where a line of the log is
+                assert done.report.get(name) == whole.report.get(name), home.name
             if (now := tidied(after, clock)) != after_it:
                 wrong.setdefault(home.name, now)
     for one in wrong.items():
@@ -287,12 +291,36 @@ def ended_after(s: Session, monkeypatch, ended: str, operation: str, **params: A
     return str(last["run_id"])
 
 
+@pytest.mark.parametrize("rest", [False, True], ids=["new", "over one made halfway"])
+def test_undo_knows_a_document_whose_making_was_ended_at_its_very_end(s, monkeypatch, rest):
+    if rest:
+        over_a_rest(s, Path())
+    before = state(s)
+
+    def ends(*args: Any) -> None:
+        real(*args)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        real = making.add_text
+        patch.setattr(making, "add_text", ends)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("inbox.capture", text="Load failed\nbody")
+    assert state(s) != before
+    (one,) = ok(s.dispatch("inbox.undoable"))["changes"]
+    ok(s.dispatch("inbox.undo", run_id=one["run_id"]))
+    assert state(s) == before
+
+
 CHANGED: dict[str, Callable[[Session, str], Any]] = {
     "another title": lambda s, id_: s.dispatch("docs.rename", doc=id_, to="Another"),
     "another text": lambda s, id_: s.dispatch("docs.save", doc=id_, text="She said yes"),
     "a tag": lambda s, id_: s.dispatch("artifacts.tag", id=id_, tags=["dwh"]),
     "pinned": lambda s, id_: s.dispatch("artifacts.views", action="pin", id=id_),
     "typed": lambda s, id_: s.dispatch("docs.draft", id=id_, text="She said", base=1),
+    "typed in a form": lambda s, id_: s.dispatch(
+        "artifacts.draft", save="docs.rename", of=id_, texts={"to": "Anna called"}
+    ),
 }
 
 
