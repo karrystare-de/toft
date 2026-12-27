@@ -62,14 +62,6 @@ def _fetch_and_download(session, profile: str, sql: str, ddl_of: str) -> None:
     assert "CREATE TABLE" in (folder / row["to_name"]).read_text(encoding="utf-8")
 
 
-def _refused(session, profile: str, sql: str) -> str:
-    """The code of the one error a query that would write fails with."""
-    res = session.dispatch("db.fetch_all", profile=profile, sql=sql)
-    assert not res.ok, sql
-    (error,) = res.errors
-    return error.code
-
-
 def _says_where(session, profile: str, bind: str) -> None:
     """The line and the word of a wrong name, a wrong table and a text that cannot be read, with
     letters of several bytes, a tab, a bind and a \r\n before them; `bind` as the platform
@@ -192,7 +184,10 @@ class TestOracle:
         locks = f"SELECT id FROM {TABLE} FOR UPDATE"
         e = failed(session.dispatch("db.fetch_all", profile=erp, sql=locks), "READ_ONLY_SQL")
         assert "ORA-01456" in e.message
-        assert _refused(session, erp, f"SELECT 1 FROM dual; DELETE FROM {TABLE}") == "SQL_NOT_READ"
+        two = f"SELECT 1 FROM dual; DELETE FROM {TABLE}"
+        e = failed(session.dispatch("db.fetch_all", profile=erp, sql=two), "SQL_NOT_READ")
+        assert "only one statement runs at a time" in e.message, e
+        assert _count(session, erp) == len(ROWS)
         e = failed(session.dispatch("db.fetch_all", profile=erp, sql=f"SELECT {WRITES} FROM dual"),
                    "READ_ONLY_SQL")  # fmt: skip
         assert "ORA-14551" in e.message
