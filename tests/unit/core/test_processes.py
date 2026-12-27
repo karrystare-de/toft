@@ -17,7 +17,7 @@ import pytest
 from toft.core import processes
 from toft.core.processes import Liveness, ProcessIdentity
 
-SLEEP = [sys.executable, "-c", "import time; time.sleep(120)"]
+SLEEP = [sys.executable, "-c", "import time; print('up', flush=True); time.sleep(120)"]
 
 
 def named(pid: int) -> ProcessIdentity:
@@ -28,11 +28,11 @@ def named(pid: int) -> ProcessIdentity:
 
 @pytest.fixture
 def sleeper(process_watch):
-    proc = subprocess.Popen(SLEEP)
+    proc = subprocess.Popen(SLEEP, stdout=subprocess.PIPE)
     watch = process_watch(proc.pid)
     yield proc, watch
     proc.kill()
-    proc.wait(60)
+    proc.communicate(timeout=60)
 
 
 def test_a_process_runs_until_it_ends_then_is_gone(sleeper):
@@ -212,6 +212,17 @@ def by_ps(pid: int) -> tuple[str, str]:
     return state, " ".join(started.split())
 
 
+def stop(proc: subprocess.Popen[bytes]) -> None:
+    """Stop a process that is up: macOS lost one in a hundred of the signals that were sent as soon
+    as `Popen` was back, while the program was still being started, and none after that."""
+    assert proc.stdout is not None and proc.stdout.readline() == b"up\n"
+    proc.send_signal(signal.SIGSTOP)
+    by = time.monotonic() + 30
+    while not (state := by_ps(proc.pid)[0]).startswith("T"):
+        assert state and time.monotonic() < by, f"it stops, and does not end: ps says {state!r}"
+        time.sleep(0.01)
+
+
 @on_macos
 @pytest.mark.parametrize("which", ["this", "a child", "a stopped child", "another user's"])
 def test_a_start_is_the_one_ps_says(sleeper, which):
@@ -219,10 +230,7 @@ def test_a_start_is_the_one_ps_says(sleeper, which):
     proc, _ = sleeper
     pid = {"this": os.getpid(), "another user's": 1}.get(which, proc.pid)
     if which == "a stopped child":
-        proc.send_signal(signal.SIGSTOP)
-        while not (state := by_ps(pid)[0]).startswith("T"):
-            assert state, "it stops, and does not end"
-            time.sleep(0.01)
+        stop(proc)
     if which == "another user's":
         with pytest.raises(PermissionError):
             os.kill(pid, 0)
