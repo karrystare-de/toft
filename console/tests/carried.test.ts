@@ -2,16 +2,19 @@
 // an older version. What stood in the box stays there, whatever it is, and what runs is that statement.
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createApp, ref, shallowRef } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { notice } from '../src/notices'
+import ContractTab from '../src/screens/lakes/ContractTab.vue'
 import { forgetFacts } from '../src/screens/lakes/facts'
-import { forgetJobs } from '../src/screens/lakes/jobs'
+import { forgetJobs, type OneJob } from '../src/screens/lakes/jobs'
 import type { Rule, Table, Version } from '../src/screens/lakes/shapes'
 import { finds, inSql } from '../src/screens/lakes/statement'
+import type { Judged } from '../src/screens/lakes/trust'
 import { carriedTo, carry } from '../src/screens/queries/carried'
 import { forgetGiven } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
-import { onlyOf, put } from '../src/screens/queries/puts'
+import { onlyOf, place, put } from '../src/screens/queries/puts'
 import type { Remembered } from '../src/screens/queries/shapes'
 import { REAL } from './answers'
 import { addressesSeen, type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
@@ -100,6 +103,26 @@ describe('Query it', () => {
     expect((await box(page)).state.selection.main.head).toBe('select 9; -- nine\n\n'.length)
     await page.press('Alt+Z')
     expect([await textIn(page), runsOn(page)]).toEqual(['select 9 -- nine', 'erp'])
+  })
+  it('has an Undo that never writes over what was typed since, and says so', async () => {
+    const page = await show(server('select 9'))
+    await page.click(page.button('Query it'))
+    const held = await box(page)
+    held.dispatch({ changes: { from: held.state.doc.length, insert: ' where id = 7' } })
+    await settled()
+    await page.press('Alt+Z')
+    await settled()
+    expect(await textIn(page)).toBe(`select 9;\n\n${FIRST} where id = 7`)
+    expect(JSON.stringify(notice.value)).toContain('the Scratch page was typed on since')
+    expect(runsOn(page)).toBe('@lakes')
+  })
+  it('has an Undo that leaves the profile that was picked since', async () => {
+    const page = await show(server('select 9', { run: { profile: 'erp', size: 50, kinds: {} } }))
+    await page.click(page.button('Query it'))
+    await box(page)
+    await page.fill('Run on', 'erp-prod')
+    await page.press('Alt+Z')
+    expect([await textIn(page), runsOn(page)]).toEqual(['select 9', 'erp-prod'])
   })
   it('goes to the statement when it is there already', async () => {
     const page = await show(server(`${FIRST};\nselect 8`, { run: { profile: null, size: 50, kinds: {} } }))
@@ -258,6 +281,16 @@ describe('Query them', () => {
     expect([runs(page), runsOn(page)]).toEqual([[], '@lakes'])
     expect(seen()).not.toMatch(/select/i)
   })
+  it('is asked for once, however often it is pressed', async () => {
+    let answer: (said: unknown) => void = () => undefined
+    const page = await contract(ran('2:2'), CHECKED, { [`${pathOf(CHECKED.table)}/rule`]: () => new Promise((resolve) => { answer = resolve }) })
+    const button = page.button('Query them')
+    await page.click(button)
+    await page.click(button)
+    expect(page.of('/rule')).toHaveLength(1)
+    answer(LAKES.rule_query)
+    expect((await textIn(page)).split('the rows that break rule 2')).toHaveLength(2)
+  })
   it('says why there is none, and stays', async () => {
     const page = await contract(ran('2:2'), CHECKED, { [`${pathOf(CHECKED.table)}/rule`]: refused(409, 'CONTRACT_REPLACED', 'the contract is another by now', 'Check it again.') })
     await page.click(page.button('Query them'))
@@ -332,6 +365,22 @@ describe('Query them', () => {
   it('is not for personal’s in a tenant', async () => {
     expect(offered(await contract(ran('2:2'), { ...CHECKED, table: `personal:${CHECKED.table}`, level: 'personal' }))).toEqual([false, false, false])
   })
+  it('is not for personal’s in a tenant, also were it known there how its rules went', () => {
+    // a statement of the tenant's would read a table of its own that has the same name
+    const judged: Judged = { trust: 'warned', group: 'look', tested: { by: 'check', run: 'R', at: null, broken: [{ place: 2, violations: 2 }] } }
+    const none = { now: shallowRef(null), kept: shallowRef(null), running: ref(false), cannot: ref(null), start: vi.fn() } as unknown as OneJob
+    const buttons = (table: string) => {
+      const into = document.body.appendChild(document.createElement('div'))
+      const app = createApp(ContractTab, { level: 'acme', table: { ...CHECKED, table }, judged, job: none, fixed: null })
+      app.use(createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: {} }] })).mount(into)
+      const [rows, offers] = [into.textContent, [...into.querySelectorAll('.rules button')].length]
+      app.unmount()
+      into.remove()
+      expect(rows).toContain('2 violations')
+      return offers
+    }
+    expect([buttons(CHECKED.table), buttons(`personal:${CHECKED.table}`)]).toEqual([1, 0])
+  })
   it('says what its rows are where they are none of the table’s, and which table it reads as that is now', () => {
     const of = (type: string, others: string[] = []) => finds('sales.orders', { place: 4, type } as Rule, { sql: 'SELECT 1', version: 3, others }).split('\n').slice(1)
     expect(of('not_null')).toEqual(['SELECT 1'])
@@ -391,6 +440,17 @@ describe('its name in SQL', () => {
   })
 })
 describe('a text in the box', () => {
+  it('is one statement, or none is taken for it', () => {
+    expect([onlyOf('-- a\nselect 1; -- b', 'duckdb'), onlyOf('select 1; select 2', 'duckdb'), onlyOf('-- a', 'duckdb')]).toEqual(['select 1', null, null])
+  })
+  it('has no second end where a statement is ended by a `/`', () => {
+    expect(put('select 1 from dual\n/', FIRST, 'oracle').sql).toBe(`select 1 from dual\n/\n\n${FIRST}`)
+  })
+  it('has the cursor at the statement below line ends of two letters, which the box counts as one', () => {
+    const [was, sends] = ['select 1;\r\n\r\nselect 2', vi.fn()]
+    place({ focus: vi.fn(), sends, wrong: () => null }, was, was.indexOf('select 2'))
+    expect(sends.mock.calls[0]).toMatchObject([{ from: 'select 1;\n\n'.length }])
+  })
   it('keeps every letter of what stood there, wherever the statement is put', () => {
     for (const was of ['', 'select 1', 'select 1;', 'select 1 -- one', '-- nothing yet', '/* open', "select 'open", 'select 1;\r\nselect "x', '$$ open', '  ', ';;']) {
       const { sql, at } = put(was, `-- a\n${OLDER}`, 'duckdb')

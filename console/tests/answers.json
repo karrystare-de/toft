@@ -4866,6 +4866,7 @@
         "idle_s": 480.0,
         "error": null,
         "run_id": "01K00000000000000000000070",
+        "read": null,
         "batches": 1,
         "rows": 50,
         "batch": {
@@ -4924,6 +4925,7 @@
         "idle_s": 480.0,
         "error": null,
         "run_id": "01K00000000000000000000070",
+        "read": null,
         "batches": 2,
         "rows": 60,
         "batch": {
@@ -4988,6 +4990,7 @@
           }
         },
         "run_id": "01K00000000000000000000071",
+        "read": null,
         "batches": 0,
         "rows": 0,
         "batch": null,
@@ -19047,6 +19050,7 @@
         "hint": "Pass exactly one SELECT statement (a WITH ... SELECT is one): no ;-joined statements, and nothing that changes, sets, loads or attaches anything. A lake table changes by a write: dataset.write puts rows in it (toft dataset write --help)."
       },
       "run_id": "01K00000000000000000000308",
+      "read": null,
       "batches": 0,
       "rows": 0,
       "batch": null,
