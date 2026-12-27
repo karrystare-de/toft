@@ -108,6 +108,11 @@ HOLD_NOTHING = [  # each is broken by some of the rows above, and by not all of 
     {"type": "accepted_values", "column": "local", "values": ["2020-12-26", "2020-12-27"]},
     {"type": "range", "column": "local", "min": "2020-12-26", "max": "2020-12-26T23:59:59.999999"},
     {"type": "range", "column": "day", "max": "2026-12-25"},
+    # DuckDB alone would round WHOLE to the DOUBLE beside it, and find no such row
+    {"type": "accepted_values", "column": "id", "values": [1, 2, float(WHOLE - 1)]},
+    {"type": "range", "column": "id", "max": float(WHOLE - 1)},
+    {"type": "relationship", "column": "id", "to": "sales.places", "to_column": "number"},
+    {"type": "expect", "expr": f"id <= {float(WHOLE - 1)}"},
     {"type": "unique", "columns": ["share"]},
     {"type": "unique", "columns": ["city"]},
     {"type": "unique", "columns": ["local", "paid"]},
@@ -146,6 +151,7 @@ def t(s):
         "share": [0.1, float("nan"), None],
         "price": pa.array([Decimal("0.1000"), Decimal("9.9900"), None], pa.decimal128(12, 4)),
         "day": [dt.date(2020, 12, 26), dt.date(2020, 12, 27), None],
+        "number": [1.0, 2.0, float(WHOLE - 1)],
     }
     ok(write(s, "sales.places", pa.table(places)))
     ok(write(s, "sales.people", people()))

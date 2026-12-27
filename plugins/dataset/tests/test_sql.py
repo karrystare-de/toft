@@ -8,6 +8,7 @@ job's step. The result is as strict as the strictest lake the query can see (fai
 
 from __future__ import annotations
 
+import _thread
 import decimal
 import json
 import math
@@ -16,6 +17,8 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -679,9 +682,9 @@ def test_duckdb_draws_no_progress_bar(tmp_path):
     assert done.stdout.split() == [b"[]"]
 
 
-def test_spill_in_temp_scope(lakes, monkeypatch, tmp_path):
-    """A sort bigger than DuckDB's memory spills, and only into the call's temp scope: from
-    main, one storage makes for the call and removes when its cursor closes."""
+@pytest.fixture
+def little_memory(monkeypatch):
+    """DuckDB with so little memory that a sort of a million rows spills."""
     from toft.core import sql
 
     def small(*places):  # a test-only memory limit, set before the sandbox's lock
@@ -689,17 +692,25 @@ def test_spill_in_temp_scope(lakes, monkeypatch, tmp_path):
         return [*sets, "SET memory_limit = '32MB'", "SET threads = 1", lock]
 
     monkeypatch.setattr(sql, "sandbox_statements", small)
+
+
+def _spilled() -> list[Path]:
+    return [p for p in toft_home().rglob("*") if p.is_file() and "duckdb_temp" in p.name]
+
+
+def test_spill_in_temp_scope(lakes, little_memory, monkeypatch, tmp_path):
+    """A sort bigger than DuckDB's memory spills, and only into the call's temp scope: from
+    main, one storage makes for the call and removes when its cursor closes."""
     cwd = tmp_path / "cwd"
     cwd.mkdir()
     monkeypatch.chdir(cwd)  # DuckDB's own default spill folder is <cwd>/.tmp
-    home = toft_home()
-    temp_root = TenantContext.at(home, "t").temp
+    temp_root = TenantContext.at(toft_home(), "t").temp
     before = {p.name for p in temp_root.iterdir()} if temp_root.is_dir() else set()
     query = "SELECT i, md5(i::VARCHAR) AS h FROM range(1000000) t(i) ORDER BY h"
     opened = ok(lakes.dispatch("dataset.fetch_many", sql=query, size=10))
     try:
         assert opened.value.num_rows == 10
-        spilled = [p for p in home.rglob("*") if p.is_file() and "duckdb_temp" in p.name]
+        spilled = _spilled()
         assert spilled, "the sort did not spill"
         for path in spilled:
             assert path.is_relative_to(temp_root) and path.parent.name == "duckdb", path
@@ -707,8 +718,34 @@ def test_spill_in_temp_scope(lakes, monkeypatch, tmp_path):
     finally:
         closed = lakes.close_cursor(opened.run_id)
     assert closed.status is Status.SUCCESS, closed.errors
-    assert not [p for p in home.rglob("*") if p.is_file() and "duckdb_temp" in p.name]
+    assert not _spilled()
     assert {p.name for p in temp_root.iterdir()} == before  # the call's scope is gone
+
+
+def test_ctrl_c_leaves_nothing_of_what_a_query_spilled(lakes, little_memory):
+    """It comes once the sort has spilled, long before its hundred million rows are sorted."""
+    scopes = TenantContext.at(toft_home(), "t").temp / "scopes"
+    there: list[Path] = []
+
+    def press() -> None:
+        until = time.monotonic() + 30
+        while not there and time.monotonic() < until:
+            time.sleep(0.02)
+            there.extend(_spilled())
+        _thread.interrupt_main()
+
+    query = (
+        'SELECT o.id, md5(i::VARCHAR) AS h FROM sales."orders@0" o, range(100000000) t(i) '
+        "ORDER BY h"
+    )
+    pressing = threading.Thread(target=press)
+    pressing.start()
+    with pytest.raises(KeyboardInterrupt):
+        lakes.dispatch("dataset.fetch_many", sql=query, size=10)
+    pressing.join()
+    assert there and all(path.is_relative_to(scopes) for path in there)
+    assert not _spilled() and list(scopes.iterdir()) == []
+    assert ok(sql(lakes, "SELECT count(*) AS n FROM sales.orders")).value["n"].to_pylist() == [2]
 
 
 def test_without_duckdb_the_call_says_how_to_install_it(lakes, monkeypatch):
