@@ -98,9 +98,10 @@ class TenantContext:
         that a kill cut short is finished or undone first (`level_swap.settle`). LEVEL_MISSING
         when the folder is gone (`refuse_missing`): a read would find no catalog there, and take
         the level for an empty one, and a write would make one."""
+        name = validate_segment(module, "module name")
         settle(self.root)
         self.refuse_missing()
-        return self.root / CATALOGS / f"{validate_segment(module, 'module name')}.sqlite"
+        return self.root / CATALOGS / f"{name}.sqlite"
 
     @property
     def missing(self) -> bool:
