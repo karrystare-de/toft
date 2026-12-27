@@ -5,7 +5,7 @@ opens each form.
 
 **Blocked by:** 60 Today, 112 Mockups: what the screen review adds
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What the screen review settled", "Capture, the inbox and the day", "Personal,
 tenant and global"
