@@ -3,7 +3,7 @@ import { undo } from '@codemirror/commands'
 import { EditorView, runScopeHandlers } from '@codemirror/view'
 import { afterEach, expect, it } from 'vitest'
 import { type Editor, openEditor } from '../src/editor/editor'
-import { COLOURED_MAX } from '../src/editor/sql'
+import { COLOURED_MAX } from '../src/editor/tokens'
 
 let editor: Editor
 let chosen: unknown[] = []

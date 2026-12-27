@@ -1,7 +1,7 @@
 // Screen 21, Queries: the library, a query with its text and revisions, and the rows it gives.
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { COLOURED_MAX } from '../src/editor/sql'
+import { COLOURED_MAX } from '../src/editor/tokens'
 import { ROW } from '../src/grid'
 import { start } from '../src/levels'
 import { hide, notice } from '../src/notices'
@@ -2139,7 +2139,7 @@ it('the keys of the box stand under it: those that do something there', async ()
   const keys = (page: ShownPage) => page.all('.sql-keys').map((line) => [...line.querySelectorAll('.keys')].map((one) => [...one.children].map((key) => key.textContent).join('+')))
   let page = await edit(served(said.rows.opened).answers)
   await editorOf(page)
-  expect(keys(page)).toEqual([['Ctrl+Enter', 'Ctrl+/', 'Ctrl+]', 'Ctrl+[', 'F6', 'Tab']])
+  expect(keys(page)).toEqual([['Ctrl+Enter', 'Ctrl+Space', 'Ctrl+/', 'Ctrl+]', 'Ctrl+[', 'F6', 'Tab']])
   expect(page.all('.sql-keys .keys[aria-hidden]')).toEqual([]) // no button beside them says them
   close()
   page = await open('/l/acme/queries/personal%3Adays', { [`${AT}/query/personal%3Adays`]: said.query['personal:days'] })
@@ -2149,7 +2149,7 @@ it('the keys of the box stand under it: those that do something there', async ()
   page = await open('/l/acme/queries', LIBRARY)
   await page.press('Alt+N')
   await editorOf(page)
-  expect(keys(page)).toEqual([['Ctrl+/', 'Ctrl+]', 'Ctrl+[', 'Tab']])
+  expect(keys(page)).toEqual([['Ctrl+Space', 'Ctrl+/', 'Ctrl+]', 'Ctrl+[', 'Tab']])
 })
 it('a text is read as the engine that is picked for it has it', async () => {
   const page = await open('/l/acme/queries', LIBRARY)

@@ -78,7 +78,7 @@ function tableOf(tables: readonly LakeTable[], lake: string, name: string): { ta
 }
 
 /** What the statement of `parts` reads, and what is wanted at `start`, where the word at the cursor begins. */
-function reading({ sql, engine }: Text, parts: readonly Token[], start: number, known: Known): { sources: Source[]; here: Place } {
+function reading({ sql }: Text, parts: readonly Token[], start: number, known: Known): { sources: Source[]; here: Place } {
   const sources: Source[] = []
   const inFrame = (up: Frame | null, more: Partial<Frame> = {}): Frame =>
     ({ up, part: 0, upPart: up?.part ?? 0, selects: false, clause: '', expects: false, isTable: false, isCall: false, withs: new Set(), ...more })
