@@ -7867,8 +7867,8 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   puts the old time back.
 - **One moment for all catalogs** (`level_copy.one_moment`). Each catalog's write lock is taken,
   a read is begun on every one, and the locks are let go some milliseconds later; the copies are
-  made from those reads. While one is busy none is held, so no writer waits for what the backup
-  waits for. A catalog whose writer holds on past the busy timeout is read as it was before that
+  made from those reads. While one is busy none is held: from the
+  second try on it is asked for first, so no writer waits for what the backup waits for. A catalog whose writer holds on past the busy timeout is read as it was before that
   write.
 - **The order.** The secrets; a test of each catalog; the first round over the files, the long
   one; then, for each later round, the catalogs' moment **before** the round. When a round finds

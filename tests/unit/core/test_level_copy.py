@@ -15,6 +15,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import unquote
 
 import pytest
@@ -1005,37 +1006,39 @@ def test_the_catalogs_are_copied_as_they_all_were_at_one_moment(tmp_path):
     assert seen[-1] > seen[0]  # it did write
 
 
-def test_no_writer_waits_for_what_a_backup_waits_for(tmp_path):
-    """While one catalog is busy, no other one is held."""
+def test_no_writer_waits_for_what_a_backup_waits_for(tmp_path, monkeypatch):
+    """While one catalog is busy, no other one is held, but in the backup's first try. So whoever
+    writes to one needs not wait at all, however often the backup tries again."""
     folder = tmp_path / "catalogs"
     for name in ("a", "b", "z"):
         with Notes(folder / f"{name}.sqlite"):
             pass
-    free = threading.Event()
+    monkeypatch.setattr(catalog, "BUSY_TIMEOUT_MS", 120_000)  # it waits for as long as this writes
+    tries, tried, said = [], threading.Event(), []
 
-    def busy() -> None:
-        with contextlib.closing(sqlite3.connect(folder / "z.sqlite", isolation_level=None)) as con:
-            con.execute("BEGIN IMMEDIATE")
-            begun.set()
-            free.wait(30)
-            con.execute("ROLLBACK")
+    def rest(seconds: float) -> None:
+        tries.append(seconds)
+        tried.set()
+        time.sleep(seconds)
 
-    begun = threading.Event()
-    other = threading.Thread(target=busy)
-    other.start(), begun.wait(30)
-    try:
-        worst, waits = 0.0, threading.Thread(target=lambda: one_moment(folder).__enter__())
-        waits.start()
-        for _ in range(30):
-            began = time.monotonic()
-            with Notes(folder / "a.sqlite") as notes:
-                notes.execute("INSERT INTO notes (text) VALUES ('x')")
-            worst = max(worst, time.monotonic() - began)
-            time.sleep(0.01)
-    finally:
-        free.set()
-        other.join(), waits.join()
-    assert worst < 1
+    monkeypatch.setattr(level_copy, "time", SimpleNamespace(monotonic=time.monotonic, sleep=rest))
+
+    def back_up() -> None:
+        with one_moment(folder):
+            pass
+
+    backup = threading.Thread(target=back_up)
+    with contextlib.closing(sqlite3.connect(folder / "z.sqlite", autocommit=True)) as busy:
+        busy.execute("BEGIN IMMEDIATE")
+        backup.start()
+        try:
+            assert tried.wait(30)
+            while len(tries) < 6:
+                said.append(write_meanwhile(folder))
+        finally:
+            busy.execute("ROLLBACK")
+            backup.join()
+    assert said == [{"a": "written", "b": "written", "z": "SQLITE_BUSY"}] * len(said)
 
 
 def write_meanwhile(folder: Path) -> dict[str, str]:

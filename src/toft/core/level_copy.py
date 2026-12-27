@@ -204,7 +204,8 @@ def _begin_reading(reader: sqlite3.Connection) -> None:
 
 def _lock_all(writers: Mapping[Path, sqlite3.Connection]) -> list[sqlite3.Connection]:
     """Hold the write lock of every catalog at once, but for one that stays busy for as long as a
-    call waits. While one is, none is held: nobody is made to wait for what this waits for."""
+    call waits. One that was busy is asked for first in the next try, before any is held: nobody
+    is made to wait for what this waits for."""
     until, wanted = time.monotonic() + catalog.BUSY_TIMEOUT_MS / 1000, dict(writers)
     while True:
         locked: list[sqlite3.Connection] = []
@@ -223,6 +224,8 @@ def _lock_all(writers: Mapping[Path, sqlite3.Connection]) -> list[sqlite3.Connec
             held.execute("ROLLBACK")
         if time.monotonic() >= until:
             del wanted[path]
+        else:
+            wanted = {path: wanted.pop(path), **wanted}
         time.sleep(LOCK_MS / 1000)
 
 
