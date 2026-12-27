@@ -315,17 +315,41 @@ def test_the_cell_that_saves_says_what_a_pipeline_of_that_name_gets(jobs, orders
     assert [one["rev"] for one in kernel.run(line)["revisions"]] == [2, 1]
 
 
-def test_a_profile_s_environment_is_named_and_production_is_said(jobs, orders, app_db):
+def test_production_is_said_before_the_notebook_is_made(jobs, orders, app_db, monkeypatch, capsys):
+    from toft.notebook.handlers import Write
+
+    settings = {"path": str(app_db)}
+    add_profile(jobs, "erp-prod", "sqlite", settings=settings, environment="prod")
+    live = {"query": "all_orders", "profile": "erp-prod"}
+    refused(new(jobs, table="no.live", **live), "LAKE_NOT_FOUND")
+    assert capsys.readouterr().err == ""  # nothing is made of it
+    seen: list[str] = []
+    act_before(monkeypatch, Write, "on_handle", lambda: seen.append(capsys.readouterr().err))
+    assert new(jobs, table="hr.live", **live).ok
+    assert len(seen) == 1 and "`erp-prod` is a profile of prod" in seen[0]
+
+
+def test_a_profile_s_environment_is_named_and_production_is_said(jobs, orders, app_db, capsys):
     for name, environment in (("erp-prod", "prod"), ("erp-uat", "uat")):
         settings = {"path": str(app_db)}
         add_profile(jobs, name, "sqlite", settings=settings, environment=environment)
-    live = ok(new(jobs, table="hr.live", query="all_orders", profile="erp-prod"))
+    result = new(jobs, table="hr.live", query="all_orders", profile="erp-prod")
+    assert result.ok
+    live = result.report
+    assert (live["environment"], live["production"]) == ("prod", True)
+    (said,) = [one for one in result.warnings if one.code == "PRODUCTION"]
+    assert "`erp-prod` is a profile of prod" in said.message and "dry run" in said.message
     assert 'toft.init(environment="prod")' in code(live["path"])[0]
     assert "**This is production.** The profile `erp-prod`" in text(live["path"])
     kernel = Kernel(jobs)
     kernel.run(code(live["path"])[0])
     assert kernel.asked == [{"environment": "prod"}]
-    tested = ok(new(jobs, name="tested", query="all_orders", profile="erp-uat"))
+    capsys.readouterr()
+    result = new(jobs, name="tested", query="all_orders", profile="erp-uat")
+    tested = ok(result)
+    assert (tested["environment"], tested["production"]) == ("uat", False)
+    assert "PRODUCTION" not in [one.code for one in result.warnings]
+    assert "prod" not in capsys.readouterr().err
     assert 'toft.init(environment="uat")' in code(tested["path"])[0]
     assert "production" not in text(tested["path"])
 
@@ -635,9 +659,14 @@ def test_a_look_leaves_no_run_and_a_new_one_keeps_no_cell(jobs, orders):
     after = [r for r in runs() if r != "runs.list"]
     assert after == [r for r in before if r != "runs.list"]
     done = new(jobs, **QUERY)
-    shown = jobs.dispatch("runs.show", run_id=done.run_id).raise_for_error().report
-    assert "p.dry_run" not in json.dumps(shown, default=str)
     assert len(done.artifacts) == 1
+    kept, left = [], [done.run_id]
+    while left:  # the calls it made too: the one that writes the notebook is given its cells
+        shown = ok(jobs.dispatch("runs.show", run_id=left.pop()))
+        kept.append(shown)
+        left += [child["run_id"] for child in shown["children"]]
+    said = json.dumps(kept, default=str)
+    assert '"notebook.write"' in said and "Pipeline(" not in said and "Shift+Enter" not in said
 
 
 def test_a_database_is_never_asked(jobs, orders, monkeypatch):

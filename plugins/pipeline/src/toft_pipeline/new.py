@@ -14,6 +14,7 @@ writes over one: of two calls for one name at one moment, the second is refused.
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, fields
@@ -466,12 +467,22 @@ def table_name(name: str) -> str:
     return re.sub(r"[^a-z0-9_-]+", "_", slug(name)).strip("_-")[:LONGEST]
 
 
+def _reads_production(p: NewParams) -> Issue:
+    return Issue(
+        "PRODUCTION",
+        f"`{p.profile}` is a profile of {PRODUCTION}: the notebook's dry run reads the production "
+        "database",
+        f"Its first cell opens a {PRODUCTION} session. Nothing is read until you run its cells.",
+    )
+
+
 class New(Handler):
     """Make the notebook of a new pipeline: its source, a place for steps, a rule and a table.
 
     It is laid out and runs as it is, up to a dry run that writes nothing. No pipeline is saved
     and nothing is started: the notebook's last cell saves it, `p.save()`. A notebook that is
-    there is never written over."""
+    there is never written over. That the dry run will read production is said on stderr before the
+    notebook is made, as a warning (PRODUCTION) with the answer, and in the notebook."""
 
     name = "pipeline.new"
     module = "pipeline"
@@ -488,6 +499,9 @@ class New(Handler):
                 errors=tuple(Issue.from_error(one.error) for one in look.problems),
             )
         known, source = look.known, look.known.source
+        told = _reads_production(p) if source.production else None
+        if told is not None:  # before anything is made, also of a call that asks nothing
+            print(f"toft: {told.message}", file=sys.stderr, flush=True)
         laid_out = cells(p.name, source, p.table, there=bool(known.there))
         with about("name"):
             made = self._written(look, laid_out)
@@ -499,9 +513,11 @@ class New(Handler):
                 "path": made.report["path"],
                 "table": p.table,
                 "new_table": not known.there,
+                "environment": known.environment,
+                "production": source.production,
                 "open": _opens(self.context, notebook),
             },
-            warnings=made.warnings,
+            warnings=(*made.warnings, *([told] if told else [])),
             artifacts=made.artifacts,
         )
 

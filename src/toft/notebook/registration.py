@@ -116,12 +116,16 @@ def sync(context: HandlerContext, folder: ScopedPath) -> Synced:
 
 
 def keep(context: HandlerContext, name: str) -> Synced:
-    """Bring the artifact of one notebook in step, which was just written."""
+    """Bring the artifact of one notebook in step, which was just written: it is there, so what
+    fails here is a warning each time, and never the call's end."""
     done = Synced()
-    found = context.dispatch(
-        "artifacts.find", type=TYPE, name=name, exact=True, status="all", limit=FOUND_AT_MOST
-    )
-    _keep(context, name, found.report["artifacts"], done)
+    try:
+        found = context.dispatch(
+            "artifacts.find", type=TYPE, name=name, exact=True, status="all", limit=FOUND_AT_MOST
+        )
+        _keep(context, name, found.report["artifacts"], done)
+    except HandlerError as exc:
+        done.warnings.append(_warning("ARTIFACT_STALE", "was not brought in step", name, exc))
     return done
 
 

@@ -10,9 +10,12 @@ from typing import Any
 
 import pytest
 
+from toft.artifacts import MODULE as ARTIFACTS
 from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft.testing import act_before
 
 from .conftest import err, ok
 
@@ -95,10 +98,34 @@ def test_a_path_that_is_no_notebook_s_is_refused(maker, home, path):
     assert [p for p in files.rglob("*") if p.is_file()] == []
 
 
-def test_cells_of_no_kind_are_refused_and_run_history_keeps_how_many(maker, scope):
+def test_cells_of_no_kind_are_refused(maker, scope):
     for cells in ([{"sql": "select 1"}], [{"text": "a", "code": "b"}], ["a"], [{"code": 1}]):
         err(maker.dispatch("maker.ask", path="a.ipynb", cells=cells), "INVALID_PARAMS")
     assert not (scope / "a.ipynb").exists()
+
+
+@pytest.mark.parametrize("operation", ["artifacts.find", "artifacts.register"])
+def test_one_that_is_written_is_made_though_its_artifact_could_not_be(
+    maker, scope, monkeypatch, operation
+):
+    """What fails after the file is there is told, and the next one is not refused for a file that
+    nobody knows of. The next change of the notebook module registers it."""
+    ok(maker.dispatch("maker.ask", path="first.ipynb"))  # its folder is there
+    (cls,) = [one for one in ARTIFACTS.handlers if one.name == operation]
+
+    def busy() -> None:
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "it is busy", "Try again.")
+
+    with monkeypatch.context() as patch:
+        act_before(patch, cls, "on_handle", busy)
+        done = maker.dispatch("maker.ask", path="orders.ipynb")
+    assert ok(done)["notebook"] == "orders.ipynb" and (scope / "orders.ipynb").is_file()
+    (said,) = done.warnings
+    assert said.code in ("ARTIFACT_MISSING", "ARTIFACT_STALE") and "CATALOG_BUSY" in said.message
+    assert "toft notebook start, stop or open" in said.hint
+    assert artifacts(maker) == ["first.ipynb"]
+    ok(maker.dispatch("notebook.stop"))
+    assert artifacts(maker) == ["first.ipynb", "orders.ipynb"]
 
 
 def test_only_a_module_asks_for_one(d):

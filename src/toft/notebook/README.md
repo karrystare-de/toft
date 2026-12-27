@@ -136,8 +136,9 @@ Unicode (`INVALID_NAME`: rename it). A step that fails is a warning, and the nex
 
 **A notebook that toft writes** (`toft pipeline new`) is in the format JupyterLab writes itself, with
 the kernel it starts, no outputs and an id for each cell, so opening and saving it changes nothing in
-the file. It is registered as it is written, and a file that is there is never written over
-(`FILE_EXISTS`). JupyterLab need not be installed for that: a `NOT_INSTALLED` warning says that
+the file. It is registered as it is written; when that fails the notebook is made all the same, with a
+warning (`ARTIFACT_MISSING`, `ARTIFACT_STALE`), and the next `start`, `stop` or `open` does it. A file
+that is there is never written over (`FILE_EXISTS`). JupyterLab need not be installed for that: a `NOT_INSTALLED` warning says that
 nothing here opens it yet.
 
 ## Drift

@@ -688,7 +688,10 @@ nothing and reads no row.
 - **The table** may be there: the notebook adds rows to it, `mode="append"`. The first run makes one
   that is not.
 - **A profile of an environment** opens a session of that environment: `toft.init(environment=
-  "prod")`. For `prod` the notebook's first text says that its dry run reads production.
+  "prod")`. **That the dry run will read production is said each time:** a terminal's question shows
+  each profile's environment beside its name, `pipeline new` says it on stderr before it makes the
+  notebook, with every flag given too, its answer has a `PRODUCTION` warning, `environment` and
+  `production`, and so has the notebook's first text.
 - **A query that asks for values** gets `None` for each, in the source's cell and the dry run's, so
   the cells run and find no rows until you give them. For the real run the text has a place for each,
   `p.run(region=...)`; a value called as a word of Python's own goes in as `p.run(**{"from": ...})`.

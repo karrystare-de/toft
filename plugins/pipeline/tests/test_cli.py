@@ -440,6 +440,29 @@ def test_what_is_missing_is_asked_for_in_a_terminal(cli, source, monkeypatch):
     assert code == 0 and len(asked) == 4, err
 
 
+def test_production_is_said_before_and_after_a_new_one_is_made(cli, source, tmp_path, monkeypatch):
+    live = {"settings": {"path": str(tmp_path / "live.db")}, "environment": "prod"}
+    with inline_session("acme") as s:
+        add_profile(s, "erp", "sqlite", **live)
+        ok(s.dispatch("storage.create", scope="vip", kind="lake", classification="restricted"))
+    more = ("--query", "orders_by_day", "--profile", "erp", "--table", "vip.x")
+    code, out, err = cli("pipeline", "new", "first", *more)
+    assert code == 0, err
+    assert "`erp` is a profile of prod" in err.splitlines()[0]  # the line of before
+    assert "production: " in out.lower() and "PRODUCTION" in out + err
+    code, out, err = cli("--json", "pipeline", "new", "second", *more)
+    said = json.loads(out)
+    assert code == 0 and "`erp` is a profile of prod" in err
+    assert (said["report"]["environment"], said["report"]["production"]) == ("prod", True)
+    assert [one["code"] for one in said["warnings"]][-1] == "PRODUCTION"
+    # a terminal's question says it beside the name, before it is answered
+    answer_prompts(monkeypatch, "third", "orders_by_day", "2", "vip.y")
+    code, out, err = cli("pipeline", "new", tty=True)
+    assert code == 0, err
+    assert "  1) app\n" in out and "  2) erp (prod)\n" in out
+    assert out.index("2) erp (prod)") < out.index("third.ipynb")
+
+
 def test_a_new_one_completes_what_is_there(cli, source):
     new = ("pipeline", "new", "x")
     assert complete(cli, *new, "--query", "ord") == ["orders_by_day"]
