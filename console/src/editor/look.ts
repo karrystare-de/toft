@@ -132,7 +132,10 @@ export const look = EditorView.theme({
   '.cm-diagram > div': { padding: '8px 10px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--soft)', overflowX: 'auto' },
   // a drawing has the colours that Mermaid gave it for the look, so it has a ground of its own to stand on:
   // where the computer sets the colours (forced colours), it would not be seen on what is there
-  '.cm-diagram img': { display: 'block', maxWidth: '100%', height: 'auto', backgroundColor: 'var(--drawing)', forcedColorAdjust: 'none' },
+  '.cm-diagram > div > div': { display: 'grid', gridTemplateColumns: '100%' },
+  '.cm-diagram img': { gridArea: '1 / 1', maxWidth: '100%', height: 'auto', colorScheme: 'light', backgroundColor: 'var(--drawing)', forcedColorAdjust: 'none' },
+  '.cm-diagram .is-dark': { colorScheme: 'dark', pointerEvents: 'none' },
+  '@media print': { '.cm-diagram .is-dark': { display: 'none' } },
   '.cm-diagram .is-old': { opacity: '.45' },
   '.cm-diagram p': { margin: '0', fontSize: '12.5px', color: 'var(--ink-2)', overflowWrap: 'anywhere' },
   '.cm-panels': { backgroundColor: 'var(--soft)', color: 'var(--ink)', borderColor: 'var(--line)' },

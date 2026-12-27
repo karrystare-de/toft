@@ -45,16 +45,15 @@ class Diagram extends WidgetType {
     place.className = 'cm-diagram'
     const box = place.appendChild(document.createElement('div'))
     if (picture) {
-      const image = document.createElement('img')
+      const drawing = box.appendChild(document.createElement('div'))
+      drawing.className = old ? 'is-old' : ''
+      const image = drawing.appendChild(imageOf(picture, picture.src))
       image.alt = `${under ? `${visible(under)}: ` : ''}${old ? 'the last drawing' : 'a drawing'} of the ${picture.kind} that is written above`
-      image.width = picture.width
-      image.height = picture.height
-      image.style.minWidth = `${Math.round(picture.width * SMALLEST)}px`
-      image.className = old ? 'is-old' : ''
       image.onload = () => view.requestMeasure()
-      image.onerror = () => { image.replaceWith(line('The browser can’t show this drawing. Its text is kept.')) }
-      image.src = this.isDark ? picture.dark : picture.src
-      box.append(image)
+      image.onerror = () => { drawing.replaceWith(line('The browser can’t show this drawing. Its text is kept.')) }
+      // the dark one lies over it. The light one is there all the same: paper shows it, and who copies or saves
+      // the picture gets it, as neither has the dark ground
+      if (this.isDark && picture.dark) drawing.append(Object.assign(imageOf(picture, picture.dark), { className: 'is-dark' }))
     }
     box.append(...said.map(line))
     // it is no text: a cursor in it is nowhere, and what is typed then would be lost. So a press on
@@ -75,6 +74,11 @@ class Diagram extends WidgetType {
   override get estimatedHeight(): number {
     return (this.shown.picture?.height ?? 0) + 24 * this.shown.said.length + 16
   }
+}
+function imageOf({ width, height }: Picture, src: string): HTMLImageElement {
+  const image = Object.assign(document.createElement('img'), { width, height, alt: '', src })
+  image.style.minWidth = `${Math.round(width * SMALLEST)}px`
+  return image
 }
 function line(said: string): HTMLElement {
   const words = document.createElement('p')

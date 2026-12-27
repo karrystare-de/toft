@@ -164,9 +164,12 @@ describe('the names of the colours', () => {
       const body = [...inSheet, ...inEditor].filter((one) => one.of === of).map((one) => one.body).join(' ')
       expect([of, body]).toEqual([of, expect.stringContaining('forced-color-adjust: none')])
       expect([of, `${body};`]).toEqual([of, expect.stringContaining(ground)])
-    // and a picture, which was made for a white page, has the light one in the dark look too
-    expect([of, / color-scheme: light;/.test(` ${body}`)]).toEqual([of, !!of.match(/picture/)])
+      // and what was made for a white page has the light one in the dark look too
+      expect([of, / color-scheme: light;/.test(` ${body}`)]).toEqual([of, of !== '.graph'])
     }
+    // the dark drawing lies over the light one, which a press on it finds; on paper there is the light one alone
+    expect(inEditor.find(({ of }) => of === '.cm-diagram .is-dark')?.body).toMatch(/color-scheme: dark;.* pointer-events: none/)
+    expect(editorLook).toMatch(/\n {2}'@media print': \{ '\.cm-diagram \.is-dark': \{ display: 'none' \} \},\n/)
   })
 })
 

@@ -10,8 +10,8 @@ import { createMermaid, MermaidError } from '@mermaid-js/mermaid-base'
 export interface Picture {
   /** The address of the picture, which holds all of it: `data:`. It is the one for the light look, and for paper. */
   src: string
-  /** That of the same for the dark one. */
-  dark: string
+  /** That of the same for the dark one; null when it brings colours of its own, and stays light there too. */
+  dark: string | null
   width: number
   height: number
   /** What kind of diagram it is, in words. */
@@ -55,6 +55,18 @@ const NOT_XML = /[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]|\p{Surrogate}/gu
  * same, so that its picture opened by itself asks for none. */
 const PICTURE = /<image\b[^>]*>/g
 
+/** The colours that a drawing says: its theme's, each once and by its name, and one that stands on a thing itself.
+ * That of the marks at a line's end is white in both themes, and is no one's choice. */
+const COLOUR = /(?:var\(--mermaid-(?!font|\w*Width,|erMarkerFill,)\w+,|\b(?:fill|stroke|color)=")(?!var\(|color\(|none|transparent)[^")]+/g
+const coloursIn = (drawn: string): string[] => drawn.replace(/>[^<]+/g, '>').match(COLOUR) ?? []
+/** Whether its text brings colours of its own, by a theme, a class, a style or a block: these are the same in both
+ * looks. They were chosen for a light ground, with what Mermaid put beside them there. So it is left as it is, a
+ * picture like others: in the dark the half that is Mermaid's would turn, and its words be gone on the other half. */
+const bringsColours = (one: string, other: string): boolean => {
+  const its = new Set(coloursIn(other))
+  return coloursIn(one).some((colour) => its.has(colour))
+}
+
 /** Mermaid's quiet theme and its counterpart in the dark: both lay a diagram out alike, so nothing moves
  * when the look changes. */
 const [light, dark] = (['neutral', 'classic-dark'] as const).map((theme) => {
@@ -80,7 +92,7 @@ export async function render(text: string): Promise<Drawn> {
     }
     return {
       src: addressOf(svg),
-      dark: addressOf(other.svg),
+      dark: bringsColours(svg, other.svg) ? null : addressOf(other.svg),
       width: Math.ceil(width),
       height: Math.ceil(height),
       kind: KINDS[diagramType] ?? 'diagram',

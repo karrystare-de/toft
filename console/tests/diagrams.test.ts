@@ -47,12 +47,45 @@ describe('what a text becomes', () => {
   it('is drawn for both looks at once, each as large as the other, in colours of its own', async () => {
     for (const text of ['flowchart LR\n a[One] --> b', 'sequenceDiagram\n A->>B: asks\n Note over A: here', 'erDiagram\n A ||--o{ B : has', 'stateDiagram-v2\n [*] --> a']) {
       const drawn = await picture(text)
-      const dark = decodeURIComponent(drawn.dark.split(',')[1] ?? '')
+      const dark = decodeURIComponent(drawn.dark?.split(',')[1] ?? '')
       expect(dark).not.toBe(drawn.svg)
       const [size, other] = [drawn.svg, dark].map((svg) => /viewBox="[^"]+"/.exec(svg)?.[0])
       expect([other, dark.includes('<svg')]).toEqual([size, true])
       expect(elements(dark).map((one) => one.split(' ')[0])).toEqual(elements(drawn.svg).map((one) => one.split(' ')[0]))
     }
+  })
+
+  const FLOW = 'flowchart LR\n a[One] -->|yes| b{Two}\n a -.-> c[(Three)]\n subgraph s [G]\n d ==> e\n end\n a --x c'
+  const TALK = `sequenceDiagram\n autonumber\n actor U as Owner\n participant P\n U->>+P: run\n loop each\n P->>P: self\n end\n alt good\n P-->>U: done\n else bad\n P--x-U: no\n end
+ par a\n P->>U: x\n and b\n P->>U: y\n end\n critical c\n P->>U: z\n option o\n P->>U: y\n end\n break when\n P->>U: q\n end\n Note over U,P: n\n create participant Z\n P->>Z: made\n destroy Z\n Z->>P: gone`
+  const PARTS = 'erDiagram\n C ||--o{ O : places\n C {\n int id PK\n string e UK "a"\n }\n O }|..|{ L : x'
+  const STATES = 'stateDiagram-v2\n [*] --> A\n A --> R: asked\n state R {\n [*] --> X\n X --> Y\n --\n P --> Q\n }\n state f <<fork>>\n A --> f\n state c <<choice>>\n f --> c\n R --> [*]\n note right of A: a note'
+  it.each([
+    ['a flowchart', FLOW], ['a sequence diagram', TALK], ['an ER diagram', PARTS], ['a state diagram', STATES],
+    ['a group that has a name and no colour', 'sequenceDiagram\n box The two\n participant A\n participant B\n end\n box transparent\n participant C\n end\n A->>B: x'],
+    ['settings that say no colour', `%%{init: {'fontSize': '20px', 'themeVariables': {'fontSize': '20px'}, 'flowchart': {'curve': 'linear'}}}%%\n${FLOW}`],
+    ['a width of a line', `${FLOW}\n style a stroke-width:4px`],
+    ['a colour that nothing has', `${FLOW}\n classDef hot color:red`],
+    ['words that look like a colour', 'flowchart LR\n a["it says fill=#quot;#fff#quot; and color:#000"] --> b'],
+  ])('is dark in the dark when it brings no colours: %s', async (_what, text) => {
+    expect((await picture(text)).dark).toMatch(/^data:image/)
+  })
+  // who wrote them chose them for a light ground: its other half would be Mermaid's, and light too in the dark
+  it.each([
+    ...['default', 'forest', 'base', 'neutral', 'dark'].flatMap((theme) => [FLOW, TALK, PARTS, STATES].map((text, n) => [`the theme ${theme}, ${n + 1}`, `%%{init: {'theme': '${theme}'}}%%\n${text}`])),
+    ['the theme of its front matter', `---\nconfig:\n  theme: forest\n---\n${FLOW}`],
+    ['a value of the theme', `%%{init: {'themeVariables': {'lineColor': '#000000'}}}%%\n${FLOW}`],
+    ['a value of the theme that is a word', `%%{init: {'themeVariables': {'signalTextColor': 'black'}}}%%\n${TALK}`],
+    ['a value of the theme as numbers', `---\nconfig:\n  themeVariables:\n    noteBkgColor: rgb(255, 250, 200)\n---\n${TALK}`],
+    ['the text of a box', `${FLOW}\n style a color:#7f0000`], ['a class', `${FLOW}\n classDef hot color:red\n class a hot`],
+    ['the class of a box as it is written', `${FLOW}\n e:::hot\n classDef hot fill:#fff3e0,stroke:#e65100,color:#b71c1c`],
+    ['each box', `${FLOW}\n classDef default fill:#eee`], ['a group', `${FLOW}\n style s fill:#fee`],
+    ['a line', `${FLOW}\n linkStyle 0 stroke:#000`], ['the text of a line', `${FLOW}\n linkStyle 0 color:darkred`],
+    ['a block of messages', `${TALK}\n rect rgb(200, 220, 255)\n P->>U: in it\n end`], ['a pale one', `${TALK}\n rect rgba(200, 220, 255, .5)\n P->>U: in it\n end`],
+    ['a group of who talks', 'sequenceDiagram\n box lightyellow The two\n participant A\n participant B\n end\n A->>B: x'],
+    ['a table', `${PARTS}\n style C fill:#fcc`], ['a state', `${STATES}\n classDef hot fill:#fcc\n class A hot`],
+  ])('stays light in the dark, as a picture does, when it brings colours of its own: %s', async (_what, text) => {
+    expect((await picture(text)).dark).toBeNull()
   })
 
   const EVIL = 'https://evil.example'
@@ -73,7 +106,7 @@ describe('what a text becomes', () => {
     expect(all.filter((one) => /\son\w+=|javascript:/i.test(one))).toEqual([])
     expect(all.filter((one) => !one.startsWith('a ') && one.includes('evil'))).toEqual([]) // a link in an img is no link
     expect(drawn.said).toEqual([said])
-    const dark = elements(decodeURIComponent(drawn.dark.split(',')[1] ?? ''))
+    const dark = elements(decodeURIComponent(drawn.dark?.split(',')[1] ?? ''))
     expect(dark.filter((one) => /^(script|image|img|iframe|foreignObject|style|use|object|embed)\b|\son\w+=|javascript:/i.test(one) || (!one.startsWith('a ') && one.includes('evil')))).toEqual([])
   })
   it('its own settings loosen nothing and bring no styles', async () => {
@@ -352,7 +385,7 @@ describe('in a text', () => {
   const fence = (text: string) => `\`\`\`mermaid\n${text}\n\`\`\``
   // the line above one is its text's last, whose signs are out of sight while the cursor is elsewhere
   const boxes = (view: EditorView) => [...view.contentDOM.querySelectorAll('.cm-diagram')].map((box) => ({
-    alt: box.querySelector('img')?.alt, old: box.querySelector('img')?.className === 'is-old', said: [...box.querySelectorAll('p')].map((p) => p.textContent),
+    alt: box.querySelector('img')?.alt, old: box.querySelector('img')?.parentElement?.className === 'is-old', said: [...box.querySelectorAll('p')].map((p) => p.textContent),
     above: box.closest('.cm-line')?.firstChild?.textContent,
   }))
   const drawnIn = (view: EditorView, n = 1) => vi.waitFor(() => { expect(boxes(view).filter(({ said }) => !said.includes('Drawing it…')).length).toBe(n) }, 5000)
@@ -370,20 +403,23 @@ describe('in a text', () => {
     expect(view.contentDOM.querySelector('svg, a, script, iframe')).toBeNull()
     expect([view.state.doc.toString(), editor?.text(), typed]).toEqual([text, text, 0]) // the text is Mermaid's, as it was typed
   })
-  it('each has the colours of the other look as soon as the page does, and none is drawn anew for it', async () => {
+  it('each has the colours of the other look as soon as the page does, and none is drawn anew for it; what brings its own stays', async () => {
     const place = document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'color-scheme', content: 'light' }))
     const { withLook } = await import('../src/look')
     const turn = (to: string) => withLook(() => Promise.resolve({ look: to } as Start))() // as the server says it
     await turn('light')
-    const view = opened(`${fence(some(1))}\n\n${fence(some(2))}\n`)
+    const own = `${some(2)}\n style a color:#7f0000`
+    const view = opened(`${fence(some(1))}\n\n${fence(own)}\n`)
     await drawnIn(view, 2)
-    const srcs = () => [...view.contentDOM.querySelectorAll<HTMLImageElement>('.cm-diagram img')].map(({ src }) => src)
-    const of = (what: 'src' | 'dark') => [some(1), some(2)].map((text) => (drawing.drawnBefore(text) as Picture)[what])
-    expect(srcs()).toEqual(of('src'))
+    const all = () => [...view.contentDOM.querySelectorAll('.cm-diagram')].map((box) => [...box.querySelectorAll<HTMLImageElement>('img')].map(({ src, className, alt }) => [src, className, !!alt]))
+    const [first, second] = [some(1), own].map((text) => drawing.drawnBefore(text) as Picture)
+    const light = [[[first?.src, '', true]], [[second?.src, '', true]]]
+    expect(all()).toEqual(light)
     await turn('dark')
-    await vi.waitFor(() => { expect(srcs()).toEqual(of('dark')) })
+    // the light one stays under the dark one: it is what paper shows, and what is copied or saved from it
+    await vi.waitFor(() => { expect(all()).toEqual([[[first?.src, '', true], [first?.dark, 'is-dark', false]], [[second?.src, '', true]]]) })
     await turn('light')
-    await vi.waitFor(() => { expect(srcs()).toEqual(of('src')) })
+    await vi.waitFor(() => { expect(all()).toEqual(light) })
     expect([last().asked.length, typed]).toEqual([2, 0])
     place.remove()
   })
