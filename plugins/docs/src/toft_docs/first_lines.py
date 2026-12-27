@@ -5,22 +5,19 @@ title that a text begins with is left out, as the preview says it."""
 from __future__ import annotations
 
 import re
-import unicodedata
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from toft.core.markdown import Heading, outline_of
 from toft.core.params import Params
 from toft.core.personal import own_part
 from toft.dispatch import Outcome, Request
 from toft_docs.base import DocsRead
 from toft_docs.handlers import reading
+from toft_docs.headings import Headings, words_of_heading
 from toft_docs.plain_words import FIELDS
 
 LINES = 8
 LETTERS = 500
 LONG = 1_000_000  # characters: no section is looked for in a text that has more
-_SIGNS = re.compile(r"[*_~`\\\[\]#|^]")
 _ENDS = re.compile(r"\r\n|\r|\n")
 _TITLE = re.compile(r"#[ \t]+(.*?)[ \t#]*(?:\n|\Z)|(.*)\n=+[ \t]*(?:\n|\Z)")
 
@@ -79,27 +76,13 @@ def section_of(text: str, heading: str) -> tuple[str | None, bool]:
     may need it."""
     if len(text) > LONG:
         return None, False
-    headings = outline_of(text).headings
-    at = section_at(headings, heading)
+    headings = Headings(text)
+    at = headings.at(heading)
     if at is None:
         return None, False
-    its = headings[at]
-    ends = next((one.line for one in headings[at + 1 :] if one.level <= its.level), None)
+    its = headings.each[at]
+    ends = next((one.line for one in headings.each[at + 1 :] if one.level <= its.level), None)
     return "\n".join(_ENDS.split(text)[its.end : ends]), True
-
-
-def section_at(headings: Sequence[Heading], heading: str) -> int | None:
-    """Which of the headings a link that names one leads to: the first of these words, as the page
-    finds it (`sectionAt` of its `sections.ts`)."""
-    wanted = words_of_heading(heading)
-    names = (words_of_heading(one.title) for one in headings)
-    return next((at for at, name in enumerate(names) if name == wanted), None) if wanted else None
-
-
-def words_of_heading(heading: str) -> str:
-    """A heading by its words alone: a link needs none of the signs in it, and no capitals."""
-    plain = _SIGNS.sub("", unicodedata.normalize("NFC", heading))
-    return " ".join(plain.split()).lower()
 
 
 HANDLERS = (FirstLines,)

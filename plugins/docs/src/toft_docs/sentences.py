@@ -105,7 +105,7 @@ def sentence(text: str, start: int, end: int) -> tuple[str, str]:
         after, more = after[:AROUND], "..."
     is_row = text[line:start].lstrip().startswith("|")
     cut = max((one.end() for one in _END.finditer(before)), default=0)
-    if cut and before[cut:].strip():
+    if cut:  # nothing is before one that begins its sentence
         before = before[cut:].lstrip()
     elif start - AROUND > line:
         before = f"...{before}"

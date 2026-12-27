@@ -141,10 +141,10 @@ export interface Saying { id: string; title: string; kind: string; edit: number;
 export interface PlainWords { start: number; end: number; before: string; words: string; after: string }
 /** What was linked: `grew` is by how much what stands behind it in the text moved. */
 export interface Mentioned { id: string; edit: number; start: number; grew: number }
-/** What a `[[` may go on with: each with what is between the brackets of the link that leads to it; and
- * the title of the document that would be made, when nothing is called what is typed. */
+/** What a `[[` may go on with: each with what is between the brackets of the link that leads to it; and so
+ * the document that would be made, when nothing is called what is typed. */
 export interface Linkable {
   names: { id: string; type: string; name: string; status: string; kind: string | null; level: string; read_only: boolean; link: string }[]
-  new: string | null
+  new: { title: string; link: string } | null
 }
 export interface Aside { mine: number; theirs: number; edit: number }

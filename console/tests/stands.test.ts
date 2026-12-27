@@ -34,4 +34,17 @@ describe('swap', () => {
     view.dispatch({ changes: { from: 'Now. See [['.length, insert: 'My ' } })
     expect([put?.out(), now(view)]).toEqual([false, 'Now. See [[My Orders]].¦'])
   })
+  it('is the link alone, not what is typed right before and behind it', () => {
+    const view = opened('See [[Ordrs]].¦')
+    const put = swap(view, FROM, '[[Ordrs]]', '[[Orders]]')
+    view.dispatch({ changes: { from: FROM, insert: 'my ' } })
+    view.dispatch({ changes: { from: 'See my [[Orders]]'.length, insert: 's' } })
+    expect([put?.out(), now(view)]).toEqual([true, 'See my [[Ordrs]]s.¦'])
+  })
+  it('is not taken back in a text that is closed', () => {
+    const view = opened('See [[Ordrs]].¦')
+    const put = swap(view, FROM, '[[Ordrs]]', '[[Orders]]')
+    view.destroy()
+    expect([put?.out(), view.state.doc.toString()]).toEqual([false, 'See [[Orders]].'])
+  })
 })

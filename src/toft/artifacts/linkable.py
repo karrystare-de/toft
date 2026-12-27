@@ -9,7 +9,7 @@ change. So with nothing typed it is what was opened last, and then the level's d
 **The link leads to that one.** What `[[name]]` means is `Names`' to say, so each link is asked
 there before it is offered: of two artifacts with one name the second is offered as
 `[[type:name]]`, and one that no link leads to (the later of two entries with one name) not at
-all.
+all. What is in the trash is as if it wasn't there: a link to it leads nowhere.
 
 It is asked at every letter, so it is never recorded, and the text is the owner's: no message has
 it."""
@@ -51,7 +51,8 @@ class LinkableParams(Params):
 class Linkable(Read):
     """Say which artifacts a [[ in a text may name, by what is typed behind it (screens only).
 
-    `new` is the title a new document would have, when nothing is called what is typed."""
+    `new` is the title a new document would have, and the link that would lead to it, when nothing
+    is called what is typed."""
 
     name = "artifacts.linkable"
     params_cls = LinkableParams
@@ -68,8 +69,10 @@ class Linkable(Read):
         leads.ask([p.text, *(link for one in near for link in ways(one))])  # all at once
         its = leads.typed(p.text)
         names = [line(levels, found, link) for found, link in leads.links(near)][: p.limit]
-        if its is None:
-            return {"names": names, "new": None if p.shown else new_title(p.text)}
+        if its is None or its[0].row.archived_because == "gone":
+            title = None if p.shown else new_title(p.text)
+            new = None if title is None else {"title": title, "link": escaped(title)}
+            return {"names": names, "new": new}
         found, more = its
         if found.ref == p.but or (p.shown and found.row.type != SHOWN):
             return {"names": names, "new": None}

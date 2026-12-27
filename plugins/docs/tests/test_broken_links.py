@@ -6,7 +6,9 @@ from __future__ import annotations
 import pytest
 
 from toft.testing import inline_session
+from toft_docs import broken as broken_links
 from toft_docs.broken import MOST
+from toft_docs.catalog import DocsCatalog
 
 from .conftest import new, ok, refused
 
@@ -15,11 +17,11 @@ def broken(s, doc: str) -> list[dict]:
     return ok(s.dispatch("docs.broken_links", doc=doc))["places"]
 
 
-def told(s, text: str) -> list[tuple]:
+def told(s, text: str, title: str = "Here") -> list[tuple]:
     """Of each: what stands there, why it leads nowhere, and what each fix puts there."""
     return [
         (one["link"], one["why"], [fix["link"] for fix in one["fixes"]])
-        for one in broken(s, new(s, "Here", text))
+        for one in broken(s, new(s, title, text))
     ]
 
 
@@ -71,6 +73,92 @@ def test_a_section_that_is_no_more_is_one_with_the_nearest_ones_and_the_document
     ]
 
 
+def test_the_words_of_a_heading_with_a_bar_or_a_hash_lead_there(s):
+    new(s, "Plan", "## A|B side\n\n## C# notes\n\n## [x] y\n")
+    said = told(s, "[[Plan#A B side]] [[Plan#C# note]] [[Plan#x yy]]")
+    assert [fixes[0] for _, _, fixes in said] == [
+        "[[Plan#AB side]]", "[[Plan#C notes]]", r"[[Plan#\[x\] y]]",
+    ]  # fmt: skip
+    assert told(s, " ".join(fixes[0] for _, _, fixes in said), "There") == []
+
+
+def test_a_section_that_the_page_goes_to_is_there(s):
+    new(
+        s,
+        "Plan",
+        "<details>\n<summary>x</summary>\n## Set up\n</details>\n\n- a\n\n  ## Under it\n",
+    )
+    assert told(s, "[[Plan#Set up]] [[Plan#Under it]]") == []
+    new(s, "Two", "First line\nSecond line\n---\n")
+    ((_, _, fixes),) = told(s, "[[Two#First line Second line]]", "There")
+    assert "[[Two#First line Second line]]" not in fixes
+
+
+def test_a_fix_of_a_section_that_is_shown_keeps_its_sign_and_the_section(s):
+    new(s, "Orders", "## First part\n\n## First parts\n")
+    said = told(s, "![[Orders#Frist part]] ![[Orders#Zebra|300]] ![[Ordrs#First part]]")
+    assert said == [
+        ("![[Orders#Frist part]]", "section",
+         ["![[Orders#First part]]", "![[Orders#First parts]]", "![[Orders]]"]),
+        ("![[Orders#Zebra|300]]", "section", ["![[Orders|300]]"]),
+        ("![[Ordrs#First part]]", "nobody", []),  # only files are shown, and none is near
+    ]  # fmt: skip
+
+
+def test_a_fix_in_a_row_of_a_table_ends_no_cell(s):
+    new(s, "Weekly sales | north")
+    new(s, "Plan", "## Set up\n")
+    row = r"| [[Weekly sal]] | [[Plan#Setup\|it]] |"
+    (one, other) = told(s, f"{row}\n| --- | --- |\n")
+    assert one[2] == [r"[[Weekly sales \| north]]"]
+    assert other[2] == [r"[[Plan#Set up\|it]]", r"[[Plan\|it]]"]
+    # a line that has no `|` but those of links is none
+    (one, other) = told(s, "See [[Weekly sal]] and [[Plan#Setup|it]].", "There")
+    assert (one[2], other[2][0]) == (["[[Weekly sales | north]]"], "[[Plan#Set up|it]]")
+
+
+def test_a_fix_that_would_make_code_of_what_is_around_it_is_not_offered(s):
+    new(s, "Or`ders")
+    fix = "[[Or`ders]]"
+    assert told(s, "See [[Ordders]].\n") == [("[[Ordders]]", "nobody", [fix])]
+    assert told(s, "See [[Ordders]] and [[Or`ders]].\n", "Other") == [
+        ("[[Ordders]]", "nobody", [])  # the two marks would make code of what is between them
+    ]
+    assert told(s, "Run ` and see [[Ordders]].\n", "Third") == [("[[Ordders]]", "nobody", [])]
+
+
+def test_a_picture_s_sign_is_no_letter_before_it(s):
+    (first, second) = broken(s, new(s, "Here", "![[gone.png]] and ![[left.png]]"))
+    assert [(one["line"], one["letter"], one["link"]) for one in (first, second)] == [
+        (1, 0, "![[gone.png]]"), (1, 18, "![[left.png]]"),
+    ]  # fmt: skip
+
+
+def test_each_text_that_is_linked_to_is_read_once_and_no_more_than_so_much(s, monkeypatch):
+    for n in range(3):
+        new(s, f"Plan {n}", f"## Set up {n}\n")
+    read = []
+    current = DocsCatalog.current
+    monkeypatch.setattr(
+        DocsCatalog, "current", lambda self, id_: read.append(id_) or current(self, id_)
+    )
+    here = new(s, "Here", "".join(f"[[Plan {n % 3}#Gone {n}]]\n" for n in range(30)))
+    read.clear()
+    assert len(broken(s, here)) == 30
+    assert len(read) == 4 and len(set(read)) == 4  # and its own
+    monkeypatch.setattr(broken_links, "MOST_READ", 20)
+    assert len(broken(s, here)) == 20  # nothing is said of what was not looked in
+
+
+def test_so_many_headings_are_compared_and_the_document_itself_is_offered_all_the_same(
+    s, monkeypatch
+):
+    new(s, "Plan", "## Set up\n\n## Then\n")
+    monkeypatch.setattr(broken_links, "MOST_COMPARED", 3)
+    said = told(s, "[[Plan#Setup]] [[Plan#Thenn]]")
+    assert [fixes for _, _, fixes in said] == [["[[Plan#Set up]]", "[[Plan]]"], ["[[Plan]]"]]
+
+
 def test_a_section_of_this_document_itself_is_looked_for_in_its_text_as_it_is_now(s):
     here = new(s, "Here", "[[Here#One]]\n\n## One\n")
     assert broken(s, here) == []
@@ -109,6 +197,16 @@ def test_a_new_document_is_offered_for_a_name_that_can_be_a_title(s):
     text = "[[Ora plan|it]] [[Ora plan]] [[personal:Ora]] [[query:ora]] ![[ora.png]] [[a\\]b]]"
     said = [one["new"] for one in broken(s, new(s, "Here", text))]
     assert said == ["Ora plan", "Ora plan", None, None, None, "a]b"]
+    # what is behind a `#` may be a section, and a note of the name before it has none
+    said = [one["new"] for one in broken(s, new(s, "There", "[[C# notes]] [[#Heading]] [[Ora#x]]"))]
+    assert said == [None, None, None]
+
+
+def test_the_note_that_is_offered_is_what_the_link_leads_to(s):
+    here = new(s, "Here", "[[Ora plan|it]] [[a\\]b]] [[Q3 \\[draft\\]]]")
+    for one in broken(s, here):
+        new(s, one["new"], "")
+    assert broken(s, here) == []
 
 
 def test_a_fix_leads_where_it_says_also_when_two_have_the_name(s, personal):

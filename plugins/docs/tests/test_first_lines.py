@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from toft.core.markdown import outline_of
-from toft_docs.first_lines import LETTERS, LINES, first_lines, section_at
+from toft_docs.first_lines import LETTERS, LINES, first_lines
+from toft_docs.headings import Headings
 
 from .conftest import new, ok, refused
 
@@ -55,9 +55,9 @@ HEADINGS = Path(__file__).parents[3] / "console" / "tests" / "headings.json"
     "case", json.loads(HEADINGS.read_text("utf-8")), ids=lambda one: one["heading"]
 )
 def test_a_section_is_found_where_the_page_finds_it(case):
-    headings = outline_of(case["text"]).headings
-    at = section_at(headings, case["heading"])
-    assert (None if at is None else headings[at].line) == case["line"]
+    headings = Headings(case["text"])
+    at = headings.at(case["heading"])
+    assert (None if at is None else headings.each[at].line) == case["line"]
 
 
 def test_the_text_is_as_it_is_now_and_personals_is_read_from_a_tenant(s, personal):

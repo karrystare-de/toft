@@ -4,7 +4,7 @@ meanwhile (`link_too`, `unlink`).
 
 **What is one.** The title's words, whole and on one line, in any case, with any marks and any
 blanks between them. Not where Markdown or this app has them for another thing: in code, a link, an
-address, a tag, a heading (which other links lead to), the block of fields a text may begin with, or
+address, HTML, a heading (which other links lead to), the block of fields a text may begin with, or
 a part of a longer name (`raw_orders`, `orders.csv`). A title without a letter, as a daily log's
 date, is said all the time and never meant; and one with a `|` could not be told from the words
 behind it.
@@ -27,7 +27,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from bisect import bisect_right
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 
 from toft.core.markdown import Outline, outline_of
@@ -53,10 +53,19 @@ _THINGS = re.compile(
     rf"!?{_IN}(?:\((?:[^()\r\n]|\([^()\r\n]*\))*+\)|{_IN})|<[^<>\r\n]*>"
     r"|(?<![^\s<>()])[^\s<>()]*(?:://|@)[^\s<>]*|www\.[^\s<>]*"
 )
+# and the same over more than one line of a paragraph: a link without brackets of its own, or a tag
+_GOES_ON = r"\r?\n(?![ \t]*\r?\n)"
+_IN_LINK = rf"\[(?:[^\[\]\\\r\n]|\\.|{_GOES_ON})*+\]"
+_OVER_LINES = re.compile(
+    rf"{_IN_LINK}(?:\((?:[^()\r\n]|\([^()\r\n]*\)|{_GOES_ON})*+\)|{_IN_LINK})"
+    rf"|<[A-Za-z/](?:[^<>\r\n]|{_GOES_ON})*+>"
+)
 _NO_WORDS = re.compile(r"[ \t>]*(?:#{1,6}[ \t]|\[[^\]\r\n]+\]:)")  # a heading, or where a link goes
 FIELDS = re.compile(r"\ufeff?---[ \t]*\r?\n.*?^(?:---|\.\.\.)[ \t]*$", re.S | re.M)
 _LINE = re.compile(r"[^\r\n]*")
 _ENDS = re.compile(r"\r\n|\r|\n")
+_LINK = re.compile(r"\[\[[^\[\]]*\]\]")  # one that is simple enough
+_BAR = re.compile(r"\\.|\|", re.S)  # or what a backslash takes its meaning from
 _SLASHED = re.compile(r"\\([\[\]\\])")
 
 
@@ -106,7 +115,8 @@ class _Around:
         self._line = -1  # the last that was asked for, whether it has no words, and what it has
         self._has_none = False
         self._things: list[Place] = []
-        self._links = [_whole(one) for one in mentions_in(text)]
+        links = [_whole(one) for one in mentions_in(text)]
+        self._others = (links, list(_over_lines(text)), list(_comments(text)))
         self._outline: Outline | None = None
 
     def is_other(self, start: int, end: int) -> bool:
@@ -121,19 +131,32 @@ class _Around:
             self._things = [one.span() for one in _THINGS.finditer(self._text, first, last)]
         if self._has_none:
             return True
-        if _touch(self._things, start, end) or _touch(self._links, start, end):
+        if any(_touch(spans, start, end) for spans in (self._things, *self._others)):
             return True
         self._outline = self._outline or outline_of(self._text)
         code, headings = self._outline.code, self._outline.headings
         at = bisect_right(headings, line, key=lambda one: one.line) - 1
         in_heading = at >= 0 and line < headings[at].end
+        if in_heading or _touch(self._outline.html, start, end):
+            return True
         # what may be code for another reader is none to change (`Mention.sure`)
-        return in_heading or code.has(start) or code.is_doubtful(start, end)
+        return code.has(start) or code.is_doubtful(start, end)
 
 
 def _whole(link: Mention) -> Place:
     """Where a link is, with its brackets."""
     return link.start - len(SHOWS if link.shows else "[["), link.end + len("]]")
+
+
+def _over_lines(text: str) -> Iterator[Place]:
+    return (one.span() for one in _OVER_LINES.finditer(text))
+
+
+def _comments(text: str) -> Iterator[Place]:
+    start = text.find("<!--")
+    while start >= 0 and (end := text.find("-->", start + 4)) >= 0:
+        yield start, end + 3
+        start = text.find("<!--", end)
 
 
 def _touch(spans: list[Place], start: int, end: int) -> bool:
@@ -178,7 +201,7 @@ def put_link(text: str, start: int, end: int, lead: str, title: str) -> Linked |
     say the title there, where a link may."""
     if (start, end) not in Title(title).places(text):
         return None
-    link = link_of(lead, title, text[start:end], in_row=_in_row(text, start, end))
+    link = link_of(lead, title, text[start:end], in_row=is_in_row(text, start, end))
     done = None if link is None else _put(text, start, end, link)
     return None if link is None or done is None else Linked(done, link)
 
@@ -199,7 +222,7 @@ def link_too(text: str, after: str, at: int, length: int) -> str:
     end = (start or 0) + len(words)
     if start is None or (start, end) not in Title(words).places(text):
         return text
-    if re.search(r"(?<!\\)\|", link) and _in_row(text, start, end):
+    if link != for_a_row(link) and is_in_row(text, start, end):
         return text  # its line is a row of a table by now, and the bar would end a cell
     return _put(text, start, end, link) or text
 
@@ -224,11 +247,26 @@ def unlink(
     return Taken(text, 0, 1, is_sure=link not in text)
 
 
-def _in_row(text: str, start: int, end: int) -> bool:
-    """Whether the line around these words may be a row of a table."""
-    line = text[max(text.rfind("\n", 0, start), text.rfind("\r", 0, start)) + 1 : start]
+def is_in_row(text: str, start: int, end: int) -> bool:
+    """Whether the line around these words may be a row of a table, whose cells end at a `|`: it has
+    one that is of no other link."""
+    before = text[max(text.rfind("\n", 0, start), text.rfind("\r", 0, start)) + 1 : start]
     after = _LINE.match(text, end)
-    return "|" in line or (after is not None and "|" in after[0])
+    return any("|" in _LINK.sub("", part) for part in (before, after[0] if after else ""))
+
+
+def for_a_row(link: str) -> str:
+    """The link as a row of a table has it: with a backslash before each `|`."""
+    return _BAR.sub(lambda found: found[0] if len(found[0]) > 1 else r"\|", link)
+
+
+def is_in_its_place(text: str, start: int, end: int, link: str) -> bool:
+    """Whether the text, with `link` in the place of the one from `start` to `end`, has that there
+    and every other link as it was."""
+    now = f"{text[:start]}{link}{text[end:]}"
+    without = [one for one in mentions_in(text) if _begins(one) != start]
+    grew = len(link) - (end - start)
+    return _others(now, start) == _moved(without, start, grew)
 
 
 def _put(text: str, start: int, end: int, link: str) -> str | None:
@@ -241,14 +279,24 @@ def _put(text: str, start: int, end: int, link: str) -> str | None:
 def _is_one_more(text: str, linked: str, start: int, grew: int) -> bool:
     """Whether `linked` has every link of `text`, each where and as it was, and one more, at
     `start`: the text is longer by `grew` from there on."""
-    now = list(mentions_in(linked))
-    more = [n for n, one in enumerate(now) if one.start == start + 2 and one.sure]
-    if not more:
-        return False
-    del now[more[0]]
-    return now == [
+    return _others(linked, start) == _moved(mentions_in(text), start, grew)
+
+
+def _others(text: str, start: int) -> list[Mention] | None:
+    """The links of a text besides the one at `start`; None when none is there."""
+    links = list(mentions_in(text))
+    others = [one for one in links if not (_begins(one) == start and one.sure)]
+    return others if len(others) == len(links) - 1 else None
+
+
+def _begins(one: Mention) -> int:
+    return one.start - (3 if one.shows else 2)
+
+
+def _moved(links: Iterable[Mention], start: int, grew: int) -> list[Mention]:
+    return [
         replace(one, start=one.start + grew, end=one.end + grew) if one.start > start else one
-        for one in mentions_in(text)
+        for one in links
     ]
 
 

@@ -63,6 +63,8 @@ export function usePoll<T>({ ask, got, every, whenShown, soon, turn, key, own }:
   const warnings = shallowRef<Issue[]>([])
   let timer: number | undefined
   let asked: AbortController | undefined
+  let going = false // it is asked right now, or waits for its turn
+  let rests = 0 // until when, after an answer that took long
   let due = false // it was time while the page was hidden
   let left = false // a call that ends later may still ask for what there is now: nobody sees it
   const me = {}
@@ -73,6 +75,7 @@ export function usePoll<T>({ ask, got, every, whenShown, soon, turn, key, own }:
     asked?.abort()
     due = false
     const mine = (asked = new AbortController())
+    going = true
     const wait = turn?.()
     if (wait) await wait
     if (mine.signal.aborted) return // it was asked something else, or left
@@ -90,19 +93,27 @@ export function usePoll<T>({ ask, got, every, whenShown, soon, turn, key, own }:
       if (mine.signal.aborted) return
       error = failureOf(thrown)
     }
+    going = false
     failure.value = error
     if (error && !own) failing.set(me, { failure: error, now })
     else failing.delete(me)
-    const next = every()
-    if (next === null) return
     // a level that said it was busy did no work for the question, and may be free any moment
     const work = error?.code === 'LEVEL_BUSY' ? 0 : REST * (performance.now() - began)
-    const rest = Math.max(next, Math.min(work, soon?.() ? REST_WHEN_SOON : LONGEST_REST), error ? AFTER_FAILURE : 0)
+    rests = performance.now() + Math.max(Math.min(work, soon?.() ? REST_WHEN_SOON : LONGEST_REST), error ? AFTER_FAILURE : 0)
+    plan()
+  }
+  /** Ask again when `every` says, which may be sooner by now, or anew: what is asked already is answered
+   * first, and it rests after that. */
+  function plan(): void {
+    if (going || left) return
+    clearTimeout(timer)
+    const next = every()
+    if (next === null) return
     timer = window.setTimeout(() => {
       if (every() === null) return // it was put off meanwhile
       if (document.hidden) due = true
       else void now()
-    }, rest)
+    }, Math.max(next, rests - performance.now()))
   }
   const seen = () => {
     if (!document.hidden && (due || whenShown)) void now()
@@ -125,5 +136,5 @@ export function usePoll<T>({ ask, got, every, whenShown, soon, turn, key, own }:
     warned.delete(me)
     polls.delete(me)
   })
-  return { failure, warnings, now }
+  return { failure, warnings, now, plan }
 }

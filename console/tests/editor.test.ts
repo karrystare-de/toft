@@ -270,8 +270,9 @@ describe('a section of a text', () => {
     // plugins/docs/tests/test_first_lines.py reads it as well
     const cases = JSON.parse(readFileSync('tests/headings.json', 'utf-8')) as { text: string; heading: string; line: number | null }[]
     const found = cases.map(({ text, heading }) => {
-      const place = sectionAt(Text.of(text.split('\n')).iterLines(), heading)
-      return place === null ? null : text.slice(0, place).split('\n').length - 1
+      const doc = Text.of(text.split(/\r\n?|\n/)) // as the editor has it
+      const place = sectionAt(doc.iterLines(), heading)
+      return place === null ? null : doc.lineAt(place).number - 1
     })
     expect(found).toEqual(cases.map(({ line }) => line))
     expect(found.length).toBeGreaterThan(10)

@@ -20,15 +20,17 @@ import { standsAt } from './stands'
 export interface Offer extends Row { link: string }
 export interface Offered {
   names: readonly Offer[]
-  /** The title of the document that would be made; null when what is typed leads somewhere, or is none. */
-  new: string | null
+  /** The document that would be made; null when what is typed leads somewhere, or is no title. */
+  new: { title: string; link: string } | null
 }
+/** The link to a document that is made: whether it stands there still, as it was put. */
+export interface Made extends Put { stands: () => boolean }
 /** What the page does for it. */
 export interface Naming {
   /** What may be named by `typed`; `shown` behind `![[`. */
   find: (typed: string, shown: boolean, signal: AbortSignal) => Promise<Offered>
   /** Make that document: the text links to it already. */
-  make: (title: string, link: Put) => void
+  make: (title: string, link: Made) => void
 }
 
 /** `makes`: the title of the document that is made as it is taken. */
@@ -53,6 +55,7 @@ const ID = 'cm-links'
 const LONGEST = 200 // an artifact's name is no longer
 const PATIENCE = 1000 // ms
 const PAUSE = 60 // ms between two letters: whoever types on asks once
+const MORE = '# link a heading, | show other text'
 const turns = StateEffect.define<number>()
 const closes = StateEffect.define<null>()
 const came = StateEffect.define<Answer>()
@@ -97,9 +100,10 @@ const list = StateField.define<Open | null>({
 
 /** The link whose document was made here: the Undo of that takes the brackets away too, and leaves the
  * words that were typed. */
-function made(view: EditorView, from: number, link: string, words: string): Put {
+function made(view: EditorView, from: number, link: string, words: string): Made {
   const { now, line, put } = standsAt(view, from, from + link.length)
   return {
+    stands: () => now() === link,
     out() {
       if (now() === null) return false
       if (now() === link) put(words)
@@ -109,20 +113,31 @@ function made(view: EditorView, from: number, link: string, words: string): Put 
   }
 }
 
+const LINKS = /\[\[[^[\]]*\]\]/g
+/** What is put between two brackets at `from` to `to`: in a row of a table, whose cells end at a `|`, with
+ * a backslash before each. */
+function fitting({ doc }: EditorState, link: string, from: number, to: number): string {
+  const line = doc.lineAt(from)
+  const around = [doc.sliceString(line.from, from), doc.sliceString(to, line.to)]
+  if (!around.some((part) => part.replace(LINKS, '').includes('|'))) return link
+  return link.replace(/\\[^]|\|/g, (one) => (one === '|' ? '\\|' : one))
+}
+
 const page = Facet.define<Naming, Naming | null>({ combine: ([first = null]) => first })
 
 function choose(view: EditorView, at: number): boolean {
   const now = view.state.field(list)
   const one = now?.rows[at]
   if (!now || !one || now.of !== now.typed) return false
-  const to = now.from + one.link.length + 2
+  const { head } = view.state.selection.main
+  const link = fitting(view.state, one.link, now.from - 2, head)
   chosen(view)
   view.focus()
   view.dispatch({
-    changes: { from: now.from, to: view.state.selection.main.head, insert: `${one.link}]]` }, selection: { anchor: to },
+    changes: { from: now.from, to: head, insert: `${link}]]` }, selection: { anchor: now.from + link.length + 2 },
     effects: closes.of(null), annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.link',
   })
-  if (one.makes !== undefined) view.state.facet(page)?.make(one.makes, made(view, now.from - 2, `[[${one.link}]]`, one.makes))
+  if (one.makes !== undefined) view.state.facet(page)?.make(one.makes, made(view, now.from - 2, `[[${link}]]`, one.makes))
   return true
 }
 const turn = (by: number): Command => (view) => {
@@ -147,10 +162,10 @@ const keys = Prec.highest(keymap.of([
 
 async function answerTo(find: Naming['find'], { typed, shown }: Open, signal: AbortSignal): Promise<Answer> {
   try {
-    const { names, new: title } = await find(typed, shown, signal)
-    const makes = title === null ? [] : [{ name: `New note “${title}”`, sign: 'Inbox', link: typed.trim(), makes: title }]
+    const { names, new: other } = await find(typed, shown, signal)
+    const makes = other === null ? [] : [{ name: `New note “${other.title}”`, sign: 'Inbox', link: other.link, makes: other.title }]
     const hit = folded(typed).trim()
-    return { of: typed, rows: [...names.map((one) => (hit.length > 1 ? { ...one, hit } : one)), ...makes], foot: '' }
+    return { of: typed, rows: [...names.map((one) => (hit.length > 1 ? { ...one, hit } : one)), ...makes], foot: names.length && !shown ? MORE : '' }
   } catch (error) {
     return { of: typed, rows: [], foot: `What there is could not be asked for: ${error instanceof Error ? error.message : 'no answer came'}` }
   }

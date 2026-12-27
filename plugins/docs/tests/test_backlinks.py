@@ -88,6 +88,9 @@ def test_a_text_with_very_many_links_says_the_first_and_how_many_there_are(s):
         ("", "z" * (AROUND + 1), ("", "z" * AROUND + "...")),
         ("- " * 40, "", ("", "")),
         ("“Vậy à?” Xem ", ", nhé… Rồi thôi.", ("Xem ", ", nhé…")),  # a sentence ends in its quotes
+        ("We wait. Nobody knows why. ", " starts.", ("", " starts.")),  # it begins its sentence
+        ("- [ ] Ask Bo. ", " is late.", ("", " is late.")),
+        (f"{'x' * AROUND}. ", " is late.", ("", " is late.")),
         ("(It is.) *So.* See ", ' "now." Then.', ("See ", ' "now."')),
         ("| Orders | ", " | nightly |", ("Orders | ", " | nightly")),  # a row of a table
         ("|", "|", ("", "")),

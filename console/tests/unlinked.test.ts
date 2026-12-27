@@ -6,7 +6,7 @@ import { moveOn } from '../src/screens/documents/unlinked'
 import { keepers } from '../src/screens/documents/keeper'
 import type { Saying, Unlinked } from '../src/screens/documents/shapes'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, undoneBy } from './page'
+import { type Answers, type Asked, close, focused, later, open, refused, settled, type ShownPage, undoneBy } from './page'
 
 const { documents: DOCS } = REAL
 const LEVEL = '/api/levels/acme'
@@ -89,6 +89,15 @@ describe('the places that say the title in plain words', () => {
     await later(61_000)
     expect(page.of('/unlinked')).toHaveLength(3)
   })
+  it('are looked for again also when the panel was opened right after the page', async () => {
+    const page = await show(NONE)
+    expect(page.of('/unlinked')).toHaveLength(1)
+    await later(61_000)
+    expect(page.of('/unlinked')).toHaveLength(2)
+    await page.click(page.the('.segment', 'Links')) // and no more once another panel shows
+    await later(10 * 60_000)
+    expect(page.of('/unlinked')).toHaveLength(2)
+  })
   it('have no button where nothing can be changed', async () => {
     const page = await show({ ...NONE, read_only: true, documents: [plan] })
     expect(presses(page)).toEqual([])
@@ -130,6 +139,23 @@ describe('“Link it”', () => {
     ])
     waits.shift()?.()
     await settled()
+  })
+  it('by the keyboard gives the focus to the next place, and to the tab after the last', async () => {
+    let now: Unlinked = { ...NONE, documents: [plan, book] }
+    const page = await show(() => now, { [`POST ${LEVEL}/documents/:id/link_mention`]: {} , [MADE]: () => ({ ...DOCS.mentioned, id: 'P', edit: 4, start: 40, grew: 11, ...undoneBy() }) })
+    const press = async (at: number) => {
+      const one = presses(page)[at] as HTMLElement
+      one.focus()
+      await page.click(one)
+      await settled()
+    }
+    now = { ...NONE, documents: [{ ...plan, places: [place(7)] }, book] }
+    await press(1)
+    expect(focused()).toContain('Link it in Runbook')
+    now = NONE
+    await press(0)
+    expect(presses(page)).toEqual([])
+    expect(window.document.activeElement).toBe(tab(page))
   })
   it('that is refused changes nothing, says why, and shows the places as they are now', async () => {
     let now: Unlinked = { ...NONE, documents: [plan] }

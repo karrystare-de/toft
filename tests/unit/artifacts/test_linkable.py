@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from toft.core.mentions import mentions_in, readings
 from toft.session import Session
 
 from .conftest import as_, ok, reg
@@ -61,6 +62,7 @@ def test_what_was_opened_last_comes_first_and_without_a_word_the_newest_after_it
     assert links(s, "orders")[0] == "Orders 0"
     assert links(s) == ["Orders 0", "Orders 3", "Orders 2", "Orders 1"]
     assert links(s, limit=2) == ["Orders 0", "Orders 3"]
+    assert links(s, limit=1) == links(s, "orders", limit=1) == ["Orders 0"]  # of however many
 
 
 def test_a_document_comes_before_another_of_the_same_rank(s):
@@ -107,10 +109,17 @@ def test_what_is_put_away_is_not_offered_and_a_new_one_neither(s):
     ok(as_(s, "writer", "artifacts.set_status", id=gone, status="archived"))
     found = linkable(s, "ord")
     assert found["names"] == []
-    assert found["new"] == "ord"
+    assert found["new"] == {"title": "ord", "link": "ord"}
     found = linkable(s, "orders")  # it leads to the archived one
     assert [(one["id"], one["status"]) for one in found["names"]] == [(gone, "archived")]
     assert found["new"] is None
+
+
+def test_what_is_in_the_trash_is_not_offered_and_a_new_one_of_its_name_is(s):
+    gone = doc(s, "Orders")
+    ok(as_(s, "writer", "artifacts.set_status", id=gone, status="archived", because="gone"))
+    assert linkable(s, "orders") == {"names": [], "new": {"title": "orders", "link": "orders"}}
+    assert linkable(s, "orders#Setup") == {"names": [], "new": None}
 
 
 def test_a_section_or_other_words_behind_a_name_stay_as_they_are_typed(s):
@@ -139,13 +148,19 @@ def test_a_former_name_is_offered_by_what_it_is_called_now(s):
         ("@last", None),
         ("x" * 201, None),
         (r"\[draft\]", "[draft]"),
+        ("Q3 [draft]", "Q3 [draft]"),
+        ("Q3\\", "Q3\\"),
         ("Ora|the plan", None),  # it would be called all of that
         ("Ora#Setup", None),
         ("C# notes", None),
     ],
 )
 def test_what_nothing_is_called_may_be_a_new_title(s, typed, title):
-    assert linkable(s, typed)["new"] == title
+    new = linkable(s, typed)["new"]
+    assert (new and new["title"]) == title
+    if new:  # a text that has it leads there once it is made
+        (one,) = mentions_in(f"[[{new['link']}]]")
+        assert next(readings(one.link)).name == title
 
 
 def test_the_text_s_own_artifact_is_not_offered(s):

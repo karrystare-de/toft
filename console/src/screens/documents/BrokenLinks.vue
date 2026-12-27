@@ -10,13 +10,22 @@ import { followLost } from '../../focus'
 import { inWords, visible } from '../../text'
 import { openIn } from '../artifacts/address'
 import type { BrokenOf } from './broken'
-import { type Fix, goneIs } from './shapes'
+import { type Broken, type Fix, goneIs } from './shapes'
 
 const props = defineProps<{ level: string; broken: BrokenOf; fixed: string | null }>()
 const { found, failure, fix, make, makingNote, isRestorable, restore, makingOf, show } = props.broken
 const box = useTemplateRef('box')
-// the one that was fixed is gone, and what had the focus with it: the next is the first
-followLost(found, () => box.value?.querySelector('button') ?? window.document.querySelector<HTMLElement>('.document-panel .segment[aria-current]'))
+// the one that was fixed is gone, and what had the focus with it: the next one is where it was
+const rows = () => [...box.value?.querySelectorAll('li') ?? []]
+let pressed = 0
+function put(place: Broken, one: Fix): void {
+  pressed = Math.max(rows().findIndex((row) => row.contains(window.document.activeElement)), 0)
+  fix(place, one)
+}
+followLost(found, () => {
+  const row = rows()[pressed] ?? rows().at(-1)
+  return row?.querySelector<HTMLElement>('.button.small') ?? row?.querySelector('button') ?? window.document.querySelector<HTMLElement>('.document-panel .segment[aria-current]')
+})
 const nameOf = ({ name, section }: Pick<Fix, 'name' | 'section'>) => visible(name.replace(/^personal:/, '')) + (section ? ` › ${visible(section)}` : '')
 const about = ({ kind, type, level }: Fix) => inWords(kind ?? type) + (level === 'personal' && props.level !== 'personal' ? ' · Personal' : '')
 </script>
@@ -38,7 +47,7 @@ const about = ({ kind, type, level }: Fix) => inWords(kind ?? type) + (level ===
         </span>
         <span v-if="!fixed && (place.fixes.length || place.new || isRestorable(place))" class="row tight">
           <KeyButton v-if="place.of && isRestorable(place)" alike small :unavailable="makingOf(place.of.id)" @press="restore(place.of)">Restore “{{ visible(place.of.name) }}”</KeyButton>
-          <KeyButton v-for="one in place.fixes" :key="one.link" alike small @press="fix(place, one)">{{ nameOf(one) }} <span class="muted">{{ about(one) }}</span><span class="hidden"> in its place, line {{ place.line }}</span></KeyButton>
+          <KeyButton v-for="one in place.fixes" :key="one.link" alike small @press="put(place, one)">{{ nameOf(one) }} <span class="muted">{{ about(one) }}</span><span class="hidden"> in its place, line {{ place.line }}</span></KeyButton>
           <KeyButton v-if="place.new" alike small :unavailable="makingNote(place.new)" @press="make(place.new)">New note “{{ visible(place.new) }}”</KeyButton>
         </span>
       </li>

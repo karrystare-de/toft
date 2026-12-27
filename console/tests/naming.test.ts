@@ -71,7 +71,7 @@ describe('the names behind a [[', () => {
 
 describe('a new note', () => {
   const NEW = `POST ${LEVEL}/documents/new`
-  const none = { [`POST ${LEVEL}/documents/${ID}/linkable`]: { names: [], new: 'Ora plan' } }
+  const none = { [`POST ${LEVEL}/documents/${ID}/linkable`]: { names: [], new: { title: 'Ora plan', link: 'Ora plan' } } }
   const made = (back?: () => unknown) => ({ ...DOCS.made, id: NOTE, title: 'Ora plan', ...undoneBy(back) })
 
   it('is made by the press, in the Inbox, the page stays, and one Undo takes back the note and the link', async () => {
@@ -110,6 +110,16 @@ describe('a new note', () => {
     await settled()
     expect([trashed, view.state.doc.toString()]).toEqual([0, 'See it.\n[[Ora plan|the plan]]'])
     expect(page.the('.notice', '').textContent).toContain('Take the link out of the text')
+  })
+  it('whose link was taken out before it was made is not said to be linked', async () => {
+    let make: () => void = () => undefined
+    const { page, view } = await show({ ...none, [NEW]: () => new Promise((ok) => { make = () => { ok(made()) } }) })
+    await type(view, '[[Ora plan')
+    await enter(page, view)
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'Else.' } })
+    make()
+    await settled()
+    expect(page.the('.notice', '').textContent).toContain('Made the note “Ora plan” in acme’s Inbox. The link to it was changed meanwhile (docs.new).')
   })
   it('that can’t be made says why; the words stay as a link to nothing yet', async () => {
     const { page, view } = await show({ ...none, [NEW]: refused(500, 'DISK_FULL', 'the disk is full', 'Make room.') })

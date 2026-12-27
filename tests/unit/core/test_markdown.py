@@ -60,6 +60,20 @@ def test_the_points_of_a_text(text, found):
     assert points(text) == found
 
 
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("a\n\n<details>\nb\n</details>\n\nc", ["<details>\nb\n</details>\n"]),
+        ("<!--\n\nb\n-->\nc", ["<!--\n\nb\n-->\n"]),
+        ("- a\n\n  <div>\n  b\n- c", ["<div>\n  b\n"]),
+        ("<!-- never closed\nb", ["<!-- never closed\nb"]),
+        ("a <b>c</b> d\n```\n<div>\n```\n", []),
+    ],
+)
+def test_the_blocks_of_html_of_a_text(text, found):
+    assert [text[start:end] for start, end in outline_of(text).html] == found
+
+
 def test_a_point_says_where_its_text_starts_and_in_which_column():
     text = "  10.  a\n\t\t- b\n-     code\n-\n"
     assert [(text[p.text : p.text + 1], p.inside) for p in outline_of(text).points] == [

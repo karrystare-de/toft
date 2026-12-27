@@ -51,6 +51,10 @@ describe('on hover', () => {
     expect(seen(view)?.getAttribute('role')).toBe('tooltip')
     expect(shows).toEqual([true])
   })
+  it('no letter in it turns the reading round unseen', async () => {
+    answer = async () => look('a\u202eb', { text: 'c\u202ed' })
+    expect(said(await rested('See [[Plan]].¦')).slice(0, 3)).toEqual(['a⟨202E⟩b', 'note', 'c⟨202E⟩d'])
+  })
   it('of one that leads nowhere it offers no click, and a click does nothing', async () => {
     answer = async () => look('Plan', { about: '', text: '', note: 'Nothing has that name here.', nowhere: true })
     const view = await rested('See [[Plan]].¦')

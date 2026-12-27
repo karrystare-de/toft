@@ -1,15 +1,14 @@
 // What a `[[` offers in a text (`linknames.ts`), and what each choice writes. `¦` is the cursor.
 import type { EditorView } from '@codemirror/view'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Put } from '../src/editor/files'
-import type { Offered } from '../src/editor/linknames'
+import type { Made, Offered } from '../src/editor/linknames'
 import { editorNow, now, opened, pressIn, putIn, typeIn, useEditors } from './hands'
 
 useEditors()
 const NAMES = ['Orders', 'Orders by month', 'Đối soát', 'Stock']
-const offered = (names: string[], title: string | null = null): Offered => ({ names: names.map((name) => ({ name, sign: 'note', link: name })), new: title })
+const offered = (names: string[], title: string | null = null): Offered => ({ names: names.map((name) => ({ name, sign: 'note', link: name })), new: title === null ? null : { title, link: title } })
 let asked: [string, boolean][] = []
-let makes: [string, Put][] = []
+let makes: [string, Made][] = []
 let answer: (typed: string) => Promise<Offered>
 beforeEach(() => {
   asked = []
@@ -124,6 +123,23 @@ describe('what is chosen', () => {
     pressIn(view, 'Ctrl+Z')
     expect(now(view)).toBe('see [[ord¦ now')
   })
+  it('is a step of its own, also when its reader types on at once', async () => {
+    const view = await typed('see ¦', '[[orders')
+    pressIn(view, 'Enter')
+    await typeIn(view, 's of May')
+    pressIn(view, 'Ctrl+Z')
+    expect(now(view)).toBe('see [[Orders]]¦')
+    pressIn(view, 'Ctrl+Z')
+    expect(now(view)).toBe('see [[orders¦')
+  })
+  it.each([
+    ['| ¦ | x |', '| [[a\\|b]]¦ | x |'], ['x | ¦', 'x | [[a\\|b]]¦'], ['[[Stock|it]] and ¦', '[[Stock|it]] and [[a|b]]¦'], ['¦', '[[a|b]]¦'],
+  ])('ends no cell of the row it stands in: %s', async (text, then) => {
+    answer = async () => ({ names: [{ name: 'a|b', sign: 'note', link: 'a|b' }], new: null })
+    const view = await typed(text, '[[a')
+    pressIn(view, 'Enter')
+    expect(now(view)).toBe(then)
+  })
   it('is what the arrows marked, or what is clicked', async () => {
     const view = await typed('¦', '[[')
     for (const key of ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp']) pressIn(view, key)
@@ -172,7 +188,26 @@ describe('what is chosen', () => {
   })
 })
 
+describe('what more can be typed', () => {
+  const foot = (view: EditorView) => view.dom.querySelector('.cm-links .cm-menu-foot')?.textContent
+  it('is said under the names: a heading, other words; for a file, or a new note alone, nothing', async () => {
+    expect(foot(await typed('¦', '[[ord'))).toBe('# link a heading, | show other text')
+    expect(foot(await typed('¦', '[[Ora plan'))).toBe('')
+    expect(foot(await typed('¦', '![[ord'))).toBe('')
+  })
+})
+
 describe('a new document', () => {
+  it('is linked as the server says, not as it was typed', async () => {
+    answer = async () => ({ names: [], new: { title: 'Q3 [draft]', link: 'Q3 \\[draft\\]' } })
+    const view = await typed('for ¦', '[[Q3 [draft]')
+    expect(rows(view)).toEqual(['New note “Q3 [draft]”'])
+    pressIn(view, 'Enter')
+    expect(now(view)).toBe('for [[Q3 \\[draft\\]]]¦')
+    expect([makes[0]?.[0], makes[0]?.[1].stands()]).toEqual(['Q3 [draft]', true])
+    view.dispatch({ changes: { from: 0, to: 6 } })
+    expect(makes[0]?.[1].stands()).toBe(false)
+  })
   it('is the last thing offered, linked at once and made by the page', async () => {
     const view = await typed('for ¦', '[[Ora plan')
     expect(rows(view)).toEqual(['New note “Ora plan”'])
@@ -193,7 +228,7 @@ describe('a new document', () => {
   it('is not taken out of a text that has the link in another way by now, is read-only or closed', async () => {
     const view = await typed('¦', '[[Ora plan')
     pressIn(view, 'Enter')
-    const link = makes[0]?.[1] as Put
+    const link = makes[0]?.[1] as Made
     view.dispatch({ changes: { from: 10, insert: '|the plan' } })
     expect([link.out(), view.state.doc.toString()]).toEqual([false, '[[Ora plan|the plan]]'])
     view.dispatch({ changes: { from: 10, to: 19 } })

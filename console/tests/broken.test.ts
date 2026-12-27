@@ -7,7 +7,7 @@ import { keepers } from '../src/screens/documents/keeper'
 import type { Broken, BrokenLinks, Document, Fix } from '../src/screens/documents/shapes'
 import { REAL } from './answers'
 import { typeIn } from './hands'
-import { type Answers, close, later, open, refused, settled, type ShownPage, undoneBy } from './page'
+import { type Answers, close, focused, later, open, refused, settled, type ShownPage, undoneBy } from './page'
 
 const { documents: DOCS } = REAL
 const LEVEL = '/api/levels/acme'
@@ -80,6 +80,45 @@ describe('the list', () => {
   it('of another text than the editor’s is not shown', async () => {
     const { page } = await show({ ...LIST, edit: EDIT + 1 })
     expect(page.all('.broken-links')).toEqual([])
+    close()
+    let say: () => void = () => undefined
+    const late = await show(() => new Promise((ok) => { say = () => { ok(LIST) } }))
+    await typeIn(late.view, 'x') // not kept yet: the edit is the same
+    say()
+    await settled()
+    expect(late.page.all('.broken-links')).toEqual([])
+  })
+  it('is asked for once while nothing is changed, and once more after what was typed is kept', async () => {
+    let edit = EDIT
+    const { page, view } = await show(() => ({ ...LIST, edit }), { [`POST ${LEVEL}/documents/${ID}/draft`]: () => ({ ...DOCS.drafted, edit: (edit += 1) }) }, { isOpen: false })
+    const asked = () => page.of('/broken_links').length
+    await later(10 * 60_000)
+    expect(asked()).toBe(1)
+    await typeIn(view, 'x')
+    await later(10_000)
+    expect([edit, asked()]).toEqual([EDIT + 1, 2])
+    await later(10 * 60_000)
+    expect(asked()).toBe(2)
+    await page.click(page.the('.segment', 'Links')) // what it names may have come or gone since
+    await later(61_000)
+    expect(asked()).toBe(3)
+  })
+  it('that took long is asked for less often, and is never given up for the next', async () => {
+    let edit = EDIT
+    const says: (() => void)[] = []
+    const { page, view } = await show(() => new Promise((ok) => { says.push(() => { ok({ ...LIST, edit }) }) }), { [`POST ${LEVEL}/documents/${ID}/draft`]: () => ({ ...DOCS.drafted, edit: (edit += 1) }) }, { isOpen: false })
+    const asked = () => page.of('/broken_links').length
+    await typeIn(view, 'x')
+    await later(5000) // it is kept, and the first answer isn't there yet
+    expect([edit, asked()]).toEqual([EDIT + 1, 1])
+    says[0]?.()
+    await later(14_000)
+    expect(asked()).toBe(1)
+    await later(2000)
+    expect(asked()).toBe(2)
+    says[1]?.()
+    await settled()
+    expect(count(page)).toBe('3 broken')
   })
   it('that can’t be made says why there', async () => {
     const { page } = await show(refused(503, 'LEVEL_BUSY', 'another call runs', 'Wait.'))
@@ -124,6 +163,31 @@ describe('a fix', () => {
     await settled()
     expect(textOf(view)).toBe(now)
     expect(notice(page)).toContain('that link was changed again')
+  })
+  it('gives the focus to the next one, and to the tab after the last', async () => {
+    const { page } = await show({ ...LIST, places: LIST.places.slice(0, 2) })
+    const press = async () => { const one = presses(page, 0)[0] as HTMLElement; one.focus(); await page.click(one); await settled() }
+    await press()
+    expect(focused()).toContain('Orders')
+    await press()
+    expect(window.document.activeElement).toBe(page.the('.segment', 'Links'))
+  })
+  it('with a sign that may start code in it is the last by that list: together with the next it could end a link', async () => {
+    const odd: Fix = { ...toOrders, link: '[[Or`ders|them]]', name: 'Or`ders' }
+    const { page, view } = await show({ ...LIST, places: [wrong(4, '[[Ordrs|them]]', { fixes: [odd] }), wrong(20, '[[Ordrs|them]]', { fixes: [odd] })] })
+    await page.click(presses(page, 0)[0] as HTMLElement)
+    const once = TEXT.replace('[[Ordrs|them]]', '[[Or`ders|them]]')
+    expect(textOf(view)).toBe(once)
+    await page.click(presses(page, 0)[0] as HTMLElement)
+    expect(textOf(view)).toBe(once)
+    expect(notice(page)).toContain('nothing was put in')
+  })
+  it('of what is shown keeps its sign, and says the section that it puts there', async () => {
+    const shown: Fix = { ...toOrders, link: '![[Orders#First part]]', section: 'First part' }
+    const { page, view } = await show({ ...LIST, places: [wrong(4, '![[Orders#Frist part]]', { why: 'section', of: { id: 'O', type: 'document', name: 'Orders', kind: 'design', status: 'active' }, section: 'Frist part', fixes: [shown], line: 1 })] }, {}, { text: 'See ![[Orders#Frist part]].\n' })
+    expect(wordsOf(presses(page, 0)[0] as HTMLElement)).toContain('Orders › First part')
+    await page.click(presses(page, 0)[0] as HTMLElement)
+    expect(textOf(view)).toBe('See ![[Orders#First part]].\n')
   })
   it('puts nothing in once the text is another, and the list is made anew when that is kept', async () => {
     const { page, view } = await show(LIST)

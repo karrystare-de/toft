@@ -44,6 +44,17 @@ def said(title: str, text: str) -> list[str]:
         ("Orders", "[a](b_(c)) of orders", "[a](b_(c)) of |orders|"),
         ("Orders", "🙂 orders", "🙂 |orders|"),
         ("Orders", "read [this] of orders", "read [this] of |orders|"),
+        (
+            "Orders",
+            "a [b\n\norders of](c)",
+            "a [b\n\n|orders| of](c)",
+        ),  # two paragraphs are no link
+        ("Orders", "a <!-- x --> orders", "a <!-- x --> |orders|"),
+        (
+            "Orders",
+            "<details>\n\nof orders\n\n</details>",
+            "<details>\n\nof |orders|\n\n</details>",
+        ),
     ],
 )
 def test_whole_words_are_found_without_case_and_marks(title, text, found):
@@ -72,6 +83,12 @@ def test_whole_words_are_found_without_case_and_marks(title, text, found):
         "orders(1), orders[2]",  # behind a link either is where Markdown's own link goes
         "ord\ners",
         "<b title='orders'>x</b>",
+        # over more than one line of a paragraph
+        "[the\norders list](https://x.y) and [of\r\norders][ref] and [x](<a\norders>)",
+        "Text <!-- a\norders --> and <a\ntitle='of orders'>",
+        "<!--\n\norders\n\n-->\n",
+        "<details>\n<summary>x</summary>\nof orders\n</details>\n",
+        "- a\n\n  <div>\n  orders\n  </div>\n",
         "See [[Plan [draft] for orders 2026]] first.",  # brackets of its own, as core reads it
         "![[Plan [draft] for orders 2026]]",
         "When a<b use `x`, and check orders.",  # for another reader it may be code
@@ -88,7 +105,8 @@ def test_a_title_without_a_letter_or_with_a_bar_is_not_looked_for(title):
 
 @pytest.mark.parametrize(
     "part",
-    ["orders ", "orders [", "<orders ", "[[orders ", "[a](orders ", "a\norders\n", "a:/", "\r"],
+    ["orders ", "orders [", "<orders ", "[[orders ", "[a](orders ", "a\norders\n", "a:/", "\r"]
+    + ["<!-- orders ", "[orders\n", "[a](orders\n", "<a orders\n", "[a][b\n", "](a(\n"],
 )
 def test_a_long_text_is_read_in_a_time_that_grows_with_its_length(part):
     began = time.process_time()  # of this program alone, whatever else the computer does
