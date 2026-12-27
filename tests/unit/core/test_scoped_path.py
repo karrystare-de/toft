@@ -21,6 +21,7 @@ import pytest
 
 from toft.core import scoped_paths
 from toft.core.errors import HandlerError
+from toft.core.level_copy import open_plain
 from toft.core.scoped_paths import (
     Outside,
     OutsidePath,
@@ -639,6 +640,12 @@ def read_it(path: ScopedPath) -> None:
         file.read()
 
 
+def read_it_plain(path: ScopedPath) -> None:
+    """As a copy of a level opens it."""
+    with open_plain(path.os_path_to_read()) as file:
+        file.read()
+
+
 def left_open(folder: Path, before: int) -> bool:
     """Whether this process still holds `folder` or a file in it. Windows says so when they are
     to be moved (a scanner may hold a new file for a moment); elsewhere more is open than
@@ -671,7 +678,7 @@ def files_open() -> int:
 
 # outside a call Python drops a press that comes in a `__del__`, and says so
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
-@pytest.mark.parametrize("act", [write_it, make_it, read_it])
+@pytest.mark.parametrize("act", [write_it, make_it, read_it, read_it_plain])
 def test_ctrl_c_at_any_step_leaves_no_file_and_no_folder_open(
     work, act: Callable[[ScopedPath], None]
 ):
@@ -679,7 +686,7 @@ def test_ctrl_c_at_any_step_leaves_no_file_and_no_folder_open(
     for step in itertools.count():
         folder = work / str(step)
         folder.mkdir()
-        if act is read_it:
+        if act in (read_it, read_it_plain):
             (folder / "a.csv").write_bytes(b"id\n1\n")
         path, before, steps = scoped(work, f"{step}/a.csv"), files_open(), itertools.count()
         with ctrl_c_at(lambda steps=steps, step=step: next(steps) == step) as got:

@@ -35,6 +35,7 @@ from urllib.parse import unquote
 
 from toft.core import catalog
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import unbroken
 from toft.core.names import is_segment
 from toft.core.paths import (
     LAKE_LOCKS,
@@ -1008,6 +1009,7 @@ def _forget(target: Path | None) -> None:
         target.unlink()
 
 
+@unbroken  # half way, nothing would close it: Windows lets nobody move its folder until then
 def open_plain(path: Path) -> IO[bytes]:
     """The file at `path` itself, open to read, as others may go on using it: no link is
     followed, whether it is swapped in for the file or for a folder above it. A
