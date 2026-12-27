@@ -1,5 +1,7 @@
 // A console that has no level yet: the first tenant is made there, whatever the address, and its day opens.
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { pageIn } from '../src/levels'
+import { beside } from '../src/tabs'
 import { REAL } from './answers'
 import { type Answers, close, later, level, open, refused, settled, type ShownPage, START } from './page'
 
@@ -49,6 +51,14 @@ describe('a console without a level', () => {
       expect(page.asked.filter(({ path }) => path.startsWith('/api/levels/') && !path.includes('/screens/')), at).toEqual([]) // how a screen was left is asked before anything is known
       close()
     }
+  })
+  it('has no page beside it either, not in Global', async () => {
+    const page = await open('/global', server().answers)
+    beside.value = { level: 'acme', place: pageIn('acme', 'runs') }
+    await settled()
+    expect(page.all('.beside-page')).toEqual([])
+    expect(page.all('main h1').map(words)).toEqual(['Welcome to toft'])
+    beside.value = null
   })
   it('opens the one that a terminal or another window made, but takes no typed name away', async () => {
     const { answers, made } = server()

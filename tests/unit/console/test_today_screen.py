@@ -156,10 +156,12 @@ def test_a_part_that_waits_holds_up_no_other_part_and_no_other_call(start, waiti
         answers[path] = up.browser.get(ACME + path).status
 
     others = PARTS.keys() - {waiting}
+    # the level's session is open, as while somebody works there: it does one thing at a time
+    assert up.browser.post(ACME + "today/line", {"text": "Read the log"}).status == 200
     waits = threading.Thread(target=ask, args=(f"today/{waiting}",))
     waits.start()
     try:
-        until(lambda: any(one[1] == "day.show" for one in up.calls))
+        assert until(lambda: any(one[1] == "day.show" for one in up.calls))
         for part in others:
             ask(f"today/{part}")
         line = up.browser.post(ACME + "today/line", {"text": "Restarted the slot"})

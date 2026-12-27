@@ -10,7 +10,6 @@ import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useOneAtATime } from '../../changes'
 import { copyText } from '../../copy'
-import { giveBack } from '../../focus'
 import { labelOf, pageIn, start as console_ } from '../../levels'
 import { asItIs, type Place } from '../../looking'
 import { attempt, changed, tell } from '../../notices'
@@ -92,9 +91,6 @@ watch(() => part.is, (now) => { if (now?.shows || now?.put_away) lacked.value = 
 const done = computed(() => lacked.value && !!part.is && part.is.there === part.is.total)
 /** The one that is there and not ready: a profile without its host, say. */
 const needs = computed(() => part.is?.lines.find(({ lacks }) => lacks))
-watch(shows, (now) => {
-  if (!now) giveBack(null) // the page has the focus that a button of it had
-})
 const { alone, making: dismissing } = useOneAtATime()
 const dismiss = () => alone(async () => {
   if (!await attempt(() => putAway(level, true))) return
