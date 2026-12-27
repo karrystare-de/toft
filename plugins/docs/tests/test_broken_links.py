@@ -47,6 +47,21 @@ def test_a_fix_keeps_the_section_and_the_words_that_stand_there(s):
     ]
 
 
+def test_a_fix_that_would_lead_to_another_one_is_not_offered(s):
+    new(s, "Orders", "## Two\n")
+    other = new(s, "Orders#Two")  # which `Orders#Two` leads to, before a section of Orders
+    (one,) = broken(s, new(s, "Here", "[[Ordrs#Two]]"))
+    assert [(fix["link"], fix["id"]) for fix in one["fixes"]] == [("[[Orders#Two]]", other)]
+
+
+def test_a_fix_names_no_section_that_its_document_has_not(s):
+    new(s, "Orders", "## Two\n")
+    assert [fixes for _, _, fixes in told(s, "[[Ordrs#Two|a]] [[Ordrs#Three|b]]")] == [
+        ["[[Orders#Two|a]]"],
+        ["[[Orders|b]]"],
+    ]
+
+
 def test_a_section_that_is_no_more_is_one_with_the_nearest_ones_and_the_document_itself(s):
     new(s, "Plan", "## Set up\n\n## Setting it up\n\n## Then | after\n")
     said = told(s, "[[Plan#Setup|it]] [[Plan#set UP]] [[Plan#Zebra]] [[Plan#Then after]]")
@@ -97,7 +112,7 @@ def test_a_new_document_is_offered_for_a_name_that_can_be_a_title(s):
 
 
 def test_a_fix_leads_where_it_says_also_when_two_have_the_name(s, personal):
-    new(personal, "Ledger")
+    new(personal, "Ledger", "## x\n")
     asked = new(s, "Here", "[[Ledger]] [[Ledger#x]]")
     (one, other) = broken(s, asked)
     assert [(fix["link"], fix["name"], fix["level"]) for fix in one["fixes"]] == [

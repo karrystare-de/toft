@@ -166,12 +166,16 @@ class Links:
         leads, _ = self._means(fix["link"] for its in thought.values() for fix in its)
         return {
             link: [
-                fix | {"link": _bracketed(fix["link"])}
+                fix | {"link": _bracketed(self._mended(fix["link"], to))}
                 for fix in its
                 if (to := leads[fix["link"]]) is not None and to["id"] == fix["id"]
             ]
             for link, its in thought.items()
         }
+
+    def _mended(self, link: str, to: Named) -> str:
+        """The link without its section when that document has none of the name."""
+        return _to_the_whole(link, to["end"]) if self._lacks(to) else link
 
     def _near(self, wrong: Iterable[Wrong]) -> dict[bool, Mapping[str, Sequence[Named]]]:
         """The artifacts with the nearest names, by each name that nothing has: for files that are
@@ -213,8 +217,7 @@ def _names_near(one: Wrong, doc: Document, near: Mapping[str, Sequence[Named]]) 
 def _sections_near(one: Wrong, of: Named, headings: Sequence[Heading]) -> list[Fix]:
     """The link to the nearest sections, and then to the document itself."""
     target, end = one.mention.target, of["end"]
-    words = _WORDS.search(target, end)
-    shown = "" if words is None else target[words.start() :]
+    shown = _words_shown(target, end)
     its = {name: of[name] for name in ("id", "name", "type", "kind")} | {"level": None}
     plain = {words_of_heading(one.title): one.title for one in headings}
     near = close_names(words_of_heading(of["heading"]), plain, most=FIXES)
@@ -223,7 +226,17 @@ def _sections_near(one: Wrong, of: Named, headings: Sequence[Heading]) -> list[F
                "section": plain[key]}
         for key in near
     ]  # fmt: skip
-    return [*fixes, its | {"link": f"{target[:end]}{shown}"}]
+    return [*fixes, its | {"link": _to_the_whole(target, end)}]
+
+
+def _words_shown(target: str, end: int) -> str:
+    """The words that are shown, behind the name, which ends at `end`, and its section."""
+    words = _WORDS.search(target, end)
+    return "" if words is None else target[words.start() :]
+
+
+def _to_the_whole(target: str, end: int) -> str:
+    return f"{target[:end]}{_words_shown(target, end)}"
 
 
 def _said(heading: str) -> str:

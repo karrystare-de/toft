@@ -50,7 +50,7 @@ def test_it_is_the_name_that_is_looked_in_and_nothing_else(s):
 
 
 def test_what_begins_so_comes_first_and_the_name_itself_before_all(s):
-    for name in ("All orders", "Reorders", "Orders of a year", "Orders"):
+    for name in ("Orders", "All orders", "Reorders", "Orders of a year"):  # the newest last
         reg(s, name)
     assert links(s, "orders") == ["Orders", "Orders of a year", "All orders", "Reorders"]
 

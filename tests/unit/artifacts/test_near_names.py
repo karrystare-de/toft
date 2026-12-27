@@ -83,6 +83,15 @@ def test_one_put_away_is_not_offered_nor_anything_but_a_file_for_what_is_shown(s
     assert near(s, "Plan twoo.png", shown=True) == {"Plan twoo.png": ["Plan two.png"]}
 
 
+def test_the_text_s_own_artifact_is_not_offered_and_the_next_one_is(s):
+    own = reg(s, "Orders", "document", "writer")
+    for name in ("Orders 1", "Orders 2", "Orders 3"):
+        reg(s, name)
+    assert near(s, "Ordrs")["Ordrs"][0] == "Orders"
+    others = near(s, "Ordrs", but=own)["Ordrs"]
+    assert (sorted(others), len(others)) == (["Orders 1", "Orders 2", "Orders 3"], 3)
+
+
 def test_many_are_asked_for_at_once_and_no_more_than_that(s):
     reg(s, "Orders")
     assert set(near(s, *(f"Order {n}" for n in range(50)))) == {f"Order {n}" for n in range(50)}
