@@ -345,6 +345,21 @@ describe('on this page', () => {
     const sheet = page.the('.key-sheet', '').textContent ?? ''
     for (const line of acts) expect(sheet).toContain(line.replace(/ ?(goes to its button · )?\S+$/, ''))
   })
+  it('has the keys that no button shows too, and does what they do', async () => {
+    const page = await box('/l/acme/tasks', SAMPLES.tasks?.answers)
+    const acts = inGroup(page, 'On this page')
+    for (const line of [/^To the filter ?Alt\+Q$/, /^Show the list ?Alt\+B$/, /^To due ?Alt\+U$/, /^To what is late or due today ?Alt\+F$/]) expect(acts).toEqual(expect.arrayContaining([expect.stringMatching(line)]))
+    await look(page, 'show the list')
+    expect(marked(page)).toContain('Show the list')
+    await page.press('Enter')
+    await later(100)
+    expect(location.search).toContain('show=list')
+    await page.press('Ctrl+K')
+    await look(page, 'to the filter')
+    await page.press('Enter')
+    await later(100)
+    expect([page.all('dialog').length, field().matches('main input')]).toEqual([0, true])
+  })
   it('marks none by itself while nothing is typed', async () => {
     const page = await box('/l/acme/tasks', SAMPLES.tasks?.answers)
     expect(inGroup(page, 'On this page').length).toBeGreaterThan(0)

@@ -276,7 +276,7 @@ export function keysNow(named?: string): KeyGroup[] {
 }
 
 // -- pressed from elsewhere: Ctrl+K lists what the page can do, and begins things on other pages
-/** What a button of the page does now, in its own words. */
+/** What a button of the page does now, or a key that no button shows, in its own words. */
 export interface PageAct {
   act: Act
   does: string
@@ -288,11 +288,11 @@ export interface PageAct {
 const NONE: readonly Act[] = ['cancel', 'confirm', 'yes', ...LEVELS]
 /** What ends or replaces something, or runs something. */
 const SEEN: readonly Act[] = [...HARMS, 'doIt', 'run']
-/** The buttons of the page with the focus that can be pressed now, in the order of `acts.ts`. `isUnder`: of
- * the page under the box that is on top. */
+/** What the page with the focus can do now, in the order of `acts.ts`: its buttons that can be pressed, and
+ * its keys that no button shows. `isUnder`: of the page under the box that is on top. */
 export function pageActs(isUnder = false): PageAct[] {
   const over = isUnder ? modals.pop() : undefined
-  const able = bound.filter((one) => one.button && !NONE.includes(one.act) && !everywhere(one) && isAble(one) && words(one))
+  const able = bound.filter((one) => !NONE.includes(one.act) && !everywhere(one) && isAble(one) && words(one))
   if (over) modals.push(over)
   return onTopOf(able).sort((a, b) => ORDER.indexOf(a.act) - ORDER.indexOf(b.act)).map((one) => {
     const goes = SEEN.includes(one.act)

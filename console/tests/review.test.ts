@@ -321,7 +321,7 @@ describe('archiving', () => {
   it('says in Ctrl+K which one it is of', async () => {
     const page = await show()
     await go(page, 'Old T')
-    expect(pageActs().map(({ does }) => does)).toEqual(['Archive Old T'])
+    expect(pageActs().map(({ does }) => does)).toEqual(['To the first row', 'Archive Old T', 'To why it is here'])
   })
   it('is of the row with the focus, whatever sort it is of, and has an Undo', async () => {
     const page = await show()

@@ -95,8 +95,8 @@ address for good, stop the console and delete `console.json`.
     name, such as `docs.new`, stays the operation. Each opens the page and the form that its button opens (a note:
     quick capture), and nothing is made or run before you say so there. `Esc` in that form brings you back to
     where you pressed `Ctrl`+`K`. In an archived level it says once, over them, why they can't be.
-  - *On this page* has the buttons of the page you are on, or of the side that has the focus: the same that
-    F1 lists, by their words (`versions`, `copy link`). One that is called just what you type comes before the
+  - *On this page* has what the page you are on can do, or the side that has the focus: its buttons, and its keys
+    that no button shows, as F1 lists them, by their words (`versions`, `copy link`, `to the filter`). One that is called just what you type comes before the
     operations of that word. `Enter` presses one. What ends or replaces something,
     and Run, only gets the focus on its button, so that you see it before you press it.
   - *The last line is a new note* with what you typed. Once everything was looked into, the arrow up gets

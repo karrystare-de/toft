@@ -8698,8 +8698,9 @@ marked line says, and who types a name gets what they got before.
   was only the way there; what is made in it stays in sight. In a tab or beside the page it stays: its reader asked
   for that. In an archived level the group's head says once why none of them can be done; Global has New tenant and
   New note alone. New note goes to no page: it opens quick capture.
-- **On this page** has the buttons that F1 lists for the side with the focus, in their own words, and leaves out
-  one that can't be pressed now, as F1 does. One that is called just what was typed (`versions`, `move to trash`)
+- **On this page** has what F1 lists for the side with the focus, in the same words: its buttons, but for one that
+  can't be pressed now, and its keys that no button shows ("To the filter", "Show the list"). Only what answers
+  something that is open is not there, nor what a row, a text or a log does with a key of its own. One that is called just what was typed (`versions`, `move to trash`)
   stands before the operations that have the word in their name; what comes to a page that still loads stands
   under the others. Before anything is typed only the arrows mark one, and
   an Enter from before they were seen does none. What ends or replaces something, and Run, gets the focus and

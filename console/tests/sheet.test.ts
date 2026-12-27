@@ -1,7 +1,7 @@
 // The sheet of keys (F1, and ? where nothing is typed): what it says is what works where the focus
 // is, in the buttons' own words, and it goes away and gives the focus back.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { HARMS } from '../src/acts'
+import { ACTS, HARMS } from '../src/acts'
 import { keysNow, pageActs, shownKeys } from '../src/keys'
 import { onTop } from '../src/modal'
 import { addresses } from './addresses'
@@ -196,6 +196,11 @@ describe('it says', () => {
       expect(off.includes(does) && buttons.filter((one) => saysOf(one) === does).length === 1, does).toBe(false)
       expect(goes, does).toBe([...HARMS, 'doIt', 'run'].includes(act))
     }
+    // and it leaves out none that the page has, also where no button shows it: only what answers something that is
+    // open, by Esc, Enter or a button with the key of a second yes, and the levels
+    const ofPage = keysNow().filter(({ name }) => /^(This page|What is open here)$/.test(name)).flatMap(({ lines: its }) => its)
+    const isAnswer = ({ does, keys }: { does: string; keys: string }) => /^(Escape|Enter|Alt\+\d.*)$/.test(keys) || keys === ACTS.yes && buttons.some((one) => saysOf(one) === does)
+    expect(ofPage.filter((line) => !isAnswer(line) && !acts.some(({ does }) => does === line.does))).toEqual([])
     expect(new Set(acts.map(({ does }) => does)).size, acts.map(({ does }) => does).join()).toBe(acts.length)
     const all = buttons.map((button) => ({ button, line: `${hintOf(button)}, ${saysOf(button)}`, isOff: button.getAttribute('aria-disabled') === 'true' }))
     for (const { button, line, isOff } of all) {
