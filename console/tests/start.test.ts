@@ -343,6 +343,10 @@ describe('what a press on it does', () => {
     expect(its()).toContain('None of them has “q999” in its name.')
     expect(its()).not.toContain('Personal has no query')
     expect(box(page, 'Pick from Personal').querySelector('input[type=search]')).toBeTruthy()
+    await page.fill('Find one by its name', '') // a search that found all it was asked for is no whole list
+    await later(200)
+    expect(its()).toContain('Not all of them are listed.')
+    expect(box(page, 'Pick from Personal').querySelectorAll('li')).toHaveLength(1)
   })
   it('says so when none has the words that were typed, and asks no server for what it has', async () => {
     const page = await show(EMPTY, { [`${AT}/use/theirs`]: ofAcme(REAL.start_here.theirs) })
