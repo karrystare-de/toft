@@ -9863,7 +9863,9 @@ starts that time again *(owner, ticket 56)*.
     initiative is links alone, with no row: those to be made and taken away are in `begun` too,
     and the undo of them keeps its own record under the run that it takes back *(2026-12-27)*.
     The doctor can't tell a new task from one of the same title that a kill left while the new one
-    is younger than a minute, so it leaves that to the next repair.
+    is younger than a minute, so it leaves that to the next repair. A title or a link that a later
+    call was asked for too is no longer the stopped one's to take back, and what a step was refused
+    is someone else's.
   - **Subtasks** are tasks with a `parent`. A task with open ones may be set done: the answer says
     how many are left. One can be moved to another task or made a task of its own
     (`--parent none`); a task that has subtasks can't become one.

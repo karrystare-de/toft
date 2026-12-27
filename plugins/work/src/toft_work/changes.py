@@ -421,7 +421,8 @@ class Update(WorkChange):
             parent = tasks.to_change(p.parent, self.name)
         if title == found.title:
             title = None
-        making, at = Making(tasks, request.run_id), None
+        titled = [] if p.title is None else [found.id]
+        making, at = Making(tasks, request.run_id, titled), None
         try:
             if title is not None:  # the artifact's; put back if the rest can't be changed
                 making.begin(renaming={found.id: [title, found.title]})

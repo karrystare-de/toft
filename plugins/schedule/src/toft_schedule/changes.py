@@ -411,9 +411,11 @@ class Update(ScheduleChange):
             change = every_one(p, entry, at.found, text, here, today)
         with about("about"):
             asked = None if p.about is None else links_to_change(its, entry, p.about)
+        titled = [] if title is None else [entry.id]
+        linked = [] if asked is None else [{entry.id}]
         if title == entry.title:
             title = None
-        making, times, row = Making(its, request.run_id), None, entry.whole
+        making, times, row = Making(its, request.run_id, titled, linked), None, entry.whole
         links = making.to_relink(**asked) if asked else {}
         try:
             if title is not None or links:  # the artifact's; put back if the rest can't be changed

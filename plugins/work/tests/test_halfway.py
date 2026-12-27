@@ -351,6 +351,43 @@ def test_after_a_kill_and_repair_the_same_call_changes_the_links_with_an_undo(
         assert state(killed) == before
 
 
+@pytest.mark.parametrize("changed", [a_renaming, another_name, some_links, links_away])
+def test_repair_leaves_what_the_same_call_did_again_after_the_kill(
+    s, monkeypatch, tmp_path, clock, changed
+):
+    """Its owner asked for it twice and saw it made: also where the killed call had made it."""
+    operation, params = changed(s)
+    for killed in each_kill(s, monkeypatch, Homes(tmp_path / "kills"), operation, params):
+        ok(killed.dispatch(operation, **params))
+        asked = state(killed)
+        assert repaired(killed, clock) == asked
+
+
+@pytest.mark.parametrize("instead", [False, True])
+def test_repair_takes_back_the_links_that_no_later_call_was_asked_for(
+    s, monkeypatch, tmp_path, clock, instead
+):
+    billing, payroll = start(s, "Billing"), start(s, "Payroll")
+    first, second, waiting = new(s, "Load erp"), new(s, "Load wms"), new(s, "Load crm")
+    link(s, payroll, first, second)
+    homes, given = Homes(tmp_path / "kills"), {"things": [first, second, waiting], "instead": True}
+    ends = []
+    for killed in each_kill(
+        s, monkeypatch, homes, "work.initiative_link", {"initiative": billing, **given}
+    ):
+        later = {"initiative": payroll, "things": [first], "instead": instead}
+        ok(killed.dispatch("work.initiative_link", **later))
+        repaired(killed, clock)
+        ends.append(
+            tuple(sorted(one["title"] for one in initiative(killed, ref)["tasks"])
+                  for ref in (billing, payroll))
+        )  # fmt: skip
+    # the last kill came once the first call was over: then only what was asked for again changes
+    whole = ([] if instead else ["Load erp"]) + ["Load crm", "Load wms"]
+    assert ends[:-1] == [([], ["Load erp", "Load wms"])] * (len(ends) - 1) and len(ends) >= 4
+    assert ends[-1] == (sorted(whole), ["Load erp"])
+
+
 def test_the_call_that_was_slow_makes_none_beside_the_one_that_took_its_place(
     s, monkeypatch, clock
 ):
@@ -466,3 +503,17 @@ def test_a_title_given_by_a_call_that_repair_took_for_a_killed_one_goes_back(s, 
     act_before(monkeypatch, Tasks, "rename", meanwhile)
     refused(s.dispatch("work.update", task=task, title="Load the erp"), "TASK_BUSY")
     assert titles(s) == ["Load erp"]
+
+
+def test_a_call_ends_as_made_when_another_window_was_asked_for_the_same_meanwhile(s, monkeypatch):
+    """That one found the title and the link given already."""
+    id_, task = start(s, "Billing"), new(s, "Load erp")
+    for operation, given in (
+        ("work.update", {"task": task, "title": "Load the erp"}),
+        ("work.initiative_link", {"initiative": id_, "things": [task]}),
+    ):
+        act_before(monkeypatch, WorkCatalog, "changing", in_another_window(operation, **given))
+        ok(s.dispatch(operation, **given))
+    assert titles(s) == ["Load the erp"]
+    assert [one["title"] for one in initiative(s, id_)["tasks"]] == ["Load the erp"]
+    assert ok(s.dispatch("work.doctor"))["findings"] == []

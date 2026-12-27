@@ -19,7 +19,7 @@ operation, a hint) is marked first, so run history keeps none (`Reached.unsaid`)
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -451,6 +451,10 @@ class Making[Its: Titled[Any, Any]]:
 
     its: Its
     run_id: str
+    # whose title, and which links (by one of their ends, or both), are as this call was asked for
+    # once it is made, whether they were so already or not
+    titled: Collection[str] = ()
+    linked: Collection[Set[str]] = ()
     ids: list[str] = field(default_factory=list)
     links: dict[str, list[Any]] = field(default_factory=dict)  # as they were changed
     left: Any = None  # what is kept to do if the call stops
@@ -511,10 +515,29 @@ class Making[Its: Titled[Any, Any]]:
             self.links = {name: done[name] for name in ("added", "dropped", "sorted")}
 
     def end(self, catalog: UndoStore[Any, Any]) -> None:
-        """The change is made, once the transaction that writes its rows ends: call it there."""
+        """The change is made, once the transaction that writes its rows ends: call it there. What
+        an earlier call that stopped did of the same is not taken back any more."""
         if self.left is not None and not catalog.end(self.run_id):
             self.refused = True
             raise busy(self.its.words)
+        if self.titled or self.linked:
+            for row in catalog.begun():  # its record stays: it may be at it still, and end that
+                left = self.others(row.left)
+                catalog.begin(row.run_id, row.begun_at, left, back=bool(row.back))
+
+    def others(self, left: Any) -> Any:
+        """What is `left` to do of another call, but for what this one was asked for too."""
+        whose = {id_ for ends in self.linked for id_ in ends}
+
+        def asked(link: Any) -> bool:
+            if isinstance(link, str):  # what left the inbox
+                return link in whose
+            ends = {link.get("source") or link.get("source_id"), link["target"]}
+            return any(ends >= each for each in self.linked)
+
+        links = {of: [one for one in each if not asked(one)] for of, each in left.links.items()}
+        titles = {id_: each for id_, each in left.titles.items() if id_ not in self.titled}
+        return replace(left, titles=titles, links=links)
 
     def take_back(self) -> None:
         """Take back what was begun. Nothing when its rows are written by now: then the change is

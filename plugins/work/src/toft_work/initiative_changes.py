@@ -149,7 +149,8 @@ class Update(WorkChange):
         found = its.to_change(p.initiative, self.name)
         if name == found.title:
             name = None
-        making, at = Making(its, request.run_id), None
+        titled = [] if p.name is None else [found.id]
+        making, at = Making(its, request.run_id, titled), None
         try:
             if name is not None:  # the artifact's; put back if the rest can't be changed
                 making.begin(renaming={found.id: [name, found.title]})
@@ -337,9 +338,12 @@ class _Things(WorkChange):
         request: Request[Any],
         found: Initiative,
         lines: list[Report],
+        *,
+        alone: bool = False,
         **asked: list[Any],
     ) -> Outcome:
-        """The report, once `artifacts.relink` did what it is `asked`, but in a dry run."""
+        """The report, once `artifacts.relink` did what it is `asked`, but in a dry run. `alone`:
+        the things belong to no other initiative from now on."""
         changed = sum(line["changes"] for line in lines)
         report = {
             "id": found.id,
@@ -351,7 +355,8 @@ class _Things(WorkChange):
         }
         if not request.params.dry_run:
             its = self.initiatives
-            making = Making(its, request.run_id)
+            linked = [{line["id"]} if alone else {line["id"], found.id} for line in lines]
+            making = Making(its, request.run_id, linked=linked)
             try:
                 if links := making.to_relink(**asked):
                     making.begin(linking=links)
@@ -397,6 +402,7 @@ class Link(_Things):
             request,
             found,
             lines,
+            alone=p.instead,
             add=[link_of(found.id, id_) for id_ in things if id_ not in has],
             drop=[one.link_id for each in others.values() for one in each],
             sort=list(waiting),

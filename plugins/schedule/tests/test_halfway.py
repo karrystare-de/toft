@@ -279,6 +279,21 @@ def test_what_another_window_changed_first_stays(s, monkeypatch, given, step, co
     assert (now["title"], [one["name"] for one in now["links"]]) == left
 
 
+def test_repair_leaves_what_the_same_call_did_again_after_the_kill(s, monkeypatch, tmp_path, clock):
+    """Its owner asked for it twice and saw it made: also where the killed call had made it."""
+    operation, params = a_renaming(s)
+    homes = Homes(tmp_path / "kills")
+    homes.keep()
+    with at_each_step(monkeypatch, homes.keep):
+        ok(s.dispatch(operation, **params))
+    s.close()
+    for home in homes.kept:
+        with session_in(monkeypatch, home) as killed:
+            ok(killed.dispatch(operation, **params))
+            asked = state(killed)
+            assert repaired(killed, clock) == asked
+
+
 def killed(s: Session, monkeypatch: pytest.MonkeyPatch, title: str) -> None:
     """What a kill leaves of a create: its artifact and its record, and no row."""
 
