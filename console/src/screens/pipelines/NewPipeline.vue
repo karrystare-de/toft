@@ -140,7 +140,7 @@ const make = () => alone(async () => {
       }
       return more
     } }, { warnings: said.warnings })
-    if (!left) emit('made', made)
+    emit('made', made) // which nobody hears any more when its reader left the form
   } catch (error) {
     await notMade(failureOf(error), saves)
   }
@@ -155,7 +155,7 @@ async function notMade(why: Failure, saves: NonNullable<ReturnType<Draft['saves'
     const notebook = `${name}.ipynb`
     show(props.level, notebook)
     tell(saidOf(notebook))
-    if (!left) emit('made', { name, notebook, table: table.value.trim() })
+    emit('made', { name, notebook, table: table.value.trim() })
     return
   }
   if (left) return tellFailure({ ...why, message: `No notebook was made: ${why.message}` })

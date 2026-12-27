@@ -445,6 +445,7 @@ def test_production_is_said_before_and_after_a_new_one_is_made(cli, source, tmp_
     with inline_session("acme") as s:
         add_profile(s, "erp", "sqlite", **live)
         ok(s.dispatch("storage.create", scope="vip", kind="lake", classification="restricted"))
+        ok(s.dispatch("query.save", name="erp", sql="SELECT 1 AS n", engine="sqlite"))
     more = ("--query", "orders_by_day", "--profile", "erp", "--table", "vip.x")
     code, out, err = cli("pipeline", "new", "first", *more)
     assert code == 0, err
@@ -460,6 +461,7 @@ def test_production_is_said_before_and_after_a_new_one_is_made(cli, source, tmp_
     code, out, err = cli("pipeline", "new", tty=True)
     assert code == 0, err
     assert "  1) app\n" in out and "  2) erp (prod)\n" in out
+    assert "  1) erp\n" in out  # a query that is called as a profile is of no environment
     assert out.index("2) erp (prod)") < out.index("third.ipynb")
 
 

@@ -38,19 +38,23 @@ export interface Made { name: string; notebook: string; table: string }
 const RESTED = 300 // ms
 const TRIES = 3 // of a request whose answer does not come
 
-/** Have it made, and give how that ended. The same `once` finds what an earlier request came to, so one whose
- * answer was lost is sent again. `away` is told why nothing is heard for now, and null once it is. */
-export async function makeIt(level: string, body: Given & { once: string; draft: object }, away: (why: Failure | null) => void): Promise<Started> {
-  let started = ''
-  for (let tries = 1; !started; tries += 1) {
+type Asked = Given & { once: string; draft: object }
+/** Have it made, and give how that ended. `away` is told why nothing is heard for now, and null once it is. */
+export async function makeIt(level: string, body: Asked, away: (why: Failure | null) => void): Promise<Started> {
+  const started = (await start(level, body)).started ?? ''
+  return followAt<Started>(inLevel(level, 'started', started), started, ({ ended }) => ended, { told: away })
+}
+
+/** The same `once` finds what an earlier request started, so one whose answer was lost is sent again. */
+async function start(level: string, body: Asked): Promise<Begun> {
+  for (let tries = 1; ; tries += 1) {
     try {
-      started = (await post<Begun>(inLevel(level, 'pipelines', 'new'), body)).started ?? ''
+      return await post<Begun>(inLevel(level, 'pipelines', 'new'), body)
     } catch (error) {
       if (tries === TRIES || !isNotRun(failureOf(error))) throw error
       await new Promise((later) => setTimeout(later, pauseAfter(tries)))
     }
   }
-  return followAt<Started>(inLevel(level, 'started', started), started, ({ ended }) => ended, { told: away })
 }
 
 /** What is known of the answers `given` in a form that `reads` a query or a file; with `whole`, what

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from toft.core.paths import same_name_key
 from toft.core.tenant import toft_home
 from toft.session import TenantCommands
 from toft.testing import add_profile, inline_session, ok
@@ -184,6 +185,9 @@ def test_undo_leaves_one_that_is_open_with_cells_that_are_not_saved(made, notebo
     assert press(lab=unsaved) == (409, "NOTEBOOK_UNSAVED")
     assert press(lab=unsaved, sure=True) == (409, "NOTEBOOK_UNSAVED")  # its reader can see it there
     pages[book] = 2
+    other = "Orders_Month.ipynb"  # the same file, where the system says so
+    if same_name_key(other) == same_name_key(book):
+        assert press(lab={"open": [other], "unsaved": [other]}) == (409, "NOTEBOOK_UNSAVED")
     saved = {"open": [book], "unsaved": ["a.ipynb"]}
     assert press(lab=saved) == (409, "NOTEBOOK_OPEN")
     assert path.exists()
@@ -197,6 +201,8 @@ def test_undo_takes_one_that_is_open_elsewhere_with_a_second_press(made, noteboo
     with inline_session("acme") as s:
         ok(s.dispatch("notebook.start"))
     notebook_machine.jupyter.pages["orders_month.ipynb"] = 1
+    back = made.post(f"{ACME}changes/{run['run_id']}/undo", {"sure": "no"})
+    assert (back.status, back.json()["error"]["code"]) == (409, "NOTEBOOK_OPEN")
     back = made.post(f"{ACME}changes/{run['run_id']}/undo", {"sure": True})
     assert (back.status, back.json()["notebook"]) == (200, "orders_month.ipynb")
     assert not (notebooks() / "orders_month.ipynb").exists()

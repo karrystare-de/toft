@@ -5,9 +5,9 @@
 // It hands over the few keys that are the console's everywhere, and leaves every other one to
 // JupyterLab, which it keeps from taking the keyboard while the reader is elsewhere. It says which
 // notebook is in front, what is open and what of it is not saved, so that the console can show that
-// notebook's jobs, and ask before anything is lost. It says so to the console's address alone, and does nothing for any
-// other page. What runs here could say the same, as the output of a cell
-// does: the console takes nothing from it but these keys and names.
+// notebook's jobs, and ask before anything is lost. It says so to the console's address alone, and
+// does nothing for any other page. What runs here could say the same, as the output of a cell does:
+// the console takes nothing from it but these keys and names.
 (() => {
   const CONSOLE = document.currentScript.dataset.console
   const LOOK = 500 // ms

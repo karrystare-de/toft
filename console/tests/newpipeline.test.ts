@@ -300,6 +300,28 @@ describe('making it', () => {
     expect(new Set(keys(page)).size).toBe(2)
     expect(location.pathname).toBe('/l/acme/notebooks')
   })
+  it('is another request after one that the console did not start, and looks at the answers again before', async () => {
+    const page = await show({ [`POST ${AT}/pipelines/new`]: refused(409, 'TOO_MANY_STARTED', '20 calls started here still run', 'Start it again when one has ended.') })
+    await fill(page)
+    await page.press('Ctrl+Enter')
+    await later(500)
+    page.answers[`POST ${AT}/pipelines/new`] = { started: 'NEW' }
+    const before = page.of('/pipelines/new').length
+    await page.press('Ctrl+Enter')
+    await later(500)
+    expect(new Set(keys(page)).size).toBe(2)
+    expect(page.of('/pipelines/new').length).toBeGreaterThan(before)
+    expect(location.pathname).toBe('/l/acme/notebooks')
+  })
+  it('asks once alone when the console answers, whatever it says', async () => {
+    let asked = 0 // and no more than some, or this test would not end either
+    const page = await show({ [`POST ${AT}/pipelines/new`]: () => { if ((asked += 1) > 5) throw new Error('asked without end'); return {} } })
+    await fill(page)
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    expect(asked).toBe(1)
+    expect(page.the('dialog > .error', '').textContent).not.toBe('')
+  })
   it('is another request once an answer is changed', async () => {
     const page = await show({ [`POST ${AT}/pipelines/new`]: () => { throw new TypeError('Failed to fetch') } })
     await fill(page)
