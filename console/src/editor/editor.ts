@@ -26,7 +26,7 @@ import { arrive, held } from './held'
 import { goOn } from './lists'
 import { look, marked } from './look'
 import { slash } from './menu'
-import { picked } from './picked'
+import { picked, words } from './picked'
 import { preview } from './preview'
 import { sectionAt } from './sections'
 import { sheets } from './sheets'
@@ -184,7 +184,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       doc,
       selection: { anchor: cursor },
       extensions: [
-        exact(ends), history(), language === 'sql' ? [sql(engine), sqlBox(!!chooses)] : [picked, follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
+        exact(ends), history(), language === 'sql' ? [words, sql(engine), sqlBox(!!chooses)] : [picked, follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
         takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
