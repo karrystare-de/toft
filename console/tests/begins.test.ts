@@ -316,6 +316,21 @@ describe('a form that was opened from another page', () => {
     expect([at(), there.all('.notice')]).toEqual(['/l/acme/schedule', []])
     expect(there.the('.draft-line', '').textContent).toContain('What you typed for a new entry is not saved')
   })
+  it('leads back and tells it from the entry’s Close too while its picker is open, where Esc is the picker’s', async () => {
+    const { page, from } = await begun('New entry', 'schedule')
+    await typeIn('DBA team')
+    await page.click(page.the('dialog.form-box button', 'Link something…'))
+    await page.press('Escape')
+    await arrive()
+    expect([at(), page.all('dialog.form-box').length]).toEqual(['/l/acme/schedule', 1]) // the picker's
+    await page.click(page.the('dialog.form-box button', 'Link something…'))
+    const button = page.the('dialog.form-box .entry-last button', 'Close')
+    expect(button.getAttribute('aria-keyshortcuts')).toBe(null)
+    await page.click(button)
+    await arrive()
+    expect([at(), window.history.state?.position]).toEqual(['/l/acme/runs', from])
+    expect(page.the('.notice', '').textContent).toContain('What you typed for a new entry is kept')
+  })
   it('says nothing of one that is not kept: the page says that itself, wherever its reader is', async () => {
     const { page } = await begun('New query', 'queries', { [`POST ${LEVEL}/queries/new/draft`]: refused(500, 'DISK_FULL', 'the disk is full', 'Make room.') })
     await typeIn('orders')
