@@ -782,7 +782,8 @@ address for good, stop the console and delete `console.json`.
   text, a number, a date, true or false, an empty text, or null. Only what reads runs: `db` refuses
   the rest (`READ_ONLY_SQL`). A profile of the environment `prod` asks first, each time. The rows
   come 200 at a time (or 50, or 500), the next ones with `Alt`+`M`, and the page keeps the last
-  5,000. A value shows as it is, a number to its last digit, and a null apart from an empty text.
+  5,000. A value shows as it is, a number to its last digit, and a null apart from an empty text. An
+  interval is in words, as DuckDB writes it: `1 month 2 days`, `-1 day -03:00:00`.
   The arrows go through the cells, and `Enter` shows a long one whole. What else they can do is under
   **Rows on a page**, below.
 
