@@ -552,9 +552,10 @@ class RecordRun(PipelineHandler):
             document = None if row is None else _document_of(catalog, row)
             is_job = row is not None and _was_job(row, document)
             tables: Mapping[str, str] | None = {}
-            # a run in main has told of its steps itself, and linked its tables, if it had the time
+            # a run in main has told of its steps itself, and linked its tables, if it had the time:
+            # of one that had, nothing is late
             late: Sequence[Issue] = ()
-            if p.status == INTERRUPTED and run.finished_at is None and not is_job:
+            if p.status == INTERRUPTED and not is_job:
                 late = self.tell_late(catalog, run, _tables_of(document) or {})
             ended = catalog.end_run(p.run, p.status, _ended_by(told))
             if is_job:

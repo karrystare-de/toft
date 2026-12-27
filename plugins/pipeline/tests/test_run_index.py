@@ -308,10 +308,12 @@ def test_a_table_that_was_there_names_the_killed_run_s_write_too(lakes):
         assert [one["version"] for one in kept["writes"]] == [1]
         assert set(linked(s, "sales.a")) == {f"run:{one['run_id']}" for one in (kept, first)}
         (table,) = ok(s.dispatch("artifacts.find", name="sales.a"))["artifacts"]
-        # in run history, for what asks that when a table was written
-        after = ok(s.dispatch("runs.recent", limit=500))["runs"]
-        named = [one for one in after if table["id"] in one["artifacts"]]
-        assert any(one["run_id"] > kept["run_id"] for one in named)
+        # for what asks run history when a table was written: the write's own run was killed
+        later = [
+            one["operation"].strip() for one in ok(s.dispatch("runs.recent", limit=500))["runs"]
+            if one["run_id"] > kept["run_id"] and table["id"] in one["artifacts"]
+        ]  # fmt: skip
+        assert "dataset.register" in later
 
 
 def test_one_killed_before_it_wrote_is_told_to_have_written_nothing(lakes):

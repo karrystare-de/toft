@@ -119,13 +119,16 @@ def over_a_rest(s: Session, _: Path) -> Call:
     real = HandlerContext.dispatch
 
     def dies(self: HandlerContext, operation: str, *args: Any, **params: Any) -> Any:
-        real(self, operation, *args, **params)
-        raise KeyboardInterrupt
+        done = real(self, operation, *args, **params)
+        if operation == "artifacts.register":
+            raise KeyboardInterrupt
+        return done
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(HandlerContext, "dispatch", dies)
         with pytest.raises(KeyboardInterrupt):
             s.dispatch("docs.new", title="Load failed", kind="problem")
+    assert ok(s.dispatch("artifacts.find", name="Load failed"))["artifacts"]
     return "inbox.capture", {"text": "Load failed\nbody", "once": "w"}
 
 

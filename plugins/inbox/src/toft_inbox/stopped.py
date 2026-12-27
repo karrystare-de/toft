@@ -43,7 +43,7 @@ def settled(context: HandlerContext, run_id: str, steps: Sequence[Step]) -> Step
     if not ended(step, call["run_id"], said) or not is_there(context, step):
         return None
     if step["did"] == "made":
-        step["left"] = as_made(context, step, call["finished_at"])
+        step["left"] = as_made(context, step, said.get("by") or call["finished_at"])
     return step
 
 
@@ -52,11 +52,13 @@ def shown(context: HandlerContext, run_id: str) -> Mapping[str, Any]:
 
 
 def made_by(context: HandlerContext, call: Mapping[str, Any]) -> Step | None:
-    """The artifact that a call listed, or that it went on with, before it was ended."""
+    """The artifact that a call listed, or that it went on with, before it was ended; and `by` when
+    it had done that."""
     for one in reversed(call["children"]):
         if one["operation"] in ("artifacts.register", "artifacts.update"):
-            for id_ in shown(context, one["run_id"])["artifacts"]:
-                return {"id": id_}
+            its = shown(context, one["run_id"])
+            for id_ in its["artifacts"]:
+                return {"id": id_, "by": its["finished_at"]}
     return None
 
 
@@ -83,12 +85,11 @@ def is_there(context: HandlerContext, step: Step) -> bool:
     return all(one["code"] != "CHANGE_NOT_FOUND" for one in refused)
 
 
-def as_made(context: HandlerContext, step: Step, at: str | None) -> dict[str, Any] | None:
+def as_made(context: HandlerContext, step: Step, at: str) -> dict[str, Any] | None:
     """What tells later that nobody did anything to it since, when nobody did by now: it was last
     changed when it was made, `at`, and what was typed, pinned or saved again is the owner's."""
     now = as_it_is(context, step["type"], step["id"])
-    made = at or context.read("artifacts.get", id=step["id"]).report["created_at"]
-    same = now["changed"] <= made and now.get("edit", 1) == 1 and not now["pinned"]
+    same = now["changed"] <= at and now.get("edit", 1) == 1 and not now["pinned"]
     return now if same and "typed" not in now else None
 
 
