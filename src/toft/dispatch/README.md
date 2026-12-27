@@ -789,6 +789,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `INVALID_PARAMS` | `path_under` is a folder no file could match: `..`, a drive or a leading `/`, read as storage reads a path in a scope (`relative_parts`; or not text). |
 | `INVALID_NAME` | A folder name in `path_under` breaks Windows' name rule (`core.names.WINDOWS_NAME_RULE`: a forbidden character, a dot or a space at the end, a device name, more than 255 bytes). The message names the folder by its place, never by its text. |
 | `UNEXPECTED_ERROR` | A `plan()` hook raised something other than a `HandlerError`. The message names the exception's type and the operation only, never the exception's text, which could hold a secret. |
+| `PATH_TOO_LONG` | A `plan()` hook or a handler met a path longer than the system allows, and said nothing of its own about it: Windows' long paths are off. The hint says how to turn them on. |
 | `TENANT_ARCHIVED` | In an archived tenant, a planned child or deferred write is not S0. |
 | `STAGE_WITHOUT_TEMP` | `stage` was called on a call that has no temp scope (an explain plan, or a planner made without one). |
 | `NO_EXECUTOR` | `stage` was called and no module provides an executor, so there is no temp scope to stage into. |

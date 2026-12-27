@@ -240,6 +240,8 @@ def test_a_lock_path_too_long_says_path_too_long(tmp_path, monkeypatch):
     assert caught.value.code == "PATH_TOO_LONG" and "TOFT_HOME" in caught.value.hint
     monkeypatch.undo()
 
+    monkeypatch.setattr("toft.core.paths._takes_long_paths", lambda: False)
+
     def not_found(self):  # what Windows says making a deep folder while long paths are off
         raise _win(3)
 

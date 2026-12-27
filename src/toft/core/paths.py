@@ -100,12 +100,18 @@ def home_hidden(text: str) -> str:
 
 def path_too_long(exc: OSError, path: str | os.PathLike[str] | None = None) -> bool:
     """Whether `exc` failed because a path is too long: Windows' "filename or extension is
-    too long" (206), a name too long on POSIX, or Windows' "path not found" (3) for a `path`
-    past MAX_PATH, which is what a deep folder gives while long paths are off."""
+    too long" (206), or a name too long on POSIX. While long paths are off, Windows says of most
+    paths past MAX_PATH that they are not found (3; `open` gives no Windows error at all): `path`,
+    or without it one that `exc` names itself. While they are on, such a one is just not there."""
     winerror = getattr(exc, "winerror", None)
     if winerror == 206 or exc.errno == errno.ENAMETOOLONG:
         return True
-    return winerror == 3 and path is not None and len(os.fspath(path)) >= MAX_PATH
+    if winerror != 3 and not (_WINDOWS and winerror is None and exc.errno == errno.ENOENT):
+        return False
+    named = [os.fspath(p) for p in ((exc.filename, exc.filename2) if path is None else (path,))
+             if isinstance(p, str | os.PathLike)]  # fmt: skip
+    past = any(len(p) >= MAX_PATH and not str(p).startswith("\\\\?\\") for p in named)
+    return past and not (_WINDOWS and _takes_long_paths())
 
 
 def held_open(exc: BaseException) -> bool:

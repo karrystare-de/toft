@@ -110,7 +110,7 @@ from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import OutsidePlacement, ScopedPath
 from toft.core.tenant import tenant_required, toft_home
-from toft.dispatch import programs
+from toft.dispatch import files, programs
 from toft.dispatch.calls import own_temp
 from toft.dispatch.channel import doctor_hint
 from toft.dispatch.connectors import (
@@ -2283,8 +2283,11 @@ def _cursor_outcome(outcome: Outcome, cursor_id: str) -> Outcome:
 def unexpected_error(run_id: str, operation: str, exc: BaseException) -> Issue:
     """A bug's error, safe to keep: the exception's type only (a driver's message can hold a
     connection string or a bound value). Where it happened goes to stderr when debugging.
-    The worker gives one too, for what escapes a call or the worker itself."""
+    The worker gives one too, for what escapes a call or the worker itself. A path longer than
+    the system allows is no bug: PATH_TOO_LONG, wherever the call met it."""
     print_where(exc, f"{operation} (run {run_id})")
+    if long := files.too_long(exc, f"{operation} needs a file that can't be used"):
+        return Issue.from_error(long)
     return Issue(
         "UNEXPECTED_ERROR",
         f"{type(exc).__name__} in {operation}",

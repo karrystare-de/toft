@@ -1487,11 +1487,13 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   (`PATH_OUTSIDE_SCOPE`). The hint says the rule in the one wording
   (`dispatch.files.WINDOWS_NAME_RULE`, final fix round) that `check_folder`'s hint, a file
   `to_name`'s (`files.write`, `files.pack`) and `ARCHIVE_UNSAFE_NAME`'s hint give too.
-- A path longer than the system allows (`core.paths.path_too_long`: winerror 206, or 3 for
-  a path of 260 characters or more while Windows' long paths are off; `ENAMETOOLONG`) is
+- A path longer than the system allows (`core.paths.path_too_long`: winerror 206, or 3, or a
+  plain `ENOENT` of `open`, for a path of 260 characters or more while Windows' long paths are
+  off; `ENAMETOOLONG`) is
   `PATH_TOO_LONG` (RESOURCE) with `LONG_PATHS_HINT`, whether making a folder, writing the
   file or moving a staged one in fails (`write_atomic`, final fix round; before, it was
-  `UNEXPECTED_ERROR`). No folder made for it stays: `_mkdirs` undoes what it made when one
+  `UNEXPECTED_ERROR`). So is one that a call meets anywhere else: the Dispatcher says it of an
+  error that no handler expected. No folder made for it stays: `_mkdirs` undoes what it made when one
   fails. Core can't tell whether long paths are on, so a dry run says `would_write`.
 - Its report has `path`, `scope`, `rel_path`, `size`, `sha256` and `action` (`written`,
   `overwritten` or `skipped`). A skipped file reports what is on disk.

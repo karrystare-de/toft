@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
+from toft.dispatch.files import too_long
 from toft_query.catalog import RevisionRow, digest
 
 _NAME = re.compile(r"([1-9][0-9]{0,8})\.sql")  # a revision's file; no name of ours is longer
@@ -62,13 +63,16 @@ class SqlFiles:
         return stamp(datetime.fromtimestamp(moment, UTC))
 
     def write(self, query_id: str, rev: int, sql: bytes) -> None:
-        """Write a revision's text; DISK_FULL or WRITE_FAILED, never in the system's words."""
+        """Write a revision's text; DISK_FULL, PATH_TOO_LONG or WRITE_FAILED, never in the
+        system's words."""
         file: ScopedPath = self._file(query_id, rev)
         folder: ScopedPath = file.parent
         try:
             folder.mkdir(parents=True, exist_ok=True)
             file.write_bytes(sql)
         except OSError as exc:
+            if long := too_long(exc, f"the file of revision {rev} could not be written"):
+                raise long from None
             full = exc.errno == errno.ENOSPC
             raise HandlerError(
                 ErrorCategory.RESOURCE,
