@@ -3,6 +3,7 @@ the page that is served has it already, so none shows white first."""
 
 from __future__ import annotations
 
+import asyncio
 import re
 import sqlite3
 import threading
@@ -162,6 +163,73 @@ def test_the_first_page_waits_a_moment_for_it_and_later_ones_hardly(acme_and_bet
         assert time.perf_counter() - before < FIRST_S / 3 + LATER_S
         go.set()
         assert written(browser) == "light"
+
+
+def test_a_look_that_comes_late_is_that_of_the_next_page_and_nothing_waits_long_for_it(start):
+    go, asked = threading.Event(), 0
+
+    async def late() -> str:
+        nonlocal asked
+        asked += 1
+        if asked > 1:
+            await asyncio.Event().wait()  # whatever is asked after the first says nothing
+        while not go.is_set():
+            await asyncio.sleep(0.01)
+        return "dark"
+
+    up = start(look=Look(late))
+    before = time.perf_counter()
+    assert written(up.browser) == COMPUTER
+    assert time.perf_counter() - before < 2 * FIRST_S < 5  # a page may be blank that long
+    go.set()
+    assert written(up.browser) == "dark"
+    before = time.perf_counter()
+    assert written(up.browser) == "dark"
+    assert time.perf_counter() - before < FIRST_S
+
+
+def test_a_catalog_that_another_program_holds_is_not_waited_for_once_the_page_went(
+    real, monkeypatch
+):
+    """Of the few turns that Personal has for its reads, each page that opens would take one."""
+    reading = threading.Semaphore(0)
+
+    def told(level: str) -> Any:
+        there = as_it_stands(level)
+        close = there.close
+        monkeypatch.setattr(there, "close", lambda: (close(), reading.release()))
+        return there
+
+    monkeypatch.setattr("toft.console.look.as_it_stands", told)
+
+    def then() -> None:
+        assert written(real) == COMPUTER
+        assert reading.acquire(timeout=3), "it still waits for the catalog"
+
+    _locked(then)
+
+
+def test_the_levels_and_the_look_are_read_side_by_side(start, monkeypatch):
+    """The page asks for them again and again, and the one takes as long as the other."""
+    up = start(look=Look(lambda: beside("look", "levels", "dark")))
+    asked = {"look": asyncio.Event(), "levels": asyncio.Event()}
+    waits: list[str] = []
+
+    async def beside(this: str, other: str, says: Any) -> Any:
+        asked[this].set()
+        try:
+            await asyncio.wait_for(asked[other].wait(), 1)
+        except TimeoutError:
+            waits.append(f"{other} waits for {this}")
+        return says
+
+    levels = up.browser.get("/api/start").json()["levels"]
+    waits.clear()
+    for one in asked.values():
+        one.clear()
+    monkeypatch.setattr(up.console.levels, "listed", lambda: beside("levels", "look", levels))
+    assert up.browser.get("/api/start").json()["look"] == "dark"
+    assert waits == []
 
 
 def test_who_is_not_let_in_hears_nothing_of_it(real):
