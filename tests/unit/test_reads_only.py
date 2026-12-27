@@ -66,6 +66,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "dataset.history": {"table": "sales.orders"},
     "dataset.contracts": {},
     "dataset.newest": {"tables": ["sales.orders", "sales.orders@0", "sales.gone"]},
+    "dataset.rule_query": {"table": "sales.orders", "place": 1, "checked_as": "{checked}"},
     "dataset.show": {"table": "sales.orders"},
     "dataset.tables": {},
     "dataset.whereabouts": {"id": "{artifact}"},
@@ -294,6 +295,9 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         s.dispatch("artifacts.draft", **half).raise_for_error()
         noted = {"table": "sales.orders", "note": "One row an order."}
         s.dispatch("dataset.annotate", **noted).raise_for_error()
+        ruled = {"table": "sales.orders", "rules": [{"type": "not_null", "column": "id"}]}
+        s.dispatch("dataset.contract", **ruled).raise_for_error()
+        promised = s.dispatch("dataset.show", table="sales.orders").raise_for_error().report
         saved = {"name": "orders", "sql": "SELECT * FROM raw", "engine": "sqlite"}
         query = s.dispatch("query.save", **saved).raise_for_error().artifacts[0]
         s.dispatch("query.draft", of=query, sql="SELECT 'half").raise_for_error()
@@ -347,6 +351,7 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
         ids |= {"query": query, "design": made_design, "entry": entry}
         ids |= {"initiative": billing, "task_made_by": created.run_id}
+        ids["checked"] = promised["contract"]["checked_as"]
         ids |= {"library_file": added.artifacts[0], "file": str(paper), "trashed": trashed}
         yield ids | {"run": made.run_id, "job": job.run_id, "session": str(s.token)}
 

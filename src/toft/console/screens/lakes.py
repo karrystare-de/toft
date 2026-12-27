@@ -150,13 +150,14 @@ def facts(asked: Action) -> Report:
 
 def last(asked: Asked) -> Report:
     """How the last write that was meant went, by the table's id, and the last check of each
-    contract at a version of its table (`checked_as`). A write that kept no id is `named` by the
-    table it was asked for: it runs still, it failed before its rows were tested, or an older
-    toft made it. All are of the level's own history: personal's writes are in personal's, which
-    a tenant does not read."""
+    contract at a version of its table (`checked_as`). The `mode` of a write says whose rows its
+    test counted: its own alone where it was to replace the table. A write that kept no id is
+    `named` by the table it was asked for: it runs still, it failed before its rows were tested,
+    or an older toft made it. All are of the level's own history: personal's writes are in
+    personal's, which a tenant does not read."""
     wrote = asked.read(
         "runs.latest", operations=["dataset.write"], key="table_id", param="table",
-        dry_runs=False, tell=["contract_id", "broken"],
+        dry_runs=False, tell=["contract_id", "broken", "mode"],
     )  # fmt: skip
     checked = asked.read(
         "runs.latest", operations=["dataset.check"], key="checked_as", tell=["broken"]
@@ -195,12 +196,15 @@ def _texts_of(asked: Asked, name: str) -> list[str]:
 
 def table(asked: Asked) -> Report:
     """A table as it is now: what `dataset.show` says; only that it is the `same` when it has the
-    `mark` that the page knows, as a long log takes long to read again."""
+    `mark` that the page knows, as a long log takes long to read again. `archived_lakes`: those that
+    no SQL statement reads, by alias; each rule says which table it looks into (`to`)."""
     read, level, name = reached(asked, asked.path["table"])
+    listed = read("storage.list", kind="lake", status="archived")["scopes"]
+    archived = {"archived_lakes": sorted(str(row["alias"]) for row in listed)}
     if mark := str(asked.given.get("mark", "")):
         (told,) = read("dataset.facts", tables=[name], marks=[mark], compare=True)["tables"]
         if told.get("same"):
-            return {"same": True}
+            return {"same": True, **archived}
     shown = read("dataset.show", table=name)
     columns, contract = shown["columns"], dict(shown["contract"])
     rules = contract.pop("rules", None)
@@ -217,6 +221,7 @@ def table(asked: Asked) -> Report:
         "columns": columns[:COLUMNS],
         "more_columns": max(0, len(columns) - COLUMNS),
         "contract": contract,
+        **archived,
     }
 
 
@@ -227,6 +232,7 @@ def _rule(place: int, rule: Mapping[str, Any]) -> Report:
         "type": rule["type"],
         "name": rule.get("name"),
         "level": rule["level"],
+        "to": rule.get("to"),
         "holds": holds if len(holds) <= HOLDS_MAX else holds[: HOLDS_MAX - 1] + "…",
     }
 
@@ -280,6 +286,17 @@ def history(asked: Asked) -> Report:
     made = asked.read("runs.makers", runs=ids)["runs"] if ids else []
     makers = {row["run_id"]: row for row in made}
     return {**found, "versions": [{**v, "maker": makers.get(v["run_id"])} for v in versions]}
+
+
+def rule_query(asked: Asked) -> Report:
+    """The statement that finds the rows that break the rule at `place` of the contract that the
+    page shows at that `version` (`checked_as`), and the `others` it reads as they are now. Its text
+    has the rule's values, as the page has them: they are in no run and in no address."""
+    read, _, name = reached(asked, asked.path["table"])
+    place, version = (_number_of(asked, key) for key in ("place", "version"))
+    which = _text_of(asked, "checked_as")
+    said = read("dataset.rule_query", table=f"{name}@{version}", place=place, checked_as=which)
+    return {key: said[key] for key in ("sql", "version", "others")}
 
 
 def links(asked: Asked) -> Report:
@@ -421,6 +438,13 @@ def _text_of(asked: Asked, name: str) -> str:
     return found
 
 
+def _number_of(asked: Asked, name: str) -> int:
+    found = _text_of(asked, name)
+    if not (found.isascii() and found.isdecimal() and len(found) < 20):
+        raise invalid(f"`{name}` is no number", "Reload the page.")
+    return int(found)
+
+
 TABLE = "lakes/table/{table}"
 ROUTES: Sequence[Route] = (
     Route("GET", "lakes", lakes, apart=True),
@@ -431,6 +455,7 @@ ROUTES: Sequence[Route] = (
     Route("GET", "lakes/answer/{started_id}", answer, apart=True),
     Route("GET", TABLE, table, takes=("mark",), apart=True, exact=True),
     Route("GET", f"{TABLE}/history", history, takes=("limit",), apart=True),
+    Route("GET", f"{TABLE}/rule", rule_query, takes=("place", "version", "checked_as"), apart=True),
     Route("GET", f"{TABLE}/links", links, takes=("artifact",), apart=True),
     Route("POST", f"{TABLE}/note", annotate, takes=("note", "was", DRAFT)),
     Route("POST", f"{TABLE}/contract", contract,

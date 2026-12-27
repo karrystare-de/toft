@@ -136,6 +136,12 @@ it('can’t tell from an answer that it can’t read', async () => {
   here.at = loses(1, async (came) => new Response('<html>', { headers: (await console_('acme')(came)).headers }))
   expect(await why(post(ARCHIVE, {}))).toMatchObject({ code: 'UNREADABLE_ANSWER', unsure: true })
 })
+it('can’t tell it either where toft was updated meanwhile, which is why it can’t be read', async () => {
+  const newer = console_('acme', { said: { version: 'of another toft' } })
+  here.at = loses(1, async (came) => new Response('<html>', { headers: (await newer(came)).headers }), newer)
+  expect(await why(post(ARCHIVE, {}))).toMatchObject({ code: 'PAGE_IS_OLDER', unsure: true })
+  expect(looked).toHaveBeenCalledTimes(1)
+})
 
 it('asks again for one that can be given up as well, until that is, and has its own words for it', async () => {
   here.at = loses(1)
@@ -224,6 +230,13 @@ it('sends a file once more whose answer got lost, with the same key', async () =
   expect(files[0]?.once).toMatch(/^a{16}\.\d+\.[0-9a-f]{32}$/)
   expect(files[1]?.once).toBe(files[0]?.once)
   expect(here.came.map(({ path }) => path)).toEqual(['/api/start', SEND, '/api/start', SEND])
+})
+it('sends no file twice to a console that says nothing to make a key of', async () => {
+  forgetConsole(true)
+  sends()
+  here.at = losesFiles(1)
+  expect(await why(send())).toMatchObject({ code: 'CONSOLE_STOPPED', unsure: true })
+  expect(here.came.filter(isFile).map(({ once }) => once)).toEqual([null])
 })
 it('can’t tell whether a file is there whose answer got lost twice, or whose console is gone', async () => {
   sends()

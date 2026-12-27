@@ -463,6 +463,8 @@ class FetchHandler(Handler):
     safety_tier = "S0"
     returns = Returns.VALUE
     source_cls: ClassVar[type[Params]] = Params
+    # whether `source_report` is whole once the first batch is read: an open cursor then has it too
+    reports_at_once: ClassVar[bool] = False
     _request: Request | None = None  # the call being read, while its verb runs
 
     @property
@@ -488,7 +490,8 @@ class FetchHandler(Handler):
         raise NotImplementedError(f"{type(self).__name__} reads rows only through remote_file()")
 
     def source_report(self) -> Mapping[str, Any]:
-        """Optional: what the call's report says about the source, asked once it is closed."""
+        """Optional: what the call's report says about the source, asked once it is closed, and
+        for `reports_at_once` as a cursor opens."""
         return {}
 
     def first_rows(self, params: Params) -> int | None:
@@ -833,7 +836,8 @@ class FetchMany(_Verb):
         level = self.source_classification(params)
         idle_s = self._config().cursor_idle_s
         cursor = SourceCursor(self, reader, size, first, idle_s=idle_s)
-        return Outcome(value=cursor, classification=level)
+        report = dict(self.source_report()) if self.reports_at_once else {}
+        return Outcome(value=cursor, report=report, classification=level)
 
 
 class FetchAll(_Verb):

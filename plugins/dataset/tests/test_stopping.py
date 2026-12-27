@@ -1,13 +1,16 @@
 """Ctrl-C while DuckDB works for dataset: an SQL fetch, and a write's contract. DuckDB's own
 answer to it comes between two of its tasks, which for these queries is minutes away. And
-while deltalake merges, which answers it when it is done."""
+while deltalake merges, which answers it when it is done. A page's Cancel, which comes from
+another thread (`Session.interrupt`), ends a query as Ctrl-C does."""
 
 from __future__ import annotations
 
 import itertools
 import sys
 import threading
+import time
 import traceback
+from collections.abc import Callable
 from typing import Any
 
 import deltalake
@@ -16,8 +19,9 @@ import pyarrow as pa
 import pytest
 
 from toft.core.interrupts import committed
+from toft.session import Session
 from toft.testing import ctrl_c, ctrl_c_at
-from toft_dataset.types.delta import commits
+from toft_dataset.types.delta import commits, tables
 
 from .conftest import contract, lake_folder, ok, orders, read, shown, table_locks, with_ids, write
 
@@ -42,6 +46,95 @@ def test_ctrl_c_stops_an_sql_fetch(t, presses):
     (run, *_) = ok(t.dispatch("runs.list", limit=1)).report["runs"]
     assert (run["operation"], run["status"]) == ("dataset.fetch_all", "cancelled")
     assert ok(t.dispatch("dataset.fetch_all", sql="SELECT 1 AS n")).value.num_rows == 1
+
+
+def told_to_stop(s: Session, call: Callable[[], object], when: Callable[[], bool]) -> float:
+    """Make `call` on a thread of its own, as a page's cursor does, and tell `s` to stop once
+    `when` is so: how many seconds it took to end, in KeyboardInterrupt."""
+    ended: list[BaseException | None] = []
+
+    def work() -> None:
+        try:
+            call()
+        except BaseException as exc:
+            ended.append(exc)
+        else:
+            ended.append(None)
+
+    asks = threading.Thread(target=work, daemon=True)
+    asks.start()
+    until = time.monotonic() + 60
+    while not when():
+        assert not ended and time.monotonic() < until, ended
+        time.sleep(0.01)
+    s.interrupt()
+    told = time.monotonic()
+    asks.join(30)
+    assert [type(exc) for exc in ended] == [KeyboardInterrupt]
+    return time.monotonic() - told
+
+
+def last_run(s: Session) -> tuple[str, str]:
+    (run, *_) = ok(s.dispatch("runs.list", limit=1)).report["runs"]
+    return run["operation"], run["status"]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "select sum(hash(i) % 7) from range(20000000000) t(i)",
+        'select count(*) from sales."orders@0", range(20000000000) t(i) where hash(i) = id',
+    ],
+)
+def test_a_session_told_to_stop_ends_the_query_that_runs(t, query):
+    def fetches() -> object:
+        return t.dispatch("dataset.fetch_many", sql=query, size=10)
+
+    assert told_to_stop(t, fetches, in_a_query) < 15 and not at_work()
+    assert last_run(t) == ("dataset.fetch_many", "cancelled")
+
+
+def test_a_session_told_to_stop_ends_a_later_batch(t):
+    """The first rows are there at once, and the next only after minutes."""
+    query = "select i from range(20000000000) t(i) where i < 3000000 or hash(i) = 7"
+    opened = ok(t.dispatch("dataset.fetch_many", sql=query, size=100_000))
+    assert opened.value.num_rows and not opened.report["done"]
+    given: list[int] = []
+
+    def reads_on() -> object:
+        while True:
+            given.append(ok(t.next_batch(opened.run_id)).value.num_rows)
+
+    last: list[tuple[int, float]] = [(0, time.monotonic())]
+
+    def waits() -> bool:  # no batch has come for a second
+        if len(given) != last[0][0]:
+            last[0] = (len(given), time.monotonic())
+        return time.monotonic() - last[0][1] > A_WHILE
+
+    assert told_to_stop(t, reads_on, waits) < 15 and not at_work()
+    assert last_run(t) == ("dataset.fetch_many", "cancelled")
+
+
+def test_a_session_told_to_stop_opens_no_more_tables(t, monkeypatch):
+    """A level can have thousands of them, and each takes a moment."""
+    ok(write(t, "sales.lines", orders(1)))
+    ok(write(t, "sales.payments", orders(1)))
+    opened: list[str] = []
+    real = tables.open_whole
+
+    def slowly(found: Any, *args: Any, **kwargs: Any) -> Any:
+        opened.append(found.ref.table)
+        time.sleep(0.5)
+        return real(found, *args, **kwargs)
+
+    monkeypatch.setattr(tables, "open_whole", slowly)
+
+    def fetches() -> object:
+        return t.dispatch("dataset.fetch_all", sql="select 1")
+
+    told_to_stop(t, fetches, lambda: bool(opened))
+    assert opened == ["lines"] and last_run(t) == ("dataset.fetch_all", "cancelled")
 
 
 @pytest.mark.parametrize("presses", [1, 3])

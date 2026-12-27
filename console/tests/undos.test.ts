@@ -521,6 +521,15 @@ describe('what was changed by another tab, or before the page was loaded again',
     await undoRun({ ...one, level: 'acme' }, 'sales', () => undefined)
     expect(text(page)).toMatch(/^Undone already: One\. ?Hide/)
   })
+  it('that another tab undid has nothing of this page’s own after it: that tab did it', async () => {
+    await shown()
+    const [one, isBack] = [change(), vi.fn()]
+    changed('One.', takenBack({ runs_made: [{ ...one, level: 'acme' }] }, undefined, async (undo) => { await undo(); isBack() }))
+    page.answers[`POST /api/levels/acme/changes/${one.run_id}/undo`] = UNDONE()
+    await undoRun({ ...one, level: 'acme' }, 'sales', () => undefined)
+    expect(text(page)).toContain('Undone already: One.')
+    expect(isBack).not.toHaveBeenCalled()
+  })
   it('is told on the page of its run in the words of the page that made it, and is over there too', async () => {
     await shown()
     make('One.')

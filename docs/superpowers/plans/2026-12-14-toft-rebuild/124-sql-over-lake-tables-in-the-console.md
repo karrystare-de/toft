@@ -5,7 +5,7 @@ older version can be read.
 
 **Blocked by:** 123 The Scratch page
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Design:** "Dataset", "What the screen review settled"
 
@@ -13,16 +13,16 @@ older version can be read.
 
 ## Acceptance criteria
 
-- [ ] "The lakes" stands among the profiles of the Scratch page; tables are named as
+- [x] "The lakes" stands among the profiles of the Scratch page; tables are named as
       `LAKE.TABLE` and answer in the same grid.
-- [ ] "Query it" on a table's page opens the Scratch page with a first statement, without losing
+- [x] "Query it" on a table's page opens the Scratch page with a first statement, without losing
       what is there.
-- [ ] "Read these rows" on an older version shows its rows, and the statement says which version
+- [x] "Read these rows" on an older version shows its rows, and the statement says which version
       it reads.
-- [ ] A failed rule on a table offers the statement that finds the rows that break it.
-- [ ] It runs in main, holds no more memory than a fetch does, can be cancelled, and never
+- [x] A failed rule on a table offers the statement that finds the rows that break it.
+- [x] It runs in main, holds no more memory than a fetch does, can be cancelled, and never
       changes a table.
-- [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria
+- [x] The README, the help text and this ticket's status are updated (`Status: done`, criteria
       ticked).
 
 ## Comments
@@ -36,3 +36,18 @@ older version can be read.
   `dataset.fetch_many(sql=)`, in the same grid, with "Save as query" grey. A statement goes to the end
   of the box by `put` and `place` of `console/src/screens/queries/puts.ts`; the page takes none from an
   address yet.
+- 2026-12-27: built in PR #194. The calls are in the design under "SQL", "The Scratch page" and "The Lakes
+  screen". An older version is `sales."orders@3"`, a part of the table's name; "Query it" and "Query them"
+  put a statement and never run it, "Read these rows" does. The statement for a broken rule is the
+  check's own query (`toft.core.rules.statement`), written when it is asked for.
+- 2026-12-27, found on the way and mended: `dataset.contract` took NaN and the infinities as accepted values,
+  and then each check of that table failed with `NOT_JSON`, as a job's call is JSON; its writes went on and
+  were tested by them. A new contract is refused with one, and says to write it as a text (`'NaN'`). One that
+  was kept before means what it meant.
+- 2026-12-27, for ticket 125: older versions are offered as `LAKE."TABLE@N"`; `dataset.history` says which can
+  still be read (`readable`); `console/src/screens/lakes/statement.ts` knows which names need quotes, and
+  which table no statement reads (`whyNoSql`: its lake is archived). A query's report says what it read
+  (`read`), also while its cursor is open.
+- 2026-12-27, from both reviews: Cancel stops a query over the lakes (`toft.core.interrupts.stopped_by`), as it
+  only said so before; a refused write's count stands beside that of the table's own rows; a table of an
+  archived lake has no statement, and says why.

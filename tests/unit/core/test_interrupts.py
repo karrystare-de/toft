@@ -31,6 +31,8 @@ from toft.core.interrupts import (
     pressed_again,
     say_committed,
     start_thread,
+    stop_if_told,
+    stopped_by,
     unbroken,
 )
 from toft.testing import ctrl_c, ctrl_c_at
@@ -417,6 +419,41 @@ def test_in_another_thread_both_just_run():
     thread.start()
     thread.join()
     assert ran == ["another"]
+
+
+def test_what_waits_is_told_to_stop_by_the_event_of_the_block_it_is_in():
+    """No signal reaches another thread. Of two blocks the inner one's event holds, and with none
+    there is nothing to be told by."""
+    mine, others = threading.Event(), threading.Event()
+    others.set()
+    stop_if_told()
+    with stopped_by(others):
+        with stopped_by(mine):
+            stop_if_told()
+            mine.set()
+            with pytest.raises(KeyboardInterrupt):
+                stop_if_told()
+        with pytest.raises(KeyboardInterrupt):
+            stop_if_told()
+    stop_if_told()
+
+
+def test_what_is_unbroken_is_not_told_to_stop():
+    """As no press stops it: what follows it is stopped."""
+    told, done = threading.Event(), []
+    told.set()
+
+    @unbroken
+    def tell() -> None:
+        for what in ("index", "link"):
+            interruptible(stop_if_told)()
+            done.append(what)
+
+    with stopped_by(told):
+        tell()
+        with pytest.raises(KeyboardInterrupt):
+            stop_if_told()
+    assert done == ["index", "link"]
 
 
 def record(done: list[str]) -> None:

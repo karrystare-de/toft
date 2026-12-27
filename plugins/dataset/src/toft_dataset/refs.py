@@ -183,12 +183,10 @@ class VisibleLake:
     lake: Lake
     root: ScopedPath
 
-    def table(self, name: str) -> Located:
-        """Table `name` of this lake, at its latest version."""
-        lake = self.lake
-        return Located(
-            TableRef(self.alias, name), lake.scope, lake.level, self.root / name, lake.id
-        )
+    def table(self, name: str, version: int | None = None) -> Located:
+        """Table `name` of this lake, at its latest version or at `version`."""
+        lake, ref = self.lake, TableRef(self.alias, name, version)
+        return Located(ref, lake.scope, lake.level, self.root / name, lake.id)
 
 
 def active_lakes(ask: Ask) -> list[Mapping[str, Any]]:

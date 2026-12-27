@@ -24,7 +24,14 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.interrupts import say_committed
 from toft.core.scoped_paths import ScopedPath
-from toft.dispatch import FetchHandler, Handler, HandlerContext, Outcome, Request
+from toft.dispatch import (
+    HISTORY_TEXT_MAX,
+    FetchHandler,
+    Handler,
+    HandlerContext,
+    Outcome,
+    Request,
+)
 from toft.dispatch.calls import OwnTemp, own_temp
 from toft.dispatch.fetch import LAKE_TABLE, Ask, Asking
 from toft.dispatch.values import shared_file
@@ -833,13 +840,25 @@ class Show(DatasetHandler):
 
 
 class History(DatasetHandler):
-    """List a lake table's versions, newest first: when, the operation, rows written, the run."""
+    """List a lake table's versions, newest first: when, what, rows, run, and if still readable.
+
+    `readable` is false for a version with a file that a vacuum took, or a log entry that is gone;
+    and nothing where toft did not look, as in a very long log."""
 
     name = "dataset.history"
     params_cls = HistoryParams
     reads_only = True
     history_keys = ("table",)
-    tables = {"versions": {"version": int, "at": str, "operation": str, "rows": int, "run_id": str}}
+    tables = {
+        "versions": {
+            "version": int,
+            "at": str,
+            "operation": str,
+            "rows": int,
+            "run_id": str,
+            "readable": bool,
+        }
+    }
 
     def on_handle(self, request: Request) -> Outcome:
         p: HistoryParams = request.params
@@ -934,6 +953,8 @@ class _QueryRows:
         if self._query is None:
             return {}
         report: dict[str, Any] = {"versions": dict(sorted(self._query.versions.items()))}
+        if self._query.read:
+            report["read"] = _said_read(self._query.read, self._query.versions)
         if self._strictest is not None:
             report["strictest_lake"] = self._strictest
         return report
@@ -941,6 +962,17 @@ class _QueryRows:
     def warnings(self) -> Sequence[Issue]:
         skipped = () if self._query is None else tuple(self._query.skipped)
         return (*skipped, *(() if self._spill is None else self._spill.left))
+
+
+def _said_read(names: Sequence[str], versions: Mapping[str, int]) -> str:
+    """The tables a query names, each with the version it read: short enough for run history, which
+    has no other place that says which version was the newest then."""
+    said = [n if "@" in n else f"{n}@{versions[n]} (the newest then)" for n in names]
+    text, shown = ", ".join(said), len(said)
+    while len(text) > HISTORY_TEXT_MAX and shown:
+        shown -= 1
+        text = ", ".join((*said[:shown], f"and {len(said) - shown} more"))
+    return text
 
 
 def source_of(params: RowsParams) -> _TableRows | _QueryRows:
@@ -954,20 +986,23 @@ def source_of(params: RowsParams) -> _TableRows | _QueryRows:
 
 class Rows(FetchHandler):
     """A lake table's rows, at its latest version or at alias.table@N; or the rows of one
-    SELECT over every active lake's tables (sql=...), each a view "alias"."table".
+    SELECT over every active lake's tables (sql=...), each a view "alias"."table" of its latest
+    version. A query names an older one as "alias"."table@N", and is refused when it can't be read.
 
     A query runs in a DuckDB sandbox: one SELECT only (READ_ONLY_SQL), no file, extension or
     database (SQL_SANDBOX_REFUSED), timestamps in UTC. Its result is as strict as the
     strictest lake it can see, even when it reads none of them (fail-closed: telling which
     tables a query reads would take a parse); the report names that lake (`strictest_lake`)
-    and each view's table version (`versions`). A table that cannot be read is left out of
+    and each view's table version (`versions`), and says which of them the statement names
+    (`read`), also while a cursor is open. A table that cannot be read is left out of
     the query, with a TABLE_SKIPPED warning."""
 
     module = "dataset"
     source_cls = RowsParams
     runs_in = "main"  # a notebook's read starts no worker (ADR 0004)
     child_in_runtime = True  # and a job reads a lake itself
-    history_keys = ("table", "version")
+    history_keys = ("table", "version", "read")
+    reports_at_once = True
 
     def __init__(self) -> None:
         super().__init__()

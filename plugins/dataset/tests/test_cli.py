@@ -146,7 +146,11 @@ def test_fetch_all_sql_queries_the_lakes_from_the_cli(tenant, run):
     code, out, _ = run("--json", "dataset", "fetch-all", "--sql", "select * from sales.orders")
     assert code == 0, out
     got = json.loads(out)
-    assert got["report"] == {"versions": {"sales.orders": 0}, "strictest_lake": "sales"}
+    assert got["report"] == {
+        "versions": {"sales.orders": 0},
+        "strictest_lake": "sales",
+        "read": "sales.orders@0 (the newest then)",
+    }
     assert [row["id"] for row in got["value"]] == [0, 1, 2]
     code, out, _ = run("dataset", "fetch-all", "--sql", "select id from sales.orders where id = 2")
     assert code == 0 and "2" in out, out
