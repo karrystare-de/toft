@@ -1,7 +1,7 @@
 // What the server says of saved queries and of the rows they give (src/toft/console/screens/
 // queries.py and cursors.py).
 import type { Issue } from '../../api'
-import type { LakeTable } from '../../editor/names'
+import type { LakeTable, ProfileTable } from '../../editor/names'
 
 export interface LastRun {
   run_id: string
@@ -190,6 +190,23 @@ export interface LastText {
 
 export const ENGINES = ['oracle', 'postgres', 'sqlite'] as const
 
+/** The names that the tenant keeps of a profile's tables. */
+export interface ProfileNames {
+  /** `elsewhere`: the profile points somewhere else since they were read. */
+  state: 'none' | 'kept' | 'elsewhere'
+  count: number
+  loaded_at: string | null
+  /** There are more tables than are kept. */
+  more: boolean
+  /** Tables that are not among them because their names can't be typed. */
+  left_out: number
+  /** What this answer is; the next one has only what is new since (not `whole`). */
+  mark: string | null
+  whole: boolean
+  tables: readonly ProfileTable[]
+  /** The call that loads them now, which any page may have started. */
+  loading: string | null
+}
 /** The names of the lakes' tables, as a box over the lakes offers them. */
 export interface LakeNames {
   /** What the tables are; the same as before when the page has them (`same`). */

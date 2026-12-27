@@ -69,6 +69,16 @@ describe('a dot', () => {
   })
 })
 
+describe('a lake whose name is written with marks of their own, as macOS writes one', () => {
+  const known: Known = { tables: [{ lake: 'sales', name: 'Kết quả'.normalize('NFD'), columns: [] }, { lake: 'Bán hàng'.normalize('NFD'), name: 'orders', columns: [] }], binds: [], last: [] }
+  it.each([['k', 'its first letter'], ['ket', 'its first word'], ['kết', 'the same with marks'], ['qu', 'its second word']])('has its table found by “%s”, %s', (typed) => {
+    expect(names(`select * from ${typed}¦`, { known })).toContain(`sales.${'Kết quả'.normalize('NFD')}`)
+  })
+  it('and a table in it by its own first letter', () => {
+    expect(names('select * from o¦', { known })?.[0]).toBe(`${'Bán hàng'.normalize('NFD')}.orders`)
+  })
+})
+
 describe('without a dot', () => {
   it('after FROM and JOIN come the tables, then the names of the text', () => {
     for (const marked of ['select * from ¦', 'select 1 where 1 in (select 1 from ¦)']) expect(some(marked, {}, 3), marked).toEqual(['sales.customers', 'sales.orders', 'my-lake.2026'])

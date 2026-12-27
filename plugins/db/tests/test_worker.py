@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import json
 import os
 import sqlite3
 import subprocess
@@ -109,6 +110,32 @@ def test_a_real_worker_reads_the_file_main_checked(s, tmp_path, app_db):
     assert outcome.ok, outcome.errors
     assert {"schema": "main", "name": "orders", "type": "table"} in outcome.report["objects"]
     assert not (tmp_path / "user" / ".toft").exists()  # it guessed no home
+
+
+def test_a_real_worker_hands_the_names_to_main_and_opens_no_catalog(s, tmp_path, app_db):
+    """Main alone writes the catalog: a runtime may have another version of the plugin."""
+    add_profile(s, "local", "sqlite", settings={"path": str(app_db)})
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    plan = plan_of(s, "db.load_names", profile="local")
+    (grant,) = plan.deferred  # planned without a temp scope, which the executor makes first
+    call = dataclasses.replace(grant.call, params={**grant.call.params, "folder": str(temp)})
+    plan = dataclasses.replace(
+        plan, temp=str(temp), deferred=(dataclasses.replace(grant, call=call),)
+    )
+    ticket = plan.ticket(operation="db.load_names", params={"profile": "local"}, configs={})
+    result = _run_worker(tmp_path, ticket)
+    assert result.outcome.ok, result.outcome.errors
+    (effect,) = result.effects
+    assert effect.call.operation == "db.keep_names" and effect.value_file is None
+    assert "orders" not in str(result)  # what the server said is in the job's own folder alone
+    lines = (temp / "names.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line) for line in lines] == [
+        [["main", True, "big", "view"], ["main", True, "orders", "table"]],
+        {"tables": 2, "more": False, "left_out": 0},
+    ]
+    assert not list(toft_home().rglob("db.sqlite"))
+    assert not (tmp_path / "user" / ".toft").exists()
 
 
 def test_a_real_worker_refuses_a_file_swapped_in_after_planning(s, tmp_path, app_db):

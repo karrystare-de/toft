@@ -62,6 +62,20 @@ def _fetch_and_download(session, profile: str, sql: str, ddl_of: str) -> None:
     assert "CREATE TABLE" in (folder / row["to_name"]).read_text(encoding="utf-8")
 
 
+def _names(session, profile: str, table: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The names loaded, `table`'s columns too: the kept report, and `table`'s row in it."""
+    done = ok(session.dispatch("db.load_names", profile=profile)).report
+    report = ok(session.dispatch("db.names", profile=profile)).report
+    assert report["count"] == done["tables"] == len(report["tables"])
+    (row,) = [t for t in report["tables"] if t["name"] == table]
+    assert row["columns"] is None
+    ok(session.dispatch("db.load_columns", profile=profile, table=row["number"]))
+    (row,) = ok(session.dispatch("db.names", profile=profile, since=report["mark"])).report[
+        "tables"
+    ]
+    return dict(report), row
+
+
 def _says_where(session, profile: str, bind: str) -> None:
     """The line and the word of a wrong name, a wrong table and a text that cannot be read, with
     letters of several bytes, a tab, a bind and a \r\n before them; `bind` as the platform
@@ -155,6 +169,17 @@ class TestOracle:
         assert [c["name"] for c in shown["columns"]] == ["ID", "NOTE"]
         assert shown["columns"][1]["type"] == "VARCHAR2(40 CHAR)"
         assert f'CREATE TABLE "{report["schema"]}"."{TABLE}"' in shown["ddl"]
+
+    def test_the_names_that_are_kept_are_the_login_s_own_first(self, session, erp):
+        report, row = _names(session, erp, TABLE)
+        assert (row["schema"], row["own"], row["type"]) == (None, True, "table")
+        assert row["columns"] == [
+            {"name": "ID", "type": "NUMBER(10)"}, {"name": "NOTE", "type": "VARCHAR2(40 CHAR)"},
+        ]  # fmt: skip
+        assert report["tables"][0]["own"] is True  # whatever schemas sort before it
+        assert {t["type"] for t in report["tables"]} <= {"table", "view", "materialized view"}
+        ran = f"SELECT {row['columns'][0]['name'].lower()} FROM {row['name'].lower()}"
+        ok(session.dispatch("db.fetch_all", profile=erp, sql=ran))  # as an editor writes it
 
     def test_a_wrong_password_is_login_failed(self, session, erp):
         add_profile(session, "wrong", "oracle", secret="not-the-password",
@@ -250,6 +275,32 @@ class TestPostgres:
         assert [c["name"] for c in shown["columns"]] == ["id", "note"]
         assert shown["columns"][1]["type"] == "character varying(40)"
         assert "PRIMARY KEY (id)" in shown["ddl"]
+
+    def test_the_names_that_are_kept_come_in_batches(self, session, shop, admin):
+        import psycopg
+
+        t, extra, count = TABLE.lower(), "toft_it_z", 1_200
+        with psycopg.connect(autocommit=True, **admin) as conn:
+            conn.execute(f"CREATE SCHEMA {extra}")
+            conn.execute(f"GRANT USAGE ON SCHEMA {extra} TO {READER}")
+            conn.execute(
+                f"DO $$ BEGIN FOR i IN 1..{count} LOOP "
+                f"EXECUTE format('CREATE TABLE {extra}.t%s (id integer)', i); END LOOP; END $$"
+            )
+        try:
+            report, row = _names(session, shop, t)
+        finally:
+            with psycopg.connect(autocommit=True, **admin) as conn:
+                for i in range(1, count + 1, 100):  # a transaction holds so many locks at most
+                    gone = ", ".join(f"{extra}.t{n}" for n in range(i, i + 100))
+                    conn.execute(f"DROP TABLE {gone}")
+                conn.execute(f"DROP SCHEMA {extra}")
+        assert (row["schema"], row["own"], row["type"]) == ("public", True, "table")
+        assert row["columns"] == [
+            {"name": "id", "type": "integer"}, {"name": "note", "type": "character varying(40)"},
+        ]  # fmt: skip
+        assert report["tables"][0]["own"] is True
+        assert sum(t["schema"] == extra for t in report["tables"]) == count
 
     def test_a_wrong_password_is_login_failed(self, session, shop, admin):
         settings = {"host": admin["host"], "port": admin["port"], "database": admin["dbname"],

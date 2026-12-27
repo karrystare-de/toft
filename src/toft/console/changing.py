@@ -13,9 +13,10 @@ from toft.dispatch import Handler
 FLAGS = ("changed", "new", "made", "added", "moved")
 # their `changed` counts the other documents whose text a rename changed too
 OF_OTHERS = frozenset({"docs.rename", "docs.library_rename"})
-# A program that a page starts by itself changes nothing that anyone would take back: JupyterLab,
-# for the Notebooks screen.
-STARTS = frozenset({"notebook.start"})
+# What a page starts by itself changes nothing that anyone would take back: JupyterLab, for the
+# Notebooks screen, and the columns of a table, at a dot in a SQL box. Nor do the names of a
+# profile's tables: a server has them still, and the next load reads them again.
+STARTS = frozenset({"notebook.start", "db.load_columns", "db.load_names"})
 # The refusals that no further try gets past: the thing was changed since, was put away, is gone, or
 # something else is in its place. An undo that meets one is over, and the next press goes past it.
 # After any other (a catalog that is busy, a server that is away) the next press is about it again.

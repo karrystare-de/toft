@@ -42,6 +42,9 @@ NEEDS_NO_QUESTION = {
     "dataset.restore": MAKES,
     "dataset.write": "it needs rows, so a form never runs it; a version of the table is kept",
     "db.download": MAKES,
+    "db.forget_names": "db.load_names reads them again",
+    "db.load_columns": "it adds the columns of one table to the names that are there",
+    "db.load_names": "it replaces the names it read before, which are of an earlier day",
     "docs.add": "it makes a new document; with mode=move the file's text is kept, and only then "
     "the file deleted",
     "day.seen": "day.undo takes it back for an hour, and the runs stay in run history",
@@ -155,7 +158,7 @@ NEEDS_NO_QUESTION |= dict.fromkeys(
         "storage.doctor", "storage.outdated",
         "storage.project_status", "storage.search",
         "transfer.list", "transfer.probe", "vault.doctor",
-        "vault.show", "vault.test",
+        "vault.test",
     ],
     FINDS,
 )  # fmt: skip
@@ -168,6 +171,7 @@ NEEDS_NO_QUESTION |= {
     "artifacts.doctor": "only its repair changes something, and that asks",
     "artifacts.views": "only save and delete lose something, and they ask",
     "dataset.doctor": "only its repair changes something, and that asks",
+    "db.doctor": "its repair forgets names that no profile has any more",
     "docs.doctor": "its repair brings the two catalogs in step, and deletes no text",
     "lookups.doctor": "its repair makes the search index again from the lookups",
     "runs.preset_run": ASKS_FOR_IT,

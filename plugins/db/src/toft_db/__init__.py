@@ -1,13 +1,22 @@
 """toft-db: databases. Oracle, PostgreSQL and SQLite profiles, tested (`probe`), listed and
-shown through toft; every call that touches a driver runs as a job in a runtime."""
+shown through toft; every call that touches a driver runs as a job in a runtime. The names of a
+profile's tables and columns can be kept in the tenant, for an editor to offer."""
 
 from __future__ import annotations
 
 from toft.dispatch import ModuleSpec
+from toft_db.catalog import NamesCatalog
 from toft_db.configs import DbConfig
 from toft_db.handlers import HANDLERS
+from toft_db.names import NAME_HANDLERS
 from toft_db.platforms import CONNECTORS
 
-MODULE = ModuleSpec("db", DbConfig, HANDLERS, connector_configs=dict(CONNECTORS))
+MODULE = ModuleSpec(
+    "db",
+    DbConfig,
+    (*HANDLERS, *NAME_HANDLERS),
+    connector_configs=dict(CONNECTORS),
+    catalog=NamesCatalog,
+)
 
 __all__ = ["MODULE"]

@@ -81,8 +81,8 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   counts as a look; a page left open does not, nor does `toft today`. A long list shows the last 50, and
   50 of those from the time away in any case. `to_look_at` is how many there are without those that show
   and ran well since: Global and the line under Today's title both say that number. A run that you
-  cancelled is no failure, nor is what `day` itself refused (`OWN` in `catalog.py`): that was told where
-  it was asked for.
+  cancelled is no failure, nor is what `day` itself refused, nor the columns of a table that a SQL box
+  could not read at its first dot (`OWN` in `catalog.py`): that was told where it was asked for.
 - **A tick in the plan** (`toft day tick`, or the box on the page) marks the task that the line links to
   done, both or neither, and one undo takes both back. It closes a task only when the line links to that
   one alone, it is still to do, and it is the level's own: a line that links to two is ticked by itself.

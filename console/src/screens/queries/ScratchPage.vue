@@ -30,9 +30,11 @@ import { type Carried, carriedTo } from './carried'
 import { type Given, givenOf, holdValues, LAKES, namesGiven, remember, SIZES } from './given'
 import { keptSaid, SCRATCH, scratchOf } from './keeper'
 import { useLakeNames } from './lakenames'
-import { useLastColumns } from './lastcolumns'
+import { NO_SUCH, useLastColumns } from './lastcolumns'
 import LastTexts from './LastTexts.vue'
 import OnWhat from './OnWhat.vue'
+import NamesOf from './NamesOf.vue'
+import { useProfileNames } from './profilenames'
 import { onlyOf, place, put } from './puts'
 import QueriesHead from './QueriesHead.vue'
 import ResultCard from './ResultCard.vue'
@@ -40,7 +42,7 @@ import { everyRow, useRun } from './run'
 import SaveScratch from './SaveScratch.vue'
 import type { LastText, Library, OnWhat as On, Profile, Typed } from './shapes'
 import { type Sent, useToRun } from './torun'
-import { useYeses } from './yeses'
+import { useUntil, useYeses } from './yeses'
 
 const { level } = defineProps<{ level: string }>() // another one has a page of its own
 const router = useRouter()
@@ -52,16 +54,16 @@ const keeper = scratchOf(level)
 keeper.shows('the Scratch page')
 const fixed = computed(() => notActive(level))
 /** The text in an archived tenant, which keeps no draft: it is on this page alone. */
-const own = ref<string | null>(null)
-const text = computed({ get: () => own.value ?? keeper.state.text?.sql ?? '', set: write })
+const unkept = ref<string | null>(null)
+const text = computed({ get: () => unkept.value ?? keeper.state.text?.sql ?? '', set: write })
 function write(sql: string): void {
-  if (fixed.value) own.value = sql
+  if (fixed.value) unkept.value = sql
   else keeper.typed({ sql }, !sql)
 }
 watch(fixed, (is) => {
-  if (is || own.value === null) return
-  const now = own.value
-  own.value = null
+  if (is || unkept.value === null) return
+  const now = unkept.value
+  unkept.value = null
   write(now)
 })
 const given = shallowRef<Given>() // once it is known what the runs before were given
@@ -138,7 +140,7 @@ useKey(() => 'runOn', () => onBox.value?.focus(), { does: () => 'To what it runs
 let cursorWas = false // whether a cursor was open as the page was left: it is told of before the yeses are
 /** The console says the binds of the statement on the profile once it knows that the statement only
  * reads. One that is being typed on keeps those that it had; one that is refused has none of another's. */
-const { shown, next, end, whole, failed, problems, asks, starting, known, askSoon, ready, alone, send } = useRun(() => level, () => { cursorWas = true }, () => {
+const { shown, live, next, end, whole, failed, problems, asks, starting, known, askSoon, ready, alone, send } = useRun(() => level, () => { cursorWas = true }, () => {
   const [sql, name] = [sqlNow() ?? '', profile.value?.name]
   return name && sql.trim() ? { at: inLevel(level, 'scratch', 'binds'), body: { profile: name, sql }, which: `${name} ${part.value?.no}`, none: [] } : null
 })
@@ -248,13 +250,7 @@ function refuse(): void {
   asks.value = null
   void yeses.end(name).catch(() => undefined) // it has no yes, whatever becomes of this
 }
-const clock = ref(Date.now()) // for until when a yes would hold, while its question stands
-let ticks: number | undefined
-watch(asks, (open) => {
-  clearInterval(ticks)
-  clock.value = Date.now()
-  if (open) ticks = window.setInterval(() => { clock.value = Date.now() }, 5000)
-})
+const wouldHold = useUntil(() => asks.value?.holds ?? null)
 watch(() => shown.value?.error, (error) => { if (error) void look() }) // the profile may be another one now
 function toRows(): void {
   if (!results.value?.toRows()) tell('No rows to go to yet')
@@ -263,10 +259,13 @@ function toRows(): void {
 // -- the names that the box offers ------------------------------------------------------------
 
 const lakes = useLakeNames(level, () => onLakes.value)
+const own = useProfileNames(level, () => profile.value, yeses, true, () => sqlBox.value?.offer())
 const last = useLastColumns(() => shown.value, () => running.value?.on, () => on.value)
-const names = computed<Known>(() => ({ tables: onLakes.value ? lakes.tables.value : [], binds: given.value ? namesGiven(given.value) : [], last: last.value }))
+const names = computed<Known>(() => ({ ...(onLakes.value ? { tables: lakes.tables.value } : { tables: own.tables.value, unread: own.says.value, none: own.none.value }), binds: given.value ? namesGiven(given.value) : [], last: last.value }))
+/** Whether the last run named what the profile does not have, which the names that are kept may still have. */
+const missed = computed(() => NO_SUCH.has(shown.value?.error?.code ?? '') && running.value?.on === on.value)
 const offers = computed(() => {
-  const its = onLakes.value ? lakes.says.value : undefined
+  const its = onLakes.value ? lakes.says.value : own.offers.value
   if (!last.value.length) return its
   return `${its ?? 'SQL words, and the names in the text'}, and the columns of the last result`
 })
@@ -358,7 +357,6 @@ watch(() => isRead.value && isOpen.value && !!page.value, (can) => {
 
 const letValues = holdValues(level, SCRATCH)
 onBeforeUnmount(() => {
-  clearInterval(ticks)
   letValues()
   keeper.leave()
 })
@@ -396,12 +394,14 @@ onBeforeUnmount(() => {
       <p v-if="!onLakes && !profile" class="small"><b>It ran on {{ visible(on) }} last, which is not offered here any more:</b> it was archived or renamed, or is no database now. Pick what to run on.</p>
       <div v-if="profile?.production" class="scratch-band" :class="{ 'is-open': openUntil }" role="status">
         <span class="grow">
-          <template v-if="openUntil"><b>Production, open until <TimeOf :at="openUntil" />.</b> Runs on {{ visible(on) }} do not ask until then, or until you leave this page.</template>
+          <template v-if="openUntil"><b>Production, open until <TimeOf :at="openUntil" />.</b> Runs on {{ visible(on) }}, and its names, do not ask until then, or until you leave this page.</template>
           <template v-else><b>Production.</b> The next run asks first. After your yes this page does not ask again for 30 minutes.</template>
         </span>
         <KeyButton v-if="openUntil" act="askAgain" small @press="askAgain">Ask again from now on</KeyButton>
       </div>
-      <SqlEditor ref="sqlBox" v-model="text" label="SQL of the Scratch page" :engine="engine" runs :known="names" :says="offers" @chooses="hearsBox" @to-rows="toRows" />
+      <SqlEditor ref="sqlBox" v-model="text" label="SQL of the Scratch page" :engine="engine" runs :known="names" :says="offers" @chooses="hearsBox" @to-rows="toRows" @wants="own.wants">
+        <template v-if="profile" #names><NamesOf :level="level" :of="profile" :names="own" :yeses="yeses" runs :keyless="live" :missed="missed" /></template>
+      </SqlEditor>
       <p v-if="fixed" class="small"><b>What you type is kept nowhere:</b> {{ fixed }}. It is on this page until you leave it, and can run.</p>
       <div v-if="binds.length" class="stack scratch-values">
         <b class="small">Values of {{ called }}</b>
@@ -426,7 +426,7 @@ onBeforeUnmount(() => {
     <SaveScratch v-if="saving" :level="level" v-bind="saving" @close="saving = null" @saved="named" />
     <ConfirmBox v-if="asks" over danger :title="visible(asks.said)" keep="Don’t run it" does="Run it on production" @keep="refuse" @act="asks.again()">
       <span>Only what reads can run, and its load is on the database that people work with.</span>
-      <span>After your yes, this page runs on {{ visible(asks.on) }} without asking until <TimeOf :at="clock + asks.holds * 1000" /> ({{ Math.round(asks.holds / 60) }} minutes), or until you leave it.</span>
+      <span>After your yes, this page runs on {{ visible(asks.on) }} without asking until <TimeOf :at="wouldHold" /> ({{ Math.round(asks.holds / 60) }} minutes), or until you leave it.</span>
     </ConfirmBox>
   </section>
 </template>

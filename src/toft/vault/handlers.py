@@ -593,6 +593,7 @@ class Show(ProfileHandler):
     """Show a profile, never its secret: only whether it has one."""
 
     name = "vault.show"
+    reads_only = True
 
     def run(self, cat: VaultCatalog, p: NameParams) -> Outcome:
         # a read touches no artifact: @last never moves on a read (artifacts/reads.py)

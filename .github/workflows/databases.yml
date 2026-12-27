@@ -17,6 +17,8 @@ on:
       # what a refused statement says, and what is taken out of it
       - "src/toft/core/sql_text.py"
       - "src/toft/core/redact.py"
+      # the names that are kept of a profile's tables
+      - "src/toft/core/catalog.py"
       - "uv.lock"
       - ".github/workflows/databases.yml"
   pull_request:

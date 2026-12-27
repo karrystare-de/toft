@@ -38,9 +38,10 @@ def test_profile_names_complete_with_last(cli, profiles):
         assert complete(cli, "db", op, "") == ["erp", "local", "@last"], op
     for op in ("fetch-one", "fetch-many", "fetch-all", "download"):
         assert complete(cli, "db", op, "") == ["erp", "local", "@last"], op
-    # sqlite and connector_schema are hidden
+    # sqlite, connector_schema and what the names' jobs hand to main are hidden
     assert complete(cli, "db", "") == [
-        "download", "fetch_all", "fetch_many", "fetch_one", "list", "probe", "show"
+        "doctor", "download", "fetch_all", "fetch_many", "fetch_one", "forget_names", "list",
+        "load_columns", "load_names", "names", "probe", "show",
     ]  # fmt: skip
 
 

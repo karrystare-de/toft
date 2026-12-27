@@ -51,7 +51,7 @@ const press = () => {
   if (!props.unavailable && isRead()) emit('press')
 }
 useKey(() => act.value, () => (props.byKey ?? press)(), { anywhere: props.anywhere, inWord: !!props.byKey, enabled: () => !props.unavailable && (props.keyWhen?.() ?? true), button: () => button.value })
-defineExpose({ focus: () => button.value?.focus() })
+defineExpose({ focus: () => button.value?.focus(), hasFocus: () => !!button.value && button.value === document.activeElement })
 </script>
 
 <template>

@@ -24,8 +24,9 @@ from toft_day import clock
 SPAN = timedelta(days=3)  # failures of so long always show
 MARGIN = timedelta(minutes=1)  # one that ended as the list was read may have been written after it
 SEEN_KEPT = timedelta(days=365)
-# what these refuse is told where it is asked for, and changes nothing: no failure to look at
-OWN = ["day.seen", "day.tick", "day.undo", "day.week_finish"]
+# what these refuse is told where it is asked for, and changes nothing: no failure to look at. The
+# columns of a table are asked for by a page itself, at its first dot, and the list says why not
+OWN = ["day.seen", "day.tick", "day.undo", "day.week_finish", "db.load_columns"]
 
 MIGRATIONS = (
     """

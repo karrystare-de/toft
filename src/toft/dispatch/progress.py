@@ -1,10 +1,11 @@
 """How far a job got, as it says itself: `progress.json` in its temp scope.
 
-A job of an operation that keeps how its runs end (`Handler.ends_with`: a pipeline's run) writes
-it as it goes (`write_progress`), each time all of it. While the job runs, `toft runs show` has it
-(`progress`), whether the main that started the job lives or not. As the call ends, the operation
-it ends with is told of it when there is no result to tell: its worker crashed, or the call was
-stopped, be it only as main cleaned up after the job.
+A job of an operation that keeps how its runs end (`Handler.ends_with`: a pipeline's run), or that
+counts what it reads (`db.load_names`), writes it as it goes (`write_progress`), each time all of
+it. While the job runs, `toft runs show` has it (`progress`), whether the main that started the job
+lives or not. As the call ends, the operation it ends with, if any, is told of it when there is no
+result to tell: its worker crashed, or the call was stopped, be it only as main cleaned up after the
+job.
 
 It is JSON the operation makes: names, counts and codes. No secret and no value of the call goes
 in, and no error's message, which may quote one. Never a plan or a result: what reads it holds it

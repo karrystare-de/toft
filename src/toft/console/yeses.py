@@ -1,5 +1,10 @@
-"""The yes to production that holds for a while: the Scratch page's alone (the design, "Production
-asks first"). Everywhere else in the console each call asks.
+"""The yes to production that holds for a while: the Scratch page's, and the one to the names that
+an editor offers (the design, "Production asks first"). Everywhere else in the console each call
+asks.
+
+**There are two kinds.** The Scratch page's is for all that this page reads: its runs, and the names
+of the profile's tables and columns. A page that asks before each run, a query's, has one for the
+names alone: it opens no run (`names_only`).
 
 **The console holds it, and not the page.** Each question gets an id as it is asked. A page answers
 with that id, and from then on the yes is what is written here: for one level, for the profile as
@@ -47,11 +52,12 @@ class _Asked:
 
     level: str
     profile: Mapping[str, Any]  # its row in the vault, as it was when it was asked about
+    names_only: bool  # whether it is about the names of tables and columns alone, and no run
     said: tuple[float, float] | None = None
 
 
 class Yeses:
-    """Every question of the console's Scratch pages about production, and every yes that holds."""
+    """Every question about production whose yes holds for a while, and every yes that does."""
 
     def __init__(
         self, clock: Callable[[], float] = since_start, wall: Callable[[], float] = time.time
@@ -60,11 +66,12 @@ class Yeses:
         self._lock = threading.Lock()
         self._asked: dict[str, _Asked] = {}
 
-    def ask(self, level: str, profile: Mapping[str, Any]) -> str:
-        """Ask whether `level` may read with `profile`: the question's id."""
+    def ask(self, level: str, profile: Mapping[str, Any], *, names_only: bool = False) -> str:
+        """Ask whether `level` may read with `profile`, or read the names of its tables alone: the
+        question's id."""
         id_ = secrets.token_urlsafe(16)
         with self._lock:
-            self._asked[id_] = _Asked(level, dict(profile))
+            self._asked[id_] = _Asked(level, dict(profile), names_only)
             for oldest in list(self._asked)[:-KEPT]:
                 del self._asked[oldest]
         return id_
@@ -76,12 +83,17 @@ class Yeses:
             if (one := self._found(id_, level, profile)) is not None and one.said is None:
                 one.said = self._clock(), self._wall()
 
-    def left_s(self, id_: str, level: str, profile: Mapping[str, Any]) -> float:
+    def left_s(
+        self, id_: str, level: str, profile: Mapping[str, Any], *, names: bool = False
+    ) -> float:
         """For how many seconds more the yes `id_` holds, for `profile` as it is now: 0 for one that
-        ended, that was not said yet, or that was never asked for."""
+        ended, that was not said yet, or that was never asked for. One to the names alone holds for
+        nothing else: `names` says that no more is read."""
         with self._lock:
             one = self._found(id_, level, profile)
-            return 0.0 if one is None or one.said is None else HOLDS_S - self._gone(one.said)
+            if one is None or one.said is None or (one.names_only and not names):
+                return 0.0
+            return HOLDS_S - self._gone(one.said)
 
     def end(self, id_: str, level: str) -> None:
         """Its page wants it no more, or was left: also a question that is not answered yet."""

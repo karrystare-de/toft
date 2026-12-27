@@ -91,6 +91,10 @@ export const isReserved = (word: string, engine: string): boolean => !!RESERVED[
  * quotes, PostgreSQL small ones, and the others don't look at the case. */
 const PLAIN: Record<string, RegExp> = { oracle: /^[A-Z][A-Z0-9_$#]*$/, postgres: /^[a-z_][a-z0-9_$]*$/ }
 const ANY_CASE = /^[A-Za-z_][A-Za-z0-9_]*$/
+/** Whether two names of `engine` may differ by their case alone. */
+export const isStrict = (engine: string): boolean => engine in PLAIN
+/** How `engine` reads `name` where it stands without quotes. */
+export const readAs = (name: string, engine: string): string => (engine === 'oracle' ? name.toUpperCase() : engine === 'postgres' ? name.toLowerCase() : name)
 /** `name` as a statement on `engine` has it: in quotes where it would be read as another one without.
  * `isPart`: it stands behind a dot, where DuckDB takes every word for a name. */
 export function nameIn(name: string, engine: string, isPart = false): string {

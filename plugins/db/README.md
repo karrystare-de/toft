@@ -15,15 +15,23 @@ Plugin `toft-db` (import `toft_db`), module `db`.
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
 | `db.connector_schema` | main | S0 | List a platform's connector fields and settings; test the ones given (vault.add, vault.edit). |
+| `db.doctor` | main | S0 | List the names that are kept of profiles that are gone; --repair forgets them. |
 | `db.download` | runtime | S1 | Write the rows of a query, or the DDL of objects, as files into a scope. |
 | `db.fetch_all` | runtime | S0 | Fetch every row as one table, up to `max_rows`. |
 | `db.fetch_many` | runtime | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
 | `db.fetch_one` | runtime | S0 | Fetch the first row as a one-row table, then close the source. |
+| `db.forget_names` | main | S1 | Forget the names that are kept of a profile's tables and columns. |
+| `db.keep_columns` | main | S1 | Keep the columns a job read of one table, unless it came too late. |
+| `db.keep_names` | main | S1 | Put the names a job read in the place of the profile's old ones, unless it came too late. |
 | `db.list` | runtime | S0 | List the objects at a profile's source: each one's schema, name and type. |
+| `db.load_columns` | runtime | S1 | Read the names and types of one table's columns, and keep them with the profile's names. |
+| `db.load_names` | runtime | S1 | Read the names of a profile's tables and views once, and keep them for the editor. |
+| `db.names` | main | S0 | Show the names of a profile's tables that are kept, with the day they were read. |
 | `db.probe` | runtime | S0 | Test a profile: log in, run one trivial call and say what the login may do. |
 | `db.screen` | main | S0 | Say whether a text only reads: READ_ONLY_SQL for one that shows it does more. |
 | `db.show` | runtime | S0 | Show one object of a profile's source: its type, its columns and its DDL as text. |
 | `db.sqlite` | runtime | S0 | Probe, list, show or query an SQLite profile's database file, read only. |
+| `db.whose_names` | main | S0 | Say whose names a job is to load, and the table that a number stands for. |
 
 ## Features
 
@@ -64,6 +72,25 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   --pattern "ORD*"` lists objects; `toft db show erp SALES.ORDERS` gives one object's
   columns and DDL. A quoted part keeps its case: `toft db show shop '"Sales"."Leads"'`.
   Reports name things; they never read a row.
+- **Names for the editor.** `toft db load-names erp` reads the names of the tables and views that the
+  login sees, once, and the tenant keeps them: the console's SQL boxes offer them as you type.
+  - It says how many it read, and never which. `toft db names erp` shows them, with the day they were read;
+    `toft db load-columns erp --table 12` reads the columns of the table with that number there.
+  - Only names and types are kept, in the tenant's `catalogs/db.sqlite`: no row, no comment, no default and
+    no setting of the profile. Backups have them. Personal keeps none, and no copy and no promote takes them.
+  - Nothing is read by itself, so a table that was made since is not there until you load the names again. A
+    load that you stop, or that fails, leaves the names from before. At most 100,000 tables are kept, the
+    login's own first. A name that can't be typed, such as one with a line break, is left out, and the load
+    says how many were.
+  - Of two loads at once the newer names are kept, whichever ends last. A load keeps nothing, and says so,
+    when newer names came, when they were forgotten or when the profile points somewhere else since it began.
+  - Synonyms (Oracle) and foreign tables (PostgreSQL) are not among them. `toft db list erp` shows an Oracle
+    login its synonyms.
+  - A profile that points to another server, database or login since has names that are no longer right: they
+    are not shown, and `toft db names erp` says so. A new password or a test of the profile changes nothing.
+  - `toft db forget-names erp` drops them. `toft db doctor` finds the names of a profile that is gone, and
+    `toft db doctor --repair` drops those.
+  - In an archived tenant they are shown, and none are loaded.
 - **Fetch rows.** `toft db fetch-all erp "SELECT id, amount FROM sales.orders WHERE
   region = :region" --binds region=EU` returns the rows as a table (`s.db.fetch_all(...)`
   in a notebook gives a `pyarrow.Table`; `--json` adds them as `value`). `fetch-one` gives

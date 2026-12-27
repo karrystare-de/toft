@@ -4,13 +4,14 @@
 // Where a page runs it (`runs`), the lines a run would send have a bar: the words that are picked,
 // else the statement at the cursor. Where it is typed in, it offers names (`editor/offers.ts`): the
 // page says which ones it knows (`known`), and in a line under the box what they are of (`says`). What
-// brings more of them has its place beside that line.
+// brings more of them has its place beside that line; at the dot of a table whose columns nobody has read the
+// page is told that they are wanted (`wants`).
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { type Failure, failureOf } from '../api'
 import type { At, Chosen, Part } from '../editor/box'
 import type { Editor } from '../editor/editor'
 import { openWhenLoaded, UNTAKEN } from '../editor/load'
-import type { Known } from '../editor/names'
+import type { Known, ProfileTable } from '../editor/names'
 import { COLOURED_MAX } from '../editor/tokens'
 import { useKey, usePartKeys } from '../keys'
 import { isTextAwaited, toText } from '../letters'
@@ -31,6 +32,8 @@ const emit = defineEmits<{
   chooses: [now: Chosen | null | undefined]
   /** Its reader wants to go to the rows. */
   toRows: []
+  /** The columns of that table are looked for; `asked`: with Ctrl+Space. */
+  wants: [table: ProfileTable, asked: boolean]
 }>()
 const text = defineModel<string>({ required: true })
 const box = useTemplateRef('box')
@@ -49,7 +52,7 @@ onMounted(async () => {
   try {
     editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: text.value, name: props.label, language: 'sql', engine: props.engine, readOnly: props.readOnly,
-      chooses: props.runs ? choose : undefined,
+      chooses: props.runs ? choose : undefined, wants(table, asked) { emit('wants', table, asked) },
       typed() { if (editor) text.value = editor.text() }, untaken(is) { missed.value = is },
     })
     open.value = !!editor
@@ -111,6 +114,8 @@ const offered = computed(() => {
 
 defineExpose({
   focus: () => editor?.focus(),
+  /** Offer names at the cursor, as Ctrl+Space does. */
+  offer: () => editor?.offer(),
   /** What a run would send now; null when there is no editor. */
   part: (): Part | null => editor?.part() ?? null,
   sends: (part: Part) => editor?.sends(part),
