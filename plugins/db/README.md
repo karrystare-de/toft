@@ -130,9 +130,10 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   | `ARGUMENTS_DO_NOT_FIT` | the function takes another number of values | ORA-00909 |
 
   Two statements in one text are `SQL_NOT_READ` too (ORA-00933, ORA-03405 from Oracle 23, 42601):
-  nothing of the text runs. Any other code is `DB_FAILED` with the code to look up. Python's SQLite gives no place, so toft
-  asks SQLite which place of the word it means. When no place is surely the one, as for a name
-  that is wrong inside a view, the word is said and no line.
+  nothing of the text runs. Any other code is `DB_FAILED` with the code to look up.
+
+  Python's SQLite gives no place, so toft asks SQLite which place of the word it means. When no
+  place is surely the one, as for a name that is wrong inside a view, the word is said and no line.
 - **Types.** Each column's type is decided before a row is read: Oracle NUMBER(p,s) and
   PostgreSQL numeric(p,s) are decimals, NUMBER(p) up to 18 digits and the integer types
   integers, DATE and TIMESTAMP timestamps (timestamptz in UTC), text and LOBs text or
