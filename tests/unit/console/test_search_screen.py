@@ -189,7 +189,8 @@ def test_what_a_link_may_name_is_asked_as_it_is_typed_and_adds_no_run(real, made
         at = f"/api/levels/{level}/documents/{made['A']}/linkable"
         said = real.post(at, {"text": text, **more})
         assert said.status == 200, said.text
-        return [one["link"] for one in said.json()["names"]], said.json()["new"]
+        new = said.json()["new"]
+        return [one["link"] for one in said.json()["names"]], new and new["title"]
 
     assert offered("") == (["Orders", "personal:Mine"], None)  # and not A itself, whose text it is
     assert offered("o") == (["Orders"], "o")

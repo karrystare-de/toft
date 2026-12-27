@@ -290,7 +290,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   the console does too, with the sentence around each link, and offers names as you type `[[`, shows
   what a link leads to, links a place that says the title in plain words (`docs.link_mention`, which
   `docs.undo` takes back for an hour), and lists the links that lead nowhere, each with
-  what it may have been meant to be. The reads for that keep no run.
+  what it may have been meant to be. The reads for that keep no run. A link that toft puts in, and one that it
+  takes out again, changes the one place that is known to be meant: else the text stays as it is.
 - **`docs.rename`** also puts the new title in the `[[links]]` of every document of the level that
   names it: each is a new version, with a draft it had in it, and its links stay as they are. The
   section, the words after `|` and the rest of the text stay. `--dry-run` lists those documents and

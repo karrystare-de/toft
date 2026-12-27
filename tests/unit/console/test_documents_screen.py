@@ -33,6 +33,11 @@ WRITES = {"text": "a\r\nb", "base": 3, "writer": "w", "number": 4}
 # -- every request is a dispatch in its level ------------------------------------------------------
 
 
+def test_what_may_read_many_texts_holds_up_nothing_else_of_the_level():
+    apart = {one.path for one in documents.ROUTES if one.apart}
+    assert apart >= {f"documents/{{id}}/{it}" for it in ("preview", "unlinked", "broken_links")}
+
+
 @pytest.mark.parametrize(
     ("target", "calls"),
     [

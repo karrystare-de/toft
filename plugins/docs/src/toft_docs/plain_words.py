@@ -345,13 +345,12 @@ def _beside_the_change[T: (str, list[str])](
     if many > 1 and gone and came and not _is_one(gone, came):
         return None
     moved, short = len(now) - len(was), min(len(was), len(now))
-    ways = set()
     for is_same, to in ((end <= before, start), (start >= len(was) - behind, start + moved)):
         here = min(start, to)  # in the shorter one, where the change could be anywhere between
         could_be = moved != 0 and here < before and here + end - start > short - behind
         if is_same and not could_be:
-            ways.add(to)
-    return ways.pop() if len(ways) == 1 else None
+            return to
+    return None
 
 
 def _is_one(gone: str | list[str], came: str | list[str]) -> bool:

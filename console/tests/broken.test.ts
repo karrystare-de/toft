@@ -89,8 +89,12 @@ describe('the list', () => {
     expect(late.page.all('.broken-links')).toEqual([])
   })
   it('is asked for once while nothing is changed, and once more after what was typed is kept', async () => {
-    let edit = EDIT
-    const { page, view } = await show(() => ({ ...LIST, edit }), { [`POST ${LEVEL}/documents/${ID}/draft`]: () => ({ ...DOCS.drafted, edit: (edit += 1) }) }, { isOpen: false })
+    let [edit, text] = [EDIT, TEXT]
+    const { page, view } = await show(() => ({ ...LIST, edit }), {
+      [`${LEVEL}/documents/${ID}`]: () => ({ ...DOCS.document, text, edit, draft: edit > EDIT }),
+      [`POST ${LEVEL}/documents/${ID}/draft`]: () => { text = `x${TEXT}`; return { ...DOCS.drafted, edit: (edit += 1) } },
+    }, { isOpen: false })
+    view.dispatch({ selection: { anchor: 0 } })
     const asked = () => page.of('/broken_links').length
     await later(10 * 60_000)
     expect(asked()).toBe(1)

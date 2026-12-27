@@ -41,3 +41,7 @@ broken.
      has no broken links, so they are in its Links panel; and its preview says "Ctrl+click opens beside", which
      nothing does yet: Ctrl+click in a text opens the link here, as before.
   6. The READMEs of the console, of docs and of artifacts, the design and the glossary.
+- 2026-12-27: After two reviews. A place is changed only when it is known to be that one, and every link that a
+  text had is there still (`test_plain_words.py`, `test_unlinked.py`). The board's foot under the `[[` list is there.
+  Mentions by an alias are not: a document has none, and in plain words a former title mostly means
+  something else by now. Broken links of a text with 3,000 links to sections: 0.9 s (it was 15 s).

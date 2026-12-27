@@ -9,6 +9,8 @@ import time
 import pytest
 
 from toft.core.mentions import mentions_in
+from toft_docs import plain_words
+from toft_docs.checklist import Taken
 from toft_docs.plain_words import (
     Linked,
     Title,
@@ -366,3 +368,18 @@ def test_what_is_put_behind_a_line_is_no_link_in_the_place_of_words():
     # words at the start of a line, behind a blank: the blank is not of the link
     assert put_link(" orders", 1, 7, "", "Orders") == Linked(f" {LINK}", LINK)
     assert put_link(" orders", 0, 7, "", "Orders") is None
+
+
+def test_a_link_that_would_end_another_one_is_not_put_in(monkeypatch):
+    """Whatever a link is made of, the text has every link that it had."""
+    text = "See orders and [[Plan]] or a `."
+    assert put_link(text, 4, 10, "", "Orders") is not None
+    monkeypatch.setattr(plain_words, "link_of", lambda *_, **__: "[[Or`ders]]")
+    assert put_link(text, 4, 10, "", "Orders") is None
+
+
+def test_words_that_would_end_another_link_are_not_put_back(monkeypatch):
+    text = "See [[Orders|orders]] and [[Plan]] or a `."
+    assert unlink(text, text, 4, 17) == Taken("See orders and [[Plan]] or a `.", 1, 0)
+    monkeypatch.setattr(plain_words, "words_of", lambda _: "or`ders")
+    assert unlink(text, text, 4, 17) == Taken(text, 0, 1, is_sure=False)

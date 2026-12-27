@@ -150,6 +150,18 @@ def test_each_text_that_is_linked_to_is_read_once_and_no_more_than_so_much(s, mo
     assert len(broken(s, here)) == 20  # nothing is said of what was not looked in
 
 
+def test_a_text_that_was_read_for_the_link_is_not_read_again_for_its_fixes(s, monkeypatch):
+    orders = new(s, "Orders", "## First part\n")
+    here = new(s, "Here", "[[Orders#Frist part]] and [[Ordrs#First part]]")
+    read, current = [], DocsCatalog.current
+    monkeypatch.setattr(
+        DocsCatalog, "current", lambda self, id_: read.append(id_) or current(self, id_)
+    )
+    said = broken(s, here)
+    assert [one["fixes"][0]["link"] for one in said] == ["[[Orders#First part]]"] * 2
+    assert read.count(orders) == 1
+
+
 def test_so_many_headings_are_compared_and_the_document_itself_is_offered_all_the_same(
     s, monkeypatch
 ):
