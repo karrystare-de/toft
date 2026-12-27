@@ -777,6 +777,17 @@ def test_an_error_of_the_database_quotes_neither_the_text_nor_a_value(page, capf
 # -- two pages, many queries -----------------------------------------------------------------------
 
 
+def test_a_name_that_is_another_query_s_by_now_runs_nothing_of_it(page):
+    """The page looks at its query every ten seconds: it may be renamed, and its name given away."""
+    mine = save(page).json()["id"]
+    page.post(ACME + "query/orders/rename", {"to": "older"})
+    save(page, sql="SELECT 'theirs' AS whose")
+    body = {"profile": "local", "size": 50, "once": "1", "binds": [], "rev": 1, "of": mine}
+    begun = page.post(ACME + "query/orders/rows", body).json()["started"]
+    now = when(page, begun, "ended")
+    assert (now["how"], now["error"]["code"]) == ("failed", "QUERY_REPLACED")
+
+
 def test_too_many_cursors_say_how_to_go_on(page, monkeypatch):
     monkeypatch.setattr(cursors_module, "AT_ONCE", 1)
     save(page)

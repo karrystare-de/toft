@@ -6121,7 +6121,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     text once more, as a later one: what a query of the typed name holds by now is no draft of `new`.
   - A page saves by the query's name, and says which query it is of (`of`, its id). When another one has
     the name by now, the save is `QUERY_REPLACED`: the text stays the draft of the query it was typed
-    for, and can be saved as a new one, which drops that draft (`draft`).
+    for, and can be saved as a new one, which drops that draft (`draft`). A run of the saved text says
+    it too (`id`, as a pipeline's run does), as the page looks for a new name every ten seconds alone.
   - No credential is kept, by the same test as a save's, and one in a string that is not ended yet is
     one too. The draft is the text without the lines that the credential stands on (`left_out`, and a
     warning that names them), so one that is typed slowly costs its line and no more, and what was kept

@@ -282,19 +282,19 @@ interface Given { profile: string; size: number; binds: Bind[] }
 /** What a run is of, as it was pressed. The question about production is answered later, and another
  * revision may show by then: what was asked about is what runs, what its rows are called and what
  * "Save all rows" writes. */
-interface Pressed extends Sent { name: string; engine: string; rev: number; text: string }
+interface Pressed extends Sent { id: string; name: string; engine: string; rev: number; text: string }
 function press(): Pressed {
-  const { name = '', engine = '', rev = 0, sql } = query.value ?? {}
+  const { id = '', name = '', engine = '', rev = 0, sql } = query.value ?? {}
   const now = take()
-  return { ...now, name, engine, rev, text: now.sql ?? sql ?? '' }
+  return { ...now, id, name, engine, rev, text: now.sql ?? sql ?? '' }
 }
 const run = (given: Given, before?: Pressed, confirmed?: string[]) => atOnce(async () => {
   const now = before ?? press()
-  const { sql, called, placed, rev } = now
+  const { sql, called, placed, id, rev } = now
   const { profile, size } = given
   await send({
     path: ['query', props.name, 'rows'],
-    body: { ...given, ...(sql === undefined ? { rev } : { sql }), ...(confirmed ? { confirmed } : {}) },
+    body: { ...given, ...(sql === undefined ? { rev, of: id } : { sql }), ...(confirmed ? { confirmed } : {}) },
     ran: {
       from: `${profile}, ${called ?? (sql === undefined ? `rev ${rev}` : 'the edited text')}`, what: 'query', size, placed,
       all: everyRow(now.text, profile, now.engine, given.binds, now.name),
@@ -304,6 +304,8 @@ const run = (given: Given, before?: Pressed, confirmed?: string[]) => atOnce(asy
 })
 // another query has the name now, and would run in the place of the one that was asked about
 watch(() => query.value?.id, () => { asks.value = null })
+// a run says so before the page's own look does: nothing ran, and the one that has the name shows
+watch(() => shown.value?.error?.code, (code) => { if (code === 'QUERY_REPLACED') void now() })
 const act = computed(() => {
   if (!sure.value) return 'Run'
   if (part.value) return part.value.picked ? 'Run the picked text' : `Run statement ${part.value.no}`

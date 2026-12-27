@@ -18,7 +18,7 @@ from typing import Any, ClassVar
 
 from toft.contracts import Issue
 from toft.core.diff import TextDiff, text_diff
-from toft.core.errors import HandlerError
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import LevelName, from_tenant
 from toft.core.search import INDEX_STALE, check_limit, search_words
 from toft.core.sql_text import bind_names, match_binds, refuse_other_platform
@@ -333,6 +333,7 @@ class QueryFetch(QueryHandler):
     def runtime_call(cls, params: FetchParams, planner: Planner) -> tuple[str, dict[str, Any]]:
         """Db's call, for an explain, which refuses what `call` does."""
         query = planner.ask("query.text", name=params.name, rev=params.rev)
+        refuse_another(query["name"], query["id"], params.id)
         profile = planner.ask("vault.resolve", name=params.profile)
         refuse_other_platform(query["name"], query["engine"], params.profile, profile["platform"])
         return cls.operation, cls.db_params(params, query["name"], query["engine"], query["sql"])
@@ -349,12 +350,14 @@ class QueryFetch(QueryHandler):
 
     def call(self, request: Request) -> tuple[QueryAt, dict[str, Any]]:
         """The query's revision, and the params of db's verb that run it. Refused in this
-        order: a query that may not run here, a profile on another platform, a text that is not
-        the one saved, binds that are not the SQL's; all before db is asked anything."""
+        order: a query that may not run here, another than the one that was meant, a profile on
+        another platform, a text that is not the one saved, binds that are not the SQL's; all
+        before db is asked anything."""
         p, saved = request.params, self.saved
         name = saved.name(p.name)
         self.refuse_personal(name)
         at = saved.at(name, p.rev)
+        refuse_another(name.shown, at.artifact.id, p.id)
         platform = self.context.dispatch("vault.resolve", name=p.profile).report["platform"]
         refuse_other_platform(name.shown, at.query.engine, p.profile, platform)
         return at, self.db_params(p, name.shown, at.query.engine, saved.text(at))
@@ -436,6 +439,19 @@ class QueryFetchMany(QueryFetch):
         at, params = self.call(request)
         call = HandOff(self.operation, params, own)
         return Outcome(report=self.source(at), value=call)
+
+
+def refuse_another(name: str, id_: str, meant: str | None) -> None:
+    """QUERY_REPLACED when `name` is by now another query's than the one that was `meant`."""
+    if meant not in (None, id_):
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "QUERY_REPLACED",
+            f"the name `{name}` is another query's by now, not of the one that was to run: "
+            "nothing ran",
+            "The one that was to run was renamed or archived. See what there is: toft query list. "
+            f"To run the one called `{name}` now, leave out `id`.",
+        )
 
 
 def own(issue: Issue) -> Issue:
