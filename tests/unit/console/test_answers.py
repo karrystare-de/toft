@@ -99,6 +99,7 @@ SAME = {
     "ended_at": "2026-12-22T14:00:07.000+00:00",
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "changed_at": "2026-12-22T14:00:00.000+00:00",
+    "loaded_at": "2026-12-22T09:58:00.000+00:00",
     "draft_at": "2026-12-22T14:00:00.000+00:00",
     "added_at": "2026-12-22T14:00:00.000+00:00",
     "captured": "2026-12-22T14:00:00.000+00:00",
@@ -1054,6 +1055,54 @@ def scratch_of(folder: Path) -> dict[str, Any]:
             "names": get("scratch/names") | {"mark": "MARK"},
         }
         return json.loads(json.dumps(said).replace(yes, "YES"))
+
+
+def kept_names(folder: Path) -> dict[str, Any]:
+    """What is said of the names that a tenant keeps of a profile's tables: over sessions whose
+    runtime calls run in this process, in a tenant of its own."""
+    at = "/api/levels/loft"
+    folder.mkdir()
+    path = folder / "orders.db"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE orders (id INTEGER, region TEXT)")
+        db.execute("CREATE TABLE customers (id INTEGER)")
+        db.execute("CREATE VIEW open_orders AS SELECT id FROM orders")
+
+    def session(level: str, environment: str | None = None) -> Session:
+        return inline_session(level, environment=environment)
+
+    with session("loft") as s:
+        for name, where in (("erp", "dev"), ("erp-prod", "prod")):
+            add_profile(s, name, "sqlite", settings={"path": str(path)}, environment=where)
+    with over_own_sessions(session, open_in=session) as browser:
+
+        def get(path: str) -> Any:
+            return browser.get(f"{at}/{path}").json()
+
+        def post(path: str, **given: Any) -> Any:
+            return browser.post(f"{at}/names/{path}", given).json()
+
+        def ended(begun: Any) -> Any:
+            look = f"started/{begun['started']}"
+            return until(lambda: now if (now := get(look))["ended"] else None)
+
+        none = get("names/erp")
+        begun = post("erp/load", once="a")
+        done = ended(begun)
+        tables = get("names/erp")
+        of = next(one["number"] for one in tables["tables"] if one["name"] == "orders")
+        ended(post("erp/columns", table=of, once="b"))
+        asks = post("erp-prod/load", once="c")
+        said = {
+            "none": none,
+            "begun": begun,
+            "done": done,
+            "tables": tables,
+            "columns": get("names/erp"),
+            "asks": asks,
+            "forgotten": post("erp/forget"),
+        }
+        return json.loads(json.dumps(said).replace(asks["yes"]["id"], "YES"))
 
 
 def lakes_of() -> dict[str, Any]:
@@ -2518,6 +2567,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "weekly": week_of(browser, monkeypatch),
                 "in_text": in_a_text(browser),
                 "start_here": start_of(browser, tmp_path / "mill", monkeypatch),
+                "names": kept_names(tmp_path / "names"),
             }
         )
 

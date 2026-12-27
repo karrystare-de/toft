@@ -458,7 +458,7 @@ describe('production', () => {
     expect(runs(page).at(-1)).toMatchObject({ yes: 'Y1', said: true, profile: 'erp-prod' })
     expect(page.all('[role=grid]')).toHaveLength(1)
     const at = new Date(Date.now() + HALF_AN_HOUR)
-    expect(band(page)).toMatch(/^Production, open until today \d\d:\d\d\. Runs on erp-prod do not ask until then, or until you leave this page\.\s*Ask again from now on/)
+    expect(band(page)).toMatch(/^Production, open until today \d\d:\d\d\. Runs on erp-prod, and its names, do not ask until then, or until you leave this page\.\s*Ask again from now on/)
     expect(band(page)).toContain(`:${String(at.getMinutes()).padStart(2, '0')}.`)
     expect(page.all('.scratch-band.is-open')).toHaveLength(1)
     await later(60_000)
@@ -947,7 +947,7 @@ describe('the last texts that ran', () => {
 })
 describe('the names that the box offers', () => {
   const ON_LAKES: Remembered = { profile: null, size: 200, kinds: {} }
-  const line = (page: ShownPage) => page.all('.sql-names')[0]?.textContent
+  const line = (page: ShownPage) => page.all('.sql-names > :first-child')[0]?.textContent
   const asked = (page: ShownPage) => page.of('/scratch/names').length
   /** What is offered once `text` is typed behind what stands there: each name with what it is. */
   async function offeredAfter(page: ShownPage, text: string): Promise<[name: string, kind: string][]> {

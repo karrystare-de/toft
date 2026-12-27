@@ -35,6 +35,8 @@ const AT_ONCE: Record<string, string> = {
   'screens/projects/ActionsCard.vue lint': 'it reads',
   'screens/projects/ActionsCard.vue run': 'Alt+R only runs, and its button says what',
   'screens/projects/ProjectPage.vue openInCode': 'it opens a window',
+  'screens/queries/NamesOf.vue loadNames': 'it reads names alone, and the server has it ask before production',
+  'screens/queries/NamesOf.vue stopReading': 'it ends a read, and the names from before stay',
   'screens/runtimes/RuntimePage.vue run': 'it reads',
   'screens/runtimes/RuntimesPage.vue run': 'it reads',
   'screens/runs/RunPage.vue run': 'a call that loses something is asked about first',

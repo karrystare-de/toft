@@ -146,7 +146,7 @@ class Names(NamesHandler):
                 "count": count,
                 "loaded_at": held.loaded_at,
                 "more": held.more,
-                "mark": f"{held.id}.{held.changes}",
+                "mark": f"{held.id}.{held.filled}",
                 "whole": True,
                 "tables": [],
             }
@@ -165,9 +165,9 @@ class Names(NamesHandler):
 
 
 def _since(mark: str | None, held: NamesList) -> int | None:
-    """How many `changes` of `held` the answer with `mark` had seen; None for no answer of it."""
-    list_id, _, changes = (mark or "").partition(".")
-    return int(changes) if list_id == str(held.id) and changes.isdecimal() else None
+    """How many tables of `held` the answer with `mark` had seen; None for no answer of it."""
+    list_id, _, filled = (mark or "").partition(".")
+    return int(filled) if list_id == str(held.id) and filled.isdecimal() else None
 
 
 def _shown(table: KeptTable) -> dict[str, Any]:

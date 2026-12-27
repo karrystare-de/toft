@@ -2,15 +2,16 @@
 // Ctrl+Space. That comes before all: what is typed comes out as it was typed. So a list that opens by itself
 // has nothing marked, and Enter is a line end and Tab leaves the box, until an arrow or Ctrl+Space marks a
 // name. While an input method makes a word there is no list; it opens as the word is put in. It asks nobody
-// for anything: the page says what it knows (`knows`).
+// for names: the page says what it knows (`knows`). At the dot of a table whose columns nobody has read it
+// says so to the page (`wanting`), and shows them as they come.
 import { isolateHistory } from '@codemirror/commands'
-import { type EditorState, Prec, StateEffect, StateField, type Transaction } from '@codemirror/state'
+import { type EditorState, type Extension, Prec, StateEffect, StateField, type Transaction } from '@codemirror/state'
 import { type Command, EditorView, keymap, showTooltip, type Tooltip } from '@codemirror/view'
 import { sending } from './box'
 import { spend } from './held'
 import { drawing, type Listed, saysOf, turned } from './listbox'
 import { folded } from '../marks'
-import { type Known, namesAt, type Offer } from './names'
+import { type Known, namesAt, type Offer, type ProfileTable } from './names'
 import { read, writtenFor } from './sql'
 import { COLOURED_MAX } from './tokens'
 
@@ -28,6 +29,8 @@ interface List extends Listed {
   typed: string
   /** Whether its reader asked for it: its first name is marked then, whatever is typed on. */
   asked: boolean
+  /** The table whose columns it is to have, which nobody has read: it has no rows until then. */
+  wants?: ProfileTable
 }
 interface Now {
   list: List | null
@@ -64,7 +67,12 @@ function listAt(state: EditorState, asked: boolean): List | null {
   const { main } = state.selection
   const { engine, statements, tokens } = state.field(read)
   if (!main.empty || !statements) return null
-  const found = namesAt({ sql: state.doc.toString(), engine, tokens, statements }, main.head, state.field(known), asked)
+  const all = state.field(known)
+  const found = namesAt({ sql: state.doc.toString(), engine, tokens, statements }, main.head, all, asked)
+  if (found?.wants) {
+    const { from, to, wants } = found
+    return { from, to, typed: folded(found.typed), offers: [], rows: [], at: -1, asked, wants, foot: all.unread?.(wants) ?? `Nobody has read the columns of ${wants.name}` }
+  }
   return found && listed(found.offers, asked ? 0 : -1, { from: found.from, to: found.to, typed: folded(found.typed), asked }, found.says)
 }
 /** Whether what stands from `from` to the cursor is one word, that is typed on. */
@@ -87,7 +95,7 @@ function after({ list, shut }: Now, { changes, isUserEvent, state }: Pick<Transa
 /** The list with the names that are known now, and the same one marked. */
 function again(was: List, state: EditorState): List | null {
   const now = listAt(state, was.asked)
-  if (!now) return null
+  if (!now || was.wants) return now
   const marked = was.offers[was.at]?.text
   const at = marked === undefined ? -1 : now.offers.slice(0, MOST).findIndex(({ text }) => text === marked)
   return { ...now, at, foot: at < 0 === now.at < 0 ? now.foot : listed(now.offers, at, now).foot }
@@ -105,7 +113,7 @@ const names = StateField.define<Now>({
       else if (effect.is(puts)) now = { ...now, made: -1, ...(now.made === state.selection.main.head && !isWord(state, now.shut) && { list: listAt(state, false) }) }
       else if (effect.is(sending) || effect.is(writtenFor)) now = { ...now, list: null }
       else if (effect.is(turns) && now.list) now = { ...now, list: listed(now.list.offers, effect.value, now.list) }
-      else if (effect.is(knows) && now.list?.rows.length) now = { ...now, list: again(now.list, state) }
+      else if (effect.is(knows) && (now.list?.rows.length || now.list?.wants)) now = { ...now, list: again(now.list, state) }
       else if (effect.is(asks)) {
         const { head } = state.selection.main
         const foot = state.field(read).statements ? NOTHING : TOO_LONG
@@ -141,7 +149,7 @@ const turn = (by: number): Command => (view) => {
   view.dispatch({ effects: turns.of(turned(list.at, by, list.rows.length)) })
   return true
 }
-const ask: Command = (view) => {
+export const ask: Command = (view) => {
   if (view.state.readOnly) return false
   view.dispatch({ effects: asks.of(null) })
   return true
@@ -165,4 +173,12 @@ const left = EditorView.domEventObservers({
 const tooltip = ({ from }: List): Tooltip => ({ pos: from, create, above: false, arrow: false })
 const create = drawing({ id: ID, label: 'Names', now: listOf, take })
 
+/** Tell the page which table's columns the list is to have: once as it comes to that table, and each time its
+ * reader asks for it (`asked`). */
+export const wanting = (tell: (table: ProfileTable, asked: boolean) => void): Extension => EditorView.updateListener.of(({ startState, state, transactions }) => {
+  const { wants } = listOf(state) ?? {}
+  if (!wants) return
+  const asked = transactions.some(({ effects }) => effects.some((effect) => effect.is(asks)))
+  if (asked || wants.number !== listOf(startState)?.wants?.number) tell(wants, asked)
+})
 export const offers = [known, names, keys, left]

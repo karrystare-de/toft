@@ -11,7 +11,7 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import BindFields from './BindFields.vue'
 import type { Sent } from './binds'
-import { givenOf, remember, SIZES } from './given'
+import { givenOf, pickedOf, remember, SIZES } from './given'
 import type { Profile, Remembered } from './shapes'
 
 const props = defineProps<{
@@ -35,9 +35,7 @@ const props = defineProps<{
 const emit = defineEmits<{ run: [given: { profile: string; size: number; binds: Sent[] }] }>()
 
 const given = givenOf(props.level, props.query, props.ran)
-/** The profile that was picked, by hand or by the run before; the first one while none was. One that
- * is not offered any more has no other take its place: it may be of another database. */
-const profile = computed(() => props.profiles.find(({ name }) => name === given.profile) ?? (given.profile ? undefined : props.profiles[0]))
+const profile = computed(() => pickedOf(given, props.profiles))
 /** Keep it with the query, for its next page. An archived tenant takes no change: this page has it. */
 const keep = () => { if (!notActive(props.level)) void remember(props.level, props.query, props.binds) }
 function pick(name: string): void {

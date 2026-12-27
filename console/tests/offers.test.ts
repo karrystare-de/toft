@@ -3,7 +3,7 @@
 import type { EditorView } from '@codemirror/view'
 import { describe, expect, it, vi } from 'vitest'
 import type { Opening } from '../src/editor/editor'
-import type { Known } from '../src/editor/names'
+import type { Known, ProfileTable } from '../src/editor/names'
 import { editorNow, now, opened, pressIn, putIn, typeIn, useEditors } from './hands'
 
 useEditors()
@@ -125,7 +125,7 @@ describe('the list opens', () => {
     pressIn(view, 'Ctrl+Space')
     const types = () => rows(view).map((row) => row.lastChild?.textContent)
     const was = types()
-    editorNow()?.names({ ...LAKES, tables: LAKES.tables.map((table) => ({ ...table, columns: table.columns.map(([name]) => [name, 'VARCHAR'] as const) })) })
+    editorNow()?.names({ ...LAKES, tables: LAKES.tables.map((table) => ({ ...table, columns: (table.columns ?? []).map(([name]) => [name, 'VARCHAR'] as const) })) })
     expect([was.length, new Set(was).has('VARCHAR'), types()]).toEqual([4, false, ['VARCHAR', 'VARCHAR', 'VARCHAR', 'VARCHAR']])
   })
   it('brings the marked row into sight', () => {
@@ -425,6 +425,64 @@ describe('names that come while it is open', () => {
     expect(list(view)).toBeNull()
     await typeIn(view, 'l')
     expect(list(view)).toBeNull()
+  })
+})
+
+describe('at the dot of a table whose columns nobody has read', () => {
+  const LINES: ProfileTable = { number: 7, schema: null, own: true, name: 'LINES', type: 'table', columns: null }
+  const ORDERS: ProfileTable = { ...LINES, number: 8, name: 'ORDERS' }
+  const none: Known = { tables: [LINES, ORDERS], binds: [], last: [], unread: ({ name }) => `Reading the columns of ${name}…` }
+  const read: Known = { ...none, tables: [{ ...LINES, columns: [['LINE_ID', 'NUMBER'], ['AMOUNT', 'NUMBER']] }, ORDERS] }
+  function waiting(text: string) {
+    const wants = vi.fn()
+    return { wants, view: box(text, { engine: 'oracle', known: none, wants }) }
+  }
+  it('the page is asked for them once, and the list says so and has them as they come', async () => {
+    const { view, wants } = waiting('select l¦ from lines l')
+    await typeIn(view, '.')
+    expect([wants.mock.calls, foot(view), offered(view)]).toEqual([[[LINES, false]], 'Reading the columns of LINES…', []])
+    expect(list(view)?.querySelector('[role=status]')?.textContent).toBe('Reading the columns of LINES…')
+    await typeIn(view, 'li')
+    expect([wants.mock.calls.length, foot(view)]).toEqual([1, 'Reading the columns of LINES…'])
+    editorNow()?.names(read)
+    expect([offered(view), marked(view), now(view)]).toEqual([['LINE_ID'], null, 'select l.li¦ from lines l'])
+    expect(wants).toHaveBeenCalledOnce()
+  })
+  it('Ctrl+Space asks again each time, and marks the first as they come', () => {
+    const { view, wants } = waiting('select l.¦ from lines l')
+    expect(wants).not.toHaveBeenCalled() // a cursor that stands there asks for nothing
+    pressIn(view, 'Ctrl+Space')
+    pressIn(view, 'Ctrl+Space')
+    expect(wants.mock.calls).toEqual([[LINES, true], [LINES, true]])
+    editorNow()?.names(read)
+    expect([offered(view), marked(view)]).toEqual([['LINE_ID', 'AMOUNT'], 'LINE_ID'])
+  })
+  it('what the page says of them is said anew, and another table is another question', async () => {
+    const { view, wants } = waiting('select l¦ from lines l, orders o')
+    await typeIn(view, '.')
+    editorNow()?.names({ ...none, unread: () => 'They can’t be read' })
+    expect(foot(view)).toBe('They can’t be read')
+    await typeIn(view, 'x, o.')
+    expect(wants.mock.calls).toEqual([[LINES, false], [ORDERS, false]])
+  })
+  it('its keys are those of the text, and Esc closes it: what comes then opens nothing', async () => {
+    const { view } = waiting('select l¦ from lines l')
+    await typeIn(view, '.')
+    expect(pressIn(view, 'Tab')).toBe(false)
+    expect(pressIn(view, 'Escape')).toBe(true)
+    editorNow()?.names(read)
+    expect(list(view)).toBeNull()
+  })
+  it('one that fits nothing that was typed meanwhile closes it', async () => {
+    const { view } = waiting('select l¦ from lines l')
+    await typeIn(view, '.xyz')
+    editorNow()?.names(read)
+    expect(list(view)).toBeNull()
+  })
+  it('the page may ask for it itself, once it was told that it may', () => {
+    const { view, wants } = waiting('select l.¦ from lines l')
+    editorNow()?.offer()
+    expect([foot(view), wants.mock.calls]).toEqual(['Reading the columns of LINES…', [[LINES, true]]])
   })
 })
 

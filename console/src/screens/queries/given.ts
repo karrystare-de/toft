@@ -42,6 +42,10 @@ function find(level: string, id: string, run: Remembered | null): One {
 }
 /** What the query's runs were given last: by this page, else as `run` has it. */
 export const givenOf = (level: string, id: string, run: Remembered | null): Given => find(level, id, run).given
+/** The profile that was picked, by hand or by the run before; the first one while none was. One that is not
+ * offered any more has no other take its place: it may be of another database. */
+export const pickedOf = <T extends { name: string }>(given: Given, profiles: readonly T[]): T | undefined =>
+  profiles.find(({ name }) => name === given.profile) ?? (given.profile ? undefined : profiles[0])
 /** Have a field for each bind, typed as it was last. */
 export function fieldsFor(level: string, id: string, names: string[]): void {
   const { given, kinds } = find(level, id, null)

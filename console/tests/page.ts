@@ -68,6 +68,9 @@ export const START = {
 const NO_RUNS = { runs: [], more: false, warnings: [] }
 const NO_COUNTS = { counts: [{ filter: 'total', value: null, runs: 0 }], warnings: [] }
 
+/** The names of a profile's tables, of which none were loaded. */
+export const NO_NAMES = { state: 'none', count: 0, loaded_at: null, more: false, mark: null, whole: true, tables: [], loading: null, warnings: [] }
+
 /** Tuesday 22 December 2026, with no log on any day. */
 export const TODAY = {
   today: '2026-12-22', day: '2026-12-22', id: null, title: null, status: null, restore_by: null, previous: null, next: null, read_only: false,
@@ -348,6 +351,7 @@ export class ShownPage {
     if (answer === undefined && name.endsWith('/backlinks')) answer = { sources: {} }
     if (answer === undefined && name.endsWith('/unlinked')) answer = { why: null, read_only: false, documents: [], more: false }
     if (answer === undefined && name.endsWith('/broken_links')) answer = { edit: -1, places: [], more: 0 }
+    if (answer === undefined && /^\/api\/levels\/[^/]+\/names\//.test(name)) answer = NO_NAMES
     if (answer === undefined && name.includes('/made-from/')) answer = { original: null }
     if (answer === undefined && name.includes('/initiatives/of/')) answer = { initiatives: [] }
     if (answer === undefined && name.startsWith('/api/global/levels/')) answer = NOTHING['/api/global']

@@ -4,6 +4,8 @@ import { computed, shallowRef, watch } from 'vue'
 import type { Column } from '../../editor/names'
 import type { Shown } from './rows'
 
+/** What a run says that names a table or a column that is not there. */
+export const NO_SUCH = new Set(['NO_SUCH_TABLE', 'NO_SUCH_COLUMN'])
 /** Those of what `shown` has, which came `from` a profile, while the box is `on` that: another database has
  * others. */
 export function useLastColumns(shown: () => Shown | null, from: () => string | undefined, on: () => string) {

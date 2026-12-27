@@ -27,8 +27,8 @@ import { arrive, held } from './held'
 import { goOn } from './lists'
 import { look, marked } from './look'
 import { slash } from './menu'
-import type { Known as Names } from './names'
-import { knows, offers } from './offers'
+import type { Known as Names, ProfileTable } from './names'
+import { ask, knows, offers, wanting } from './offers'
 import { peeking, type Peeks, unpeek } from './peek'
 import { picked, words } from './picked'
 import { preview } from './preview'
@@ -82,6 +82,8 @@ export interface Editor {
   written: (engine: string) => void
   /** Say which names there are to offer in SQL, besides its words (`offers.ts`). */
   names: (known: Names) => void
+  /** Offer what may stand at the cursor, as Ctrl+Space does. */
+  offer: () => void
   /** What a run would send now. */
   part: () => Part
   /** Remember that `part` is sent, for `wrong`; the word that was wrong before is no longer. */
@@ -104,6 +106,9 @@ export interface Opening {
   /** Hears what a run of the SQL would send, as the cursor moves; null when that is nothing, or the
    * text is too long to say so at each step: then a step is undefined. Without it nothing here is run. */
   chooses?: (now: Chosen | null | undefined) => void
+  /** Hears of which table the list of names is to have the columns, that nobody has read; `asked`: its reader
+   * asked for them. */
+  wants?: (table: ProfileTable, asked: boolean) => void
   readOnly: boolean
   place?: Place
   /** Where it opens without that (`starts.ts`). */
@@ -204,7 +209,7 @@ const tabDoes = (language: string, isFixed: boolean): string => {
   return isFixed ? 'Tab leaves the text' : 'Ctrl+Space offers names. Tab takes the marked one, else it leaves the text'
 }
 
-export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, start, moved, typed, untaken: missed, follow, naming, peeks, sees, takes, asks, copies, tasks, back, moves }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, wants, readOnly, place, start, moved, typed, untaken: missed, follow, naming, peeks, sees, takes, asks, copies, tasks, back, moves }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -220,7 +225,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       doc,
       selection: { anchor: cursor },
       extensions: [
-        exact(ends), history(), standing, language === 'sql' ? [words, sql(engine), sqlBox(!!chooses), offers, held] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], naming ? linkNames(naming) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies, tasks }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
+        exact(ends), history(), standing, language === 'sql' ? [words, sql(engine), sqlBox(!!chooses), offers, wants ? wanting(wants) : [], held] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], naming ? linkNames(naming) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies, tasks }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
         takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keymap.of(back ? [{ key: 'Mod-z', run: back }, { mac: 'Ctrl-z', run: back }] : []), keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
@@ -284,6 +289,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
     draw: (known) => { view.dispatch({ effects: draws.of(known) }) },
     written: (now) => { view.dispatch({ effects: writtenFor.of(now) }) },
     names: (known) => { view.dispatch({ effects: knows.of(known) }) },
+    offer: () => { ask(view) },
     part: () => partOf(view.state),
     sends: ({ from, to }) => { send(view, from, to) },
     wrong: (at) => markWrong(view, at),

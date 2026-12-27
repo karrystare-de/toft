@@ -37,10 +37,12 @@ import { useUses } from '../pipelines/uses'
 import MadeFrom from '../use/MadeFrom.vue'
 import UseHere from '../use/UseHere.vue'
 import type { Sent as Bind } from './binds'
-import { givenOf, namesGiven } from './given'
+import { givenOf, namesGiven, pickedOf } from './given'
 import { type Edit, editOf, type Keeper, type Left } from './keeper'
-import { useLastColumns } from './lastcolumns'
+import { NO_SUCH, useLastColumns } from './lastcolumns'
 import LeftText from './LeftText.vue'
+import NamesOf from './NamesOf.vue'
+import { useProfileNames } from './profilenames'
 import RenameQuery from './RenameQuery.vue'
 import ResultCard from './ResultCard.vue'
 import RevisionsTab from './RevisionsTab.vue'
@@ -48,6 +50,7 @@ import { everyRow, useRun } from './run'
 import RunCard from './RunCard.vue'
 import type { QueryAnswer } from './shapes'
 import { movedBy, type Sent, useToRun } from './torun'
+import { useYeses } from './yeses'
 
 const props = defineProps<{ level: string; name: string }>()
 const router = useRouter()
@@ -316,7 +319,16 @@ watch(() => query.value?.id, () => { asks.value = null })
 watch(() => shown.value?.error?.code, (code) => { if (code === 'QUERY_REPLACED') void now() })
 /** What the box offers besides SQL's own words and the names in the text. */
 const last = useLastColumns(() => shown.value, () => ranOn.value, () => gives.value?.profile ?? '')
-const names = computed<Known>(() => ({ tables: [], binds: gives.value ? namesGiven(gives.value) : [], last: last.value }))
+const profile = computed(() => (gives.value ? pickedOf(gives.value, page.value?.profiles ?? []) : undefined))
+/** A yes to production here is for its names alone: each run asks. */
+const yeses = useYeses(props.level, () => undefined, () => undefined)
+const own = useProfileNames(props.level, () => profile.value, yeses, false, () => sqlBox.value?.offer())
+const missed = computed(() => NO_SUCH.has(shown.value?.error?.code ?? '') && ranOn.value === profile.value?.name)
+const names = computed<Known>(() => ({ tables: own.tables.value, unread: own.says.value, binds: gives.value ? namesGiven(gives.value) : [], last: last.value }))
+const offers = computed(() => {
+  const its = own.offers.value
+  return last.value.length ? `${its ?? 'SQL words, the names in the text'}, and the columns of the last result` : its
+})
 const act = computed(() => {
   if (!sure.value) return 'Run'
   if (part.value) return part.value.picked ? 'Run the picked text' : `Run statement ${part.value.no}`
@@ -414,7 +426,9 @@ async function copyEdited(): Promise<void> {
               <KeyButton v-if="editing" act="compare" @press="pick({ tab: 'revisions', to: 'edited' })">See the change</KeyButton>
               <KeyButton v-if="editing || !isLatest" :act="editing ? 'keepVersion' : 'restore'" :look="editing ? 'main' : 'plain'" :unavailable="fixed" @press="save">{{ editing ? `Save as rev ${nextRev}` : `Make rev ${query.rev} the latest` }}</KeyButton>
             </div>
-            <SqlEditor ref="sqlBox" v-model="text" :label="`The SQL of ${visible(query.name)}`" :engine="query.engine" :read-only="readOnly" :runs="!personal" :known="names" :says="names.last.length ? 'SQL words, the names in the text, and the columns of the last result' : undefined" @chooses="hears" @to-rows="toRows" />
+            <SqlEditor ref="sqlBox" v-model="text" :label="`The SQL of ${visible(query.name)}`" :engine="query.engine" :read-only="readOnly" :runs="!personal" :known="names" :says="offers" @chooses="hears" @to-rows="toRows" @wants="own.wants">
+              <template v-if="profile" #names><NamesOf :level="level" :of="profile" :names="own" :yeses="yeses" :keyless="live" :missed="missed" /></template>
+            </SqlEditor>
             <p v-if="bindsIssue" class="problem"><SaidWords :text="bindsIssue.message" />. <SaidWords :text="bindsIssue.hint ?? ''" /></p>
             <ErrorBox v-if="saveFailure" :issue="saveFailure" />
           </section>

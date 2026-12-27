@@ -30,7 +30,7 @@ MIGRATIONS = (
         points_at TEXT NOT NULL,
         loaded_at TEXT NOT NULL,
         more INTEGER NOT NULL CHECK (more IN (0, 1)),
-        changes INTEGER NOT NULL DEFAULT 0
+        filled INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE tables (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -69,7 +69,7 @@ class Whose:
 
 @dataclass(frozen=True, kw_only=True)
 class NamesList:
-    """One profile's list. `more`: some tables were left out. `changes` counts the tables whose
+    """One profile's list. `more`: some tables were left out. `filled` counts the tables whose
     columns came since."""
 
     id: int
@@ -77,7 +77,7 @@ class NamesList:
     points_at: str
     loaded_at: str
     more: bool
-    changes: int
+    filled: int
 
     @classmethod
     def from_db(cls, **row: Any) -> NamesList:
@@ -118,7 +118,7 @@ class NamesCatalog(Catalog):
 
     def tables(self, list_id: int, since: int | None = None) -> list[KeptTable]:
         """The tables of a list, as they were read; with `since`, those alone whose columns came
-        after the list had so many `changes`."""
+        after the list had so many `filled`."""
         after, args = ("", ()) if since is None else (" AND changed > ?", (since,))
         return self.query(
             f"SELECT {_ALL} FROM tables WHERE list = ?{after} ORDER BY id",
@@ -160,14 +160,14 @@ class NamesCatalog(Catalog):
         """Keep the columns of table `number`; whether the list still has that table."""
         with self.transaction():
             changed = self.execute(
-                "UPDATE lists SET changes = changes + 1 WHERE id = ? AND EXISTS "
-                "(SELECT 1 FROM tables WHERE list = lists.id AND id = ?) RETURNING changes",
+                "UPDATE lists SET filled = filled + 1 WHERE id = ? AND EXISTS "
+                "(SELECT 1 FROM tables WHERE list = lists.id AND id = ?) RETURNING filled",
                 (list_id, number),
             )
             if changed:
                 self.execute(
                     "UPDATE tables SET columns = ?, changed = ? WHERE id = ?",
-                    (json.dumps(columns), changed[0]["changes"], number),
+                    (json.dumps(columns), changed[0]["filled"], number),
                 )
         return bool(changed)
 
