@@ -35,6 +35,8 @@ SQL_TEXT_ERRORS = frozenset({"ParserException", "BinderException", "CatalogExcep
 SANDBOX_ERROR = "PermissionException"  # DuckDB's, when the sandbox refuses an access
 _LOOK_S = 0.05  # how often a call that waits for a query looks for Ctrl-C
 _STOP_S = 10.0  # the longest wait for a query that was asked to stop
+_STACK = 8 * 2**20  # bytes, for the thread of a connection: what Linux gives every thread
+_STARTING = threading.Lock()
 SPILL_FOLDER = "duckdb"  # under the caller's temp folder: DuckDB's spill files
 # DuckDB's error kinds that hold no value themselves. A failure while a result streams
 # reaches the caller as Arrow's plain OSError whose text starts "<kind> Error: ..."; only a
@@ -47,6 +49,7 @@ _NO_ROOM = frozenset({"outofmemory", "io"})
 # how DuckDB says that `+ - * /` have no such types on their sides, and that a product of two
 # decimals would need more digits after the point than a decimal has
 _NO_CALCULATION = re.compile(r"""(?:argument types '|function call ")[-+*/]\(""")
+_TOO_DEEP = "Max expression depth limit"  # it says to raise that, which the sandbox refuses
 _TOO_FINE = "Needed scale "
 _TOO_LARGE = "Out of Range Error: Overflow in "  # of a calculation or a sum: the numbers follow
 NUMBER_OVERFLOW = "NUMBER_OVERFLOW"
@@ -291,6 +294,14 @@ def sql_error(
             message = raised.message + _of_rows(raised, look)
             return HandlerError(ErrorCategory.INVALID_INPUT, raised.code, message, raised.hint)
         sql = sql.replace(raised.sql, "error()")  # toft's words are no text of the query's to hide
+    if _TOO_DEEP in words:
+        return HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            SQL_ERROR,
+            "the query is nested deeper than the 1,000 levels that DuckDB reads, where each `+` or "
+            "`||` of a row of them is one",
+            "Write it with fewer brackets, calls and terms, or work it out in two queries.",
+        )
     if kind in SQL_TEXT_ERRORS:
         hint = calculation_hint(words)
         if hint is not None:  # every type `+` takes, a line each, says less than the hint
@@ -489,7 +500,7 @@ class Stoppable[C: Running]:
             target=_do_each, args=(self._jobs,), name="toft-duckdb", daemon=True
         )
         try:
-            start_thread(self._thread)
+            _start_deep(self._thread)
         except BaseException:  # Ctrl-C, before anyone has this to close it
             self._end_thread()
             raise
@@ -581,6 +592,18 @@ class Stoppable[C: Running]:
         self._jobs.put(None)
         if self._thread.is_alive():  # else it is over, or could not start
             self._thread.join(_STOP_S)
+
+
+def _start_deep(thread: threading.Thread) -> None:
+    """Start `thread` with room for a query of the 1,000 levels at which DuckDB refuses one: each
+    `+` of a row of them is a level. In the 2 MB that Windows gives a thread it ran out some 840
+    down, which ends the process and no error can tell of. Its own threads need no more."""
+    with _STARTING:  # the size is the whole process's: one that starts beside it may get it too
+        before = threading.stack_size(_STACK)
+        try:
+            start_thread(thread)
+        finally:
+            threading.stack_size(before)
 
 
 def _until(over: UnbrokenEvent) -> None:
