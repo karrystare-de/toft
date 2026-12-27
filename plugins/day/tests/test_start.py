@@ -14,10 +14,21 @@ import pytest
 from toft.artifacts.linked import Copies
 from toft.contracts import Status
 from toft.core.ages import stamp
-from toft.core.tenant import toft_home
+from toft.core.level_backup import Level
+from toft.core.tenant import read_tenants, toft_home
+from toft.dispatch import Outcome
+from toft.runs.latest import LatestRuns
+from toft.storage.browsing import Browse
 from toft.storage.handlers import ListScopes
-from toft.testing import MemorySecrets, add_profile, inline_session, tenant_command
+from toft.testing import (
+    MemorySecrets,
+    add_profile,
+    answer_prompts,
+    inline_session,
+    tenant_command,
+)
 from toft.vault import VaultConfig, portable
+from toft.vault.handlers import Test as ProfileTest
 from toft.vault.overview import Overview
 
 from .conftest import MODULES, damage, ok, refused, show
@@ -51,9 +62,9 @@ def test_an_empty_tenant_lacks_all_four_and_each_says_its_whole_command(s):
     ]
     assert (said["shows"], said["there"], said["total"]) == (True, 0, 4)
     assert [one["command"] for one in said["lines"]] == [
-        "toft --tenant t vault add NAME --platform oracle --tag dev",
-        "toft --tenant t storage create sales --kind lake",
-        "toft --tenant t use personal:NAME",
+        "toft --tenant t vault add",
+        "toft --tenant t storage create --kind lake",
+        "toft --tenant t use",
         "toft --tenant t backup create",
     ]
 
@@ -71,24 +82,59 @@ def test_a_profile_is_there_once_it_was_added_and_says_what_it_lacks(s):
     add_profile(s, "erp", "oracle", environment="dev", settings={"host": "db", "service_name": "x"})
     said = line(s, "profile")
     assert (said["state"], said["names"]) == ("there", ["erp (oracle, dev, no secret yet)"])
+    assert said["lacks"] == "erp: no secret yet"
     ok(s.dispatch("vault.edit", name="erp", secret="not a real one"))
-    assert line(s, "profile")["names"] == ["erp (oracle, dev)"]
-    add_profile(s, "bank", "postgres", secret="nor is this")
-    add_profile(s, "crm", "sftp", secret="nor this")
+    assert line(s, "profile")["names"] == ["erp (oracle, dev, never tested)"]
+    add_profile(s, "bank", "postgres")
+    add_profile(s, "crm", "sftp", secret="nor this", settings={"host": "db"})
     said = line(s, "profile")
-    assert (said["names"], said["total"]) == (["bank (postgres)", "crm (sftp)"], 3)
+    lacks = "no host, database, user or secret yet"
+    assert said["names"] == [f"bank (postgres, {lacks})", "crm (sftp, no user yet)"]
+    assert (said["total"], said["lacks"]) == (3, f"bank: {lacks}, and 2 more")
     assert "not a real one" not in json.dumps(start(s)) + json.dumps(show(s, "start"))
+
+
+def went_through(s: Any, monkeypatch: Any, *names: str) -> None:
+    """A test of each went through: what answers it is a stand-in."""
+    monkeypatch.setattr(ProfileTest, "on_handle", lambda self, request: Outcome())
+    for name in names:
+        ok(s.dispatch("vault.test", name=name))
+
+
+def test_a_profile_lacks_nothing_once_a_test_went_through(s, monkeypatch):
+    for name in ("bank", "crm", "erp"):
+        add_profile(s, name, "sqlite", settings={"path": "files:x.db"})
+    went_through(s, monkeypatch, "bank", "crm")
+    said = line(s, "profile")  # what is not ready is named, though it is the last by its name
+    assert said["names"] == ["erp (sqlite, never tested)", "bank (sqlite)"]
+    assert said["lacks"] == "erp: never tested"
+    went_through(s, monkeypatch, "erp")
+    said = line(s, "profile")
+    assert (said["names"], said["lacks"]) == (["bank (sqlite)", "crm (sqlite)"], None)
+    ok(s.dispatch("vault.edit", name="erp", settings={"path": "files:y.db"}))
+    assert line(s, "profile")["lacks"] == "erp: changed since its last test"
+
+
+def test_a_history_that_can_t_be_read_is_not_said_to_have_no_test(s, breaks, monkeypatch):
+    add_profile(s, "erp", "sqlite", settings={"path": "files:x.db"})
+    went_through(s, monkeypatch, "erp")
+    breaks(LatestRuns)
+    said = line(s, "profile")
+    assert said["state"] == "there"
+    assert said["lacks"] == "erp: whether a test went through can't be read"
 
 
 def test_a_profile_whose_secret_is_gone_or_whose_test_failed_says_so():
     secrets = MemorySecrets()
     config = VaultConfig(secret_store=secrets)
     with inline_session(modules=MODULES, vault=config) as s:
-        add_profile(s, "erp", "sftp", secret="not a real one")  # no host: nothing is connected to
+        at = {"host": "nobody.invalid", "user": "ann"}  # no such place: nothing is connected to
+        add_profile(s, "erp", "sftp", secret="not a real one", settings=at)
         assert s.dispatch("vault.test", name="erp").status is Status.FAILED
         assert line(s, "profile")["names"] == ["erp (sftp, its last test failed)"]
-        ok(s.dispatch("vault.edit", name="erp", settings={"username": "bo"}))
-        assert line(s, "profile")["names"] == ["erp (sftp)"]  # that test was of the one before
+        ok(s.dispatch("vault.edit", name="erp", settings={"user": "bo"}))
+        changed = "erp (sftp, changed since its last test)"  # that test was of the one before
+        assert line(s, "profile")["names"] == [changed]
         secrets.entries.clear()
         assert s.dispatch("vault.test", name="erp").status is Status.FAILED
         assert line(s, "profile")["names"] == ["erp (sftp, its secret is gone)"]
@@ -112,6 +158,34 @@ def test_a_lake_is_there_until_it_is_archived_and_says_whether_it_has_tables(s):
     assert line(s, "lake")["note"] is None
     ok(s.dispatch("storage.mark", scope="sales", status="archived"))
     assert line(s, "lake")["state"] == "missing"
+
+
+def folder_of(s: Any, scope: str) -> Path:
+    return Path(ok(s.dispatch("storage.path", scope=scope))["path"])
+
+
+def test_a_lake_whose_folder_is_gone_is_none_whatever_is_registered_in_it(s):
+    import pyarrow as pa
+
+    ok(s.dispatch("storage.create", scope="raw", kind="lake"))
+    ok(s.dispatch("dataset.write", pa.table({"id": [1]}), table="raw.orders"))
+    shutil.rmtree(folder_of(s, "raw"))
+    said = line(s, "lake")
+    assert (said["state"], said["names"], said["scope"]) == ("missing", [], "raw")
+    assert said["note"] == "the folder of the lake raw is gone"
+    assert start(s)["shows"] is True
+    ok(s.dispatch("storage.create", scope="sales", kind="lake", alias="s1"))
+    said = line(s, "lake")  # one that is there makes the line, and is the one it names
+    assert (said["state"], said["names"], said["total"]) == ("there", ["s1"], 1)
+    assert said["note"] == "the folder of the lake raw is gone"
+    assert said["scope"] is None
+
+
+def test_a_lake_that_nobody_may_look_into_is_neither_there_nor_missing(s, breaks):
+    ok(s.dispatch("storage.create", scope="raw", kind="lake"))
+    breaks(Browse, code="FOLDER_UNREADABLE")
+    said = s.dispatch("day.show", parts=["start"], wide=True).report["start"]["lines"][1]
+    assert said["state"] == "not_known"
 
 
 def test_what_came_from_personal_is_told_by_its_copies(s, personal):
@@ -162,6 +236,30 @@ def test_a_backup_that_lacks_something_does_not_count_and_says_so(s, backups):
     assert line(s, "backup")["state"] == "there", whole
 
 
+def test_a_backup_that_lost_a_part_does_not_count(s, backups):
+    (backups / back_up(s) / "files.jsonl").unlink()
+    said = line(s, "backup")
+    assert said["state"] == "missing"
+    assert said["note"] == "the last one is not whole: files.jsonl is gone from its folder"
+
+
+def test_a_backup_dated_later_than_now_does_not_count(s, backups):
+    changed(backups, back_up(s), made_at="2999-01-01T00:00:00.000+00:00")
+    said = line(s, "backup")
+    assert said["state"] == "missing"
+    assert said["note"] == "the last one is dated later than now, as a clock was wrong"
+    assert "BACKUP_OLD" in [one.code for one in s.dispatch("backup.doctor").warnings]  # as doctor
+    back_up(s)
+    assert line(s, "backup")["at"] < "2999"
+
+
+def test_a_backup_from_before_the_tenant_was_made_is_not_its_first(s, backups):
+    changed(backups, back_up(s), made_at="2020-01-01T00:00:00.000+00:00")
+    said = line(s, "backup")  # TOFT_HOME was begun again at the same place, say
+    assert said["state"] == "missing"
+    assert said["note"] == "the last one is from before this tenant was made"
+
+
 def test_what_a_restore_set_aside_is_no_backup(s, backups):
     name = back_up(s)
     ok(s.dispatch("backup.restore", name=name, passphrase=PASSPHRASE))
@@ -202,8 +300,29 @@ def test_a_backup_that_can_t_be_read_is_neither_there_nor_missing(s, backups):
     (backups / back_up(s) / "backup.json").write_text("{", encoding="utf-8")
     result = s.dispatch("day.show", parts=["start"], wide=True)
     assert result.report["start"]["lines"][3]["state"] == "not_known"
-    back_up(s)  # one that can be read settles it
-    assert line(s, "backup")["state"] == "there"
+    back_up(s)  # one that can be read settles it, and the other is told of beside it
+    result = s.dispatch("day.show", parts=["start"], wide=True)
+    said = result.report["start"]["lines"][3]
+    assert said["state"] == "there" and "backup.json can't be read" in said["note"]
+    assert result.status is Status.SUCCESS
+
+
+def test_a_restore_that_is_not_finished_is_no_word_on_the_backup(s, backups, monkeypatch):
+    ok(s.dispatch("backup.restore", name=back_up(s), passphrase=PASSPHRASE))
+    monkeypatch.setattr(Level, "unfinished", lambda self: "t-2026-12-01T0805")
+    assert [one.code for one in s.dispatch("backup.list").warnings] == ["RESTORE_UNFINISHED"]
+    said = line(s, "backup")
+    assert (said["state"], said["note"]) == ("there", None)
+
+
+def test_the_newest_of_several_is_the_one_whose_day_is_said(s, backups):
+    name = back_up(s)
+    newest = line(s, "backup")["at"]
+    made = next(one.created_at for one in read_tenants(toft_home()) if one.name == "t")
+    shutil.copytree(backups / name, backups / "t-2026-01-01T0805")
+    changed(backups, "t-2026-01-01T0805", made_at=made)  # the oldest that still counts
+    said = line(s, "backup")
+    assert (said["at"], said["total"]) == (newest, 2) and made < newest
 
 
 @pytest.mark.parametrize(
@@ -215,11 +334,18 @@ def test_a_line_that_can_t_be_read_says_so_and_the_others_stand(s, breaks, name,
     assert result.status is Status.PARTIAL and result.report["not_whole"] == ["start"]
     lines = {one["line"]: one for one in result.report["start"]["lines"]}
     assert lines[name]["state"] == "not_known"
-    assert lines[name]["why"] == "It can't be read. Mend it: toft doctor"
+    assert lines[name]["why"] == "it can't be read. Mend it: toft doctor"
     assert [one["state"] for key, one in lines.items() if key != name] == ["missing"] * 3
     assert result.report["start"]["shows"] is True
     (told,) = result.warnings
     assert told.code == "BROKEN" and str(told.hint).startswith("Mend it: toft doctor")
+
+
+def test_why_begins_with_a_name_as_it_is_written(s, backups):
+    name = back_up(s)
+    (backups / name / "backup.json").write_text("{", encoding="utf-8")
+    said = s.dispatch("day.show", parts=["start"], wide=True).report["start"]["lines"][3]
+    assert said["why"].startswith(f"{name}: ")
 
 
 def test_a_vault_that_is_damaged_is_not_an_empty_one(s):
@@ -260,6 +386,28 @@ def test_it_goes_when_all_four_are_there(s, personal, backups):
     assert start(s)["shows"] is True
 
 
+def test_it_shows_while_something_is_missing_and_not_for_what_can_t_be_told(
+    s, personal, backups, breaks
+):
+    everything(s, personal)
+    breaks(ListScopes)
+    said = dict(s.dispatch("day.show", parts=["start"], wide=True).report["start"])
+    assert (said["shows"], said["there"], said["total"]) == (False, 3, 4)
+    shutil.rmtree(backups)
+    said = dict(s.dispatch("day.show", parts=["start"], wide=True).report["start"])
+    assert (said["shows"], said["there"]) == (True, 2)
+
+
+def test_all_of_it_there_says_what_one_of_them_still_needs(s, personal, backups, monkeypatch):
+    everything(s, personal)
+    ok(s.dispatch("vault.archive", name="erp"))
+    add_profile(s, "crm", "sqlite", settings={"path": "files:x.db"})
+    said = "All of it is there. Still to do: crm: never tested"
+    assert show(s, "start")["start"]["hint"] == said
+    went_through(s, monkeypatch, "crm")
+    assert show(s, "start")["start"]["hint"] == "All of it is there."
+
+
 def test_personal_has_none(personal):
     issue = refused(personal.dispatch("day.show", parts=["start"]), "START_IN_TENANT")
     assert "toft --tenant NAME today start" in str(issue.hint)
@@ -284,8 +432,28 @@ def test_in_a_terminal_it_says_what_is_there_and_what_to_type(cli):
     assert code == 0
     for said in (
         "there: 1", "sales, no tables yet", "missing",
-        "\n    toft --tenant acme vault add NAME --platform oracle --tag dev\n",
-        "\n    toft --tenant acme use personal:NAME\n", "\n    toft --tenant acme backup create\n",
+        "\n    toft --tenant acme vault add\n", "\n    toft --tenant acme use\n",
+        "\n    toft --tenant acme backup create\n",
     ):  # fmt: skip
         assert said in out, (said, out)
     assert "storage create" not in out and "{" not in out
+
+
+@pytest.mark.parametrize(
+    ("typed", "asked"),
+    [
+        ("vault add", ["name", "platform"]),
+        ("storage create --kind lake", ["scope"]),
+        ("use", ["name"]),
+    ],
+)
+def test_what_it_shows_asks_for_a_name_and_makes_nothing_without_one(
+    cli, monkeypatch, typed, asked
+):
+    """What is copied from the card is pasted as it is."""
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": "")  # the profile's secret
+    prompts = answer_prompts(monkeypatch)
+    code, _, err = cli(*typed.split(), tty=True)
+    assert code != 0 and [one.split(" (")[0] for one in prompts] == asked, (prompts, err)
+    _, out, _ = cli("today", "start")
+    assert "there: 0" in out

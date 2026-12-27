@@ -4,16 +4,20 @@ its "Seen" change is one run each, with one undo."""
 
 from __future__ import annotations
 
+import sqlite3
 import threading
+import time
 
 import pytest
 
+from toft.console.screens import Asked
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory
+from toft.core.tenant import toft_home
 from toft.session import Session
 from toft_day.show import NAMED, PARTS
 
-from .conftest import failed, result, until
+from .conftest import FakeSession, failed, result, until
 
 ACME = "/api/levels/acme/"
 MINE = "/api/levels/personal/"
@@ -30,8 +34,8 @@ def test_each_part_is_read_by_itself_with_recording_off(start, part):
 
 START = {
     "shows": True, "there": 1, "total": 4,
-    "lines": [{"line": "profile", "state": "there", "names": ["erp (oracle, dev)"]},
-              {"line": "backup", "state": "not_known", "names": []}],
+    "lines": [{"line": "profile", "state": "there", "names": ["erp"], "lacks": "erp: never tested"},
+              {"line": "backup", "state": "not_known", "names": [], "lacks": None}],
 }  # fmt: skip
 
 
@@ -40,6 +44,7 @@ START = {
     [
         ({"kept": {}}, False),
         ({"kept": {"start": "away"}}, True),
+        ({"kept": {"start": "a later toft's word"}}, False),
         # what can't be read hides nothing
         (failed("artifacts.screen", "CATALOG_BUSY", ErrorCategory.CONFLICT), False),
     ],
@@ -58,8 +63,50 @@ def test_a_tenant_s_page_is_told_how_much_is_there_and_never_what(start):
     up = start({"day.show": said, "artifacts.screen": {"kept": {"start": "away"}}})
     said = up.browser.get(ACME + "today/start/counts")
     assert said.json() == {"shows": True, "there": 1, "total": 4, "put_away": True, "not_known": 1,
-                           "warnings": []}  # fmt: skip
+                           "lacking": 1, "warnings": []}  # fmt: skip
     assert "erp" not in said.text and "sales" not in said.text
+
+
+def test_a_dismissal_that_another_program_holds_up_is_not_waited_for(real):
+    """The card shows without it: what can't be read hides nothing."""
+    path = ACME + "today/start"
+    assert real.post(path, {"put_away": True}).status == 200
+    held = sqlite3.connect(toft_home() / "tenants/acme/catalogs/artifacts.sqlite")
+    held.execute("PRAGMA locking_mode = EXCLUSIVE")
+    waited = []
+    read = Asked.read
+
+    def timed(asked, operation, **params):
+        at = time.monotonic()
+        try:
+            return read(asked, operation, **params)
+        finally:
+            if operation == "artifacts.screen":
+                waited.append(time.monotonic() - at)
+
+    try:
+        held.execute("BEGIN EXCLUSIVE")
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(Asked, "read", timed)
+            assert real.get(path).json()["start"]["put_away"] is False
+    finally:
+        held.close()
+    assert len(waited) == 1 and waited[0] < 2  # and not the 5 s of a change
+    assert real.get(path).json()["start"]["put_away"] is True
+
+
+def test_what_a_tenant_s_page_asks_of_it_opens_no_session_there(start):
+    """Global has a page of each tenant, and looking at one is no work in it."""
+    opened = []
+
+    def session(level):
+        opened.append(level)
+        raise AssertionError("a session was opened")
+
+    reader = FakeSession("acme", {"day.show": {"start": START}, "artifacts.screen": {"kept": {}}})
+    up = start(open_session=session, open_reader=lambda level: reader)
+    assert up.browser.get(ACME + "today/start/counts").json()["there"] == 1
+    assert opened == []
 
 
 def test_a_toft_without_the_card_says_nothing_of_it(start):
@@ -88,33 +135,36 @@ def test_a_dismissal_says_plainly_what_it_wants(start, body):
     assert up.calls == []
 
 
-def test_a_part_that_waits_holds_up_no_other_part_and_no_other_call(start):
+@pytest.mark.parametrize("waiting", ["tasks", "start", "start/counts"])
+def test_a_part_that_waits_holds_up_no_other_part_and_no_other_call(start, waiting):
     """One catalog that is locked is waited for by the parts that read it alone."""
     locked, answers = threading.Event(), {}
 
     def said(session, **asked):
-        if asked["parts"] == ["tasks"]:
+        if asked["parts"] == [waiting.split("/")[0]]:
             locked.wait(60)
-        return _one_part({part: {} for part in PARTS}, **asked)
+        return _one_part({part: {} for part in PARTS} | {"start": START}, **asked)
 
-    up = start({"day.show": said, "docs.daily_line": {"at": "09:15"}})
+    kept = {"docs.daily_line": {"at": "09:15"}, "artifacts.screen": {"kept": {}}}
+    up = start({"day.show": said, **kept})
 
     def ask(path):
         answers[path] = up.browser.get(ACME + path).status
 
-    waits = threading.Thread(target=ask, args=("today/tasks",))
+    others = PARTS.keys() - {waiting}
+    waits = threading.Thread(target=ask, args=(f"today/{waiting}",))
     waits.start()
     try:
         until(lambda: any(one[1] == "day.show" for one in up.calls))
-        for part in PARTS.keys() - {"tasks"}:
+        for part in others:
             ask(f"today/{part}")
         line = up.browser.post(ACME + "today/line", {"text": "Restarted the slot"})
-        assert "today/tasks" not in answers
+        assert f"today/{waiting}" not in answers
     finally:
         locked.set()
         waits.join(60)
     assert line.status == 200
-    assert answers == {f"today/{part}": 200 for part in PARTS}
+    assert answers == {f"today/{part}": 200 for part in {*others, waiting}}
 
 
 def test_a_part_that_can_t_be_read_is_no_empty_one(start):

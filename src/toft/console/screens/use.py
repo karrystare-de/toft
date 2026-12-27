@@ -11,6 +11,7 @@ import dataclasses
 
 from toft.console.screens.base import MOST, Action, Asked, Report, Route
 from toft.core.errors import HandlerError
+from toft.core.search import folded_words
 
 USE = "tenant.use_here"
 # what is listed to pick from, in this order: a document is copied where it can be read first
@@ -62,24 +63,29 @@ def made_from(asked: Asked) -> Report:
 
 def theirs(asked: Asked) -> Report:
     """What of personal's a tenant can take from one list ("Pick from Personal" on its Today), each
-    with the newest copy that the tenant has of it."""
+    with the newest copy that the tenant has of it. With `words`, what has each of them in its type
+    or name, as the page itself narrows a list that has all (`more`: this one has not)."""
+    words = folded_words(str(asked.given.get("words") or ""))
     copies = asked.read("artifacts.copies", limit=MOST)["copies"]
     copy = {one["of"]: {key: one[key] for key in ("id", "name")} for one in reversed(copies)}
     rows: list[Report] = []
     more = False
     for type_ in LISTED:
+        name = " ".join(word for word in words if word not in type_) or None
         found = asked.read(
-            "artifacts.find", type=type_, level="personal", sort="name", limit=SHOWN + 1
-        )["artifacts"]
+            "artifacts.find", from_cli=False,
+            type=type_, level="personal", name=name, sort="name", limit=SHOWN + 1,
+        )["artifacts"]  # fmt: skip
         more = more or len(found) > SHOWN
         for one in found[:SHOWN]:
             its = {key: one[key] for key in ("id", "type", "name")}
             rows.append({**its, "copy": copy.get(one["id"])})
+    asked.warnings = list(dict.fromkeys(asked.warnings))  # each type says why it has none
     return {"theirs": rows, "more": more}
 
 
 ROUTES = (
-    Route("GET", "use/theirs", theirs),
+    Route("GET", "use/theirs", theirs, takes=("words",)),
     Route("POST", "use/look", look, takes=("of", "to")),
     Route("POST", "use", copy, takes=("of", "to")),
     Route("GET", "made-from/{id}", made_from),

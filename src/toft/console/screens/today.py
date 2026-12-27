@@ -51,9 +51,11 @@ def start_counts(asked: Asked) -> Report:
     if card is None:
         return {}
     asked.warnings = []  # each may name something of the level; `not_known` counts them
-    unknown = sum(line["state"] == "not_known" for line in card["lines"])
-    return {**{key: card[key] for key in ("shows", "there", "total", "put_away")},
-            "not_known": unknown}  # fmt: skip
+    return {
+        **{key: card[key] for key in ("shows", "there", "total", "put_away")},
+        "not_known": sum(line["state"] == "not_known" for line in card["lines"]),
+        "lacking": sum(line["lacks"] is not None for line in card["lines"]),
+    }
 
 
 def put_away(asked: Action) -> Report:
@@ -119,7 +121,7 @@ def line(asked: Action) -> Report:
 ROUTES = (
     Route("GET", "today/counts", counts, opens=False),
     Route("GET", "today/start", start, apart=True),
-    Route("GET", "today/start/counts", start_counts, opens=False),
+    Route("GET", "today/start/counts", start_counts, apart=True),  # it looks into folders too
     Route("POST", "today/start", put_away, takes=("put_away",)),
     Route("GET", "today/{part}", part, apart=True),
     Route("POST", "today/visit", visit, takes=("at",)),

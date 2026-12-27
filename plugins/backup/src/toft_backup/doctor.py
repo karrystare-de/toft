@@ -58,7 +58,7 @@ class Doctor(BackupHandler):
         archived = self.archived_at()
         until = archived or now()
         mine = level.made_here(backups, now())
-        whole = next((b for b in mine if b.manifest.whole), None)
+        whole = next((b for b in mine if b.whole), None)
         if whole is not None and _age(whole, until) <= timedelta(days=self.config.old_days):
             return
         lacking = mine[: mine.index(whole)] if whole is not None else mine
@@ -100,13 +100,16 @@ def _age(backup: Backup, until: datetime) -> timedelta:
 
 
 def _lacks(lacking: Sequence[Backup], whole: Backup | None) -> str:
-    """The backups after the newest `whole` one, and the first thing that the newest left out."""
+    """The backups after the newest `whole` one, and the first thing that the newest left out, or
+    that is gone from it."""
     if not lacking:
         return ""
     one = len(lacking) == 1
     made = "1 was made that lacks" if one else f"{len(lacking)} were made that lack"
     left = lacking[0].manifest.left_out
     named = f": {lacking[0].name} left out {left[0].path} ({left[0].why})" if left else ""
+    if lacking[0].gone:
+        named = f": {lacking[0].gone[0]} is gone from {lacking[0].name}"
     return f"; {'since then ' if whole is not None else ''}{made} something{named}"
 
 

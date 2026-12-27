@@ -103,7 +103,8 @@ class List(BackupHandler):
     """List the level's backups, newest first: when each was made, its size and what it holds.
 
     One marked `replaced` is the level as it was before a restore. One that is not `whole` lacks
-    a file the backup could not copy."""
+    a file the backup could not copy (`left_out`), or its folder no more has all that was put into
+    it (`gone`). `ahead`: it is dated later than now, so a clock was wrong."""
 
     name = "backup.list"
     reads_only = True
@@ -120,8 +121,10 @@ class List(BackupHandler):
             "secrets": int,
             "whole": bool,
             "left_out": int,
+            "gone": str,
             "replaced": bool,
             "elsewhere": bool,
+            "ahead": bool,
         }
     }
 
