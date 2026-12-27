@@ -41,12 +41,12 @@ from toft.artifacts.fields import NAME_MAX, invalid
 from toft.artifacts.levels import Levels
 from toft.artifacts.reads import Read
 from toft.contracts import Issue
+from toft.core import descriptions
 from toft.core.descriptions import looks_secret, one_line
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id
 from toft.core.params import FieldInfo, Params, describe
 from toft.core.personal import personal_part, refuse_change
-from toft.core.redact import unmistakable_credentials
 from toft.dispatch import Request
 from toft.dispatch.named import ranges
 from toft.dispatch.writing import Writing, follows, goes_over, is_late
@@ -295,26 +295,16 @@ def without_credentials(texts: Texts) -> tuple[Texts, LeftOut | None]:
     lines, whole = {}, []
     for name, text in texts.items():
         if isinstance(text, list):
-            held, left = any(looks_secret(one) for one in text), text
+            left = None if any(looks_secret(one) for one in text) else text
         else:
-            each, out = text.split("\n"), _lines_with_one(text)
-            left = "\n".join(line for n, line in enumerate(each, 1) if n not in out)
-            held = looks_secret(left) or bool(out and not left.strip())
-            if out and not held:
-                lines[name] = tuple(out)
-        if held:
+            left, out = descriptions.without_credentials(text)
+            if out:
+                lines[name] = out
+        if left is None:
             whole.append(name)
         else:
             rest[name] = left
     return rest, LeftOut(lines, tuple(whole)) if lines or whole else None
-
-
-def _lines_with_one(text: str) -> list[int]:
-    """The lines of `text`, from 1, that a credential stands on: a private key has several."""
-    lines = {n for n, line in enumerate(text.split("\n"), 1) if looks_secret(line)}
-    for start, end in unmistakable_credentials(text):
-        lines.update(range(text.count("\n", 0, start) + 1, text.count("\n", 0, end) + 2))
-    return sorted(lines)
 
 
 def _late(row: DraftRow) -> Issue:

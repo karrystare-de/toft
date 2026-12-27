@@ -269,6 +269,13 @@ def test_another_open_session_is_named_and_nothing_changes(filled, name):
     ok(restore(filled, name))
 
 
+def test_a_session_that_no_list_has_may_be_the_capture_windows(filled, name):
+    """Its owner sees a window, and no session: `toft.capture.work` records none."""
+    with Session("t", record=False):
+        error = failed(restore(filled, name), "LEVEL_IN_USE")
+    assert "If toft's capture window is open, close it (Esc)." in error.hint
+
+
 @pytest.mark.parametrize(
     ("mine", "fix"), [(True, "on the page that started it"), (False, "own Backups page")]
 )

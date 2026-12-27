@@ -9,11 +9,14 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
+from toft.capture import command as capture
 from toft.cli.doctor import doctor
 from toft.cli.flags import GLOBALS, HELP, add_globals
 from toft.cli.scripts import SCRIPTS, SHELLS, unix_lines
 from toft.console import command as console
+from toft.contracts import ExecutionResult
 from toft.dispatch import OperationInfo
 
 
@@ -80,9 +83,31 @@ _BY_NAME = {c.name: c for c in TOP_COMMANDS}
 SHORT = {
     "use": "tenant.use_here",
     "today": "day.show",
-    "capture": "inbox.capture",
+    capture.COMMAND: "inbox.capture",
     "log": "docs.daily_line",
 }
+
+
+class Beside(Protocol):
+    """What a short word takes beside its operation's params, and does itself."""
+
+    FLAGS: Sequence[str]
+
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None: ...
+
+    def run(
+        self, args: argparse.Namespace, given: Sequence[str]
+    ) -> tuple[ExecutionResult, str] | None:
+        """Its result, and what to say of it in a terminal; None when the arguments are the
+        operation's own. `given` are the params that were typed. Raises HandlerError."""
+        ...
+
+    def offered(self, before: str | None) -> list[str]:
+        """What Tab offers after the word `before`, when that is a flag of its own."""
+        ...
+
+
+BESIDE: dict[str, Beside] = {capture.COMMAND: capture}
 # an operation typed with nothing after it, and the look that this stands for: `toft storage trash`
 # shows the trash, as `toft storage trash SCOPE` puts something in it
 ALONE = {"storage.trash": "storage.trash_list"}

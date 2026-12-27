@@ -33,6 +33,7 @@ uv run toft runs list --failed              # what ran, newest first: src/toft/r
 uv run toft today                           # tasks due, today's log, what runs and what failed
 uv run toft today --standup                 # done, in progress, waiting and next, as lines to paste
 uv run toft capture "Ask Bo about the lock" # a thought into the Inbox: plugins/inbox/README.md
+uv run toft capture --window                # the same in a small window: src/toft/capture/README.md
 uv run toft log "Restarted the slot"        # a line in today's daily log
 uv run toft doctor                          # every module's doctor: each finding with its fix
 uv run toft --json tenant show acme         # the result contract, for scripts

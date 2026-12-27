@@ -49,6 +49,21 @@ def interactive() -> bool:
     return not _elsewhere.get() and is_terminal(sys.stdin) and is_terminal(sys.stderr)
 
 
+def is_seen() -> bool:
+    """Whether somebody can see the terminal that `interactive` found. Windows gives a program a
+    console also where nobody looks: for Task Scheduler, a service, or one that was started
+    hidden. A terminal's own (Windows Terminal, VS Code, SSH) is hidden too, behind the terminal,
+    and says so by its kind. True wherever that can't be told, and on Linux and macOS: what runs
+    by itself has no terminal there."""
+    if sys.platform != "win32":
+        return True
+    kind, is_shown = _console_window()
+    return kind == _BEHIND_A_TERMINAL or (is_shown and _is_on_a_screen())
+
+
+_BEHIND_A_TERMINAL = "PseudoConsoleWindow"
+
+
 def ask(question: str) -> str:
     """Ask on stderr, read the answer from stdin: stdout stays the result's."""
     print(question, end="", file=sys.stderr, flush=True)
@@ -89,6 +104,35 @@ def hidden_lines() -> Iterator[Callable[[str], str]]:
         yield read
     finally:
         termios.tcsetattr(fd, termios.TCSAFLUSH, before)
+
+
+def _console_window() -> tuple[str, bool]:
+    """The kind of this process's console window, and whether it shows; `("", False)` when it was
+    started without one (`CREATE_NO_WINDOW`)."""
+    import ctypes
+
+    kernel32, user32 = ctypes.WinDLL("kernel32"), ctypes.WinDLL("user32")
+    kernel32.GetConsoleWindow.restype = ctypes.c_void_p
+    window = ctypes.c_void_p(kernel32.GetConsoleWindow())
+    if not window:
+        return "", False
+    name = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(window, name, len(name))
+    return name.value, bool(user32.IsWindowVisible(window))
+
+
+def _is_on_a_screen() -> bool:
+    """Whether this process's windows are on somebody's screen: a service's, and those of a task
+    that runs whether its user is logged on or not, show on none."""
+    import ctypes
+
+    user32 = ctypes.WinDLL("user32")
+    user32.GetProcessWindowStation.restype = ctypes.c_void_p
+    flags = (ctypes.c_uint32 * 3)()  # fInherit, fReserved, dwFlags
+    station = ctypes.c_void_p(user32.GetProcessWindowStation())
+    if not user32.GetUserObjectInformationW(station, 1, flags, 12, None):  # UOI_FLAGS
+        return True
+    return bool(flags[2] & 1)  # WSF_VISIBLE
 
 
 def _is_console(fd: int) -> bool:
