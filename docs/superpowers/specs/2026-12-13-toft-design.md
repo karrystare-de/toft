@@ -9532,10 +9532,10 @@ of the Scratch page and of a query's page, for the profile that is picked there.
   that the name may be gone, beside the button that loads them again.
 - **Any page finds the load that runs,** also one that another tab started or that went on through a reload. One
   that a terminal made shows within 30 seconds.
-- **20,000 tables** *(measured in Edge, on an SQLite file)*: a load takes 1.9 s; the page's answer is 2.2 MB and
-  takes 0.25 s once, and 0.02 s each time after, when it only says that they are the same. A letter takes 11 to 15 ms
-  where a table is wanted, against 3 ms with no names, and 25 to 35 ms against 8 to 17 in a text of 70,000 letters. The
-  catalog is 0.9 MB, and would be 41 MB if the 40 columns of every table had been read. The page has all names, so
+- **20,000 tables** *(measured in Edge, on an SQLite file)*: a load takes 1.6 s; the page's answer is 2.2 MB and
+  takes 0.25 s once, and 0.02 s each time after, when it only says that they are the same. A letter takes 10 to 17 ms
+  where a table is wanted, against 3 ms with no names, and 28 to 42 ms against 10 to 13 in a text of 70,000 letters. The
+  catalog is 1.0 MB, and would be 41 MB if the 40 columns of every table had been read. The page has all names, so
   no letter waits for the server; it makes the offers of a list once.
 - **At Personal** the line says that Personal keeps none, and there is no button that could only refuse.
 
