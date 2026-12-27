@@ -247,7 +247,7 @@ describe('a form that was opened from another page', () => {
     await arrive()
     expect([at(), window.history.state?.position]).toEqual(['/l/acme/runs', other.from])
   })
-  it('and nothing leads back from a form that its reader opened there by hand, as the first did not come', async () => {
+  it.each(['its key', 'a click'])('and nothing leads back from a form that its reader opened there by hand, with %s, as the first did not come', async (how) => {
     let form: unknown = refused(500, 'LEVEL_BUSY', 'the level is busy', 'Try again.')
     const page = await box('/l/acme/runs', { ...FORMS, ...SAMPLES.runs?.answers, ...SAMPLES.tasks?.answers, [`${LEVEL}/commands/work.create`]: () => form })
     await look(page, 'new task')
@@ -255,7 +255,8 @@ describe('a form that was opened from another page', () => {
     await arrive()
     expect([at(), page.all('main dialog').length]).toEqual(['/l/acme/tasks', 0])
     form = FORMS[`${LEVEL}/commands/work.create`]
-    await page.press('Alt+N')
+    if (how === 'a click') await page.click(page.button('New task…'))
+    else await page.press('Alt+N')
     await arrive()
     expect(page.all('main dialog')).toHaveLength(1)
     await page.press('Escape')
