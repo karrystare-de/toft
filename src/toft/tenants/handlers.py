@@ -178,8 +178,9 @@ class Create(_TenantHandler):
 
 
 class ListTenants(_TenantHandler):
-    """List the tenants by their numbers, personal first, and mark the current one. It warns of one
-    whose folder is gone."""
+    """List the tenants by their numbers, personal first, and mark the current one.
+
+    It warns of each whose folder is gone, as `tenant.show` does."""
 
     name = "tenant.list"
     params_cls = Params

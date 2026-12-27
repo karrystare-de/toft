@@ -20,6 +20,7 @@ def stored(catalog: LookupCatalog, name: str) -> tuple[str, str]:
 
 def test_the_catalog_keeps_tags_sorted_once_each_and_none_as_an_empty_list():
     tenant = TenantContext.at(toft_home(), "t")
+    (tenant.root / "catalogs").mkdir(parents=True)
     with LookupCatalog.for_tenant(tenant) as catalog:
         row = catalog.put("fx", '{"704": "VND"}', ("iso", "fx", "iso"), None)
         assert row.tags == ("fx", "iso") and row.value_json == '{"704": "VND"}'
