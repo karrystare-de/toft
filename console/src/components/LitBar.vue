@@ -26,15 +26,15 @@ const said = computed(() => {
   return `The line it was found by is not there any more, or was changed since: ${count ? `these words stand in ${places}` : 'none of these words is in the text now'}`
 })
 const close = () => emit('close')
-useKey(() => (props.isUnder ? undefined : 'cancel'), close, { does: () => 'Put out what is lit', spare: true, aside: true })
+useKey(() => (props.isUnder ? undefined : 'cancel'), close, { does: () => 'Put them out', spare: true, aside: true })
 </script>
 
 <template>
-  <div class="lit-bar row" role="search" aria-label="Found by">
+  <div class="lit-bar row" role="group" aria-label="Found by">
     <span class="lit-text">Found by “{{ visible(text) }}”</span>
     <span class="small grow" role="status">{{ said }}</span>
     <KeyButton act="findBack" small :unavailable="lit.count ? null : 'There is no place to go to'" @press="emit('step', -1)">Previous match</KeyButton>
     <KeyButton act="findNext" small :unavailable="lit.count ? null : 'There is no place to go to'" @press="emit('step', 1)">Next match</KeyButton>
-    <KeyButton alike small @press="close">Close <KeyHint keys="Escape" /></KeyButton>
+    <KeyButton alike small @press="close">Put them out <KeyHint keys="Escape" /></KeyButton>
   </div>
 </template>

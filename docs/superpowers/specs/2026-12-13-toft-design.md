@@ -8737,7 +8737,7 @@ place where every button registers its key. The keys it replaces are gone the sa
 | Walk a list | Down from the filter, then Up and Down |
 | Open a row; in a tab; beside | Enter; Ctrl+Enter; Alt+Enter |
 | Tick a row | Space (on the board it picks a card up) |
-| Find inside this page | Ctrl+F: the browser's own, but in rows and in a log, which find in all that they have |
+| Find inside this page | Ctrl+F: into the text of a document, a design, a day's log or a template, wherever the focus is; in rows and in a run's log it finds in all that they have; elsewhere it is the browser's own |
 | Do it: run, save a form | Ctrl+Enter |
 | Run or run again, from a page | Alt+R |
 | Keep a version | Ctrl+S, and the cursor stays in the text |

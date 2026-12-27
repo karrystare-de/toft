@@ -86,6 +86,11 @@ function apart(): Answers {
     [`POST ${DOC}/draft`]: () => { now = { ...now, text: 'theirs', edit: 9 }; return Response.json(DOCS.stale, { status: 409 }) },
   })
 }
+/** A search that finds the document by its text. */
+const foundByText = oneDocument({
+  [`${AT}/search`]: { artifacts: [{ ...REAL.search.artifacts[0], id: DOCS.document.id, type: 'document', name: 'Keep', level: 'tenant', in_text: true, snippet: '# Keep For seven **years**.' }], more: false },
+  [`${AT}/commands`]: { operations: [] },
+})
 /** A document that takes what is typed, and keeps a version of it. */
 function takes(): Answers {
   let now: object = DOCS.document
@@ -186,6 +191,7 @@ export const FURTHER: State[] = [
   { name: 'a stage that a design is not ready for', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ stage: 'captured' }), go: (page) => click(page, 'building') },
   { name: 'a design without a baseline', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ baseline: null, baseline_name: null, since: null }), go: () => undefined },
   { name: 'a project that starts from a design', address: `/l/acme/design/${STARTS}`, answers: starting, go: (page) => page.press('Alt+Y') },
+  { name: 'a text at the words that a search found it by', address: '/l/acme/search', typed: { text: 'years' }, answers: foundByText, go: async (page) => { await page.click(page.all('.result-name')[0] as HTMLElement); await vi.dynamicImportSettled(); await later(500) } },
   { name: 'a version that Ctrl+S kept', address: DOC_AT, answers: takes, go: async (page) => { await write(page, ' mine'); await page.press('Ctrl+S', page.all('.editor')[0]) } },
   { name: 'two texts of a document', address: DOC_AT, answers: apart, go: async (page) => { await write(page, ' mine'); await later(2500) } },
   { name: 'a text that a document does not take', address: DOC_AT, answers: oneDocument({ [`POST ${DOC}/draft`]: () => refused(409, 'DOCUMENT_TRASHED', 'that document is in the trash', 'Restore it first.') }), go: async (page) => { await write(page, ' mine'); await later(2500) } },

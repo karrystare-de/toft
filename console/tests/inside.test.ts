@@ -114,6 +114,7 @@ function sent(keys: string): KeyboardEventInit {
 const HOT = /^(Shift\+)?(Ctrl|Alt)\+|^F\d+$/
 /** What a part takes that is an act's key or the browser's: each is the same thing there. */
 const SAME: Record<string, string> = {
+  'In the rows Ctrl+F': 'it finds, in all of the rows', 'In the log Ctrl+F': 'it finds, in all of the log', 'In the SQL Ctrl+F': 'it finds, in the SQL',
   'In the rows Ctrl+C': 'it copies, the whole values', 'In the rows Ctrl+A': 'all of it, the rows', 'In the SQL Ctrl+Z': 'Undo, of what was typed', 'In the text Ctrl+Z': 'Undo, of what was typed',
   'In the text Ctrl+Enter': 'it opens a link, as on a row', 'In the SQL Ctrl+D': 'the browser’s bookmark is no use in a text', 'In the text Ctrl+D': 'as in the SQL',
   'On the board Ctrl+Enter': 'it opens a row in a tab', 'On the board Alt+Enter': 'it opens a row beside', 'On a row Ctrl+Enter': 'the same', 'On a row Alt+Enter': 'the same',
@@ -174,6 +175,6 @@ it.each(PARTS.filter(([, , box]) => /^\.(sql|editor)$/.test(box)))('%s CodeMirro
   const itsOn = (mac: boolean) => [...new Set(all.flatMap((one) => keysOfOne(one, mac)))].filter((keys) => HOT.test(keys) && !lines.includes(keys))
   expect(all.length).toBeGreaterThan(20)
   expect(itsOn(false).filter((keys) => [...KEYS, ...BROWSERS].includes(keys)).sort()).toEqual(OWN)
-  // a word back or on, as in every text on a Mac
-  expect(itsOn(true).filter((keys) => KEYS.includes(keys)).sort()).toEqual(['Alt+ArrowLeft', 'Alt+ArrowRight'])
+  // a word back or on, as in every text on a Mac, and the next one found
+  expect(itsOn(true).filter((keys) => KEYS.includes(keys)).sort()).toEqual(['Alt+ArrowLeft', 'Alt+ArrowRight', 'F3'])
 })

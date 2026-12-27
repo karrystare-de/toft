@@ -227,8 +227,8 @@ defineExpose({ focus, goTo, goToSpot, swap, todo: () => editor?.todo() ?? null, 
     <p v-if="waiting.length" class="muted" role="status">{{ waiting.length === 1 ? '1 file waits' : `${waiting.length} files wait` }} for that, and then the text shows {{ waiting.length === 1 ? 'it' : 'them' }}.</p>
     <p v-if="open" class="muted small editor-foot">
       <template v-if="leftOut">{{ leftOut }} </template>
-      <template v-if="readOnly">Read-only here. Ctrl+F finds in the text, Ctrl+Enter opens the [[link]] the cursor is in, and Ctrl+Shift+Enter shows what it leads to, as the pointer on it does.</template>
-      <template v-else>Markdown, / puts in what you pick, and [[ links to anything by its name. Tab leaves the text (in a table press Esc first), Alt+E goes to it, and F1 shows its keys. Ctrl+Enter opens the [[link]] the cursor is in, and Ctrl+Shift+Enter shows what it leads to, as the pointer on it does. Paste or drop a file, and the text shows it.</template>
+      <template v-if="readOnly">Read-only here. Ctrl+F finds in the text, letter for letter, Ctrl+Enter opens the [[link]] the cursor is in, and Ctrl+Shift+Enter shows what it leads to, as the pointer on it does.</template>
+      <template v-else>Markdown, / puts in what you pick, and [[ links to anything by its name. Tab leaves the text (in a table press Esc first), Alt+E goes to it, and F1 shows its keys. Ctrl+F finds and replaces, letter for letter; what a search found is lit as that search finds it, in any case and without marks. Ctrl+Enter opens the [[link]] the cursor is in, and Ctrl+Shift+Enter shows what it leads to, as the pointer on it does. Paste or drop a file, and the text shows it.</template>
     </p>
   </section>
 </template>

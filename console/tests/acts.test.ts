@@ -26,11 +26,11 @@ const once = <T>(all: T[]) => [...new Set(all)]
  * keys are kept free (`FREE`). */
 const OWNERS: Record<string, readonly (keyof typeof TABLE)[]> = {
   'Find or do anything': ['search'], 'Quick capture': ['capture'], 'Go to a screen': ['goTo'], 'Change the level': [...LEVELS], 'All keys of this page': ['keys', 'keysToo'],
-  'To the filter of a list': ['filter'], 'Walk a list': [], 'Open a row; in a tab; beside': ['open', 'openInTab', 'openBeside'], 'Tick a row': [], 'Find inside this page': [],
+  'To the filter of a list': ['filter'], 'Walk a list': [], 'Open a row; in a tab; beside': ['open', 'openInTab', 'openBeside'], 'Tick a row': [], 'Find inside this page': ['find'],
   'Do it: run, save a form': ['doIt'], 'Run or run again, from a page': ['run'], 'Keep a version': ['keepVersion'], Rename: ['rename'], 'Trash, archive, delete': ['remove'],
   'Clear the filters': ['clearFilters'], 'Show more rows': ['showMore'], Undo: ['undo', 'undoToo'], 'Fold or open the menu': ['foldMenu'],
 }
-const FREE = ['ArrowDown', 'ArrowUp', 'Space', 'Ctrl+F']
+const FREE = ['ArrowDown', 'ArrowUp', 'Space']
 /** Each row of the second table: its first words, and its acts. */
 const OTHERS: [row: string, ...acts: (keyof typeof SHARED)[]][] = [
   ['The yes of a question', 'confirm', 'cancel'], ['The yes that Enter must not give', 'yes'], ['New;', 'add', 'useHere'], ['Edit the text', 'edit', 'intoText', 'intoLab'],
@@ -70,7 +70,8 @@ describe('the keys', () => {
     expect(Object.entries(ACTS).filter(([, keys]) => /\bDel(ete)?\b/.test(keys)).map(([act]) => act)).toEqual(['remove'])
   })
   it('are none that the browser keeps', () => {
-    expect(Object.entries(ACTS).filter(([, keys]) => BROWSERS.includes(keys))).toEqual([])
+    // F3 is the next one found there too, and it is the page's only while the words of a search are lit
+    expect(Object.entries(ACTS).filter(([, keys]) => BROWSERS.includes(keys))).toEqual([['findNext', 'F3']])
   })
   it('are a letter alone only in an open menu, before a screen’s letter, and to follow a log', () => {
     expect(Object.entries(ACTS).filter(([act, keys]) => /^[A-Z]$/.test(keys) && !(act in MENU))).toEqual([['goTo', 'G'], ['follow', 'F']])
@@ -144,7 +145,7 @@ const HEARS: Record<string, string> = {
   'public/lab.js': 'JupyterLab’s page hands over what HANDED names: tests/lab.test.ts', 'screens/notebooks/frames.ts': 'and this presses it here',
   'screens/inbox/CaptureForm.vue': 'its text, which it is a part for (`usePartKeys`)',
   'editor/editor.ts': 'a text: tests/inside.test.ts reads its keymaps', 'editor/box.ts': 'a text', 'editor/links.ts': 'a text',
-  'editor/near.ts': 'a text', 'editor/cells.ts': 'a text', 'editor/menu.ts': 'a text', 'editor/offers.ts': 'a text', 'editor/linknames.ts': 'a text', 'editor/peek.ts': 'a text',
+  'editor/near.ts': 'a text', 'editor/cells.ts': 'a text', 'editor/menu.ts': 'a text', 'editor/offers.ts': 'a text', 'editor/linknames.ts': 'a text', 'editor/peek.ts': 'a text', 'editor/lit.ts': 'a text',
   'editor/held.ts': 'a text: it only leaves out what repeats',
   'components/DataGrid.vue': 'a part (`usePartKeys`): tests/inside.test.ts presses every key in it', 'components/PopList.vue': 'a part', 'graph/GraphPicture.vue': 'a part', 'screens/pipelines/StepDiagram.vue': 'a part', 'screens/tasks/TaskBoard.vue': 'a part',
   'screens/schedule/WeekGrid.vue': 'a part', 'screens/schedule/MonthGrid.vue': 'a part', 'screens/schedule/SetAside.vue': 'a part', 'screens/runs/RunLog.vue': 'a part',

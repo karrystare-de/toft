@@ -575,6 +575,12 @@ aside.activity { width: 240px; }
 .editor:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: 8px 0 0 0; }
 .adding-line { padding: 8px 14px; border-top: 1px solid var(--line-soft); background: var(--accent-paper); font-size: 12.5px; }
 .editor-foot { border-top: 1px solid var(--line-soft); }
+/* what stays at the top over a text: `editor/sight.ts` goes to a place by this one line, so a bar that comes to stay there is added here */
+.editor { scroll-margin: calc(var(--header, 55px) + 10px) 0 10px; }
+.beside-page .editor { scroll-margin-top: 54px; }
+.lit-bar { gap: 6px 10px; padding: 6px 14px; border-bottom: 1px solid var(--line-soft); background: var(--accent-paper); font-size: 12.5px; }
+.lit-text { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.lit-bar .grow { flex: 1 1 160px; }
 aside.document-panel { width: 320px; padding: 12px; gap: 10px; border-left: 1px solid var(--line); background: var(--ground); border-radius: 0 8px 8px 0; }
 .document-panel .segments { align-self: flex-start; }
 .document-panel .links { flex-basis: 100%; }

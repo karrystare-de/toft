@@ -136,7 +136,8 @@ export interface Opening {
   naming?: Naming
   /** Shows what a link leads to, before it is followed (`peek.ts`). */
   peeks?: Omit<Peeks, 'open'>
-  /** Whether the page has Ctrl+F, and opens the find of this text by it (`textfind.ts`). */
+  /** Whether the page has Ctrl+F, and opens the find of this text by it (`textfind.ts`); a Mac's own key for
+   * that stays the text's. */
   pageFinds?: boolean
   /** Hears which of the places are lit that hold the words it was found by (`lit.ts`). */
   lit?: Hears
@@ -240,7 +241,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       selection: { anchor: cursor },
       extensions: [
         exact(ends), history(), standing, language === 'sql' ? [words, sql(engine), sqlBox(!!chooses), offers, wants ? wanting(wants) : [], held] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], naming ? linkNames(naming) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies, tasks }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
-        takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keymap.of(back ? [{ key: 'Mod-z', run: back }, { mac: 'Ctrl-z', run: back }] : []), hearsLit ? lit(hearsLit) : [], pageFinds ? keysBut('Mod-f') : keysBut(), look,
+        takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keymap.of(back ? [{ key: 'Mod-z', run: back }, { mac: 'Ctrl-z', run: back }] : []), hearsLit ? lit(hearsLit) : [], pageFinds ? [keymap.of([{ mac: 'Cmd-f', run: openSearchPanel, scope: 'editor search-panel' }]), keysBut('Mod-f', 'Ctrl-f')] : keysBut(), look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
         EditorView.contentAttributes.of({ 'aria-label': name }), EditorView.contentAttributes.compute([EditorState.readOnly], ({ readOnly: isFixed }) => ({ 'aria-description': tabDoes(language, isFixed) })),
@@ -304,6 +305,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
     find() {
       inSight(view)
       openSearchPanel(view)
+      view.dom.querySelector<HTMLElement>('[main-field]')?.focus() // not every browser gives it what is selected
     },
     unpeek: () => { unpeek(view) },
     draw: (known) => { view.dispatch({ effects: draws.of(known) }) },
