@@ -15,6 +15,7 @@ import pytest
 from toft.console.yeses import HOLDS_S, Yeses
 from toft.core.tenant import toft_home
 from toft.testing import add_profile
+from toft_db import names as db_names
 
 from .conftest import Browser, over_own_sessions, until
 from .test_scratch_screen import ask, computer, run, runs, said_yes, session
@@ -22,6 +23,7 @@ from .test_scratch_screen import ask, computer, run, runs, said_yes, session
 __all__ = ["computer"]  # its fixture
 
 NAMES = "/api/levels/acme/names"
+LOAD = "db.load_names"
 MARKER = "zz_marker_customer_x"
 ASKS = "This reads production: `erp-prod` is a profile of prod."
 
@@ -139,6 +141,20 @@ def test_columns_that_are_there_are_not_asked_of_the_server_again(page):
     assert len(runs("db.load_columns")) == 1
 
 
+def test_what_can_t_be_typed_is_left_out_and_counted(page, shop):
+    with closing(sqlite3.connect(shop)) as db, db:
+        db.execute('CREATE TABLE "a\nb" (x INTEGER)')
+        db.execute('CREATE TABLE odd ("\t" INTEGER)')
+    before = loaded(page)
+    assert (before["count"], before["left_out"], before["more"]) == (4, 1, False)
+    assert not any("left_out" in one for one in before["tables"])  # said of those that lack some
+    odd = number(before, "odd")
+    assert over(page, post(page, "columns", table=odd))["status"] == "success"
+    (row,) = told(page, mark=before["mark"])["tables"]
+    assert (row["columns"], row["left_out"]) == ([], 1)
+    assert post(page, "columns", table=odd)["started"] is None  # they are read, though none shows
+
+
 @pytest.mark.parametrize("table", [None, "orders", True, 1.5, 0])
 def test_a_table_is_asked_for_by_its_number_alone(page, table):
     reply = page.post(f"{NAMES}/erp/columns", {"table": table, "once": "x"})
@@ -176,13 +192,43 @@ def test_a_load_that_runs_is_found_by_any_page_and_not_started_twice(page, monke
 
 
 def test_a_profile_that_points_elsewhere_says_so_and_offers_nothing(page, shop):
-    loaded(page)
+    orders = number(loaded(page), "orders")
     other = shop.with_name("other.db")
     other.write_bytes(shop.read_bytes())
     with session("acme") as s:
         s.dispatch("vault.edit", name="erp", settings={"path": str(other)}).raise_for_error()
     now = told(page)
     assert (now["state"], now["count"], now["tables"]) == ("elsewhere", 3, [])
+    reply = page.post(f"{NAMES}/erp/columns", {"table": orders, "once": "x"})
+    assert (reply.status, reply.json()["error"]["code"]) == (409, "NAMES_CHANGED")
+
+
+def test_a_load_of_another_level_s_profile_of_that_name_is_not_this_one_s(page, monkeypatch):
+    over(page, post(page, "load"))
+    call = next(one for one in page.console.starts._started.values() if one.operation == LOAD)
+    for gone in ("result", "failure"):
+        monkeypatch.setattr(call, gone, None)
+    monkeypatch.setattr(call, "gone", False)
+    assert told(page)["loading"] == call.id
+    monkeypatch.setattr(call, "level", "personal")
+    assert told(page)["loading"] is None
+
+
+def test_a_load_that_came_too_late_says_that_newer_names_are_kept(page, monkeypatch):
+    """They are forgotten from a terminal while it reads."""
+    loaded(page)
+    write = db_names.write_progress
+
+    def forgets(request: Any, progress: Any) -> None:
+        write(request, progress)
+        with session("acme") as s:
+            s.dispatch("db.forget_names", profile="erp").raise_for_error()
+
+    monkeypatch.setattr(db_names, "write_progress", forgets)
+    ended = over(page, post(page, "load"))
+    assert ended["status"] == "success" and ended["errors"] == []
+    assert [one["code"] for one in ended["warnings"]] == ["NAMES_NOT_KEPT"]
+    assert told(page)["state"] == "none"
 
 
 @pytest.mark.parametrize("name", ["files", "nobody", "@last", "own"])
@@ -232,6 +278,20 @@ def test_a_column_of_production_is_read_while_the_yes_holds_and_no_longer(page, 
     late = post(page, "columns", "erp-prod", table=number(now, "big"), yes=yes)
     assert (late["started"], late["asks"]) == (None, [ASKS])
     assert len(runs("db.load_columns")) == 1
+
+
+def test_columns_that_another_page_read_cost_no_yes(page, computer):
+    asked = post(page, "load", "erp-prod")
+    yes = asked["yes"]["id"]
+    orders = number(loaded(page, "erp-prod", yes=yes, said=True), "orders")
+    over(page, post(page, "columns", "erp-prod", table=orders, yes=yes))
+    computer.later(60)
+    again = post(page, "columns", "erp-prod", table=orders, yes=yes)
+    assert (again["started"], again["asks"]) == (None, [])
+    assert again["yes"] == {"id": yes, "left_s": HOLDS_S - 60, "holds_s": HOLDS_S}
+    computer.later(HOLDS_S)
+    over_now = post(page, "columns", "erp-prod", table=orders, yes=yes)
+    assert (over_now["asks"], over_now["yes"]) == ([], None)  # nothing is read, so nothing asked
 
 
 def test_a_yes_to_the_names_alone_opens_no_run(page):

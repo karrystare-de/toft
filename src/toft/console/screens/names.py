@@ -23,6 +23,7 @@ from toft.console.screens.fields import invalid
 from toft.console.screens.production import PRODUCTION, ask_about, in_force
 from toft.console.screens.scratch import profile_named
 from toft.console.starts import Started
+from toft.core.errors import ErrorCategory, HandlerError
 
 LOAD, COLUMNS, FORGET = "db.load_names", "db.load_columns", "db.forget_names"
 
@@ -33,7 +34,7 @@ def names(asked: Asked) -> Report:
     row = profile_named(asked, asked.path["profile"])
     mark = asked.given.get("mark") or None
     kept = asked.read("db.names", from_cli=False, profile=row["name"], since=mark)
-    said = ("state", "count", "loaded_at", "more", "mark", "whole")
+    said = ("state", "count", "loaded_at", "more", "left_out", "mark", "whole")
     calls = asked.starts.followed()
     running = next((call.id for call in calls if _is_load(asked, call, row)), None)
     return {
@@ -44,12 +45,15 @@ def names(asked: Asked) -> Report:
 
 
 def _shown(table: Mapping[str, Any]) -> Report:
+    """A table as the page has it; `left_out` only of one that lacks some: there may be 20,000."""
     columns = table["columns"]
-    return {**table, "columns": columns and [[one["name"], one["type"]] for one in columns]}
+    shown = {key: value for key, value in table.items() if key != "left_out" or value}
+    return {**shown, "columns": columns and [[one["name"], one["type"]] for one in columns]}
 
 
 def _alike(row: Mapping[str, Any]) -> str:
-    """What two loads have in common: the profile as it is now, or main keeps nothing of one."""
+    """What two loads have in common: the profile as it is now. After an edit a new one may begin
+    beside the old one, which then keeps nothing (`db.keep_names`)."""
     return json.dumps([LOAD, row["name"], row["updated_at"]])
 
 
@@ -72,14 +76,21 @@ def load(asked: Action) -> Report:
 
 def columns(asked: Action) -> Report:
     """Start to read the columns of one `table`, by its number; nothing is `started` when they are
-    there already. Production asks as it does before a load."""
+    there already, and a yes that holds goes on. Production asks as it does before a load."""
     row = profile_named(asked, asked.path["profile"])
     number = asked.given.get("table")
     if type(number) is not int or number < 1:
         raise invalid("`table` is no number of a table", "Reload the page.")
     kept = asked.read("db.names", from_cli=False, profile=row["name"], table=number)
-    if kept["state"] == "kept" and kept["tables"][0]["columns"]:
-        return {**begun(), "yes": None}
+    if kept["state"] != "kept":
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "NAMES_CHANGED",
+            f"the names of {row['name']} that this page has are not kept any more",
+            "They were forgotten, or the profile points somewhere else since: load them again.",
+        )
+    if kept["tables"][0]["columns"] is not None:
+        return {**begun(), "yes": in_force(asked, row, names=True)}
     question, yes = _asked_first(asked, row)
     if question is not None:
         return question

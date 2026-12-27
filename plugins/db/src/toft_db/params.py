@@ -242,13 +242,16 @@ class KeepNamesParams(Params):
         }
     )
     loaded_at: str = field(metadata={"help": "When the job was planned."})
+    seen: int | None = field(metadata={"help": "The list that was kept then, by its number."})
     folder: str | None = field(metadata={"help": _FOLDER})
 
 
 @dataclass(frozen=True, kw_only=True)
 class KeepColumnsParams(Params):
+    profile: str = field(metadata={"help": "The profile's name."})
     list: int = field(metadata={"help": _LIST})
     table: int = field(metadata={"help": "The table's number in it."})
+    seen: int = field(metadata={"help": "What was known of the table as the job was planned."})
     folder: str | None = field(metadata={"help": _FOLDER})
 
 

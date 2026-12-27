@@ -11,14 +11,18 @@ A name may be a secret itself (a customer's, a project's), so what is forgotten 
 overwritten in the file (`SECURE_DELETE`), and no error of this file quotes one.
 
 A list is a copy of what a server said on one day. It is read, and never asked for by itself: the
-server is asked again only when somebody loads the names again."""
+server is asked again only when somebody loads the names again.
+
+Jobs may end in another order than they began, long after what they read of was edited, forgotten
+or read again. So each is looked at once more in the transaction that would keep it, and what came
+too late is not kept (`Late`)."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from toft.core.catalog import Catalog
 
@@ -30,6 +34,7 @@ MIGRATIONS = (
         points_at TEXT NOT NULL,
         loaded_at TEXT NOT NULL,
         more INTEGER NOT NULL CHECK (more IN (0, 1)),
+        left_out INTEGER NOT NULL,
         filled INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE tables (
@@ -40,12 +45,19 @@ MIGRATIONS = (
         name TEXT NOT NULL,
         type TEXT NOT NULL,
         columns TEXT,
+        left_out INTEGER NOT NULL DEFAULT 0,
         changed INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX tables_of_a_list ON tables (list)
     """,
 )
-_ALL = "id, schema, own, name, type, columns"
+_ALL = "id, schema, own, name, type, columns, left_out, changed"
+
+LARGEST = 2**63 - 1  # the largest number an SQLite column holds
+
+Late = Literal["newer", "forgotten", "elsewhere", "gone"]
+"""Why nothing was kept of what a job read: `newer` names or columns came meanwhile, the names were
+`forgotten`, or the profile points `elsewhere` or is `gone` (archived) since."""
 
 
 @dataclass(frozen=True)
@@ -67,16 +79,42 @@ class Whose:
     points_at: str
 
 
+@dataclass(frozen=True)
+class Load:
+    """What a job read of a profile's tables. `seen`: the list that was kept as it was planned, at
+    `loaded_at`; None when there was none. `left_out`: how many names nobody could type."""
+
+    whose: Whose
+    loaded_at: str
+    seen: int | None
+    more: bool
+    left_out: int
+    batches: Iterable[Sequence[Named]]
+
+
+@dataclass(frozen=True)
+class Columns:
+    """What a job read of the columns of one table of a list: each name with its type. `seen`: the
+    table's `changed` as it was planned."""
+
+    list: int
+    table: int
+    seen: int
+    columns: Sequence[tuple[str, str]]
+    left_out: int
+
+
 @dataclass(frozen=True, kw_only=True)
 class NamesList:
-    """One profile's list. `more`: some tables were left out. `filled` counts the tables whose
-    columns came since."""
+    """One profile's list. `more`: there are more tables than are kept. `left_out`: how many are not
+    in it as nobody could type their names. `filled` counts the reads of columns since."""
 
     id: int
     profile: str
     points_at: str
     loaded_at: str
     more: bool
+    left_out: int
     filled: int
 
     @classmethod
@@ -87,7 +125,8 @@ class NamesList:
 @dataclass(frozen=True, kw_only=True)
 class KeptTable:
     """A table of a list. `id` is never another table's, in no later list either. `columns` is None
-    until they were asked for."""
+    until they were asked for, and `left_out` counts those nobody could type. `changed` is what the
+    list had `filled` as they came."""
 
     id: int
     schema: str | None
@@ -95,6 +134,8 @@ class KeptTable:
     name: str
     type: str
     columns: tuple[tuple[str, str], ...] | None
+    left_out: int
+    changed: int
 
     @classmethod
     def from_db(cls, **row: Any) -> KeptTable:
@@ -127,49 +168,64 @@ class NamesCatalog(Catalog):
         )
 
     def table(self, list_id: int, number: int) -> KeptTable | None:
+        """The table `number` of the list; None for any other number, however large."""
+        if not 0 < number <= LARGEST:
+            return None
         return self.one(
             f"SELECT {_ALL} FROM tables WHERE list = ? AND id = ?",
             (list_id, number),
             row=KeptTable.from_db,
         )
 
-    def keep(
-        self, whose: Whose, loaded_at: str, more: bool, batches: Iterable[Sequence[Named]]
-    ) -> int:
-        """Put a new list in the place of the profile's old one: whole, or not at all when
-        `batches` ends in an error. How many tables it has."""
+    def keep(self, load: Load, now: Whose | None) -> Late | None:
+        """Put what a job read in the place of the profile's old list: whole, or not at all when its
+        batches end in an error. Why it came too late for that, else None. `now`: whose names they
+        would be, None when the profile is gone. An edit after that was read does no harm: this list
+        is then of another place, and any load that knows of the edit is a newer one."""
+        whose = load.whose
         with self.transaction():
+            if late := self._late(load, now):
+                return late
             self.execute("DELETE FROM lists WHERE profile = ?", (whose.profile,))
             (made,) = self.execute(
-                "INSERT INTO lists (profile, points_at, loaded_at, more) VALUES (?, ?, ?, ?) "
-                "RETURNING id",
-                (whose.profile, whose.points_at, loaded_at, int(more)),
+                "INSERT INTO lists (profile, points_at, loaded_at, more, left_out) "
+                "VALUES (?, ?, ?, ?, ?) RETURNING id",
+                (whose.profile, whose.points_at, load.loaded_at, int(load.more), load.left_out),
             )
-            for batch in batches:  # one statement for them all: a schema may have 20,000
+            for batch in load.batches:  # one statement for them all: a schema may have 20,000
                 rows = [[t.schema, int(t.own), t.name, t.type] for t in batch]
                 self.execute(
                     "INSERT INTO tables (list, schema, own, name, type) SELECT ?, value ->> 0, "
                     "value ->> 1, value ->> 2, value ->> 3 FROM json_each(?) ORDER BY key",
                     (made["id"], json.dumps(rows)),
                 )
-            count = self.count(made["id"])
         self.empty_log(waits=False)  # the log still has the old ones
-        return count
+        return None
 
-    def keep_columns(self, list_id: int, number: int, columns: Sequence[tuple[str, str]]) -> bool:
-        """Keep the columns of table `number`; whether the list still has that table."""
+    def _late(self, load: Load, now: Whose | None) -> Late | None:
+        if (moved := _moved(load.whose, now)) is not None:
+            return moved
+        held = self.of(load.whose.profile)
+        if held is None:
+            return None if load.seen is None else "forgotten"
+        # by the clock only when both were on their way at once: it may be set back in between
+        return "newer" if held.id != load.seen and load.loaded_at < held.loaded_at else None
+
+    def keep_columns(self, read: Columns, now: Whose | None) -> Late | None:
+        """Keep the columns a job read of a table; why it came too late for that, else None."""
         with self.transaction():
-            changed = self.execute(
-                "UPDATE lists SET filled = filled + 1 WHERE id = ? AND EXISTS "
-                "(SELECT 1 FROM tables WHERE list = lists.id AND id = ?) RETURNING filled",
-                (list_id, number),
+            held = self.one("SELECT * FROM lists WHERE id = ?", (read.list,), row=NamesList.from_db)
+            table = None if held is None else self.table(held.id, read.table)
+            if held is None or table is None or table.changed != read.seen:
+                return "newer"
+            if (moved := _moved(Whose(held.profile, held.points_at), now)) is not None:
+                return moved
+            self.execute(
+                "UPDATE tables SET columns = ?, left_out = ?, changed = ? WHERE id = ?",
+                (json.dumps(read.columns), read.left_out, held.filled + 1, table.id),
             )
-            if changed:
-                self.execute(
-                    "UPDATE tables SET columns = ?, changed = ? WHERE id = ?",
-                    (json.dumps(columns), changed[0]["filled"], number),
-                )
-        return bool(changed)
+            self.execute("UPDATE lists SET filled = filled + 1 WHERE id = ?", (held.id,))
+        return None
 
     def forget(self, profile: str) -> int:
         """Drop the list of a profile, and what the file still has of it; how many tables it had."""
@@ -183,3 +239,9 @@ class NamesCatalog(Catalog):
     def profiles(self) -> list[str]:
         """The ids of the profiles that have a list."""
         return [row["profile"] for row in self.query("SELECT profile FROM lists ORDER BY id")]
+
+
+def _moved(whose: Whose, now: Whose | None) -> Late | None:
+    if now is None or now.profile != whose.profile:
+        return "gone"
+    return None if now == whose else "elsewhere"

@@ -15,6 +15,11 @@ A list belongs to the profile it was loaded with and to where that pointed then 
 platform and settings). Of one that points somewhere else now, nothing is offered until the names
 are loaded again.
 
+Two loads may run at once, and what they read may be edited, forgotten or loaded again before they
+end. Main asks as it keeps the names whether they are still the newest, and of where the profile
+points now. What came too late is not kept: the job ends well all the same, with a warning that
+says so (NAMES_NOT_KEPT).
+
 Personal keeps none: what a server of an employer's calls its tables does not belong there."""
 
 from __future__ import annotations
@@ -32,7 +37,17 @@ from toft.core.shell import word
 from toft.dispatch import Handler, Outcome, Request, refuse_changes
 from toft.dispatch.progress import write_progress
 from toft.dispatch.values import temp_scope
-from toft_db.catalog import KeptTable, Named, NamesCatalog, NamesList, Whose
+from toft_db.catalog import (
+    LARGEST,
+    Columns,
+    KeptTable,
+    Late,
+    Load,
+    Named,
+    NamesCatalog,
+    NamesList,
+    Whose,
+)
 from toft_db.engines import DbObject, engine
 from toft_db.handlers import (
     FILE_OPERATION,
@@ -54,6 +69,7 @@ from toft_db.params import (
     NamesParams,
     WhoseNamesParams,
 )
+from toft_db.platforms import platform_of
 
 if TYPE_CHECKING:
     from toft.core.scoped_paths import ScopedPath
@@ -88,7 +104,8 @@ class NamesHandler(Handler):
     safety_tier = "S0"
 
     def whose(self, profile: str) -> Whose:
-        """The profile `profile`, as it is now. NAMES_NOT_AT_PERSONAL at Personal."""
+        """The profile `profile`, as it is now. NAMES_NOT_AT_PERSONAL at Personal, and
+        NOT_A_DATABASE_PROFILE for one that can have none."""
         tenant = self.context.tenant
         assert tenant is not None  # every operation here needs one
         if not from_tenant(tenant):
@@ -101,7 +118,17 @@ class NamesHandler(Handler):
                 "to a tenant, and load them there.",
             )
         shown = self.context.read("vault.show", name=profile).report
+        platform_of(profile, shown)
         return Whose(shown["id"], points_at(shown))
+
+    def whose_now(self, profile: str) -> Whose | None:
+        """The same, None when no profile has that name any more."""
+        try:
+            return self.whose(profile)
+        except HandlerError as exc:
+            if exc.category is not ErrorCategory.NOT_FOUND:
+                raise
+            return None
 
     def catalog(self) -> NamesCatalog | None:
         """The level's catalog; None before the first load: a read makes none."""
@@ -126,6 +153,7 @@ class Names(NamesHandler):
             "name": str,
             "type": str,
             "columns": list,
+            "left_out": int,
         }
     }
 
@@ -146,6 +174,7 @@ class Names(NamesHandler):
                 "count": count,
                 "loaded_at": held.loaded_at,
                 "more": held.more,
+                "left_out": held.left_out,
                 "mark": f"{held.id}.{held.filled}",
                 "whole": True,
                 "tables": [],
@@ -166,8 +195,11 @@ class Names(NamesHandler):
 
 def _since(mark: str | None, held: NamesList) -> int | None:
     """How many tables of `held` the answer with `mark` had seen; None for no answer of it."""
-    list_id, _, filled = (mark or "").partition(".")
-    return int(filled) if list_id == str(held.id) and filled.isdecimal() else None
+    list_id, _, text = (mark or "").partition(".")
+    if list_id != str(held.id) or not (text.isascii() and text.isdecimal()):
+        return None
+    filled = int(text[:20])
+    return filled if filled <= held.filled else None
 
 
 def _shown(table: KeptTable) -> dict[str, Any]:
@@ -179,6 +211,7 @@ def _shown(table: KeptTable) -> dict[str, Any]:
         "name": table.name,
         "type": table.type,
         "columns": None if columns is None else [{"name": n, "type": t} for n, t in columns],
+        "left_out": table.left_out,
     }
 
 
@@ -189,6 +222,7 @@ def _none(profile: str) -> dict[str, Any]:
         "count": 0,
         "loaded_at": None,
         "more": False,
+        "left_out": 0,
         "mark": None,
         "whole": True,
         "tables": [],
@@ -225,20 +259,21 @@ class WhoseNames(NamesHandler):
     def on_handle(self, request: Request) -> Outcome:
         p: WhoseNamesParams = request.params
         whose = self.whose(p.profile)
-        report: dict[str, Any] = {"profile": whose.profile, "points_at": whose.points_at}
-        if p.table is None:
-            return Outcome(report=report)
         cat = self.catalog()
         table = held = None
         if cat is not None:
             with cat:
                 held = cat.of(whose.profile)
-                if held is not None and held.points_at == whose.points_at:
+                if held is not None and p.table is not None and held.points_at == whose.points_at:
                     table = cat.table(held.id, p.table)
-        if held is None or table is None:
+        report: dict[str, Any] = {"profile": whose.profile, "points_at": whose.points_at}
+        report["list"] = held.id if held is not None else None
+        if p.table is None:
+            return Outcome(report=report)
+        if table is None:
             raise _names_changed(p.profile, p.table)
         found = {"schema": table.schema, "name": table.name, "type": table.type}
-        return Outcome(report={**report, "list": held.id, "table": found})
+        return Outcome(report={**report, "table": found, "seen": table.changed})
 
 
 # -- the jobs ---------------------------------------------------------------------------------
@@ -259,12 +294,13 @@ class LoadNames(Handler):
     safety_tier = "S1"
     runs_in = "runtime"
     full_help = True
-    history_keys = ("tables", "more")
+    history_keys = ("tables", "more", "left_out")
 
     @classmethod
     def plan(cls, params: LoadNamesParams, planner: Planner) -> None:
-        platform, checked = planned_profile(params, planner)
+        # first: a profile that is edited between the two then points elsewhere, and keeps none
         whose = planner.ask(WHOSE_NAMES, profile=params.profile)
+        platform, checked = planned_profile(params, planner)
         if not platform.server:
             planner.child(FILE_OPERATION, **file_call("names", params, checked))
         planner.defer(
@@ -272,6 +308,7 @@ class LoadNames(Handler):
             profile=params.profile,
             profile_id=whose["profile"],
             points_at=whose["points_at"],
+            seen=whose["list"],
             loaded_at=stamp(planner.planned_at),
             folder=planner.temp_scope,
         )
@@ -297,10 +334,11 @@ class LoadNames(Handler):
             profile=p.profile,
             profile_id=whose["profile"],
             points_at=whose["points_at"],
+            seen=whose["list"],
             loaded_at=stamp(request.planned.at),
             folder=request.planned.temp,
         )
-        report = {"profile": p.profile, "tables": written.tables, "more": written.more}
+        report = {"profile": p.profile, **written.said()}
         return Outcome(report=report, warnings=warnings, metrics={"tables": written.tables})
 
 
@@ -324,12 +362,17 @@ def _named(
 
 
 class _Written:
-    """The names a job wrote for main: `tables` of them so far, and whether some are left out."""
+    """The names a job wrote for main: `tables` of them so far, whether there are `more` than are
+    kept, and how many are `left_out` as nobody could type them."""
 
     def __init__(self, request: Request) -> None:
         self._request = request
         self.tables = 0
         self.more = False
+        self.left_out = 0
+
+    def said(self) -> dict[str, Any]:
+        return {"tables": self.tables, "more": self.more, "left_out": self.left_out}
 
     def write(self, batches: Iterator[list[Named]]) -> None:
         """Each batch as it comes, a line of its own, and at the end what the whole of it is
@@ -338,18 +381,25 @@ class _Written:
             for batch in batches:
                 plain = [t for t in batch if _plain(t.name) and _plain(t.schema or "-")]
                 fits = plain[: MOST_TABLES - self.tables]
-                self.more = self.more or len(fits) < len(batch)
+                self.more = len(fits) < len(plain)
+                self.left_out += len(batch) - len(plain)
                 self.tables += len(fits)
                 sink.write(json.dumps([[t.schema, t.own, t.name, t.type] for t in fits]) + "\n")
                 write_progress(self._request, {"tables": self.tables})
-                if len(fits) < len(plain):
-                    break  # the rest is left out
-            sink.write(json.dumps({"tables": self.tables, "more": self.more}) + "\n")
+                if self.more:
+                    break  # the rest is not kept
+            sink.write(json.dumps(self.said()) + "\n")
 
 
 def _plain(name: str) -> bool:
     """A name somebody can type: printable, and of a length a database has one."""
     return 0 < len(name) <= LONGEST_NAME and name.isprintable()
+
+
+def _shown_type(name: str) -> str:
+    """A type as a list shows it, in one line: SQLite keeps whatever stood there."""
+    line = " ".join(name.split())
+    return "".join(c if c.isprintable() else " " for c in line)[:LONGEST_TYPE].strip()
 
 
 def _in_temp(request: Request, name: str) -> ScopedPath:
@@ -369,16 +419,21 @@ class LoadColumns(Handler):
     safety_tier = "S1"
     runs_in = "runtime"
     full_help = True
-    history_keys = ("columns",)
+    history_keys = ("columns", "left_out")
 
     @classmethod
     def plan(cls, params: LoadColumnsParams, planner: Planner) -> None:
-        platform, checked = planned_profile(params, planner)
         whose = planner.ask(WHOSE_NAMES, profile=params.profile, table=params.table)
+        platform, checked = planned_profile(params, planner)
         if not platform.server:
             planner.child(FILE_OPERATION, **file_call("columns", params, checked))
         planner.defer(
-            KEEP_COLUMNS, list=whose["list"], table=params.table, folder=planner.temp_scope
+            KEEP_COLUMNS,
+            profile=params.profile,
+            list=whose["list"],
+            table=params.table,
+            seen=whose["seen"],
+            folder=planner.temp_scope,
         )
 
     def on_handle(self, request: Request) -> Outcome:
@@ -394,8 +449,9 @@ class LoadColumns(Handler):
             with engine(profile.platform).opened(server_login(self.context, p, profile)) as db:
                 schema = table["schema"] or db.default_schema()
                 found = db.columns(DbObject(schema, table["name"], table["type"]))
-        columns = [(c.name, c.type[:LONGEST_TYPE]) for c in found if _plain(c.name)]
-        if not columns:
+        columns = [(c.name, _shown_type(c.type)) for c in found if _plain(c.name)]
+        left_out = len(found) - len(columns)
+        if not found:
             raise HandlerError(
                 ErrorCategory.NOT_FOUND,
                 "NO_COLUMNS",
@@ -404,41 +460,63 @@ class LoadColumns(Handler):
                 f"the names again: {load_command(p.profile)}",
             )
         with _in_temp(request, COLUMNS_FILE).open("x", encoding="utf-8") as sink:
-            json.dump(columns, sink)
+            json.dump({"columns": columns, "left_out": left_out}, sink)
         assert request.planned is not None  # a job's
         self.context.dispatch(
-            KEEP_COLUMNS, list=whose["list"], table=p.table, folder=request.planned.temp
+            KEEP_COLUMNS,
+            profile=p.profile,
+            list=whose["list"],
+            table=p.table,
+            seen=whose["seen"],
+            folder=request.planned.temp,
         )
         report = {"profile": p.profile, "table": p.table, "columns": len(columns)}
+        report["left_out"] = left_out
         return Outcome(report=report, warnings=warnings, metrics={"columns": len(columns)})
 
 
 # -- main keeps what a job read ---------------------------------------------------------------
 
 
+_WHY_NOT: Mapping[Late, str] = {
+    "newer": "newer ones came while the job ran",
+    "forgotten": "they were forgotten while the job ran",
+    "elsewhere": "the profile points somewhere else since the job began",
+    "gone": "the profile was archived while the job ran",
+}
+
+
+def _not_kept(why: Late) -> tuple[Issue, ...]:
+    """What a job that came too late says: what is kept is right, so it ended well."""
+    hint = "What is kept is as it was. Load the names again if they are missed."
+    return (Issue("NAMES_NOT_KEPT", f"what was read is not kept: {_WHY_NOT[why]}", hint),)
+
+
 class KeepNames(NamesHandler):
-    """Put the names a job read in the place of the profile's old ones."""
+    """Put the names a job read in the place of the profile's old ones, unless it came too late."""
 
     name = KEEP_NAMES
     params_cls = KeepNamesParams
     safety_tier = "S1"
     hidden = True
     child_only = True
-    history_keys = ("tables",)
+    history_keys = ("kept",)
 
     def on_handle(self, request: Request) -> Outcome:
         p: KeepNamesParams = request.params
-        whose = Whose(p.profile_id, p.points_at)
-        lines = _lines(p.folder, NAMES_FILE)
-        end = _end(lines)
+        *lines, last = _lines(p.folder, NAMES_FILE)
+        end = _end(last)
+        whose, batches = Whose(p.profile_id, p.points_at), _batches(lines, end["tables"])
+        load = Load(whose, p.loaded_at, p.seen, end["more"], end["left_out"], batches)
+        now = self.whose_now(p.profile)
         with NamesCatalog.for_tenant(self.context.tenant) as cat:  # type: ignore[arg-type]
-            count = cat.keep(whose, p.loaded_at, end["more"], _batches(lines[:-1]))
-        report = {"profile": p.profile, "tables": count, "loaded_at": p.loaded_at}
-        return Outcome(report=report, metrics={"tables": count})
+            late = cat.keep(load, now)
+        warnings = _not_kept(late) if late else ()
+        return Outcome(report={"kept": late or "kept"}, warnings=warnings)
 
 
 class KeepColumns(NamesHandler):
-    """Keep the columns a job read of one table. A list that is gone since keeps none."""
+    """Keep the columns a job read of one table, unless it came too late."""
 
     name = KEEP_COLUMNS
     params_cls = KeepColumnsParams
@@ -449,14 +527,19 @@ class KeepColumns(NamesHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: KeepColumnsParams = request.params
-        (line,) = _lines(p.folder, COLUMNS_FILE)
-        columns = [(_text(n), _text(t)) for n, t in _rows(line, 2)]
-        cat = self.catalog()
-        kept = False
-        if cat is not None:
+        said = _read("".join(_lines(p.folder, COLUMNS_FILE)))
+        if not isinstance(said, dict):
+            raise _not_whole()
+        columns = [(_name(n), _type(t)) for n, t in _rows(said.get("columns"), 2)]
+        read = Columns(p.list, p.table, p.seen, columns, _count(said.get("left_out")))
+        if not columns and not read.left_out:
+            raise _not_whole()
+        late: Late | None = "forgotten"
+        now = self.whose_now(p.profile)
+        if (cat := self.catalog()) is not None:
             with cat:
-                kept = cat.keep_columns(p.list, p.table, columns)
-        return Outcome(report={"kept": kept})
+                late = cat.keep_columns(read, now)
+        return Outcome(report={"kept": late or "kept"}, warnings=_not_kept(late) if late else ())
 
 
 def _lines(folder: str | None, name: str) -> list[str]:
@@ -473,25 +556,31 @@ def _lines(folder: str | None, name: str) -> list[str]:
     return lines
 
 
-def _end(lines: Sequence[str]) -> Mapping[str, Any]:
-    """The last line of the names: how many there are, and whether some are left out."""
-    end = _read(lines[-1])
+def _end(line: str) -> Mapping[str, Any]:
+    """The last line of the names: how many there are, whether there are more, and how many are
+    left out. Without it the job was cut off."""
+    end = _read(line)
     if not isinstance(end, dict) or not isinstance(end.get("more"), bool):
         raise _not_whole()
-    return end
+    return {**end, "tables": _count(end.get("tables")), "left_out": _count(end.get("left_out"))}
 
 
-def _batches(lines: Sequence[str]) -> Iterator[list[Named]]:
-    """What a job read, looked at again: main believes nothing of a runtime's that it can test."""
+def _batches(lines: Sequence[str], tables: int) -> Iterator[list[Named]]:
+    """What a job read, looked at again: main believes nothing of a runtime's that it can test, and
+    keeps nothing that it could not give again."""
+    found = 0
     for line in lines:
-        yield [
-            Named(None if s is None else _text(s), own is True, _text(n), _text(t))
-            for s, own, n, t in _rows(line, 4)
+        batch = [
+            Named(None if s is None else _name(s), own is True, _name(n), _type(t))
+            for s, own, n, t in _rows(_read(line), 4)
         ]
+        found += len(batch)
+        yield batch
+    if found != tables or found > MOST_TABLES:
+        raise _not_whole()
 
 
-def _rows(line: str, width: int) -> list[Any]:
-    rows = _read(line)
+def _rows(rows: Any, width: int) -> list[Any]:
     if not isinstance(rows, list) or any(
         not isinstance(row, list) or len(row) != width for row in rows
     ):
@@ -499,8 +588,20 @@ def _rows(line: str, width: int) -> list[Any]:
     return rows
 
 
-def _text(value: Any) -> str:
-    if not isinstance(value, str) or len(value) > LONGEST_NAME:
+def _name(value: Any) -> str:
+    if not isinstance(value, str) or not _plain(value):
+        raise _not_whole()
+    return value
+
+
+def _type(value: Any) -> str:
+    if not isinstance(value, str) or len(value) > LONGEST_TYPE or not value.isprintable():
+        raise _not_whole()
+    return value
+
+
+def _count(value: Any) -> int:
+    if type(value) is not int or not 0 <= value <= LARGEST:
         raise _not_whole()
     return value
 
@@ -529,7 +630,8 @@ class ForgetNames(NamesHandler):
     """Forget the names that are kept of a profile's tables and columns.
 
     The editor then offers none of them, and nothing of them is left in the catalog's file. An
-    older backup still has them. Loading them again brings them back."""
+    older backup still has them. Loading them again brings them back. A load that runs as they are
+    forgotten keeps nothing; one that runs before any were kept goes on, and keeps its own."""
 
     name = "db.forget_names"
     params_cls = ForgetNamesParams
@@ -567,7 +669,8 @@ class Doctor(NamesHandler):
             nothing: dict[str, Any] = {"found": 0, "findings": []}
             return Outcome(report=nothing | ({"repaired": []} if p.repair else {}))
         with cat:
-            gone = [id_ for id_ in cat.profiles() if id_ not in self._there()]
+            there = self._there()
+            gone = [id_ for id_ in cat.profiles() if id_ not in there]
             tables = 0
             for id_ in gone:
                 held = cat.of(id_)

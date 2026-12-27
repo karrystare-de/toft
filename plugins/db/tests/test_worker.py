@@ -132,7 +132,7 @@ def test_a_real_worker_hands_the_names_to_main_and_opens_no_catalog(s, tmp_path,
     lines = (temp / "names.jsonl").read_text(encoding="utf-8").splitlines()
     assert [json.loads(line) for line in lines] == [
         [["main", True, "big", "view"], ["main", True, "orders", "table"]],
-        {"tables": 2, "more": False},
+        {"tables": 2, "more": False, "left_out": 0},
     ]
     assert not list(toft_home().rglob("db.sqlite"))
     assert not (tmp_path / "user" / ".toft").exists()
