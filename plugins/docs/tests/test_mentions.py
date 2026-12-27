@@ -54,6 +54,19 @@ def test_a_save_adds_and_removes_the_links_its_text_does(s):
     assert findings(s) == []
 
 
+def test_a_preset_that_a_text_shows_is_linked_and_runs_nothing(s):
+    call = {"operation": "storage.list", "params": {"kind": "folder"}}
+    preset = ok(s.dispatch("runs.preset_save", name="nightly", **call))["id"]
+    text = "1. Load it:\n\n![[preset:nightly]]\n"
+    runbook = new(s, "Runbook", text)
+    assert links(s, runbook) == {(preset, "docs")}
+    assert ok(s.read("docs.show", doc=runbook))["text"] == text
+    s.dispatch("docs.library_shown", doc=runbook, links=["![[preset:nightly]]"]).raise_for_error()
+    save(s, runbook)
+    (its,) = ok(s.read("runs.presets"))["presets"]
+    assert its["last_run"] is None
+
+
 def test_a_draft_links_once_it_is_a_version(s):
     orders, a = new(s, "Orders"), new(s, "A", "text")
     before = len(runs())

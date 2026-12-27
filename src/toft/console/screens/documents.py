@@ -12,7 +12,7 @@ soon as it can be."""
 from __future__ import annotations
 
 import zlib
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,11 +27,13 @@ from toft.console.screens.base import (
 )
 from toft.console.screens.previews import preview
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.personal import PREFIX
 
 TEXT_MAX = 10_000_000  # bytes of UTF-8 a document holds (`DocsConfig`)
 # of a request that carries one: JSON writes a control character, one byte, as six
 BODY = 6 * TEXT_MAX + 64 * 1024
 WRITING = ("text", "base", "writer", "number")
+PRESET = "preset"  # the type of a preset's artifact
 ASIDE = "Kept aside"  # the name of a version whose text another one came before
 PART = "Kept aside: only what was typed last"
 
@@ -133,10 +135,28 @@ def linkable(asked: Action) -> Report:
 
 
 def shown(asked: Action) -> Report:
-    """What each `![[...]]` of the text shows: a file of the library, or why there is none. It
-    only reads, as `follow`."""
+    """What each `![[...]]` of the text shows: a file of the library or a preset (`preset`: its
+    call and its last run here), or why there is none. It only reads, as `follow`."""
     links = asked.given.get("links", [])
-    return asked.read("docs.library_shown", from_cli=False, doc=asked.path["id"], links=links)
+    said = asked.read("docs.library_shown", from_cli=False, doc=asked.path["id"], links=links)
+    presets = [one for one in said["shown"].values() if one and one["is"] == PRESET]
+    if presets:
+        lines = {line["id"]: line for line in asked.read("runs.presets")["presets"]}
+        own = {line["name"] for line in lines.values()}
+        for one in presets:
+            line = lines.get(one["id"])  # one that is put away is in no list
+            one["preset"] = line and _card(line, own)
+    return said
+
+
+def _card(line: Mapping[str, Any], names: Collection[str]) -> Report:
+    """What the card of a preset says of it. `runs`: whether it can. `own`: of one of personal's,
+    which a tenant does not run, whether the tenant has one of that name itself."""
+    return {
+        **{key: line[key] for key in ("operation", "last_status", "last_run_at", "last_run")},
+        "runs": line["asks_for"] is not None,
+        "own": line["name"].startswith(PREFIX) and line["name"].removeprefix(PREFIX) in names,
+    }
 
 
 def _aside(asked: Action, text: Any, name: str = ASIDE) -> Report:
@@ -292,6 +312,10 @@ ROUTES = (
     _changing("save", ("name", "from_version", *WRITING), BODY),
     _changing("name_version", ("of_version", "name")),
     _changing("rename", ("to",)),
+    # with `dry_run`, only what is missing of the template of its kind
+    _changing("add_sections", ("sections", "dry_run")),
+    # a line of its checklist becomes a task: the one that was meant, or none
+    _changing("make_task", ("line", "says"), BODY),
     _changing("set_kind", ("kind",)),
     _changing("set_fields", ("fields",)),
     _changing("delete"),

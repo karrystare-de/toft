@@ -11,12 +11,38 @@ export function boxIn(state: EditorState, line: Line): number | null {
   const [, lead] = /^((?:[ \t]*>)*[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)+\[)[ xX]\](?:[ \t]|$)/.exec(line.text) ?? []
   if (lead === undefined) return null
   const at = line.from + lead.length
+  return isIn(state, at, ['FencedCode', 'CodeBlock']) ? null : at
+}
+/** Whether what is at `at` is in one of these blocks. */
+function isIn(state: EditorState, at: number, blocks: readonly string[]): boolean {
   for (let node: { name: string; parent: unknown } | null = syntaxTree(state).resolveInner(at, 1); node; node = node.parent as typeof node) {
-    if (node.name === 'FencedCode' || node.name === 'CodeBlock') return null
+    if (blocks.includes(node.name)) return true
   }
-  return at
+  return false
 }
 const isOpen = (state: EditorState, at: number) => state.sliceDoc(at, at + 1) === ' '
+
+/** A line of a checklist that is to do: its number in the text, from 1 up, and all of it. */
+export interface Todo { line: number; says: string }
+/** The one that the cursor is in; null when that is no line that may become a task. `docs.make_task` takes
+ * those of a checklist that say something: in no quote, callout, HTML or code, and not one that only shows
+ * something, as a card does (`tests/todo.json` holds the two together). */
+export function todoAt(state: EditorState): Todo | null {
+  const line = state.doc.lineAt(state.selection.main.head)
+  const box = boxIn(state, line)
+  if (box === null || !isOpen(state, box) || /^[ \t]*>/.test(line.text)) return null
+  if (!line.text.slice(box + 2 - line.from).replace(/!\[\[(?:\\.|[^\]\\])*\]\]/g, '').trim()) return null
+  return isIn(state, box, ['HTMLBlock', 'CommentBlock', 'ProcessingInstructionBlock']) ? null : { line: line.number, says: line.text }
+}
+/** Why not, for a line that is none. */
+export const NO_TODO = 'The cursor is in no line that can become a task: an open one of a checklist (- [ ] begins it) that says something, and in no quote, callout or code.'
+/** Hears which line is to become a task (null: the cursor is in none). Nothing in the editor makes one. */
+export type MakesTask = (todo: Todo | null) => void
+export const makeTask = (makes: MakesTask): Command => ({ state }) => {
+  if (state.readOnly) return false
+  makes(todoAt(state))
+  return true
+}
 
 /** Tick the boxes at `boxes`, or take the ticks off when all are done. */
 function turn(view: EditorView, boxes: readonly number[]): boolean {

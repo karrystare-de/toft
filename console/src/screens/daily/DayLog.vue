@@ -15,6 +15,7 @@ import { attempt, changed, tell } from '../../notices'
 import { visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
 import { openIn } from '../artifacts/address'
+import { useActs } from '../documents/acts'
 import ApartBox from '../documents/ApartBox.vue'
 import EditorBox from '../documents/EditorBox.vue'
 import { useFollow } from '../documents/follow'
@@ -38,9 +39,10 @@ let own: number | undefined // the edit of the last one
 const { document, keeper, elsewhere, failure, now, title, gone, fixed, letGo } =
   useDocument({
     level: props.level, id: props.id,
-    isMine: (edit) => rewrites > 0 || (edit !== undefined && edit === own),
-    hasCarried: (edit) => own !== undefined && edit < own,
+    isMine: (edit) => rewrites > 0 || acts.isRewriting() || (edit !== undefined && edit === own),
+    hasCarried: (edit) => (own !== undefined && edit < own) || acts.hasPut(edit),
   })
+const acts = useActs({ level: () => props.level, document, keeper, now })
 const follow = useFollow({
   level: () => props.level, id: () => props.id,
   goTo: (heading) => { if (heading) editorBox.value?.goTo(heading); else tell('It is a link to this log itself.') },
@@ -137,7 +139,7 @@ async function leave(): Promise<void> {
             <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
           </span>
         </div>
-        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :kept="document?.place" :log="isToday" @follow="follow" />
+        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :document="document" :kept="document?.place" :log="isToday" :back="acts.undoTask" @follow="follow" @task="acts.makeTask" />
       </article>
       <aside :aria-label="isToday ? 'Today' : 'This day'">
         <template v-if="isToday">

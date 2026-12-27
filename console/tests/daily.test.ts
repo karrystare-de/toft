@@ -7,7 +7,7 @@ import type { Day } from '../src/screens/daily/shapes'
 import type { Document } from '../src/screens/documents/shapes'
 import type { Task } from '../src/screens/tasks/tasks'
 import { artifactOf, REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, open, refused, settled, type ShownPage, START } from './page'
+import { type Answers, type Asked, close, focused, later, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 const { daily: DAILY } = REAL
 const AT = '/api/levels/acme'
@@ -541,4 +541,63 @@ it('tells Global only whether each level has started its log', async () => {
   expect(page.link('borealis').textContent).toContain('no log for today yet')
   expect(page.link('Personal').getAttribute('href')).toBe('/l/personal/daily')
   expect(page.shown).not.toContain('grants')
+})
+
+describe('a line of its checklist that becomes a task', () => {
+  const LINE = '- [ ] Ask the DBA'
+  const LINK = ' [[task:Ask the DBA|task]]'
+  const makes = ({ body }: Asked) => {
+    const { says } = body as { says: string }
+    const was = log.text
+    const has = (text: string) => { log = { ...log, text, edit: log.edit + 1, latest: log.latest + 1 } }
+    has(was.replace(says, `${says}${LINK}`))
+    return { ...REAL.in_text.task_made, task_title: 'Ask the DBA', due: null, edit: log.edit, ...undoneBy(() => { has(was); return {} }) }
+  }
+  const press = (page: ShownPage, how: KeyboardEventInit) => { editor(page).contentDOM.dispatchEvent(new KeyboardEvent('keydown', { ctrlKey: true, bubbles: true, cancelable: true, ...how })) }
+  /** Its key is pressed in the line that was typed last. */
+  async function asked(more: Answers = {}): Promise<ShownPage> {
+    const page = await show(DAILY.offered, { [`POST ${AT}/documents/${ID}/make_task`]: makes, ...more })
+    await type(page, LINE)
+    editor(page).dispatch({ selection: { anchor: editor(page).state.doc.length } })
+    expect(posted(page, 'make_task')).toEqual([])
+    press(page, { key: '>', keyCode: 190, shiftKey: true })
+    await settled()
+    return page
+  }
+
+  it('is made when its key says so, and an Undo takes both back', async () => {
+    const page = await asked()
+    expect(posted(page, 'make_task')).toEqual([{ line: 2, says: LINE }])
+    expect(textOf(page)).toBe(`## Plan\n${LINE}${LINK}`)
+    expect(page.text).toContain('Made the task “Ask the DBA” (docs.make_task).')
+    expect(page.text).not.toContain('was changed elsewhere')
+    await page.press('Alt+Z')
+    expect(textOf(page)).toBe(`## Plan\n${LINE}`)
+  })
+
+  it('goes back by Ctrl+Z straight after, and no word that was typed before', async () => {
+    const page = await asked()
+    press(page, { key: 'z', keyCode: 90 })
+    await settled()
+    expect(page.asked.filter(({ path }) => /\/undo$/.test(path))).toHaveLength(1)
+    expect(textOf(page)).toBe(`## Plan\n${LINE}`)
+  })
+
+  it('is no news from elsewhere when the line is typed on meanwhile', async () => {
+    let answered = () => {}
+    const page = await asked({
+      [`POST ${AT}/documents/${ID}/make_task`]: async (one: Asked) => { await new Promise<void>((done) => { answered = done }); return makes(one) },
+      [`POST ${AT}/documents/${ID}/draft`]: ({ body }: Asked) => { // as `docs.draft` does: the link goes behind the line as it is by now
+        const { text } = body as { text: string }
+        const isMade = log.text.includes(LINK)
+        log = { ...log, text: isMade && !text.includes(LINK) ? `${text}${LINK}` : text, edit: log.edit + 1, draft: true }
+        return { ...REAL.documents.drafted, edit: log.edit, draft: true, draft_at: null, latest: log.latest, ...(log.text === text ? {} : { text: log.text }) }
+      },
+    })
+    await type(page, ' and Bo')
+    answered()
+    await vi.waitFor(async () => { await later(500); expect(textOf(page)).toBe(`## Plan\n${LINE} and Bo${LINK}`) }, { timeout: 5000 })
+    expect(page.text).toContain('Made the task “Ask the DBA”')
+    expect(page.text).not.toContain('elsewhere')
+  })
 })

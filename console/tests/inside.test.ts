@@ -41,7 +41,7 @@ const nameOf = (one: Element) => (one.matches('button') ? saysOf(one) : one.getA
 const HEADS: Record<string, string[]> = {
   'screens/artifacts/ArtifactPage.vue': ['Add link', 'Archive', 'Copy link', 'Supersede…'],
   'screens/artifacts/SavedViews.vue': ['Delete it', 'Unpin x', 'x pinned'], // of the view that is open, and no other
-  'screens/documents/MoreMenu.vue': ['Archive', 'Copy link', 'Make a task…', 'More', 'Move to trash', 'Rename…', 'Save version', 'Start a project from this design'],
+  'screens/documents/MoreMenu.vue': ['Add missing sections…', 'Archive', 'Copy link', 'Make a task of the line', 'Make a task…', 'More', 'Move to trash', 'Print or save as PDF', 'Rename…', 'Save version', 'Start a project from this design'],
   'screens/initiatives/InitiativePage.vue': ['Archive', 'Copy link', 'Edit…'],
   'screens/lakes/ContractTab.vue': ['Check now', 'Clear it', 'Set other rules…'],
   'screens/library/FileMenu.vue': ['Archive', 'Copy ![[…]]', 'Copy the link to this page', 'Download', 'Make a task…', 'More', 'Move to the trash', 'Rename', 'its title'],
@@ -143,6 +143,17 @@ it.each(PARTS)('%s the page’s keys that the sheet says do their act, and it ta
     else if (taken && !acts.length && !OWN.includes(keys) && !SAME[`${name} ${keys}`]) wrong.push(`${keys} is taken, and does nothing of the page`)
   }
   expect(wrong).toEqual([])
+})
+
+it('a document’s page says what linking and a line’s task are done with, and no key twice', async () => {
+  into(await there(STATES.find((one) => 'path' in one && one.path === 'documents/:id') as State), '.editor')
+  const lines = keysNow().flatMap((one) => one.lines).flatMap(({ keys, does }) => keys.split(' | ').map((key) => [key, does] as const))
+  expect(lines).toEqual(expect.arrayContaining([
+    ['Alt+P', 'Unlinked'], ['Ctrl+Shift+Enter', 'Show what it leads to, and close that'],
+    ['Alt+U', 'More'], ['Ctrl+Shift+.', 'Make a task of a checklist’s line; Ctrl+Z right after it takes that back'],
+  ]))
+  const twice = lines.map(([key]) => key).filter((key, at, all) => HOT.test(key) && all.indexOf(key) !== at)
+  expect(twice).toEqual([])
 })
 
 /** The keys of one binding of CodeMirror's, by the console's names: on a Mac, or elsewhere. */

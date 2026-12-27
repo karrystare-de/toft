@@ -195,6 +195,7 @@ export const FURTHER: State[] = [
     for (const box of page.all<HTMLInputElement>('.version input').slice(0, 2)) await page.click(box)
     await click(page, 'Compare')
   } },
+  { name: 'the sections that a document has not', address: DOC_AT, answers: oneDocument({ [`POST ${DOC}/add_sections`]: ({ body }: Asked) => ((body as { dry_run?: boolean }).dry_run ? DOCS.missing : { ...DOCS.sections_added, ...undoneBy() }) }), go: async (page) => { await page.press('Alt+U'); await click(page, 'Add missing sections…') } },
   { name: 'a look at a link of a document', address: DOC_AT, answers: oneDocument({ [DOC]: { ...DOCS.document, text: 'See [[Orders]].' }, [`POST ${DOC}/preview`]: DOCS.preview }), go: (page) => vi.waitFor(async () => {
     const text = page.all('.editor')[0]?.shadowRoot
     text?.querySelector('.cm-mention')?.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, composed: true, pointerType: 'mouse' }))

@@ -73,6 +73,15 @@ def test_each_is_part_of_the_thing_and_belongs_to_the_initiatives_with_it(s, pro
     assert [one["status"] for one in listed(s)] == ["open"] * 2
 
 
+def test_a_task_may_have_a_day_a_priority_and_tags(s, project):
+    given = {"title": "Ask", "due": "2026-12-18", "priority": "high", "tags": "oracle,urgent"}
+    (made,) = ok(create(s, project, [given]))["tasks"]
+    said = ok(s.dispatch("work.show", task=made["id"]))
+    assert (said["due"], said["priority"], said["tags"]) == (
+        "2026-12-18", "high", ["oracle", "urgent"],
+    )  # fmt: skip
+
+
 def test_with_no_task_the_thing_alone_belongs(s, project):
     assert ok(create(s, project, [], initiatives=[start(s, "Billing")]))["tasks"] == []
     assert links(s, project) == {("part_of", "->", "Billing")} and titles(s) == []
@@ -86,6 +95,9 @@ def test_with_no_task_the_thing_alone_belongs(s, project):
         ({"title": ""}, "INVALID_PARAMS"),
         ({"title": "Ask", "description": "password=Hunter2-Zx91-marker"}, "SECRET_IN_TEXT"),
         ({"title": "Ask", "due": "today"}, "INVALID_PARAMS"),
+        ({"title": "Ask", "priority": "urgent"}, "INVALID_PARAMS"),
+        ({"title": "Ask", "tags": "oracle//scn"}, "INVALID_PARAMS"),
+        ({"title": "Ask", "repeat": "weekly"}, "INVALID_PARAMS"),
         ({"description": "Ask"}, "INVALID_PARAMS"),
     ],
 )
@@ -139,6 +151,15 @@ def test_the_thing_leaves_the_initiatives_it_was_put_into(s, project, tasks):
     done = undo(s)
     assert links(s, project) == {("part_of", "->", "Mine")}
     assert ok(done)["removed"] is not None and done.warnings == () and begun() == []
+
+
+def test_a_link_that_its_module_made_since_is_no_change_of_it(s, project):
+    (one, _) = ok(create(s, project))["tasks"]
+    args = {"add": [{"source": project, "type": "mentions", "target": one["id"]}]}
+    (added,) = ok(s.dispatch("maker.call", op="artifacts.relink", args=args))["added"]
+    refused(undo(s), "CHANGED_SINCE")
+    assert len(titles(s)) == 2
+    assert len(ok(undo(s, but=[added["id"]]))["removed"]) == 2
 
 
 def test_a_link_that_its_owner_took_away_first_is_no_fault(s, project):
@@ -277,5 +298,32 @@ def test_more_than_can_be_made_at_once_are_refused(s, project):
     assert titles(s) == []
 
 
+def made_for(s: Session, task: str) -> str | None:
+    return ok(s.dispatch("maker.call", op="work.made_for", args={"task": task}))["change"]
+
+
+def test_a_module_hears_for_which_run_a_task_was_made_while_it_is_as_it_was(s, project):
+    first, second = (one["id"] for one in ok(create(s, project))["tasks"])
+    assert [made_for(s, first), made_for(s, second)] == [RUN, RUN]
+    done = ok(s.dispatch("work.set_status", status="done", tasks=[first]))["undo"]
+    assert [made_for(s, first), made_for(s, second)] == [None, RUN]  # its owner's by now
+    ok(s.dispatch("work.undo", run_id=done))
+    assert made_for(s, first) == RUN
+    ok(undo(s))
+    assert made_for(s, first) is None
+
+
+def test_one_that_its_owner_put_another_of_the_run_under_is_the_owners(s, project):
+    first, second = (one["id"] for one in ok(create(s, project))["tasks"])
+    ok(s.dispatch("work.update", task=second, parent=first))
+    assert [made_for(s, first), made_for(s, second)] == [None, None]
+
+
+def test_a_task_that_its_owner_made_is_of_no_run(s):
+    assert made_for(s, "01K0000000000000000000GONE") is None  # no catalog yet
+    assert made_for(s, new(s, "Ask Ana")) is None
+
+
 def test_only_a_module_calls_it(s, project):
     refused(s.dispatch("work.create_for", thing=project, tasks=[], change=RUN), "CHILD_ONLY")
+    refused(s.dispatch("work.made_for", task=project), "CHILD_ONLY")

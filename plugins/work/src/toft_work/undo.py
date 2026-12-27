@@ -202,7 +202,14 @@ def seen_beside(
         refuse_retitled(its, its.about(changed), what.titles)
     if any(what.links.values()):
         refuse_links(handler.initiatives, (*what.links["added"], *what.links["dropped"]))
-    marks = handler.tasks.marks(what.made)
+    return marks_but(handler.tasks, what.made, but)
+
+
+def marks_but(
+    its: Titled[Any], made: Collection[str], but: Collection[str]
+) -> dict[str, dict[str, Any]]:
+    """The marks of what a change made, without the links of `but`."""
+    marks = its.marks(made)
     for mark in marks.values():
         mark["links"] = [link for link in mark["links"] if link not in but]
     return marks

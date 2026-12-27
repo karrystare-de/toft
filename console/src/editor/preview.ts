@@ -57,8 +57,8 @@ class Elsewhere extends WidgetType {
 
 /** The boxes that GitHub's Markdown knows: a quote whose first line is `[!NOTE]`, alone. Any other word there
  * is a quote's, and shows as it was typed. */
-const CALLOUTS: Record<string, string> = { note: 'Note', tip: 'Tip', important: 'Important', warning: 'Warning', caution: 'Caution' }
-const calloutOf = (line: string): string | null => {
+export const CALLOUTS: Record<string, string> = { note: 'Note', tip: 'Tip', important: 'Important', warning: 'Warning', caution: 'Caution' }
+export const calloutOf = (line: string): string | null => {
   const [, kind = ''] = /^(?:[ \t]*>)+[ \t]*\[!([a-z]+)\][ \t]*$/i.exec(line) ?? []
   return Object.hasOwn(CALLOUTS, kind.toLowerCase()) ? kind.toLowerCase() : null
 }
@@ -222,7 +222,7 @@ function dressTable(node: SyntaxNodeRef, seen: Part, { state, bare, add, tables 
 }
 
 /** How much of a `[[name|words]]` is before its words. */
-const said = (link: string): number => {
+export const wordsFrom = (link: string): number => {
   const [before] = /^(?:[^\\|]|\\[^|])*\\?\|(?=\s*\S)/.exec(link) ?? ['']
   return before.length
 }
@@ -270,7 +270,7 @@ const shown = ViewPlugin.fromClass(class {
     const on: Dressing = { state, bare, add, hide, tables: new Map() }
     for (const seen of visibleRanges) syntaxTree(state).iterate({ ...seen, enter: (node) => dress(node, seen, on) })
     for (const { from, to, link, shows } of seenIn(view)) {
-      const words = shows ? 0 : said(link) // a file's name stays whole
+      const words = shows ? 0 : wordsFrom(link) // a file's name stays whole
       hide(from, from + (shows ? 3 : 2) + words)
       hide(to - 2, to)
     }

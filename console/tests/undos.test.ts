@@ -131,7 +131,12 @@ describe('Ctrl+Z and Alt+Z', () => {
     field.focus()
     await page.press('Ctrl+Z')
     expect(world.back).toEqual([])
-    expect(page.button('Undo').textContent).toContain('CtrlZ') // Alt+Z switches a Vietnamese keyboard
+    const named = () => page.button('Undo').querySelector('.keys:not(.focused)')?.textContent
+    expect(named()).toBeUndefined() // Ctrl+Z is the field's own, and Alt+Z switches a Vietnamese keyboard
+    field.blur()
+    await settled()
+    expect(named()).toBe('CtrlZ')
+    field.focus()
     await page.press('Alt+Z')
     expect(world.back).toEqual(['R1'])
   })

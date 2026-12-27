@@ -22,12 +22,15 @@ const undo = () => void undoNow(props.level, askAgain)
 /** What it says on this page: a level's own names are said in that level alone. */
 const words = computed(() => notice.value?.on?.(props.level) ?? notice.value)
 useKeysAnywhere()
-// the notice's own button has Ctrl+Z while it is there. Alt+Z switches a Vietnamese keyboard, also in
+// the notice's own button has Ctrl+Z while it shows it. Alt+Z switches a Vietnamese keyboard, also in
 // the middle of a word: in a field it takes back no more than what the reader sees. Nor does either in
 // a dialog, which hides what else was changed
 const isFree = () => !onTop.value && !isTyping()
 const does = () => 'Undo the last change'
-useKey(() => (notice.value?.undo ? undefined : 'undo'), undo, { enabled: isFree, does })
+// where Ctrl+Z is the field's own the button names no key: what it shows works where the cursor is
+const typing = ref(isTyping())
+const hasKey = computed(() => !!notice.value?.undo && !typing.value)
+useKey(() => (hasKey.value ? undefined : 'undo'), undo, { enabled: isFree, does })
 useKey(() => 'undoToo', undo, { enabled: () => !!notice.value?.undo || isFree(), does })
 
 // a notice goes with the button that was pressed in it: the focus is then where it was before
@@ -55,7 +58,7 @@ const said = computed(() => {
   if (!notice.value || notice.value.quiet) return null
   const { act, undo: change, failed } = notice.value
   const { text = '', hint, warnings } = words.value ?? {}
-  const parts = [text, hint, ...(warnings ?? []).map(({ message }) => message), act && `Alt+D: ${act.label}.`, change && 'Ctrl+Z takes it back.']
+  const parts = [text, hint, ...(warnings ?? []).map(({ message }) => message), act && `Alt+D: ${act.label}.`, change && (isTyping() ? 'It can be undone.' : 'Ctrl+Z takes it back.')]
   return { text: visible(plainly(parts.filter(Boolean).join(' '))), failed }
 })
 let times = 0
@@ -82,13 +85,19 @@ function giveWay(): void {
   if (over) up.value = typed.top + typed.bottom > window.innerHeight
 }
 watch(notice, async (now) => {
+  typing.value = isTyping()
   up.value = false
   if (!now) return
   await nextTick()
   giveWay()
 })
-const WHEN = ['focusin', 'input'] as const
-const look = () => { if (notice.value) void nextTick(giveWay) }
+const WHEN = ['focusin', 'focusout', 'input'] as const
+function look(): void {
+  void nextTick(() => {
+    typing.value = isTyping()
+    if (notice.value) giveWay()
+  })
+}
 onMounted(() => { for (const what of WHEN) document.addEventListener(what, look) })
 onBeforeUnmount(() => { for (const what of WHEN) document.removeEventListener(what, look) })
 </script>
@@ -106,7 +115,7 @@ onBeforeUnmount(() => { for (const what of WHEN) document.removeEventListener(wh
           <WarningList :warnings="words?.warnings ?? []" />
         </span>
         <KeyButton v-if="notice.act" act="noticeAct" look="link" @press="actNow">{{ notice.act.label }}</KeyButton>
-        <KeyButton v-if="notice.undo" act="undo" look="link" :key-when="() => !isTyping()" @press="undo">Undo</KeyButton>
+        <KeyButton v-if="notice.undo" v-bind="hasKey ? { act: 'undo' } : { alike: true }" look="link" :key-when="() => !isTyping()" @press="undo">Undo</KeyButton>
         <KeyButton act="hideNotice" look="link" @press="hide">Hide</KeyButton>
       </div>
     </div>

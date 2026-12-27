@@ -29,8 +29,9 @@ from toft_docs.carrying import KEPT_FOR
 from toft_docs.catalog import CarriedRow, Current, DocsCatalog, DocumentRow
 from toft_docs.documents import Document, Documents
 from toft_docs.kinds import kind_of
+from toft_docs.other_links import LEADS
 from toft_docs.params import DOCUMENT
-from toft_docs.plain_words import LEADS, Linked, Title, is_looked_for, put_link
+from toft_docs.plain_words import Linked, Title, is_looked_for, put_link
 from toft_docs.sentences import sentence
 from toft_docs.writing import checked_text, revise
 

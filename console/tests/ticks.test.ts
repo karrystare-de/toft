@@ -1,9 +1,10 @@
 // A tick in the editor and one on Today (`docs.daily_tick`) end in the same text. `ticks.json` has
 // texts as the server ticks them, line by line (`plugins/docs/tests/test_ticks.py`).
 import { describe, expect, it } from 'vitest'
-import { boxIn, tick } from '../src/editor/ticks'
-import { opened, useEditors } from './hands'
+import { boxIn, tick, todoAt } from '../src/editor/ticks'
+import { opened, pressIn, useEditors } from './hands'
 import texts from './ticks.json'
+import todo from './todo.json'
 
 useEditors()
 
@@ -27,5 +28,26 @@ describe('the editor', () => {
     const more = Object.keys(boxes).filter((line) => !(line in ticked))
     expect(more).toEqual(Object.entries(MORE).find(([start]) => text.startsWith(start))?.[1] ?? [])
     expect(Object.fromEntries(Object.entries(boxes).filter(([line]) => !more.includes(line)))).toEqual(ticked)
+  })
+
+  // `plugins/docs/tests/test_make_task.py` reads the same table
+  it.each(todo.map(({ text, lines }) => [text, lines] as const))('offers to make a task of the lines of %j that the server takes', (text, lines) => {
+    const view = opened(text)
+    const { doc } = view.state
+    const offered = Array.from({ length: doc.lines }, (_, n) => n + 1).filter((n) => {
+      view.dispatch({ selection: { anchor: doc.line(n).to } })
+      return todoAt(view.state) !== null
+    })
+    expect(offered).toEqual(lines)
+  })
+
+  it.each([
+    ['makes a task of the line on a keyboard with . on its own', { key: '>', keyCode: 190 }, [{ line: 1, says: '- [ ] a' }], '- [ ] a'],
+    ['ticks it on a French one, where . is Shift and ;', { key: '.', keyCode: 188 }, [], '- [x] a'],
+  ])('by Ctrl+Shift+. %s, as the README says', (_, pressed, tasks, becomes) => {
+    const made: unknown[] = []
+    const view = opened('- [ ] a', { tasks: (todo) => { made.push(todo) } })
+    pressIn(view, 'Ctrl+Shift+.', pressed)
+    expect([made, view.state.doc.toString()]).toEqual([tasks, becomes])
   })
 })

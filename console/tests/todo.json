@@ -1,0 +1,17 @@
+[
+{"text": "- [ ] Ask\n* [ ] Tell\n+ [ ] Read\n1. [ ] Load\n2) [ ] Check\n", "lines": [1, 2, 3, 4, 5]},
+{"text": "- [x] Done\n- [X] Done too\n- a point\nNo point\n[ ] no point either\n", "lines": []},
+{"text": "- [ ] Ask\n  - [ ] under it\n    1. [ ] and under that\n", "lines": [1, 2, 3]},
+{"text": "- [ ]\n- [ ] \n- [ ]   \t\n- [ ]Ask\n- [] Ask\n", "lines": []},
+{"text": "> - [ ] in a quote\n> > - [ ] in two\n\n> [!note] A callout\n> - [ ] in it\n", "lines": []},
+{"text": "> A quote\n\n- [ ] behind it\n", "lines": [3]},
+{"text": "- [ ] Ask\n  > - [ ] quoted under it\n", "lines": [1]},
+{"text": "```\n- [ ] in code\n```\n\n    - [ ] far in, so it is code\n\n- [ ] Ask\n", "lines": [7]},
+{"text": "```text\n- [ ] in code that nobody closed\n", "lines": []},
+{"text": "<!--\n- [ ] in a comment\n-->\n- [ ] Ask\n", "lines": [4]},
+{"text": "<details>\n- [ ] in HTML\n</details>\n\n- [ ] Ask\n", "lines": [5]},
+{"text": "- [ ] ![[preset:nightly]]\n- [ ] ![[plan.png]]  \n- [ ] ![[a.png]] ![[b.png]]\n", "lines": []},
+{"text": "- [ ] Run ![[preset:nightly]]\n- [ ] ![[preset:nightly]] on Monday\n- [ ] [[nightly]]\n", "lines": [1, 2, 3]},
+{"text": "- [ ] `![[plan.png]]`\n- [ ] ![[a \\] b.png]]\n", "lines": [1]},
+{"text": "- [ ] Ask\r\n- [ ] Tell\r\n\r\n- [ ] ![[x]]\r\n", "lines": [1, 2]}
+]

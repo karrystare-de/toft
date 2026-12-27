@@ -7,7 +7,7 @@ import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../
 import type { Carried, Day, Started as LogStarted } from '../src/screens/daily/shapes'
 import type { Offered } from '../src/screens/designs/initiatives'
 import type { Counts as DesignCounts, Design, Library as Designs, ProjectMade, Templates } from '../src/screens/designs/shapes'
-import type { Aside, Backlinks, BrokenLinks, Diff, Document, Drafted, Found as Documents, Linkable, Mentioned, Named, Preview, Renamed, Saved as Kept, Unlinked, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
+import type { Aside, Backlinks, BrokenLinks, Diff, Document, Drafted, Found as Documents, Linkable, MadeTask, Mentioned, MissingSections, Named, Preview, Renamed, Saved as Kept, Unlinked, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Counts as InitiativeCounts, Found as Initiatives, In, Linked, StatusSet as InitiativeSet, Whole as Initiative } from '../src/screens/initiatives/initiatives'
 import type { Captured, Found as Waiting, Sorted } from '../src/screens/inbox/shapes'
 import type { Found as Queue, SaidRight, Ticked as QuestionTicked } from '../src/screens/review/shapes'
@@ -131,6 +131,9 @@ interface Real {
     named: { version: number; name: string }
     drafted: Drafted
     aside: Aside
+    missing: MissingSections
+    sections_added: MissingSections
+    none_missing: MissingSections
     fielded: { fields: Record<string, string> }
     kinded: { was: string; edit: number }
     deleted: { restore_by: string }
@@ -357,6 +360,7 @@ interface Real {
     refused: { error: Issue }
     counts: { waiting: number } & Warned
   }
+  in_text: { shown: { shown: Record<string, Shown | null> } & Warned; task_made: MadeTask & Warned }
   weekly: {
     empty: { [part in WeekPart]: Told<WeekAnswer<part>> & Warned }
     whole: { [part in WeekPart]: Told<WeekAnswer<part>> & Warned }

@@ -8,6 +8,7 @@ import { visible } from '../../text'
 import { briefly, counted } from '../library/shapes'
 import { type Bringing, useBringing } from './bringing'
 import { useEmbedded } from './embedded'
+import type { Seen } from './printing'
 
 const props = defineProps<{
   level: string
@@ -17,11 +18,13 @@ const props = defineProps<{
   fixed?: string | null
   sight: string[]
   draw: (known: Known) => void
+  /** Where it keeps what the links show. */
+  seen: Seen
   /** What came since it took the last. */
   given: readonly Bringing[]
 }>()
 const emit = defineEmits<{ took: [] }>()
-useEmbedded({ level: () => props.level, id: () => props.id, sight: () => props.sight, draw: (known) => props.draw(known) })
+useEmbedded({ level: () => props.level, id: () => props.id, sight: () => props.sight, draw: (known) => props.draw(known), seen: props.seen })
 const { bring, now, stop } = useBringing(props.level, props.id, () => props.fixed)
 watch(() => props.given, (given) => {
   if (!given.length) return

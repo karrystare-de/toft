@@ -87,8 +87,19 @@ export interface Looked { name: string; path: string; source: string; bytes: num
 /** What came of adding a file: `added` is false for one that was there. */
 export interface Added { id: string; title: string; name: string; size: string; added: boolean; moved: boolean; embed: string | null; status?: string }
 
+/** The call of a preset that a text shows, and its last run at the level of the page. */
+export interface Card {
+  operation: string | null
+  last_status: string | null
+  last_run_at: string | null
+  last_run: string | null
+  /** Whether it can run now. */
+  runs: boolean
+  /** Of one of personal's, which no tenant runs: whether the tenant has one of that name. */
+  own: boolean
+}
 /** What a `![[link]]` of a text shows: of anything but a library file, only its name, `is` and a
- * document's `kind`. */
+ * document's `kind`; of a preset its `preset` too, null when it is put away or could not be read. */
 export interface Shown {
   id: string
   title: string
@@ -101,6 +112,7 @@ export interface Shown {
   status: string
   restore_by: string | null
   missing: boolean
+  preset?: Card | null
 }
 
 /** What stands in a text where a file is not there to show; '' for one that is. Its moment is for `TimedWords`. */

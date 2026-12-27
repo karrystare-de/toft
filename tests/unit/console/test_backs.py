@@ -454,6 +454,13 @@ KINDS: dict[str, Kind] = {
         another=renamed_away("docs.rename", "doc", WHO, note),
         first=("docs.save", {"doc": WHO, "from_version": 2}),
     ),
+    "sections added": Kind(
+        ("docs.add_sections", {"doc": WHO}), documents,
+        before=lambda s: do(s, "docs.draft", id=note(s), text="Typed, not kept", base=1),
+        since=lambda s: do(s, "docs.save", doc=WHO, text="four"),
+        another=renamed_away("docs.rename", "doc", WHO, note),
+        first=("docs.save", {"doc": WHO, "from_version": 1}),
+    ),
     "a log of a day": Kind(
         ("docs.daily", {}), there,
         since=lambda s: do(s, "docs.save", doc=there(s)[0][0], text="- [ ] Later"),
@@ -535,7 +542,7 @@ def test_what_was_changed_since_stays(page, hand, kind):
     refused_and_left(page, hand, one, run)
 
 
-BY_ID = ("a document's kind", "a document's field", "a version restored")
+BY_ID = ("a document's kind", "a document's field", "a version restored", "sections added")
 
 
 @pytest.mark.parametrize("kind", [name for name, one in KINDS.items() if one.another])

@@ -9971,6 +9971,81 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   turned into a real task, linked both ways (never automatically); print (and so save as PDF)
   and copy a link to any document. "Your own templates" below says what was settled.
 
+**What a document can do** *(calls, ticket 139)*. Nothing of this happens because a document was opened,
+read or saved: each needs a press on that very thing.
+
+- **Add missing sections** compares with today's template of the document's kind; for a design, with today's
+  version of the one it was made of. *(A: the version it was made of, which never lacks anything. B, taken.)*
+  A heading is the same whatever its level, case, accents, signs and the number before its words, and as a
+  link. A number inside it is part of it: "Step 1" and "Step 2" are two, as are "30 days" and "60 days" of one
+  template. What the template has under one of its sections, as "Context" under Diagrams, is no section where it
+  stands under that. Two sections of one name are listed as "Notes" and "Notes (2)", so each can be ticked. A
+  section that an earlier version of the document had was renamed, or taken out on purpose: it is listed as
+  that and not picked, so what the owner renamed is not missing twice. *(A: list it as any other. B: say nothing
+  of it.)*
+- **A section goes where the template has it,** between the sections that are there, with its whole body and
+  the level of its neighbour, and never inside another section of the template. The text that was there
+  stays letter for letter. The page lists them with a tick each, from the dry run, and what is put in is one
+  version with an Undo. Fill-ins are those of the document: the day it was made, its title and initiative now.
+- **A line of a checklist becomes a task** (`docs.make_task`) by Ctrl+Shift+. in that line, by the More menu, or by
+  its number in a terminal; by nothing else. Its words are read as `toft work add` reads a line, what stands
+  under it is the description, and the task is `part_of` the document and of the document's initiatives. A line in
+  a quote, a callout, HTML or code is none, and neither is one that only shows something, as a card alone does: the
+  link would take the card's place. *(A: the card stays, with the link behind it, and the task is called by the
+  preset. B, taken.)* The page offers the lines that the server takes, and no other: one table holds the two
+  together (`console/tests/todo.json`).
+- **The line links to its task in the text itself:** `[[task:TITLE|task]]` goes behind its words, and no other
+  letter changes. *(A, taken: it goes where the line goes, into tomorrow's log and out of toft, and a tick in
+  today's plan closes the task already. B: a link of the two artifacts alone, which finds its line by the
+  words, and loses it with the first word that changes.)* A link names the task made first of a title, so a
+  title that a task has already is refused, with the two ways out. *(A: a number behind the title.)* So is one that
+  a task had, while a text links to it by that; and after the task is made toft looks whom the link names, and
+  takes the task back when it is another one.
+- **toft changes a line only while it knows that it is that one.** What somebody types while the task is made stays, and
+  the link goes behind the line as it is by then: the one that both texts have once, or the only one that changed.
+  Can no line be told, it goes into none, and both the page and the answer say that the task has no link, with what
+  to type. *(A: the likeliest line.)*
+- **A line may have both:** words that "Link it" made a link ("Links as you write", below), and its task's link. Each goes
+  into a text that was typed meanwhile, and each has its own Undo, in either order. A line is the same one when its words
+  are, whether or not some of them became a link. *(A: one rule for the place of both. B, taken: two.)* That of a line
+  follows a tick and what was typed on in it; that of words goes by the letters, as words that moved in their line are a
+  guess. So the Undo of "Link it" leaves its link, and says so, when both its line and another one were changed since. For
+  both, every other link of the text has to be as it was, or nothing is put in or taken out.
+- **The task first, then the link,** as the two are in two catalogs. Stopped in between, the task is there without its
+  link, and the next press of that line gives it the link and makes no second. *(A: a journal of its own for it.)*
+- **Nothing is ticked by itself:** the line's box is the text's, the task's status is the task's. A ticked line, and
+  one that links to a task already, makes none. One Undo takes back both, while nothing was done to the task. It takes
+  out the link that toft put there; one that its owner typed, or whose line isn't known any more, stays, and it says so.
+- **Ctrl+Z in the text, straight after, is that Undo:** both go, and no word that was typed before. Once something is
+  typed, Ctrl+Z is the text's own, as everywhere in a field. The notice names no key while the cursor is in a field,
+  as Ctrl+Z isn't its own there; its button and Alt+Z take back both. After it the text's own history has no link to
+  bring back. *(A: Ctrl+Z always the text's own, and only the notice says otherwise. B: both, taken.)*
+- **A preset in a text is a card:** `![[preset:NAME]]` alone on its line, or behind the sign of a list or a
+  quote, shows what it calls, its last run at the page's level and "Run in LEVEL…". That is a link to the
+  preset's page, where the form is filled in and its own Run starts it, asking first for production. *(A:
+  the form in the text. B: a Run that starts at once.)* So no text, whoever wrote it, starts anything by
+  being opened. The presets are read once for all the cards in sight, and again every 15 seconds.
+- **Between other words** it is a line that says it is a preset, with the link. A card stands for a step.
+- **What can't run says why, in one line:** no preset of that name, archived, without its call, or of an operation
+  that is no more. Personal's in a tenant is refused there already, with Use here on its page as the way to a
+  copy, or with the tenant's own when it has one of that name.
+- **Paper has a layout of its own,** made anew from the tree that the editor reads the text by: headings,
+  lists, tables whose head comes again on each page, code with its long lines wrapped, and every word of the text. *(A,
+  taken. B: print the editor's own lines, which has only what is in sight, line numbers and a scroll bar.)* What goes in
+  is text and never HTML; a link leads to the web or to mail, with its address in words, and `[[Name]]` is its
+  words. HTML comments are left out, as they are said to nobody. *(A: print them as typed.)*
+- **What isn't on it, or isn't laid out, it says under its title:** how many comments are left out; a comment that
+  nobody closed, with all that follows it as it was typed; and a text that is as it was typed as a whole, since
+  a paragraph or a table of it is very long, or quotes and signs stand hundreds deep in each other.
+- **It says what it is:** the title, unless the text begins with it, then the kind, its fields, the level, the version
+  ("and what was typed since", for a draft) and the day. The PDF gets the title as its name.
+- **More prints once the pictures and the diagrams are there,** 20 seconds at most; the page says that it
+  waits. **Ctrl+P is the browser's own** and nothing takes it: the page puts the same layout on that paper, with the
+  pictures that were loaded, and says after how many are there by name only, with "Print it again". *(A: take
+  Ctrl+P on this page. B, taken.)* It works for all that the editor shows: a design, a day's log, a document in the
+  trash, one of personal's. Of two side by side it is the one that has the focus, and one paper has one document: what
+  More was asked for is printed wherever the reader went meanwhile, and a second one is told to wait for it.
+
 **Your own templates** *(calls, ticket 61)*:
 
 - **A template of the level's own is an artifact** of type `template`, named after its kind (or one of a
@@ -9980,7 +10055,7 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   use. *(A: rows in the catalog only, with nothing to link to or to copy. B, taken.)*
 - **It reaches no document that is there.** A document is filled in once, as it is made, and its text is its
   own then. A design keeps which version it was made of; any other document has the template of its kind,
-  and "add missing sections" can compare the two later.
+  and "add missing sections" compares the two when it is asked to ("What a document can do", above).
 - **"Back to the built-in one" throws nothing away:** it archives the artifact with every version. Undo
   makes it active again, and any earlier version can be put into the text and saved, today or in a year.
   A template therefore has no trash: `docs.whereabouts` says "there", archived or not.

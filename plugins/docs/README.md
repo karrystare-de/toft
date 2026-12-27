@@ -15,6 +15,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
 | `docs.add` | main | S1 | Make a document of a text file from outside toft: a copy of it, or the file moved in. |
+| `docs.add_sections` | main | S1 | Add the sections that the template of a document's kind has and the document has not. |
 | `docs.archive` | main | S1 | Hide a document from lists, without deleting it; docs unarchive shows it again. |
 | `docs.backlinks` | main | S0 | Say where the texts of these documents link to one, with the sentence around each link. |
 | `docs.broken_links` | main | S0 | Say which links of a document lead nowhere, and what each may have been meant to be. |
@@ -56,6 +57,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.library_uses` | main | S0 | Say which documents show or name each of these library files, for a page. |
 | `docs.link_mention` | main | S1 | Make a link of a document's title where another text says it in plain words. |
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |
+| `docs.make_task` | main | S1 | Make a task of a line in a document's checklist, and link the two. |
 | `docs.name_version` | main | S1 | Give one of a document's versions a name, or another one than it has. |
 | `docs.new` | main | S1 | Write a new document: a note from its template, or any other kind, or your own text. |
 | `docs.place` | main | S1 | Keep where the cursor of a document is, so that its page opens there the next time. |
@@ -194,6 +196,60 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     (`toft docs templates --level personal`, `template-show personal:decision`), and `toft use` takes a
     copy, linked `derived_from`. A tenant that has a template of its own for that kind keeps it
     (`USE_NAME_TAKEN`): go back to the built-in one first.
+- **Sections that a document has not.** A template may have more by now than it had when a document was
+  made of it, and a text of your own may have none of them:
+
+  ```sh
+  toft docs add-sections "Late orders" --dry-run          # which are missing, and where each would go
+  toft docs add-sections "Late orders" --sections Risks   # put in only that one
+  toft docs add-sections "Late orders"                    # and all the others
+  ```
+
+  - **Compared with** today's template of its kind; for a design, today's version of the one of the five
+    that it was made of. A section is a `##` heading with all that stands under it there.
+  - **A section is there** when any heading of the document says its name: of any level, in any case, with or
+    without accents, a number before it or signs around it (`### 2. **Risks**:`), or as a link. A number inside
+    a name is part of it: `Step 1` is not `Step 2`. One with a fill-in is there whatever the fill-in said then.
+    A heading that the template has under one of its sections (`### Context` under `## Diagrams`) is none there.
+  - **Two sections of one name** are listed as `Notes` and `Notes (2)`: `--sections "Notes (2)"` adds the second.
+  - **One that an earlier version had** was renamed or taken out. It is listed (`was_there`) and left alone,
+    unless `--sections` names it.
+  - **Each goes** behind the section that comes before it in the template, else before the one after it, else
+    at the end, with the level that its neighbour has, and never inside another section of the template. Fill-ins say the day the document was made, and the
+    title and the initiative it has now.
+  - **The text that is there stays as it is,** letter for letter, line ends too. It is one new version, and
+    the call says how to get the one before back. A text that ends in a code block which nothing closes is
+    refused (`SECTIONS_NOT_ADDED`): what is put behind it would be code.
+- **A line that becomes a task.** Only when you ask for that line: no document that is opened, read or saved
+  makes one.
+
+  ```sh
+  toft docs make-task "Load plan"              # its lines that are still to do, by their numbers
+  toft docs make-task "Load plan" 3 --dry-run  # which task line 3 would become
+  toft docs make-task "Load plan" 3            # make it
+  ```
+
+  - **The line** is one of a checklist (`- [ ] Ask the DBA fri !high #oracle`), also one under another. A day,
+    a priority and tags at its end are the task's, as with `toft work add`; what stands under it is the
+    task's description. The task is part of the document, and belongs to its initiatives. One in a quote, a
+    callout, HTML or code is none, and one that only shows something (`- [ ] ![[preset:nightly]]`) is refused
+    (`LINE_ONLY_SHOWS`): it says nothing that a task could be called by.
+  - **The line stays as you typed it,** with a link behind it: `[[task:Ask the DBA|task]]`. So it finds its
+    task wherever the line goes, and a tick of it in today's plan marks the task done (`toft day tick`). A tick
+    in the document alone does not, and a task that is done ticks no line. Type on in the line as you like: the
+    link stays with it. When so much was changed meanwhile that toft can't tell which line it is, the link goes
+    into none, and the answer to that save says so, with what to type (`LINE_NOT_KNOWN`).
+  - **One line, one task:** a line that links to a task is refused (`LINE_HAS_TASK`), and so is a title that
+    another task has (`TASK_TITLE_TAKEN`), as the link would lead to that one. So is a title that a task had
+    before, while a text still links to it by that. A ticked line needs none.
+  - **Stopped in between,** say as the computer went down, the task may be there without its link. Ask for the
+    line again: it gets that task, and no second one.
+  - `docs undo` with the id that it printed takes back the task and the link, for an hour, while nothing was
+    done to the task. It takes out the link that toft put there and no other: one that you typed yourself, or
+    whose line can't be told any more, stays, and the answer says so. A title that you made a link in the same
+    line ("Link it") has an `undo` of its own, and stays.
+  - In the console it is Ctrl+Shift+. in the text, or More, then Make a task of the line. Ctrl+Z straight after
+    it takes back both; once you typed on, Ctrl+Z is the text's own, and Undo in the notice takes back both.
 - **What waits to be put in order.** `toft docs review` is what the console's Review queue shows, beside
   what is unsorted (`toft inbox list`):
 
@@ -272,7 +328,13 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     artifact of that type, and `personal:` one of personal's. A name with a `#`, `|` or `:` in it
     needs nothing: the longest start that is a name is the name, also of a document that is archived
     or in the trash. A bracket in one needs a backslash (`[[Notes \[old\]]]`).
-    `![[Name]]` links too, and shows a library file in the text (below).
+    `![[Name]]` links too, and shows a library file in the text (below), or a preset:
+  - **A preset in a runbook.** `![[preset:nightly]]` alone on a line, also as a step of a list, draws a
+    card in the console: what the preset calls, its last run at this level, and Run, which opens its form,
+    filled in. Nothing starts from a text: only Run in that form does it, and production asks as ever.
+    Ctrl+Enter in the link opens the form too. The card is drawn under the line, and the text stays as
+    it was typed. A preset that is gone, archived or can't run now is a line that says so. A tenant
+    runs no preset of personal's: the line leads to its page, where Use here takes a copy.
   - None is one in a code block or a code span, over two lines, or longer than 1,000 characters.
   - Of several artifacts with the name, it is an active one before one put away, a document before
     any other type, and then the one made first: a link to a task that repeats stays with the one

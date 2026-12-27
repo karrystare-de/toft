@@ -458,7 +458,8 @@ class Draft(DocsChange):
             "latest": done.row.latest,
         }
         report |= done.report()
-        return Outcome(report=report, warnings=() if done.kept else (not_kept(done.row),))
+        warnings = done.warnings if done.kept else (not_kept(done.row),)
+        return Outcome(report=report, warnings=warnings)
 
 
 class Place(DocsChange):
@@ -517,6 +518,8 @@ class Save(DocsChange):
         warnings = documents.tell(found.id) if done.new else ()
         if done.kept is False:
             warnings += (not_kept(done.row),)
+        elif done.wrote is not None:
+            warnings += done.wrote.warnings
         return Outcome(report=saved(found, done), warnings=warnings, artifacts=(found.id,))
 
 

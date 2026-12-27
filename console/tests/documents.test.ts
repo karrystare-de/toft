@@ -1,7 +1,9 @@
 // The Knowledge home and the document page (screens 9 and 10), with the server's own answers.
+import { redo } from '@codemirror/commands'
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
+import { hide } from '../src/notices'
 import EditorBox from '../src/screens/documents/EditorBox.vue'
 import { type Keeper, keepers } from '../src/screens/documents/keeper'
 import type { Document } from '../src/screens/documents/shapes'
@@ -67,6 +69,8 @@ async function type(page: ShownPage, text: string): Promise<void> {
   await settled()
 }
 const posted = (page: ShownPage, what: string) => page.of(`${ID}/${what}`, 'POST').map(({ body }) => body as Record<string, unknown>)
+/** What the notice says, which a menu that is closed may have in it too. */
+const noticed = (page: ShownPage) => page.all('.notice').map((one) => one.textContent).join()
 
 afterEach(async () => {
   for (const keeper of [...keepers]) keeper.drop()
@@ -868,6 +872,377 @@ it('changes its title, kind, fields and place, each with its Undo', async () => 
   expect(now.status).toBe('trashed')
   await page.press('Alt+Z')
   expect(now.status).toBe('active')
+})
+
+describe('the sections of its template that it has not', () => {
+  const SECTIONS = `POST ${AT}/${ID}/add_sections`
+  const has = (text: string) => { now = { ...now, text, edit: now.edit + 1, latest: now.latest + 1, draft: false } }
+  /** Those that a dry run lists; any other call adds them. */
+  const lists = (more: Partial<typeof DOCS.missing> = {}) => ({ body }: Asked) => {
+    const { dry_run, sections } = body as { dry_run?: boolean; sections: string[] }
+    if (dry_run) return { ...DOCS.missing, ...more }
+    const was = now.text ?? ''
+    has(`${was}\n\n## Example\n`)
+    return { ...DOCS.sections_added, added: sections.length, ...undoneBy(() => { has(was); return {} }) }
+  }
+  const boxes = (page: ShownPage) => page.all<HTMLInputElement>('dialog input').map(({ checked }) => checked)
+  async function opened(more: Answers = {}): Promise<ShownPage> {
+    const page = await show({ [SECTIONS]: lists(), ...more })
+    await page.press('Alt+U')
+    await page.click(page.button('Add missing sections…'))
+    return page
+  }
+
+  it('are listed once what was typed is kept, and only those that are ticked are put in, with an Undo', async () => {
+    const page = await show({ [SECTIONS]: lists() })
+    await type(page, ' More')
+    await page.press('Alt+U')
+    await page.click(page.button('Add missing sections…'))
+    expect(page.asked.filter(({ path }) => /(draft|add_sections)$/.test(path)).map(({ path }) => path.split('/').at(-1))).toEqual(['draft', 'add_sections'])
+    expect(page.all('dialog label').map((one) => one.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'How it works after “What it is” · it was here before: renamed, or taken out', 'Example after “What it is”', 'See also after “What it is”',
+    ])
+    expect(boxes(page)).toEqual([false, true, true]) // what was renamed is not wanted twice
+    await page.click(page.all('dialog input')[0] as HTMLElement)
+    await page.click(page.all('dialog input')[2] as HTMLElement)
+    expect(boxes(page)).toEqual([true, true, false])
+    const was = now.text
+    await later(500)
+    await page.press('Ctrl+Enter')
+    expect(posted(page, 'add_sections')).toEqual([{ dry_run: true }, { sections: ['How it works', 'Example'] }])
+    expect([page.all('dialog').length, editor(page).state.doc.toString()]).toEqual([0, `${was.replace('\r', '')}\n\n## Example\n`])
+    expect(page.text).toContain('Added 2 sections to “Keep <b>orders</b>” (docs.add_sections).')
+    expect(page.text).not.toContain('was changed elsewhere')
+    await page.press('Alt+Z')
+    expect(editor(page).state.doc.toString()).toBe(was.replace('\r', ''))
+  })
+
+  it('are put into the text as it is by then: what was typed while they are listed is kept first', async () => {
+    const page = await opened()
+    await later(500)
+    await type(page, ' Later')
+    await page.press('Ctrl+Enter')
+    expect(page.asked.filter(({ path }) => /(draft|add_sections)$/.test(path)).map(({ path }) => path.split('/').at(-1))).toEqual(['add_sections', 'draft', 'add_sections'])
+    expect(editor(page).state.doc.toString()).toBe(`${TEXT.replace('\r', '')} Later\n\n## Example\n`)
+  })
+
+  it('are nothing to add when none is missing, or none is ticked', async () => {
+    const page = await opened({ [SECTIONS]: lists({ missing: [], added: 0, changed: false }) })
+    expect(page.the('dialog', 'Nothing is missing').textContent).toContain('the concept template')
+    expect(page.all('dialog button').map((one) => one.textContent?.trim())).toEqual(['CloseEsc'])
+    await page.press('Escape')
+    page.answers[SECTIONS] = lists()
+    await page.press('Alt+U')
+    await page.click(page.button('Add missing sections…'))
+    for (const box of page.all('dialog input').slice(1)) await page.click(box)
+    await later(500)
+    await page.press('Ctrl+Enter')
+    expect(posted(page, 'add_sections')).toEqual([{ dry_run: true }, { dry_run: true }])
+    expect(page.button('Add them').getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('stay a list with the reason when they can’t be added, or not be listed', async () => {
+    const why = refused(409, 'SECTIONS_NOT_ADDED', 'line 3 of the text starts a code block that nothing closes', 'Close it.')
+    const page = await opened({ [SECTIONS]: (asked: Asked) => ((asked.body as { dry_run?: boolean }).dry_run ? DOCS.missing : why) })
+    await later(500)
+    await page.press('Ctrl+Enter')
+    expect(page.the('dialog', 'Add missing').textContent).toContain('line 3 of the text starts a code block')
+    expect(boxes(page)).toEqual([false, true, true])
+    expect(posted(page, 'add_sections')).toEqual([{ dry_run: true }, { sections: ['Example', 'See also'] }, { dry_run: true }]) // the text may be another by now
+    await page.press('Escape')
+    await later(500)
+    page.answers[SECTIONS] = refused(500, 'CATALOG_BUSY', 'the catalog is busy', 'Try again.')
+    await page.press('Alt+U')
+    await page.click(page.button('Add missing sections…'))
+    expect(page.the('dialog', 'Add missing').textContent).toContain('the catalog is busy')
+  })
+})
+
+it('copies the address of its page, by its key and from the menu, whatever is typed in it', async () => {
+  const copied: string[] = []
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (text: string) => void copied.push(text) } })
+  const page = await open(`/l/acme/documents/${ID}`, served())
+  await vi.waitFor(async () => { await settled(); editor(page) }, { timeout: 5000 })
+  await page.press('Alt+C')
+  await page.press('Alt+U')
+  await page.click(page.button('Copy link'))
+  expect(copied).toEqual(Array.from({ length: 2 }, () => `${location.origin}/l/acme/documents/${ID}`))
+  expect(page.text).toContain('Copied the link to it.')
+})
+
+describe('a line of its checklist that becomes a task', () => {
+  const TASK = `POST ${AT}/${ID}/make_task`
+  const LIST = '## Steps\r\n\n- [ ] Ask the DBA fri\n- [x] Read it\nNo box\n'
+  const LINK = ' [[task:Ask the DBA|task]]'
+  const makes = ({ body }: Asked) => {
+    const { says } = body as { says: string }
+    const was = now.text
+    const has = (text: string) => { now = { ...now, text, edit: now.edit + 1, latest: now.latest + 1, draft: false } }
+    has(was.replace(says, says + LINK))
+    return { ...REAL.in_text.task_made, task_title: 'Ask the DBA', due: null, ...undoneBy(() => { has(was); return {} }) }
+  }
+  async function shown(more: Answers = {}, text = LIST): Promise<ShownPage> {
+    const answers = served({ [TASK]: makes, ...more })
+    now = { ...now, text }
+    const page = await open(`/l/acme/documents/${ID}`, answers)
+    await vi.waitFor(async () => { await settled(); editor(page) }, { timeout: 5000 })
+    return page
+  }
+  const goTo = (page: ShownPage, words: string) => { editor(page).dispatch({ selection: { anchor: editor(page).state.doc.toString().indexOf(words) } }) }
+  async function key(page: ShownPage): Promise<void> {
+    editor(page).contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: '>', keyCode: 190, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
+    await settled()
+  }
+
+  it('is made by its key alone, once what was typed is kept, and links to it; an Undo takes both back', async () => {
+    const page = await shown()
+    await type(page, 'More')
+    goTo(page, 'the DBA')
+    expect(posted(page, 'make_task')).toEqual([]) // to be in the line makes none
+    await key(page)
+    expect(page.asked.filter(({ path }) => /(draft|make_task)$/.test(path)).map(({ path }) => path.split('/').at(-1))).toEqual(['draft', 'make_task'])
+    expect(posted(page, 'make_task')).toEqual([{ line: 3, says: '- [ ] Ask the DBA fri' }])
+    expect(editor(page).state.doc.toString()).toBe(`## Steps\n\n- [ ] Ask the DBA fri${LINK}\n- [x] Read it\nNo box\nMore`)
+    expect(editor(page).state.sliceDoc(editor(page).state.selection.main.head)).toMatch(/^the DBA fri/)
+    expect(page.text).toContain('Made the task “Ask the DBA” (docs.make_task).')
+    expect(page.text).not.toContain('was changed elsewhere')
+    await page.press('Alt+Z')
+    expect(editor(page).state.doc.toString()).toBe(`${LIST.replace('\r', '')}More`)
+  })
+
+  const undoes = (page: ShownPage) => page.asked.filter(({ path }) => /\/undo$/.test(path)).length
+  const ctrlZ = (page: ShownPage) => { editor(page).contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', keyCode: 90, ctrlKey: true, bubbles: true, cancelable: true })) }
+
+  it('goes back by Ctrl+Z in the text straight after, and no word that was typed before it', async () => {
+    const page = await shown()
+    editor(page).focus()
+    await type(page, 'More')
+    goTo(page, 'the DBA')
+    await key(page)
+    expect(page.button('Undo').querySelector('.keys:not(.focused)')).toBeNull() // Ctrl+Z is the text's own there, once something is typed
+    ctrlZ(page)
+    await settled()
+    expect(undoes(page)).toBe(1)
+    expect(editor(page).state.doc.toString()).toBe(`${LIST.replace('\r', '')}More`)
+    // from here on it is the text's own, and brings no link back
+    ctrlZ(page)
+    await settled()
+    expect(undoes(page)).toBe(1)
+    expect(editor(page).state.doc.toString()).toBe(LIST.replace('\r', ''))
+    expect(redo(editor(page))).toBe(true)
+    expect(editor(page).state.doc.toString()).toBe(`${LIST.replace('\r', '')}More`)
+  })
+
+  it('goes back by Ctrl+Z while it is being made, too', async () => {
+    let answered = () => {}
+    const page = await shown({ [TASK]: async (asked: Asked) => { await new Promise<void>((done) => { answered = done }); return makes(asked) } })
+    goTo(page, 'the DBA')
+    await key(page)
+    ctrlZ(page)
+    answered()
+    await vi.waitFor(async () => { await settled(); expect(undoes(page)).toBe(1) })
+    expect(editor(page).state.doc.toString()).toBe(LIST.replace('\r', ''))
+  })
+
+  it('leaves Ctrl+Z to the text once something was typed, or the task went back by the notice', async () => {
+    const page = await shown()
+    goTo(page, 'the DBA')
+    await key(page)
+    await type(page, 'More')
+    ctrlZ(page)
+    await settled()
+    expect(undoes(page)).toBe(0)
+    expect(editor(page).state.doc.toString()).not.toContain('More')
+    await page.press('Alt+Z')
+    expect(undoes(page)).toBe(1)
+    ctrlZ(page)
+    await settled()
+    expect(undoes(page)).toBe(1)
+  })
+
+  /** Its text, with `More` typed before the task was asked for: the step that is the text's own to take back. */
+  async function asked(more: Answers = {}): Promise<ShownPage> {
+    const page = await shown(more)
+    await type(page, 'More')
+    goTo(page, 'the DBA')
+    await key(page)
+    return page
+  }
+  const hasMore = (page: ShownPage) => editor(page).state.doc.toString().includes('More')
+  /** An answer that waits until it is told to come. */
+  function waits(answer: (asked: Asked) => unknown): [Answers[string], come: () => void] {
+    let come = () => {}
+    return [async (asked: Asked) => { await new Promise<void>((done) => { come = done }); return answer(asked) }, () => { come() }]
+  }
+
+  it('goes back by the first Ctrl+Z alone: a second one is the text’s own at once', async () => {
+    const page = await asked()
+    ctrlZ(page)
+    expect(hasMore(page)).toBe(true)
+    ctrlZ(page)
+    expect(hasMore(page)).toBe(false)
+    await settled()
+    expect(undoes(page)).toBe(1)
+  })
+
+  it('leaves Ctrl+Z to the text once Undo in the notice took it back, with nothing typed since', async () => {
+    const page = await asked()
+    await page.press('Alt+Z')
+    expect([undoes(page), hasMore(page)]).toEqual([1, true])
+    ctrlZ(page)
+    await settled()
+    expect([undoes(page), hasMore(page)]).toEqual([1, false])
+  })
+
+  it('leaves Ctrl+Z to the text once it was refused', async () => {
+    const page = await asked({ [TASK]: refused(409, 'TASK_TITLE_TAKEN', 'another task has that title', 'Say what is another.') })
+    ctrlZ(page)
+    expect(hasMore(page)).toBe(false)
+  })
+
+  it('is one task when its key is pressed twice, and Ctrl+Z still takes that back', async () => {
+    const [answer, come] = waits(makes)
+    const page = await asked({ [TASK]: answer })
+    await key(page)
+    ctrlZ(page)
+    come()
+    await vi.waitFor(async () => { await settled(); expect(undoes(page)).toBe(1) })
+    expect(posted(page, 'make_task')).toHaveLength(1)
+    expect(hasMore(page)).toBe(true)
+  })
+
+  it('leaves Ctrl+Z to a text that was begun anew, as what was here was let go', async () => {
+    const page = await asked()
+    expect(posted(page, 'make_task')).toHaveLength(1)
+    page.answers[`POST ${AT}/${ID}/save`] = () => Promise.reject<Response>(new TypeError('Failed to fetch'))
+    await page.press('Ctrl+S')
+    await page.click(page.button('Let it go…'))
+    await later(500)
+    await page.click(page.the('dialog button.danger, dialog button.danger-main', 'Let it go'))
+    await vi.waitFor(async () => { await settled(); editor(page) }, { timeout: 5000 })
+    await type(page, 'Anew')
+    ctrlZ(page)
+    await settled()
+    expect(undoes(page)).toBe(0)
+    expect(editor(page).state.doc.toString()).not.toContain('Anew')
+  })
+
+  it('is no news from elsewhere when it goes back while more is typed', async () => {
+    let isBack = false
+    const page = await shown({
+      [TASK]: (one: Asked) => ({ ...makes(one), edit: now.edit, ...undoneBy(() => { isBack = true; now = { ...now, text: LIST, edit: now.edit + 1 }; return { edit: now.edit } }) }),
+      [`POST ${AT}/${ID}/draft`]: ({ body }: Asked) => { // as `docs.draft` does: without the link that was taken out since
+        const { text } = body as { text: string }
+        now = { ...now, text: isBack ? text.replace(LINK, '') : text, edit: now.edit + 1, draft: true }
+        return { ...DOCS.drafted, edit: now.edit, draft: true, draft_at: null, latest: now.latest, ...(now.text === text ? {} : { text: now.text }) }
+      },
+    })
+    goTo(page, 'the DBA')
+    await key(page)
+    await type(page, 'More')
+    await page.press('Alt+Z')
+    await vi.waitFor(async () => { await later(500); expect(editor(page).state.doc.toString()).toBe(`${LIST.replace('\r', '')}More`) }, { timeout: 5000 })
+    expect(noticed(page)).toContain('Undone: Made the task “Ask the DBA”')
+    expect(noticed(page)).not.toContain('elsewhere')
+  })
+
+  it('says what stays of it after an Undo', async () => {
+    const stays = 'a link to the task stays in the text, and leads nowhere now'
+    const page = await shown({ [TASK]: (asked: Asked) => ({ ...makes(asked), ...undoneBy(() => ({ note: stays })) }) })
+    goTo(page, 'the DBA')
+    await key(page)
+    await page.press('Alt+Z')
+    expect(page.text).toContain(stays)
+  })
+
+  it('has its link before what is typed next at the end of the line', async () => {
+    const page = await shown()
+    const at = editor(page).state.doc.toString().indexOf(' fri') + 4
+    editor(page).dispatch({ selection: { anchor: at } })
+    await key(page)
+    editor(page).dispatch(editor(page).state.replaceSelection(' and Bo'))
+    expect(editor(page).state.doc.toString()).toContain(`- [ ] Ask the DBA fri and Bo${LINK}\n`)
+  })
+
+  it('is said as made here, and keeps its Undo, when the line is typed on meanwhile', async () => {
+    let answered = () => {}
+    const merged = ({ body }: Asked) => { // as `docs.draft` does: the link goes behind the line as it is by now
+      const { text } = body as { text: string }
+      now = { ...now, text: text.replace(/(- \[ \] Ask the DBA fri.*?)(?: \[\[task:.*)?$/m, `$1${LINK}`), edit: now.edit + 1, draft: true }
+      return { ...DOCS.drafted, edit: now.edit, draft: true, draft_at: null, latest: now.latest, ...(now.text === text ? {} : { text: now.text }) }
+    }
+    const page = await shown({
+      [TASK]: async (asked: Asked) => { await new Promise<void>((done) => { answered = done }); return { ...makes(asked), edit: now.edit } },
+      [`POST ${AT}/${ID}/draft`]: merged,
+    })
+    editor(page).dispatch({ selection: { anchor: editor(page).state.doc.toString().indexOf(' fri') + 4 } })
+    await key(page)
+    editor(page).dispatch(editor(page).state.replaceSelection(' and Bo'))
+    answered()
+    await vi.waitFor(async () => { await settled(); expect(editor(page).state.doc.toString()).toContain(`fri and Bo${LINK}`) }, { timeout: 5000 })
+    expect(page.text).toContain('Made the task “Ask the DBA”')
+    expect(page.text).not.toContain('elsewhere')
+    expect(page.button('Undo')).toBeTruthy()
+  })
+
+  it('is said with its day, as the server read it', async () => {
+    const page = await shown({ [TASK]: REAL.in_text.task_made })
+    goTo(page, 'the DBA')
+    await key(page)
+    expect(page.text).toMatch(/Made the task “Count the folders”, due [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}.* \(docs\.make_task\)\./)
+  })
+
+  it('is one that is to do: any other says why, and nothing is asked', async () => {
+    const page = await shown()
+    for (const words of ['Steps', 'Read it', 'No box']) {
+      hide()
+      goTo(page, words)
+      await key(page)
+      expect(noticed(page)).toContain('The cursor is in no line that can become a task')
+    }
+    expect(posted(page, 'make_task')).toEqual([])
+  })
+
+  it('is made from the menu too, of the line that the cursor was in', async () => {
+    const page = await shown()
+    goTo(page, 'the DBA')
+    await page.press('Alt+U')
+    await page.click(page.button('Make a task of the line'))
+    expect(posted(page, 'make_task')).toEqual([{ line: 3, says: '- [ ] Ask the DBA fri' }])
+    await later(1000)
+    // the menu is there from the start: it has the line of now each time it opens, and no earlier one
+    editor(page).dispatch({ changes: { from: editor(page).state.doc.length, insert: '- [ ] Tell Bo' } })
+    goTo(page, 'Tell Bo')
+    await page.press('Alt+U')
+    await page.click(page.button('Make a task of the line'))
+    expect(posted(page, 'make_task').at(-1)).toEqual({ line: 6, says: '- [ ] Tell Bo' })
+    await later(1000) // nothing is being made by then: that would be a reason, too
+    goTo(page, 'No box')
+    await page.press('Alt+U')
+    const entry = page.button('Make a task of the line')
+    expect(entry.getAttribute('aria-disabled')).toBe('true')
+    expect(entry.textContent).toContain('The cursor is in no line that can become a task')
+    await page.click(entry)
+    expect(posted(page, 'make_task')).toHaveLength(2)
+  })
+
+  it('is refused with the way out, and the text stays', async () => {
+    const page = await shown({ [TASK]: refused(409, 'TASK_TITLE_TAKEN', 'another task has that title', 'Say in the line what is another this time.') })
+    goTo(page, 'the DBA')
+    await key(page)
+    expect(page.text).toContain('another task has that title')
+    expect(page.text).toContain('Say in the line what is another this time.')
+    expect(editor(page).state.doc.toString()).toBe(LIST.replace('\r', ''))
+  })
+
+  it('is none of a document that is read-only', async () => {
+    const page = await shown()
+    now = { ...now, status: 'trashed', restore_by: '2027-01-21T14:00:00.000+00:00' }
+    await later(5500)
+    goTo(page, 'the DBA')
+    await key(page)
+    expect(posted(page, 'make_task')).toEqual([])
+  })
 })
 
 it('shows what the kind of a document has as fields of a form over the text, and none of it in the text', async () => {

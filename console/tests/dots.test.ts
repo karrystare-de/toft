@@ -7,6 +7,7 @@ import { createApp, h } from 'vue'
 import LevelDot from '../src/components/LevelDot.vue'
 import SavedSign from '../src/components/SavedSign.vue'
 import StatusDot from '../src/components/StatusDot.vue'
+import editorLook from '../src/editor/look.ts?raw'
 import { STATUSES } from '../src/status'
 
 const route = vi.hoisted(() => ({ params: { level: 'acme' } }))
@@ -50,6 +51,14 @@ describe('a round dot', () => {
   it('has a colour of its own for each, but for what was stopped and what is not known', () => {
     const bare = STATUSES.filter((status) => !new RegExp(`\\.dot:is\\([^)]*\\.ran-${status}\\b`).test(css))
     expect(bare).toEqual(['cancelled'])
+  })
+  it('has the same colours in a text, whose card of a preset draws one of its own: no style of the page is in there', () => {
+    const ground = (sheet: string, dot: string, status: string) => {
+      const rules = [...sheet.matchAll(new RegExp(`\\.${dot}(?::is\\(([^)]*)\\))?'?:? \\{[^}]*?background(?:Color)?: '?(var\\(--[\\w-]+\\))`, 'g'))]
+      return (rules.find(([, of]) => of?.split(', ').includes(`.ran-${status}`)) ?? rules.find(([, of]) => of === undefined))?.[2]
+    }
+    expect(STATUSES.map((status) => [status, ground(editorLook, 'cm-dot', status)])).toEqual(STATUSES.map((status) => [status, ground(css, 'dot', status)]))
+    expect(ground(css, 'dot', 'partial')).toBe('var(--warn)')
   })
 })
 
