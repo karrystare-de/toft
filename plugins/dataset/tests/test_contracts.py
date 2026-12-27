@@ -8,6 +8,7 @@ import json
 import math
 from typing import Any
 
+import pyarrow as pa
 import pytest
 
 from toft.core import locks
@@ -307,14 +308,48 @@ def test_a_note_and_a_contract_survive_an_alias_change_and_a_scope_rename(t):
     assert (shown(t)["note"], contract_rules(t)) == (None, [])
 
 
+def test_nan_and_the_infinities_are_accepted_values_as_texts(t):
+    """As numbers a new contract can't have them: they are in no JSON, and so in no job."""
+    rows = [1.0, math.nan, math.inf, -math.inf]
+    numbers = [{"type": "accepted_values", "column": "x", "values": rows}]
+    ok(write(t, "sales.odd", pa.table({"x": rows})))
+    refused = error(contract(t, "sales.odd", rules=numbers))
+    assert refused.code == "INVALID_RULES" and "'NaN', 'Infinity', '-Infinity'" in refused.hint
+    texts = [{**numbers[0], "values": [1.0, "NaN", "Infinity", "-Infinity"]}]
+    ok(contract(t, "sales.odd", rules=texts))
+    ok(t.dispatch("dataset.check", table="sales.odd"))
+    ok(write(t, "sales.odd", pa.table({"x": rows}), mode="append"))
+    bad = pa.table({"x": [3.0, None, math.nan]})
+    assert error(write(t, "sales.odd", bad, mode="append")).code == "CONTRACT_FAILED"
+
+
+def test_a_contract_that_an_older_toft_kept_with_nan_means_what_it_meant(t):
+    """It let them through as numbers: the writes went on, and were tested by them. So they still
+    are, and what it was can be read, set anew and put back."""
+    accepted = {"type": "accepted_values", "column": "x", "values": [1.0, math.nan]}
+    kept = [{**accepted, "level": "error"}]
+    ok(write(t, "sales.odd", pa.table({"x": [1.0, math.nan]})))
+    ok(contract(t, "sales.odd", rules=[{"type": "not_null", "column": "x"}]))
+    with dataset_catalog() as cat:
+        (row,) = cat.query("SELECT rules_json FROM entries")
+        old = json.dumps({**json.loads(row["rules_json"]), "rules": kept})
+        cat.execute("UPDATE entries SET rules_json = ?", (old,))
+    ok(write(t, "sales.odd", pa.table({"x": [1.0, math.nan]}), mode="append"))
+    bad = write(t, "sales.odd", pa.table({"x": [3.0]}), mode="append")
+    assert error(bad).code == "CONTRACT_FAILED" and bad.report["broken"] == "1:1"
+    assert str(contract_rules(t, "sales.odd")) == str(kept)
+    assert error(contract(t, "sales.odd", rules=kept)).code == "INVALID_RULES"
+    ok(contract(t, "sales.odd", clear=True))
+    ok(contract(t, "sales.odd", rules=kept, put_back=True))
+    assert str(contract_rules(t, "sales.odd")) == str(kept)
+
+
 @pytest.mark.parametrize(
     "damaged",
     [
         SENTINEL + "[{not json",
         json.dumps({"rules": [{"type": SENTINEL}]}),
         json.dumps({"rules": []}),
-        # an older toft kept one, and then no write and no check of the table went
-        json.dumps({"rules": [{"type": "accepted_values", "column": "id", "values": [math.nan]}]}),
         json.dumps(UNIQUE),
         "null",
     ],

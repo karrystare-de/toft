@@ -28,6 +28,7 @@ from toft.core.rules import (
     json_safe,
     load_rules,
     parse_rules_toml,
+    refuse_not_finite,
     verdict,
 )
 
@@ -762,16 +763,18 @@ def test_a_range_bound_that_is_no_finite_number_is_refused_naming_the_rule(bound
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
-def test_an_accepted_value_that_is_no_finite_number_is_refused_naming_the_rule(value):
-    """JSON has none, so a contract that held one could be kept and then neither read back for a
-    write nor for a check."""
+def test_a_new_accepted_value_to_keep_that_is_no_finite_number_is_refused(value):
+    """JSON has none, so no job could be given a contract that holds one. A rule that is used at
+    once may, and one that was kept before."""
     rules = [
         {"type": "not_null", "column": "a"},
         {"type": "accepted_values", "column": "a", "values": [1.5, value]},
     ]
+    assert load_rules(rules) == load_rules(rules, stored=True)
     with pytest.raises(HandlerError) as exc:
-        load_rules(rules)
+        refuse_not_finite(rules)
     assert exc.value.code == "INVALID_RULES"
     assert exc.value.message.startswith("rule 2 (accepted_values): ")
     assert "nan" not in exc.value.message.lower() and "inf" not in exc.value.message.lower()
-    assert "isfinite(COLUMN)" in (exc.value.hint or "")
+    assert "values = [1, 2, 'NaN', 'Infinity', '-Infinity']" in (exc.value.hint or "")
+    refuse_not_finite([*rules[:1], {**rules[1], "values": [1.5, "NaN", "Infinity"]}])

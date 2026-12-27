@@ -129,6 +129,8 @@ HOLD_NOTHING = [  # each is broken by some of the rows above, and by not all of 
     },
     {"type": "expect", "expr": f"city != '{HUE}'"},
     {"type": "expect", "expr": "share <= 0.1 or paid"},
+    {"type": "accepted_values", "column": "rate", "values": [0.1, "NaN", "Infinity"]},
+    {"type": "accepted_values", "column": "share", "values": ["NaN", 0.5]},
 ]
 ONE_OF_EACH = [  # each is broken by rows 3 to 6 alone, too
     {"type": "not_null", "column": "id"},
@@ -218,6 +220,20 @@ def test_each_statement_finds_the_rows_that_a_write_counted(s, mode, more):
         rows = found(sql(s, ok(statement(s, place)).report["sql"]))
         assert 0 < rows.total() == verdict["violations"], verdict["rule"]
         assert rows == Counter(json.dumps(r, sort_keys=True) for r in verdict["sample"])
+
+
+def test_a_number_that_json_has_not_is_written_as_the_check_binds_it(s):
+    """A contract from before toft refused one as a number: `nan` alone is a column's name."""
+    nan, inf = float("nan"), float("inf")
+    values = [1.5, nan, -inf]
+    rule = {"type": "accepted_values", "column": "x", "values": values, "level": "warn"}
+    ok(write(s, "sales.people", pa.table({"x": [1.5]})))
+    ok(contract(s, "sales.people", rules=[rule], put_back=True))
+    rows = pa.table({"x": [1.5, nan, inf, -inf, 2.0, None]})
+    (verdict,) = ok(write(s, "sales.people", rows, mode="overwrite")).report["verdicts"]
+    text = ok(statement(s, 1)).report["sql"]
+    assert verdict["violations"] == 2
+    assert ok(sql(s, text)).value["x"].to_pylist() == [inf, 2.0]
 
 
 def test_it_says_which_other_tables_the_statement_reads_as_they_are_now(t):

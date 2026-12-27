@@ -246,6 +246,18 @@ def constant_rules(rules: Sequence[Mapping[str, Any]]) -> list[tuple[int, tuple[
     return found
 
 
+def refuse_not_finite(rules: Sequence[Mapping[str, Any]]) -> None:
+    """INVALID_RULES for the first of `rules`, new ones that are to be kept, whose accepted values
+    hold NaN or an infinity as a number: JSON has none, so no job could be given such a rule. Not in
+    `load_rules`: one that was kept before, or that is used at once, means what it says."""
+    for n, rule in enumerate(rules, 1):
+        if any(isinstance(v, float) and not math.isfinite(v) for v in rule.get("values", ())):
+            raise _invalid(
+                f"{_who(n, rule)}: values holds one that is not a finite number",
+                "Write it as a text: values = [1, 2, 'NaN', 'Infinity', '-Infinity'].",
+            )
+
+
 def _validate_rule(n: int, rule: Mapping[str, Any], stored: bool) -> None:
     kind = rule.get("type")
     if not isinstance(kind, str) or kind not in RULES:
@@ -317,12 +329,6 @@ def _validate_accepted(who: str, rule: Mapping[str, Any]) -> None:
         raise _invalid(
             f"{who}: values must be a non-empty list of text or numbers",
             "Write values = ['open', 'paid']; null is not an accepted value.",
-        )
-    if any(isinstance(v, float) and not math.isfinite(v) for v in values):
-        raise _invalid(  # JSON has none: a contract with one could be kept, and not read back
-            f"{who}: values holds one that is not a finite number",
-            "Leave it out. To let NaN and the infinities through, write an sql rule instead: "
-            "sql = 'SELECT * FROM data WHERE isfinite(COLUMN) AND COLUMN NOT IN (1, 2)'.",
         )
 
 
@@ -572,6 +578,8 @@ def _literal(value: Any) -> str:
     """A rule's value as SQL, which DuckDB reads as the very value and type that it binds."""
     if isinstance(value, bool):
         return str(value).lower()
+    if isinstance(value, float) and not math.isfinite(value):
+        return f"'{value}'::DOUBLE"
     if isinstance(value, float):  # without an exponent it is a DECIMAL, which compares otherwise
         text = repr(value)
         return text if "e" in text else f"{text}e0"

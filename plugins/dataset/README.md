@@ -402,7 +402,7 @@ level = "warn"
 | --- | --- | --- |
 | `not_null` | `column` | the column is null |
 | `unique` | `columns` | its values repeat on another row (one violation per repeated key; nulls skip) |
-| `accepted_values` | `column`, `values` | its value is not in the list of texts and finite numbers (a null passes) |
+| `accepted_values` | `column`, `values` | its value is not in the list (a null passes). In a contract NaN and the infinities are texts: `['NaN', 'Infinity']` |
 | `range` | `column`, `min` and/or `max` | its value is outside the bounds |
 | `relationship` | `column`, `to` (a lake table), `to_column` | the value is missing from the other table |
 | `freshness` | `column`, `max_age` | (the table) its newest value is older than `max_age`, or it has none |

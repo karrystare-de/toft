@@ -41,6 +41,8 @@ older version can be read.
   put a statement and never run it, "Read these rows" does. The statement for a broken rule is the
   check's own query (`toft.core.rules.statement`), written when it is asked for.
 - 2026-12-27, found on the way and mended: `dataset.contract` took NaN and the infinities as accepted values,
-  and then no write and no check of that table went.
+  and then each check of that table failed with `NOT_JSON`, as a job's call is JSON; its writes went on and
+  were tested by them. A new contract is refused with one, and says to write it as a text (`'NaN'`). One that
+  was kept before means what it meant.
 - 2026-12-27, for ticket 125: older versions are offered as `LAKE."TABLE@N"`; `dataset.history` says which can
   still be read (`readable`); `console/src/screens/lakes/statement.ts` knows which names need quotes.
