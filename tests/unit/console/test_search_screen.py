@@ -417,6 +417,16 @@ def test_a_condition_that_was_copied_out_of_sql_finds_the_tables_by_its_names(st
         assert {*one["marks"]["columns"]} <= {"customer_id", "id"}
 
 
+def test_the_two_sides_of_a_join_may_be_of_two_tables(start):
+    columns = {"sales.orders": [["customer_id", "string"]], "sales.other": [["region", "string"]]}
+    up = start(LAKE | {"dataset.columns": lambda s, tables, marks: {"left": [], "tables": [
+        {"table": name, "mark": "1", "problem": None, "columns": columns[name]}
+        for name in tables]}})  # fmt: skip
+    said = told(up, "columns", f"text={quote('o.customer_id = r.region')}")
+    assert [one["name"] for one in said["artifacts"]] == ["sales.orders", "sales.other"]
+    assert told(up, "columns", f"text={quote('o.customer_id r.region')}")["artifacts"] == []
+
+
 @pytest.mark.parametrize("typed", ["1 = 1", "'customer_id' = 1", "=", "region = 'customer_id'"])
 def test_a_value_finds_no_table(start, typed):
     assert told(start(LAKE), "columns", f"text={quote(typed)}&part=true")["artifacts"] == []

@@ -19,7 +19,6 @@ artifact: a query has no kind and no stage, so it is none of a kind's."""
 from __future__ import annotations
 
 import difflib
-import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
@@ -38,7 +37,6 @@ DOCUMENT, QUERY, TASK, TABLE = "document", "query", "task", "lake_table"
 EXAMPLE = "customer ledger"
 COLUMNS = 3  # of a table that was found, as many of its columns as show
 CLOSEST, CLOSE_CHARS = 2, 3  # names that are close to a text of so many letters and digits, or more
-NUMBER = re.compile(r"\d[\d.,]*")  # its dot parts no names
 CLOSE_WORD = 0.7  # how close a word is to one that was typed, from 0 to 1
 FILTERS = (
     *("type", "kind", "tags", "level", "stage", "since", "before", "date", "unsorted"),
@@ -293,9 +291,7 @@ def _asked_names(asked: Asked) -> tuple[list[Sought], bool]:
 
 def _sought(word: str) -> Sought:
     """`word` with what stands before its last dot apart, each part without the signs that it was
-    copied with; with no name when there is none in it. A number has no parts."""
-    if NUMBER.fullmatch(word := bare(word)):
-        return Sought(word)
+    copied with; with no name when there is none in it."""
     parts = [bare(part) for part in word.split(".") if any(map(str.isalnum, part))]
     return Sought(parts[-1], ".".join(parts[:-1])) if parts else Sought("")
 

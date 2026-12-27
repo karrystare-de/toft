@@ -369,6 +369,9 @@ function endNext(): void {
   next = undefined
   was?.end()
 }
+let wayOut = false
+/** Whether the last thing that the reader pressed is what leaves a box as it is: Esc, or the button that has it. */
+export const isWayOut = (): boolean => wayOut
 function heard(event: KeyboardEvent): void {
   if (/^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/.test(event.key)) return // not pressed for itself
   const mine = () => {
@@ -376,6 +379,7 @@ function heard(event: KeyboardEvent): void {
     event.stopImmediatePropagation()
   }
   if (isSecond(event)) return mine()
+  wayOut = event.key === 'Escape'
   if (!event.repeat) typing(event, matches(event, ACTS.keepVersion))
   if (isTyped()) endNext()
   // a letter that is held must not go on into the field of the page that it opened
@@ -392,7 +396,7 @@ function heard(event: KeyboardEvent): void {
   if (was === 'none') unheard(event)
 }
 function clickedTwice(event: MouseEvent): void {
-  if (!isSecondClick(event)) return
+  if (!isSecondClick(event)) return void (wayOut = event.target instanceof Element && !!event.target.closest('[aria-keyshortcuts=Escape]'))
   event.preventDefault()
   event.stopImmediatePropagation()
 }
