@@ -32,9 +32,9 @@ import type { MyFree, Numbers, Week } from '../src/screens/global/shapes'
 import type { Saved as TemplateSaved, Template, Templates as OwnTemplates, Version } from '../src/screens/templates/shapes'
 import type { Changed as TenantChanged, Coloured, Coming, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Answer as WeekAnswer, Counts as WeekCounts, FinishDone, Finished, Name as WeekPart, Parts as WeekParts } from '../src/screens/weekly/shapes'
-import type { Answer as DayAnswer, Counts as DayCounts, Name as DayPart, Parts as DayParts, Ticked, Update } from '../src/screens/today/shapes'
+import type { Answer as DayAnswer, Counts as DayCounts, Name as DayPart, Parts as DayParts, StartAnswer, StartCounts, Ticked, Update } from '../src/screens/today/shapes'
 import type { Tool } from '../src/screens/tools/tools'
-import type { Copied as UsedHere, Look as UseLook, Original } from '../src/screens/use/shapes'
+import type { Copied as UsedHere, FromPersonal, Look as UseLook, Original } from '../src/screens/use/shapes'
 import type { Changed as ProfileChanged, Copied, Forms, OnClipboard, OneProfile, Profile } from '../src/screens/vault/shapes'
 import type { Issue } from '../src/api'
 import type { Call as FollowedCall } from '../src/following'
@@ -405,6 +405,7 @@ interface Real {
     warned: TemplateSaved & { warnings: Issue[] }
     reset: Omit<TemplateSaved, 'version'> & Warned
   }
+  start_here: { [Key in 'empty' | 'some' | 'all' | 'ready' | 'lake_gone']: Told<StartAnswer> & Warned } & { theirs: FromPersonal & Warned; theirs_unread: FromPersonal & Warned; dismissed: { put_away: boolean } & Warned; counts: Required<StartCounts> & Warned; lake: { name: string; kind: string } }
   today: {
     empty: { [part in DayPart]: Told<DayAnswer<part>> & Warned }
     whole: { [part in DayPart]: Told<DayAnswer<part>> & Warned }

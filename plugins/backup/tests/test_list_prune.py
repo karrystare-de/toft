@@ -271,3 +271,46 @@ def test_the_folder_nobody_chose_is_not_missed(secrets, monkeypatch, tmp_path):
     with session(secrets=secrets) as s:
         assert s.dispatch("backup.list").warnings == ()
         assert [w.code for w in s.dispatch("backup.doctor").warnings] == ["BACKUP_OLD"]
+
+
+@pytest.mark.parametrize("part", ["catalogs/vault.sqlite", "files.jsonl", "secrets.tftvault"])
+def test_one_that_has_not_all_that_was_put_into_it_is_not_whole(s, part):
+    ok(s.dispatch("vault.add", name="erp", platform="oracle", secret="not a real one"))
+    older = dated(back_up(s), 9)
+    (place() / names(s)[0] / part).unlink()
+    newest, other = ok(s.dispatch("backup.list"))["backups"]
+    assert (newest["whole"], newest["gone"], newest["left_out"]) == (False, part, 0)
+    assert (other["name"], other["whole"], other["gone"]) == (older, True, None)
+
+
+def test_one_of_which_only_its_manifest_is_left_lacks_all_the_rest(s):
+    name = back_up(s)
+    for path in (place() / name).iterdir():
+        if path.name != "backup.json":
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+    (only,) = ok(s.dispatch("backup.list"))["backups"]
+    assert only["whole"] is False
+    assert only["gone"].split(", ")[:2] == ["settings.json", "secrets.tftvault"]
+    assert {"files.jsonl", "catalogs"} < set(only["gone"].split(", "))
+    (old, *_) = [w for w in s.dispatch("backup.doctor").warnings if w.code == "BACKUP_OLD"]
+    assert "t has no whole backup" in old.message and f"is gone from {name}" in old.message
+
+
+def test_what_a_restore_set_aside_is_whole_too(s):
+    ok(restore(s, back_up(s)))
+    aside, _ = sorted(ok(s.dispatch("backup.list"))["backups"], key=lambda b: not b["replaced"])
+    assert (aside["replaced"], aside["whole"], aside["gone"]) == (True, True, None)
+
+
+def test_a_prune_keeps_the_newest_whole_one_beside_two_that_lost_a_part(s):
+    first = back_up(s)
+    whole = dated(first, 9)
+    for name in (first, dated(first, 20)):
+        (place() / name / "files.jsonl").unlink()
+    assert whole in ok(s.dispatch("backup.prune"))["kept"]
+
+
+def test_one_dated_later_than_now_says_so(s):
+    later = dated(back_up(s), 9, made_at="2999-01-01T00:00:00.000+00:00")
+    listed = ok(s.dispatch("backup.list"))["backups"]
+    assert [(b["name"], b["ahead"]) for b in listed] == [(later, True), (names(s)[1], False)]

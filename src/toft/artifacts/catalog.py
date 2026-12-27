@@ -957,6 +957,10 @@ class ArtifactCatalog(IndexedCatalog):
             return self._links(away)
         return self._links(f"source_id = ? AND {away}", (source_id,))
 
+    def links_away_of(self, type_: str) -> list[LinkRow]:
+        """Those of one type, the first made first."""
+        return self._links("type = ? AND target NOT IN (SELECT id FROM artifacts)", (type_,))
+
     def link_between(self, source_id: str, type_: str, target: str) -> LinkRow | None:
         found = self._links("source_id = ? AND type = ? AND target = ?", (source_id, type_, target))
         return found[0] if found else None

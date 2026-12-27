@@ -35,6 +35,7 @@ import RunAbout from './RunAbout.vue'
 import RunningCard from './RunningCard.vue'
 import ScheduleCard from './ScheduleCard.vue'
 import type { About, Answer, Log, PlanLine, Ticked } from './shapes'
+import StartCard from './StartCard.vue'
 import { sayEnd } from './started'
 import TasksCard from './TasksCard.vue'
 import { useTicks } from './ticks'
@@ -171,6 +172,7 @@ const backup = computed(() => !parts.backup.is || !!parts.backup.failure || part
     <RerunRun v-if="rerun" :level="level" :run-id="rerun" :went="wentAgain" @done="rerunDone" />
     <RunAbout v-if="about" :level="level" :type="about.type" :name="about.name" :going="isGoing(about.name)" @started="started" @cancel="about = null" />
     <UpdateBox v-if="telling" :path="inLevel(level, 'today', 'update')" @close="telling = false" />
+    <StartCard v-if="level !== 'personal' && !stopped" :level="level" @made="ask('backup', 'pipelines')" />
     <div class="day-parts">
       <div class="day-main">
         <TasksCard :level="level" :part="parts.tasks" :today="today" :fixed="fixed" :ticking="ticking" :making="makingOf" @done="finish($event, parts.log.failure ? null : parts.log.is)" @later="later" @run="({ type, name }, task) => { about = { type, name, task } }" />

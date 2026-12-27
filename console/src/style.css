@@ -1649,6 +1649,20 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
 .day-capture { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 8px; }
 .day-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* the first things of a tenant */
+.start-line { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line-soft); }
+.start-line.is-done { padding-block: 8px; }
+.start-sign { display: grid; place-items: center; width: 22px; height: 22px; border: 1.5px solid var(--line-strong); border-radius: 6px; color: var(--muted); font-size: 12px; }
+.start-line.is-done .start-sign { border-color: var(--good); background: var(--good); }
+.start-line.is-done .start-sign::before { content: ''; width: 5px; height: 9px; margin-top: -2px; border: solid var(--on-fill); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.start-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.start-line.is-done .start-text { flex-flow: row wrap; align-items: baseline; gap: 2px 10px; }
+.start-why { color: var(--warn-ink); }
+.start-command { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
+.start-command code { color: var(--ink-2); }
+.start-theirs { display: flex; flex-direction: column; max-height: 45vh; margin: 0; padding: 12px 0 0; overflow-y: auto; scroll-padding-top: 16px; list-style: none; }
+.start-theirs > li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 2px; border-top: 1px solid var(--line-soft); overflow-wrap: anywhere; }
+
 /* the row that has the focus */
 /* clear of the header, of its list's own head where that stays (`--list-head`), and of a notice; so is
    the filter over it */

@@ -3,6 +3,7 @@
 import { lazily } from '../../lazy'
 
 const pages = () => import('./pages')
+export const AddProfile = lazily(async () => (await pages()).AddProfile, 'the form of a profile')
 export const VaultPage = lazily(async () => (await pages()).VaultPage)
 export const ProfilePage = lazily(async () => (await pages()).ProfilePage)
 export const VaultAcross = lazily(async () => (await pages()).VaultAcross)

@@ -134,7 +134,7 @@ export const KEEPS: Record<string, Keeps> = {
 }
 /** The screens that keep nothing, and why. A new one comes here, or above. */
 export const KEEPS_NOTHING: Record<string, string> = {
-  today: 'It is the day as it is: no filter and no order. A card that was told to show all does so while the page is open.',
+  today: 'It is the day as it is: no filter and no order. A card that was told to show all does so while the page is open. That “Start here” was dismissed the server says with the card itself.',
   review: 'It is a week as it was: no filter and no order. The week is in its address, and this week is the one to open.',
   templates: 'It has every kind, those of what is made most first: no filter and no order.',
   capture: 'It is the box of quick capture; what is typed there is its draft’s to keep.',

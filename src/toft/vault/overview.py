@@ -1,8 +1,8 @@
 """What a page that lists profiles says of them, and of one: reads that change nothing and
 are no run (the console's screen 30 is made from them).
 
-- `vault.overview`: every profile of the level, the archived ones too, with its settings, whether
-  it has a secret, and how its last test went.
+- `vault.overview`: every profile of the level, the archived ones too, with its settings and those
+  that its platform needs and it lacks, whether it has a secret, and how its last test went.
 - `vault.named_by`: the pipelines, presets and projects that name a profile, and would fail
   without it. Each module says what it keeps itself (`<module>.names_profile`,
   `toft.dispatch.profiles.NamesProfile`), and what of it it can't read: a warning, never "nothing".
@@ -68,7 +68,9 @@ class LastTest:
 
 @dataclass(frozen=True, kw_only=True)
 class ProfileLine:
-    """A profile as a page lists it. `changed`: since its last test began."""
+    """A profile as a page lists it. `changed`: since its last test began. `lacks`: the settings
+    that its platform needs and it has not; none of an archived one, nor when no platform of the
+    name is installed."""
 
     id: str
     artifact_id: str | None
@@ -77,6 +79,7 @@ class ProfileLine:
     environment: str | None
     classification: str
     settings: Mapping[str, Any]
+    lacks: list[str]
     connector: Mapping[str, Any]
     secret: SecretState
     created_at: str
@@ -94,25 +97,41 @@ class _PageRead(VaultHandler):
 
 
 class Overview(_PageRead):
-    """Tell of each profile what a page that lists them shows, archived ones too."""
+    """Tell of each profile what a page that lists them shows, archived ones too. When the history
+    can't be read, no profile has a last test, and `tests_known` is false."""
 
     name = "vault.overview"
 
     def on_handle(self, request: Request) -> Outcome:
         cat = VaultCatalog.existing(self.tenant)
         if cat is None:  # no profile was ever added, and a read makes no catalog
-            return Outcome(report={"profiles": []})
+            return Outcome(report={"profiles": [], "tests_known": True})
         with cat:
             rows = cat.every()
         tests = _last_tests(self.context)
-        without = {row.platform for row in rows if not row.has_secret}
-        asked = _forms(self.context, only=without) if without else []
-        none_needed = {one["name"] for one in asked if one["form"]["secret"] is None}
-        lines = [_line(row, tests.get(row.name.lower()), none_needed) for row in rows]
-        return Outcome(report={"profiles": [asdict(line) for line in lines]})
+        asked = {row.platform for row in rows if row.archived_at is None or not row.has_secret}
+        forms = {one["name"]: one["form"] for one in _forms(self.context, only=asked)}
+        last = {} if tests is None else tests
+        lines = [_line(row, last.get(row.name.lower()), forms.get(row.platform)) for row in rows]
+        report = {"profiles": [asdict(line) for line in lines], "tests_known": tests is not None}
+        return Outcome(report=report)
 
 
-def _line(row: ProfileRow, test: LastTest | None, none_needed: set[str]) -> ProfileLine:
+def _lacking(form: Mapping[str, Any], settings: Mapping[str, Any]) -> list[str]:
+    """The settings that a platform's form needs and `settings` has not. One of its `more` may stand
+    in for any of them (`host` with `service` for `dsn`), so with one of those none is missed: the
+    console's form goes by the same rule."""
+    if any(_is_given(settings, one["name"]) for one in form["more"]):
+        return []
+    needed = (one["name"] for one in form["settings"] if one["required"])
+    return [name for name in needed if not _is_given(settings, name)]
+
+
+def _is_given(settings: Mapping[str, Any], name: str) -> bool:
+    return settings.get(name) not in (None, "")
+
+
+def _line(row: ProfileRow, test: LastTest | None, form: Mapping[str, Any] | None) -> ProfileLine:
     # a test before the profile was added was of another, whose name it has; and what an
     # archived one's last test said is of no use: a newer profile may have the name
     if row.archived_at is not None or (test and _moment(test.started_at) < _moment(row.created_at)):
@@ -121,7 +140,7 @@ def _line(row: ProfileRow, test: LastTest | None, none_needed: set[str]) -> Prof
     if row.archived_at is not None:
         secret = SecretState.DELETED if row.has_secret else SecretState.NOT_SET
     elif not row.has_secret:
-        none = row.platform in none_needed
+        none = form is not None and form["secret"] is None
         secret = SecretState.NEEDS_NONE if none else SecretState.NOT_SET
     else:
         lost = test is not None and test.code == LOST and not changed
@@ -134,6 +153,7 @@ def _line(row: ProfileRow, test: LastTest | None, none_needed: set[str]) -> Prof
         environment=row.environment,
         classification=row.classification.value,
         settings=row.settings,
+        lacks=[] if form is None or row.archived_at else _lacking(form, row.settings),
         connector=row.connector,
         secret=secret,
         created_at=row.created_at,
@@ -148,13 +168,12 @@ def _moment(text: str) -> datetime:
     return datetime.fromisoformat(text)
 
 
-def _last_tests(context: HandlerContext) -> dict[str, LastTest]:
+def _last_tests(context: HandlerContext) -> dict[str, LastTest] | None:
     """The newest test of each profile, by its name in lower case; a failed one is found by its
-    param, as it kept no report. A history that can't be read leaves every profile untested here,
-    and a page with its other facts."""
+    param, as it kept no report. None when the history can't be read: a page has its other facts."""
     found = context.read("runs.latest", check=False, operations=[TEST], key="name", param="name")
     if not found.ok:
-        return {}
+        return None
     newest: dict[str, LastTest] = {}
     for one in (*found.report["latest"], *found.report["by_param"]):
         test = LastTest(

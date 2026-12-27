@@ -1,22 +1,18 @@
 <script setup lang="ts">
 // Every tenant, active and archived, and personal: make one, archive one that is finished, and
 // bring it back. Global shows the same, and changes nothing.
-import { onBeforeUnmount, ref, shallowRef } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
-import { type Failure, failureOf, post } from '../../api'
+import { shallowRef } from 'vue'
+import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
-import { pageIn, withQuery } from '../../levels'
-import { changed } from '../../notices'
-import { takenBack, type Told } from '../../undos'
+import { pageIn } from '../../levels'
 import { useNumbers } from '../global/numbers'
 import ArchiveBox from './ArchiveBox.vue'
 import NewTenant from './NewTenant.vue'
-import type { Changed, NewNames, Tenant } from './shapes'
-import { ofTenants, openRun, opensIt, useGroups, useTenantChanges, useTenants } from './tenants'
+import type { Tenant } from './shapes'
+import { useGroups, useNewTenant, useTenantChanges, useTenants } from './tenants'
 import TenantTable from './TenantTable.vue'
 
-const props = defineProps<{ level?: string }>()
-const router = useRouter()
+defineProps<{ level?: string }>()
 const { tenants, next, now, failure } = useTenants()
 const { numbers } = useNumbers(() => null)
 const { active, archived, mine, line } = useGroups(() => tenants.value)
@@ -29,28 +25,7 @@ function archiveIt(tenant: Tenant | null): void {
   void archive(tenant)
 }
 
-const adding = ref(0) // which form is open, by its number: 0 is none
-let forms = 0
-const add = () => { adding.value = forms += 1 }
-let left = false
-onBeforeUnmount(() => { left = true })
-/** Make a tenant and say so, wherever the reader is by then. Its own page opens for one who
- * waited for it at the form. Gives why it was not made. */
-async function make(given: NewNames): Promise<Failure | null> {
-  const form = adding.value
-  let made: Changed & Told
-  try {
-    made = await post<Changed & Told>(ofTenants(), given)
-  } catch (error) {
-    return failureOf(error)
-  }
-  const waited = adding.value === form
-  if (waited) adding.value = 0
-  changed(`Made ${made.name}: ${made.colour}, number ${made.number}`, takenBack(made), { hint: opensIt(made.number), act: openRun(router, made.name, made.run_id) })
-  await now()
-  if (waited && !adding.value && !left) await router.push(withQuery(pageIn(props.level ?? null, 'tenants', made.name), { new: 'yes' }))
-  return null
-}
+const { adding, add, make } = useNewTenant(now)
 </script>
 
 <template>
