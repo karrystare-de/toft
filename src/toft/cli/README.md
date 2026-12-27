@@ -107,7 +107,8 @@ any doctor finds something and 0 when all are clean, so a script can tell. `--js
 `{"doctors": [...]}`, every doctor's result contract. The tenant's doctors run in the
 command's session (`--tenant`, `--environment`), whose sweep comes first; with no tenant
 chosen they are `skipped`, and the hint says how to choose one (in `--json`,
-`{"operation", "status": "skipped", "message", "hint"}`: a doctor that never ran has no run). Doctors only read: a doctor
+`{"operation", "status": "skipped", "message", "hint"}`: a doctor that never ran has no run). When the
+tenant's folder is gone they are `failed`, and `LEVEL_MISSING` is printed once, under the first. Doctors only read: a doctor
 that can fix what it finds takes a param for it (`toft artifacts doctor --repair`).
 
 The console's Doctor tab runs the same doctors through the same code (`doctor.examine`), so it finds
