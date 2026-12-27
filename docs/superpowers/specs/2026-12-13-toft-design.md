@@ -8630,7 +8630,7 @@ the cursor is in.
 A SQL box has keys of its own, and they stand under it *(ticket 121)*: Ctrl+/ comments lines in and
 out, Ctrl+] and Ctrl+[ move them in and out, and F6 goes to the rows and back. Enter keeps the indent,
 brackets and quotes close themselves, and Tab leaves the box: it never indents, or the keyboard would
-have no way out. The page cuts a text into statements, and only there: the server gets one statement,
+have no way out. When a name is marked in the list of names it takes that *(ticket 125)*. The page cuts a text into statements, and only there: the server gets one statement,
 and refuses two. What ends a statement (a `;`, on Oracle also a line that holds only `/`) and the
 comments behind it are no statement, on the page and on the server: a second one that Ctrl+/ comments
 out does not break the first. Words that hold two statements don't run. After a refusal the word is marked, and the
@@ -8975,7 +8975,7 @@ criteria of the tickets that were still open.
 - **Names as you type,** in two steps: first SQL words, lake tables and the last result's columns;
   then the table and column names of a profile. Those are loaded only when the owner asks, are kept in
   the tenant with their date, and never leave it but in its backups. The later phase's Sources take
-  their place.
+  their place. The first step is built *(ticket 125)*, see "Names as you type" below.
 - **Dates as words** in a variable's default or a preset's value: `@today`, `@yesterday`, `@today-7`,
   `@month` (the first of this month), `@last-month`. They are worked out once, as the call is planned,
   and shown above Run. A preset works them out anew each time; a run that is made again keeps the
@@ -9256,6 +9256,29 @@ once the owner has turned to something else.
   what could happen there reads only.
 - **What history has of a run from this page** is what it has of any fetch: the SQL as typed
   *(owner, 2026-12-22)*, never a bound value or a row. The page says so where edited SQL is run.
+
+### Names as you type *(ticket 125)*
+
+A box that SQL is written in offers names after two letters, after a dot, and with Ctrl+Space.
+
+- **No name is marked until the reader marks one** *(call)*. Down or Ctrl+Space marks the first, and only a
+  marked one is taken, by Enter or Tab. So a text that is typed without those keys comes out as it was
+  typed. Measured on eleven real statements: a list that marks its first name by itself, as many editors
+  do, writes something else at 16 of 70 line ends (`from orders` becomes `from sales.orders`).
+- **The page has the names, and no letter asks for one.** The console says the lake tables with all their
+  columns in one answer, and after that only whether they are the same. 2,000 tables of 40 columns are
+  2.7 MB, once. Rejected: a question at each dot, which waits for the server just where one types on.
+  They come from what the Search has read already (`toft.console.columns`), 0.3 seconds at a time.
+- **What a dot offers is sure, or nothing is.** The columns of a table or alias of the same SELECT, by the
+  brackets it stands in; the tables of a lake. Behind the name of a `WITH`, of a sub-select or of a table
+  that is not known nothing is offered. An older version of a table offers the columns of today and says
+  so *(call)*, as those of each version would be read from its log.
+- **Never offered:** a value that was given for a variable, a cell, a table of an archived lake, and
+  personal's or another tenant's tables, as a statement reads the lakes of its own level.
+- **The last result's columns** go when another profile is picked *(call)*, as another database has others.
+- **While an input method composes** there is no list, and no key of the list is taken.
+- **The words of an engine** are kept in the page (`editor/sqlwords.ts`), from the documentation of each.
+  Those of DuckDB are compared with DuckDB's own list by a test.
 
 ### The Scratch page *(ticket 123)*
 

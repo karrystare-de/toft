@@ -14,6 +14,7 @@ import { beside } from '../src/tabs'
 import { visible } from '../src/text'
 import type { Run } from '../src/undos'
 import { REAL } from './answers'
+import { pressIn, typeIn } from './hands'
 import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 afterEach(() => {
@@ -2150,6 +2151,42 @@ it('the keys of the box stand under it: those that do something there', async ()
   await page.press('Alt+N')
   await editorOf(page)
   expect(keys(page)).toEqual([['Ctrl+Space', 'Ctrl+/', 'Ctrl+]', 'Ctrl+[', 'Tab']])
+})
+describe('the names that the box offers', () => {
+  const offered = (editor: EditorView) => [...editor.dom.querySelectorAll('.cm-names [role=option]')].map((row) => `${row.firstChild?.textContent} (${row.lastChild?.textContent})`)
+  const line = (page: ShownPage) => page.all('.sql-names').map((one) => one.textContent)
+  const end = (editor: EditorView) => { editor.focus(); editor.dispatch({ selection: { anchor: editor.state.doc.length } }) }
+  it('are SQL’s, the text’s, its values’ and the last result’s', async () => {
+    const { page } = await runs(said.rows.opened)
+    expect(line(page)).toEqual(['SQL words, the names in the text, and the columns of the last result'])
+    const editor = await editorOf(page)
+    end(editor)
+    await typeIn(editor, ' and not')
+    expect(offered(editor)).toEqual(expect.arrayContaining(['note (last result)', 'not (SQL word)']))
+    await typeIn(editor, 'e = :')
+    expect(offered(editor)).toEqual([':region (value)'])
+    expect(page.of('/scratch/names')).toEqual([])
+  })
+  it('are none where it is only read', async () => {
+    const page = await open('/l/acme/queries/personal%3Adays', { [`${AT}/query/personal%3Adays`]: said.query['personal:days'] })
+    await editorOf(page)
+    expect(line(page)).toEqual([])
+  })
+  it('in a form: Esc closes the list, and the form only after that; Tab goes on in the form', async () => {
+    const page = await open('/l/acme/queries', LIBRARY)
+    await page.press('Alt+N')
+    const editor = await editorOf(page)
+    end(editor)
+    await typeIn(editor, 'sel')
+    expect([offered(editor), line(page)]).toEqual([['select (SQL word)'], ['SQL words, and the names in the text']])
+    expect(pressIn(editor, 'Tab')).toBe(false)
+    expect(pressIn(editor, 'Escape')).toBe(true)
+    await settled()
+    expect([offered(editor), page.all('dialog').length, editor.state.doc.toString()]).toEqual([[], 1, 'sel'])
+    pressIn(editor, 'Escape')
+    await settled()
+    expect(page.all('dialog')).toEqual([])
+  })
 })
 it('a text is read as the engine that is picked for it has it', async () => {
   const page = await open('/l/acme/queries', LIBRARY)

@@ -191,3 +191,15 @@ it('no engine’s words are said twice', () => {
     expect(functions.filter((word, i) => functions.indexOf(word) !== i || !/^[a-z0-9_]+$/.test(word)), engine).toEqual([])
   }
 })
+it('with 2,000 tables and a text of nearly 100,000 letters it answers in under a tenth of a second', () => {
+  const tables = Array.from({ length: 2000 }, (_, no) => ({ lake: 'sales', name: `table_${no}`, columns: Array.from({ length: 40 }, (_, at): [string, string] => [`column_${at}_of_${no}`, 'int64']) }))
+  const long = Array.from({ length: 900 }, (_, i) => `select a_${i}, sum(b_${i}) as total_${i} from sales.table_${i} t where t.column_${i % 40}_of_${i} > ${i};\n`).join('')
+  for (const [last, finds] of [['select * from ta', 2000], ['select * from sales.table_7 t where t.', 40], ['select co', 3]] as const) {
+    const took = Array.from({ length: 5 }, () => {
+      const began = performance.now()
+      expect(at(`${long}${last}¦`, { known: { ...LAKES, tables } })?.offers.length).toBeGreaterThanOrEqual(finds)
+      return performance.now() - began
+    })
+    expect(Math.min(...took), last).toBeLessThan(100)
+  }
+})

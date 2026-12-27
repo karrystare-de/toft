@@ -2,6 +2,7 @@
 // keeps the focus. What is in it, and when it opens, is of those that have one (`menu.ts`, `offers.ts`).
 import type { EditorState } from '@codemirror/state'
 import type { EditorView, TooltipView } from '@codemirror/view'
+import { visible } from '../text'
 
 /** A row: its name, and a word about it or what it writes. */
 export interface Row { name: string; sign: string }
@@ -49,8 +50,8 @@ export const drawing = ({ id, label, now, take }: Which) => (view: EditorView): 
         row.id = `${id}-${no}`
         row.setAttribute('role', 'option')
         const code = document.createElement('code')
-        code.textContent = sign
-        row.append(name, ...(sign ? [code] : []))
+        code.textContent = visible(sign)
+        row.append(visible(name), ...(sign ? [code] : []))
         row.addEventListener('mousedown', (event) => { event.preventDefault() }) // the text keeps the focus
         row.addEventListener('click', () => { take(view, no) })
         return row

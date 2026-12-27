@@ -104,6 +104,13 @@ describe('the list opens', () => {
     pressIn(view, 'Ctrl+Space')
     expect([rows(view).length, foot(view)]).toEqual([50, '50 of 120, type on. Enter or Tab takes it, Esc closes'])
   })
+  it('shows what a name hides, and writes it as it is', () => {
+    const view = box('select o.¦ from sales.odd o', { known: { ...LAKES, tables: [{ lake: 'sales', name: 'odd', columns: [['a\u202eb', 'BIGINT']] }] } })
+    pressIn(view, 'Ctrl+Space')
+    expect(offered(view)).toEqual(['a⟨202E⟩b'])
+    pressIn(view, 'Enter')
+    expect(now(view)).toBe('select o."a\u202eb"¦ from sales.odd o')
+  })
   it('says what each name is', async () => {
     const view = box('select ¦ from sales.orders')
     await typeIn(view, 'cu')

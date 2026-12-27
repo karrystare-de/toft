@@ -4,7 +4,7 @@
 import { computed, shallowRef } from 'vue'
 import { get, inLevel } from '../../api'
 import type { LakeTable } from '../../editor/names'
-import { usePoll } from '../../poll'
+import { untilNextLook, usePoll } from '../../poll'
 import { visible } from '../../text'
 import { many, number } from '../lakes/words'
 import type { LakeNames } from './shapes'
@@ -16,13 +16,21 @@ export function useLakeNames(level: string, isOn: () => boolean) {
   const tables = shallowRef<readonly LakeTable[]>([])
   const told = shallowRef<LakeNames | null>(null)
   const isReading = () => told.value?.left !== 0
+  function take(answer: LakeNames): void {
+    told.value = answer
+    if (answer.tables) tables.value = answer.tables
+  }
   const { failure } = usePoll<LakeNames | null>({
-    ask: async (signal) => (isOn() ? get<LakeNames>(inLevel(level, 'scratch', 'names'), { mark: told.value?.mark }, signal) : null),
-    got(answer) {
-      if (!answer) return
-      told.value = answer
-      if (answer.tables) tables.value = answer.tables
+    async ask(signal) {
+      if (!isOn()) return null
+      for (;;) {
+        const answer = await get<LakeNames>(inLevel(level, 'scratch', 'names'), { mark: told.value?.mark }, signal)
+        if (answer.left === 0 || signal.aborted || document.hidden) return answer
+        take(answer)
+        await untilNextLook(signal)
+      }
     },
+    got: (answer) => { if (answer) take(answer) },
     every: () => (!isOn() ? null : isReading() ? SOON : LATER),
     soon: isReading,
     whenShown: true,

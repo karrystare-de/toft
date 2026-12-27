@@ -1006,8 +1006,10 @@ describe('the names that the box offers', () => {
     let now: object = { mark: 'A', left: 1, lost: 0, over: 0, tables: [TABLES[0], { ...TABLES[1], columns: [] }] }
     const page = await show(new Server({ sql: 'select o. from sales.orders o', run: ON_LAKES, more: { [`${AT}/scratch/names`]: () => now } }))
     expect(line(page)).toBe('Reading names: 1 of 2')
+    await later(900) // as soon as Search goes on: with thousands of tables it is a minute, not five
+    expect(asked(page)).toBeGreaterThan(5)
     now = { mark: 'B', left: 0, lost: 1, over: 0, tables: TABLES }
-    await later(4000)
+    await later(150)
     expect(line(page)).toBe('Names of 2 lake tables, 1 of them without columns')
     now = refused(500, 'NO_DISK', 'the disk is gone', 'Look at it.')
     await later(31_000)
