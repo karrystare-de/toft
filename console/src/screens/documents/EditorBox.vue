@@ -10,7 +10,7 @@ import type { Known } from '../../editor/embeds'
 import type { Spot } from '../../editor/files'
 import { openWhenLoaded } from '../../editor/load'
 import type { Spot as Cursor } from '../../editor/starts'
-import type { Todo } from '../../editor/ticks'
+import { NO_TODO, type Todo } from '../../editor/ticks'
 import { useKey, usePartKeys } from '../../keys'
 import { INTO_TEXT, isTextAwaited, meant, noText, sinceLetter, toText } from '../../letters'
 import { lazily } from '../../lazy'
@@ -39,6 +39,8 @@ const props = defineProps<{
   /** Where its cursor was last, as the server says it; and whether it is today's log. */
   kept?: Cursor | null
   log?: boolean
+  /** Ctrl+Z in the text, before the text has it: `Opening.back`. */
+  back?: () => boolean
 }>()
 const emit = defineEmits<{ follow: [target: string | null]; task: [todo: Todo] }>()
 const box = useTemplateRef('box')
@@ -73,7 +75,7 @@ async function copies(code: string | null): Promise<void> {
 
 function tasks(todo: Todo | null): void {
   if (todo) emit('task', todo)
-  else tell('The cursor is in no open line of a checklist: - [ ] begins one.')
+  else tell(NO_TODO)
 }
 
 /** Whether the reader asked for the text: with its key, or with what made it or opened it at a section. */
@@ -91,7 +93,7 @@ onMounted(async () => {
       sees: (links) => { sight.value = links },
       takes: (brought, spot, how) => { given.value = [...given.value, { ...brought, spot, how }] },
       asks(spot) { askedFor = spot; picker.value?.click() },
-      copies, tasks,
+      copies, tasks, back: () => props.back?.() ?? false,
     })
   } catch (error) {
     failure.value = failureOf(error)
@@ -158,7 +160,7 @@ usePartKeys({
     ...(props.readOnly ? [] : [
       ['Go on with a list, a checklist or a quote; on an empty line of it, end it', 'Enter'], ['A new line, and nothing more', 'Shift+Enter'],
       ['Put in a heading, a table, a checklist, code, a diagram, a callout, a file or a link: at the start of a line, and behind words with ↓', '/'],
-      ['Tick the line, or take the tick off', 'Ctrl+.'], ['Make a task of a checklist’s line', 'Ctrl+Shift+.'], ['Bold, and not', 'Ctrl+B'], ['Italics, and not', 'Ctrl+I'],
+      ['Tick the line, or take the tick off', 'Ctrl+.'], ['Make a task of a checklist’s line; Ctrl+Z right after it takes that back', 'Ctrl+Shift+.'], ['Bold, and not', 'Ctrl+B'], ['Italics, and not', 'Ctrl+I'],
       ['Move the line', 'Alt+ArrowUp | Alt+ArrowDown'], ['Copy the line', 'Shift+Alt+ArrowUp | Shift+Alt+ArrowDown'], ['Take the line out', 'Ctrl+Shift+K'],
       ['Line in, line out', 'Ctrl+] | Ctrl+['], ['Pick the next same word', 'Ctrl+D'], ['Undo what was typed', 'Ctrl+Z'], ['Type it again', 'Ctrl+Y'],
     ] as const),

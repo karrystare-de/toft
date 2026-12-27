@@ -1035,6 +1035,11 @@ class DocsCatalog(LibraryTable, StartsTable, TemplatesTable, IndexedCatalog):
             f"INSERT INTO carried ({', '.join(values)}) VALUES ({marks})", tuple(values.values())
         )
 
+    def forget_link(self, run_id: str) -> None:
+        """What a run put into a document is taken back, and the text was without it already. So no
+        edit did that, and the row says it of itself: nothing offers it, or puts it in, again."""
+        self.execute("UPDATE carried SET undoes = run_id WHERE run_id = ?", (run_id,))
+
     def forget_carried(self, before: str) -> None:
         """Forget those of `before` and earlier: nothing asks for them any more."""
         self.execute("DELETE FROM carried WHERE made_at <= ?", (before,))

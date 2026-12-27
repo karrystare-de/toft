@@ -36,11 +36,13 @@ from toft_docs.templates_catalog import TickRow
 
 @dataclass(frozen=True)
 class Change:
-    """One change toft made in a text, by the `edit` that did it, and how to make it in another."""
+    """One change toft made in a text, by the `edit` that did it, and how to make it in another.
+    `link`: the one that it put behind a line, which another text may have no such line for."""
 
     edit: int
     to: Callable[[str], str]
     renames: bool
+    link: str | None = None
 
 
 def changes_since(cat: DocsCatalog, id_: str, base: int) -> list[Change]:
@@ -55,11 +57,13 @@ def changes_since(cat: DocsCatalog, id_: str, base: int) -> list[Change]:
     for row in carried:
         # one that was taken back since then, and its undo, are nothing to a text from before both
         of = None if {row.run_id, row.undoes} & undone else row
+        added = "" if of is None or of.undoes is not None else added_by(cat, of)
         made.append(
             Change(
-                row.edit, lambda text, of=of: text if of is None else _again(cat, of, text), False
+                row.edit, lambda text, of=of: text if of is None else _again(cat, of, text), False,
+                link=added.strip() if is_behind(added) else None,
             )
-        )
+        )  # fmt: skip
     ticked = cat.ticks_since(id_, base)
     undone = _undone(ticked)
     for tick in ticked:

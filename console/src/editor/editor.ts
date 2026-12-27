@@ -115,6 +115,9 @@ export interface Opening {
   asks?: Asks
   /** Makes a task of the line of a checklist that the cursor is in, when its key is pressed. */
   tasks?: MakesTask
+  /** Asked first as Ctrl+Z is pressed: true when the page takes back what it did last with this text, so that
+   * nothing that was typed before that goes. */
+  back?: () => boolean
   /** Copies a block of code; hears null when the cursor is in none. Without it none has a button. */
   copies?: Copies
   /** Asked first as Alt with an arrow up (-1) or down is pressed: true when the page moved more than the
@@ -187,7 +190,7 @@ const tabDoes = (language: string, isFixed: boolean): string => {
   return isFixed ? 'Tab leaves the text' : 'Ctrl+Space offers names. Tab takes the marked one, else it leaves the text'
 }
 
-export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, start, moved, typed, untaken: missed, follow, sees, takes, asks, copies, tasks, moves }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, start, moved, typed, untaken: missed, follow, sees, takes, asks, copies, tasks, back, moves }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -204,7 +207,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       selection: { anchor: cursor },
       extensions: [
         exact(ends), history(), language === 'sql' ? [words, sql(engine), sqlBox(!!chooses), offers, held] : [picked, follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies, tasks }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
-        takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keys, look,
+        takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keymap.of(back ? [{ key: 'Mod-z', run: back }, { mac: 'Ctrl-z', run: back }] : []), keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
         EditorView.contentAttributes.of({ 'aria-label': name }), EditorView.contentAttributes.compute([EditorState.readOnly], ({ readOnly: isFixed }) => ({ 'aria-description': tabDoes(language, isFixed) })),

@@ -298,5 +298,26 @@ def test_more_than_can_be_made_at_once_are_refused(s, project):
     assert titles(s) == []
 
 
+def made_for(s: Session, task: str) -> str | None:
+    return ok(s.dispatch("maker.call", op="work.made_for", args={"task": task}))["change"]
+
+
+def test_a_module_hears_for_which_run_a_task_was_made_while_it_is_as_it_was(s, project):
+    first, second = (one["id"] for one in ok(create(s, project))["tasks"])
+    assert [made_for(s, first), made_for(s, second)] == [RUN, RUN]
+    done = ok(s.dispatch("work.set_status", status="done", tasks=[first]))["undo"]
+    assert [made_for(s, first), made_for(s, second)] == [None, RUN]  # its owner's by now
+    ok(s.dispatch("work.undo", run_id=done))
+    assert made_for(s, first) == RUN
+    ok(undo(s))
+    assert made_for(s, first) is None
+
+
+def test_a_task_that_its_owner_made_is_of_no_run(s):
+    assert made_for(s, "01K0000000000000000000GONE") is None  # no catalog yet
+    assert made_for(s, new(s, "Ask Ana")) is None
+
+
 def test_only_a_module_calls_it(s, project):
     refused(s.dispatch("work.create_for", thing=project, tasks=[], change=RUN), "CHILD_ONLY")
+    refused(s.dispatch("work.made_for", task=project), "CHILD_ONLY")

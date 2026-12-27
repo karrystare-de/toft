@@ -1,4 +1,5 @@
 // The Knowledge home and the document page (screens 9 and 10), with the server's own answers.
+import { redo } from '@codemirror/commands'
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
@@ -996,6 +997,95 @@ describe('a line of its checklist that becomes a task', () => {
     expect(editor(page).state.doc.toString()).toBe(`${LIST.replace('\r', '')}More`)
   })
 
+  const undoes = (page: ShownPage) => page.asked.filter(({ path }) => /\/undo$/.test(path)).length
+  const ctrlZ = (page: ShownPage) => { editor(page).contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', keyCode: 90, ctrlKey: true, bubbles: true, cancelable: true })) }
+
+  it('goes back by Ctrl+Z in the text straight after, and no word that was typed before it', async () => {
+    const page = await shown()
+    editor(page).focus()
+    await type(page, 'More')
+    goTo(page, 'the DBA')
+    await key(page)
+    expect(page.button('Undo').querySelector('.keys:not(.focused)')).toBeNull() // Ctrl+Z is the text's own there, once something is typed
+    ctrlZ(page)
+    await settled()
+    expect(undoes(page)).toBe(1)
+    expect(editor(page).state.doc.toString()).toBe(`${LIST.replace('\r', '')}More`)
+    // from here on it is the text's own, and brings no link back
+    ctrlZ(page)
+    await settled()
+    expect(undoes(page)).toBe(1)
+    expect(editor(page).state.doc.toString()).toBe(LIST.replace('\r', ''))
+    expect(redo(editor(page))).toBe(true)
+    expect(editor(page).state.doc.toString()).toBe(`${LIST.replace('\r', '')}More`)
+  })
+
+  it('goes back by Ctrl+Z while it is being made, too', async () => {
+    let answered = () => {}
+    const page = await shown({ [TASK]: async (asked: Asked) => { await new Promise<void>((done) => { answered = done }); return makes(asked) } })
+    goTo(page, 'the DBA')
+    await key(page)
+    ctrlZ(page)
+    answered()
+    await vi.waitFor(async () => { await settled(); expect(undoes(page)).toBe(1) })
+    expect(editor(page).state.doc.toString()).toBe(LIST.replace('\r', ''))
+  })
+
+  it('leaves Ctrl+Z to the text once something was typed, or the task went back by the notice', async () => {
+    const page = await shown()
+    goTo(page, 'the DBA')
+    await key(page)
+    await type(page, 'More')
+    ctrlZ(page)
+    await settled()
+    expect(undoes(page)).toBe(0)
+    expect(editor(page).state.doc.toString()).not.toContain('More')
+    await page.press('Alt+Z')
+    expect(undoes(page)).toBe(1)
+    ctrlZ(page)
+    await settled()
+    expect(undoes(page)).toBe(1)
+  })
+
+  it('says what stays of it after an Undo', async () => {
+    const stays = 'a link to the task stays in the text, and leads nowhere now'
+    const page = await shown({ [TASK]: (asked: Asked) => ({ ...makes(asked), ...undoneBy(() => ({ note: stays })) }) })
+    goTo(page, 'the DBA')
+    await key(page)
+    await page.press('Alt+Z')
+    expect(page.text).toContain(stays)
+  })
+
+  it('has its link before what is typed next at the end of the line', async () => {
+    const page = await shown()
+    const at = editor(page).state.doc.toString().indexOf(' fri') + 4
+    editor(page).dispatch({ selection: { anchor: at } })
+    await key(page)
+    editor(page).dispatch(editor(page).state.replaceSelection(' and Bo'))
+    expect(editor(page).state.doc.toString()).toContain(`- [ ] Ask the DBA fri and Bo${LINK}\n`)
+  })
+
+  it('is said as made here, and keeps its Undo, when the line is typed on meanwhile', async () => {
+    let answered = () => {}
+    const merged = ({ body }: Asked) => { // as `docs.draft` does: the link goes behind the line as it is by now
+      const { text } = body as { text: string }
+      now = { ...now, text: text.replace(/(- \[ \] Ask the DBA fri.*?)(?: \[\[task:.*)?$/m, `$1${LINK}`), edit: now.edit + 1, draft: true }
+      return { ...DOCS.drafted, edit: now.edit, draft: true, draft_at: null, latest: now.latest, ...(now.text === text ? {} : { text: now.text }) }
+    }
+    const page = await shown({
+      [TASK]: async (asked: Asked) => { await new Promise<void>((done) => { answered = done }); return { ...makes(asked), edit: now.edit } },
+      [`POST ${AT}/${ID}/draft`]: merged,
+    })
+    editor(page).dispatch({ selection: { anchor: editor(page).state.doc.toString().indexOf(' fri') + 4 } })
+    await key(page)
+    editor(page).dispatch(editor(page).state.replaceSelection(' and Bo'))
+    answered()
+    await vi.waitFor(async () => { await settled(); expect(editor(page).state.doc.toString()).toContain(`fri and Bo${LINK}`) }, { timeout: 5000 })
+    expect(page.text).toContain('Made the task “Ask the DBA”')
+    expect(page.text).not.toContain('elsewhere')
+    expect(page.button('Undo')).toBeTruthy()
+  })
+
   it('is said with its day, as the server read it', async () => {
     const page = await shown({ [TASK]: REAL.in_text.task_made })
     goTo(page, 'the DBA')
@@ -1008,7 +1098,7 @@ describe('a line of its checklist that becomes a task', () => {
     for (const words of ['Steps', 'Read it', 'No box']) {
       goTo(page, words)
       await key(page)
-      expect(page.text).toContain('The cursor is in no open line of a checklist')
+      expect(page.text).toContain('The cursor is in no line that can become a task')
     }
     expect(posted(page, 'make_task')).toEqual([])
   })
@@ -1019,12 +1109,19 @@ describe('a line of its checklist that becomes a task', () => {
     await page.press('Alt+U')
     await page.click(page.button('Make a task of the line'))
     expect(posted(page, 'make_task')).toEqual([{ line: 3, says: '- [ ] Ask the DBA fri' }])
+    await later(1000)
+    // the menu is there from the start: it has the line of now each time it opens, and no earlier one
+    editor(page).dispatch({ changes: { from: editor(page).state.doc.length, insert: '- [ ] Tell Bo' } })
+    goTo(page, 'Tell Bo')
+    await page.press('Alt+U')
+    await page.click(page.button('Make a task of the line'))
+    expect(posted(page, 'make_task').at(-1)).toEqual({ line: 6, says: '- [ ] Tell Bo' })
     goTo(page, 'No box')
     await page.press('Alt+U')
     const entry = page.button('Make a task of the line')
     expect(entry.getAttribute('aria-disabled')).toBe('true')
     await page.click(entry)
-    expect(posted(page, 'make_task')).toHaveLength(1)
+    expect(posted(page, 'make_task')).toHaveLength(2)
   })
 
   it('is refused with the way out, and the text stays', async () => {

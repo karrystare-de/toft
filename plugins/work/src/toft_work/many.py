@@ -10,11 +10,12 @@ a kill: asked again by the same `change`, `work.create_for` makes none twice and
 those it made, whatever their titles are by now, and `work.undo_for` takes them back, with the links
 by which the new thing itself was put into the initiatives. What is kept for that is the ids, with
 what artifacts held on each: no word of the owner's, so it lasts. It is the module's alone:
-`work.undo` of that run finds nothing."""
+`work.undo` of that run finds nothing. A module that finds a task in its way asks `work.made_for`
+which run it was made for: one that nothing was done to may be what a stopped call of its left."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
@@ -24,7 +25,7 @@ from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
 from toft_work import clock
-from toft_work.base import WorkChange
+from toft_work.base import WorkChange, WorkRead
 from toft_work.belonging import link_of
 from toft_work.catalog import CREATE_FOR, PRIORITIES, Journal, Left, TaskRow
 from toft_work.changes import checked_description
@@ -217,3 +218,38 @@ class UndoFor(WorkChange):
             return Outcome(report=report)
         # a link of the thing's that its owner took away since is no fault
         return Outcome(report=report, warnings=end_undo(tasks, request.run_id, left, again=True))
+
+
+@dataclass(frozen=True, kw_only=True)
+class MadeForParams(Params):
+    task: str = field(metadata={"help": "The task's id."})
+
+
+class MadeFor(WorkRead):
+    """For which run of another module a task was made, while nothing was done to it (modules only).
+
+    None when it was made in another way, or was changed since: then it is its owner's."""
+
+    name = "work.made_for"
+    params_cls = MadeForParams
+    hidden = True
+    child_only = True
+
+    def on_handle(self, request: Request[MadeForParams]) -> Outcome:
+        id_, tasks = request.params.task, self.tasks
+        report: dict[str, Any] = {"task": id_, "change": None}
+        catalog = tasks.catalog()
+        if catalog is None:
+            return Outcome(report=report)
+        with catalog:
+            all_ = catalog.changes("operation = ?", (CREATE_FOR,))
+            its = next((one for one in all_ if id_ in one.journal.made), None)
+        if its is None:
+            return Outcome(report=report)
+        marks = tasks.marks([id_])  # another catalog's: not while this one is read
+        what = replace(its.journal, made={id_: its.journal.made[id_]})
+        with tasks.to_write() as catalog:
+            there = catalog.tasks([id_])
+            if there and not any(changed_ones(catalog, what, there, marks)):
+                report["change"] = its.run_id
+        return Outcome(report=report)

@@ -57,7 +57,7 @@ const name = computed(() => visible(labelOf(props.level)))
 const first = wasMadeNow(props.id)
 const heading = openedAt(props.id)
 const { words, document, keeper, elsewhere, failure, now, title, gone, personal, trashed, fixed, letGo } =
-  useDocument({ level: props.level, id: props.id, isMine: () => acts.isRewriting() })
+  useDocument({ level: props.level, id: props.id, isMine: () => acts.isRewriting(), hasCarried: (edit) => acts.hasPut(edit) })
 useTitle(() => document.value && title.value)
 
 const acts = useActs({ level: () => props.level, document, keeper, now })
@@ -190,7 +190,7 @@ const size = computed(() => {
       <UnkeptBox v-else-if="keeper.state.phase === 'failing'" :keeper="keeper" :title="title" :kind="document?.kind ?? 'note'" :besides="design.asNew()" @dropped="letGo" />
       <div v-if="!gone || keeper.state.phase !== 'kept'" class="document" :class="{ 'is-design': isDesign }">
         <DesignSections v-if="isDesign && document && !gone" :level="level" :acts="design" :keeper="keeper" @go="editorBox?.goTo($event)" />
-        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :heading="heading" :document="document" :kept="document?.place" @follow="follow" @task="acts.makeTask" />
+        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :heading="heading" :document="document" :kept="document?.place" :back="acts.undoTask" @follow="follow" @task="acts.makeTask" />
         <aside v-if="document && !gone" class="document-panel" :aria-label="isDesign ? 'Checklist, backlinks, versions, links and graph' : 'Backlinks, versions, links and graph'">
           <div class="segments">
             <KeyButton v-for="one in panels" :key="one.name" v-bind="one.name === 'links' && panel === 'links' ? { alike: true as const } : { act: one.act }" look="segment" :current="panel === one.name" @press="picked = one.name">{{ one.label }} <span v-if="one.count !== undefined" class="count">{{ one.count }}</span></KeyButton>

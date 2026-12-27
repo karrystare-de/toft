@@ -32,6 +32,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 | `work.initiatives` | main | S0 | List the initiatives with when each moved last and what comes next in it. |
 | `work.initiatives_of` | main | S0 | Say which initiatives each of some things belongs to, by whole ids (modules and pages). |
 | `work.list` | main | S0 | List the tasks left to do, the soonest due first; filter by status, due date or priority. |
+| `work.made_for` | main | S0 | For which run of another module a task was made, while nothing was done to it (modules only). |
 | `work.names` | main | S0 | List the titles of the tasks left to do, for completion: each once. |
 | `work.read_line` | main | S0 | Read a day, a priority and tags off a line's end, as `toft work add` does. |
 | `work.search` | main | S0 | Search the tasks' titles and descriptions for words, those left to do first. |

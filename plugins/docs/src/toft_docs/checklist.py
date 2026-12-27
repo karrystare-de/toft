@@ -25,8 +25,10 @@ of it by the same means: `put_entry`, `take_entry_out`.
 
 **A tick** changes one character of a text (`tick`), and `untick` takes it off again, while the line
 is as it was ticked. `tick_all` ticks a line wherever a text says it, and `untick_all` those again.
-What is put behind a line's words, a link to its task, goes there by `put_behind`, and out again by
-`take_from_behind`.
+
+**What is put behind a line's words**, a link to its task, goes there by `put_behind`, and out again
+by `take_from_behind`: also when somebody typed on in the line or moved it, and only while it is
+known which line that is (`_line_now`).
 `points_under` tells what stands in a section, point by point."""
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ from typing import NamedTuple
 
 from toft.core.diff import text_diff
 from toft.core.markdown import Heading, Outline, Point, as_name, outline_of
+from toft.core.mentions import mentions_in
 
 PLAN, LOG = "plan", "log"
 TRIES = 100  # lines of the other text that say the same, of which each is looked at
@@ -804,16 +807,61 @@ def _same_line(before: _Text, now: _Text, at: int) -> tuple[_Line | None, bool]:
     same place among them, between two lines that are there once and stayed: sure while there are
     as many."""
     old, new, n = before.bare.lines, now.bare.lines, bisect_right(before.starts, at) - 1
-    same, were, are = _same_lines(old, new), Counter(old), Counter(new)
-    stayed = [m for m in same if were[old[m]] == 1 == are[old[m]]]
-    first = max((m for m in stayed if m < n), default=-1)
-    last = min((m for m in stayed if m > n), default=len(old))
-    alike = [m for m in range(first + 1, last) if old[m] == old[n]]
-    between = range(same.get(first, -1) + 1, same.get(last, len(new)))
-    there = [m for m in between if new[m] == old[n]]
+    same = _same_lines(old, new)
+    was_between, is_between = _between(old, new, same, n)
+    alike = [m for m in was_between if old[m] == old[n]]
+    there = [m for m in is_between if new[m] == old[n]]
     is_sure = not there or len(there) == len(alike)
     line = there[alike.index(n)] if there and is_sure else same.get(n)
     return None if line is None else now.boxed.get(line), is_sure
+
+
+def _between(
+    old: Sequence[str], new: Sequence[str], same: dict[int, int], n: int
+) -> tuple[range, range]:
+    """The lines around line `n` of `old`, and those of `new` in their place: between the nearest
+    two that each text has once, and that stayed."""
+    were, are = Counter(old), Counter(new)
+    stayed = [m for m in same if were[old[m]] == 1 == are[old[m]]]
+    first = max((m for m in stayed if m < n), default=-1)
+    last = min((m for m in stayed if m > n), default=len(old))
+    return range(first + 1, last), range(same.get(first, -1) + 1, same.get(last, len(new)))
+
+
+def _line_now(before: _Text, now: _Text, at: int) -> _Line | None:
+    """The checklist line of `now` that is the one at `at` in `before`, whatever was typed since;
+    None when it is gone, or nobody can tell which it is. It is known when nothing but its box
+    changed; when no other line of the text did; when it says the same elsewhere, and each text
+    has it once; and else as the one in its place that was typed on in (`_typed_on`)."""
+    line, is_sure = _same_line(before, now, at)
+    if line is not None and is_sure:
+        return line
+    old, new, n = before.bare.lines, now.bare.lines, bisect_right(before.starts, at) - 1
+    if len(old) == len(new) and sum(a != b for a, b in zip(old, new, strict=True)) <= 1:
+        return now.boxed.get(n)
+    if old.count(old[n]) == 1 == new.count(old[n]):
+        return now.boxed.get(new.index(old[n]))
+    there = _typed_on(before, now, n)
+    return None if there is None else now.boxed.get(there)
+
+
+def _typed_on(before: _Text, now: _Text, n: int) -> int | None:
+    """The line in the place of line `n` whose words begin as that one's: of several the one at the
+    same place among them, while there are as many as there were."""
+    if n not in before.boxed:
+        return None
+    old, new = before.bare.lines, now.bare.lines
+    was_between, is_between = _between(old, new, _same_lines(old, new), n)
+    words = _says(before, n)
+    were = [m for m in was_between if _says(before, m).startswith(words)]
+    there = [m for m in is_between if _says(now, m).startswith(words)]
+    return there[were.index(n)] if len(were) == len(there) else None
+
+
+def _says(read: _Text, n: int) -> str:
+    """What a checklist line says; nothing for any other."""
+    line = read.boxed.get(n)
+    return "" if line is None else read.lines[n][line.says :].rstrip()
 
 
 def _box(line: _Line) -> int:
@@ -832,12 +880,10 @@ def _with(read: _Text, line: _Line, holds: str) -> str:
 
 @dataclass(frozen=True)
 class Boxed:
-    """A checklist line by itself: its number, all of it as it is `typed`, what it says and where in
-    the text that starts and ends; and what else it says, its other paragraphs and the plain points
-    under it (`more`)."""
+    """A checklist line by itself: its number, what it says and where in the text that starts and
+    ends; and what else it says, its other paragraphs and the plain points under it (`more`)."""
 
     line: int
-    typed: str
     says: str
     start: int
     end: int
@@ -849,16 +895,14 @@ def boxed_lines(text: str) -> list[Boxed]:
     """The checklist lines of a text that say something, in order."""
     read, found = _Text(text), []
     for at, line in read.boxed.items():
-        typed = read.lines[at]
-        says = typed[line.says :].rstrip()
+        says = _says(read, at)
         if not line.words:
             continue
         _, _, more = read.chunk(line, ()).partition("\n")
         start = read.starts[at] + line.says
         found.append(
             Boxed(
-                line=at + 1, typed=typed, says=says, start=start, end=start + len(says),
-                ticked=line.ticked,
+                line=at + 1, says=says, start=start, end=start + len(says), ticked=line.ticked,
                 more="\n".join(_outdent(one, _INSIDE) for one in more.split("\n")).strip("\n"),
             )
         )  # fmt: skip
@@ -867,40 +911,46 @@ def boxed_lines(text: str) -> list[Boxed]:
 
 def put_behind(text: str, was: str, at: int, added: str) -> Put | None:
     """`text` with `added`, a blank and a link, behind the words of its checklist line that is the
-    one at `at` in `was`. None when it has none, or that line says something else by now."""
+    one at `at` in `was` (`_line_now`), as they are by now. Nothing is `added` when the line has
+    that link. None when that line is not known, or says nothing any more."""
     now = _Text(text)
-    line, _ = _same_line(_Text(was), now, at)
-    if line is None:
+    line = _line_now(_Text(was), now, at)
+    if line is None or not line.words:
         return None
-    end = now.starts[line.start] + len(now.lines[line.start].rstrip())
+    typed = now.lines[line.start]
+    says = typed.rstrip()
+    # one blank at its end is somebody's who types on: their next word stands before the link. More
+    # of them end a line in Markdown, and still do behind it
+    end = now.starts[line.start] + len(typed if len(typed) - len(says) == 1 else says)
+    if added.strip() in typed:
+        return Put(text, end, "")
     return Put(text[:end] + added + text[end:], end, added)
 
 
 def take_from_behind(
     text: str, was: str, at: int, length: int, since: Callable[[str], str] | None = None
 ) -> Taken:
-    """`text` without what was put behind a line when it was `was`, at `at`: wherever that stands by
-    now, and when it stands there more than once, where that line is. It stays when what it links to
-    is linked in other words by now."""
-    added = was[at : at + length]
-    before = _Text(was[:at] + was[at + length :])
+    """`text` without what was put behind a line when it was `was`, at `at`: out of that line
+    (`_line_now`), or the only one that has it and begins as that one did. A link by the same name
+    that its owner typed stays, and so does this one when it isn't known which it is: `stay` says
+    whether there is one."""
+    added, before = was[at : at + length], _Text(was[:at] + was[at + length :])
+    n = bisect_right(before.starts, at) - 1
     if since is not None:  # the line is changed by it as the link is, and not a line more or less
         added, before = since(added), _Text(since(before.text))
+    now, without = _Text(text), _Text("".join(text.split(added)))  # the same lines in both
     places = [m.start() for m in re.finditer(re.escape(added), text)]
-    if len(places) > 1:
-        n = bisect_right([m.start() for m in _LINE.finditer(was) if m[0]], at) - 1
-        without = "".join(text.split(added))
-        same, _ = _same_line(before, _Text(without), before.starts[n])
-        lines = _Text(text)
-        places = [
-            one for one in places
-            if same is not None and bisect_right(lines.starts, one) - 1 == same.start
-        ][:1]  # fmt: skip
-        if not places:
-            return Taken(text, 0, 1, is_sure=False)
-    if not places:
-        return Taken(text, 0, int(added[1:].partition("|")[0] in text))
-    return Taken(text[: places[0]] + text[places[0] + len(added) :], 1, 0)
+    rows = [bisect_right(now.starts, one) - 1 for one in places]
+    line = _line_now(before, without, before.starts[n])
+    its = None if line is None else line.start
+    if its is None and len(rows) == 1 and _says(without, rows[0]).startswith(_says(before, n)):
+        its = rows[0] if rows[0] in without.boxed else None
+    if is_out := rows.count(its) == 1:
+        here = places[rows.index(its)]
+        text = text[:here] + text[here + len(added) :]
+    target = added[len(" [[") :].rpartition("|")[0]
+    stays = any(f"{one.target}|".startswith(f"{target}|") for one in mentions_in(text))
+    return Taken(text, int(is_out), int(stays))
 
 
 def is_behind(added: str) -> bool:

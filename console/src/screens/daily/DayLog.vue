@@ -40,7 +40,7 @@ const { document, keeper, elsewhere, failure, now, title, gone, fixed, letGo } =
   useDocument({
     level: props.level, id: props.id,
     isMine: (edit) => rewrites > 0 || acts.isRewriting() || (edit !== undefined && edit === own),
-    hasCarried: (edit) => own !== undefined && edit < own,
+    hasCarried: (edit) => (own !== undefined && edit < own) || acts.hasPut(edit),
   })
 const acts = useActs({ level: () => props.level, document, keeper, now })
 const follow = useFollow({
@@ -139,7 +139,7 @@ async function leave(): Promise<void> {
             <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
           </span>
         </div>
-        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :document="document" :kept="document?.place" :log="isToday" @follow="follow" @task="acts.makeTask" />
+        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :document="document" :kept="document?.place" :log="isToday" :back="acts.undoTask" @follow="follow" @task="acts.makeTask" />
       </article>
       <aside :aria-label="isToday ? 'Today' : 'This day'">
         <template v-if="isToday">

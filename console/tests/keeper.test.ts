@@ -453,6 +453,19 @@ describe('lines carried over into the text', () => {
   })
 })
 
+describe('a line that became a task while it was typed in', () => {
+  const LINK = '[[task:Ask|task]]'
+  it('is told when toft can not say which line has the link, with what to type', async () => {
+    const keeper = open()
+    type(keeper, ' typed')
+    server.before.push(async () => new Response(JSON.stringify({ kept: true, edit: 3, draft: true, draft_at: '', latest: 2, unlinked: [LINK] })))
+    await later(3000)
+    expect(notice.value).toMatchObject({ failed: true, hint: `Type ${LINK} behind the line.` })
+    expect(notice.value?.text).toContain('has no link to it')
+    expect([keeper.state.phase, keeper.state.carries]).toEqual(['kept', 0]) // the text is what was typed
+  })
+})
+
 describe('a rename of what the text links to', () => {
   const begin = (its = 'See [[Old]].') => {
     Object.assign(server, { text: its, versions: [its] })

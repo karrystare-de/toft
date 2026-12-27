@@ -5,6 +5,8 @@ import { near } from '../../days'
 import type { Todo } from '../../editor/ticks'
 import { inWords, visible } from '../../text'
 import { midnight } from '../../time'
+import { undoRun } from '../../undoing'
+import type { Run, Told } from '../../undos'
 import { useDocumentChanges } from './changes'
 import type { Keeper } from './keeper'
 import { many } from '../tasks/tasks'
@@ -84,15 +86,41 @@ export function useActs({ level, document, keeper, now }: Page) {
     ({ added }) => ({ text: `Added ${many(added, 'section')} to “${title()}” (docs.add_sections).` }),
     { first, rewrites: true, refused },
   )
+  let put = -1 // the edit of the last line that was changed here
+  /** The task that was made last, in which text and after how many changes of its writer's, for `undoTask`. */
+  let last: { by: Keeper; changes: number; run: Promise<Run | undefined> } | null = null
   /** Make a task of a line of its checklist, once what was typed is kept. */
-  const makeTask = (todo: Todo) => change<MadeTask>(
-    id(), ['make_task', { ...todo }],
-    ({ task_title, due }) => ({ text: `Made the task “${visible(task_title)}”${due ? `, due ${near(due, midnight())}` : ''} (docs.make_task).` }),
-    { first, rewrites: true },
-  )
+  async function makeTask(todo: Todo): Promise<boolean> {
+    const by = keeper.value
+    if (making.value || !by) return false
+    let run: Run | undefined
+    const asked = change<MadeTask & Told>(
+      id(), ['make_task', { ...todo }],
+      ({ task_title, due, edit, runs_made }) => {
+        run = runs_made?.[0]
+        put = edit
+        return { text: `Made the task “${visible(task_title)}”${due ? `, due ${near(due, midnight())}` : ''} (docs.make_task).` }
+      },
+      { first, rewrites: true, undoing: () => { last = null }, undone: ({ edit = put }) => { put = edit } },
+    )
+    const its = last = { by, changes: by.changes(), run: asked.then(() => run) }
+    if (!await asked && last === its) last = null // refused: there is nothing to take back
+    return !!run
+  }
+  /** Ctrl+Z in the text straight after its key, also while the task is being made: both go back, the task and
+   * the link, and no word that was typed before. False when something was typed since: it is the text's then. */
+  function undoTask(): boolean {
+    const its = last
+    last = null
+    if (!its || its.by !== keeper.value || its.by.changes() !== its.changes) return false
+    void its.run.then((run) => { if (run) void undoRun(run, null, () => undefined) })
+    return true
+  }
   return {
-    makeTask, missing, addSections, making, rename, setKind, setFields, moveTo, toggleArchive, trash, restore, restoreVersion,
+    makeTask, undoTask, missing, addSections, making, rename, setKind, setFields, moveTo, toggleArchive, trash, restore, restoreVersion,
     /** Whether another text that comes now may be of a change made here. */
     isRewriting: () => rewrites > 0,
+    /** Whether a line was changed here since the edit `edit`: what a text that is older gets is no news. */
+    hasPut: (edit: number) => edit < put,
   }
 }

@@ -14,7 +14,7 @@ from toft_work.initiative_lists import HANDLERS as INITIATIVE_READS
 from toft_work.initiative_params import INITIATIVE
 from toft_work.lines import ReadLine
 from toft_work.listing import HANDLERS as READS
-from toft_work.many import CreateFor, UndoFor
+from toft_work.many import CreateFor, MadeFor, UndoFor
 from toft_work.params import TASK, TASK_NAMES
 from toft_work.searching import HANDLERS as SEARCHES
 from toft_work.several import HANDLERS as SEVERAL
@@ -31,6 +31,7 @@ MODULE = ModuleSpec(
         *CHANGES,
         CreateFor,
         UndoFor,
+        MadeFor,
         *SEVERAL,
         *INITIATIVE_READS,
         *INITIATIVE_CHANGES,

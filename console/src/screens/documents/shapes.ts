@@ -82,10 +82,12 @@ export interface Made { id: string; title: string; version: number; edit: number
 /** What a text that was sent says back. `text`: as it is kept, when toft changed something in it,
  * which is only names when it was `renamed`. */
 interface Merged { text?: string; renamed?: boolean }
-export interface Drafted extends Merged { kept: boolean; edit: number; draft: boolean; draft_at: string | null; latest: number }
-export interface Saved extends Version, Merged { new: boolean; kept: boolean; edit: number; draft_kept_as?: number; was_named?: string }
+export interface Drafted extends Merged, Unlinked { kept: boolean; edit: number; draft: boolean; draft_at: string | null; latest: number }
+export interface Saved extends Version, Merged, Unlinked { new: boolean; kept: boolean; edit: number; draft_kept_as?: number; was_named?: string }
 /** What renaming one changed: the documents that say its title. */
 export interface Renamed { changed: number }
+/** What toft put behind lines of the document that a text sent since has not (`toft_docs.writing.Written`). */
+export interface Unlinked { unlinked?: string[] }
 /** What `docs.make_task` says: the task that a line of a checklist became, and the link that is behind
  * the line now. */
 export interface MadeTask {
@@ -94,6 +96,7 @@ export interface MadeTask {
   due: string | null
   link: string
   undo: string
+  edit: number
 }
 /** What `docs.add_sections` says: each section of its template that a document has not, where it goes, and
  * whether the call adds it. One that `was_there` an earlier version had. */

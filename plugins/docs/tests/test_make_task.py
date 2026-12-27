@@ -3,7 +3,10 @@ by nothing else."""
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,6 +19,9 @@ from toft_docs import clock
 
 from .conftest import new, ok, refused, rows, show
 
+TEXTS = json.loads(
+    (Path(__file__).parents[3] / "console" / "tests" / "todo.json").read_text(encoding="utf-8")
+)
 PLAN = """## Steps
 
 - [ ] Ask the DBA for the grants !high #oracle
@@ -160,6 +166,109 @@ def test_who_types_meanwhile_keeps_what_was_typed_and_gets_the_link(s):
     assert done["text"] == late.replace("Ask", "Ask [[task:Ask|task]]") == text_of(s, id_)
 
 
+LINK = "[[task:Ask|task]]"
+
+
+def late(s, text, typed):
+    """The first line to do of `text` becomes a task while `typed` was made of `text`: what the
+    document has of that, and what its writer is told."""
+    id_ = new(s, text=text)
+    base = show(s, id_)["edit"]
+    made(s, id_, text[: text.index("- [ ]")].count("\n") + 1)
+    done = s.dispatch("docs.draft", id=id_, text=typed, base=base)
+    assert done.ok and text_of(s, id_) == done.report.get("text", typed)
+    unlinked = done.report.get("unlinked")
+    assert [one.code for one in done.warnings] == (["LINE_NOT_KNOWN"] if unlinked else [])
+    return text_of(s, id_), unlinked
+
+
+@pytest.mark.parametrize(
+    ("text", "typed", "becomes"),
+    [
+        # typed on in the line itself, one letter or many, and a blank that more words come after
+        ("- [ ] Ask\n", "- [ ] Ask A\n", "- [ ] Ask A{}\n"),
+        ("- [ ] Ask\n", "- [ ] Ask Ana and Bo", "- [ ] Ask Ana and Bo{}"),
+        ("- [ ] Ask\n", "- [ ] Ask \n", "- [ ] Ask {}\n"),
+        ("One.\n\n- [ ] Ask\n\nTwo.\n", "One!\n\n- [ ] Ask Ana\n\nTwo!\n",
+         "One!\n\n- [ ] Ask Ana{}\n\nTwo!\n"),
+        # its indent, and its mark
+        ("- a\n- [ ] Ask\n", "- a\n  - [ ] Ask\n", "- a\n  - [ ] Ask{}\n"),
+        ("- [ ] Ask\n", "1. [ ] Ask Ana\n", "1. [ ] Ask Ana{}\n"),
+        # the only line that was changed is that one, whatever was changed in it
+        ("- [ ] Ask\n- [ ] Tell\n", "- [ ] Do ask\n- [ ] Tell\n", "- [ ] Do ask{}\n- [ ] Tell\n"),
+        ("- [ ] Ask\n- [ ] Ask\n", "- [ ] Ask Ana\n- [ ] Ask\n", "- [ ] Ask Ana{}\n- [ ] Ask\n"),
+        ("- [ ] Ask\n- [ ] Ask\n", "- [ ] Ask\n- [ ] Ask Ana\n", "- [ ] Ask{}\n- [ ] Ask Ana\n"),
+        # with new lines around it, or moved
+        ("- [ ] Ask\n", "- [ ] Ask Ana\n- [ ] Tell\n", "- [ ] Ask Ana{}\n- [ ] Tell\n"),
+        ("- [ ] Ask\n- [ ] Tell\n", "- [ ] Tell\n- [ ] Ask\n", "- [ ] Tell\n- [ ] Ask{}\n"),
+        ("- [ ] Ask\n- [ ] Tell\n", "- [ ] Ask Ana\n- [ ] Tell\n- [ ] Ask\n",
+         "- [ ] Ask Ana\n- [ ] Tell\n- [ ] Ask{}\n"),
+        ("- [ ] Ask\n- [ ] Ask Ana\n", "- [ ] Ask Bo\n- [ ] Ask Ana\n\nMore.\n",
+         "- [ ] Ask Bo{}\n- [ ] Ask Ana\n\nMore.\n"),
+    ],
+)  # fmt: skip
+def test_who_types_on_in_the_line_has_the_link_behind_the_words(s, text, typed, becomes):
+    assert late(s, text, typed) == (becomes.format(f" {LINK}"), None)
+
+
+@pytest.mark.parametrize(
+    ("text", "typed"),
+    [
+        ("- [ ] Ask\n- [ ] Tell\n", "- [ ] Tell\n\nMore.\n"),  # it is gone
+        ("- [ ] Ask\n", "- [ ] \n"),
+        ("- [ ] Ask\n", "Ask\n"),
+        # one of two went, or two begin so: which is it?
+        ("- [ ] Ask\n- [ ] Ask\n", "- [ ] Ask\n\nMore.\n"),
+        ("- [ ] Ask\n", "- [ ] Ask Ana\n- [ ] Ask Bo\n"),
+        # another one is there in its place, and more was changed
+        ("- [ ] Ask\n\nMore.\n", "- [ ] Tell\n\nLess.\n"),
+    ],
+)
+def test_who_changed_the_line_so_that_nobody_can_tell_it_is_told(s, text, typed):
+    """The text stays as it was typed, and its writer hears which link it has not."""
+    assert late(s, text, typed) == (typed, [LINK])
+
+
+def test_a_save_of_such_a_text_says_it_too(s):
+    id_ = new(s, text="- [ ] Ask\n")
+    base = show(s, id_)["edit"]
+    made(s, id_, 1)
+    result = s.dispatch("docs.save", doc=id_, text="Gone.\n", base=base)
+    assert result.ok and result.report["unlinked"] == [LINK]
+    (warning,) = result.warnings
+    assert warning.code == "LINE_NOT_KNOWN"
+    assert "Ask" not in warning.message + warning.hint  # run history keeps it
+
+
+def test_the_link_goes_behind_the_words_that_were_typed_as_the_task_was_made(s, monkeypatch):
+    id_ = new(s, text="- [ ] Ask\n")
+    typing(monkeypatch, id_, "- [ ] Ask Ana\n\nMore.\n")
+    assert made(s, id_, 1)["task_title"] == "Ask"
+    assert text_of(s, id_) == f"- [ ] Ask Ana {LINK}\n\nMore.\n"
+
+
+def test_a_line_that_got_its_link_meanwhile_gets_no_second(s, monkeypatch):
+    id_ = new(s, text="- [ ] Ask\n")
+    typing(monkeypatch, id_, "- [ ] Ask [[task:Tell|task]]\n")
+    refused(make(s, id_, 1), "LINE_CHANGED")
+    assert text_of(s, id_) == "- [ ] Ask [[task:Tell|task]]\n" and tasks(s) == []
+
+
+def typing(monkeypatch, id_, text):
+    """`text` is saved between the making of the task and its link."""
+    real = HandlerContext.dispatch
+
+    def dispatch(context, op, *args, **params):
+        done = real(context, op, *args, **params)
+        if op == "work.create_for" and not params["dry_run"]:
+            monkeypatch.setattr(HandlerContext, "dispatch", real)
+            with inline_session(modules=(toft_docs.MODULE,)) as other:
+                ok(other.dispatch("docs.save", doc=id_, text=text))
+        return done
+
+    monkeypatch.setattr(HandlerContext, "dispatch", dispatch)
+
+
 # -- only when it is asked for ---------------------------------------------------------------------
 
 
@@ -220,6 +329,27 @@ def test_a_line_that_is_none_is_refused(s, text, line, code):
     assert show(s, id_) == was and tasks(s) == []
 
 
+@pytest.mark.parametrize("one", TEXTS, ids=lambda one: one["text"][:30])
+def test_the_lines_that_may_become_one_are_those_that_the_page_offers(s, one):
+    """`console/tests/ticks.test.ts` reads the same table."""
+    id_ = new(s, text=one["text"])
+    listed = ok(s.dispatch("docs.make_task", doc=id_))["lines"]
+    assert [line["line"] for line in listed] == one["lines"]
+    for line in range(1, one["text"].count("\n") + 1):
+        if line not in one["lines"]:
+            result = make(s, id_, line, dry_run=True)
+            assert result.errors[0].code in ("LINE_NOT_FOUND", "LINE_TICKED", "LINE_ONLY_SHOWS")
+        else:
+            made(s, id_, line, dry_run=True)
+
+
+def test_a_line_that_a_card_stands_alone_in_keeps_it(s):
+    id_ = new(s, text="- [ ] ![[preset:nightly]]\n")
+    e = refused(make(s, id_, 1), "LINE_ONLY_SHOWS")
+    assert "above it" in e.hint
+    assert text_of(s, id_) == "- [ ] ![[preset:nightly]]\n"
+
+
 def test_a_line_that_has_a_task_gets_no_second(s):
     id_ = new(s, text="- [ ] Ask\n")
     first = made(s, id_, 1)["task"]
@@ -259,6 +389,62 @@ def test_one_that_is_put_away_keeps_no_title_from_it(s):
     done = made(s, id_, 1)
     said = ok(s.dispatch("artifacts.linked", ids=[id_], direction="out"))["links"]
     assert [one["id"] for one in said] == [done["task"]]
+
+
+def test_a_former_title_that_a_text_still_links_by_is_refused(s):
+    """The first line's link would lead to the new task, and a tick there would close that one."""
+    first = new(s, "First", text="- [ ] Ask\n")
+    task_id = made(s, first, 1)["task"]
+    ok(s.dispatch("work.update", task=task_id, title="Asked by now"))
+    second = new(s, "Second", text="- [ ] Ask\n")
+    for params in ({"dry_run": True}, {}):
+        e = refused(make(s, second, 1, **params), "TASK_TITLE_TAKEN")
+        assert first in e.hint and "[[task:Asked by now|task]]" in e.hint
+    assert tasks(s) == ["Asked by now"] and text_of(s, second) == "- [ ] Ask\n"
+    assert leads_to(s, first) == [task_id]
+    # as the hint says
+    ok(s.dispatch("docs.save", doc=first, text="- [ ] Ask [[task:Asked by now|task]]\n"))
+    done = made(s, second, 1)
+    assert (leads_to(s, first), leads_to(s, second)) == ([task_id], [done["task"]])
+
+
+def test_a_former_title_that_no_text_says_is_free(s):
+    other = ok(s.dispatch("work.create", title="Ask"))["id"]
+    ok(s.dispatch("work.update", task=other, title="Asked by now"))
+    new(s, "By its new one", text="See [[task:Asked by now]].\n")
+    id_ = new(s, text="- [ ] Ask\n")
+    assert leads_to(s, id_) == [] and leads_to(s, id_, made(s, id_, 1)["task"])
+
+
+def test_one_that_was_put_away_and_that_a_text_links_to_keeps_its_title(s):
+    first = new(s, "First", text="- [ ] Ask\n")
+    ok(s.dispatch("artifacts.set_status", id=made(s, first, 1)["task"], status="archived"))
+    e = refused(make(s, new(s, "Second", text="- [ ] Ask\n"), 1), "TASK_TITLE_TAKEN")
+    assert first in e.hint
+
+
+def leads_to(s, id_, only=None):
+    """The tasks that a document's text links to; whether `only` is the one."""
+    said = ok(s.dispatch("artifacts.linked", ids=[id_], direction="out", type="mentions"))["links"]
+    found = [one["id"] for one in said]
+    return found if only is None else found == [only]
+
+
+def test_a_task_that_got_the_title_meanwhile_keeps_it(s, monkeypatch):
+    """`toft work add` in the moment before: the link would lead to that one."""
+    id_ = new(s, text="- [ ] Ask\n")
+    real = HandlerContext.dispatch
+
+    def dispatch(context, op, *args, **params):
+        if op == "work.create_for" and not params["dry_run"]:
+            monkeypatch.setattr(HandlerContext, "dispatch", real)
+            with inline_session(modules=(toft_work.MODULE,)) as other:
+                ok(other.dispatch("work.create", title="Ask"))
+        return real(context, op, *args, **params)
+
+    monkeypatch.setattr(HandlerContext, "dispatch", dispatch)
+    refused(make(s, id_, 1), "TASK_TITLE_TAKEN")
+    assert tasks(s) == ["Ask"] and text_of(s, id_) == "- [ ] Ask\n"
 
 
 def test_one_in_the_trash_and_one_of_personals_make_none(s):
@@ -320,6 +506,88 @@ def test_a_line_that_goes_while_it_is_made_leaves_no_task(s, monkeypatch):
     assert text_of(s, id_) == "All of it is gone.\n" and tasks(s) == []
 
 
+# -- one that stopped between the task and its link ------------------------------------------------
+
+
+def stops(s, monkeypatch, id_, line=1):
+    """A call for a line that ends between the two, as a kill does: its task stays, unlinked."""
+    with monkeypatch.context() as patch:
+        patch.setattr("toft_docs.line_tasks.revise", busy)
+        real = HandlerContext.dispatch
+
+        def dispatch(context, op, *args, **params):
+            if op == "work.undo_for":
+                return SimpleNamespace(ok=False)
+            return real(context, op, *args, **params)
+
+        patch.setattr(HandlerContext, "dispatch", dispatch)
+        return refused(make(s, id_, line), "CATALOG_BUSY")
+
+
+def busy(*_args, **_params):
+    raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "it is locked", "Again.")
+
+
+def test_the_next_call_ends_one_that_stopped_before_its_link(s, monkeypatch):
+    id_ = new(s, text="- [ ] Ask fri\n")
+    assert "again" in stops(s, monkeypatch, id_).hint
+    (left,) = ok(s.dispatch("work.list", status="all"))["tasks"]
+    assert made(s, id_, 1, dry_run=True)["link"] == LINK
+    done = made(s, id_, 1)
+    assert (done["task"], done["due"]) == (left["id"], left["due"])
+    assert tasks(s) == ["Ask"] and text_of(s, id_) == f"- [ ] Ask fri {LINK}\n"
+    assert leads_to(s, id_) == [left["id"]]
+    (change,) = ok(s.dispatch("docs.undoable"))["changes"]
+    assert change["run_id"] == done["undo"]
+    assert ok(undo(s, done["undo"]))["removed"] == 1
+    assert text_of(s, id_) == "- [ ] Ask fri\n" and tasks(s) == []
+
+
+def test_one_that_stopped_and_was_worked_on_is_its_owners(s, monkeypatch):
+    id_ = new(s, text="- [ ] Ask\n")
+    stops(s, monkeypatch, id_)
+    (left,) = ok(s.dispatch("work.list", status="all"))["tasks"]
+    ok(s.dispatch("work.update", task=left["id"], description="By Monday"))
+    refused(make(s, id_, 1), "TASK_TITLE_TAKEN")
+    assert text_of(s, id_) == "- [ ] Ask\n"
+
+
+def test_one_that_stopped_is_no_other_documents(s, monkeypatch):
+    id_ = new(s, "First", text="- [ ] Ask\n")
+    stops(s, monkeypatch, id_)
+    refused(make(s, new(s, "Second", text="- [ ] Ask\n"), 1), "TASK_TITLE_TAKEN")
+    made(s, id_, 1)
+
+
+def test_one_that_a_text_links_to_did_not_stop(s, monkeypatch):
+    id_ = new(s, text="- [ ] Ask\n\nFor [[task:Ask]].\n")
+    stops(s, monkeypatch, id_)
+    refused(make(s, id_, 1), "TASK_TITLE_TAKEN")
+    assert tasks(s) == ["Ask"]
+
+
+def test_one_that_is_ended_by_another_call_meanwhile_is_done(s, monkeypatch):
+    """The first is no longer than a busy catalog behind: the second takes its task for one that
+    stopped, and links it. There is one task, one link and one Undo."""
+    id_ = new(s, text="- [ ] Ask\n")
+    real, seconds = HandlerContext.dispatch, []
+
+    def dispatch(context, op, *args, **params):
+        done = real(context, op, *args, **params)
+        if op == "work.create_for" and not params["dry_run"]:
+            monkeypatch.setattr(HandlerContext, "dispatch", real)
+            with inline_session(modules=(toft_docs.MODULE, toft_work.MODULE)) as other:
+                seconds.append(made(other, id_, 1))
+        return done
+
+    monkeypatch.setattr(HandlerContext, "dispatch", dispatch)
+    first = made(s, id_, 1)
+    assert (first["task"], first["undo"]) == (seconds[0]["task"], seconds[0]["undo"])
+    assert tasks(s) == ["Ask"] and text_of(s, id_) == f"- [ ] Ask {LINK}\n"
+    assert ok(undo(s, first["undo"]))["removed"] == 1
+    assert tasks(s) == [] and text_of(s, id_) == "- [ ] Ask\n"
+
+
 # -- taking it back --------------------------------------------------------------------------------
 
 
@@ -362,6 +630,66 @@ def test_an_undo_of_a_link_that_was_changed_says_that_it_stays(s):
     ok(s.dispatch("docs.save", doc=id_, text="- [ ] Ask ([[task:Ask|by now]])\n"))
     back = ok(undo(s, done["undo"]))
     assert (back["removed"], back["stay"]) == (0, 1) and "stays" in back["note"]
+    assert tasks(s) == []
+
+
+def test_an_undo_where_the_text_has_no_link_is_over_with_the_task(s):
+    """Another line's task was the last change of the text: that keeps its own Undo."""
+    id_ = new(s, text="- [ ] Ask\n- [ ] Tell\n")
+    first = made(s, id_, 1)["undo"]
+    ok(s.dispatch("docs.save", doc=id_, text="- [ ] Ask Ana\n- [ ] Tell\n"))
+    base = show(s, id_)["edit"]
+    second = made(s, id_, 2)["undo"]
+    assert ok(undo(s, first))["removed"] == 0
+    assert tasks(s) == ["Tell"]
+    assert [one["run_id"] for one in ok(s.dispatch("docs.undoable"))["changes"]] == [second]
+    refused(undo(s, first), "CHANGE_NOT_FOUND")
+    typed = ok(s.dispatch("docs.draft", id=id_, text="- [ ] Ask Ana\n- [ ] Tell Bo\n", base=base))
+    assert typed["text"] == "- [ ] Ask Ana\n- [ ] Tell Bo [[task:Tell|task]]\n"
+    assert ok(undo(s, second))["removed"] == 1
+    assert tasks(s) == [] and text_of(s, id_) == "- [ ] Ask Ana\n- [ ] Tell Bo\n"
+
+
+def test_who_types_over_such_an_undo_has_no_link_again(s):
+    id_ = new(s, text="- [ ] Ask\n")
+    base = show(s, id_)["edit"]
+    writer = {"id": id_, "writer": "page", "base": base}
+    done = made(s, id_, 1)["undo"]
+    assert s.dispatch("docs.draft", text="Gone.\n", number=1, **writer).ok
+    ok(undo(s, done))
+    typed = "- [ ] Ask\n"
+    ok(s.dispatch("docs.draft", text=typed, number=2, **writer))
+    assert text_of(s, id_) == typed and tasks(s) == []
+
+
+@pytest.mark.parametrize(
+    ("typed", "left", "removed", "stay"),
+    [
+        # the owner's own, ours was taken out by hand, or went with its line
+        ("See {} there\n\n- [ ] Ask\n", "See {} there\n\n- [ ] Ask\n", 0, 1),
+        ("See {} there\n", "See {} there\n", 0, 1),
+        # both: ours goes, and that the other leads nowhere now is said
+        ("See {} there\n\n- [ ] Ask Ana {}\n", "See {} there\n\n- [ ] Ask Ana\n", 1, 1),
+        ("- [ ] Ask {}\n\nWaiting for [[task:Ask]].\n", "- [ ] Ask\n\nWaiting for [[task:Ask]].\n",
+         1, 1),
+        # typed on behind it, or the line went elsewhere with it
+        ("- [ ] Ask {} on Monday\n", "- [ ] Ask on Monday\n", 1, 0),
+        ("First.\n\n## Later\n\n- [ ] Ask {}\n", "First.\n\n## Later\n\n- [ ] Ask\n", 1, 0),
+        ("- [ ] Tell\n- [ ] Ask Ana {}\n", "- [ ] Tell\n- [ ] Ask Ana\n", 1, 0),
+        # of two the one that says what ours said; and when neither does, nobody can tell
+        ("- [ ] Ask Ana {}\n- [ ] Tell\n- [ ] Ask {}\n",
+         "- [ ] Ask Ana {}\n- [ ] Tell\n- [ ] Ask\n", 1, 1),
+        ("- [ ] Ask Ana {}\n- [ ] Ask Bo {}\n", "- [ ] Ask Ana {}\n- [ ] Ask Bo {}\n", 0, 1),
+    ],
+)  # fmt: skip
+def test_an_undo_takes_the_link_of_its_line_and_no_other(s, typed, left, removed, stay):
+    id_ = new(s, text="- [ ] Ask\n- [ ] Tell\n")
+    done = made(s, id_, 1)
+    ok(s.dispatch("docs.save", doc=id_, text=typed.replace("{}", LINK)))
+    back = ok(undo(s, done["undo"]))
+    assert text_of(s, id_) == left.replace("{}", LINK)
+    assert (back["removed"], back["stay"]) == (removed, stay)
+    assert ("leads nowhere" in back.get("note", "")) == bool(stay)
     assert tasks(s) == []
 
 

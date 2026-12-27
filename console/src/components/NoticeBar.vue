@@ -27,6 +27,8 @@ useKeysAnywhere()
 // a dialog, which hides what else was changed
 const isFree = () => !onTop.value && !isTyping()
 const does = () => 'Undo the last change'
+// where Ctrl+Z is the field's own the button names no key: what it shows works where the cursor is
+const typing = ref(isTyping())
 useKey(() => (notice.value?.undo ? undefined : 'undo'), undo, { enabled: isFree, does })
 useKey(() => 'undoToo', undo, { enabled: () => !!notice.value?.undo || isFree(), does })
 
@@ -55,7 +57,7 @@ const said = computed(() => {
   if (!notice.value || notice.value.quiet) return null
   const { act, undo: change, failed } = notice.value
   const { text = '', hint, warnings } = words.value ?? {}
-  const parts = [text, hint, ...(warnings ?? []).map(({ message }) => message), act && `Alt+D: ${act.label}.`, change && 'Ctrl+Z takes it back.']
+  const parts = [text, hint, ...(warnings ?? []).map(({ message }) => message), act && `Alt+D: ${act.label}.`, change && (isTyping() ? 'It can be undone.' : 'Ctrl+Z takes it back.')]
   return { text: visible(plainly(parts.filter(Boolean).join(' '))), failed }
 })
 let times = 0
@@ -82,13 +84,19 @@ function giveWay(): void {
   if (over) up.value = typed.top + typed.bottom > window.innerHeight
 }
 watch(notice, async (now) => {
+  typing.value = isTyping()
   up.value = false
   if (!now) return
   await nextTick()
   giveWay()
 })
-const WHEN = ['focusin', 'input'] as const
-const look = () => { if (notice.value) void nextTick(giveWay) }
+const WHEN = ['focusin', 'focusout', 'input'] as const
+function look(): void {
+  void nextTick(() => {
+    typing.value = isTyping()
+    if (notice.value) giveWay()
+  })
+}
 onMounted(() => { for (const what of WHEN) document.addEventListener(what, look) })
 onBeforeUnmount(() => { for (const what of WHEN) document.removeEventListener(what, look) })
 </script>
@@ -106,7 +114,7 @@ onBeforeUnmount(() => { for (const what of WHEN) document.removeEventListener(wh
           <WarningList :warnings="words?.warnings ?? []" />
         </span>
         <KeyButton v-if="notice.act" act="noticeAct" look="link" @press="actNow">{{ notice.act.label }}</KeyButton>
-        <KeyButton v-if="notice.undo" act="undo" look="link" :key-when="() => !isTyping()" @press="undo">Undo</KeyButton>
+        <KeyButton v-if="notice.undo" v-bind="typing ? { alike: true } : { act: 'undo' }" look="link" :key-when="() => !isTyping()" @press="undo">Undo</KeyButton>
         <KeyButton act="hideNotice" look="link" @press="hide">Hide</KeyButton>
       </div>
     </div>

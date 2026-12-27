@@ -9881,14 +9881,31 @@ read or saved: each needs a press on that very thing.
   document: the day it was made, its title and initiative now.
 - **A line of a checklist becomes a task** (`docs.make_task`) by Ctrl+Shift+. in that line, by the More menu, or by
   its number in a terminal; by nothing else. Its words are read as `toft work add` reads a line, what stands
-  under it is the description, and the task is `part_of` the document and of the document's initiatives.
+  under it is the description, and the task is `part_of` the document and of the document's initiatives. A line in
+  a quote, a callout, HTML or code is none, and neither is one that only shows something, as a card alone does: the
+  link would take the card's place. *(A: the card stays, with the link behind it, and the task is called by the
+  preset. B, taken.)* The page offers the lines that the server takes, and no other: one table holds the two
+  together (`console/tests/todo.json`).
 - **The line links to its task in the text itself:** `[[task:TITLE|task]]` goes behind its words, and no other
   letter changes. *(A, taken: it goes where the line goes, into tomorrow's log and out of toft, and a tick in
   today's plan closes the task already. B: a link of the two artifacts alone, which finds its line by the
   words, and loses it with the first word that changes.)* A link names the task made first of a title, so a
-  title that a task has already is refused, with the two ways out. *(A: a number behind the title.)*
+  title that a task has already is refused, with the two ways out. *(A: a number behind the title.)* So is one that
+  a task had, while a text links to it by that; and after the task is made toft looks whom the link names, and
+  takes the task back when it is another one.
+- **toft changes a line only while it knows that it is that one.** What somebody types while the task is made stays, and
+  the link goes behind the line as it is by then: the one that both texts have once, or the only one that changed.
+  Can no line be told, it goes into none, and both the page and the answer say that the task has no link, with what
+  to type. *(A: the likeliest line.)*
+- **The task first, then the link,** as the two are in two catalogs. Stopped in between, the task is there without its
+  link, and the next press of that line gives it the link and makes no second. *(A: a journal of its own for it.)*
 - **Nothing is ticked by itself:** the line's box is the text's, the task's status is the task's. A ticked line, and
-  one that links to a task already, makes none. One Undo takes back both, while nothing was done to the task.
+  one that links to a task already, makes none. One Undo takes back both, while nothing was done to the task. It takes
+  out the link that toft put there; one that its owner typed, or whose line isn't known any more, stays, and it says so.
+- **Ctrl+Z in the text, straight after, is that Undo:** both go, and no word that was typed before. Once something is
+  typed, Ctrl+Z is the text's own, as everywhere in a field. The notice names no key while the cursor is in a field,
+  as Ctrl+Z isn't its own there; its button and Alt+Z take back both. After it the text's own history has no link to
+  bring back. *(A: Ctrl+Z always the text's own, and only the notice says otherwise. B: both, taken.)*
 - **A preset in a text is a card:** `![[preset:NAME]]` alone on its line, or behind the sign of a list or a
   quote, shows what it calls, its last run at the page's level and "Run in LEVEL…". That is a link to the
   preset's page, where the form is filled in and its own Run starts it, asking first for production. *(A:

@@ -17,7 +17,7 @@ import { tellFailure } from '../../notices'
 import { failing } from '../../poll'
 import { atClose, bytesOf, type Closing, inTime, isNotRun, pauseAfter } from '../../sending'
 import { type Piece, pieceOf } from './piece'
-import type { Aside, Document, Drafted, Made, Saved } from './shapes'
+import type { Aside, Document, Drafted, Made, Saved, Unlinked } from './shapes'
 
 const DRAFT_AFTER = 2000 // ms after the first letter that is not sent yet
 const PACE = 10 // a draft that takes a second is sent every ten: at most a tenth of the time
@@ -35,6 +35,14 @@ const ELSEWHERE: Issue = {
   message: 'the document was changed elsewhere meanwhile',
   hint: 'Both texts are kept as versions: compare them, and choose which one goes on.',
 }
+
+/** A line became a task as somebody changed it so that nobody can tell which it is by now. */
+const unlinkedIs = (links: readonly string[]): Issue => ({
+  code: 'LINE_NOT_KNOWN',
+  message: `${links.length === 1 ? 'a line that became a task has no link to it' : 'lines that became tasks have no links to them'}: `
+    + 'the text was changed meanwhile, and toft can’t tell which line it is by now',
+  hint: `Type ${links.join(' and ')} behind ${links.length === 1 ? 'the line' : 'the lines'}.`,
+})
 
 /** The editor, as far as its text goes. */
 export interface Editing {
@@ -74,6 +82,8 @@ export interface Keeper extends Closing {
   readonly id: string
   /** The text, also while no page shows it. */
   text: () => string
+  /** How often the writer changed it, for who asks whether they did since. */
+  changes: () => number
   /** Which change of the text it knows (`edit`), to ask for a later one only. */
   edit: () => number
   attach: (editor: Editing) => void
@@ -185,8 +195,9 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   /** `its`, the text of the change `no`, was taken as made from `base`; what the document has of
    * it, which differs when toft changed something in it. The editor shows that, but not when more
    * was typed since: what is typed there is still made from the edit before it. */
-  function takes(said: { edit: number; latest: number; draft?: boolean; text?: string; renamed?: boolean }, its: string, no: number, base: number): string {
+  function takes(said: { edit: number; latest: number; draft?: boolean; text?: string; renamed?: boolean } & Unlinked, its: string, no: number, base: number): string {
     const now = said.text ?? its
+    if (said.unlinked?.length) tellFailure(unlinkedIs(said.unlinked))
     if (said.text === undefined ? base === from : typedNo === no) from = said.edit
     knows(said, now)
     if (said.text !== undefined && typedNo === no) {
@@ -379,6 +390,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     get id() { return id },
     left: () => left,
     ended: () => dropped,
+    changes: () => typedNo,
     edit: () => known.edit,
     leftAt: () => at('left'),
     attach(given) {

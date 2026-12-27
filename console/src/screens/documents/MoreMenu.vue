@@ -5,7 +5,7 @@ import { nextTick, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
-import type { Todo } from '../../editor/ticks'
+import { NO_TODO, type Todo } from '../../editor/ticks'
 import { useKey } from '../../keys'
 import { pageIn, withQuery } from '../../levels'
 import MakeTask from '../inbox/MakeTask.vue'
@@ -54,7 +54,7 @@ defineExpose({ focus: () => button.value?.focus() })
       <KeyButton act="copyLink" @press="pick(() => emit('copy'))">Copy link</KeyButton>
       <KeyButton alike @press="pick(() => emit('print'))">Print or save as PDF</KeyButton>
       <MakeTask :level="level" :about="{ id: document.id, what: document.kind === 'design' ? 'design' : 'document', name: document.title }" :keyless="document.kind === 'design'" :before="() => pick(() => undefined)" />
-      <KeyButton alike :unavailable="fixed ?? making ?? (line ? null : 'The cursor is in no open line of a checklist')" @press="pick(() => { if (line) emit('task', line) })">Make a task of the line <KeyHint keys="Ctrl+Shift+." /></KeyButton>
+      <KeyButton alike :unavailable="fixed ?? making ?? (line ? null : NO_TODO)" @press="pick(() => { if (line) emit('task', line) })">Make a task of the line <KeyHint keys="Ctrl+Shift+." /></KeyButton>
       <RouterLink v-if="document.kind !== 'design'" :to="withQuery(pageIn(level, 'designs', 'new'), { from: document.id })">Make a design of it…</RouterLink>
       <RouterLink :to="pageIn(level, 'artifacts', document.id)">What touched it, its description</RouterLink>
       <hr>

@@ -224,14 +224,24 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 
   - **The line** is one of a checklist (`- [ ] Ask the DBA fri !high #oracle`), also one under another. A day,
     a priority and tags at its end are the task's, as with `toft work add`; what stands under it is the
-    task's description. The task is part of the document, and belongs to its initiatives.
+    task's description. The task is part of the document, and belongs to its initiatives. One in a quote, a
+    callout, HTML or code is none, and one that only shows something (`- [ ] ![[preset:nightly]]`) is refused
+    (`LINE_ONLY_SHOWS`): it says nothing that a task could be called by.
   - **The line stays as you typed it,** with a link behind it: `[[task:Ask the DBA|task]]`. So it finds its
     task wherever the line goes, and a tick of it in today's plan marks the task done (`toft day tick`). A tick
-    in the document alone does not, and a task that is done ticks no line.
+    in the document alone does not, and a task that is done ticks no line. Type on in the line as you like: the
+    link stays with it. When so much was changed meanwhile that toft can't tell which line it is, the link goes
+    into none, and the answer to that save says so, with what to type (`LINE_NOT_KNOWN`).
   - **One line, one task:** a line that links to a task is refused (`LINE_HAS_TASK`), and so is a title that
-    another task has (`TASK_TITLE_TAKEN`), as the link would lead to that one. A ticked line needs none.
+    another task has (`TASK_TITLE_TAKEN`), as the link would lead to that one. So is a title that a task had
+    before, while a text still links to it by that. A ticked line needs none.
+  - **Stopped in between,** say as the computer went down, the task may be there without its link. Ask for the
+    line again: it gets that task, and no second one.
   - `docs undo` with the id that it printed takes back the task and the link, for an hour, while nothing was
-    done to the task. In the console it is Ctrl+Shift+. in the text, or More, then Make a task of the line.
+    done to the task. It takes out the link that toft put there and no other: one that you typed yourself, or
+    whose line can't be told any more, stays, and the answer says so.
+  - In the console it is Ctrl+Shift+. in the text, or More, then Make a task of the line. Ctrl+Z straight after
+    it takes back both; once you typed on, Ctrl+Z is the text's own, and Undo in the notice takes back both.
 - **What waits to be put in order.** `toft docs review` is what the console's Review queue shows, beside
   what is unsorted (`toft inbox list`):
 
