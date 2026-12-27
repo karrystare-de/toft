@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import dataclasses
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core.descriptions import shows
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import tenant_slug, validate_tenant_name
@@ -22,6 +23,7 @@ from toft.core.tenant import (
     TenantContext,
     TenantRecord,
     default_tenant,
+    level_missing,
     locked_out,
     locked_tenant,
     read_tenants,
@@ -81,6 +83,12 @@ def show(home: Path, name: str) -> Report:
     with opened(home, name) as catalog:
         report = report_of(home, find(catalog, name))
         return {**report, "word_count": catalog.setting_sizes(PROMOTE_WORDS).get(name, 0)}
+
+
+def missing(home: Path, tenants: Iterable[Report]) -> tuple[Issue, ...]:
+    """LEVEL_MISSING for each of `tenants` whose folder is gone, as `list` and `show` warn of it."""
+    levels = (TenantContext.at(home, tenant["name"]) for tenant in tenants)
+    return tuple(Issue.from_error(level_missing(level)) for level in levels if level.missing)
 
 
 def set_archived(home: Path, name: str, archived: bool) -> Report:

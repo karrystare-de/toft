@@ -117,7 +117,8 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   task's, an artifact's or a link's. Restore the level as it was instead. Runs that ran when the
   backup was made show as `interrupted`, the `backup create` that made it too. The rest of the
   tenant list (display names, which are archived) is no part of a level: `toft tenant create NAME` first,
-  for a tenant that is gone. An archived tenant's backups can be listed, and nothing else: back
+  for a tenant that the list has no more. One that it has, and whose folder alone is gone
+  (`LEVEL_MISSING`), is restored as it is, in a terminal. An archived tenant's backups can be listed, and nothing else: back
   a tenant up before you archive it.
 - **The keyring is one for every `TOFT_HOME` on a computer.** So a restore into another home, or over
   a vault that can't be read, may find a secret there that is newer than the backup's. A restore
@@ -168,6 +169,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 | `BACKUP_NOT_WHOLE` | The backup lacks the files it names. Restore a whole one (`toft backup list`), or this one with `--incomplete`. |
 | `BACKUP_DAMAGED` | A file of the backup is not as it was written. Nothing was restored: take another backup. |
 | `BACKUP_OF_ANOTHER_LEVEL` | A backup goes back only into the level it was made of. |
+| `TENANT_FOLDER_BLOCKED` | A link to a disk that is not there, or a file, is where the tenant's folder goes, one that it is in, or its `catalogs` or `files`. Connect the disk, or move the link aside, then restore again. |
 | `DISK_FULL` | A restore needs room for the backup beside the level as it is. |
 | `SECRET_KEPT` | The keyring has another secret for the profile, and no copy of it: it stays. The hint has the command that takes the backup's. |
 | `BACKUP_IN_USE` | A program has a file of the backup open, or another toft call makes, restores or deletes it: wait for it, or close the program, then try again. |

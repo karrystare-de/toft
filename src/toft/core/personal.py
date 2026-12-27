@@ -6,7 +6,7 @@ session reads personal, read-only, and never changes it (`personal_read_only`,
 A tenant reads personal's catalog read-only, so it never brings an older one up to date:
 `personal_catalog` then says so (CATALOG_OUTDATED, with the command that does), and a read
 of every level leaves personal out with that warning, while a read of one of personal's
-things stops with it.
+things stops with it. So it goes when personal's folder is gone (LEVEL_MISSING): `NOT_READ`.
 
 Nothing of personal's leaves it for a tenant unless the owner says so of that very thing
 (`linked_personal`, `picked`)."""
@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 PERSONAL = "personal"  # the owner's own level, kept like a tenant under this reserved name
 PREFIX = f"{PERSONAL}:"  # before a name or an id: one of personal's, read from a tenant
 OUTDATED = "CATALOG_OUTDATED"
+MISSING = "LEVEL_MISSING"  # its folder is gone (`toft.core.tenant.level_missing`)
+NOT_READ = frozenset({OUTDATED, MISSING})  # why a tenant's list leaves personal out, and goes on
 
 
 class Named(Protocol):
@@ -103,7 +105,7 @@ def personal_catalog[C: Catalog](cls: type[C], upgrade: str) -> C | None:
     """Personal's `cls` catalog, opened read-only as a call from a tenant reads it, or None
     when personal has none yet. CATALOG_OUTDATED, naming the command that brings it up to
     date (`upgrade`, run in a personal session, which opens it to write), when it is older
-    than this toft. The caller closes it."""
+    than this toft; LEVEL_MISSING when personal's folder is gone. The caller closes it."""
     from toft.core.tenant import TenantContext, toft_home  # it imports this module
 
     catalog = cls.existing(TenantContext.at(toft_home(), PERSONAL, read_only=True))
@@ -146,15 +148,15 @@ def read_levels[C: Catalog](
     cls: type[C], tenant: TenantContext, upgrade: str, what: str
 ) -> Iterator[LevelRead[C]]:
     """Each level a list or a search from `tenant` reads: its own, then, from a tenant,
-    personal's. An outdated personal is left out: `left_out` says so of `what` ("lookups"),
-    as CATALOG_OUTDATED with the command that brings it in, for the caller to give as a
-    warning. Each catalog is open for its turn only."""
+    personal's. A personal that can't be read now (`NOT_READ`) is left out: `left_out` says so
+    of `what` ("lookups"), with what brings it in, for the caller to give as a warning. Each
+    catalog is open for its turn only."""
     for personal in (False, True) if from_tenant(tenant) else (False,):
         catalog, left_out = None, None
         try:
             catalog = level_catalog(cls, tenant, upgrade, personal=personal)
         except HandlerError as exc:
-            if not personal or exc.code != OUTDATED:
+            if not personal or exc.code not in NOT_READ:
                 raise
             message = f"personal's {what} are left out: {exc.message}"
             left_out = HandlerError(exc.category, exc.code, message, exc.hint)

@@ -1005,6 +1005,7 @@ class TempHeld(_Temp):
     holds. No catalog is asked, so it says so of a tenant whose catalogs are damaged too."""
 
     name = "storage.temp_held"
+    level_may_be_gone = True
 
     def on_handle(self, request: Request) -> Outcome:
         refuse_unless_caller(

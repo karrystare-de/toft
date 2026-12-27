@@ -107,6 +107,7 @@ class List(BackupHandler):
 
     name = "backup.list"
     reads_only = True
+    level_may_be_gone = True
     tables = {
         "backups": {
             "name": str,

@@ -59,6 +59,7 @@ def without_child_run(hint: str) -> str:
 class Tenant(Protocol):
     """What the Dispatcher reads of the tenant it runs for: its name, its environment, whether
     it is archived, and whether it is personal read from a tenant session (`read_only`).
+    `refuse_missing` raises LEVEL_MISSING when its folder is gone.
     `toft.core.tenant.TenantContext` gives it."""
 
     @property
@@ -72,6 +73,8 @@ class Tenant(Protocol):
 
     @property
     def read_only(self) -> bool: ...
+
+    def refuse_missing(self) -> None: ...
 
 
 class HandlerState(StrEnum):
@@ -423,6 +426,9 @@ class Handler(ABC):
     # the level's folders); it refuses to run otherwise. The console, which keeps a session open
     # for each level, makes such a call in that one, and nothing of the level beside it
     needs_level_alone: ClassVar[bool] = False
+    # True: it also runs in a level whose folder is gone, where any other call is LEVEL_MISSING:
+    # a restore, and what that asks. It makes nothing there but what the restore puts back
+    level_may_be_gone: ClassVar[bool] = False
     # True: `--help` gives its whole docstring, which is then written for the person who runs it.
     # Else the first line alone, and the rest is for who reads the code
     full_help: ClassVar[bool] = False

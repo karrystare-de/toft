@@ -22,7 +22,7 @@ from toft.artifacts.fields import Naming, invalid, name_key, shown
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.personal import (
-    OUTDATED,
+    NOT_READ,
     PERSONAL,
     PREFIX,
     from_tenant,
@@ -163,7 +163,7 @@ class Levels:
         try:
             return personal_catalog(ArtifactCatalog, UPGRADE)
         except HandlerError as exc:
-            if exc.code != OUTDATED:
+            if exc.code not in NOT_READ:
                 raise
             self.left_out = exc
             what = f"personal's artifacts are left out: {exc.message}"

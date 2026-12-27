@@ -146,6 +146,8 @@ date. Until a personal session opens it, every read from a tenant (search, the g
 toft --tenant personal artifacts doctor
 ```
 
+When personal's folder is gone, the warning is `LEVEL_MISSING`, and says where to put it back.
+
 A read that names a personal artifact (`get personal:orders`) stops with that error instead,
 `related` shows a link to one as `unread`, and doctor lists it as a finding (never a broken
 link).
@@ -508,6 +510,7 @@ registering fails, the scope is undone; when the undo fails too, the call warns
 | `ARTIFACT_LINKS_BROKEN` | A link whose target is gone. A live scope's id is alive, even while its artifact is missing. | `toft artifacts unlink LINK_ID` |
 | `SEARCH_INDEX_STALE` | The search index is missing, a trigger that keeps it in step is gone, it is damaged (FTS5's integrity check fails), or it holds other text than the artifacts (a VACUUM by hand renumbered their rows, say). | `--repair` makes it again from the artifacts. |
 | `CATALOG_OUTDATED` | From a tenant: personal's catalog is older than this toft, so every read leaves personal out. `--repair` can't fix it (it lists it as `failed`). | `toft --tenant personal artifacts doctor` |
+| `LEVEL_MISSING` | From a tenant: personal's folder is gone, so every read leaves personal out. `--repair` can't fix it (it lists it as `failed`). | Put the folder back where the hint says. |
 
 Doctor never reactivates what a person or module archived or superseded: only an artifact
 archived because its scope went, once the scope is back.

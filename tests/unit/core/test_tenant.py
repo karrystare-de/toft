@@ -39,7 +39,9 @@ def test_toft_home_is_the_variable_or_dot_toft_in_the_user_folder(monkeypatch, t
 
 @pytest.fixture
 def root(tmp_path) -> Path:
-    return tmp_path / "toft_home" / "tenants" / "acme"
+    root = tmp_path / "toft_home" / "tenants" / "acme"
+    (root / "catalogs").mkdir(parents=True)
+    return root
 
 
 def test_a_context_gives_its_catalogs_files_and_temp(root):
