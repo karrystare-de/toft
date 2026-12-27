@@ -7,7 +7,7 @@ import { type Failure, failureOf, inLevel, post } from '../api'
 import { useOneAtATime } from '../changes'
 import { type Place, savedUndo, settle, useDraft } from '../drafts'
 import { useOwnKeys } from '../keys'
-import { changed, tell, tellFailure } from '../notices'
+import { changed, tell, tellNotDone } from '../notices'
 import { isNotRun } from '../sending'
 import { visible } from '../text'
 import type { Told } from '../undos'
@@ -111,7 +111,7 @@ const save = (over: string) => alone(async () => {
       tell(`The ${its.value} was saved after all.`)
       await then()
     })
-    if (left) tellFailure({ ...why, message: `${visible(place.name).replace(/^./, (first) => first.toUpperCase())} was not saved: ${why.message}` })
+    if (left) tellNotDone(why, visible(place.name).replace(/^./, (first) => first.toUpperCase()), 'saved')
     else refused.value = why
     await then()
   } finally {

@@ -74,6 +74,11 @@ export const tell = (text: string, more: More = {}): void => show({ text, ...mor
 /** Say what went wrong with something nobody waits for any more; it stays until it is read. */
 export const tellFailure = (failure: Issue, act?: Notice['act']): void => show({ ...failedWith(failure), act, warnings: withBesides() })
 
+/** The same of something whose page was left: `what` was not `done`, or as `not` says that. When what
+ * the console answered got lost, nobody can tell that it was not. */
+export const tellNotDone = (failure: Issue, what: string, done: string, not = `${what} was not ${done}`, act?: Notice['act']): void =>
+  tellFailure({ ...failure, message: `${failure.unsure ? `${what} may be ${done} or not` : not}: ${failure.message}` }, act)
+
 /** Say how calls ended that nobody waits for on the page (`following.ts`). */
 export const showEnds = (ends: readonly Call[], said: Notice, quiet: boolean): void => show({ ...said, ends, quiet, warnings: withBesides(said.warnings) })
 

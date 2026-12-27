@@ -496,6 +496,16 @@ def test_a_statement_that_duckdb_can_not_read_names_the_rule_and_no_value():
     assert SENTINEL not in f"{exc.value.message}{exc.value.hint}"
 
 
+def test_a_rule_that_holds_more_than_one_select_has_no_statement():
+    """Its text is put between brackets: one that closes them would bring its own statement."""
+    con = FakeConnection(types=("SELECT", "DROP", "SELECT"))
+    own = "SELECT 1); DROP TABLE orders; SELECT * FROM (SELECT 1"
+    with pytest.raises(RuleNotRun) as exc:
+        _statement({"type": "sql", "sql": own}, con)
+    assert exc.value.code == "INVALID_RULES" and "holds 3 statements" in exc.value.message
+    assert not any("DROP" in sql for sql in con.sqls)
+
+
 def test_verdict_shape_and_labels():
     con = FakeConnection(count=2, rows=[(1,), (2,)])
     verdicts, _ = _run(

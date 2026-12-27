@@ -76,6 +76,8 @@ def test_each_kind_of_change_is_told_and_taken_back(real):
     for run in made:
         undo(real, run)
         assert not can_be_undone(real, run)
+        again = real.post(f"{ACME}changes/{run}/undo", {})  # the first one's answer got lost
+        assert ok(again)["undone_before"] is True
     assert told(real) == []
     with Session("acme", record=False) as session:
         names = [s["name"] for s in session.dispatch("storage.list").report["scopes"]]
@@ -98,6 +100,8 @@ def test_the_run_that_took_words_back_can_be_undone_but_ctrl_z_does_not_go_round
     undo(real, again)
     assert ok(real.get(f"{ACME}settings"))["promote_words"] == ["Contoso"]
     assert told(real) == [("tenant.set_promote_words", "acme")]  # it is in effect again
+    reply = real.post(f"{ACME}changes/{first}/undo")  # so nobody says that it was undone before
+    assert (reply.status, reply.error["code"]) == (409, "CHANGED_SINCE")
 
 
 def test_a_change_that_went_on_with_another_run_s_is_taken_back_as_that_one_s(start):

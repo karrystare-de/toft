@@ -6,7 +6,7 @@ import { useRouter } from 'vue-router'
 import { type Failure, failureOf, inLevel, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import { labelOf, notActive } from '../../levels'
-import { changed, tellFailure } from '../../notices'
+import { changed, tellNotDone } from '../../notices'
 import { visible } from '../../text'
 import { takenBack } from '../../undos'
 import { openIn } from '../artifacts/address'
@@ -45,7 +45,7 @@ async function take(to: string): Promise<Failure | null> {
   } catch (error) {
     const failure = failureOf(error)
     if (isHere()) return failure
-    tellFailure({ code: failure.code, message: `${of.name} was not copied: ${failure.message}`, hint: failure.hint })
+    tellNotDone(failure, of.name, 'copied')
     return null
   }
   const goes = isHere() && !many

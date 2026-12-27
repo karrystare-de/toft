@@ -258,12 +258,29 @@ describe('a file that comes into a text', () => {
     await undoNow('acme')
     expect([textIn(page), page.of('/undo', 'POST').length]).toEqual(['', 1])
   })
+  it('that is in the trash stays there with why, or may be back when the answer got lost', async () => {
+    const there = { id: 'OLD', title: 'old.csv', status: 'trashed', missing: false, embed: '![[old.csv]]' }
+    const its = `POST ${LEVEL}/library/OLD/restore`
+    const page = await show(served('x', { [its]: refused(409, 'CATALOG_BUSY', 'why', 'how') }, () => ({ there })))
+    await give(page, 'drop', [file('old.csv')])
+    expect(notice.value).toMatchObject({ text: 'Nothing was added to acme’s library, and the text is as it was.', warnings: [{ code: 'CATALOG_BUSY', message: '“old.csv” is in the trash, and could not be restored: why', hint: 'how' }] })
+    page.answers[its] = () => { throw new TypeError('Failed to fetch') }
+    await give(page, 'drop', [file('old.csv')])
+    expect(notice.value).toMatchObject({ text: 'What was added to acme’s library is not known, and the text is as it was.', warnings: [{ message: expect.stringMatching(/^“old\.csv” was in the trash, and may be restored or not: the connection broke/) }] })
+  })
   it('that one of the library is missing goes back to it', async () => {
     const there = { id: 'LOST', title: 'Grants', status: 'active', missing: true, embed: '![[Grants]]' }
     const page = await show(served('', { [`POST ${LEVEL}/library/send`]: { ...said.added, id: 'LOST', title: 'Grants', added: false, embed: '![[Grants]]' } }, () => ({ there })))
     await give(page, 'drop', [file('found.pdf')])
     expect(textIn(page)).toBe('![[Grants]]')
     expect(notice.value?.text).toBe('“Grants” has its file again, and the text shows it.')
+  })
+  it('whose answer got lost is not said to be left out', async () => {
+    const page = await show(served('x', { [`POST ${LEVEL}/library/send`]: () => { throw new Error('lost') } }))
+    await give(page, 'drop', [file('a.pdf')])
+    await later(500)
+    expect(textIn(page)).toBe('x')
+    expect(notice.value).toMatchObject({ failed: true, text: 'What was added to acme’s library is not known, and the text is as it was.' })
   })
   it('that can’t be added leaves the text as it is, and says why; the others are shown', async () => {
     const refusal = said.plan.files.find(({ refused: why }) => why)?.refused
@@ -311,6 +328,14 @@ describe('a file that comes into a text', () => {
     expect([page.sent.length, page.sent[0]?.stopped, textIn(page)]).toEqual([1, true, 'x'])
     expect(notice.value).toMatchObject({ text: 'Stopped: nothing was added, and the text is as it was.' })
     expect(page.all('.adding-line')).toEqual([])
+  })
+  it('may be in the library when it was stopped once all of it had gone', async () => {
+    const page = await show(served('x', { [`POST ${LEVEL}/library/send`]: () => new Promise(() => undefined) }))
+    await give(page, 'drop', [file('a.png'), file('b.png')])
+    await later(500)
+    page.sent[0]?.all()
+    await page.click(page.button('Stop'))
+    expect(notice.value).toMatchObject({ text: 'What was added to acme’s library is not known, and the text is as it was.', failed: true, warnings: [{ message: expect.stringMatching(/^“a\.png”: it was stopped once all/) }] })
   })
   it('pasted right after another is shown after it, and both before what is typed meanwhile', async () => {
     const answers: (() => void)[] = []

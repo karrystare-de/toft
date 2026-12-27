@@ -83,7 +83,7 @@ const clear = () => alone(async () => {
     const cleared = await clearContract(level, table, was.id)
     changed(saysCleared(table), takenBack(cleared, () => emit('changed')), { warnings: cleared.warnings })
   } catch (error) {
-    refuse(failureOf(error), `The contract of ${visible(table)} was not cleared`)
+    refuse(failureOf(error), `The contract of ${visible(table)}`, 'cleared')
   }
   emit('changed')
 })
@@ -152,7 +152,7 @@ const query = (rule: Rule) => aloneHere(async () => {
     const said = await get<RuleQuery>(inLevel(level, 'lakes', 'table', table, 'rule'), { place: rule.place, version, checked_as })
     if (!left) await carry(router, level, { sql: finds(table, rule, said), from: table, runs: false })
   } catch (error) {
-    refuse(failureOf(error), `The statement for rule ${rule.place} was not written`)
+    refuse(failureOf(error), `The statement for rule ${rule.place}`, 'written')
     emit('changed') // the table, its lake or its contract is another than what shows here
   }
 })
