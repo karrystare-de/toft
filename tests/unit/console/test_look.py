@@ -13,10 +13,11 @@ from typing import Any
 
 import pytest
 
-from toft.console.levels import reader
+from toft.artifacts.catalog import ArtifactCatalog
 from toft.console.look import FIRST_S, LATER_S, Look
 from toft.console.pages import LOOKS, Pages
 from toft.core.tenant import TenantContext, toft_home
+from toft.session import as_it_stands
 
 from .conftest import PAGES, Browser, over_own_sessions
 
@@ -73,6 +74,43 @@ def test_a_console_that_is_held_to_a_tenant_has_personals_look(real, monkeypatch
     assert (written(real), real.get("/api/start").json()["look"]) == ("dark", "dark")
 
 
+def _version() -> int:
+    with closing(sqlite3.connect(catalog())) as con:
+        return con.execute("PRAGMA user_version").fetchone()[0]
+
+
+@pytest.mark.parametrize("locked", [None, "acme"])
+def test_after_an_update_no_page_but_personals_brings_its_catalog_up_to_date(
+    acme_and_beta, monkeypatch, locked
+):
+    """That goes one way, so it waits until Personal is opened. The look is the computer's till
+    then: this console never read another."""
+    with over_own_sessions() as before:
+        keep(before, "dark")
+    was, later = _version(), "CREATE TABLE of_a_later_toft (id TEXT PRIMARY KEY)"
+    monkeypatch.setattr(ArtifactCatalog, "MIGRATIONS", (*ArtifactCatalog.MIGRATIONS, later))
+    if locked:
+        monkeypatch.setenv("TOFT_TENANT", locked)
+    with over_own_sessions() as browser:
+        for address in ("/", "/l/acme/runs", "/global", "/l/personal/runs"):
+            assert written(browser, address) == COMPUTER
+        assert browser.get("/api/start").json()["look"] is None  # not known: the page keeps its own
+        assert browser.get("/api/levels/acme/screens/menu").status == 200
+        assert _version() == was
+        if locked:
+            return
+        assert browser.get("/api/levels/personal/screens/runs").status == 200
+        assert (written(browser), browser.get("/api/start").json()["look"]) == ("dark", "dark")
+        assert _version() == was + 1
+
+
+def test_a_console_without_a_personal_yet_makes_none():
+    with over_own_sessions() as browser:
+        assert written(browser) == COMPUTER
+        assert browser.get("/api/start").json()["look"] is None
+    assert not (toft_home() / "tenants" / "personal").exists()
+
+
 def _locked(then: Callable[[], None]) -> None:
     with closing(sqlite3.connect(catalog(), isolation_level=None)) as other:
         other.execute("PRAGMA locking_mode = EXCLUSIVE")
@@ -81,17 +119,17 @@ def _locked(then: Callable[[], None]) -> None:
         other.execute("ROLLBACK")
 
 
-def _outdated(then: Callable[[], None]) -> None:
+def _of_a_later_toft(then: Callable[[], None]) -> None:
+    now = _version()
     with closing(sqlite3.connect(catalog())) as con:
-        (now,) = con.execute("PRAGMA user_version").fetchone()
-        con.execute(f"PRAGMA user_version = {now - 1}")
+        con.execute(f"PRAGMA user_version = {now + 1}")
         then()
         con.execute(f"PRAGMA user_version = {now}")
 
 
-@pytest.mark.parametrize("unread", [_locked, _outdated])
+@pytest.mark.parametrize("unread", [_locked, _of_a_later_toft])
 def test_a_personal_that_can_t_be_read_flips_no_look_and_holds_up_no_page(real, unread):
-    """Another process has it, or it is as an older toft left it: a page keeps the look it has."""
+    """Another process has it, or a later toft: a page keeps the look it has."""
     keep(real, "dark")
     assert written(real) == "dark"
 
@@ -104,18 +142,19 @@ def test_a_personal_that_can_t_be_read_flips_no_look_and_holds_up_no_page(real, 
     assert real.get("/api/start").json()["look"] == "dark"
 
 
-def test_the_first_page_waits_a_moment_for_it_and_later_ones_hardly(acme_and_beta):
+def test_the_first_page_waits_a_moment_for_it_and_later_ones_hardly(acme_and_beta, monkeypatch):
     """A console that has just started takes a while to read anything, and its first page would
     turn from one look to the other else."""
     with over_own_sessions() as browser:
         keep(browser, "dark")
     go = threading.Event()
 
-    def slow(level: str, environment: str | None = None) -> Any:
+    def slow(level: str) -> Any:
         go.wait(FIRST_S / 3)
-        return reader(level, environment)
+        return as_it_stands(level)
 
-    with over_own_sessions(open_reader=slow) as browser:
+    monkeypatch.setattr("toft.console.look.as_it_stands", slow)
+    with over_own_sessions() as browser:
         assert written(browser) == "dark"
         keep(browser, "light")
         before = time.perf_counter()

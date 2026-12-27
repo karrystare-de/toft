@@ -312,6 +312,24 @@ def operations(specs: Iterable[ModuleSpec] | None = None) -> list[OperationInfo]
         return dispatcher.operations()
 
 
+def as_it_stands(level: str, specs: Iterable[ModuleSpec] | None = None) -> Dispatcher:
+    """A Dispatcher that reads `level` as a tenant reads personal, with nobody's session there: no
+    catalog is made, brought up to date (CATALOG_OUTDATED) or written, and no history kept. The
+    caller closes it. TENANT_LOCKED while `TOFT_TENANT` holds this process to another tenant;
+    LEVEL_BEING_RESTORED, at once and with nothing settled; LEVEL_MISSING for one whose folder is
+    not there: it is not empty."""
+    locked = locked_tenant()
+    if locked and level not in (locked, PERSONAL):
+        raise locked_out(locked, f"Unset {TENANT_VARIABLE} to see the other tenants.")
+    there = TenantContext.at(toft_home(), level, read_only=True)
+    if is_restoring(there.root):
+        raise being_restored(level)
+    if there.missing:
+        raise level_missing(there)
+    chosen = modules.MODULES if specs is None else specs
+    return _registered(Dispatcher(there, {}, NullRunStore()), chosen)
+
+
 def run_store_of(
     specs: Iterable[ModuleSpec], configs: Mapping[str, ModuleConfig], context: TenantContext
 ) -> RunStore:
@@ -1267,8 +1285,7 @@ def _out_of_reach() -> HandlerError:
 
 class _ToCount:
     """The way from the tenant commands, which run in no level, into every one (`TenantGateway`):
-    only to count what it holds, and for nothing else. The level is read as a tenant reads
-    personal: no catalog there is made, brought up to date or written, and no history kept."""
+    only to count what it holds, and for nothing else, as it stands (`as_it_stands`)."""
 
     def __init__(self, specs: Sequence[ModuleSpec]) -> None:
         self._specs = specs
@@ -1278,20 +1295,9 @@ class _ToCount:
         raise _out_of_reach()
 
     def tally(self, level: str, params: Mapping[str, Any]) -> list[Told]:
-        """TENANT_LOCKED while `TOFT_TENANT` holds this process to another tenant;
-        LEVEL_BEING_RESTORED, at once and with nothing settled; LEVEL_MISSING for one whose folder
-        is not there: it is not empty. What another program has locked is waited for briefly, as all
-        other levels are told after it."""
-        locked = locked_tenant()
-        if locked and level not in (locked, PERSONAL):
-            raise locked_out(locked, f"Unset {TENANT_VARIABLE} to see the other tenants.")
-        there = TenantContext.at(toft_home(), level, read_only=True)
-        if is_restoring(there.root):
-            raise being_restored(level)
-        if there.missing:
-            raise level_missing(there)
-        dispatcher = Dispatcher(there, {}, NullRunStore())
-        with brief_waits(COUNT_WAIT_MS), _registered(dispatcher, self._specs) as asked:
+        """The refusals of `as_it_stands`. What another program has locked is waited for briefly, as
+        all other levels are told after it."""
+        with brief_waits(COUNT_WAIT_MS), as_it_stands(level, self._specs) as asked:
             return asked.tallies(params)
 
 

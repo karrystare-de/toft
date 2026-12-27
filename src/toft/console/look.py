@@ -8,20 +8,22 @@ the page show white first. So it is read again for each page that is opened, whi
 with what a page asks now and again (`/api/start`), so that one of another console follows too.
 
 A page never waits long for it, nor turns because it can't be read, as while another program has the
-catalog, or after an update until Personal is opened: it gets the look that was read last, and one
-that is open keeps its own (None)."""
+catalog: it gets the look that was read last, and one that is open keeps its own (None).
+
+Personal is read as it stands: only who opens it brings its catalog up to date after an update of
+toft, which goes one way. A console that was started since has the computer's look until then."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
 
-from toft.console.levels import Levels, LevelSession
+from toft.console.levels import Calls, Levels
 from toft.console.pages import LOOKS
 from toft.console.screens.asleft import EVERYWHERE, WAIT_MS
 from toft.core.catalog import brief_waits
 from toft.core.personal import PERSONAL
-from toft.core.tenant import locked_tenant
+from toft.session import as_it_stands
 
 FIRST_S = 1.5  # what a page waits for the first one: a console that has just started is slow
 LATER_S = 0.3
@@ -57,19 +59,15 @@ class Look:
 
 
 def kept_in(levels: Levels) -> Callable[[], Awaitable[str]]:
-    """Reads it in a session of its own, beside what Personal's does; through the tenant that
-    `TOFT_TENANT` holds the console to, which may read Personal and not open it."""
+    """Reads it beside what the level's session does."""
+
+    def kept(there: Calls) -> str:
+        with brief_waits(WAIT_MS):
+            said = there.read("artifacts.screen", screen=EVERYWHERE).raise_for_error()
+        return str(said.report["kept"].get("look", ""))
 
     async def read() -> str:
-        through = locked_tenant() or PERSONAL
-
-        def kept(session: LevelSession) -> str:
-            reads = session if through == PERSONAL else session.personal
-            with brief_waits(WAIT_MS):
-                said = reads.read("artifacts.screen", screen=EVERYWHERE).raise_for_error()
-            return str(said.report["kept"].get("look", ""))
-
         nobody_leaves: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        return await levels.apart(through, kept, nobody_leaves)
+        return await levels.across(kept, nobody_leaves, PERSONAL, lambda: as_it_stands(PERSONAL))
 
     return read
