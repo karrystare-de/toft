@@ -7,7 +7,7 @@ import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../
 import type { Carried, Day, Started as LogStarted } from '../src/screens/daily/shapes'
 import type { Offered } from '../src/screens/designs/initiatives'
 import type { Counts as DesignCounts, Design, Library as Designs, ProjectMade, Templates } from '../src/screens/designs/shapes'
-import type { Aside, Backlinks, Diff, Document, Drafted, Found as Documents, Linkable, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
+import type { Aside, Backlinks, Diff, Document, Drafted, Found as Documents, Linkable, Mentioned, Named, Renamed, Saved as Kept, Unlinked, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Counts as InitiativeCounts, Found as Initiatives, In, Linked, StatusSet as InitiativeSet, Whole as Initiative } from '../src/screens/initiatives/initiatives'
 import type { Captured, Found as Waiting, Sorted } from '../src/screens/inbox/shapes'
 import type { Found as Queue, SaidRight, Ticked as QuestionTicked } from '../src/screens/review/shapes'
@@ -150,6 +150,9 @@ interface Real {
     linkable: Linkable & Warned
     renamed: Renamed & Warned
     reworded: Drafted & Warned
+    unlinked: Unlinked & Warned
+    mentioned: Mentioned & Warned
+    mention_changed: { error: Issue }
   }
   designs: {
     made: { id: string; title: string } & Warned

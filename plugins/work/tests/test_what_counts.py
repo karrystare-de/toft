@@ -68,6 +68,17 @@ def a_plan(s: Session) -> str:
     return log
 
 
+def says_orders(s: Session) -> str:
+    """A text that says another document's title in plain words: its id."""
+    ok(s.dispatch("docs.new", title="Orders"))
+    return ok(s.dispatch("docs.new", title="Plan", text="Of orders."))["id"]
+
+
+def link_orders(s: Session) -> ExecutionResult:
+    its = {"to": "Orders", "edit": 1, "start": 3, "end": 9}
+    return s.dispatch("docs.link_mention", doc="Plan", **its)
+
+
 def carry(**given) -> Call:
     return lambda s: s.dispatch("docs.daily_carry", **given)
 
@@ -235,6 +246,7 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
     "docs.daily_tick": (
         a_plan, call("docs.daily_tick", line=1), call("docs.daily_tick", line=1),
     ),
+    "docs.link_mention": (says_orders, link_orders, None),
     "artifacts.set_stage": (
         document("idea"),
         lambda s: s.dispatch("artifacts.set_stage", id=plan(s), stage="researching"),

@@ -48,6 +48,8 @@ import SaveLine from './SaveLine.vue'
 import SaveVersion from './SaveVersion.vue'
 import TrashNote from './TrashNote.vue'
 import UnkeptBox from './UnkeptBox.vue'
+import { useUnlinked } from './unlinked'
+import UnlinkedPanel from './UnlinkedPanel.vue'
 import VersionsPanel from './VersionsPanel.vue'
 
 const props = defineProps<{ level: string; id: string }>()
@@ -105,14 +107,17 @@ const follow = useFollow({
   level: () => props.level, id: () => props.id,
   goTo: (heading) => { if (heading) editorBox.value?.goTo(heading); else tell('It is a link to this document itself.') },
 })
-type Panel = 'checklist' | 'backlinks' | 'versions' | 'links' | 'graph'
+type Panel = 'checklist' | 'backlinks' | 'unlinked' | 'versions' | 'links' | 'graph'
 const picked = shallowRef<Panel | null>(null)
 useKept('panel', picked)
 /** A design opens at its checklist, which nothing else has. */
 const panel = computed<Panel>(() => (picked.value && (isDesign.value || picked.value !== 'checklist') ? picked.value : isDesign.value ? 'checklist' : 'backlinks'))
+const unlinked = useUnlinked({ level: props.level, id: props.id, title: () => document.value?.title, isOpen: () => panel.value === 'unlinked', then: nowLinked })
+const { count: unlinkedCount, failure: notLooked } = unlinked
 const panels = computed<{ name: Panel; label: string; act: Act; count?: number | string }[]>(() => [
   ...(isDesign.value ? [{ name: 'checklist' as const, label: 'Checklist', act: 'checklist' as const, count: about.value ? `${about.value.ticked}/${about.value.lines}` : undefined }] : []),
   { name: 'backlinks', label: 'Backlinks', act: 'backlinks', count: artifact.value ? backlinksOf(artifact.value.links).length : undefined },
+  { name: 'unlinked', label: 'Unlinked', act: 'unlinkedPanel', count: unlinkedCount.value },
   { name: 'versions', label: 'Versions', act: 'versions', count: document.value?.versions },
   { name: 'links', label: 'Links', act: 'links' },
   { name: 'graph', label: 'Graph', act: 'graphPanel' },
@@ -188,13 +193,14 @@ const size = computed(() => {
       <div v-if="!gone || keeper.state.phase !== 'kept'" class="document" :class="{ 'is-design': isDesign }">
         <DesignSections v-if="isDesign && document && !gone" :level="level" :acts="design" :keeper="keeper" @go="editorBox?.goTo($event)" />
         <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :heading="heading" :kept="document?.place" @follow="follow" />
-        <aside v-if="document && !gone" class="document-panel" :aria-label="isDesign ? 'Checklist, backlinks, versions, links and graph' : 'Backlinks, versions, links and graph'">
+        <aside v-if="document && !gone" class="document-panel" :aria-label="isDesign ? 'Checklist, backlinks, unlinked mentions, versions, links and graph' : 'Backlinks, unlinked mentions, versions, links and graph'">
           <div class="segments">
             <KeyButton v-for="one in panels" :key="one.name" v-bind="one.name === 'links' && panel === 'links' ? { alike: true as const } : { act: one.act }" look="segment" :current="panel === one.name" @press="picked = one.name">{{ one.label }} <span v-if="one.count !== undefined" class="count">{{ one.count }}</span></KeyButton>
           </div>
-          <ErrorBox v-if="panel !== 'versions' && panel !== 'checklist' && notLinked" :issue="notLinked" />
+          <ErrorBox v-if="panel === 'unlinked' ? notLooked : panel !== 'versions' && panel !== 'checklist' && notLinked" :issue="(panel === 'unlinked' ? notLooked : notLinked)!" />
           <ChecklistPanel v-if="panel === 'checklist'" :acts="design" :fixed="fixed" />
           <BacklinksPanel v-else-if="panel === 'backlinks' && (artifact || !notLinked)" :id="document.id" :level="level" :links="artifact?.links ?? null" />
+          <UnlinkedPanel v-else-if="panel === 'unlinked' && (unlinked.found.value || !notLooked)" :level="level" :unlinked="unlinked" />
           <VersionsPanel v-else-if="panel === 'versions'" :id="document.id" :level="level" :latest="Math.max(document.latest, keeper.state.latest)" :fixed="fixed" :bring-back="acts.restoreVersion" :baseline="isDesign ? design : undefined" :keyless="comparesElsewhere" />
           <LinksPanel v-else-if="panel === 'links'" :level="level" :page="artifact" :fixed="fixed" :changes="changes" />
           <NeighboursGraph v-else-if="panel === 'graph'" :id="document.id" :level="level" :name="title" :links="artifact?.links ?? null" />

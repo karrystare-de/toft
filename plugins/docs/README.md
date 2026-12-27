@@ -52,6 +52,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.library_shown` | main | S0 | Say what these ![[links]] of a document's text show, for its page. |
 | `docs.library_text` | main | S0 | Give the start of a library file that is a text, line by line. |
 | `docs.library_uses` | main | S0 | Say which documents show or name each of these library files, for a page. |
+| `docs.link_mention` | main | S1 | Make a link of a document's title where another text says it in plain words. |
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |
 | `docs.name_version` | main | S1 | Give one of a document's versions a name, or another one than it has. |
 | `docs.new` | main | S1 | Write a new document: a note from its template, or any other kind, or your own text. |
@@ -79,6 +80,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.undo_refused` | main | S0 | Which documents and library files can't be put back as they were, and why (modules only). |
 | `docs.undoable` | main | S0 | The changes that `docs.undo` can still take back, the newest first (screens only). |
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
+| `docs.unlinked` | main | S0 | Say where other texts have a document's title in plain words, with the sentence around it. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
 | `docs.whereabouts` | main | S0 | Where a document, a library file or a template is: there, in the trash, or gone. |
 | `docs.written` | main | S0 | Tell which of the level's own documents were made or changed on some days. |

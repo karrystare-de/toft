@@ -36,6 +36,7 @@ from toft_docs.tally import TALLIED, TallyDocuments
 from toft_docs.trash import HANDLERS as TRASH
 from toft_docs.undoing import Undo, Undoable, UndoRefused
 from toft_docs.unfinished import Unfinished
+from toft_docs.unlinked import HANDLERS as UNLINKED
 from toft_docs.unsaved import LIBRARY as SCOPE
 from toft_docs.whereabouts import WhereIs
 from toft_docs.written import HANDLERS as WRITTEN
@@ -66,6 +67,7 @@ MODULE = ModuleSpec(
         *LIBRARY_TRASH,
         *LIBRARY_USES,
         *BACKLINKS,
+        *UNLINKED,
         Undo,
         Undoable,
         UndoRefused,

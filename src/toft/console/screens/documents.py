@@ -107,6 +107,18 @@ def backlinks(asked: Action) -> Report:
     )
 
 
+def unlinked(asked: Asked) -> Report:
+    """Where other texts say its title in plain words. It may read many of them, so it is asked
+    apart from what else the page asks for."""
+    return asked.read("docs.unlinked", of=asked.path["id"])
+
+
+def link_mention(asked: Action) -> Report:
+    """Make a link of the title of the document `to` where this one says it in plain words: at the
+    place that was shown, in the text that was (`edit`)."""
+    return asked.do("docs.link_mention", from_cli=False, doc=asked.path["id"], **asked.given)
+
+
 def linkable(asked: Action) -> Report:
     """What the `[[` that is typed in the text may go on with, by the `text` behind it. It only
     reads, as `follow`, and the document itself is not among it."""
@@ -253,6 +265,10 @@ ROUTES = (
     Route("POST", "documents/{id}/place", place, takes=("line", "letter")),
     Route("POST", "documents/{id}/follow", follow, takes=("target",)),
     Route("POST", "documents/{id}/backlinks", backlinks, takes=("sources",)),
+    Route("GET", "documents/{id}/unlinked", unlinked, apart=True),
+    Route(
+        "POST", "documents/{id}/link_mention", link_mention, takes=("to", "edit", "start", "end")
+    ),
     Route("POST", "documents/{id}/linkable", linkable, takes=("text", "shown")),
     Route("POST", "documents/{id}/shown", shown, takes=("links",)),
     Route("POST", "documents/{id}/aside", aside, takes=("text",), body=BODY),

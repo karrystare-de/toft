@@ -566,7 +566,20 @@ def documents(browser: Browser) -> dict[str, Any]:
     renamed = post(f"{doc}/rename", to="Keep orders")
     writing = {"base": naming["edit"], "writer": "w", "number": 1}
     drafted = post(f"{naming['id']}/draft", text=f"See {link}. More.", **writing)
-    return {**said, "renamed": renamed, "reworded": drafted}
+    slot = post("new", title="Restart slot")["id"]
+    text = "First the restart slot. Then <i>restart slot</i>, and more.\n"
+    says = post("new", title="On <i>call</i>", text=text)["id"]
+    unlinked = get(f"/{slot}/unlinked")
+    place = unlinked["documents"][0]["places"][0]
+    words = {"to": slot, "edit": 1, "start": place["start"], "end": place["end"]}
+    return {
+        **said,
+        "renamed": renamed,
+        "reworded": drafted,
+        "unlinked": unlinked,
+        "mentioned": post(f"{says}/link_mention", **words),
+        "mention_changed": post(f"{says}/link_mention", **words),
+    }
 
 
 def designs_of(browser: Browser) -> dict[str, Any]:

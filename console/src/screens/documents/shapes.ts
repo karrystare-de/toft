@@ -90,6 +90,18 @@ export interface Renamed { changed: number }
 export interface Named { id: string; type: string; name: string; status: string; kind: string | null; heading: string | null }
 /** Where the text of each document says a link to this one: the first of them, and how many there are. */
 export interface Backlinks { sources: Record<string, { places: { before: string; link: string; after: string; shows: boolean }[]; times: number }> }
+/** Where other texts say the title of this document in plain words; `why` it was not looked for. */
+export interface Unlinked {
+  why: 'no_letters' | 'another' | null
+  read_only: boolean
+  documents: Saying[]
+  more: boolean
+}
+/** One of those texts, as it is at its `edit`: the first places in it, and how many `more` there are. */
+export interface Saying { id: string; title: string; kind: string; edit: number; places: PlainWords[]; more: number }
+export interface PlainWords { start: number; end: number; before: string; words: string; after: string }
+/** What was linked: `grew` is by how much what stands behind it in the text moved. */
+export interface Mentioned { id: string; edit: number; start: number; grew: number }
 /** What a `[[` may go on with: each with what is between the brackets of the link that leads to it; and
  * the title of the document that would be made, when nothing is called what is typed. */
 export interface Linkable {

@@ -66,7 +66,15 @@ from typing import Any, Self
 from toft.core.errors import HandlerError
 from toft.core.mentions import SHOWS, mentions_in, readings, shown_as
 from toft.core.names import same_name_key
-from toft.core.search import INDEX_STALE, IndexedCatalog, SearchIndex, Typed, index_text
+from toft.core.search import (
+    INDEX_STALE,
+    IndexedCatalog,
+    SearchIndex,
+    Typed,
+    fts_query,
+    index_text,
+    search_words,
+)
 from toft_docs.library_catalog import MIGRATION as LIBRARY_FILES
 from toft_docs.library_catalog import LibraryTable
 from toft_docs.starts_catalog import MIGRATION as STARTS
@@ -645,6 +653,20 @@ class DocsCatalog(LibraryTable, StartsTable, TemplatesTable, IndexedCatalog):
             (*asked, query),
         )
         return [(r["id"], (bool(r["others"]), r["rank"])) for r in rows]
+
+    def may_say(self, words: str) -> list[str]:
+        """The documents, but for those in the trash, that may have all of these words in their text
+        as it is now, the last changed first: those whose last version has them, and each that has
+        a draft, which no index holds."""
+        query = fts_query(words, words)
+        rows = self.query(
+            f"SELECT d.id {_FROM} AND d.trashed_at IS NULL AND (r.document_id IS NOT NULL "
+            f"OR d.rowid IN (SELECT rowid FROM {SEARCH} WHERE {SEARCH} MATCH ?)) "
+            "ORDER BY coalesce(r.saved_at, (SELECT v.saved_at FROM versions v "
+            "WHERE v.document_id = d.id ORDER BY v.version DESC LIMIT 1)) DESC, d.id DESC",
+            (query,),
+        )
+        return self.sure([r["id"] for r in rows], Typed(search_words(words, words)))
 
     def targets(self, ids: Collection[str]) -> dict[str, list[str]]:
         """What the links of these documents say, for each of them there is."""

@@ -50,6 +50,7 @@ WRITES = {"text": "a\r\nb", "base": 3, "writer": "w", "number": 4}
         (f"documents/{D}/versions", [("docs.versions", {"doc": D, "limit": 51})]),
         (f"documents/{D}/versions?limit=100", [("docs.versions", {"doc": D, "limit": 101})]),
         (f"documents/{D}/diff?a=1&b=3", [("docs.diff", {"doc": D, "a": "1", "b": "3"})]),
+        (f"documents/{D}/unlinked", [("docs.unlinked", {"of": D})]),
     ],
 )  # fmt: skip
 def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, calls):
@@ -89,6 +90,8 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
         (f"documents/{D}/kind", {"kind": "note"}, "docs.set_kind", {"doc": D, "kind": "note"}),
         (f"documents/{D}/fields", {"fields": {"stage": "designed"}}, "docs.set_fields",
          {"doc": D, "fields": {"stage": "designed"}}),
+        (f"documents/{D}/link_mention", {"to": "T", "edit": 3, "start": 4, "end": 9},
+         "docs.link_mention", {"doc": D, "to": "T", "edit": 3, "start": 4, "end": 9}),
         (f"documents/{D}/delete", {}, "docs.delete", {"doc": D}),
         (f"documents/{D}/restore", {"as_": "U"}, "docs.restore", {"doc": D, "as_": "U"}),
         (f"documents/{D}/archive", {}, "docs.archive", {"doc": D}),
