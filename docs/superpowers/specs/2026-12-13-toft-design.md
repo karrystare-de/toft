@@ -8379,6 +8379,37 @@ restart a reload finds the JupyterLab that ran on, with its kernels, at a new ad
 open makes its frame anew. One with something that is not saved stays, to be copied from: it can't
 reach its JupyterLab any more.
 
+### A change whose answer is lost *(mend of 2026-12-27)*
+
+The console did what a page asked, and the connection broke before the answer came: the computer slept, or
+the console was stopped. A browser sends a request again by itself when the connection it took had been used
+before, a POST too *(tried in Edge)*, and otherwise says that it failed. So an archive ran twice and its
+second answer had no Undo, a line was added twice, an entry that was moved was "changed since you read it",
+or a notice said "was not added" of what was.
+
+- **Each change that a page asks for has a key of its own**, in the header `Toft-Once`. `post` makes it, and
+  `sendFile` for a file, so no screen has to. The server does whatever arrives with one key once: a second
+  one waits for the first, and gets the same answer (`toft.console.answered`), also when that one says that it
+  was refused or failed. A press of the owner's own has another key, and is done.
+- **When the browser gives up, the page asks once more** with the same key, after a new proof.
+- **Nothing is done twice for lack of memory.** The answers are in memory alone, five minutes each and a
+  bounded number and size of them, and in no history, log or file: they hold what the owner wrote. So a key
+  says which start of the console it was made for, and when; both come from the console, with each answer
+  (`Toft-Now`). A key that is not known, and that is of another start or older than what is still remembered,
+  is refused with `ANSWER_UNKNOWN`, and nothing is done.
+- **Another request with a known key is refused** (`KEY_USED`), never answered with the first one's answer:
+  the server keeps a digest of what was asked (address, body; of a file, its size and the line that says what
+  it is).
+- **What only read, or was not begun, is not kept**: whoever asks it again has it done.
+- **When nobody can tell, the page says so.** No answer came the second time either, the console was started
+  again meanwhile, or it says `ANSWER_UNKNOWN`: then no screen says that nothing was changed. It says that it
+  may be done or not, and shows what is there now (`Failure.unsure`).
+
+Rejected: a `once` of each operation, as captures and started calls have. It would outlive a restart. But the
+operations behind some hundred routes would each need a param and a place to keep it, their second call would
+be a run of its own with an answer made anew, without the Undo of the first, and the next one could forget
+it. What has one keeps it: that is for an owner who presses twice, or a page that sends a text until it is kept.
+
 ### Screens
 
 34 screens, built from shared parts: a record table, an artifact page frame, the Markdown

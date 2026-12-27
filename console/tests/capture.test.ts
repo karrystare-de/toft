@@ -711,7 +711,7 @@ describe('a save that takes long', () => {
     const sent = page.press('Ctrl+Enter')
     await page.press('Escape')
     await sent
-    expect(notice.value).toMatchObject({ failed: true, text: expect.stringMatching(/^Not captured to acme’s Inbox yet/) as string })
+    expect(notice.value).toMatchObject({ failed: true, text: expect.stringMatching(/^Maybe not captured to acme’s Inbox yet/) as string })
     await later(1500)
     expect([words(page).length, new Set(onces(page)).size, notice.value?.text]).toEqual([2, 1, 'Captured to acme’s Inbox, as a note: One'])
   })

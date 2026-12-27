@@ -12,10 +12,12 @@ import threading
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
 from toft.console.answered import KEPT_S, Answered, Said
+from toft.console.screens.base import Action
 from toft.console.transfers import SENT
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
@@ -209,6 +211,40 @@ def test_what_only_reads_is_kept_nowhere_and_reads_again(start):
         assert up.browser.post("/api/levels/acme/tasks/line", line, toft_once=key).status == 200
     assert up.console.answered.held == 0
     assert [op for _, op, _ in up.session("acme").calls] == ["work.read_line"] * 2
+
+
+CHANGES = {  # every way that a route has of changing something, or of starting it
+    "do": lambda asked: asked.do(ARCHIVE, ref="D1"),
+    "start": lambda asked: asked.start(ARCHIVE, {}, "once"),
+    "open": lambda asked: asked.open("dataset.fetch_many", {}, "once", None),
+    "look": lambda asked: asked.look([], "once", Mock()),
+    "session": lambda asked: asked.session,
+}
+# what only reads, or is the console's own memory of now, where the same again is no more
+READS = {
+    "backs", "began", "changes", "columns", "cursor", "environment", "file", "given",
+    "kept_as", "leaving", "left", "level", "looked", "meant", "names", "opened", "operations",
+    "path", "personal", "read", "read_in", "run_id", "runs_made", "sizes", "started", "starts",
+    "taken", "undoing", "untidied", "warnings", "yeses",
+}  # fmt: skip
+
+
+def test_every_way_of_changing_something_says_that_it_did():
+    """A new one fails here first: one that says nothing would be done twice."""
+
+    def asked() -> Action:
+        place = Mock(environment=None)
+        place.backs.call.return_value = Mock(run_id="R1", report={}, warnings=[])
+        place.backs.change_of.return_value = None
+        return Action(Mock(), {}, {}, place)
+
+    ways = {name for name in dir(asked()) if not name.startswith("_")}
+    assert ways == CHANGES.keys() | READS
+    for name, way in CHANGES.items():
+        one = asked()
+        with contextlib.suppress(HandlerError, TypeError, AttributeError):
+            way(one)  # what comes of it is not asked here
+        assert one.changes, name
 
 
 def test_what_is_kept_goes_by_itself_after_its_time(start):

@@ -527,6 +527,20 @@ describe('the form of an entry', () => {
     await later(1500)
     expect(page.the('.notice', '').textContent).toContain('The entry was not saved: something else keeps changing the same entries')
   })
+  it('that is closed before its answer got lost says that it can’t tell, and has the page look again', async () => {
+    let breaks = () => {}
+    const page = await open(ENTRY, { ...SCHEDULED, [`POST ${AT}/${REVIEW}/update`]: () => new Promise((_, failed) => { breaks = () => failed(new TypeError('Failed to fetch')) }) })
+    await page.fill('At', '15:00')
+    await later(200)
+    await page.press('Ctrl+Enter')
+    await page.press('Escape')
+    const before = page.asked.length
+    breaks()
+    await settled()
+    expect(page.the('.notice', '').textContent).toContain('The entry may be saved or not: the connection broke before the console said what came of this')
+    const looked = page.asked.slice(before).filter(({ method }) => method === 'GET').map(({ path }) => path)
+    expect(looked).toContain(AT)
+  })
   it('sends a field that was emptied as it is, so that nobody takes it for unchanged', async () => {
     const page = await open(ENTRY, { ...SCHEDULED, [`POST ${AT}/${REVIEW}/update`]: refused(400, 'INVALID_PARAMS', '`at` is empty', 'Say when it begins.') })
     await page.fill('At', '')

@@ -84,7 +84,7 @@ async function takeBack(change: Change): Promise<void> {
   change.waits = failure.code === 'EDITED_SINCE'
   const again = failure.code === 'TYPED_SINCE' ? 'Ctrl+Z again undoes it all the same.' : 'Ctrl+Z again tries it once more.'
   const next = !change.over && !change.waits ? again : isAnyBefore(change) ? 'Ctrl+Z again takes back the change before it.' : ''
-  const on = words('Not undone', why(failure, next), [`A page of ${labelOf(change.level ?? '')} can show why.`, next].filter(Boolean).join(' '))
+  const on = words(failure.unsure ? 'Maybe undone' : 'Not undone', why(failure, next), [`A page of ${labelOf(change.level ?? '')} can show why.`, next].filter(Boolean).join(' '))
   refuse(on(change.level), on)
 }
 

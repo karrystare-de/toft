@@ -141,7 +141,7 @@ const begins = ({ body, file }: Sent) => `“${visible(file?.name ?? body.text.s
 function waitsLonger(one: Sent, why: Failure, isFirst: boolean): void {
   Object.assign(one, { state: 'again', why })
   if (!isFirst || isShown(one)) return
-  tellFailure({ code: why.code, message: `Not captured to ${inboxOf(one.level)} yet: ${begins(one)}. ${why.message}`, hint: 'It is sent again until it is there.' })
+  tellFailure({ code: why.code, message: `${why.unsure ? 'Maybe not' : 'Not'} captured to ${inboxOf(one.level)} yet: ${begins(one)}. ${why.message}`, hint: 'It is sent again until it is there.' })
 }
 /** It goes back into its box when nothing is typed there; else it waits beside it. */
 function refused(one: Sent, why: Failure): void {

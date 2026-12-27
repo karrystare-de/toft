@@ -10,7 +10,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { useDraft } from '../../drafts'
-import { attempt, changed, tell, tellFailure } from '../../notices'
+import { attempt, changed, tell, tellFailure, tellNotDone } from '../../notices'
 import { isNotRun } from '../../sending'
 import { visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
@@ -71,7 +71,8 @@ const finish = () => alone(async () => {
   finishing.value = false
   if (!failure) return
   if (isFinished && (saves ? await isSaved : isNotRun(failure))) tell(`Week ${numberOf(week)} is finished, though the answer that said so was lost.`)
-  else if (left) tellFailure(isTwice ? failure : { ...failure, message: `Week ${numberOf(week)} was not finished by that: ${failure.message}` })
+  else if (left && isTwice) tellFailure(failure)
+  else if (left) tellNotDone(failure, `Week ${numberOf(week)}`, 'finished', `Week ${numberOf(week)} was not finished by that`)
 })
 </script>
 

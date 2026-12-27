@@ -28,7 +28,7 @@ function back(one: Sent): void {
 <template>
   <div v-for="one in those" :key="one.id" class="stack capture-sent" :class="{ 'is-stuck': !isUnderWay(one) }">
     <p class="small" role="status">
-      <b>{{ SAYS[one.state] }}</b> “{{ visible(begins(one)) }}”<template v-if="one.file && one.gone">, {{ humanSize(one.gone) }} of {{ humanSize(one.file.file.size) }} sent</template>.
+      <b>{{ one.state === 'again' && one.why?.unsure ? 'Maybe not captured yet:' : SAYS[one.state] }}</b> “{{ visible(begins(one)) }}”<template v-if="one.file && one.gone">, {{ humanSize(one.gone) }} of {{ humanSize(one.file.file.size) }} sent</template>.
       <span v-if="one.why" class="muted"><SaidWords :text="one.why.message" />. {{ one.state === 'again' ? 'It is sent again until it is there.' : '' }} <SaidWords v-if="one.why.hint" :text="one.why.hint" /></span>
     </p>
     <div v-if="!isUnderWay(one)" class="row tight">

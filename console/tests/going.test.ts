@@ -310,6 +310,15 @@ describe('a jump loses nothing that was typed', () => {
     await back()
     expect(field(page, label)?.value).toBe('ask the DBA tomorrow')
   })
+  it.each(LINES)('%s whose answer got lost may be added or not, says the notice', async (_, sample, label, path) => {
+    const page = await open(`/l/acme/${sample?.at}`, sample?.answers)
+    page.answers[`POST /api/levels/acme${path === '/lines/add' ? `/designs/${ID.split('/')[1]}` : ''}${path}`] = () => { throw new TypeError('Failed to fetch') }
+    await page.fill(label, 'ask the DBA tomorrow')
+    await page.press('Enter')
+    const notice = page.the('.notice', '').textContent
+    expect(notice).toContain('“ask the DBA tomorrow” may be added or not: the connection broke before the console said what came of this')
+    expect(notice).toContain('look at what shows here before you do it again')
+  })
   it.each(LINES)('%s that is refused while one is back already, and has begun another', async (_, sample, label, path) => {
     const page = await open(`/l/acme/${sample?.at}`, sample?.answers)
     const said = late(BUSY)

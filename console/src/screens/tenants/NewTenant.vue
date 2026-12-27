@@ -35,7 +35,7 @@ async function makeIt(): Promise<void> {
   const wanted = given()
   const failure = await props.make(wanted)
   making.value = false
-  if (failure) refuse(failure, `${visible(wanted.name ?? '')} was not made`)
+  if (failure) refuse(failure, visible(wanted.name ?? ''), 'made')
 }
 const cannot = computed(() => (making.value ? 'It is being made' : name.value.trim() ? null : 'Give it a name first'))
 

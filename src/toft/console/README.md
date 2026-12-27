@@ -1113,6 +1113,13 @@ Not stopped: a tab that is **closed** within a second of the console's end sends
 not kept, once for each text, as it has no time to ask; and JupyterLab saves its notebooks at a port of its
 own, without a proof. The design has the whole list ("The console's address").
 
+**A change is done once, also when its answer is lost.** When the connection breaks after the console did
+what a page asked, and before the page heard so, the browser or the page asks again. Each change has a key of
+its own (`Toft-Once`), so the console does nothing twice and says what it said the first time. It keeps an
+answer for five minutes, in memory alone. When it was started again meanwhile, or no answer comes the second
+time either, the page says that the change may be done or not, and shows what is there now: look before you do
+it again. A script that asks the console itself needs no key; without one each request is done.
+
 The page itself may run only the console's own files (`Content-Security-Policy`), and no other page
 may frame it. All a run stored is shown as text: HTML stays as it was typed, a terminal code shows
 as `^[[31m`, and a mark that would turn text around shows as its number, `⟨202E⟩`.

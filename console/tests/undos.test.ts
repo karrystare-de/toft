@@ -166,6 +166,18 @@ describe('a press that is refused', () => {
     await page.press('Ctrl+Z')
     expect(world.back).toEqual(['R1'])
   })
+  it('says that a change may be undone when the answer got lost, and tries it again', async () => {
+    await shown()
+    const one = make('One.')
+    const its = `POST /api/levels/acme/changes/${one.run_id}/undo`
+    const answer = page.answers[its] ?? {}
+    page.answers[its] = () => { throw new TypeError('Failed to fetch') }
+    await page.press('Ctrl+Z')
+    expect(text(page)).toMatch(/^Maybe undone: One\. ?The connection broke before the console said what came of this\. It may be done or not: .*Ctrl\+Z again tries it once more\./)
+    page.answers[its] = answer
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R1'])
+  })
   it('tries the same change again unless the console said that it is over', async () => {
     await shown()
     make('One.')

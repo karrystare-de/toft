@@ -1,8 +1,8 @@
 // A file on its way into the library, in a request of its own: a line that says what it is, then
 // its bytes, which the browser reads as they go (src/toft/console/transfers.py). Only an
 // XMLHttpRequest tells how far it is.
-import { Failure, get, heard, inLevel, unknownTo } from '../../api'
-import { PROOF, question, sure } from '../../recognise'
+import { Failure, heard, inLevel, lookWhen, unknownTo, unsureOf } from '../../api'
+import { lost, newKey, ONCE, question, sure, Unknown } from '../../recognise'
 import type { Told } from '../../undos'
 import type { Added } from './shapes'
 
@@ -21,28 +21,42 @@ export function sendFile<Answer = Added>(level: string, file: Blob, said: Said, 
   const request = new XMLHttpRequest()
   const head = new Blob([JSON.stringify(said), '\n'])
   let isStopped = false
+  let key: string | undefined
+  let tries = 0
   const answer = new Promise<Answer & Told>((done, failed) => {
     const go = () => {
       if (isStopped) return failed(new Stopped())
+      tries += 1
+      key ??= newKey()
       const { headers, check } = question()
       request.onload = () => {
-        void Promise.resolve(check?.(request.getResponseHeader(PROOF))).then(() => {
+        void Promise.resolve(check?.((name) => request.getResponseHeader(name))).then(() => {
           const said = readOf(request.responseText)
-          done(heard<Answer & Told>(said !== null && request.status === 200, said))
-        }).catch((error: unknown) => failed(unknownTo(error)))
+          done(heard<Answer & Told>(said !== null && request.status === 200, said, key))
+        }).catch((error: unknown) => failed(unsureOf(error)))
       }
       request.open('POST', inLevel(level, ...at))
       request.setRequestHeader('Content-Type', SENT)
-      for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value)
+      for (const [name, value] of Object.entries({ ...headers, ...(key && { [ONCE]: key }) })) request.setRequestHeader(name, value)
       request.send(new Blob([head, file]))
     }
     request.upload.onprogress = ({ loaded }) => told(Math.min(file.size, Math.max(0, loaded - head.size)))
-    request.onerror = () => { void whyNot().then(failed) }
+    request.onerror = () => { again().catch((error: unknown) => failed(unsureOf(error))) }
     request.onabort = () => failed(new Stopped())
+    /** It got no answer, and the browser does not say why: the file could not be read to its end, or
+     * the answer alone was lost. The console says that again to the same key. */
+    const again = async () => {
+      lost()
+      await sure(true)
+      if (!await isReadable(file)) throw new Failure(NOT_READ)
+      if (!key || tries > 1) throw new Unknown(false)
+      go()
+    }
     const first = sure(true)
     if (first) first.then(go, (error: unknown) => failed(unknownTo(error)))
     else go()
   })
+  lookWhen(answer)
   return { answer, stop: () => { isStopped = true; request.abort() } }
 }
 
@@ -54,19 +68,13 @@ function readOf(text: string): unknown {
   }
 }
 
-/** The browser does not say why a request did not go: the console is gone, or the file is. */
-async function whyNot(): Promise<Failure> {
-  try {
-    await get('/api/start')
-  } catch (error) {
-    return error as Failure
-  }
-  return new Failure({
-    code: 'FILE_NOT_SENT',
-    message: 'the browser could not read the file to its end, so nothing of it was kept',
-    hint: 'It was changed, moved or closed off meanwhile: give it again. A folder can’t be given, only the files in it.',
-  })
+const NOT_READ = {
+  code: 'FILE_NOT_SENT',
+  message: 'the browser could not read the file to its end, so nothing of it was kept',
+  hint: 'It was changed, moved or closed off meanwhile: give it again. A folder can’t be given, only the files in it.',
 }
+/** Whether the browser can read it still: it gives nothing of one that was changed since. */
+const isReadable = (file: Blob): Promise<boolean> => file.slice(-1).arrayBuffer().then(() => true, () => false)
 
 /** What a file is known by, or null for one that is too large to be read just to ask: the server
  * finds out as it comes. */

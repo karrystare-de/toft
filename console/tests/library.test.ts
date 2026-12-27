@@ -549,17 +549,24 @@ describe('adding files', () => {
     expect(page.of('/undo', 'POST')).toHaveLength(1)
   })
 
-  it('says that the console is gone, or that the file could not be read', async () => {
+  it('says that the file could not be read, or that the answer got lost: then it may be there', async () => {
     const page = await show(adding({ [`POST ${AT}/send`]: () => { throw new Error('lost') } }))
-    await drop(page, [file('a.pdf')])
+    const moved = file('a.pdf')
+    await drop(page, [moved])
     await later(500)
+    moved.slice = () => ({ arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')) }) as unknown as Blob
     await page.press('Ctrl+Enter')
     expect(said_()).toContain('the browser could not read the file to its end, so nothing of it was kept')
-    page.answers['/api/start'] = () => { throw new Error('lost') }
     await drop(page, [file('b.pdf')])
     await later(500)
     await page.press('Ctrl+Enter')
-    expect(said_()).toContain('the console does not answer')
+    expect(said_()).toContain('the connection broke before the console said what came of this')
+    expect(said_()).not.toContain('othing')
+    await drop(page, [file('c.pdf'), file('d.pdf')])
+    await later(500)
+    await page.press('Ctrl+Enter')
+    await later(500)
+    expect(notice.value?.text).toBe('What was added to acme’s library is not known.')
   })
 
   it('leaves everything as it was on Esc', async () => {

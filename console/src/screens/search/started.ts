@@ -47,7 +47,8 @@ export async function followAt<T extends { ended: boolean }>(path: string, id: s
         if (enough(now)) return now
       } catch (error) {
         const failure = failureOf(error)
-        if (!told || !PASSING.has(failure.code)) throw error
+        // the call was started: only what comes of it is not known here
+        if (!told || !PASSING.has(failure.code)) throw new Failure({ ...failure, message: failure.message, unsure: true })
         told(failure)
         await new Promise((later) => setTimeout(later, AGAIN))
         await turn()

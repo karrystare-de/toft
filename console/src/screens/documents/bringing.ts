@@ -120,7 +120,8 @@ export function useBringing(level: string, id: string, fixed: () => string | nul
       }
     } }
     if (!ready.length) {
-      if (issues.length) return partly(`Nothing was added to ${library}, and the text is as it was.`, issues)
+      const what = issues.some(({ unsure }) => unsure) ? `What was added to ${library} is not known` : `Nothing was added to ${library}`
+      if (issues.length) return partly(`${what}, and the text is as it was.`, issues)
       return tell(left.signal.aborted ? 'The page was left before a file was added: nothing was kept.' : 'Stopped: nothing was added, and the text is as it was.')
     }
     const all = ready.map(({ title }) => title)
