@@ -48,7 +48,7 @@ const sayUndoing = (): void => show({
 
 // -- one change -----------------------------------------------------------------------------------
 
-const UNDONE = 'CHANGE_UNDONE' // the console took it back already
+const UNDONE = { code: 'CHANGE_UNDONE', message: 'it was undone already', hint: 'Look at it now.', over: true }
 let told: number | undefined // when a notice said what the next press is for
 type Begun = { started?: string } & Record<string, unknown>
 /** Have the console take its runs back, the last one first; what it says of that. It is told what is
@@ -64,6 +64,7 @@ async function askFor({ level, runs, sure }: Change): Promise<Record<string, unk
     ...(sure ? { sure } : {}),
   })
   if (level !== null && typeof said.notebook === 'string') closed(level, said.notebook)
+  if (said.undone_before) throw new Failure(UNDONE)
   if (!said.started || level === null) return said
   const { errors, report } = await follow(level, said.started, ({ ended }) => ended) // it may take long
   if (errors?.[0]) throw new Failure(errors[0])
@@ -94,7 +95,7 @@ async function takeBack(change: Change, press: 'Ctrl+Z' | 'Undo' = 'Ctrl+Z'): Pr
     let isLate = false // it was taken back the last time, and only the answer was lost
     const more = await change.back(async () => {
       const said = await askFor(change).catch((error: unknown) => {
-        isLate = !!change.asked && failureOf(error).code === UNDONE
+        isLate = !!change.asked && failureOf(error).code === UNDONE.code
         if (!isLate) throw error
         return {}
       })
@@ -117,7 +118,7 @@ async function takeBack(change: Change, press: 'Ctrl+Z' | 'Undo' = 'Ctrl+Z'): Pr
   } catch (error) {
     failure = failureOf(error)
   }
-  const how = failure.unsure || change.asked ? 'Maybe undone' : failure.code === UNDONE ? 'Undone already' : 'Not undone'
+  const how = failure.unsure || change.asked ? 'Maybe undone' : failure.code === UNDONE.code ? 'Undone already' : 'Not undone'
   change.over = failure.over && !failure.unsure
   change.waits = failure.code === 'EDITED_SINCE'
   change.sure = AGAIN.includes(failure.code)
@@ -126,7 +127,7 @@ async function takeBack(change: Change, press: 'Ctrl+Z' | 'Undo' = 'Ctrl+Z'): Pr
   told = asOfNow()
   const again = `${press} again ${change.sure ? 'undoes it all the same' : 'tries it once more'}.`
   const next = !change.over && !change.waits ? again : nextIs(change, press)
-  const on = words(how, failure.code === UNDONE ? next : why(failure, next), [`A page of ${labelOf(change.level ?? '')} can show why.`, next].filter(Boolean).join(' '))
+  const on = words(how, failure.code === UNDONE.code ? next : why(failure, next), [`A page of ${labelOf(change.level ?? '')} can show why.`, next].filter(Boolean).join(' '))
   refuse(on(change.level), on)
 }
 

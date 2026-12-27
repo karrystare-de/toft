@@ -510,14 +510,15 @@ def test_a_change_is_taken_back_once_and_the_undo_is_no_change(page, hand, kind)
     assert one.state(hand) != was and listed(page) == [(one.make[0], True)]
     assert undo(page, run) is None
     assert one.state(hand) == was and listed(page) == []
-    refused_as_undone(page, run)
+    is_undone_before(page, run)
 
 
-def refused_as_undone(page: Browser, *runs: str, of: str = ACME) -> None:
-    """The console says that it was, not that there is nothing to undo: the page that asks may not
-    know, as the answer to its first undo got lost."""
-    again = undo(page, *runs, of=of)
-    assert again is not None and (again["code"], again["over"]) == ("CHANGE_UNDONE", True)
+def is_undone_before(page: Browser, *runs: str, of: str = ACME) -> None:
+    """The console says that it was, and does nothing: the page that asks may not know, as the
+    answer to its first undo got lost."""
+    one, *others = runs
+    reply = page.post(f"{of}changes/{one}/undo", {"with": others} if others else {})
+    assert (reply.status, reply.json()) == (200, {"undone_before": True, "warnings": []})
 
 
 def _of(s: Hand, kind: Kind) -> str:
@@ -671,7 +672,7 @@ def test_several_runs_of_one_act_go_back_together_or_none_does(page, hand):
     assert undo(page, texts[2], texts[1]) is None
     assert [row[1] for row in there(hand)] == ["A"]
     assert listed(page) == [("docs.new", True)]  # nothing says yet that it can't
-    refused_as_undone(page, texts[2], texts[1])
+    is_undone_before(page, texts[2], texts[1])
 
 
 def test_the_runs_of_one_act_that_were_not_taken_back_yet_go_without_the_others(page, hand):
@@ -792,7 +793,7 @@ def test_a_tenant_goes_back_by_the_one_it_was_and_as_it_was(page, act):
     was = tenant()
     run = made(act)
     assert tenant() != was and undo(page, run, of=TENANTS) is None and tenant() == was
-    refused_as_undone(page, run, of=TENANTS)
+    is_undone_before(page, run, of=TENANTS)
     run = made(act)
     opposite = "unarchive" if act == "archive" else "archive"
     time.sleep(1.1)  # when it was archived is kept to the second
@@ -1017,7 +1018,7 @@ def test_a_backup_that_was_just_made_is_deleted_again(page, hand):
     assert len(hand.read("backup.list").report["backups"]) == 1
     assert undo(page, run) is None
     assert hand.read("backup.list").report["backups"] == [] and listed(page) == []
-    refused_as_undone(page, run)
+    is_undone_before(page, run)
 
 
 def test_an_undo_that_takes_long_and_is_asked_for_twice_is_one(page, hand, monkeypatch):

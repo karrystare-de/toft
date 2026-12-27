@@ -690,6 +690,11 @@ class Backs:
                 gone.update(undoes)
         return run_id in gone
 
+    def took(self, run_id: str) -> Sequence[Call]:
+        """What the console took the run back with; nothing when its module did."""
+        kept = self.of(run_id)
+        return self._calls(kept) if kept is not None else ()
+
     @staticmethod
     def _calls(kept: Kept) -> Sequence[Call]:
         if kept.did is None or kept.same:

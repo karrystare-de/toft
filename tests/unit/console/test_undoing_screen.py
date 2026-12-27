@@ -77,7 +77,7 @@ def test_each_kind_of_change_is_told_and_taken_back(real):
         undo(real, run)
         assert not can_be_undone(real, run)
         again = real.post(f"{ACME}changes/{run}/undo", {})  # the first one's answer got lost
-        assert (again.status, again.json()["error"]["code"]) == (409, "CHANGE_UNDONE")
+        assert ok(again)["undone_before"] is True
     assert told(real) == []
     with Session("acme", record=False) as session:
         names = [s["name"] for s in session.dispatch("storage.list").report["scopes"]]

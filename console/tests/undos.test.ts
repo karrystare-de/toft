@@ -19,7 +19,7 @@ async function shown(answers: Answers = {}, address = '/l/acme/runs'): Promise<S
   const lists = Object.fromEntries(['acme', 'borealis'].map((level) => [`/api/levels/${level}/changes`, () => ({ changes: world.of[level] })]))
   return (page = await open(address, { ...lists, ...answers }))
 }
-const UNDONE = () => refused(409, 'CHANGE_UNDONE', 'it was undone already', 'Look at it now.', { over: true })
+const UNDONE = () => ({ undone_before: true, warnings: [] })
 interface More { level?: string; operation?: string; about?: string | null; undoable?: boolean }
 /** Something is changed in a level, by any page: the console lists it, and takes it back. */
 function change({ level = 'acme', operation = 'artifacts.tag', about = 'sales', undoable = true }: More = {}): Listed {

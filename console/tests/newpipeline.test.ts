@@ -454,12 +454,17 @@ describe('its notebook in JupyterLab', () => {
     await page.press('Ctrl+Enter')
     await later(500)
     await vi.dynamicImportSettled()
-    const frame = page.all<HTMLIFrameElement>('iframe.lab')[0] as HTMLIFrameElement
-    const inner = { src: 'http://127.0.0.1:8701/lab', contentWindow: { postMessage: vi.fn() }, blur: vi.fn(), focus: vi.fn() }
-    Object.defineProperty(frame, 'contentDocument', { configurable: true, value: { querySelector: () => inner } })
-    window.dispatchEvent(Object.assign(new Event('message'), { data: { toft: 'lab', open: [BOOK, 'a.ipynb'], unsaved, notebook: null }, origin: 'http://127.0.0.1:8701', source: inner.contentWindow }))
-    await later(100)
-    return { page, told: () => inner.contentWindow.postMessage.mock.calls.map(([said]) => said as object) }
+    const postMessage = vi.fn()
+    /** JupyterLab's own page shows in the frame there is, and says what it has open. */
+    const loads = async () => {
+      const frame = page.all<HTMLIFrameElement>('iframe.lab')[0] as HTMLIFrameElement
+      const inner = { src: 'http://127.0.0.1:8701/lab', contentWindow: { postMessage }, blur: vi.fn(), focus: vi.fn() }
+      Object.defineProperty(frame, 'contentDocument', { configurable: true, value: { querySelector: () => inner } })
+      window.dispatchEvent(Object.assign(new Event('message'), { data: { toft: 'lab', open: [BOOK, 'a.ipynb'], unsaved, notebook: null }, origin: 'http://127.0.0.1:8701', source: inner.contentWindow }))
+      await later(100)
+    }
+    await loads()
+    return { page, loads, told: () => postMessage.mock.calls.map(([said]) => said as object) }
   }
   const undo = async (page: ShownPage) => { await page.press('Ctrl+Z'); await later(300) }
   const undos = (page: ShownPage) => page.of('/undo', 'POST').map(({ body }) => body)
@@ -495,6 +500,23 @@ describe('its notebook in JupyterLab', () => {
     expect(undos(page).at(-1)).toMatchObject({ sure: true })
     expect(noticed(page)).toContain('Undone')
     expect(told().at(-1)).toEqual({ toft: 'console', close: BOOK })
+  })
+  it('is closed there too when the answer to its undo was lost, and the next press asks for no more than was said', async () => {
+    const back = vi.fn<() => unknown>(() => refused(409, 'NOTEBOOK_OPEN', 'JupyterLab has orders_month.ipynb open', 'Look there first.'))
+    const { page, told, loads } = await inLab([], making(back))
+    await undo(page)
+    back.mockImplementation(() => { throw new TypeError('Failed to fetch') }) // it is taken back
+    await undo(page)
+    expect(undos(page).at(-1)).toMatchObject({ sure: true })
+    expect(noticed(page)).toContain('Maybe undone')
+    expect(told().some((said) => 'close' in said)).toBe(false)
+    await loads() // a frame waits until the console proved itself again, and is a new one then
+    back.mockImplementation(() => ({ undone_before: true, notebook: BOOK }))
+    await undo(page)
+    expect(undos(page).at(-1)).not.toHaveProperty('sure')
+    expect(noticed(page)).toContain('Undone already')
+    expect(told().at(-1)).toEqual({ toft: 'console', close: BOOK })
+    expect(location.pathname).toBe('/l/acme/pipelines') // the form is back, as after any undo of it
   })
   it('is known to be open by a page that did not make it, too', async () => {
     const { page, told } = await inLab()
