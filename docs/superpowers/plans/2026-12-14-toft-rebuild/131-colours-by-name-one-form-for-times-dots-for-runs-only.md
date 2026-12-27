@@ -7,7 +7,7 @@ coloured dot says how a run went and nothing else.
 starting a project from a design, 97 The vault screen and copy without showing, 98 Use here:
 personal items in a tenant
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Console QoL", "What the screen review settled"
 
