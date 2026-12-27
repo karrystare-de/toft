@@ -8,11 +8,11 @@ import { copyText } from '../copy'
 import { followLost } from '../focus'
 import { attempt, changed, tell } from '../notices'
 import { visible } from '../text'
-import { startedAt } from '../time'
 import type { Keeper } from '../typed'
 import { inPage } from '../undos'
 import ErrorBox from './ErrorBox.vue'
 import KeyButton from './KeyButton.vue'
+import TimeOf from './TimeOf.vue'
 
 const props = defineProps<{
   keeper: Keeper<T, Its>
@@ -62,7 +62,7 @@ async function again(): Promise<void> {
 <template>
   <div v-if="state.other" class="unkept" role="alert">
     <p>
-      <b>{{ what }} was typed on elsewhere too, {{ startedAt(state.other.at) }}.</b>
+      <b>{{ what }} was typed on elsewhere too, <TimeOf :at="state.other.at" />.</b>
       The other text<template v-if="calledElsewhere">, of <span class="mono">{{ visible(calledElsewhere) }}</span>,</template> is its draft.
       Yours is on this page only until you say which one goes on.
     </p>

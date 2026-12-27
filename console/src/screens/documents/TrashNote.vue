@@ -3,7 +3,7 @@
 // title or another when one took that meanwhile.
 import { nextTick, ref, useTemplateRef } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
-import { wholeMoment } from '../../time'
+import TimeOf from '../../components/TimeOf.vue'
 import NameForm from '../artifacts/NameForm.vue'
 
 defineProps<{ title: string; until: string | null; unavailable: string | null }>()
@@ -19,7 +19,7 @@ defineExpose({ focus: () => button.value?.focus() })
 
 <template>
   <div class="warnings row trash-note">
-    <span class="grow"><b>In the trash.</b> It can be restored until {{ wholeMoment(until) }}, with its text and every version.</span>
+    <span class="grow"><b>In the trash.</b> It can be restored until <TimeOf :at="until" />, with its text and every version.</span>
     <NameForm v-if="naming" label="Another title for it" does="Restore" :begin="title" @save="(other) => emit('restore', other)" @cancel="close" />
     <template v-else>
       <KeyButton ref="button" act="restore" look="main" :unavailable="unavailable" @press="emit('restore')">Restore</KeyButton>

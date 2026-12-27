@@ -43,7 +43,7 @@ const idOf = (copy: string) => copy.replace(/^personal:/, '')
           <tr v-for="row in done.rows" :key="row.copy">
             <td>
               <span class="named">
-                <LevelDot personal read-only />
+                <LevelDot personal said />
                 <RouterLink :class="{ mono: !isTitle(row.type) }" :to="openIn(level, { ...row, id: row.copy, status: 'active' })">personal:{{ visible(row.name) }}</RouterLink>
               </span>
             </td>

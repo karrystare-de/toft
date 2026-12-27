@@ -36,11 +36,11 @@ const library = (at = '', more: Answers = {}, typed: Record<string, string> = {}
 
 it('lists every design with its stage, its initiative, its project, its baseline and its checklist', async () => {
   const page = await library()
-  expect(lines(page, 'tbody tr').map((said) => said?.replace(/\d+ h ago$/, ''))).toEqual([
+  expect(lines(page, 'tbody tr').map((said) => said?.replace(/today \d\d:\d\d$/, '').replace(/today \d\d:\d\d/, 'TIME'))).toEqual([
     'Lake layoutdata modelcapturednonenone yetnone yet0 of /10 ticked',
-    'Orders <b>extract</b>data pipelinedesignednoneorders-lakev2 · 22 Dec1 of /13 ticked',
-    'Personal read-only here Watermarkssystem · Personal, read-onlycapturednonenone yetnone yet1 of /12 ticked',
-    'Personal read-only here Refundssystem · Personal, read-onlycapturednonenone yetnone yet0 of /12 ticked',
+    'Orders <b>extract</b>data pipelinedesignednoneorders-lakev2 · TIME1 of /13 ticked',
+    'Personal read-only here Watermarkssystemcapturednonenone yetnone yet1 of /12 ticked',
+    'Personal read-only here Refundssystemcapturednonenone yetnone yet0 of /12 ticked',
     'Refunds at Contososystemcapturednonenone yetnone yet0 of /12 ticked',
     'Billing on ORA7systemcapturedMove <b>billing</b>none yetnone yet0 of /12 ticked',
   ])
@@ -82,7 +82,7 @@ it('says which initiatives a design belongs to, each a link, and when that is no
   expect(page.all('tbody td:nth-child(3) a').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
     ['Audit', '/l/acme/initiatives/A'], ['Audit', '/l/acme/initiatives/personal%3AB'],
   ])
-  expect(lines(page, 'tbody td:nth-child(3)')).toEqual(['Audit, Personal Audit', 'not known']) // a dot tells the two apart
+  expect(lines(page, 'tbody td:nth-child(3)')).toEqual(['Audit, Personal read-only here Audit', 'not known']) // the sign tells the two apart
 })
 
 it('is filtered by an initiative, or by none, and keeps one that is not there any more', async () => {
@@ -110,7 +110,7 @@ it('shows them by stage as well, without asking again, archived ones only when t
   expect(page.of('/designs').length).toBe(asked)
   expect(lines(page, '.board .column').map((said) => said?.replace(/ ?\d.*/, ''))).toEqual(['captured', 'researching', 'designed', 'building', 'validated', 'reusable', 'in use'])
   expect(page.the('.column', 'designed: 1').querySelector('a')?.textContent).toBe('Orders <b>extract</b>')
-  expect(page.the('.column', 'designed: 1').textContent).toContain('baseline v2 · 22 Dec')
+  expect(page.the('.column', 'designed: 1').textContent).toMatch(/baseline v2 · today \d\d:\d\d/)
   await page.click(page.the('button', 'archived 0'))
   expect(page.all('.board .column').length).toBe(1)
   expect(new URLSearchParams(window.location.search).get('show')).toBe('stages')
@@ -412,7 +412,7 @@ it('shows its stage, its baseline, its sections and its checklist around the tex
   expect(page.the('.crumbs', '').textContent).toContain('Design library›data pipeline')
   expect(page.the('.design-stages [aria-current]', '').textContent).toContain('designed')
   expect(page.the('.design-base', '').textContent).toContain('baseline v2')
-  expect(page.the('.design-base', '').textContent).toContain('agreed <with> the DBA, 22 Dec · 1 version since')
+  expect(page.the('.design-base', '').textContent).toMatch(/agreed <with> the DBA, today \d\d:\d\d · 1 version since/)
   expect(page.the('.design-base', '').textContent).toContain('1 of /13 ticked')
   expect(page.button('Checklist').getAttribute('aria-current')).toBe('true')
   expect(lines(page, '.topic .row:first-child')).toEqual(['Security1 of 3', 'Failure handling0 of 3', 'Operability0 of 3', 'Data0 of 3', 'This design0 of 1'])
@@ -810,6 +810,8 @@ it('leads from a section to its place in the text, and says which are written', 
   expect(state('Decision')).toContain('written')
   expect(state('Options')).toContain('empty')
   expect(state('Diagrams')).toContain('not in the text')
+  const ticked = page.all('.design-section').filter((one) => one.querySelector('.icon')).map((one) => one.className)
+  expect([new Set(ticked), page.all('.design-section.is-written').length]).toEqual([new Set(['design-section is-written']), ticked.length])
   await page.click(page.the('.design-section button', 'Decision'))
   const { doc, selection } = editor(page).state
   expect(doc.lineAt(selection.main.head).text).toBe('## Decision')

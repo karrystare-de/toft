@@ -4,7 +4,7 @@
 // them is in its memory only, as what a change says names things.
 import { Failure, failureOf, get, inLevel, onAnswer } from './api'
 import { labelOf } from './levels'
-import { startedAt } from './time'
+import { timed } from './time'
 
 /** A run that changed something, as the answer it was made for tells of it (`runs_made`). */
 export interface Run { run_id: string; level: string | null; operation: string; at: string; undoable: boolean }
@@ -175,12 +175,12 @@ export function ofRun(run: Run, about: string | null): Change {
 
 /** Whether it was made in a level that the page does not show: only there is said what it was of. */
 export const isAway = ({ level }: Pick<Undo, 'level'>, here: string | null): boolean => level !== null && level !== here
-/** What was done: in the page's own words, or else by which operation, on what and when. */
+/** What was done: in the page's own words, or else by which operation, on what and when (for `TimedWords`). */
 export function sayOf(change: Change, here: string | null): string {
   const away = isAway(change, here)
   if (change.text && !away) return change.text
   const what = [...new Set(change.runs.map(({ operation }) => operation))].join(', ') || 'What was typed and left out'
-  return `${what}${change.about && !away ? ` of ${change.about}` : ''}, at ${startedAt(new Date(change.at).toISOString())}.`
+  return `${what}${change.about && !away ? ` of ${change.about}` : ''}, ${timed(change.at)}.`
 }
 export const inItsLevel = (change: Change, here: string | null): string =>
   (isAway(change, here) ? ` in ${labelOf(change.level ?? '')}` : '')

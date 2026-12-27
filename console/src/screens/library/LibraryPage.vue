@@ -11,6 +11,7 @@ import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
@@ -20,7 +21,6 @@ import { tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
-import { wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import TagChips from '../artifacts/TagChips.vue'
@@ -30,7 +30,7 @@ import AddPlace from './AddPlace.vue'
 import CopyingCard from './CopyingCard.vue'
 import { queueOf } from './copying'
 import { choicesOf, type Column, type Filters, rowsOf, sorted, sortOf, tagsUsed } from './list'
-import { bareOf, briefly, counted, dayAt, type Found, goneOn, type Line } from './shapes'
+import { bareOf, briefly, counted, type Found, type Line } from './shapes'
 import TypeSign from './TypeSign.vue'
 
 const PAGE = 100 // rows the table begins with, and grows by
@@ -171,7 +171,7 @@ async function begun(): Promise<void> {
                     <div>
                       <div class="row tight">
                         <RouterLink class="strong" :to="pageIn(level, 'library', line.id)">{{ visible(bareOf(line.title)) }}</RouterLink>
-                        <LevelDot v-if="isPersonals(line)" personal read-only />
+                        <LevelDot v-if="isPersonals(line)" personal />
                         <span v-if="line.missing" class="pill is-failed">file missing</span>
                         <StatusPill v-if="line.status !== 'active' && line.status !== 'trashed'" :status="line.status" />
                       </div>
@@ -191,10 +191,10 @@ async function begun(): Promise<void> {
                   <span v-else class="muted">no document yet</span>
                 </td>
                 <td v-if="line.status === 'trashed'">
-                  <span :title="wholeMoment(line.restore_by)">{{ goneOn(line.restore_by) }}</span>
+                  <TimeOf :at="line.restore_by" />
                   <KeyButton v-if="!isPersonals(line)" alike small :unavailable="shut ?? makingOf(line.id)" @press="restore(line)">Restore<span class="hidden">{{ ` ${visible(line.title)}` }}</span></KeyButton>
                 </td>
-                <td v-else><span :title="wholeMoment(line.added_at)">{{ dayAt(line.added_at) }}</span></td>
+                <td v-else><TimeOf :at="line.added_at" /></td>
               </tr>
             </tbody>
           </table>

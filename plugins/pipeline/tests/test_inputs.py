@@ -120,7 +120,7 @@ def test_nothing_is_newer_right_after_a_run_and_something_once_it_is_written(lak
     assert (told["state"], told["last_good_at"]) == ("newer", kept["started_at"])
     assert told["newer"] == [{"table": "sales.orders", "at": when["at"]}]
     clock = datetime.fromisoformat(when["at"]).astimezone().strftime("%H:%M")
-    assert words(lakes) == f"Inputs newer: sales.orders, {clock}"
+    assert words(lakes) == f"Inputs newer: sales.orders, today {clock}"
     ok(lakes.dispatch("pipeline.run", name="p"))
     assert (of(lakes)["state"], newer(lakes)) == ("none_newer", [])
 
@@ -706,15 +706,15 @@ def test_the_console_says_it_in_the_same_words():
         return at and datetime.fromisoformat(at).astimezone(UTC).isoformat()
 
     told = json.loads(CASES.read_text("utf-8"))
-    now, states, kinds = datetime.fromisoformat(moment(told["now"])), set(), set()
+    states, kinds = set(), set()
     for case in told["cases"]:
-        given = case["inputs"]
+        given, now = case["inputs"], moment(case.get("now", told["now"]))
         newer = [NewerTable(table=t["table"], at=moment(t["at"])) for t in given.pop("newer", [])]
         unknown = [Source(**{**one, "kind": SourceKind(one["kind"])})
                    for one in given.pop("not_known", [])]  # fmt: skip
         given |= {"state": InputState(given["state"]), "after": tuple(given.get("after", ()))}
         inputs = Inputs(**given, newer=tuple(newer), not_known=tuple(unknown))
-        assert in_words(inputs, now) == case["said"]
+        assert in_words(inputs, datetime.fromisoformat(now)) == case["said"]
         states.add(inputs.state)
         kinds |= {one.kind for one in unknown}
     assert (states, kinds) == (set(InputState), set(SourceKind))  # each of them has words

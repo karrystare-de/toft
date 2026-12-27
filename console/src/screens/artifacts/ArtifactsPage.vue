@@ -12,6 +12,7 @@ import LevelDot from '../../components/LevelDot.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
@@ -19,7 +20,6 @@ import { labelOf, pageIn, withQuery } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { choicesOf, countIn, DATES, FACETS, questionOf, scopeOf, tagsOf } from './filters'
 import { askCounts, BROKEN } from './ready'
@@ -166,7 +166,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
               <tr v-for="line in rows" :key="line.id" :data-row="line.id">
                 <td>
                   <div class="named">
-                    <LevelDot :personal="line.level === 'personal'" :read-only="line.read_only" />
+                    <LevelDot :personal="line.level === 'personal'" said />
                     <RouterLink class="strong" :title="line.name.length > 60 ? visible(line.name) : undefined" :to="pageIn(level, 'artifacts', line.id)">{{ visible(line.name) }}</RouterLink>
                     <span v-if="line.broken" class="pill is-failed">broken link</span>
                     <span v-if="line.unsorted" class="pill is-quiet">unsorted</span>
@@ -176,7 +176,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
                   <template v-if="column === 'stage'"><StagePill v-if="line.stage" :stage="line.stage" /></template>
                   <template v-else-if="column === 'status'"><StatusPill :status="line.status" /></template>
                   <TagsCell v-else-if="column === 'tags'" :tags="tagsOf(line.tags)" />
-                  <span v-else-if="column === 'updated_at' || column === 'created_at'" class="muted" :title="wholeMoment(line[column])">{{ ago(line[column]) }}</span>
+                  <span v-else-if="column === 'updated_at' || column === 'created_at'" class="muted"><TimeOf :at="line[column]" /></span>
                   <template v-else>{{ visible(String(line[column as keyof Line] ?? '')) || '–' }}</template>
                 </td>
               </tr>

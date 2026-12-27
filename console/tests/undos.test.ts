@@ -326,7 +326,7 @@ describe('an undo whose answer was lost', () => {
     await gone()
     const by = { run_id: 'T1', level: 'acme', operation: 'docs.save', at: new Date(Date.now() - 60_000).toISOString(), undoable: true } // in a terminal
     page.answers['POST /api/levels/acme/changes/T1/undo'] = () => { world.back.push('T1'); return {} }
-    for (const [run, said, done] of [[{ ...one, level: 'acme' }, 'One.', ['R1']], [by, 'docs.save of Beta, at', ['R1', 'T1']]] as const) {
+    for (const [run, said, done] of [[{ ...one, level: 'acme' }, 'One.', ['R1']], [by, 'docs.save of Beta, today', ['R1', 'T1']]] as const) {
       const found = lose(`POST /api/levels/acme/changes/${run.run_id}/undo`)
       await undoRun(run, 'Beta', () => undefined)
       expect([world.back, text(page)]).toEqual([done, expect.stringContaining(`Maybe undone: ${said}`)])
@@ -447,7 +447,7 @@ describe('what was changed by another tab, or before the page was loaded again',
     await gone()
     await page.press('Ctrl+Z')
     expect(world.back).toEqual(['R3'])
-    expect(text(page)).toMatch(/Undone: docs\.set_stage of Orders <b>design, at \d\d:\d\d:\d\d/)
+    expect(text(page)).toMatch(/Undone: docs\.set_stage of Orders <b>design, today \d\d:\d\d/)
     await page.press('Ctrl+Z')
     await page.press('Ctrl+Z')
     expect(world.back).toEqual(['R3', 'R2', 'R1'])
@@ -597,7 +597,7 @@ describe('a newer change that nothing takes back', () => {
     change({ operation: 'docs.save', about: 'Beta', undoable: false })
     await page.press('Ctrl+Z')
     expect(world.back).toEqual([])
-    expect(text(page)).toMatch(/Nothing was undone: the last change can't be\. docs\.save of Beta, at \d\d:\d\d:\d\d\. ?Ctrl\+Z again takes back: artifacts\.tag of Alpha, at \d\d:\d\d:\d\d\./)
+    expect(text(page)).toMatch(/Nothing was undone: the last change can't be\. docs\.save of Beta, today \d\d:\d\d\. ?Ctrl\+Z again takes back: artifacts\.tag of Alpha, today \d\d:\d\d\./)
     await later(60_000)
     expect(text(page)).toContain('Nothing was undone') // until it is read
     await page.press('Ctrl+Z')
@@ -610,7 +610,7 @@ describe('a newer change that nothing takes back', () => {
     for (const about of ['a', 'b', 'c', 'd', 'e']) change({ operation: 'docs.save', about, undoable: false })
     await gone()
     await page.press('Ctrl+Z')
-    expect(text(page)).toMatch(/the last 5 changes can't be\. docs\.save of e, at \S+ docs\.save of d, at \S+ And 3 more\. ?Ctrl\+Z again takes back: Two\./)
+    expect(text(page)).toMatch(/the last 5 changes can't be\. docs\.save of e, today \S+ docs\.save of d, today \S+ And 3 more\. ?Ctrl\+Z again takes back: Two\./)
     expect(text(page)).not.toContain('of c')
     await page.press('Ctrl+Z')
     await page.press('Ctrl+Z')
@@ -738,11 +738,11 @@ describe('on a page of another level, and in Global', () => {
     make('Renamed Zebra.', { operation: 'docs.rename', about: 'Zebra' })
     await settled()
     await goTo(address) // with the notice of it still there
-    expect(text(page)).toMatch(/In acme: docs\.rename, at \d\d:\d\d:\d\d\./)
+    expect(text(page)).toMatch(/In acme: docs\.rename, today \d\d:\d\d\./)
     expect(page.shown).not.toMatch(/Zebra|quagga/)
     await page.press('Ctrl+Z')
     expect(world.back).toEqual(['R2'])
-    expect(text(page)).toMatch(/Undone in acme: docs\.rename, at \d\d:\d\d:\d\d\./)
+    expect(text(page)).toMatch(/Undone in acme: docs\.rename, today \d\d:\d\d\./)
     expect(page.shown).not.toMatch(/Zebra|quagga/)
     await goTo('/l/acme/runs')
     expect(text(page)).toContain('Undone: Renamed Zebra.')
@@ -753,7 +753,7 @@ describe('on a page of another level, and in Global', () => {
     refuse(world.of.acme?.[0] as Listed, 'CHANGED_SINCE', 'Zebra has other tags now', true)
     await goTo('/l/borealis/runs')
     await page.press('Ctrl+Z')
-    expect(text(page)).toMatch(/Not undone in acme: artifacts\.tag, at \d\d:\d\d:\d\d\. ?A page of acme can show why\./)
+    expect(text(page)).toMatch(/Not undone in acme: artifacts\.tag, today \d\d:\d\d\. ?A page of acme can show why\./)
     expect(page.shown).not.toContain('Zebra')
   })
   it('names what can’t be taken back by its operation and level', async () => {
@@ -763,14 +763,14 @@ describe('on a page of another level, and in Global', () => {
     await goTo('/l/borealis/runs')
     await page.press('Alt+H')
     await page.press('Ctrl+Z')
-    expect(text(page)).toMatch(/the last change can't be\. docs\.save, at \d\d:\d\d:\d\d\. It was in acme\. ?Ctrl\+Z again takes back in acme: artifacts\.tag, at \d\d:\d\d:\d\d\./)
+    expect(text(page)).toMatch(/the last change can't be\. docs\.save, today \d\d:\d\d\. It was in acme\. ?Ctrl\+Z again takes back in acme: artifacts\.tag, today \d\d:\d\d\./)
     expect(page.shown).not.toContain('Zebra')
   })
   it('says of what was only in the page no more than that', async () => {
     await shown()
     changed('Left out the note of Zebra.', inPage('acme', async () => undefined))
     await goTo('/l/borealis/runs')
-    expect(text(page)).toMatch(/In acme: What was typed and left out, at \d\d:\d\d:\d\d\./)
+    expect(text(page)).toMatch(/In acme: What was typed and left out, today \d\d:\d\d\./)
     expect(page.shown).not.toContain('Zebra')
   })
 })

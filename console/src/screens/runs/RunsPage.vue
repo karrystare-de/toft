@@ -11,6 +11,7 @@ import KeyHint from '../../components/KeyHint.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { type Count, countOf, type Counts } from '../../counts'
 import { useFilters } from '../../filters'
@@ -20,7 +21,6 @@ import { useList } from '../../list'
 import { tell, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { useRerun } from './again'
 import { askedOf, choicesOf, FACETS, type Filters, PICKED, ranIn, STARTED } from './filters'
@@ -141,7 +141,7 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
                     <span class="code" :class="{ warned: run.status !== 'failed' }">{{ visible(run.error_code) }}</span> <SaidWords :text="run.error ?? ''" />
                   </div>
                 </td>
-                <td :title="wholeMoment(run.started_at)">{{ startedAt(run.started_at) }}</td>
+                <td><TimeOf :at="run.started_at" /></td>
                 <td>{{ visible(run.duration ?? '–') }}</td>
                 <td>{{ visible(ranIn(run)) }}</td>
                 <td>{{ visible(run.environment ?? '–') }}</td>

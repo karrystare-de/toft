@@ -1,6 +1,8 @@
 // What keeps SQL that is typed and not saved: the draft of a query, or of the new one (`typed.ts`,
 // plugins/query/README.md).
 import { shallowReactive } from 'vue'
+import type { Look } from '../../components/SavedSign.vue'
+import { timed } from '../../time'
 import { type Keeper as KeeperOf, keepTyped } from '../../typed'
 import { changedSince } from '../../undos'
 import { ENGINES, type LeftOut, type Typed } from './shapes'
@@ -66,6 +68,13 @@ export function scratchOf(level: string): Keeper<ScratchText> {
   const found = scratches.get(level) ?? keep<ScratchText>(level, SCRATCH, ({ sql }) => (sql === null ? null : { sql }))
   scratches.set(level, found)
   return found
+}
+/** Whether the text of a Scratch page is kept: how its line looks, and what it says, for `TimedWords`. */
+export function keptSaid({ phase, isPartly, keptAt }: Keeper<ScratchText>['state'], isFixed: boolean, hasText: boolean): [look: Look, said: string] {
+  if (isFixed || phase === 'apart') return ['bad', 'Not kept']
+  if (phase === 'failing') return ['bad', isPartly ? 'Not all of it is kept' : 'Not kept']
+  if (phase !== 'kept') return ['busy', 'Typing…']
+  return ['good', keptAt && hasText ? `Kept, ${timed(keptAt)}` : 'Kept as you type']
 }
 /** What is typed and not saved, as far as this page knows; undefined when it does not. */
 export const typedOf = (level: string, id: string): Edit | null | undefined => edits.get(keyOf(level, id))?.state.text

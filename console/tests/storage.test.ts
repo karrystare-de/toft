@@ -94,7 +94,7 @@ describe('the scopes of a level', () => {
     answer = storageOf([line('raw'), line('big', { bytes: 3 * 1024 ** 3, sized_at: '2026-12-22T14:55:00Z' })])
     await later(1600)
     expect(page.text).toContain('3.0 GiB')
-    expect(page.text).toContain('Counted 1 h ago')
+    expect(page.text).toMatch(/Counted today \d\d:\d\d/)
     const asked = page.of('/storage/scopes').length
     await later(10_000)
     expect(page.of('/storage/scopes')).toHaveLength(asked)
@@ -165,7 +165,7 @@ describe('storage usage', () => {
     const bars = Object.fromEntries(page.all('.bars tbody tr').map((row) => [row.querySelector('th')?.textContent?.trim(), row.lastElementChild?.textContent]))
     expect(bars).toMatchObject({ 'Folders 2': '3.0 KiB', 'Lakes 1': '5.0 KiB', 'Trash 2': '1.0 KiB', 'Runtimes 0': '0 B' })
     expect(page.the('section.card', 'Biggest scopes Biggest').textContent).toMatch(/erp5.0 KiB.*b2.0 KiB.*a1.0 KiB/)
-    expect(page.the('section.card', 'Trash Trash').textContent).toContain('the oldest from 21 days ago')
+    expect(page.the('section.card', 'Trash Trash').textContent).toMatch(/the oldest from (30 Nov|1 Dec) \d\d:\d\d/)
   })
   it('leads to the trash, where it is emptied, and says the command that does it', async () => {
     const trash = { entries: 2, bytes: 1024, oldest: '2026-12-01T00:00:00Z', trash_days: 30 }
@@ -404,13 +404,13 @@ describe('Doctor', () => {
     expect(window.location.pathname).toMatch(/^\/l\/borealis\//)
     expect(badge()).toBeUndefined()
   })
-  it('tells a screen reader that Doctor looks, and what it found, and not how long ago', async () => {
+  it('tells a screen reader that Doctor looks, and what it found, and not when', async () => {
     let look: object = { ...LOOK, at: '2026-12-22T14:59:50Z' }
     const page = await open('/l/acme/storage/doctor', doctored({ [`${AT}/doctor`]: () => ({ look }) }))
     const heard = () => page.the('main [role=status]', '').textContent
     expect(heard()).toBe('Doctor found 5 in acme.')
     await later(180_000)
-    expect(page.text).toContain('Doctor looked 3 min ago')
+    expect(page.text).toMatch(/Doctor looked today \d\d:59/)
     expect(heard()).toBe('Doctor found 5 in acme.')
     look = looking
     await later(16_000)
@@ -631,7 +631,7 @@ describe('one scope', () => {
     ended = true
     await later(3000)
     expect(location.pathname).toBe(at)
-    expect(other.the('.notice', '').textContent).toMatch(/In acme: storage\.trash, at \d\d:\d\d:\d\d\./) // Global names nothing of it
+    expect(other.the('.notice', '').textContent).toMatch(/In acme: storage\.trash, today \d\d:\d\d\./) // Global names nothing of it
   })
   it('offers nothing any more of a scope that has gone', async () => {
     let answer: object = SCOPE.sales

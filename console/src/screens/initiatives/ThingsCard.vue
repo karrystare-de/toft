@@ -5,10 +5,10 @@ import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import { openIn } from '../artifacts/address'
 import { isPersonals, many } from '../tasks/tasks'
 import { aboutThing, byKind, type Thing, nameOf, type Whole } from './initiatives'
@@ -59,7 +59,7 @@ const openThing = (thing: Thing) => openIn(props.level, thing)
         <div v-for="thing in kind.things" :key="thing.id" class="belongs">
           <span class="grow">
             <RouterLink :to="openThing(thing)">{{ nameOf(thing) }}</RouterLink>
-            <template v-if="isPersonals(thing) && !isPersonals(one)">{{ ' ' }}<LevelDot personal read-only /></template>
+            <template v-if="isPersonals(thing) && !isPersonals(one)">{{ ' ' }}<LevelDot personal /></template>
             {{ ' ' }}<span class="muted small">{{ aboutThing(thing) }}</span>
           </span>
           <KeyButton v-if="!fixed" alike look="bare" :label="`Take ${nameOf(thing)} out of this initiative`" :unavailable="makingOf(thing.id)" @press="unlink(thing)">×</KeyButton>
@@ -78,7 +78,7 @@ const openThing = (thing: Thing) => openIn(props.level, thing)
                 <RouterLink v-if="run.operation" class="mono" :to="runAt(run.run_id)">{{ visible(run.operation) }}</RouterLink>
                 <span v-else class="mono">{{ run.run_id }}</span>{{ ' ' }}<span class="muted">{{ visible(run.about ?? '') }}</span>
               </td>
-              <td :title="wholeMoment(run.started_at)">{{ startedAt(run.started_at) }}</td>
+              <td><TimeOf :at="run.started_at" /></td>
               <td><KeyButton v-if="!fixed" alike look="bare" :label="`Take the run ${visible(run.operation ?? run.run_id)} out of this initiative`" :unavailable="makingOf(`run:${run.run_id}`)" @press="unlink({ id: `run:${run.run_id}` })">×</KeyButton></td>
             </tr>
           </tbody>

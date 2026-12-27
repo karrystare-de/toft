@@ -3,14 +3,14 @@
 import { computed } from 'vue'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
-import { ago } from '../../time'
+import { wholeMoment } from '../../time'
 import type { Sized } from './shapes'
 
 const props = defineProps<{ size: Sized }>()
 const missing = computed(() => props.size.size_problem?.code === 'SCOPE_FOLDER_MISSING')
 const tip = computed(() => {
   const { size_problem: problem, sized_at: at } = props.size
-  return [`Counted ${ago(at)}`, ...(problem ? [visible([problem.message, problem.hint].filter(Boolean).join('. '))] : [])].join('. ')
+  return [`Counted ${wholeMoment(at)}`, ...(problem ? [visible([problem.message, problem.hint].filter(Boolean).join('. '))] : [])].join('. ')
 })
 </script>
 

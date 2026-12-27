@@ -10,6 +10,7 @@ import { onTop } from '../modal'
 import { actNow, hide, hold, notice } from '../notices'
 import { askAgain } from '../poll'
 import { visible } from '../text'
+import { plainly } from '../time'
 import { undoNow } from '../undoing'
 import KeyButton from './KeyButton.vue'
 import SaidWords from './SaidWords.vue'
@@ -55,7 +56,7 @@ const said = computed(() => {
   const { act, undo: change, failed } = notice.value
   const { text = '', hint, warnings } = words.value ?? {}
   const parts = [text, hint, ...(warnings ?? []).map(({ message }) => message), act && `Alt+D: ${act.label}.`, change && 'Ctrl+Z takes it back.']
-  return { text: visible(parts.filter(Boolean).join(' ')), failed }
+  return { text: visible(plainly(parts.filter(Boolean).join(' '))), failed }
 })
 let times = 0
 watch(said, () => { times += 1 }, { flush: 'sync' }) // the same words again are said again

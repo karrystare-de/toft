@@ -9,11 +9,12 @@ import { type Failure, inLevel } from '../../api'
 import { useChanges } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import { plus, shortDay, weekOf } from '../../days'
 import { followLost } from '../../focus'
 import { notActive, pageIn } from '../../levels'
 import { toRow } from '../../rows'
-import { startedAt } from '../../time'
+import { timed } from '../../time'
 import { useTitle } from '../../title'
 import type { Capture, Sorted } from '../inbox/shapes'
 import { deleted, filed } from '../inbox/sorting'
@@ -68,7 +69,7 @@ const tiles = computed((): { name: Name | 'finished'; title: string; many: numbe
   const [done, left, written, failed] = [known('done'), known('open'), known('written'), known('failed')]
   return [
     { name: 'done', title: 'Done', many: counted('done', done?.total), under: done?.dropped ? `and ${done.dropped.toLocaleString('en')} dropped` : called('task', done?.total) },
-    finished.value ? { name: 'finished', title: 'Review', many: 'Finished', under: startedAt(finished.value.at) }
+    finished.value ? { name: 'finished', title: 'Review', many: 'Finished', under: timed(finished.value.at) }
       : { name: 'open', title: 'Still open', many: counted('open', left?.to_decide), under: left?.to_decide ? 'to plan or drop' : 'all decided' },
     { name: 'written', title: 'Written', many: counted('written', written?.total), under: written?.logs.length ? `and ${many(written.logs.length, 'daily log')}` : called('document', written?.total) },
     { name: 'failed', title: 'Failed', many: counted('failed', failed?.total), under: failed?.total ? (failed.still ? `${failed.still.toLocaleString('en')} not run well since` : lacks('failed') ? called('run', failed.total) : 'all ran well since') : 'runs' },
@@ -130,7 +131,7 @@ followLost(() => !!finished.value, () => (cards.finished.value ?? notes.value)?.
     <UpdateBox v-if="telling" :path="inLevel(level, 'review', telling, 'update')" @close="telling = null" />
     <div class="week-tiles" role="group" aria-label="The week in numbers">
       <KeyButton v-for="tile in tiles" :key="tile.name" alike look="bare" class="week-tile" @press="go(tile.name)">
-        <span class="muted small">{{ tile.title }}</span><b>{{ tile.many?.toLocaleString('en') ?? '–' }}</b><span class="muted small">{{ tile.many === null && tile.name !== 'finished' ? noNumber(tile.name) : tile.under }}</span>
+        <span class="muted small">{{ tile.title }}</span><b>{{ tile.many?.toLocaleString('en') ?? '–' }}</b><span class="muted small"><TimedWords :text="tile.many === null && tile.name !== 'finished' ? noNumber(tile.name) : tile.under" /></span>
       </KeyButton>
     </div>
     <div class="week-parts">

@@ -3,6 +3,7 @@
 import { computed, onBeforeUnmount } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../api'
+import StatusDot from '../components/StatusDot.vue'
 import { countOf, type Counts } from '../counts'
 import { labelOf, pageIn } from '../levels'
 import { usePoll } from '../poll'
@@ -27,6 +28,6 @@ const said = computed(() => {
 
 <template>
   <RouterLink class="running" :to="{ path: pageIn(level, 'runs'), query: { status: 'running' } }">
-    <span class="dot" :class="{ on: running && !failure }" />{{ said }}
+    <StatusDot :status="running && !failure ? 'running' : ''" said />{{ said }}
   </RouterLink>
 </template>

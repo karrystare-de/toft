@@ -1,0 +1,137 @@
+/* Every colour of the console by its name, and the only file of the front end that has one written out
+   (`tests/colours.test.ts` refuses it elsewhere). What each is for stands beside it: a colour is taken by
+   what it says, not by how it looks. The README's "Colours" has the rules. */
+:root {
+  /* -- grounds -- */
+  --ground: #f7f7f5; /* the page */
+  --side: #eeeeea; /* the menu, the ground of the level switcher */
+  --paper: #fff; /* cards, tables, the header, fields */
+  --soft: #fafaf8; /* heads of tables, a form in a page */
+  --inset: #efefec; /* tags, quiet pills, a column of the board */
+  --hover: #f1f1ed; /* a button under the mouse */
+  --hover-side: #e3e3dd; /* a line of the menu under the mouse */
+  --tint: #f3f5fb; /* a row under the mouse, the line of the cursor */
+  --picked: #e3e9fb; /* what is picked */
+
+  /* -- edges -- */
+  --line: #e2e2dc; /* the edge of a card or table */
+  --line-soft: #edede8; /* between two rows */
+  --line-strong: #d6d6cf; /* the edge of a button or field */
+  --line-hover: #9c9c95; /* the same under the mouse */
+  --sign: #85878d; /* lines of a diagram, a grey dot */
+
+  /* -- text -- */
+  --ink: #1d1f22; /* text */
+  --ink-2: #3a3c41; /* text in tables */
+  --muted: #5e6066; /* text beside the text */
+  --on-ink: #fff; /* text on a ground of --ink: a chip that is on */
+  --on-ink-2: #d6d7da; /* its number */
+
+  /* -- links, the focus, and what runs -- */
+  --accent: #2c5bd8; /* links, the focus, what runs */
+  --accent-strong: #1e44a8; /* text on --picked */
+  --accent-line: #c9d5f5; /* the edge of what runs */
+  --accent-paper: #fafbff; /* its ground */
+
+  /* -- the buttons that stand out -- */
+  --fill: #2c5bd8; /* the main button */
+  --fill-bad: #b42318; /* the button that deletes; what says production */
+  --fill-bad-on: #912018; /* the same under the mouse */
+  --on-fill: #fff; /* text on both */
+
+  /* -- how a run went -- */
+  --run-soft: #e8eefc; /* pill: running */
+  --run-ink: #234cb8; /* its text, SQL words */
+  --good: #1b8a4c; /* dot: succeeded */
+  --good-soft: #e5f4ea; /* pill: succeeded */
+  --good-ink: #1b6e3d; /* its text, SQL texts */
+  --good-line: #cfe6d8; /* the edge of a good card */
+  --good-paper: #f4fbf6; /* its ground */
+  --bad: #b42318; /* dot: failed; errors, what deletes */
+  --bad-soft: #fdecec; /* pill: failed */
+  --bad-line: #f3c9c4; /* the edge of an error */
+  --bad-paper: #fff6f5; /* its ground */
+  --warn: #bf7a0f; /* dot: partial */
+  --warn-soft: #fcf1e1; /* pill: partial, waiting */
+  --warn-ink: #8a4b00; /* its text, SQL numbers */
+  --warn-line: #ebd3ae; /* the edge of a warning */
+  --warn-paper: #fcf6ea; /* its ground */
+  --dry: #6b4fc0; /* dot: dry run */
+  --personal: #6b4fc0; /* Personal's sign and line */
+  --dry-soft: #f3f0fa; /* pill: dry run; a note on Personal */
+  --dry-ink: #5338b0; /* its text, bind names in SQL */
+  --dry-line: #d9d0f2; /* the edge of a dry run */
+  --dry-paper: #fbfafe; /* its ground */
+  --teal-soft: #e0f2ef; /* pill: a design to use again; the sign of a spreadsheet */
+  --teal-ink: #0f5f58; /* its text */
+
+  /* -- a comparison -- */
+  --added: #e9f6ee; /* a line that came, in a comparison */
+  --added-ink: #145a31; /* its text */
+  --removed: #fcedec; /* a line that went */
+  --removed-ink: #8f1d14; /* its text */
+
+  /* -- words that were found -- */
+  --found: #ffe9a8; /* words that were looked for */
+  --found-now: #ffc95c; /* the one at the cursor */
+  --found-bad: #fbd9d5; /* a word that Promote found */
+
+  /* -- bars, of runs one after the other -- */
+  --bar-good: #8ccba3; /* a bar: a run that succeeded */
+  --bar-bad: #d9534a; /* a bar: one that failed */
+  --bar-run: #9db8ff; /* a bar: one that runs */
+
+  /* -- a notice, a tip -- */
+  --notice: #1d1f22; /* a notice, a tip */
+  --on-notice: #fff; /* its text */
+  --on-notice-2: #c9cbd1; /* its hint */
+  --notice-link: #9db8ff; /* its button */
+  --notice-bad: #f97066; /* the edge of one that failed */
+
+  /* -- a log -- */
+  --log: #17181b; /* the ground of a log */
+  --on-log: #d9dadd; /* its text */
+  --log-note: #f0b56a; /* what toft says in it */
+  --log-found: #34363c; /* a line of it with the words that were looked for */
+
+  /* -- over and under the page -- */
+  --pdf: #55575c; /* round a PDF, which stays as it is */
+  --veil: rgb(20 21 24 / .32); /* over the page, under a dialog */
+  --veil-drop: rgb(247 247 245 / .86); /* over the page, as a file is dropped */
+  --shade: rgb(0 0 0 / .25); /* the shadow of a dialog */
+  --shade-soft: rgb(0 0 0 / .12); /* of a menu */
+  --shade-accent: rgb(44 91 216 / .22); /* of a card that is held */
+
+  /* -- the same in both looks: it stands on what has colours of its own -- */
+  --wash: rgb(127 127 127 / .16); /* a word of code, on a page or in a notice */
+  --drawing: #fafaf8; /* under a diagram, which has Mermaid's own colours */
+
+  /* -- the kinds of things and of links in a graph, and the sheen round a name that is read over a line -- */
+  --kind-blue: #2c5bd8; /* a decision, a project; implements */
+  --kind-amber: #b4690e; /* an idea, a query; alternative to, derived from */
+  --kind-teal: #0e7490; /* a concept, a lake; references, produced by */
+  --kind-violet: #5338b0; /* a design; explains, supports */
+  --kind-purple: #7a4fc8; /* a task; part of; the edge of what is Personal's */
+  --kind-red: #b42318; /* a problem; supersedes, validates */
+  --kind-green: #1b8a4c; /* a runbook, a pipeline; depends on, solves */
+  --kind-pink: #a3477f; /* a pattern, a notebook; used by */
+  --kind-olive: #7a6500; /* research */
+  --kind-dark: #45474d; /* a daily log, a scope */
+  --kind-grey: #6a6c72; /* meeting notes; any other */
+  --kind-pale: #85878d; /* a snippet, a reference; mentions, related to */
+  --kind-ink: #1d1f22; /* an initiative */
+  --halo: rgb(255 255 255 / .85); /* round a name */
+
+  /* -- the levels, in both looks: a tenant's eight, Personal's and Global's (`tones.ts`) -- */
+  --tone-blue: light-dark(#175cf7, #5097ff);
+  --tone-brown: light-dark(#7a4200, #ba904c);
+  --tone-teal: light-dark(#0d4f47, #79d5e3);
+  --tone-pink: light-dark(#b0108f, #fd71c2);
+  --tone-olive: light-dark(#786900, #e6d83c);
+  --tone-wine: light-dark(#520716, #f5a9ad);
+  --tone-navy: light-dark(#161b48, #cceafc);
+  --tone-slate: light-dark(#54586a, #8b9c9d);
+  --tone-personal: light-dark(#6b4fc0, #bfa6ff);
+  --tone-global: light-dark(#5e6066, #a3a7b1);
+  --on-tone: light-dark(#fff, #17181b); /* a level's number on its colour */
+}

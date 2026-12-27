@@ -6,11 +6,11 @@ import type { Changes } from '../../changes'
 import { useKey } from '../../keys'
 import { labelOf, pageIn, withQuery } from '../../levels'
 import { visible } from '../../text'
-import { wholeMoment } from '../../time'
+import { when, wholeMoment } from '../../time'
 import { askBeforeLosing } from '../../unsaved'
 import TagsRow from '../artifacts/TagsRow.vue'
 import { useLeft } from './acts'
-import { dayAt, type LibraryFile } from './shapes'
+import { type LibraryFile } from './shapes'
 
 const props = defineProps<{ level: string; file: LibraryFile; fixed: string | null; picture: string | null; changes: Changes; keep: (source: string) => Promise<boolean> }>()
 const { text, dirty, leave, drop } = useLeft(() => props.file.source ?? '', (source) => props.keep(source))
@@ -27,7 +27,7 @@ const facts = computed((): [string, string, string?][] => [
   ['Size', props.file.size, `${props.file.bytes.toLocaleString('en-US')} bytes`],
   ...(props.picture ? [['Picture', props.picture] as [string, string]] : []),
   ['Level', theirs.value ? 'Personal' : visible(labelOf(props.level))],
-  ['Added', dayAt(props.file.added_at), wholeMoment(props.file.added_at)],
+  ['Added', when(props.file.added_at), wholeMoment(props.file.added_at)],
 ])
 </script>
 

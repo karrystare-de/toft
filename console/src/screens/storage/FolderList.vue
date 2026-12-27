@@ -10,13 +10,13 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { pageIn, withQuery } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { touched } from './scopes'
 import { COUNTED, type Entry, type Folder } from './shapes'
@@ -85,7 +85,7 @@ const crumbs = computed(() => {
             </div>
           </td>
           <td>{{ sizeOf(entry) }}</td>
-          <td class="muted" :title="wholeMoment(entry.modified)">{{ ago(entry.modified) }}</td>
+          <td class="muted"><TimeOf :at="entry.modified" /></td>
           <td v-if="!fixed"><KeyButton v-if="!entry.why" alike small look="danger" @press="emit('trash', pathOf(entry))">Trash… <span class="hidden">{{ visible(entry.name) }}</span></KeyButton></td>
         </tr>
       </tbody>
