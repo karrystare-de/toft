@@ -31,7 +31,8 @@ from toft.core.catalog import Catalog
 from toft.core.descriptions import description
 from toft.core.errors import ErrorCategory, HandlerError, add_hint, did_you_mean
 from toft.core.personal import (
-    OUTDATED,
+    MISSING,
+    NOT_READ,
     PERSONAL,
     PREFIX,
     LevelName,
@@ -47,6 +48,15 @@ if TYPE_CHECKING:
 
 _EVERY_ARTIFACT = 1_000_000  # artifacts.find's limit: more than a level has
 _TRIES = 5  # of a step that fails only when another call gave the name, or took it, meanwhile
+
+
+def refuse_unread(warnings: Iterable[Issue]) -> None:
+    """Raise what a list's `warnings` say it left personal out for (`NOT_READ`), for a call that is
+    about one of personal's things: without it, that thing would be told as not there."""
+    for why in warnings:
+        if why.code in NOT_READ:
+            category = ErrorCategory.NOT_FOUND if why.code == MISSING else ErrorCategory.UNSUPPORTED
+            raise HandlerError(category, why.code, why.message, why.hint)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -126,11 +136,10 @@ class NamedArtifacts:
 
     def _called(self, name: LevelName) -> list[NamedArtifact]:
         """Those called `name`, whatever their status, the newest change first;
-        CATALOG_OUTDATED when personal's artifacts catalog, which has them, is."""
+        CATALOG_OUTDATED when personal's artifacts catalog, which has them, is, and LEVEL_MISSING
+        when personal's folder is gone."""
         found, warnings = self._find(name=name.shown, exact=True, status="all")
-        for w in warnings:
-            if w.code == OUTDATED:
-                raise HandlerError(ErrorCategory.UNSUPPORTED, OUTDATED, w.message, w.hint)
+        refuse_unread(warnings)
         return found
 
     def active(self, name: LevelName) -> NamedArtifact | None:

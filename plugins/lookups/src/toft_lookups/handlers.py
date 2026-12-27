@@ -14,6 +14,8 @@ from typing import Any, cast
 from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.personal import (
+    MISSING,
+    NOT_READ,
     OUTDATED,
     PREFIX,
     LevelName,
@@ -100,13 +102,13 @@ class LookupHandler(Handler):
 
     def personal_has(self, at: LevelName) -> bool:
         """Whether `at`, the call's own and missing, is a name personal has, read from a
-        tenant; never when personal's catalog is outdated, which the hint can't read."""
+        tenant; never when personal can't be read now, for a hint is no reason to stop."""
         if at.personal or not self.from_tenant:
             return False
         try:
             catalog = personal_catalog(LookupCatalog, UPGRADE)
         except HandlerError as exc:
-            if exc.code != OUTDATED:
+            if exc.code not in NOT_READ:
                 raise
             return False
         if catalog is None:
@@ -376,7 +378,8 @@ class Doctor(LookupHandler):
     SEARCH_INDEX_STALE: the search index is missing, a trigger that keeps it in step is gone,
     it is damaged, or it holds other text than the lookups; repair makes it again from them.
     CATALOG_OUTDATED: from a tenant, personal's catalog is older than this toft, so list and
-    search leave personal out; only a personal session brings it up to date."""
+    search leave personal out; only a personal session brings it up to date. LEVEL_MISSING:
+    personal's folder is gone, and only the owner can put it back."""
 
     name = "lookups.doctor"
     params_cls = DoctorParams
@@ -415,12 +418,16 @@ class Doctor(LookupHandler):
         return [Finding(INDEX_STALE, what, REPAIR)]
 
     def personal_findings(self) -> list[Finding]:
-        """From a tenant: personal's catalog, when it is older than this toft."""
+        """From a tenant: personal's catalog, when it is older than this toft, or gone with
+        personal's folder."""
         if not self.from_tenant:
             return []
         try:
             catalog = personal_catalog(LookupCatalog, UPGRADE)
         except HandlerError as exc:
+            if exc.code == MISSING:
+                what = f"a tenant leaves personal's lookups out: {exc.message}"
+                return [Finding(MISSING, what, exc.hint or "")]
             if exc.code != OUTDATED:
                 raise
             what = "personal's catalog is older than this toft: a tenant leaves its lookups out"
@@ -452,6 +459,8 @@ def repaired(own: LookupCatalog | None, f: Finding) -> tuple[Finding, HandlerErr
             f"Run {UPGRADE}: a personal session opens it to write.",
         )
         return f, error
+    if f.code == MISSING:
+        return f, HandlerError(ErrorCategory.NOT_FOUND, MISSING, "toft can't put it back", f.fix)
     assert own is not None  # an index finding is the level's own catalog's
     try:
         with own:

@@ -18,10 +18,11 @@ from toft.contracts import Issue
 from toft.core import titled
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id
-from toft.core.personal import OUTDATED, PREFIX, own_part, refuse_change
+from toft.core.personal import PREFIX, own_part, refuse_change
 from toft.core.titled import EVERY, SHOWN, Held, Reached
 from toft.core.titles import checked_title, closest
 from toft.dispatch import HandlerContext
+from toft.dispatch.named import refuse_unread
 from toft_docs.catalog import DocsCatalog
 
 UPGRADE = "toft --tenant personal docs list"
@@ -192,11 +193,8 @@ class Titled[T: Named](Reached[T, DocsCatalog]):
             status="all",
             limit=EVERY,
         )
-        for left_out in found.warnings if personal else ():
-            if left_out.code == OUTDATED:
-                raise HandlerError(
-                    ErrorCategory.UNSUPPORTED, OUTDATED, left_out.message, left_out.hint
-                )
+        if personal:
+            refuse_unread(found.warnings)
         rows = found.report["artifacts"]
         self.unsaid(*(own_part(r["name"]) for r in rows))
         return [{"id": own_part(r["id"]), "status": r["status"]} for r in rows]

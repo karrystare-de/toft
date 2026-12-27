@@ -68,6 +68,12 @@ def test_a_change_to_one_of_personal_s_things_from_a_tenant_is_refused():
     assert "x.set" in raised.value.message and "personal session" in raised.value.hint
 
 
+@pytest.fixture(autouse=True)
+def the_levels_folders():
+    for name in ("acme", PERSONAL):
+        (TenantContext.at(toft_home(), name).root / "catalogs").mkdir(parents=True)
+
+
 def personal_file():
     return TenantContext.at(toft_home(), PERSONAL).catalog_path("probe")
 
