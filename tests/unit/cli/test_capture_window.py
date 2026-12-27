@@ -95,10 +95,9 @@ def test_what_it_refuses_is_said_as_by_any_command(monkeypatch, capsys, quick):
         raise HandlerError(ErrorCategory.UNSUPPORTED, "NO_WINDOW", "there is no screen", "Type it.")
 
     monkeypatch.setattr("toft.capture.start.run", run)
-    before = [] if quick else ["--tenant", "acme"]
-    assert main([*before, "capture", "--window"]) != 0
-    said = capsys.readouterr().err
-    assert "NO_WINDOW" in said and "Type it." in said
+    assert main(["capture", "--window", *([] if quick else ["--json"])]) != 0
+    said = capsys.readouterr()
+    assert "NO_WINDOW" in (said.err if quick else said.out)
 
 
 @pytest.mark.parametrize(

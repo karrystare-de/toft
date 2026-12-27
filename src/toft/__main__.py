@@ -22,7 +22,11 @@ def _of_window(words: list[str]) -> tuple[str | None] | None:
     match words:
         case ["capture", "--window"]:
             return (None,)
-        case ["capture", "--window", "--tenant", name] | ["capture", "--tenant", name, "--window"]:
+        case (
+            ["capture", "--window", "--tenant", name]
+            | ["capture", "--tenant", name, "--window"]
+            | ["--tenant", name, "capture", "--window"]
+        ):
             return None if name.startswith("-") else (name,)
     return None
 

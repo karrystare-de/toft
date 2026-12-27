@@ -85,6 +85,17 @@ def test_an_error_of_its_own_is_said_and_the_text_stays():
     assert left("acme") == ["One"]
 
 
+def test_ctrl_c_in_its_terminal_closes_it_and_keeps_the_text():
+    at_the_window("ctrl_c_in_its_terminal")
+    assert left("acme") == ["One"]
+
+
+def test_on_a_screen_that_wants_things_larger_all_is_drawn_again():
+    saw = at_the_window("goes_to_another_screen", "1")
+    assert saw["same words"] and saw["box"] == "One\n" * 20 + "!"
+    assert left("acme") == ["One\n" * 20 + "!"]
+
+
 @pytest.mark.parametrize("scale", ["1", "1.5"])
 def test_nothing_is_cut_off_at_any_size_of_a_screen(scale):
     saw = at_the_window("shows_all", scale)

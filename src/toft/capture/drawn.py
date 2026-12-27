@@ -15,12 +15,11 @@ import tkinter as tk
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, font
+from tkinter import font
 from typing import Any
 
 from toft.capture import clipboard, windows
 from toft.capture.levels import Level
-from toft.capture.shortcut import ICON
 from toft.capture.thoughts import File
 from toft.capture.window import Saved, View, Window
 from toft.capture.words import KEEP_OPEN, KINDS, Why, visible
@@ -142,10 +141,12 @@ class Drawn:
         self._shown: dict[str, object] = {}  # what each row was drawn from
         self._rows: dict[str, tk.Frame] = {}
         self._is_pasting = False
+        self._high = 0
         root.withdraw()
         root.title(TITLE)
         root.configure(bg=WHITE)
         root.resizable(False, False)
+        root.tk_strictMotif(True)  # else Ctrl+K cuts a line and Ctrl+D a letter, as in Emacs
         root.protocol("WM_DELETE_WINDOW", self._close)
         root.bind_class(KEYS, "<Escape>", lambda _: self._do(self._window.close))
         root.bind_class(KEYS, "<Control-Return>", lambda _: self._do(self._window.save))
@@ -270,6 +271,8 @@ class Drawn:
         self._box.focus_set()
 
     def choose_file(self) -> None:
+        from tkinter import filedialog  # when it is wanted: the window has to be there at once
+
         path = filedialog.askopenfilename(parent=self.root, title="toft: a file to capture")
         self._box.focus_set()
         if path:
@@ -293,12 +296,23 @@ class Drawn:
     def _to_place(self) -> None:
         self.root.update_idletasks()
         width = self.px(WIDTH)
-        area = windows.area_in_front() or windows.Area(
-            0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        )
+        area = windows.area_at() or self._whole_screen()
         left = area.left + max(0, (area.right - area.left - width) // 2)
         top = area.top + (area.bottom - area.top) // 6
         self.root.geometry(f"+{left}+{top}")
+
+    def _whole_screen(self) -> windows.Area:
+        return windows.Area(0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight())
+
+    def _stay_on_screen(self) -> None:
+        """Go up as far as its lower end, where Capture is, would be below the screen."""
+        if self.root.state() != "normal":
+            return
+        area = windows.area_at(self.root.winfo_id()) or self._whole_screen()
+        over = self.root.winfo_rooty() + self.root.winfo_height() - area.bottom
+        if over > 0:
+            top = max(area.top, self.root.winfo_y() - over)
+            self.root.geometry(f"+{self.root.winfo_x()}+{top}")
 
     def end(self) -> None:
         self.root.quit()
@@ -379,7 +393,12 @@ class Drawn:
         return "break" if is_undo and self._window.undo() else None
 
     def _moved(self, event: Any) -> None:
-        if event.widget is self.root and not self._fixed:
+        if event.widget is not self.root:
+            return
+        if event.height != self._high:  # and not when its user moves it
+            self._high = event.height
+            self.root.after_idle(self._stay_on_screen)
+        if not self._fixed:
             scale = windows.scale_at(self.root.winfo_id())
             if scale is not None and scale != self.scale:
                 self.root.after_idle(self._resized, scale)
@@ -392,9 +411,11 @@ class Drawn:
         self._all.destroy()
         self._build(text)
         self._box.mark_set("insert", at)
-        self._box.focus_set()
         if self._view is not None:
             self.draw(self._view)
+        # Tk gives the keys to nothing that is not there yet: what is typed now would be lost
+        self.root.update_idletasks()
+        self._box.focus_set()
 
     # -- its rows --------------------------------------------------------------------------------
 
@@ -684,7 +705,7 @@ def _letter(event: Any) -> str:
 
 def _signs(root: tk.Misc) -> list[tk.PhotoImage]:
     """toft's own sign in each size that its icon has, for the title bar and the taskbar."""
-    held = ICON.read_bytes()
+    held = windows.ICON.read_bytes()
     (count,) = struct.unpack_from("<H", held, 4)
     places = [struct.unpack_from("<II", held, 6 + 16 * n + 8) for n in range(count)]
     return [tk.PhotoImage(master=root, data=held[at : at + size]) for size, at in places]

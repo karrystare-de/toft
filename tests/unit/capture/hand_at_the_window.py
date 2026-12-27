@@ -168,7 +168,8 @@ def goes_on_typing(hand: Hand) -> Iterator[Until]:
     yield lambda: hand.box == "Two" and hand.says("Capture Ctrl Enter")
     hand.press("ctrl+enter")
     yield lambda: hand.says("Note: Two")
-    yield lambda: not hand.says("Note: Two")
+    # small above the next one, with Undo
+    yield lambda: hand.says("Saved to acme’s Inbox: Note: Two") and hand.says("Capture Ctrl Enter")
     hand.saw["box"] = hand.box
     hand.press("esc")
 
@@ -220,6 +221,34 @@ def says_its_own_error(hand: Hand) -> Iterator[Until]:
     hand.press("esc")
 
 
+def ctrl_c_in_its_terminal(hand: Hand) -> Iterator[Until]:
+    def comes() -> None:
+        raise KeyboardInterrupt
+
+    hand.type("One")
+    yield lambda: hand.box == "One"
+    hand.root.after(0, comes)
+
+
+def goes_to_another_screen(hand: Hand) -> Iterator[Until]:
+    """One that wants things twice as large, and is low: all of it is drawn again, and fits."""
+    text = "One\n" * 20
+    hand.type(text)
+    yield lambda: hand.box == text
+    before = hand.words()
+    area = drawn.windows.Area(0, 0, 4000, 1000)
+    drawn.windows.scale_at = lambda _: 2.0  # type: ignore[assignment]
+    drawn.windows.area_at = lambda _=None: area  # type: ignore[assignment]
+    hand.screen._fixed = False
+    hand.root.geometry("+20+300")
+    yield lambda: hand.screen.scale == 2.0
+    hand.type("!")  # at once
+    yield lambda: hand.root.winfo_width() == 1040
+    yield lambda: hand.root.winfo_rooty() + hand.root.winfo_height() <= area.bottom
+    hand.saw |= {"same words": hand.words() == before, "box": hand.box}
+    hand.press("esc")
+
+
 def shows_all(hand: Hand) -> Iterator[Until]:
     """Each of its states, and whether any part of it is cut off."""
     window = hand.screen.window
@@ -262,7 +291,10 @@ def main(case: str, scale: float | None) -> None:
         hand = hands[0]
         if until is not None and not until():
             if time.monotonic() > by:
-                print("waited in vain; it says:", hand.words(), repr(hand.box), flush=True)
+                frame = getattr(steps, "gi_frame", None)
+                at = f"at line {frame.f_lineno}" if frame else "at its start"
+                print("waited in vain", at, "of", case, hand.root.geometry(), hand.screen.scale)
+                print("it says:", hand.words(), repr(hand.box), flush=True)
                 os._exit(3)
             hand.root.after(10, step, until, by)
         elif (until := next(steps, None)) is not None:

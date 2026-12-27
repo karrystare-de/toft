@@ -77,11 +77,20 @@ def _show(home: Path, asked: str | None, alone: one.One) -> None:
         root.update()
         worker.start()
         looks.soon()
-        root.mainloop()
+        _run_until_closed(root, window)
     finally:
         with contextlib.suppress(tk.TclError):
             root.destroy()
         worker.stop(END_S)
+
+
+def _run_until_closed(root: Any, window: Window) -> None:
+    while True:
+        try:
+            root.mainloop()
+            return
+        except KeyboardInterrupt:  # between two events; in one, `_failed` hears of it
+            root.after(0, window.close)
 
 
 def _look(worker: Worker, alone: one.One, again: Callable[[], None]) -> bool:

@@ -19,13 +19,13 @@ from pathlib import Path
 from subprocess import list2cmdline
 from typing import Any
 
+from toft.capture.windows import ICON
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 
 KEY = "Ctrl+Alt+J"  # the one that is offered
 REMOVE = "remove"
 NAME = "toft Quick capture"
-ICON = Path(__file__).with_name("toft.ico")
 _KEY = re.compile(r"(?:ctrl\s*\+\s*alt\s*\+\s*)?([a-z0-9])", re.IGNORECASE)
 _CTRL_ALT = 0x600  # HOTKEYF_CONTROL | HOTKEYF_ALT, of a shortcut's key
 _KEY_AT = 0x40  # where a shortcut's file has its key

@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import ctypes
 import sys
+from functools import cache
+from pathlib import Path
 from typing import Any, NamedTuple
 
 IS_WINDOWS = sys.platform == "win32"
 DOTS = 96  # to an inch, of a screen at 100 %
 _PER_MONITOR = -4  # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 _NEAREST = 2  # MONITOR_DEFAULTTONEAREST
+ICON = Path(__file__).with_name("toft.ico")
 APP = "toft.capture"  # its own place in the taskbar, not among Python's windows
 
 
@@ -23,6 +26,7 @@ class Area(NamedTuple):
     bottom: int
 
 
+@cache
 def _user32() -> Any:
     from ctypes import wintypes as w
 
@@ -51,8 +55,9 @@ def scale_at(window: int) -> float | None:
     return dots / DOTS if dots else None
 
 
-def area_in_front() -> Area | None:
-    """The screen on which its user works: that of the program in front, without the taskbar."""
+def area_at(window: int | None = None) -> Area | None:
+    """The screen that `window` is on, without the taskbar; with none, the one on which its user
+    works: that of the program in front."""
     if not IS_WINDOWS:
         return None
     from ctypes import wintypes as w
@@ -62,7 +67,7 @@ def area_in_front() -> Area | None:
 
     user32 = _user32()
     info = Info(size=ctypes.sizeof(Info))
-    monitor = user32.MonitorFromWindow(user32.GetForegroundWindow(), _NEAREST)
+    monitor = user32.MonitorFromWindow(window or user32.GetForegroundWindow(), _NEAREST)
     if not user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
         return None
     return Area(info.work.left, info.work.top, info.work.right, info.work.bottom)
