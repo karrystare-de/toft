@@ -1436,8 +1436,8 @@ function and says how variables work. No number is rounded to the type of anothe
 `case` keep each one's digits or fail with `VALUE_NOT_TAKEN`, and a comparison tells 1.2350 from 1.24
 (see [Numbers of two types](../../src/toft/core/README.md#numbers-of-two-types)). `json_get` takes a
 value out of JSON with every digit, `parse_json` reads the whole with every digit, `to_json` writes
-what is JSON already with every digit, and a text that is no JSON fails the step with the number of
-such rows, unless a `case` guards it (see
+what is JSON already with every digit, and a text that is no JSON, or a NaN or an infinite number that
+`to_json` is given, fails the step with the number of such rows, unless a `case` guards it (see
 [JSON in a text](../../src/toft/core/README.md#json-in-a-text)).
 The step `json_flatten` goes on with nulls for such a row, and counts them.
 

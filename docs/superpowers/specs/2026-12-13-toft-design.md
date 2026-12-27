@@ -7022,6 +7022,12 @@ recorded run.
     stop pipelines that lose nothing. *Measured:* a million rows of 200 characters take 0.6 s, and
     took 0.3 s; 5.5 s when each has a number that would lose digits. In lists of ten, 3 s, and took
     0.8 s; 17 s with such numbers.
+  - **A NaN or an infinite number is no JSON** *(call, 2026-12-27)*: DuckDB's `to_json` writes `NaN` and
+    `Infinity`, which toft's own `parse_json` and other readers refuse. `to_json`, and `json_get` and
+    `parse_json` of a value that is no text, fail with `JSON_INVALID` and the number of rows, and
+    `json_valid` of such a value is false, so the same `case` guards all four. The files that toft
+    writes and its contracts refuse them too. *Rejected:* null: an expression can't warn, so a value
+    would go without a word. *Rejected:* a text, `"NaN"`: another type in the same column.
   - **Toft's own SQL raises them** with DuckDB's `error('...')`, and `Compiled.raises` lists
     what it may raise, so `sql_error` keeps those words and no others: a query a person wrote can
     raise any text, a row's value too.

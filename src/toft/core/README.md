@@ -1011,7 +1011,8 @@ between its parts, and `1.50` as `1.5`.
 - **A text that is no JSON** ends the step or the rule with `JSON_INVALID`, as for `json_get`, and is
   guarded in the same way: `case(json_valid(body), parse_json(body))`.
 - **A key that an object has twice** stays there twice: nothing is taken, so nothing is lost.
-- **Of a value that is no text,** such as a struct, it reads the JSON that `to_json` makes.
+- **Of a value that is no text,** such as a struct, it reads the JSON that `to_json` makes, and
+  refuses what that refuses.
 - **To take one value** `json_get(body, '$.a')` is enough, with no `parse_json` in it.
 - **What it costs:** some 0.2 s more for a million rows of 200 characters, and about 1 s more for each
   million numbers of 16 signs or more in them, or 2 s where such a number would lose digits. So 16,000
@@ -1024,11 +1025,16 @@ between its parts, and `1.50` as `1.5`.
   what `parse_json` gives, a column of the type JSON, and a list, a struct or a map that holds one.
   DuckDB reads such a value again, so its `to_json` gives `19.99` for `19.990000000000000000001`.
   Here too only a number that would lose digits is written in another way than DuckDB's.
-- **A NaN or an infinite number** in a DOUBLE comes out as DuckDB writes it, `NaN` or `Infinity`. That
-  is no JSON, so another program may refuse it, and `json_valid` of the struct or the list it is in
-  does not find it. Leave it out before: an error or a null here would change what pipelines write.
-- **What it costs** is nothing for a value with no JSON in it. For one that is JSON it is what
-  `parse_json` costs, and for JSON in a list up to five times that.
+- **A NaN or an infinite number** ends the step or the rule with `JSON_INVALID`, and the error says how
+  many rows have one: JSON has no way to say either, and what reads the text next would refuse it. So
+  it is in `to_json`, and in `json_get` and `parse_json` of a value that is no text, however deep the
+  number stands in a list, a struct or a map. `json_valid` of such a value is false, so
+  `case(json_valid(s), to_json(s))` is null for it, and `not json_valid(s)` finds the rows. DuckDB's own
+  `to_json`, in a step in SQL, writes `NaN` and `Infinity`.
+- **What it costs** is nothing for a value with no JSON and no FLOAT or DOUBLE in it. With one of
+  these it is some 0.1 s more for a million numbers, 0.2 s for a million rows of 200 characters, and
+  twice the time for long lists of them. For one that is JSON it is what `parse_json` costs, and for
+  JSON in a list up to five times that.
 
 ### Numbers of two types
 

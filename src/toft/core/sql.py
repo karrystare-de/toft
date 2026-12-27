@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 import weakref
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
@@ -1306,12 +1306,28 @@ def json_whole(text: str, item: str, *, broken: str = "") -> str:
     return f"list_transform([{read}], lambda {value}: CASE {kept} ELSE {value} END)[1]"
 
 
+def json_not_finite(text: str) -> str:
+    """The SQL of whether a number in the JSON `text`, which DuckDB wrote itself (`to_json`), is a
+    NaN or an infinite one: it writes both, and no JSON has them."""
+    return f"CASE WHEN {_matches(text, _MAY_BE_LAX)} THEN {_matches(text, _LAX)} ELSE false END"
+
+
 def holds_json(type_: str) -> bool:
     """Whether a value of the DuckDB type `type_` is JSON, or a list, a struct or a map with JSON in
     it: DuckDB's `to_json` reads that again, and rounds. A map's keys it writes as texts."""
+    return _holds(type_, {"JSON"})
+
+
+def may_be_not_finite(type_: str) -> bool:
+    """Whether a value of the DuckDB type `type_` may be, or hold, a NaN or an infinite number,
+    which `to_json` writes as a number: JSON that DuckDB made of one has it too."""
+    return _holds(type_, {"JSON", *FLOATS})
+
+
+def _holds(type_: str, wanted: Collection[str]) -> bool:
     kind, held = _inside(type_)
     values = [held["value"]] if kind == "MAP" else [*held.values()]
-    return type_ == "JSON" or any(map(holds_json, values))
+    return type_ in wanted or any(_holds(value, wanted) for value in values)
 
 
 def json_written(value: str, type_: str, item: str) -> str:
