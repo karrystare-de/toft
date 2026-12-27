@@ -24,7 +24,6 @@ from toft.core.tenant import toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.dispatch.handler import without_child_run
 from toft.session import Session
-from toft.storage import projects
 from toft.testing import act_before, add_profile, failed, inline_session, ok, tenant_command
 
 from .test_history import holding
@@ -33,8 +32,7 @@ TENANT = "kestrelco"
 
 
 @pytest.fixture
-def s(monkeypatch) -> Iterator[Session]:
-    monkeypatch.setattr(projects, "find_uv", lambda: "uv")
+def s() -> Iterator[Session]:
     tenant_command("tenant.create", name=TENANT)
     with inline_session(TENANT) as session:
         yield session

@@ -1,7 +1,7 @@
 """The CI split: `pytest --part I/N` runs only the test files of part I of N, dealt whole by
-their stored times (`tests/durations.json`), so CI can spread one run over N runners; a file
-longer than a part's share has its tests dealt one by one over every part. The parts must
-cover the suite exactly once. Ported from debox (1291f13: conftest.py and
+their stored times on the system it runs on (`tests/durations.json`), so CI can spread one run over
+N runners; a file longer than a part's share has its tests dealt one by one over every part. The
+parts must cover the suite exactly once. Ported from debox (1291f13: conftest.py and
 tests/unit/core/test_ci_split.py)."""
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[3]
+SYSTEMS = ("darwin", "linux", "win32")  # `sys.platform` on each of CI's
 NEW = "tests/unit/brand_new/test_brand_new.py"
 
 _spec = importlib.util.spec_from_file_location("root_conftest", ROOT / "conftest.py")
@@ -44,8 +45,8 @@ def _sizes() -> dict[str, int]:
     return root_conftest.file_sizes(ROOT, ["tests", "plugins"])
 
 
-def _stored() -> dict[str, float]:
-    return root_conftest.read_durations(ROOT)
+def _stored(system: str = "linux") -> dict[str, float]:
+    return root_conftest.read_durations(ROOT, system)
 
 
 def _totals(seconds: dict[str, float], count: int) -> list[float]:
@@ -57,16 +58,23 @@ def _totals(seconds: dict[str, float], count: int) -> list[float]:
     return totals
 
 
-def test_the_stored_times_name_test_files_by_their_path_from_the_root():
-    stored = _stored()
+def test_the_stored_times_are_of_cis_systems():
+    kept = json.loads((ROOT / "tests" / "durations.json").read_text(encoding="utf-8"))
+    assert tuple(kept) == SYSTEMS
+
+
+@pytest.mark.parametrize("system", SYSTEMS)
+def test_the_stored_times_name_test_files_by_their_path_from_the_root(system):
+    stored = _stored(system)
     assert stored, "tests/durations.json is missing or empty: see README.md to refresh it"
     assert all(f.startswith(("tests/", "plugins/")) and f.endswith(".py") for f in stored)
     assert all("\\" not in f and s >= 0.0 for f, s in stored.items())
 
 
-@pytest.mark.parametrize("count", range(1, 13))
-def test_every_test_file_of_the_repo_gets_one_part_and_every_part_gets_files(count):
-    dealt = deal(with_new(_stored(), _sizes()), count)
+@pytest.mark.parametrize("system", SYSTEMS)
+@pytest.mark.parametrize("count", range(1, 14))
+def test_every_test_file_of_the_repo_gets_one_part_and_every_part_gets_files(count, system):
+    dealt = deal(with_new(_stored(system), _sizes()), count)
     assert sorted(dealt) == _repo_test_files()
     parts = list(dealt.values())
     assert all(1 <= part <= count or part == SPREAD for part in parts)
@@ -180,9 +188,10 @@ def test_a_spread_files_tests_are_dealt_by_their_id_and_a_whole_files_go_togethe
     assert new == {part_of("tests/new.py", dealt, 3)}
 
 
+@pytest.mark.parametrize("system", SYSTEMS)
 @pytest.mark.parametrize("count", [2, 3, 4])
-def test_the_stored_times_split_the_repo_evenly(count):
-    stored = _stored()
+def test_the_stored_times_split_the_repo_evenly(count, system):
+    stored = _stored(system)
     totals = _totals(stored, count)
     assert max(totals) - min(totals) <= max(stored.values())
 
@@ -203,13 +212,19 @@ TWO_TESTS = "def test_a():\n    pass\n\n\ndef test_b():\n    pass\n"
 FILES = [f"test_f{i}.py" for i in range(6)]
 
 
+def _store(pytester: pytest.Pytester, times: dict[str, float], **others: dict[str, float]) -> None:
+    """The stored times of this system, and of `others`."""
+    text = json.dumps({**others, sys.platform: times})
+    (pytester.path / "tests" / "durations.json").write_text(text, encoding="utf-8")
+
+
 def _suite(pytester: pytest.Pytester, files: int = 6) -> None:
     """Six two-test files; four have a stored time and two are new."""
     pytester.makeconftest((ROOT / "conftest.py").read_text(encoding="utf-8"))
     pytester.makepyfile(**{f"test_f{i}": TWO_TESTS for i in range(files)})
     times = {f: float(10 - i) for i, f in enumerate(FILES[:4])}
     (pytester.path / "tests").mkdir()
-    (pytester.path / "tests" / "durations.json").write_text(json.dumps(times), encoding="utf-8")
+    _store(pytester, times)
 
 
 def _run(pytester: pytest.Pytester, *args: str) -> pytest.RunResult:
@@ -247,8 +262,8 @@ def test_new_files_are_dealt_by_their_size_in_a_run(pytester):
     new = [f"test_new_{i}" for i in range(4)]
     pytester.makepyfile(**dict.fromkeys(new, TWO_TESTS))
     pytester.makepyfile(test_old=TWO_TESTS + "# " + "x" * (len(TWO_TESTS) * 5 // 2))
-    durations = pytester.mkdir("tests") / "durations.json"
-    durations.write_text(json.dumps({"test_old.py": 30.0}), encoding="utf-8")
+    pytester.mkdir("tests")
+    _store(pytester, {"test_old.py": 30.0})
     parts = [_collected(pytester, "--part", f"{i}/2") for i in (1, 2)]
     files = [sorted({test.split("::")[0] for test in part}) for part in parts]
     assert sorted(files) == [[f"{f}.py" for f in new], ["test_old.py"]]
@@ -258,8 +273,7 @@ def test_a_long_files_tests_are_shared_by_the_parts_exactly_once(pytester):
     _suite(pytester)
     many = "\n\n".join(f"def test_{i}():\n    pass\n" for i in range(30))
     pytester.makepyfile(test_long=many)
-    times = {f: 1.0 for f in FILES[:4]} | {"test_long.py": 100.0}
-    (pytester.path / "tests" / "durations.json").write_text(json.dumps(times), encoding="utf-8")
+    _store(pytester, {f: 1.0 for f in FILES[:4]} | {"test_long.py": 100.0})
     everything = _collected(pytester)
     parts = [_collected(pytester, "--part", f"{i}/3") for i in (1, 2, 3)]
     assert sorted(test for part in parts for test in part) == sorted(everything)
@@ -271,10 +285,28 @@ def test_a_long_files_tests_are_shared_by_the_parts_exactly_once(pytester):
         }
 
 
+def test_a_run_deals_by_the_times_of_its_own_system(pytester):
+    """What starts programs or waits on the disk takes far longer on one system than on another:
+    one time for all three put the longest files of macOS into one part."""
+    _suite(pytester)
+    longest_elsewhere = {f: float(i) for i, f in enumerate(FILES)}
+    _store(pytester, dict.fromkeys(FILES, 1.0) | {"test_f0.py": 5.0}, plan9=longest_elsewhere)
+    parts = [{t.split("::")[0] for t in _collected(pytester, "--part", f"{i}/2")} for i in (1, 2)]
+    assert sorted(parts, key=len) == [{"test_f0.py"}, set(FILES[1:])]
+
+
+def test_a_system_with_no_times_yet_deals_the_files_by_their_size(pytester):
+    _suite(pytester)
+    text = json.dumps({"plan9": {"test_f0.py": 99.0}})
+    (pytester.path / "tests" / "durations.json").write_text(text, encoding="utf-8")
+    parts = [_collected(pytester, "--part", f"{i}/2") for i in (1, 2)]
+    assert [len(part) for part in parts] == [6, 6]
+
+
 def test_a_run_deals_as_its_system_does(pytester):
     _suite(pytester)
     sizes = {f.name: f.stat().st_size for f in pytester.path.glob("test_*.py")}
-    stored = root_conftest.read_durations(pytester.path)
+    stored = root_conftest.read_durations(pytester.path, sys.platform)
     dealt = deal(with_new(stored, sizes), 2, *root_conftest.beside(sys.platform))
     for index in (1, 2):
         files = {test.split("::")[0] for test in _collected(pytester, "--part", f"{index}/2")}
@@ -299,7 +331,7 @@ def test_a_part_does_not_import_another_parts_files(pytester):
     _suite(pytester)
     pytester.makepyfile(test_boom="raise RuntimeError('imported')\n")
     sizes = {f.name: f.stat().st_size for f in pytester.path.glob("test_*.py")}
-    stored = root_conftest.read_durations(pytester.path)
+    stored = root_conftest.read_durations(pytester.path, sys.platform)
     boom = deal(with_new(stored, sizes), 3, *root_conftest.beside(sys.platform))["test_boom.py"]
     for index in {1, 2, 3} - {boom}:
         assert len(_collected(pytester, "--part", f"{index}/3")) > 0  # no collection error
@@ -335,10 +367,14 @@ def test_a_bad_part_says_how_to_write_one(pytester, value):
 def test_store_durations_records_the_files_that_ran(pytester):
     _suite(pytester, files=2)
     durations = pytester.path / "tests" / "durations.json"
-    durations.write_text(json.dumps({"test_f0.py": 99.0, "gone/test_old.py": 5.0}))
+    _store(pytester, {"test_f0.py": 99.0, "gone/test_old.py": 5.0}, plan9={"test_f1.py": 77.0})
     result = _run(pytester, "--store-durations", "test_f1.py")
     assert result.ret == pytest.ExitCode.OK
-    stored = json.loads(durations.read_text(encoding="utf-8"))
+    kept = json.loads(durations.read_text(encoding="utf-8"))
+    assert kept.pop("plan9") == {
+        "test_f1.py": 77.0
+    }  # another system's: this run knows nothing of it
+    (stored,) = kept.values()
     # a file that ran is measured, one that did not keeps its time, a deleted one is dropped
     assert sorted(stored) == ["test_f0.py", "test_f1.py"]
     assert stored["test_f0.py"] == 99.0
@@ -351,8 +387,7 @@ def test_store_durations_under_xdist_records_every_workers_files(pytester):
     _suite(pytester)
     result = pytester.runpytest_inprocess("-n", "2", "--store-durations")
     assert result.ret == pytest.ExitCode.OK, result.stdout.str()
-    stored = json.loads((pytester.path / "tests" / "durations.json").read_text(encoding="utf-8"))
-    assert sorted(stored) == FILES
+    assert sorted(root_conftest.read_durations(pytester.path, sys.platform)) == FILES
 
 
 @pytest.mark.parametrize("xdist", [["-p", "no:xdist"], ["-n", "2"]], ids=["alone", "xdist"])
@@ -369,9 +404,8 @@ def test_a_part_in_ci_prints_how_long_each_file_took(pytester, monkeypatch, xdis
     times = refresh_durations.file_times("\n".join(lines[began + 1 : ended]))
     assert set(times) == mine and len(times) == ended - began - 1
     assert list(times.values()) == sorted(times.values(), reverse=True)
-    assert json.loads((pytester.path / "tests" / "durations.json").read_text("utf-8")).keys() == {
-        *FILES[:4]
-    }  # it stores nothing
+    stored = root_conftest.read_durations(pytester.path, sys.platform)
+    assert sorted(stored) == FILES[:4]  # it stores nothing
 
 
 @pytest.mark.parametrize("args", [["--part", "1/2"], []], ids=["on your computer", "no part"])
