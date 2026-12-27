@@ -66,8 +66,9 @@ address for good, stop the console and delete `console.json`.
   - *Archived tenants* stand under **More**, with the day they were archived. Their keys and Ctrl+K
     open them too, and the one you are in stands in the row.
 - **Times.** A moment is written one way on every page: `today 09:58`, `yesterday 17:52`, `24 Dec 06:30`,
-  and `24 Dec 2025` of another year. Rest the mouse on it for the whole of it, with its seconds. They stand
-  on the page of a run alone. The clock is your computer's.
+  and `24 Dec 2025` when it is of another year and half a year away or more. Rest the mouse on it for the
+  whole of it, with its seconds. They stand on the page of a run alone. What goes on says how long
+  (`began today 15:29, for 3h07m`), and an open session what it has left. The clock is your computer's.
 - **Ctrl+K**, on every page, opens any artifact, screen or other level by part of its name, any
   document by the words of its text, and any operation. What a name matches comes first; of the
   eight it shows, at least four are for texts that match, each with the words around them. When one

@@ -706,15 +706,15 @@ def test_the_console_says_it_in_the_same_words():
         return at and datetime.fromisoformat(at).astimezone(UTC).isoformat()
 
     told = json.loads(CASES.read_text("utf-8"))
-    now, states, kinds = datetime.fromisoformat(moment(told["now"])), set(), set()
+    states, kinds = set(), set()
     for case in told["cases"]:
-        given = case["inputs"]
+        given, now = case["inputs"], moment(case.get("now", told["now"]))
         newer = [NewerTable(table=t["table"], at=moment(t["at"])) for t in given.pop("newer", [])]
         unknown = [Source(**{**one, "kind": SourceKind(one["kind"])})
                    for one in given.pop("not_known", [])]  # fmt: skip
         given |= {"state": InputState(given["state"]), "after": tuple(given.get("after", ()))}
         inputs = Inputs(**given, newer=tuple(newer), not_known=tuple(unknown))
-        assert in_words(inputs, now) == case["said"]
+        assert in_words(inputs, datetime.fromisoformat(now)) == case["said"]
         states.add(inputs.state)
         kinds |= {one.kind for one in unknown}
     assert (states, kinds) == (set(InputState), set(SourceKind))  # each of them has words

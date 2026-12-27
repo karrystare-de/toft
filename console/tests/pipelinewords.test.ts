@@ -207,10 +207,10 @@ describe('what is newer than a pipeline’s last good run read', () => {
   })
   it('is said in the same words as `toft pipeline list` says it', () => { // the server's test reads the same cases
     const moment = (at: string | null) => at && new Date(at).toISOString() // of the clock of who reads them
-    for (const { said, inputs: given } of cases.cases) {
+    for (const { said, inputs: given, now = cases.now } of cases.cases) {
       const { newer = [], ...rest } = given as Partial<Inputs>
       const told = inputsOf(inputs(given.state, { ...rest, newer: newer.map(({ table, at }) => ({ table, at: moment(at) })) }))
-      expect(plainly(told.map(({ text }) => text).join('. '), new Date(cases.now)).replaceAll('’', "'")).toBe(said)
+      expect(plainly(told.map(({ text }) => text).join('. '), new Date(now)).replaceAll('’', "'")).toBe(said)
     }
     expect(cases.cases.length).toBeGreaterThan(10)
   })

@@ -810,6 +810,8 @@ it('leads from a section to its place in the text, and says which are written', 
   expect(state('Decision')).toContain('written')
   expect(state('Options')).toContain('empty')
   expect(state('Diagrams')).toContain('not in the text')
+  const ticked = page.all('.design-section').filter((one) => one.querySelector('.icon')).map((one) => one.className)
+  expect([new Set(ticked), page.all('.design-section.is-written').length]).toEqual([new Set(['design-section is-written']), ticked.length])
   await page.click(page.the('.design-section button', 'Decision'))
   const { doc, selection } = editor(page).state
   expect(doc.lineAt(selection.main.head).text).toBe('## Decision')

@@ -11,6 +11,7 @@ import { labelOf, pageIn } from '../../levels'
 import { attempt, changed } from '../../notices'
 import { usePoll } from '../../poll'
 import { fileName, visible } from '../../text'
+import { leftUntil } from '../../time'
 import { takenBack, type Told } from '../../undos'
 import { openedBy } from '../runs/filters'
 import FinishBox from '../runs/FinishBox.vue'
@@ -71,7 +72,7 @@ defineExpose({ focus })
           <dt>Tenant</dt><dd>{{ visible(session.tenant ?? '–') }}</dd>
           <dt>Environment</dt><dd>{{ visible(session.environment ?? '–') }}</dd>
           <dt>Last call</dt><dd><TimeOf :at="session.last_call_at" /></dd>
-          <dt>Expires</dt><dd><template v-if="session.expired">expired </template><TimeOf :at="session.expires_at" /></dd>
+          <dt>Expires</dt><dd><template v-if="session.expired">expired </template><TimeOf :at="session.expires_at" /><template v-if="!session.expired && leftUntil(session.expires_at)">, {{ leftUntil(session.expires_at) }}</template></dd>
         </dl>
         <JobCard v-for="job in jobs" :key="job.run_id" :level="level" :job="job" :now="now" :keyed="job === running[0]" @changed="ask" />
         <p v-if="beside?.more" class="muted small">These are its {{ jobs.length }} newest. The others are in Runs and jobs.</p>

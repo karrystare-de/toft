@@ -129,7 +129,7 @@ A part has five minutes, and should stay well under 200 seconds on a slow runner
 | `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A value that no filter in the address changes is given with `always`, or going back after a change of filters loses it. A list's rows are kept by `useList`. |
 | `src/title.ts` | `useTitle`: the page's name, once it is known, for the browser's title and its tab. |
 | `src/counts.ts` | What `runs.counts` says, and a filter's choices with how many each leaves. |
-| `src/time.ts` | A moment, in the reader's own time: `when` writes it for all pages, `wholeMoment` is what its hover says, `midnight` is today, and `lasted` is a length (`1 min 20 s`). A page shows one with `TimeOf`: see "A moment has one form" below. |
+| `src/time.ts` | A moment, in the reader's own time: `when` writes it for all pages, `wholeMoment` is what its hover says, `midnight` is today, and `lasted` is a length (`1m20s`). `soFar` (`3h07m`) and `leftUntil` (`34m left`) go on by the page’s one clock, `followClock`. A page shows one with `TimeOf`: see "A moment has one form" below. |
 | `src/days.ts` | A day (`2026-12-24`) without a time, as a task is due on one: how near it is in words, its week, and the days after it. |
 | `src/changes.ts` | `useChanges`: a page's changes, one at a time, each with its Undo. `change` does nothing while one is made, so that a second press is none; `changeOf` does so for one thing of several, as a row is, and has two presses on two things be two (a button in each row takes it, with `makingOf` of its row, and its list gets a line in `tests/two-rows.test.ts`); `inTurn` waits for it, for what was typed or set down. What the notice says may come from the answer, and `refused` shows a refusal where it belongs, such as on its field. A page that says more than that of a change takes `attempt` and `changed` (`src/notices.ts`), and `useOneAtATime` (with `aloneOf` for a row) or `useInTurn`: a second press that means something else, such as another stage, is taken after the first, and shows at once. |
 | `src/copy.ts` | `copyText`: put a text on the clipboard, or say why the browser did not. |
@@ -274,8 +274,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 
 - **A colour is taken by its name**, `var(--bad)`, from `src/colours.css`. `tests/colours.test.ts` refuses
   one that is written out anywhere else in `src/` and `public/`, says the file and the line, and refuses a name that nobody
-  gave, or that nobody uses. Take the name by what it says, as stands beside each: an error is `--bad`, on
-  `--bad-soft` in a pill and on `--bad-paper` in a box; `--picked` is what is picked, `--tint` the row under
+  gave, also as a text in a script (`'--kind-blue'`), or that nobody uses. Take the name by what it says, as
+  stands beside each: an error is `--bad`, on `--bad-soft` in a pill and on `--bad-paper` in a box; `--picked` is what is picked, `--tint` the row under
   the mouse. White text stands on `--fill`, `--fill-bad`, `--ink` or `--notice`, each with its own `--on-…`,
   never on `--accent` or `--bad`: those are text and signs, which get light in a dark look. A colour that says
   something new gets a new name there. `transparent`, `currentcolor` and the system's own (`Highlight`) are
@@ -288,13 +288,14 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   row is says `LevelDot`: Personal's has a lock and its name in a tenant, or with `said` the lock alone, where the
   words beside it have the name (`personal:orders`). `SavedSign` says whether what was typed is kept.
 - **A moment has one form**: `today 09:58`, `yesterday 17:52`, `tomorrow 08:00`, `24 Dec 06:30`, and `24 Dec 2025`
-  of another year, with the whole of it on hover, seconds too. `<TimeOf :at="run.started_at" />` shows one.
+  when it is of another year and half a year away or more, with the whole of it on hover, seconds too. `<TimeOf :at="run.started_at" />` shows one.
   Within a sentence that a function makes, put it there with `timed(at)` and show the sentence with
   `<TimedWords :text="said" />`, so that each has its own hover. Only a run's page shows seconds (`exact`).
-  "3 min ago" is no form of it: it gets wrong while it is looked at, and two of them are hard to compare. Not
+  "3 min ago" is no form of it: it gets wrong while it is looked at, and two of them are hard to compare. What
+  goes on says how long beside it, `for {{ soFar(run.started_at) }}`, and what ends soon what is left (`leftUntil`). Not
   meant are a day without a time (`days.ts`), a length, and a time that was planned, as in the schedule.
-  `tests/times.test.ts` and `tests/everykey.test.ts` look at every page, and say which text is not so. At midnight
-  `followDay` has all of them written again.
+  `tests/times.test.ts` and `tests/everykey.test.ts` look at every page, and say which text is not so. `followClock`
+  has all of them written again at midnight, and the lengths every ten seconds.
 - **A button is a `KeyButton`**, and shows its key. It names its act, never a key: `act="rename"` has
   F2 from `src/acts.ts`, the one place where keys stand, so one act has one key on every screen. A
   button in every row is `alike` and has none, or `in-row="tomorrow"`: the key of that act presses the

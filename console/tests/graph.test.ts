@@ -3,6 +3,7 @@
 import type { Core } from 'cytoscape'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Failure } from '../src/api'
+import { valueOf } from '../src/colours'
 import { place, type Point } from '../src/graph/layout'
 import { litOf } from '../src/graph/lit'
 import { giveNames, valueIn } from './coloured'
@@ -229,6 +230,21 @@ describe('the drawing', () => {
     expect(show()[0]).toBe('#c8cbd2')
     names.remove()
     drawn.close()
+  })
+  it('has its colours too where the system puts its own in place of a page’s (Windows’ contrast themes)', async () => {
+    const names = giveNames()
+    const real = window.getComputedStyle.bind(window)
+    // as a browser does there: what an element computes is the system's, unless it keeps its own
+    const forced = (is: CSSStyleDeclaration) => Object.create(is, { color: { value: 'rgb(255, 255, 255)' }, getPropertyValue: { value: (name: string) => is.getPropertyValue(name) } }) as CSSStyleDeclaration
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el) =>
+      ((el as HTMLElement).style.getPropertyValue('forced-color-adjust') === 'none' ? real(el) : forced(real(el))))
+    expect(['--ink', '--halo', '--kind-red'].map(valueOf)).toEqual(['--ink', '--halo', '--kind-red'].map((name) => valueIn('light', name)))
+    names.remove()
+  })
+  it('says which name nobody gave, and draws in no other colour instead', () => {
+    const names = giveNames()
+    expect(() => valueOf('--kind-rde')).toThrow('--kind-rde')
+    names.remove()
   })
   it('draws each with its shape, and an edge that says whose it is and what became of it', async () => {
     const { drawn, one, line } = await draw()

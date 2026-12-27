@@ -626,6 +626,7 @@ describe('beside it', () => {
     const page = await go('/l/acme/notebooks', levels({ on: ['acme'], jobs: { ...BESIDE, jobs: [] }, more: { [`POST ${at()}/sessions/${token}/finish`]: refused(409, 'SESSION_LIVE', 'it is open in a live process', 'Close it where it runs.') } }))
     await lab(page).says({ notebook: 'q3/orders.ipynb', unsaved: [] })
     expect(card(page, 'Jobs of this notebook').textContent).toMatch(/dev.*No jobs yet\./s)
+    expect(card(page, 'Jobs of this notebook').textContent).toMatch(/Expires(today|tomorrow) \d\d:00, 11h00m left/)
     await page.click(page.button('Finish session now'))
     const { textContent: asks } = page.the('[role=alertdialog]', '')
     expect(asks).toContain('Only a session whose process is gone is finished')

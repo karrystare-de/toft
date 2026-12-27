@@ -13,23 +13,21 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeptBox from '../../components/KeptBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
-import SavedSign from '../../components/SavedSign.vue'
+import SavedLine from '../../components/SavedLine.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
 import TimeOf from '../../components/TimeOf.vue'
-import TimedWords from '../../components/TimedWords.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { attempt, changed, heard, hide, notice, show, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { timed } from '../../time'
 import { changedSince, inPage } from '../../undos'
 import BindFields from './BindFields.vue'
 import type { Sent as Bind } from './binds'
 import { type Carried, carriedTo } from './carried'
 import { type Given, givenOf, holdValues, LAKES, remember, SIZES } from './given'
-import { SCRATCH, scratchOf } from './keeper'
+import { keptSaid, SCRATCH, scratchOf } from './keeper'
 import LastTexts from './LastTexts.vue'
 import OnWhat from './OnWhat.vue'
 import { onlyOf, place, put } from './puts'
@@ -79,14 +77,7 @@ const { failure: unread } = usePoll<{ typed: Typed }>({
   own: 'failure',
 })
 watch(unread, (is) => { if (is) given.value ??= givenOf(level, SCRATCH, null) }) // it can be typed on all the same
-const kept = computed<[look: 'good' | 'busy' | 'bad', said: string]>(() => {
-  const { phase, isPartly, keptAt } = keeper.state
-  if (fixed.value) return ['bad', 'Not kept']
-  if (phase === 'apart') return ['bad', 'Not kept']
-  if (phase === 'failing') return ['bad', isPartly ? 'Not all of it is kept' : 'Not kept']
-  if (phase !== 'kept') return ['busy', 'Typing…']
-  return ['good', keptAt && text.value ? `Kept, ${timed(keptAt)}` : 'Kept as you type']
-})
+const kept = computed(() => keptSaid(keeper.state, !!fixed.value, !!text.value))
 
 // -- what it runs on --------------------------------------------------------------------------
 
@@ -383,7 +374,7 @@ onBeforeUnmount(() => {
           <select aria-label="Rows at a time" :value="given.size" @change="setSize(Number(($event.target as HTMLSelectElement).value))"><option v-for="n in SIZES" :key="n" :value="n">{{ n }}</option></select>
         </label>
         <span class="scratch-acts">
-          <span class="save-line muted small" role="status"><SavedSign :look="kept[0]" /><TimedWords :text="kept[1]" /></span>
+          <SavedLine role="status" :look="kept[0]" :text="kept[1]" />
           <KeyButton act="keepVersion" :unavailable="whyNoName" @press="nameIt">Save as query…</KeyButton>
           <KeyButton act="doIt" look="main" :unavailable="whyNot ?? (starting ? 'It is being started' : null)" @press="run">{{ does }}</KeyButton>
         </span>

@@ -2,15 +2,15 @@
 // Whether what was typed is kept, in a line that is always there.
 import { computed } from 'vue'
 import { awayIn, isAwayNow } from '../../api'
-import SavedSign from '../../components/SavedSign.vue'
-import TimedWords from '../../components/TimedWords.vue'
+import SavedLine from '../../components/SavedLine.vue'
+import type { Look } from '../../components/SavedSign.vue'
 import { UNTAKEN } from '../../editor/load'
 import { timed } from '../../time'
 import type { Keeper } from './keeper'
 import type { Document } from './shapes'
 
 const props = defineProps<{ keeper: Keeper; document: Document; readOnly: boolean; elsewhere: boolean }>()
-const line = computed<[look: 'good' | 'busy' | 'bad', text: string]>(() => {
+const line = computed<[look: Look, text: string]>(() => {
   const { phase, failure, keptAt, latest, draft, untaken } = props.keeper.state
   if (untaken) return ['bad', UNTAKEN]
   if (phase === 'apart') return ['bad', failure ? 'Not saved yet: what you typed last is only on this page' : 'Not in the document: it was changed elsewhere']
@@ -29,5 +29,5 @@ const line = computed<[look: 'good' | 'busy' | 'bad', text: string]>(() => {
 </script>
 
 <template>
-  <span class="save-line muted small"><SavedSign :look="line[0]" /><TimedWords :text="line[1]" /></span>
+  <SavedLine :look="line[0]" :text="line[1]" />
 </template>

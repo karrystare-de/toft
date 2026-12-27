@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick } from 'vue'
 import TimedWords from '../src/components/TimedWords.vue'
 import TimeOf from '../src/components/TimeOf.vue'
-import { clockOf, followDay, midnight, plainly, timed, when, wholeMoment } from '../src/time'
+import { clockOf, followClock, leftUntil, midnight, plainly, soFar, timed, when, wholeMoment } from '../src/time'
 import { REAL } from './answers'
 import { later, open, settled } from './page'
 import { FURTHER, leave } from './states'
@@ -27,7 +27,7 @@ describe('the form of a moment', () => {
     ['2026-12-24T09:58:07', 'today 09:58'], ['2026-12-24T00:00:00', 'today 00:00'], ['2026-12-24T23:59:59', 'today 23:59'],
     ['2026-12-23T23:59:59', 'yesterday 23:59'], ['2026-12-23T00:00:00', 'yesterday 00:00'], ['2026-12-22T23:59:59', '22 Dec 23:59'],
     ['2026-12-25T00:00:00', 'tomorrow 00:00'], ['2026-12-26T00:00:00', '26 Dec 00:00'], ['2026-01-01T06:05:04', '1 Jan 06:05'],
-    ['2025-12-31T23:59:59', '31 Dec 2025'], ['2027-01-03T09:00:00', '3 Jan 2027'],
+    ['2025-12-31T23:59:59', '31 Dec 2025'], ['2027-01-03T09:00:00', '3 Jan 09:00'],
   ])('%s is %s', (at, said) => { expect(when(at)).toBe(said) })
   it('is the reader’s own, of a moment that the server says in UTC', () => {
     const at = new Date('2026-12-24T09:58:07')
@@ -36,6 +36,12 @@ describe('the form of a moment', () => {
   it('says yesterday and tomorrow over the turn of a year too', () => {
     expect(when('2025-12-31T23:59:00', new Date('2026-01-01T00:10:00'))).toBe('yesterday 23:59')
     expect(when('2026-01-01T00:10:00', new Date('2025-12-31T23:59:00'))).toBe('tomorrow 00:10')
+  })
+  it('has its year, and no time, when it is of another year and half a year away or more', () => {
+    const inJanuary = new Date('2027-01-02T09:00:00') // the runs of December keep their times
+    expect(['2026-12-27T17:52:09', '2026-07-04T00:00:00', '2026-07-03T23:59:59', '2025-12-27T17:52:09'].map((at) => when(at, inJanuary))).toEqual(['27 Dec 17:52', '4 Jul 00:00', '3 Jul 2026', '27 Dec 2025'])
+    expect(['2027-06-24T23:59:59', '2027-06-25T00:00:00'].map((at) => when(at))).toEqual(['24 Jun 23:59', '25 Jun 2027'])
+    expect([when('2026-12-27T17:52:09', inJanuary, true), when('2026-07-03T17:52:09', inJanuary, true)]).toEqual(['27 Dec 17:52:09', '3 Jul 2026 17:52:09'])
   })
   it('counts days and not hours, as one has 23 or 25 of them where the clocks change', () => {
     const [late, early] = [new Date(2026, 2, 28, 23, 30), new Date(2026, 2, 29, 23, 30)]
@@ -66,7 +72,7 @@ describe('a moment on a page', () => {
   })
   it('of today is one of yesterday once midnight is past, on a page that nobody touched', async () => {
     vi.setSystemTime(new Date('2026-12-24T23:59:50'))
-    const end = followDay()
+    const end = followClock()
     const place = shown(TimeOf, { at: '2026-12-24T23:58:00' })
     expect([place.textContent, midnight()]).toEqual(['today 23:58', '2026-12-24'])
     vi.advanceTimersByTime(20_000)
@@ -76,7 +82,7 @@ describe('a moment on a page', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
   it('is right as soon as a page that slept over midnight is looked at again', async () => {
-    const end = followDay()
+    const end = followClock()
     const place = shown(TimeOf, { at: '2026-12-24T09:58:00' })
     vi.setSystemTime(new Date('2026-12-25T08:00:00')) // no timer ran
     document.dispatchEvent(new Event('visibilitychange'))
@@ -86,10 +92,30 @@ describe('a moment on a page', () => {
   })
 })
 
+describe('what goes on', () => {
+  beforeEach(atNoon)
+  const LONG = '2026-12-24T08:52:18'
+  it('says how long, and an expiry what is left', () => {
+    expect([soFar(LONG), soFar('2026-12-24T11:58:55'), soFar('2026-12-24T12:00:03'), soFar(null)]).toEqual(['3h07m', '1m05s', '0s', '–']) // of two clocks one may be ahead
+    expect(['2026-12-24T23:59:30', '2026-12-24T12:34:10', '2026-12-24T12:00:40', '2026-12-24T11:59:00', '2026-12-27T14:05:00', null].map((at) => leftUntil(at)))
+      .toEqual(['11h59m left', '34m left', 'under a minute left', '', '74h05m left', ''])
+  })
+  it('goes on by the one clock of the page, and ends with it', async () => {
+    const end = followClock()
+    const place = shown({ render: () => h('p', `${soFar(LONG)}, ${leftUntil('2026-12-24T12:01:05')}`) }, {})
+    expect(place.textContent).toBe('3h07m, 1m left')
+    vi.advanceTimersByTime(30_000)
+    await nextTick()
+    expect(place.textContent).toBe('3h08m, under a minute left')
+    end()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
 it('what looks at the pages sees a moment that is written otherwise', () => {
   const looks = (html: string, exact?: boolean) => oddTimes(new DOMParser().parseFromString(html, 'text/html').body, exact).length
-  expect(['<p>3 min ago</p>', '<p>2026-12-24</p>', '<p title="2026-12-24 09:58:07">at 09:58:07</p>', '<p>today 09:58</p>', '<p title="Its page">24 Dec 06:30</p>', '<p title="3 h ago">a</p>', '<p aria-label="\uE000">a</p>'].map((one) => looks(one))).toEqual([1, 1, 1, 1, 1, 1, 1])
-  expect(['<p title="2026-12-24 09:58:07">today <b>09:58</b></p>', '<p>09:00–10:00</p>', '<code>2026-12-24</code>', '<p>Thu 24 Dec</p>'].map((one) => looks(one))).toEqual([0, 0, 0, 0])
+  expect(['<p>3 min ago</p>', '<p>2026-12-24</p>', '<p title="2026-12-24 09:58:07">at 09:58:07</p>', '<p>today 09:58</p>', '<p title="Its page">24 Dec 06:30</p>', '<p title="3 h ago">a</p>', '<p aria-label="\uE000">a</p>', '<p>at 15:00</p>', '<p>12/22/2026</p>', '<p>Tue 15:00</p>', '<p>Tue today 15:00</p>'].map((one) => looks(one))).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
+  expect(['<p title="2026-12-24 09:58:07">today <b>09:58</b></p>', '<p>09:00–10:00</p>', '<code>2026-12-24</code>', '<p>Thu 24 Dec</p>', '<p>Thu 24 Dec 09:15 to 14:30</p>', '<p>v1/2/2026b</p>', '<p>in 3:2</p>'].map((one) => looks(one))).toEqual([0, 0, 0, 0, 0, 0, 0])
   expect(looks('<p title="2026-12-24 09:58:07">today 09:58:07</p>', true)).toBe(0)
 })
 

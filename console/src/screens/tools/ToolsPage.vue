@@ -125,8 +125,7 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
             </div>
             <ul>
               <li v-for="tool in group.named" :key="tool.name">
-                <RouterLink class="mono" :to="to(tool)" :title="visible(tool.help)">{{ visible(shortOf(tool)) }}</RouterLink>
-                <SafetySign v-if="!isAlone(tool)" :of="tool" />
+                <RouterLink class="mono" :to="to(tool)" :title="visible(tool.help)">{{ visible(shortOf(tool)) }}</RouterLink>{{ ' ' }}<SafetySign v-if="!isAlone(tool)" :of="tool" />
               </li>
               <li v-if="group.tools.length > group.named.length"><RouterLink :to="moduleAt(group.id)">and {{ group.tools.length - group.named.length }} more</RouterLink></li>
             </ul>

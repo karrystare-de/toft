@@ -9052,7 +9052,9 @@ criteria of the tickets that were still open.
   words, and what was typed is kept (a tick), changed (a pen) or refused (a warning). So nothing is said
   by a colour alone.
 - **A moment has one form** *(ticket 131)*: `today 09:58`, `yesterday 17:52`, `24 Dec 06:30`, and
-  `24 Dec 2025` of another year, with the whole of it on hover. Seconds stand on a run's page only. *(calls)*
+  `24 Dec 2025` when it is of another year and half a year away or more, with the whole of it on hover: in
+  January the runs of December keep their times, and nobody takes their days for the next ones. Seconds stand
+  on a run's page only. What goes on says how long beside it ("for 3h07m"). *(calls)*
   "3 h ago" is not written any more: it gets wrong while a page is open, and two of them can't be
   compared. Days before today keep their time, as the mockups' own function has it: a list of a night's
   runs needs it. A planned hour, a day that something is due and a length keep their own words. The

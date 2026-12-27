@@ -10,6 +10,7 @@ import { labelOf, pageIn } from '../../levels'
 import { attempt, changed } from '../../notices'
 import { usePoll } from '../../poll'
 import { fileName, visible } from '../../text'
+import { leftUntil } from '../../time'
 import { takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { openedBy } from './filters'
@@ -70,7 +71,7 @@ async function finish(): Promise<void> {
                 <span v-if="!one.jobs.length" class="muted">none running</span>
               </td>
               <td><TimeOf :at="one.last_call_at" /></td>
-              <td><span class="pill" :class="one.expired ? 'is-expired' : 'is-quiet'"><template v-if="one.expired">expired </template><TimeOf :at="one.expires_at" /></span></td>
+              <td><span class="pill" :class="one.expired ? 'is-expired' : 'is-quiet'"><template v-if="one.expired">expired </template><TimeOf :at="one.expires_at" /></span><div v-if="!one.expired" class="muted under">{{ leftUntil(one.expires_at) }}</div></td>
               <td>
                 <KeyButton alike small :unavailable="one.current ? 'It ends with the console: Ctrl-C where it runs' : null" @press="asked = one">
                   Finish now

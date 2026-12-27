@@ -93,6 +93,7 @@ header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; 
   .button.chip:is([aria-pressed=true], [aria-current=true]) { background: Highlight; border-color: Highlight; color: HighlightText; forced-color-adjust: none; }
 }
 .button.chip:is([aria-pressed=true], [aria-current=true]) .count, .chips .choice:has(input:checked) .count { color: var(--on-ink-2); }
+.button.chip:is([aria-pressed=true], [aria-current=true]) .dot { outline: 2px solid var(--on-ink); } /* red on the dark chip is not seen */
 .chip-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .button.head { height: auto; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; font-weight: 600; }
 .button.head:hover { color: var(--ink); text-decoration: underline; }
@@ -531,6 +532,7 @@ table.tasks { min-width: 700px; table-layout: fixed; }
 .code-lines { max-height: 62vh; overflow: auto; padding: 8px 0; font: 12.5px/20px var(--mono); }
 .code-lines:focus-visible, .code-line:focus-visible { outline-offset: -2px; }
 .code-line { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; padding-right: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.found .is-past td { color: var(--muted); }
 .code-line.found { background: var(--bad-paper); }
 .code-line.is-added { background: var(--added); color: var(--added-ink); }
 .code-line.is-removed { background: var(--removed); color: var(--removed-ink); }
@@ -607,7 +609,7 @@ aside.document-panel { width: 320px; padding: 12px; gap: 10px; border-left: 1px 
 .design-section .button { justify-content: flex-start; text-align: left; white-space: normal; color: var(--ink); }
 .design-sign { width: 14px; height: 14px; flex: none; }
 .design-sign .icon { stroke: var(--good); }
-.design-section.is-gone { opacity: .6; }
+.design-section.is-gone .button { color: var(--muted); }
 .design-section > .muted { padding-left: 18px; line-height: 1.35; }
 .topic > .row, .add-line > .row, .by-stage .column > .row { flex-wrap: nowrap; }
 .topic > .row > .small { white-space: nowrap; }
@@ -750,7 +752,7 @@ aside.commands { width: 280px; gap: 4px; }
 .dot:is(.ran-running) { background: var(--accent); }
 .dot:is(.ran-partial, .ran-interrupted) { background: var(--warn); }
 .dot:is(.ran-dry_run) { background: var(--dry); }
-.safety { margin-left: 4px; white-space: nowrap; }
+.safety { white-space: nowrap; }
 .changing { width: 11px; height: 11px; stroke: var(--warn-ink); vertical-align: -1px; }
 .twice { color: var(--bad); }
 .tool-groups { padding: 0; gap: 0; }
@@ -1153,7 +1155,8 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
   .with-aside:has(> .activity) > aside:first-child { width: 160px; }
   .documents { min-width: 540px; }
   .documents :is(th, td) { padding-inline: 7px; }
-  .documents .col-title { width: 32%; }
+  .documents .col-title { width: 30%; }
+  .documents .col-kind { width: 15%; } /* “reference”, in one piece */
   .documents .col-state { width: 17%; }
 }
 
