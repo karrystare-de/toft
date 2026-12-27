@@ -7,6 +7,7 @@ is for that), so Tk's own is taken away here."""
 
 from __future__ import annotations
 
+import _thread
 import ctypes
 import json
 import os
@@ -221,7 +222,16 @@ def says_its_own_error(hand: Hand) -> Iterator[Until]:
     hand.press("esc")
 
 
-def ctrl_c_in_its_terminal(hand: Hand) -> Iterator[Until]:
+def ctrl_c_while_it_waits(hand: Hand) -> Iterator[Until]:
+    """Between two events: Tk calls C's own function, so no line of Python's runs in which the
+    interrupt could be raised."""
+    hand.type("One")
+    yield lambda: hand.box == "One"
+    hand.root.tk.createcommand("ctrl_c", _thread.interrupt_main)
+    hand.root.tk.call("after", 50, "ctrl_c")
+
+
+def ctrl_c_while_it_works(hand: Hand) -> Iterator[Until]:
     def comes() -> None:
         raise KeyboardInterrupt
 

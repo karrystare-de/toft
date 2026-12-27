@@ -79,9 +79,13 @@ def test_the_one_of_another_home_stays_and_remove_takes_away_only_ours(menu, tmp
 
 
 @windows
-def test_a_key_that_another_shortcut_has_is_refused(menu, tmp_path):
-    theirs = menu / "Notes"
-    theirs.mkdir()
+@pytest.mark.parametrize(
+    "place", ["APPDATA/{}/Notes", "PROGRAMDATA/{}", "PROGRAMDATA/{}/Notes", "USERPROFILE/Desktop"]
+)
+def test_a_key_that_another_shortcut_has_is_refused(menu, tmp_path, place):
+    """One of his own menu, of the menu that all who use this computer have, or on his desktop."""
+    theirs = tmp_path / place.format("Microsoft/Windows/Start Menu/Programs")
+    theirs.mkdir(parents=True)
     shortcut.make(tmp_path).path.rename(theirs / "Notes.lnk")
     with pytest.raises(HandlerError) as refused:
         shortcut.make(tmp_path)

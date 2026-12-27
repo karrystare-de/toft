@@ -85,8 +85,9 @@ def test_an_error_of_its_own_is_said_and_the_text_stays():
     assert left("acme") == ["One"]
 
 
-def test_ctrl_c_in_its_terminal_closes_it_and_keeps_the_text():
-    at_the_window("ctrl_c_in_its_terminal")
+@pytest.mark.parametrize("when", ["ctrl_c_while_it_waits", "ctrl_c_while_it_works"])
+def test_ctrl_c_closes_it_and_keeps_the_text(when):
+    at_the_window(when)
     assert left("acme") == ["One"]
 
 
