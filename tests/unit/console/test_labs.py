@@ -38,6 +38,7 @@ from .conftest import START_S, Browser, Reply, failed, result, until
 
 TOKEN = "jupyters-own-token-0123456789abcdefghijklmno"
 CONFIG = '<script id="jupyter-config-data" type="application/json">'
+BOTH = '<meta name="color-scheme" content="light dark">'
 BIG = 3 * 1024 * 1024
 # for SO_LINGER: a socket that closes says no farewell. Windows takes shorts, the others ints
 NO_FAREWELL = struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0)
@@ -52,6 +53,7 @@ class FakeLab:
     token: str = TOKEN
     port: int = 0
     page: str | None = None  # what `/lab` answers; None: a page as JupyterLab's
+    settings: dict[str, str] = field(default_factory=dict)  # what its settings' addresses answer
     asked: list[dict[str, Any]] = field(default_factory=list)
     messages: list[str | bytes] = field(default_factory=list)
     opened: int = 0  # web sockets, so far
@@ -74,7 +76,10 @@ class FakeLab:
         handler.set_header("Content-Security-Policy", "frame-ancestors 'self'; report-uri /r")
         for name in ("Origin", "Cookie"):
             handler.add_header("Vary", name)
-        if path.startswith("/lab"):
+        if path in self.settings:
+            handler.set_header("Content-Type", "application/json")
+            handler.finish(self.settings[path])
+        elif path.startswith("/lab"):
             config = {"token": self.token, "baseUrl": "/", "disabledExtensions": ["a:b"]}
             config["quitButton"] = True
             said = f"<html><head>{CONFIG}{json.dumps(config)}</script></head></html>"
@@ -499,9 +504,76 @@ def test_its_page_has_no_token_and_what_the_console_needs_of_it(start, lab):
     assert config["quitButton"] is False
     # no news box: it would ask the internet, and the frame is toft's
     assert config["disabledExtensions"] == ["a:b", "@jupyterlab/apputils-extension:announcements"]
-    script = f'<head><script src="/toft/lab.js" data-console="{up.console.origin}"></script>'
+    script = f'<head>{BOTH}<script src="/toft/lab.js" data-console="{up.console.origin}"></script>'
     assert script in reply.text and reply.headers["Cache-Control"] == "no-store"
     assert TOKEN not in reply.text
+
+
+# -- its look --------------------------------------------------------------------------------------
+
+SETTINGS = "/lab/api/settings"
+THEMES = "@jupyterlab/apputils-extension:themes"
+
+
+def themes(**settings: Any) -> dict[str, Any]:
+    """JupyterLab's answer about its themes, with what its owner picked in it."""
+    follow = {"type": "boolean", "title": "Adaptive Theme", "default": False}
+    dark = {"type": "string", "default": "JupyterLab Dark"}
+    schema = {"properties": {"adaptive-theme": follow, "preferred-dark-theme": dark}, "é": "…"}
+    return {"id": THEMES, "raw": json.dumps(settings), "schema": schema, "settings": settings}
+
+
+def follows(one: dict[str, Any]) -> bool:
+    return one["schema"]["properties"]["adaptive-theme"]["default"]
+
+
+def test_every_page_of_it_begins_in_the_look_that_the_console_has(start, lab):
+    """The frames go by the page around them, and would be white first if they did not say so."""
+    up = start(reached(lab))
+    around = up.browser.get("/lab/acme").text
+    assert BOTH in around.partition("<style>")[0]
+    page = inside(up.browser).get("/lab").text
+    assert BOTH in page.partition(CONFIG)[0]
+    lab.stop()  # and the console's own words in the frame, when nothing answers
+    refused = inside(up.browser).get("/lab")
+    assert refused.status == 503 and BOTH in refused.text
+
+
+def test_it_takes_its_dark_theme_with_the_console_by_a_default_that_is_written_nowhere(start, lab):
+    other = {"id": "a:b", "raw": "{}", "schema": {"properties": {}}, "settings": {}}
+    lab.settings = {
+        SETTINGS: json.dumps({"settings": [other, themes(), other]}),
+        f"{SETTINGS}/{THEMES}": json.dumps(themes(**{"theme-scrollbars": True})),
+    }
+    acme = inside(start(reached(lab)).browser)
+    reply = acme.get(f"{SETTINGS}?1798400386121")  # as its page asks for all of them
+    first, its, last = reply.json()["settings"]
+    assert (first, last) == (other, other)
+    assert follows(its)
+    its["schema"]["properties"]["adaptive-theme"]["default"] = False
+    assert its == themes()  # and nothing else is changed
+    one = acme.get(f"{SETTINGS}/{THEMES}").json()
+    assert follows(one) and one["settings"] == {"theme-scrollbars": True}
+    assert {sent["method"] for sent in lab.asked} == {"GET"}  # its settings are its owner's
+
+
+@pytest.mark.parametrize("picked", [{"theme": "JupyterLab Light"}, {"adaptive-theme": False}])
+def test_a_theme_that_its_owner_picked_there_stays(start, lab, picked):
+    lab.settings = {SETTINGS: json.dumps({"settings": [themes(**picked)]})}
+    (its,) = inside(start(reached(lab)).browser).get(SETTINGS).json()["settings"]
+    assert its == themes(**picked)
+
+
+@pytest.mark.parametrize("said", [
+    "no json", "[]", '{"settings": 7}', '{"settings": [7, {"id": 1}]}', "{}", '"' + TOKEN + '"',
+    json.dumps({"settings": [{"id": THEMES, "schema": [], "settings": {}}]}),
+    json.dumps({"settings": [{"id": THEMES, "schema": {"properties": {}}, "settings": None}]}),
+], ids=["text", "a list", "no list", "others", "empty", "a token", "a schema", "none"])  # fmt: skip
+def test_settings_that_the_console_does_not_know_go_on_as_they_are(start, lab, said):
+    lab.settings = {SETTINGS: said}
+    reply = inside(start(reached(lab)).browser).get(SETTINGS)
+    assert reply.status == 200
+    assert reply.text == said.replace(TOKEN, "*" * len(TOKEN))
 
 
 def test_a_text_that_ends_the_script_in_its_page_stays_text(start, lab):
