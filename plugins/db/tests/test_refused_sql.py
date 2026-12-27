@@ -106,6 +106,7 @@ def test_the_place_is_right_after_tabs_and_letters_of_more_than_a_byte(
         ("00921", "orders", "SQL_NOT_READ", "orders: the SQL ends too early"),
         ("03048", "regin", "SQL_NOT_READ", "regin: the SQL cannot be read on from here"),
         ("03049", "FROM", "SQL_NOT_READ", "FROM: the SQL cannot be read on from here"),
+        ("03405", "orders", "SQL_NOT_READ", "orders: the SQL cannot be read on from here"),
         ("01756", "regin", "SQL_NOT_READ", "regin: a text in single quotes never ends"),
         # a code toft has no sentence for says what it always said, and where
         ("00998", "regin", "DB_FAILED", "regin: the database of profile 'erp' failed the call"),
@@ -330,13 +331,22 @@ def test_what_main_refuses_says_the_line_too(s, erp, oracle, sql, message, place
     assert not oracle.connections
 
 
-def test_two_statements_in_one_text_say_so(s, erp, shop, oracle, postgres):
+@pytest.mark.parametrize("ora", ["00933", "03405"])  # Oracle 19's code, and Oracle 23's
+@pytest.mark.parametrize("word", [";", "DELETE"])
+def test_two_statements_in_one_text_say_so_on_oracle(s, erp, oracle, ora, word):
+    sql = "SELECT id FROM orders;\nDELETE FROM orders"
+    oracle.fail[sql] = refused_at(f"ORA-{ora}: {SAID}", sql, word)
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "SQL_NOT_READ")
+    said = {";": "line 1: `;`: ", "DELETE": "line 2: DELETE: "}[word]
+    assert e.message == f"{said}only one statement runs at a time (ORA-{ora})"
+    assert "Take out the `;`" in e.hint
+
+
+def test_two_statements_in_one_text_say_so_on_postgres(s, shop, postgres):
     sql = "SELECT id FROM orders;\nSELECT 1"
-    oracle.fail[sql] = refused_at(f"ORA-00933: {SAID}", sql, ";")
     postgres.fail[sql] = PgError(SAID, "42601")  # it gives no place
-    for profile in (erp, shop):
-        e = failed(s.dispatch("db.fetch_all", profile=profile, sql=sql), "SQL_NOT_READ")
-        assert "only one statement runs at a time" in e.message and e.at.line in (1, 2)
+    e = failed(s.dispatch("db.fetch_all", profile=shop, sql=sql), "SQL_NOT_READ")
+    assert "only one statement runs at a time" in e.message and e.at.line in (1, 2)
 
 
 @pytest.mark.parametrize("name", ["token", "o.Password", "api_key"])
@@ -363,6 +373,51 @@ def test_what_ends_a_statement_is_no_error_on_oracle(s, erp, oracle):
     for end in (";", " ;\n", "\n", "\n/\n", ";\n/", "; -- all of them", ";\n-- select 2;"):
         got = ok(s.dispatch("db.fetch_all", profile=erp, sql=f"SELECT id FROM orders{end}"))
         assert got.value.num_rows == 1
+
+
+def _kept(s, operation: str) -> str:
+    """The message of the one error that run history keeps of the last `operation`."""
+    run = ok(s.dispatch("runs.list", operation=operation)).report["runs"][0]
+    (kept,) = ok(s.dispatch("runs.show", run_id=run["run_id"])).report["result"]["errors"]
+    return kept["message"]
+
+
+@pytest.mark.parametrize(
+    ("binds", "said"),
+    [
+        ({"a": 3}, "line 3: regin: there is no such column"),
+        ({"a": "3", "b": SAID}, "line 3: regin: there is no such column"),
+        # whatever else a value stands in is hidden, and a value that is more than the number
+        ({"a": 3, "b": "regin"}, "line 3: <redacted>: there is no such column"),
+        ({"a": "line", "b": 3}, "<redacted> 3: regin: there is no such column"),
+        ({"a": "line 3"}, "<redacted>: regin: there is no such column"),
+        ({"a": "3: regin"}, "line <redacted>: there is no such column"),
+    ],
+)
+def test_the_line_is_said_though_a_bound_value_is_the_same_number(s, local, binds, said):
+    """In a job's answer, in run history, and in the answer of a call that is made again."""
+    sql = "SELECT id,\n note,\n regin\nFROM orders WHERE note IN (:a, :b)"
+    binds = {"b": None, **binds}
+    e = failed(s.dispatch("db.fetch_all", profile=local, sql=sql, binds=binds), "NO_SUCH_COLUMN")
+    assert e.message == said and e.at == Place(3, 2, 5)
+    assert _kept(s, "db.fetch_all") == said
+    (run, *_) = ok(s.dispatch("runs.list", operation="db.fetch_all")).report["runs"]
+    again = s.dispatch("runs.rerun", run_id=run["run_id"], params={"sql": sql, "binds": binds})
+    assert failed(again, "NO_SUCH_COLUMN").message == said
+    assert _kept(s, "db.fetch_all") == said
+
+
+def test_what_main_refuses_keeps_its_line_in_run_history(s, erp, oracle):
+    sql = "SELECT :a\nFROM orders WHERE x = 'Marker7"
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql, binds={"a": 2}), "READ_ONLY_SQL")
+    assert e.message == "line 2: the SQL holds a quote that never ends"
+    assert _kept(s, "db.fetch_all") == e.message and not oracle.connections
+
+
+def test_the_line_where_a_text_ends_too_early_is_said_as_well(s, local):
+    sql = "SELECT id FROM orders\nWHERE id = :a AND"
+    e = failed(s.dispatch("db.fetch_all", profile=local, sql=sql, binds={"a": 2}), "SQL_NOT_READ")
+    assert e.message.startswith("line 2, at the end: the SQL ends too early")
 
 
 SENT = [

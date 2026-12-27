@@ -821,20 +821,24 @@ class Scrubber:
         """The `reach` of a scrubber for `secrets`, without building one."""
         return max([MAX_SPAN, *(len(f) for s in secrets if s for f in forms(s))])
 
-    def scrub(self, text: str) -> str:
-        """`text` with every secret replaced."""
-        return self.scrub_after(text, 0)
+    def scrub(self, text: str, own: tuple[int, int] | None = None) -> str:
+        """`text` with every secret replaced. `own`: where a number of toft's own stands in it (the
+        line of an error). A value found there and no further is that number, and stays; one that
+        runs beyond it is replaced whole, the number with it."""
+        return self.scrub_parts(text, (0, len(text)), own)[0]
 
     def scrub_after(self, text: str, drop: int) -> str:
         """`text` without its first `drop` characters (and the rest of a replacement they
         fall in), with every secret replaced: the end of a text whose front was cut off."""
         return self.scrub_parts(text, (drop, len(text)))[0]
 
-    def scrub_parts(self, text: str, cuts: Sequence[int]) -> list[str]:
+    def scrub_parts(
+        self, text: str, cuts: Sequence[int], own: tuple[int, int] | None = None
+    ) -> list[str]:
         """`text` from each of `cuts`, which are in order, to the next one, with every secret
-        replaced: a replacement is whole in the part that it begins in, and no part has the rest
-        of one that began before it."""
-        regions, i, pos = self._regions(text), 0, 0  # pos: up to where the text is told
+        replaced (but for `own`, as in `scrub`): a replacement is whole in the part that it begins
+        in, and no part has the rest of one that began before it."""
+        regions, i, pos = self._regions(text, own), 0, 0  # pos: up to where the text is told
         while i < len(regions) and regions[i][0] < cuts[0]:
             pos, i = max(pos, regions[i][1]), i + 1
         parts = []
@@ -861,12 +865,15 @@ class Scrubber:
         """Where `scrub` replaces text, in order: no two overlap."""
         return [(start, end) for start, end, _ in self._regions(text)]
 
-    def _regions(self, text: str) -> list[tuple[int, int, str]]:
+    def _regions(self, text: str, own: tuple[int, int] | None = None) -> list[tuple[int, int, str]]:
         """Every replacement: (start, end, the text that goes there). Overlapping finds are
-        joined, so a secret is never kept in part."""
+        joined, so a secret is never kept in part. A value within `own` is none (`scrub`)."""
         found = [(s.start, s.end, s.replacement) for s in sights(text)]
         grams = _listed(text)
-        found += self._values(text, grams)
+        values = self._values(text, grams)
+        if own is not None:
+            values = (value for value in values if value[0] < own[0] or value[1] > own[1])
+        found += values
         if self._long and any(mark in text for mark in _MARKS):
             found += self._pieces.of(text, grams)
         found.sort(key=lambda r: (r[0], -r[1]))

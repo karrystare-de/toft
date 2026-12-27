@@ -4,19 +4,26 @@ names toft reads again itself are not taken for a secret whose letters they hold
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Any
 
 import pytest
 
-from toft.contracts import Call, DeferredGrant, Effect, Status, json_value
+from toft.contracts import Call, DeferredGrant, Effect, Issue, Status, json_value
 from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, Place
 from toft.core.params import Params
 from toft.core.redact import Scrubber
 from toft.dispatch import Handler, HandlerContext, ModuleSpec, Outcome, Request
 from toft.dispatch._ticketrun import TicketRun
 from toft.dispatch.grants import Grants
-from toft.dispatch.scrubbing import is_scrubbed, lost_keys, scrubbed_after, scrubbed_result
+from toft.dispatch.scrubbing import (
+    is_scrubbed,
+    lost_keys,
+    scrubbed_after,
+    scrubbed_issue,
+    scrubbed_result,
+)
 
 GONE = "<redacted>"
 
@@ -340,6 +347,72 @@ def test_a_result_s_own_fields_stay_and_an_issue_s_code_stays_a_code():
     assert out["metrics"] == {GONE: 1}
     assert scrubbed_result(result, scrub, ("metrics",))["metrics"] == {"rows": 1}
     assert out["warnings"] == [{"code": "NO_REDACTED", "message": f"no {GONE}", "hint": None}]
+
+
+AT = Place(3, 2, 5)
+
+
+@pytest.mark.parametrize(
+    ("message", "at", "said"),
+    [
+        ("line 3: regin: 3 is wrong", AT, f"line 3: regin: {GONE} is wrong"),
+        ("line 3, at the end: 3 is wrong", AT, f"line 3, at the end: {GONE} is wrong"),
+        # any other 3 may be the value: one with no place beside it, one that is another line
+        # than the place says, and one that the message does not begin with
+        ("line 3: regin", None, f"line {GONE}: regin"),
+        ("line 3: regin", Place(4, 2, 5), f"line {GONE}: regin"),
+        ("in line 3: regin", AT, f"in line {GONE}: regin"),
+        ("line 3 of the file", AT, f"line {GONE} of the file"),
+        ("line 3", AT, f"line {GONE}"),
+    ],
+)
+def test_a_value_hides_no_line_that_an_issue_says_as_its_place(message, at, said):
+    """The place has that number too, in the open: so the message tells nothing more."""
+    issue = Issue("SQL_NOT_READ", message, "try 3", ErrorCategory.INVALID_INPUT, at)
+    scrub = Scrubber(["3"]).scrub
+    hidden = scrubbed_issue(issue, scrub)
+    assert (hidden.message, hidden.hint, hidden.at) == (said, f"try {GONE}", at)
+    for key in ("warnings", "errors"):  # and the same in what a job sends
+        (sent,) = scrubbed_result({key: [issue.to_dict()]}, scrub)[key]
+        assert Issue.from_dict(sent) == hidden
+
+
+def test_an_issue_that_is_scrubbed_twice_says_what_it_said_once():
+    """A runtime scrubs it, and main once more for history."""
+    issue = Issue("SQL_NOT_READ", "line 3: regin", None, ErrorCategory.INVALID_INPUT, AT)
+    for values in (["3"], ["3", "line"], ["3", "line 3"], ["3: regin"]):
+        scrub = Scrubber(values).scrub
+        once = scrubbed_issue(issue, scrub)
+        assert scrubbed_issue(once, scrub) == once, values
+
+
+def test_a_value_that_is_a_word_of_the_contract_breaks_no_issue():
+    """`line` given as a bind took the name of the field away, and main refused the answer."""
+    issue = Issue("SQL_NOT_READ", "it is wrong", "mend it", ErrorCategory.INVALID_INPUT, AT, "sql")
+    words = [f.name for kind in (Issue, Place) for f in fields(kind)]
+    for word in (*words, ErrorCategory.INVALID_INPUT.value):
+        (sent,) = scrubbed_result({"errors": [issue.to_dict()]}, Scrubber([word]).scrub)["errors"]
+        assert Issue.from_dict(sent) == issue, word
+
+
+@pytest.mark.parametrize(
+    ("more", "said"),
+    [
+        ({"at": {"line": 3, "said": "a 3"}}, {"at": {"line": 3, "said": f"a {GONE}"}}),
+        (
+            {"at": {"line": "3", "column": 1, "length": 1}},
+            {"at": {"line": GONE, "column": 1, "length": 1}},
+        ),
+        ({"at": "3"}, {"at": GONE}),
+        ({"category": "3"}, {"category": GONE}),
+        ({"3": "3"}, {GONE: GONE}),
+    ],
+)
+def test_what_is_no_place_and_no_field_of_an_issue_is_scrubbed_as_any_text(more, said):
+    """A job of another toft may send it: no 3 in it is taken for a line."""
+    issue = {"code": "SQL_NOT_READ", "message": "line 3: regin", **more}
+    (sent,) = scrubbed_result({"errors": [issue]}, Scrubber(["3"]).scrub)["errors"]
+    assert sent == {"code": "SQL_NOT_READ", "message": f"line {GONE}: regin", **said}
 
 
 @pytest.mark.parametrize("given", [False, True])

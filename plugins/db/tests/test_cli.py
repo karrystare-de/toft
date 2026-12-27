@@ -151,6 +151,17 @@ def test_a_fetch_takes_its_binds_as_flags(cli, profiles, many):
     assert [r["id"] for r in json.loads(out)["value"]] == [0, 1, 7]
 
 
+@pytest.mark.parametrize("form", ["json", "terminal"])
+def test_a_refusal_says_its_line_though_a_bound_value_is_the_same_number(cli, profiles, form):
+    sql = "SELECT id,\n regin\nFROM orders WHERE id > :least AND note <> :other"
+    binds = ("--binds", "least=2", "--binds", "other=bound-7c1e-value")
+    argv = ("db", "fetch-all", "local", sql, *binds)
+    code, out, err = cli(*(("--json", *argv) if form == "json" else argv), tty=form == "terminal")
+    assert code != 0 and "bound-7c1e-value" not in out + err
+    said = json.loads(out)["errors"][0]["message"] if form == "json" else err
+    assert "line 2: regin: there is no such column" in said
+
+
 def test_a_download_of_rows_asks_for_its_file_name_in_a_terminal(cli, profiles, many, monkeypatch):
     assert cli("storage", "create", "exports")[0] == 0
     asked = answer_prompts(monkeypatch, "orders.csv")

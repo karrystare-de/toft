@@ -20,7 +20,6 @@ first call had (its own `confirm`) was for that call, and is not carried over.""
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import sys
 from collections.abc import Iterable, Mapping
@@ -55,6 +54,7 @@ from toft.dispatch import (
     asked_first,
     operation_named,
 )
+from toft.dispatch.scrubbing import scrubbed_issue
 from toft.runs.catalog import MAKING, RUNNING, MadeAgain, RunCatalog, RunRow, status_of
 from toft.runs.reading import Report, RunParams, find
 
@@ -361,18 +361,13 @@ def _outcome(
     run is no child, and the report names it). A secret given again that one of its issues
     quotes is hidden, as it is in the run's record."""
     scrub = Scrubber(secret_values(params)).scrub
-
-    def hidden(issue: Issue) -> Issue:
-        hint = scrub(issue.hint) if issue.hint else issue.hint
-        return dataclasses.replace(issue, message=scrub(issue.message), hint=hint)
-
     return Outcome(
         status=done.status,
         report={**done.own_report(), **says},
         # what only another module may use (a scope's path) goes with no report
         value=done.value if info.returns is not Returns.REPORT else None,
-        warnings=(*warnings, *map(hidden, done.warnings)),
-        errors=tuple(map(hidden, done.errors)),
+        warnings=(*warnings, *(scrubbed_issue(w, scrub) for w in done.warnings)),
+        errors=tuple(scrubbed_issue(e, scrub) for e in done.errors),
         metrics=done.metrics,
         classification=done.classification,
         artifacts=done.artifacts,

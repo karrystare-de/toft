@@ -146,6 +146,11 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   (`.github/scripts/ci_changes.py` decides); the toolkit's own workflow
   (`.github/workflows/toolkit.yml`) lints, tests and bundles it on Linux and Windows. The
   toolkit's checks: `toolkit/README.md`.
+- The `oracle` and `postgres` integration tests run in a workflow of their own
+  (`.github/workflows/databases.yml`), on a real Oracle and PostgreSQL that it starts: when the db
+  plugin or what it stands on changes, or by hand. It is no required check, so look at it. The `uv`
+  tests run in no workflow: run them yourself after a change to projects, runtimes or packages
+  (`uv run pytest -m "integration and uv" tests/integration`).
 
 CI runs the unit tests in parts, each on a runner of its own: thirteen for Windows, ten
 for macOS, seven for Linux (`test (windows-latest, part 1 of 13)` and so on). The required checks

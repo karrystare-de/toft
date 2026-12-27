@@ -161,7 +161,9 @@ def wrong_sql(
         NO_COLUMN.code: f" See a table's columns: toft db show TABLE {of}",
         NO_TABLE.code: f" See what this login can read: toft db list {of} --pattern 'ord*'",
     }.get(fault.code, "")
-    return refused_sql(sql, platform, fault, at, code, f"{fault.hint}{more}", name)
+    # with nothing of its own to add, the hint is `refused_sql`'s, which knows two statements in one
+    # text and a missing bracket from a word that is spelled wrong
+    return refused_sql(sql, platform, fault, at, code, more and f"{fault.hint}{more}", name)
 
 
 def placed_sql(error: HandlerError, sql: str, platform: str, at: int | None) -> HandlerError:
