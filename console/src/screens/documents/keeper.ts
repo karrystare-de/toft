@@ -76,6 +76,8 @@ export interface Keeper extends Closing {
   text: () => string
   /** Which change of the text it knows (`edit`), to ask for a later one only. */
   edit: () => number
+  /** Whether its text here is the one that the document has at that edit, and nothing was typed since. */
+  isAt: (edit: number) => boolean
   attach: (editor: Editing) => void
   /** A page is there again, its editor in a moment: it goes on, and doesn't end. */
   stay: () => void
@@ -380,6 +382,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     left: () => left,
     ended: () => dropped,
     edit: () => known.edit,
+    isAt: (edit) => known.edit === edit && known.text === text(),
     leftAt: () => at('left'),
     attach(given) {
       editor = given

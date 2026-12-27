@@ -7,7 +7,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import { copyText } from '../../copy'
 import type { Editor, Place } from '../../editor/editor'
 import type { Known } from '../../editor/embeds'
-import type { Spot } from '../../editor/files'
+import type { Put, Spot } from '../../editor/files'
 import { openWhenLoaded } from '../../editor/load'
 import type { Spot as Cursor } from '../../editor/starts'
 import { useKey, usePartKeys } from '../../keys'
@@ -20,6 +20,8 @@ import { visible } from '../../text'
 import { useKept } from '../../visits'
 import type { Bringing } from './bringing'
 import type { Keeper } from './keeper'
+import { lookingFor } from './looking'
+import { namingFor } from './naming'
 import { placeKept, usePlace } from './places'
 
 const props = defineProps<{
@@ -66,6 +68,14 @@ async function copies(code: string | null): Promise<void> {
   if (await attempt(() => copyText(code, 'the code'))) tell('Copied the code.')
 }
 
+/** Whether a look at a link shows, which has the Esc of the text; with the focus elsewhere it is the page's. */
+const peeks = ref(false)
+useKey(() => (peeks.value ? 'cancel' : undefined), () => editor?.unpeek(), { does: () => 'Close the preview', spare: true, aside: true })
+function noLook(link: string | null): void {
+  if (link === null) tell('The cursor is in no [[link]].', { hint: 'Put it in one, and press Ctrl+Shift+Enter again.' })
+  else tell('A saved preset has no preview: the text shows what it brings.')
+}
+
 /** Whether the reader asked for the text: with its key, or with what made it or opened it at a section. */
 let isAsked = false
 onMounted(async () => {
@@ -77,7 +87,8 @@ onMounted(async () => {
     editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
       place: place.value ?? undefined, start: { kept: placeKept(props.keeper.level, props.keeper.id, props.kept), log: props.log }, moved, typed() { props.keeper.typed(); leftOut.value = editor?.leftOut() ?? null },
-      untaken: props.keeper.missed, follow: (target) => emit('follow', target),
+      untaken: props.keeper.missed, follow: (target) => emit('follow', target), naming: namingFor(props.keeper.level, props.keeper.id),
+      peeks: { look: lookingFor(props.keeper.level, props.keeper.id), none: noLook, shows: (is) => { peeks.value = is } },
       sees: (links) => { sight.value = links },
       takes: (brought, spot, how) => { given.value = [...given.value, { ...brought, spot, how }] },
       asks(spot) { askedFor = spot; picker.value?.click() },
@@ -135,10 +146,10 @@ useKey(() => 'intoText', focus, { does: () => (box.value === document.activeElem
 usePartKeys({
   name: 'In the text', at: () => (open.value ? box.value : null), later: 'Alt+E goes into the text. F1 there shows its keys.',
   lines: () => [
-    ['Open the [[link]] the cursor is in', 'Ctrl+Enter'], ['Find in it', 'Ctrl+F'],
+    ['Open the [[link]] the cursor is in', 'Ctrl+Enter'], ['Show what it leads to, and close that', 'Ctrl+Shift+Enter'], ['Find in it', 'Ctrl+F'],
     ...(props.readOnly ? [] : [
       ['Go on with a list, a checklist or a quote; on an empty line of it, end it', 'Enter'], ['A new line, and nothing more', 'Shift+Enter'],
-      ['Put in a heading, a table, a checklist, code, a diagram, a callout, a file or a link: at the start of a line, and behind words with ↓', '/'],
+      ['Put in a heading, a table, a checklist, code, a diagram, a callout, a file or a link by its name ([[ does that too): at the start of a line, and behind words with ↓', '/'],
       ['Tick the line, or take the tick off', 'Ctrl+.'], ['Bold, and not', 'Ctrl+B'], ['Italics, and not', 'Ctrl+I'],
       ['Move the line', 'Alt+ArrowUp | Alt+ArrowDown'], ['Copy the line', 'Shift+Alt+ArrowUp | Shift+Alt+ArrowDown'], ['Take the line out', 'Ctrl+Shift+K'],
       ['Line in, line out', 'Ctrl+] | Ctrl+['], ['Pick the next same word', 'Ctrl+D'], ['Undo what was typed', 'Ctrl+Z'], ['Type it again', 'Ctrl+Y'],
@@ -148,7 +159,10 @@ usePartKeys({
     ['Go to a line', 'Ctrl+Alt+G'], ['Leave it; in a table press Esc first', 'Tab'],
   ],
 })
-defineExpose({ focus, goTo })
+/** Put `to` where `was` stands, at `spot`; null when it doesn't any more. */
+const swap = (spot: Cursor, was: string, to: string): Put | null => editor?.swap(spot, was, to) ?? null
+const goToSpot = (spot: Cursor): void => editor?.goToSpot(spot)
+defineExpose({ focus, goTo, goToSpot, swap })
 </script>
 
 <template>
@@ -161,8 +175,8 @@ defineExpose({ focus, goTo })
     <p v-if="waiting.length" class="muted" role="status">{{ waiting.length === 1 ? '1 file waits' : `${waiting.length} files wait` }} for that, and then the text shows {{ waiting.length === 1 ? 'it' : 'them' }}.</p>
     <p v-if="open" class="muted small editor-foot">
       <template v-if="leftOut">{{ leftOut }} </template>
-      <template v-if="readOnly">Read-only here. Ctrl+F finds in the text, Ctrl+Enter opens the [[link]] the cursor is in.</template>
-      <template v-else>Markdown, and / puts in what you pick. Tab leaves the text (in a table press Esc first), Alt+E goes to it, and F1 shows its keys. Ctrl+Enter opens the [[link]] the cursor is in. Paste or drop a file, and the text shows it.</template>
+      <template v-if="readOnly">Read-only here. Ctrl+F finds in the text, Ctrl+Enter opens the [[link]] the cursor is in, and Ctrl+Shift+Enter shows what it leads to, as the pointer on it does.</template>
+      <template v-else>Markdown, / puts in what you pick, and [[ links to anything by its name. Tab leaves the text (in a table press Esc first), Alt+E goes to it, and F1 shows its keys. Ctrl+Enter opens the [[link]] the cursor is in, and Ctrl+Shift+Enter shows what it leads to, as the pointer on it does. Paste or drop a file, and the text shows it.</template>
     </p>
   </section>
 </template>

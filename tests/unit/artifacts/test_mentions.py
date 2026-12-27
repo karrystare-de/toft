@@ -221,7 +221,7 @@ def test_the_longest_start_that_is_a_name_is_what_is_named(s, a):
     whole = doc(s, "C# notes")
     assert means(s, a, "C# notes#Set up|how") == {
         "id": whole, "type": "document", "name": "C# notes", "status": "active", "kind": None,
-        "heading": "Set up", "start": 0, "end": 8,
+        "gone": False, "heading": "Set up", "start": 0, "end": 8,
     }  # fmt: skip
     colon = doc(s, "report:Orders")
     reg(s, "Orders")

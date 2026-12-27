@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PlaceLines from '../../components/PlaceLines.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { visible } from '../../text'
 import { openIn } from '../artifacts/address'
@@ -27,8 +28,7 @@ const kindOf = (id: string) => props.links.find((link) => link.id === id)?.kind 
         <span class="muted small">{{ visible(kindOf(use.id)) }} · {{ use.shows ? 'shows it' : 'names it' }}</span>
         <StatusPill v-if="use.status !== 'active'" :status="use.status" />
       </div>
-      <p v-for="(place, at) in use.places" :key="at">{{ visible(place.before) }}<mark>{{ visible(place.link) }}</mark>{{ visible(place.after) }}</p>
-      <p v-if="use.times > use.places.length" class="muted small">and {{ use.times - use.places.length }} more {{ use.times - use.places.length === 1 ? 'time' : 'times' }} in it</p>
+      <PlaceLines :places="use.places" :times="use.times" />
     </div>
     <KeyButton v-if="uses.length > limit" v-bind="keyless ? { alike: true as const } : { act: 'showMore' as const }" small @press="limit += 10 * PAGE">Show more ({{ uses.length - limit }})</KeyButton>
     <p v-if="!uses.length && file.status !== 'trashed' && file.embed" class="muted">Paste <code>{{ visible(file.embed) }}</code> into a document, and the file shows there.</p>

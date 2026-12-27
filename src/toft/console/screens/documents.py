@@ -25,6 +25,7 @@ from toft.console.screens.base import (
     limited,
     warn_not_emptied,
 )
+from toft.console.screens.previews import preview
 from toft.core.errors import ErrorCategory, HandlerError
 
 TEXT_MAX = 10_000_000  # bytes of UTF-8 a document holds (`DocsConfig`)
@@ -94,6 +95,41 @@ def follow(asked: Action) -> Report:
     id_, target = asked.path["id"], str(asked.given.get("target", ""))
     texts = asked.read("artifacts.mentioned", texts={id_: [target]})["texts"]
     return {"names": texts[0]["means"][target] if texts else None}
+
+
+def backlinks(asked: Action) -> Report:
+    """Where the texts of `sources`, documents that link to this one, say it. It only reads: a POST,
+    as they may be a hundred."""
+    return asked.read(
+        "docs.backlinks",
+        from_cli=False,
+        of=asked.path["id"],
+        sources=asked.given.get("sources", []),
+    )
+
+
+def unlinked(asked: Asked) -> Report:
+    """Where other texts say its title in plain words. It may read many of them, so it is asked
+    apart from what else the page asks for."""
+    return asked.read("docs.unlinked", of=asked.path["id"])
+
+
+def broken_links(asked: Asked) -> Report:
+    """The links of its text that lead nowhere, as the text is now, each with what it may have been
+    meant to be."""
+    return asked.read("docs.broken_links", doc=asked.path["id"])
+
+
+def link_mention(asked: Action) -> Report:
+    """Make a link of the title of the document `to` where this one says it in plain words: at the
+    place that was shown, in the text that was (`edit`)."""
+    return asked.do("docs.link_mention", from_cli=False, doc=asked.path["id"], **asked.given)
+
+
+def linkable(asked: Action) -> Report:
+    """What the `[[` that is typed in the text may go on with, by the `text` behind it. It only
+    reads, as `follow`, and the document itself is not among it."""
+    return asked.read("artifacts.linkable", from_cli=False, but=asked.path["id"], **asked.given)
 
 
 def shown(asked: Action) -> Report:
@@ -228,12 +264,21 @@ ROUTES = (
             "text",
             "tags",
             "description",
+            "unsorted",
         ),  # fmt: skip
         body=BODY,
     ),
     Route("POST", "documents/{id}/draft", draft, takes=WRITING, body=BODY),
     Route("POST", "documents/{id}/place", place, takes=("line", "letter")),
     Route("POST", "documents/{id}/follow", follow, takes=("target",)),
+    Route("POST", "documents/{id}/preview", preview, takes=("target",), apart=True),
+    Route("POST", "documents/{id}/backlinks", backlinks, takes=("sources",)),
+    Route("GET", "documents/{id}/unlinked", unlinked, apart=True),
+    Route("GET", "documents/{id}/broken_links", broken_links, apart=True),
+    Route(
+        "POST", "documents/{id}/link_mention", link_mention, takes=("to", "edit", "start", "end")
+    ),
+    Route("POST", "documents/{id}/linkable", linkable, takes=("text", "shown")),
     Route("POST", "documents/{id}/shown", shown, takes=("links",)),
     Route("POST", "documents/{id}/aside", aside, takes=("text",), body=BODY),
     # a browser lets a closing page send no more than the console takes of any request
