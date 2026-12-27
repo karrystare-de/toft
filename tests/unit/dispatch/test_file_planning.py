@@ -487,6 +487,36 @@ def test_a_file_saved_twice_within_a_step_of_its_disk_s_clock_is_source_changed(
     assert refused(lambda: planner(d).stage(bound(outside))).code == "SOURCE_CHANGED"
 
 
+@pytest.mark.parametrize("change", ["another file", "cut and put back"])
+def test_a_change_that_its_size_and_time_hide_is_source_changed(
+    d, outside, tmp_path, monkeypatch, change
+):
+    """As a program does that swaps a file for one with the same time, or puts the time back: the
+    file's identity tells the one, and the size of the copy the other."""
+    was = outside.stat()
+    text, times = outside.read_bytes(), (was.st_atime_ns, was.st_mtime_ns)
+    real = Dispatcher.dispatch_child
+
+    def meanwhile(self, context, operation, value=None, **params):
+        if operation != "storage.copy_in":
+            return real(self, context, operation, value, **params)
+        if change == "another file":
+            other = tmp_path / "other"
+            other.write_bytes(text[::-1])
+            os.replace(other, outside)
+        else:
+            outside.write_bytes(text[:2])
+        done = real(self, context, operation, value, **params)
+        if change == "cut and put back":
+            outside.write_bytes(text)
+        os.utime(outside, ns=times)
+        assert (outside.stat().st_size, outside.stat().st_mtime_ns) == (len(text), was.st_mtime_ns)
+        return done
+
+    monkeypatch.setattr(Dispatcher, "dispatch_child", meanwhile)
+    assert refused(lambda: planner(d).stage(bound(outside))).code == "SOURCE_CHANGED"
+
+
 def test_files_that_were_saved_a_moment_ago_are_waited_for_once(d, tmp_path, coarse_disk):
     plan = planner(d)
     files = [tmp_path / f"{n}.csv" for n in range(5)]
