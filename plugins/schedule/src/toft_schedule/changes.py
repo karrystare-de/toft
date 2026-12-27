@@ -34,7 +34,7 @@ from toft_schedule.asking import WHEN, Asks, read_clock, time_of
 from toft_schedule.base import ScheduleChange
 from toft_schedule.catalog import DayRow, EntryRow, NotesRow, ScheduleCatalog, timed
 from toft_schedule.entries import Entries, Entry, changed_meanwhile
-from toft_schedule.halfway import LinkRow, Making
+from toft_schedule.halfway import Making
 from toft_schedule.occurring import (
     AHEAD,
     Occurrence,
@@ -294,7 +294,7 @@ class Create(ScheduleChange):
             row = EntryRow(id=id_, kind=p.kind, free=int(p.free), description=description,
                            edit=request.run_id, **row_of(time, rule))  # fmt: skip
             if targets:  # they go with the artifact, if that is taken back
-                making.relink([{"source": id_, "type": ABOUT, "target": to} for to in targets], [])
+                making.relink(add=[about_it(id_, to) for to in targets])
             marks = its.marks([id_])
             with its.to_write() as catalog, changing(catalog, request, making) as journal:
                 catalog.add(row)
@@ -410,20 +410,19 @@ class Update(ScheduleChange):
         else:
             change = every_one(p, entry, at.found, text, here, today)
         with about("about"):
-            wanted, dropped = links_to_change(its, entry, p.about)
+            asked = None if p.about is None else links_to_change(its, entry, p.about)
         if title == entry.title:
             title = None
         making, times, row = Making(its, request.run_id), None, entry.whole
+        links = making.to_relink(**asked) if asked else {}
         try:
-            if title is not None or wanted or dropped:  # the artifact's; put back if the rest
-                making.begin(  # can't be changed
-                    renaming={} if title is None else {entry.id: [title, entry.title]},
-                    linking={"wanted": wanted, "dropped": dropped} if wanted or dropped else {},
-                )
+            if title is not None or links:  # the artifact's; put back if the rest can't be changed
+                renaming = {} if title is None else {entry.id: [title, entry.title]}
+                making.begin(renaming=renaming, linking=links)
             if title is not None:
                 times = its.rename(entry.id, title, entry.title)
-            if wanted or dropped:
-                making.relink(wanted, dropped)
+            if links and asked:
+                making.relink(**asked)
             with its.to_write() as catalog, changing(catalog, request, making) as journal:
                 still(catalog, entry)
                 changed = catalog.change(row, request.run_id, **change.columns)
@@ -634,24 +633,22 @@ def still(catalog: ScheduleCatalog, entry: Entry) -> None:
         raise changed_meanwhile(entry.id)
 
 
-def links_to_change(
-    its: Entries, entry: Entry, given: Sequence[str] | None
-) -> tuple[list[dict[str, str]], list[LinkRow]]:
-    """The links to make and those to take away, for the entry to be about what is `given`."""
-    if given is None:
-        return [], []
+def about_it(entry: str, thing: str) -> dict[str, str]:
+    """The link that says that an entry is about a thing, as `artifacts.relink` takes it."""
+    return {"source": entry, "type": ABOUT, "target": thing}
+
+
+def links_to_change(its: Entries, entry: Entry, given: Sequence[str]) -> dict[str, list[Any]]:
+    """What `artifacts.relink` is asked for the entry to be about what is `given`."""
     about = things(its, given)
     linked = its.context.dispatch(
         "artifacts.linked", ids=[entry.id], direction="out", type=ABOUT
     ).report["links"]  # fmt: skip
-    has = {
-        link["id"]: LinkRow(id=link["link_id"], source_id=entry.id, type=ABOUT, target=link["id"],
-                            created_at=link["created_at"], written_by=link["written_by"],
-                            revision=link["revision"] or "")
-        for link in linked
-    }  # fmt: skip
-    add = [{"source": entry.id, "type": ABOUT, "target": to} for to in about if to not in has]
-    return add, [link for to, link in has.items() if to not in about]
+    has = {link["id"]: link["link_id"] for link in linked}
+    return {
+        "add": [about_it(entry.id, to) for to in about if to not in has],
+        "drop": [link for to, link in has.items() if to not in about],
+    }
 
 
 class Remove(ScheduleChange):

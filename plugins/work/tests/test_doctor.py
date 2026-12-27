@@ -194,7 +194,7 @@ def test_an_undo_of_an_initiative_s_making_that_stopped_halfway_is_ended(s, cloc
         raise RuntimeError("the power went")
 
     with monkeypatch.context() as patch:
-        patch.setattr("toft_work.undo.settle", stops)
+        patch.setattr("toft_work.undo.end_undo", stops)
         assert not s.dispatch("work.undo", run_id=made["undo"]).ok
     clock.at += timedelta(minutes=2)
     (line,) = ok(s.dispatch("work.doctor"))["findings"]

@@ -20,6 +20,7 @@ from toft.dispatch import HandlerContext
 from toft.session import Session
 from toft.testing import act_before, inline_session
 from toft_work.catalog import WorkCatalog
+from toft_work.halfway import Making
 from toft_work.tasks import Tasks
 
 from .conftest import (
@@ -388,3 +389,34 @@ def test_a_call_that_repair_took_for_a_killed_one_changes_nothing(s, monkeypatch
     act_before(monkeypatch, Tasks, "marks", meanwhile)
     refused(s.dispatch("work.set_status", status="done", tasks=[task]), "TASK_BUSY")
     assert state(s) == before == repaired(s, clock)
+
+
+def test_repair_spares_a_task_of_the_same_title_that_is_just_being_made(s, monkeypatch, clock):
+    """It has its artifact and no row yet, as what a kill left of the other one has."""
+
+    def pressed(*_: Any) -> None:
+        raise KeyboardInterrupt
+
+    clock.at = datetime.now(UTC) - timedelta(minutes=2)
+    with monkeypatch.context() as patch:
+        patch.setattr(Tasks, "marks", pressed)
+        patch.setattr(Making, "take_back", lambda _: None)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("work.create", title="Load erp")
+    clock.at = datetime.now(UTC) + timedelta(seconds=50)  # the killed one's artifact is as young
+
+    def meanwhile() -> None:
+        with inline_session(modules=(toft_work.MODULE,)) as other:
+            ok(other.dispatch("work.doctor", repair=True))
+
+    def titled() -> list[str]:
+        found = ok(s.dispatch("artifacts.find", type="task", status="all"))["artifacts"]
+        return [one["name"] for one in found]
+
+    act_before(monkeypatch, Tasks, "marks", meanwhile)
+    id_ = new(s, "Load erp")
+    assert titles(s) == titled()[1:] == ["Load erp"]
+    clock.at = datetime.now(UTC) + timedelta(minutes=2)  # now the other one can be told apart
+    ok(s.dispatch("work.doctor", repair=True))
+    assert titled() == ["Load erp"] and [one["id"] for one in listed(s)] == [id_]
+    assert ok(s.dispatch("work.doctor"))["findings"] == []

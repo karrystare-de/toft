@@ -353,7 +353,9 @@ class _Things(WorkChange):
             its = self.initiatives
             making = Making(its, request.run_id)
             try:
-                making.relink(**asked)
+                if links := making.to_relink(**asked):
+                    making.begin(linking=links)
+                    making.relink(**asked)
                 with its.to_write() as catalog, changing(catalog, request, making) as journal:
                     journal.links = making.links
             except BaseException:

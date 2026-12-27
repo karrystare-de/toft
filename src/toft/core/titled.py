@@ -9,14 +9,18 @@ is over `Titled`, where a title need not be one's own (tasks, meetings), or over
 where it is and the module looks for it (documents). Initiatives are over `Titled` too, for what
 artifacts keep of them: their names are their own, so they have a `titled` of their own.
 
+No transaction covers both catalogs. So a change says first, in the module's own, what it does in
+artifacts' (`toft.core.undo_store`), and what stopped in between is taken back, or ended when it was
+an undo: by the call itself (`Making`), or by the module's doctor after a kill (`stopped`).
+
 An error never says a title in its message, and what a title is given to (another module's
 operation, a hint) is marked first, so run history keeps none (`Reached.unsaid`)."""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, ClassVar, Protocol, Self
 
@@ -34,6 +38,7 @@ from toft.core.personal import (
 )
 from toft.core.tenant import TenantContext
 from toft.core.titles import checked_title, closest, of_title
+from toft.core.undo_store import BegunRow, UndoStore
 
 EVERY = 2**31  # as a limit of artifacts, all there are: a limit never changes what a name means
 SHOWN = 10  # of those that a title names, how many a hint lists
@@ -400,6 +405,25 @@ class Titled[T: Held, C: Catalog](Reached[T, C]):
             ) from None
         return list(done.report["times"])
 
+    def unregister(self, ids: Iterable[str]) -> list[HandlerError]:
+        """Remove the artifacts of those that have no row (any more); why one can't be."""
+        gone = [self.context.dispatch("artifacts.remove", check=False, id=id_) for id_ in ids]
+        words = self.words
+        return [
+            HandlerError(
+                e.category or ErrorCategory.CONFLICT,
+                e.code,
+                f"{words.a} that was taken away still has its {words.called}: {e.message}",
+                f"Take that away too: {words.repair}",
+            )
+            for one in gone
+            for e in one.errors
+        ]
+
+    def put_back(self, left: Any) -> None:
+        """Put back what a module changes of an artifact beside its title and its links: nothing,
+        by default."""
+
     def refused(self, error: HandlerError) -> HandlerError:
         """What artifacts refused of a title, as a person who gave it reads it, with the param of
         the call it is about when it is the title."""
@@ -413,3 +437,198 @@ def left_halfway(created_at: str, now: datetime) -> bool:
     """Whether one with no row yet, made then, was left so: one that another process is making has
     its row within the second."""
     return created_at < stamp(now - timedelta(seconds=MAKING_S))
+
+
+# -- a change that is written in two catalogs, and what becomes of one that stops in between -------
+
+
+@dataclass
+class Making[Its: Titled[Any, Any]]:
+    """What the call `run_id` does in artifacts' catalog for a change of `its`: those it makes, the
+    titles it gives, and the links it changes. All of it is taken back unless the change's rows are
+    written. A module's own says in `begin` what is to come."""
+
+    its: Its
+    run_id: str
+    ids: list[str] = field(default_factory=list)
+    links: dict[str, list[Any]] = field(default_factory=dict)  # as they were changed
+    begun: bool = False
+    # a call that takes far too long looks like one that was killed, and repair took it back
+    refused: bool = False
+    stopped_making: bool = False  # Ctrl-C came while one was made: it may be there or not
+
+    def keep(self, left: Any) -> None:
+        """Keep what is to come, before any of it is done: `left` to do if the call stops."""
+        self.begun = True
+        with self.its.to_write() as catalog, catalog.transaction():
+            catalog.begin(self.run_id, stamp(catalog.now()), left)
+
+    def make(self, register: Callable[[], list[str]]) -> list[str]:
+        """The ids of the artifacts of new ones, which `register` makes."""
+        try:
+            ids = register()
+        except Exception:
+            raise
+        except BaseException:
+            self.stopped_making = True
+            raise
+        self.ids += ids
+        return ids
+
+    def to_relink(self, **asked: Sequence[Any]) -> dict[str, list[Any]]:
+        """What `relink` would change when it is `asked` this, to be kept before it does: the links
+        to be made (`wanted`) and taken away (`dropped`), and what would leave the inbox (`sorted`);
+        {} when that is nothing. Refused as the change itself would be."""
+        would = self.its.context.dispatch("artifacts.relink", look=True, **asked).report
+        wanted = [{"source": one["source_id"], "type": one["type"], "target": one["target"]}
+                  for one in would["added"]]  # fmt: skip
+        links = {"wanted": wanted, "dropped": would["dropped"], "sorted": would["sorted"]}
+        return links if any(links.values()) else {}
+
+    def relink(self, **asked: Sequence[Any]) -> None:
+        """Change links as `artifacts.relink` is `asked`, all of them or none."""
+        done = self.its.context.dispatch("artifacts.relink", **asked).report
+        self.links = {name: done[name] for name in ("added", "dropped", "sorted")}
+
+    def end(self, catalog: UndoStore[Any, Any]) -> None:
+        """The change is made, once the transaction that writes its rows ends: call it there."""
+        if self.begun and not catalog.end(self.run_id):
+            self.refused = True
+            raise busy(self.its.words)
+
+    def take_back(self) -> None:
+        """Take back what was begun. Nothing when its rows are written by now: then the change is
+        made, whatever ended the call."""
+        ids, self.ids = self.ids, []
+        if not self.begun:
+            return
+        with self.its.to_write() as catalog, catalog.transaction():
+            row = catalog.take_back(self.run_id)
+        if row is not None or self.refused:
+            left = self.its.CATALOG.LEFT() if row is None else row.left
+            settle(self.its, self.run_id, replace(left, gone=[*left.gone, *ids]),
+                   all_=not self.stopped_making)  # fmt: skip
+
+
+def busy(words: Words) -> HandlerError:
+    return words.error(
+        ErrorCategory.CONFLICT,
+        "BUSY",
+        f"something else keeps changing the same {words.many}, so nothing was changed",
+        "Try it again in a moment.",
+    )
+
+
+def is_over(words: Words, code: str) -> bool:
+    """Whether artifacts need not be asked again for what they refused by this code: someone else
+    gave it a title, or gave its old one to another, or it or a link is gone."""
+    return code.removeprefix(f"{words.code}_") in ("RENAMED", "EXISTS") or code in (
+        "ARTIFACT_EXISTS", "ARTIFACT_NOT_FOUND", "LINKS_CHANGED",
+    )  # fmt: skip
+
+
+def links_there(context: Context, links: Mapping[str, Any]) -> list[str]:
+    """Those of the links a change made that are there, by their ids: the `added` ones, or those
+    that were `wanted` when nobody can say any more whether they were made."""
+    added = {link["id"]: link["source_id"] for link in links.get("added", ())}
+    wanted = {(link["source"], link["type"], link["target"]) for link in links.get("wanted", ())}
+    sources = {*added.values(), *(source for source, _, _ in wanted)}
+    if not sources:
+        return []
+    here = context.dispatch("artifacts.linked", ids=sorted(sources), direction="out").report
+    return [
+        link["link_id"] for link in here["links"]
+        if link["link_id"] in added or (link["of"], link["type"], link["id"]) in wanted
+    ]  # fmt: skip
+
+
+def put_links_back(context: Context, links: Mapping[str, Any]) -> None:
+    """Take away the links a change made, make again those it took away, and put back into the inbox
+    what left it; LINKS_CHANGED when one of them is not there to take or to make any more."""
+    if not any(links.values()):
+        return
+    there = links_there(context, links)
+    try:
+        context.dispatch("artifacts.relink", drop=there, restore=links["dropped"],
+                         unsort=links.get("sorted", []))  # fmt: skip
+        if len(there) >= len(links.get("added", ())):
+            return
+    except HandlerError as exc:
+        if exc.category is ErrorCategory.RESOURCE:
+            raise  # nobody changed them: the catalog is busy, and may not be later
+    raise HandlerError(
+        ErrorCategory.CONFLICT,
+        "LINKS_CHANGED",
+        "its links were changed since, so not all are as they were",
+        "See them on its page, and link what is missing.",
+    )
+
+
+def settle(
+    its: Titled[Any, Any], run_id: str, left: Any, *, all_: bool = True
+) -> tuple[HandlerError, ...]:
+    """Do what is `left` to do with artifacts for `run_id`, whose rows say already how it ended;
+    what could not be done. Its record is forgotten when nothing is (`all_`: that is known)."""
+    failed = []
+    for id_, (has, back) in left.titles.items():
+        try:
+            its.rename(id_, back, has, left.at.get(id_))
+        except HandlerError as exc:
+            failed.append(exc)
+    its.put_back(left)
+    try:
+        put_links_back(its.context, left.links)
+    except HandlerError as exc:
+        failed.append(exc)
+    failed += its.unregister(left.gone)
+    if all_ and all(is_over(its.words, exc.code) for exc in failed):
+        with its.to_write() as catalog, catalog.transaction():
+            catalog.forget_begun(run_id)
+            catalog.drop_change(run_id)  # there is one when an undo that has no rows stopped
+    return tuple(exc for exc in failed if exc.code != "ARTIFACT_NOT_FOUND")
+
+
+@dataclass(frozen=True)
+class Stopped:
+    """A change that stopped halfway, and the artifacts it made that have no row. `all_`: there is
+    no other that may be its own, or may be one that another call is just making: once that has its
+    row, or is as old as these, the next repair can tell."""
+
+    row: BegunRow[Any]
+    ids: tuple[str, ...]
+    all_: bool = True
+
+    def put_right(self, its: Titled[Any, Any]) -> None:
+        with its.to_write() as catalog, catalog.transaction():
+            row = catalog.take_back(self.row.run_id)
+        if row is None:  # it was slow, not killed: its rows are written by now
+            return
+        gone = [*row.left.gone, *self.ids]
+        for exc in settle(its, row.run_id, replace(row.left, gone=gone), all_=self.all_):
+            if not is_over(its.words, exc.code):
+                exc.hint = f"Run it again: {its.words.repair}. {exc.hint or ''}".rstrip()
+                raise exc
+
+
+def stopped(
+    begun: Iterable[BegunRow[Any]], without_row: Collection[Mapping[str, Any]], now: datetime
+) -> Iterator[Stopped]:
+    """The changes that stopped halfway, of those `begun`, each with its own of the artifacts that
+    have no row."""
+    for row in begun:
+        if left_halfway(row.begun_at, now):
+            made = made_by(row, without_row)
+            its = [one["id"] for one in made if left_halfway(one["created_at"], now)]
+            yield Stopped(row, tuple(its), all_=len(its) == len(made))
+
+
+def made_by(
+    row: BegunRow[Any], without_row: Collection[Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """The artifacts with no row that a change may have made: of a title it was making, and made
+    since it began."""
+    making = set(row.left.making)
+    return [
+        one for one in without_row
+        if one["name"] in making and one["created_at"] >= row.begun_at
+    ]  # fmt: skip

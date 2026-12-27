@@ -25,6 +25,7 @@ from typing import Any
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 from toft.core.params import Params
+from toft.core.titled import links_there
 from toft.core.undo_store import changed_since, no_change
 from toft.dispatch import Outcome, Request
 from toft_work import clock
@@ -38,7 +39,7 @@ from toft_work.catalog import (
     TaskRow,
     WorkCatalog,
 )
-from toft_work.halfway import Making, links_there, settle
+from toft_work.halfway import Making, end_undo
 from toft_work.initiative_params import INITIATIVE
 from toft_work.params import RefusedParams, UndoParams
 from toft_work.tasks import refuse_parent
@@ -108,7 +109,7 @@ class Undo(WorkChange):
         with tasks.to_write() as catalog:
             initiatives = list(catalog.rows(InitiativeRow, back))
         # someone may have renamed one just now: theirs stays, which is said
-        warnings = settle(kind, request.run_id, left) if left else ()
+        warnings = end_undo(kind, request.run_id, left) if left else ()
         warnings += tasks.tell(back, request.run_id, what.at)
         report = {"undone": kept.operation, "run_id": kept.run_id,
                   "tasks": [id_ for id_ in back if id_ not in initiatives],
@@ -126,7 +127,7 @@ class Undo(WorkChange):
         added = [link["id"] for link in links["added"]]
         try:
             self.context.dispatch(
-                "artifacts.relink", drop=links_there(self.initiatives, links) if again else added,
+                "artifacts.relink", drop=links_there(self.context, links) if again else added,
                 restore=links["dropped"], unsort=links["sorted"],
             )  # fmt: skip
         except HandlerError as exc:
