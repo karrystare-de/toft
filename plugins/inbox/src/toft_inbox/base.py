@@ -146,7 +146,7 @@ class Record:
 
     def end(self) -> None:
         """Note when each was last changed now, and how what was made is, to tell a later change."""
-        made = [step for step in self.steps if step["did"] == "made" and "doing" not in step]
+        made = [step for step in self.steps if step["did"] == "made"]
         now = changed_at(self.context, [*self.times, *(step["id"] for step in made)])
         for id_, times in self.times.items():
             times[1] = now.get(id_, times[1])

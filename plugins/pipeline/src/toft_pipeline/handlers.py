@@ -476,10 +476,11 @@ class _Kept:
 def _linked(
     context: HandlerContext, table: str, run_id: str, *, job: bool = False, unnamed: bool = False
 ) -> Sequence[Issue]:
-    """Link a lake table to the run that wrote it; a warning when that can't be done. A new table of
-    a `job` that left no result has no artifact yet, as main registers one from that: it gets one
-    here. `unnamed`: no write in run history names this table as what it changed (`_unnamed`), so
-    that is done here too, for what asks history when a table was written."""
+    """Link a lake table to the run that wrote it; a warning when that can't be done. A new table
+    has no artifact yet when a `job` left no result, as main registers one from that, or when a run
+    in main was killed as it wrote it: it gets one here. `unnamed`: no write in run history names
+    this table as what it changed (`_unnamed`), so that is done here too, for what asks history when
+    a table was written."""
     link = produced_by(table, run_id)
     done = context.dispatch("artifacts.link", check=False, **link)
     if job and any(error.code == "ARTIFACT_NOT_FOUND" for error in done.errors):
@@ -586,21 +587,24 @@ class RecordRun(PipelineHandler):
         """Keep and link what a run in main wrote and had no time to tell: its process was killed
         after a write, before the index had it or the table was linked. `tables`: by its steps."""
         writes = list(run.writes)
-        shown = self.context.read("runs.show", run_id=run.run_id).report
-        made = [
-            call["run_id"]
-            for call in shown["children"]
-            if call["operation"] == LAKE_WRITE and call["status"] == Status.SUCCESS
-        ]
+        shown = self.context.read("runs.show", check=False, run_id=run.run_id).report
+        calls = [call for call in shown.get("children", ()) if call["operation"] == LAKE_WRITE]
+        unnamed = set()
         # its write steps made one call each, in their order
-        for (step, table), call in list(zip(tables.items(), made, strict=False))[len(writes) :]:
-            wrote = self.context.read("runs.show", run_id=call).report["result"]["report"]
-            writes.append(
-                {"step": step, "table": table, "version": wrote["version"], "rows": wrote["rows"]}
-            )
-            catalog.run_went_on(run.run_id, run.steps, writes)
-        linked = dict.fromkeys(str(one["table"]) for one in writes)
-        return [why for table in linked for why in _linked(self.context, table, run.run_id)]
+        for (step, table), call in list(zip(tables.items(), calls, strict=False))[len(writes) :]:
+            history = self.context.read("dataset.history", check=False, table=table).report
+            for one in history.get("versions", ()):  # none of its own when it wrote nothing
+                if one["run_id"] == call["run_id"]:
+                    said = {name: one[name] for name in ("version", "rows")}
+                    writes.append({"step": step, "table": table, **said})
+                    catalog.run_went_on(run.run_id, run.steps, writes)
+                    if call["status"] != Status.SUCCESS:
+                        unnamed.add(table)
+        return [
+            why
+            for table in dict.fromkeys(str(one["table"]) for one in writes)
+            for why in _linked(self.context, table, run.run_id, job=True, unnamed=table in unnamed)
+        ]
 
 
 def _was_job(row: RevisionRow, document: PipelineDocument | None) -> bool:

@@ -281,7 +281,7 @@ def test_one_killed_as_it_is_planned_is_a_run_too(lakes):
         assert past(s)[0]["status"] == "interrupted" and past(s)[0]["finished_at"]
 
 
-@pytest.mark.parametrize("at", ["_went_on", "_link"])
+@pytest.mark.parametrize("at", ["artifacts.ensure", "_went_on", "_link"])
 def test_what_one_wrote_right_before_it_was_killed_is_the_run_s_and_linked_to_it(lakes, at):
     ok(run(lakes, LAKE, write("sales.a")))
     run_and_be_killed(chain(LAKE, write("sales.b"), write("sales.a")), at)
@@ -292,10 +292,21 @@ def test_what_one_wrote_right_before_it_was_killed_is_the_run_s_and_linked_to_it
         (version,) = ok(s.dispatch("dataset.history", table="sales.b"))["versions"]
         (maker,) = ok(s.dispatch("runs.makers", runs=[version["run_id"]]))["runs"]
         assert maker["parent_operation"] == "pipeline.run"
-        assert linked(s, "sales.b") == [f"run:{kept['run_id']}"]
+        (found,) = ok(s.dispatch("artifacts.find", name="sales.b"))["artifacts"]
+        assert linked(s, found["id"]) == [f"run:{kept['run_id']}"]
         assert kept["writes"] == [{"step": "s2", "table": "sales.b", "version": 0, "rows": 6}]
         assert len(linked(s, "sales.a")) == 1  # of the run before
         assert (kept["status"], bool(kept["finished_at"])) == ("interrupted", True)
+
+
+def test_one_killed_before_it_wrote_is_told_to_have_written_nothing(lakes):
+    ok(run(lakes, LAKE, write("sales.a")))
+    run_and_be_killed(chain(LAKE, write("sales.a")), "dataset.contract_rules")
+    with real_session() as s:
+        assert finish_dead_sessions(s) == []
+        kept, first = past(s)
+        assert (kept["writes"], kept["status"]) == ([], "interrupted")
+        assert linked(s, "sales.a") == [f"run:{first['run_id']}"]
 
 
 def test_one_that_had_ended_is_not_ended_again(lakes):

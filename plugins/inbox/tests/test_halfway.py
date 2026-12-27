@@ -113,6 +113,21 @@ def a_note(s: Session, _: Path) -> Call:
     return "inbox.capture", {"text": "Load failed #ops\nbody", "about": about(s), "once": "w"}
 
 
+def over_a_rest(s: Session, _: Path) -> Call:
+    """A document of its title was made only halfway: the capture finishes that one."""
+    real = HandlerContext.dispatch
+
+    def dies(self: HandlerContext, operation: str, *args: Any, **params: Any) -> Any:
+        real(self, operation, *args, **params)
+        raise KeyboardInterrupt
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(HandlerContext, "dispatch", dies)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("docs.new", title="Load failed", kind="problem")
+    return "inbox.capture", {"text": "Load failed\nbody", "once": "w"}
+
+
 def a_task(s: Session, _: Path) -> Call:
     given = {"text": "Call Anna fri", "kind": "task", "about": about(s), "once": "w"}
     return "inbox.capture", given
@@ -134,8 +149,11 @@ def two(s: Session, **more: Any) -> list[str]:
 
 def as_problems(s: Session, _: Path) -> Call:
     ok(s.dispatch("work.initiative_create", name="Oracle move", goal="Off 11g"))
+    captures = two(s)
+    link = {"source": captures[1], "type": "part_of", "target": "Oracle move"}
+    ok(s.dispatch("artifacts.link", **link))  # it is the owner's, and stays
     given = {"as_": "problem", "initiative": "Oracle move", "about": about(s)}
-    return "inbox.sort", {"captures": two(s), **given}
+    return "inbox.sort", {"captures": captures, **given}
 
 
 def as_tasks(s: Session, _: Path) -> Call:
@@ -153,12 +171,11 @@ def with_words(s: Session, _: Path) -> Call:
 def deleted(s: Session, folder: Path) -> Call:
     (folder / "load.txt").write_text("rows", "utf-8")
     file = capture(s, file=str(folder / "load.txt"))["id"]
-    task = capture(s, "Call Anna", kind="task")["id"]
-    return "inbox.delete", {"captures": [task, file, capture(s, "A note")["id"]]}
+    note = capture(s, "A note")["id"]
+    return "inbox.delete", {"captures": [*two(s, kind="task"), file, note]}
 
 
-CAPTURES = (a_note, a_task, a_line, a_file)
-CASES = (*CAPTURES, as_problems, as_tasks, with_words, deleted)
+CASES = (a_note, over_a_rest, a_task, a_line, a_file, as_problems, as_tasks, with_words, deleted)
 
 
 CALLS = []
@@ -323,6 +340,17 @@ def test_an_undo_that_was_killed_does_not_skip_a_note_that_was_changed_after_it(
     ok(s.dispatch("docs.save", doc=made["id"], text="She said yes"))
     refused(s.dispatch("inbox.undo", run_id=made["undo"]), "CHANGED_SINCE")
     assert len(ok(s.dispatch("inbox.list"))["captures"]) == 1
+
+
+def test_a_capture_that_was_ended_is_found_again_when_its_undo_is_over(s, monkeypatch, clock):
+    given = {"text": "Restarted", "kind": "log", "once": "w"}
+    ended_after(s, monkeypatch, "docs.daily_line", "inbox.capture", **given)
+    first = capture(s, **given)
+    clock.later(hours=2)
+    again = capture(s, **given)
+    told = {"already": True, "day": "2026-12-21", "at": "09:00"}
+    assert told.items() <= first.items() and told.items() <= again.items()
+    assert ok(s.dispatch("docs.show", doc=first["id"]))["text"].count("Restarted") == 1
 
 
 def test_a_capture_that_is_refused_leaves_no_change_to_undo(s):

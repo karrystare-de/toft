@@ -420,8 +420,9 @@ def test_ctrl_c_pressed_all_the_while_a_run_cleans_up_leaves_nothing(lakes):
 
 
 # what it runs, and where its process is killed: in a `look` step, as the run is planned, as its
-# document is loaded, as run history is told of its end, or once a table is written: before the run
-# index is told of that, or before the table is linked to the run
+# document is loaded, as run history is told of its end; or at a write, which calls the first of
+# these before its commit and the other after it, or once that is done: before the run index is told
+# of it, or before the table is linked to the run
 KILLED = """
 import json, os, sys
 from pathlib import Path
@@ -430,6 +431,7 @@ sys.path.insert(0, sys.argv[1])
 import running
 from toft import modules
 from toft.core.config import ModuleConfig
+from toft.dispatch import HandlerContext
 from toft.runs.catalog import RunHistory
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
@@ -454,6 +456,12 @@ elif at == "end":
     RunHistory.finished = finished
 elif at == "plan":
     running.Numbers.planned_classification = killed
+elif at in ("dataset.contract_rules", "artifacts.ensure"):
+    real = HandlerContext.dispatch
+    def dispatch(self, operation, *given, **more):
+        killed() if operation == at and self.module == "dataset" else None
+        return real(self, operation, *given, **more)
+    HandlerContext.dispatch = dispatch
 elif at in ("_went_on", "_link"):
     real = getattr(handlers._Kept, at)
     def step_done(self, *told):
