@@ -8681,6 +8681,9 @@ marked line says, and who types a name gets what they got before.
   as the box opens, and the box says how far it is. At most 500,000 columns are kept, some 80 MB: a level that nobody
   asked of for a minute gives its room to the one that is looked at, and of one that is larger by itself the box
   says how many tables were not looked into.
+- **What stands before a dot** (`orders.customer_id`) is the table's name when a table with that column is called so:
+  the others are left out. Else it is taken for an alias, as `o` is, and says nothing: every table is found with a
+  column that starts so. The server says which words a table was found by, and those alone are marked.
 - **A table that toft did not write** has no artifact, so nothing else knows it by its name: it is found among the
   tables by that alone, before those with such a column, says "no artifact" and its first columns, and opens on its
   page under Lakes, as any table does.

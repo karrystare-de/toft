@@ -13,7 +13,7 @@ const first = <One>([one]: readonly One[]): One => {
 }
 const query = (name: string, more = {}) => ({ ...first(elsewhere.sql.artifacts), id: `Q-${name}`, name, snippet: 'JOIN sales.**orders** o ON o.id = 1', line: 12, ...more })
 const task = (name: string, more = {}, its = {}) => ({ ...first(elsewhere.tasks.artifacts), id: `T-${name}`, name, snippet: 'ask about the **orders**', task: { status: 'open', due: null, late: false, ...its }, ...more })
-const table = (name: string, more = {}) => ({ ...first(elsewhere.columns.artifacts), id: `L-${name}`, name, level: 'tenant', read_only: false, columns: [{ name: 'orders_id', type: 'int64' }], more_columns: 0, ...more })
+const table = (name: string, more = {}) => ({ ...first(elsewhere.columns.artifacts), id: `L-${name}`, name, level: 'tenant', read_only: false, columns: [{ name: 'orders_id', type: 'int64' }], more_columns: 0, marks: { name: [], columns: ['orders'] }, ...more })
 const found = (...artifacts: object[]) => ({ artifacts, more: false })
 const columns = (artifacts: object[], more = {}) => ({ ...found(...artifacts), left: 0, lost: 0, at: '2026-12-22T14:55:00Z', ...more })
 const ANSWERS: Answers = {
@@ -103,11 +103,23 @@ it('says of a table that toft did not write what it has, that it has no artifact
   expect(said(other.all('main .result'))).toEqual([expect.stringMatching(/^raw\.orders ?lake_table ?no artifact.*id int64 · day date and 3 more$/)])
 })
 it('marks what was found of a word that was pasted with its signs', async () => {
-  const page = await box({ [`${LEVEL}/search/sql`]: found(query('orders_id by hand', { snippet: '' })) })
+  const its = { marks: { name: ['sales'], columns: ['orders_id'] } }
+  const page = await box({ [`${LEVEL}/search/sql`]: found(query('orders_id by hand', { snippet: '' })), [`${LEVEL}/search/columns`]: columns([table('sales.lines', its)]) })
   await look(page, '"orders_id",')
   expect(said(page.all('.palette mark')).filter((one) => one === 'orders_id')).toHaveLength(2) // the query’s name, and the column
   await look(page, '"sales"."orders_id"')
-  expect(said(page.all('.palette mark'))).toContain('orders_id')
+  expect(said(page.all('.palette mark'))).toEqual(expect.arrayContaining(['sales', 'orders_id']))
+})
+it('marks in a table what the server found it by, and no letter of an alias', async () => {
+  const its = { columns: [{ name: 'customer_id', type: 'int64' }, { name: 'order_day', type: 'date' }], marks: { name: [], columns: ['customer_id'] } }
+  const answers = { [`${LEVEL}/search/sql`]: found(), [`${LEVEL}/search/tasks`]: found(), [`${LEVEL}/search/columns`]: columns([table('sales.orders', its)]) }
+  for (const isBox of [true, false]) {
+    const page = isBox ? await box(answers) : await open('/l/acme/search', { ...ANSWERS, ...answers }, { text: 'o.customer_id' })
+    if (isBox) await page.fill('Search and commands', 'o.customer_id')
+    await later(1500)
+    expect(said(page.all(isBox ? '.palette mark' : 'main .result mark'))).toEqual(['customer_id'])
+    close()
+  }
 })
 it('marks personal’s, which open as personal’s', async () => {
   const theirs = { level: 'personal', read_only: true }

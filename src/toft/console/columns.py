@@ -22,10 +22,10 @@ from __future__ import annotations
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from toft.core.ages import stamp
 from toft.core.search import folded
@@ -35,6 +35,7 @@ SHARE = 10  # and as many times what it took: ten seconds after one that took a 
 OLDEST_S = 30  # but no longer than this
 ASKED = 500  # tables one call asks of
 IDLE_S = 60  # a level that nobody asked of for so long gives its room to another
+ALIAS_CHARS = 2  # an alias may be so short that its letters are in the names of many tables
 NAMES = 500_000  # columns kept: about 80 MB when no two are called alike
 
 type Read = Callable[..., Mapping[str, Any]]
@@ -55,12 +56,29 @@ class Table:
 
 
 @dataclass(frozen=True)
+class Sought:
+    """A word that is looked for (`folded`), in the names of tables and of columns. `of`: what stood
+    before its last dot, as in `orders.customer_id`: the table's name, or an alias of it."""
+
+    name: str
+    of: str = ""
+
+    @property
+    def whole(self) -> str:
+        return f"{self.of}.{self.name}" if self.of else self.name
+
+
+@dataclass(frozen=True)
 class Found:
     """A table that holds every word: the columns that do, the best first; none when its name alone
-    does, which finds a table that no artifact names."""
+    does, which finds a table that no artifact names. `in_name` and `in_columns` are what it was
+    found by, there and there: an alias is in neither, as its letters say nothing."""
 
+    level: str
     table: Table
     columns: tuple[tuple[str, str], ...]
+    in_name: tuple[str, ...]
+    in_columns: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -182,25 +200,59 @@ class Columns:
         with self._lock:
             self._levels.pop(level, None)
 
-    def find(self, level: str, words: Sequence[str]) -> list[Found]:
-        """The tables of `level` that hold every one of `words` (`folded`), in their own name or a
-        column's; the best first. One that an artifact names is found by its name among those, so
-        here only when one of the words at least is in a column's; any other (toft did not write
-        it) is found by its name too, and that comes before a column."""
-        mine = self._levels.get(level)
-        if mine is None or not words:
-            return []
-        whole = "_".join(words)
-        ranked = []
-        for table in [*mine.tables.values()]:
-            in_name = {word for word in words if word in folded(table.name)}
-            in_columns = {word for word in words if word in table.plain}
-            is_called = table.artifact_id is None and in_name.issuperset(words)
-            if is_called or (in_columns and in_name.union(in_columns).issuperset(words)):
-                rank, columns = _best(table, words, whole)
-                ranked.append(((not is_called, *rank), table.name, Found(table, columns)))
-        ranked.sort(key=lambda one: one[:2])
-        return [found for _, _, found in ranked]
+    def find(self, levels: Iterable[str], words: Sequence[Sought]) -> list[Found]:
+        """The tables that hold every one of `words`, in their own name or a column's, level by
+        level and in each the best first. One that an artifact names is found by its name among
+        those, so here only when one of the words at least is in a column's; any other (toft did not
+        write it) is found by its name too, and that comes before a column.
+
+        What stands before a dot is the table's name when some table is called so that has the
+        column: the others are left out then. Else it is taken for an alias."""
+        hits: list[_Hit] = []
+        for level in levels if words else ():
+            if (its := self._levels.get(level)) is not None:
+                here = [hit for one in [*its.tables.values()] if (hit := _hit(level, one, words))]
+                hits += sorted(here, key=lambda hit: (hit.rank, hit.found.table.name))
+        is_meant = any(hit.is_meant for hit in hits)
+        return [hit.found for hit in hits if hit.is_meant or not is_meant]
+
+
+class _Hit(NamedTuple):
+    found: Found
+    rank: tuple[bool, int, bool]  # the lower the better
+    is_meant: bool  # what stood before a dot is its name
+
+
+def _hit(level: str, table: Table, words: Sequence[Sought]) -> _Hit | None:
+    """`table` when it holds each of `words`, and how good it is."""
+    name = folded(table.name)
+    own = name.rpartition(".")[2]
+    in_name: list[str] = []
+    in_columns: dict[str, bool] = {}  # whether the column starts with it
+    is_meant = False
+    for word in words:
+        is_its = word.of == own or (len(word.of) > ALIAS_CHARS and word.of in name)
+        is_meant = is_meant or is_its
+        if word.whole in name:
+            in_name.append(word.whole)
+        elif is_its:
+            in_name.append(word.of)
+        # of an alias the column was copied whole, or is still typed: it starts with the word
+        is_alias = bool(word.of) and not is_its
+        if ("." not in word.of or is_its) and _in_columns(table, word.name, is_alias):
+            in_columns[word.name] = is_alias
+        elif word.whole not in name:
+            return None
+    is_called = table.artifact_id is None and all(word.whole in name for word in words)
+    if not in_columns and not is_called:
+        return None
+    rank, columns = _best(table, in_columns)
+    found = Found(level, table, columns, tuple(in_name), tuple(in_columns))
+    return _Hit(found, (not is_called, *rank), is_meant)
+
+
+def _in_columns(table: Table, word: str, starts: bool) -> bool:
+    return f"\n{word}" in f"\n{table.plain}" if starts else word in table.plain
 
 
 def _with_id(table: Table, id_: str | None) -> Table:
@@ -222,17 +274,16 @@ def _told(table: Table, row: Mapping[str, Any], *, keeps: bool) -> Table:
 
 
 def _best(
-    table: Table, words: Sequence[str], whole: str
-) -> tuple[tuple[int, int], tuple[tuple[str, str], ...]]:
-    """The columns that hold any of `words`, and how good the best is: the lower the better. One
-    that is called just so comes first, then one that holds more of the words, then one that starts
-    so, then the table's own order."""
-
-    def rank(column: tuple[str, str]) -> tuple[int, int]:
+    table: Table, words: Mapping[str, bool]
+) -> tuple[tuple[int, bool], tuple[tuple[str, str], ...]]:
+    """The columns that hold any of `words` (or start with it, where that is asked), and how good
+    the best is: the lower the better. One that is called just so comes first, then one that holds
+    more of the words, then one that starts so, then the table's own order."""
+    whole, first = "_".join(words), next(iter(words), "")
+    ranked = []
+    for column in table.columns:
         name = folded(column[0])
-        held = sum(word in name for word in words)
-        return (-held - (name == whole), not name.startswith(words[0]))
-
-    held = [one for one in table.columns if any(word in folded(one[0]) for word in words)]
-    held.sort(key=rank)
-    return rank(held[0]) if held else (0, True), tuple(held)
+        if n := sum(name.startswith(w) if starts else w in name for w, starts in words.items()):
+            ranked.append(((-n - (name == whole), not name.startswith(first)), column))
+    ranked.sort(key=lambda one: one[0])
+    return ranked[0][0] if ranked else (0, True), tuple(column for _, column in ranked)

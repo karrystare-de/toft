@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from toft.console import columns as columns_module
-from toft.console.columns import Columns, Known
+from toft.console.columns import Columns, Known, Sought
 
 
 class Lakes:
@@ -56,8 +56,14 @@ SALES = {
 }
 
 
+def sought(text: str) -> Sought:
+    of, _, name = text.rpartition(".")
+    return Sought(name, of)
+
+
 def found(known: Columns, *words: str, level: str = "acme") -> dict[str, list[str]]:
-    return {one.table.name: [name for name, _ in one.columns] for one in known.find(level, words)}
+    hits = known.find([level], [sought(word) for word in words])
+    return {one.table.name: [name for name, _ in one.columns] for one in hits}
 
 
 def test_a_table_is_found_by_a_column_and_not_by_its_name_alone():
@@ -76,7 +82,7 @@ def test_a_table_is_found_by_a_column_and_not_by_its_name_alone():
     assert found(known, "orders", "amount") == {"sales.orders": ["amount"]}
     assert found(known, "customers") == {} and found(known, "customer", "zzyzx") == {}
     assert found(known) == {} and found(known, "customer", level="beta") == {}
-    (one, _) = known.find("acme", ["customer"])
+    (one, _) = known.find(["acme"], [Sought("customer")])
     assert (one.table.artifact_id, one.columns[0]) == ("id of sales.visits", ("customer", "int64"))
 
 
@@ -87,13 +93,57 @@ def test_a_table_without_an_artifact_is_found_by_its_name_alone_before_what_has_
     lakes.unnamed = {"sales.customers", "sales.odd"}
     known.look("acme", lakes)
     assert found(known, "customers") == {"sales.customers": [], "raw.visitors": ["customers"]}
-    assert found(known, "sales.cust") == {"sales.customers": []}
+    in_that_lake = found(known, "sales.cust")
+    assert list(in_that_lake) == ["sales.customers", "sales.orders", "sales.visits"]
     assert found(known, "cust", "sales") == {
         "sales.customers": [], "sales.orders": ["customer_id"],
         "sales.visits": ["customer", "old_customer_id"],
     }  # fmt: skip
     assert found(known, "odd") == {"sales.odd": []}  # which can not be looked into
     assert found(known, "orders") == {} and found(known, "sales.customers", "zzyzx") == {}
+
+
+def test_what_stands_before_a_dot_is_the_table_or_an_alias_of_it():
+    """`o` of `o.customer_id` is a letter of many names, and says nothing of any."""
+    known = Columns()
+    known.look("acme", Lakes({**SALES, "raw.t": ["customer_id"], "raw.owners": ["id", "note"]}))
+    both = {"raw.t": ["customer_id"], "sales.orders": ["customer_id"]}
+    for alias in ("o", "x", "or", "cl", "ranked"):  # and `old_customer_id` is not what was copied
+        assert found(known, f"{alias}.customer_id") == both, alias
+    assert found(known, "t.customer_id") == {"raw.t": ["customer_id"]}  # the only one called so
+    assert found(known, "orders.customer_id") == {"sales.orders": ["customer_id"]}
+    assert found(known, "sales.orders.customer") == {"sales.orders": ["customer_id"]}
+    assert found(known, "visits.customer") == {"sales.visits": ["customer", "old_customer_id"]}
+    assert found(known, "www.example.customer") == {}  # no alias has a dot
+    assert found(known, "o.customer_id", "amount") == {"sales.orders": ["customer_id", "amount"]}
+
+
+def test_a_table_that_is_called_so_in_one_level_leaves_out_what_only_has_the_column_in_the_other():
+    known = Columns()
+    known.look("acme", Lakes({"sales.visits": ["customer_id"]}))
+    known.look("personal", Lakes({"mine.orders": ["customer_id"], "mine.visits": ["customer_id"]}))
+
+    def names(text: str) -> list[tuple[str, str]]:
+        hits = known.find(["acme", "personal"], [sought(text)])
+        return [(one.level, one.table.name) for one in hits]
+
+    assert names("orders.customer_id") == [("personal", "mine.orders")]
+    assert names("customer_id")[0] == ("acme", "sales.visits") and len(names("o.customer_id")) == 3
+
+
+def test_it_says_which_words_it_found_in_the_name_and_which_in_the_columns():
+    known, lakes = Columns(), Lakes(dict(SALES))
+    lakes.unnamed = {"sales.orders"}
+    known.look("acme", lakes)
+
+    def marks(*words: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        (one,) = known.find(["acme"], [sought(word) for word in words])
+        return one.in_name, one.in_columns
+
+    assert marks("o.amount") == ((), ("amount",))
+    assert marks("orders.amount") == (("orders",), ("amount",))
+    assert marks("orders", "amount") == (("orders",), ("amount",))
+    assert marks("sales.orders") == (("sales.orders",), ())
 
 
 def test_a_look_goes_on_where_the_last_one_stopped():

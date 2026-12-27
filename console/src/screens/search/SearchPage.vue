@@ -20,7 +20,7 @@ import { useFilters } from '../../filters'
 import { screensLike } from '../../goto'
 import { useFilterKey } from '../../keys'
 import { labelOf, pageIn } from '../../levels'
-import { bare, marked, wordsOf } from '../../marks'
+import { marked, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
@@ -30,7 +30,7 @@ import type { Hits } from '../artifacts/shapes'
 import TagChips from '../artifacts/TagChips.vue'
 import { useTags } from '../artifacts/tags'
 import { useWords } from '../artifacts/words'
-import { besidesOf, type DeepHit, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, placeOfHit, tablesAsOf, useClosest, useDeeper, useStanding } from './deeper'
+import { besidesOf, type DeepHit, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, nameOf, placeOfHit, tablesAsOf, useClosest, useDeeper, useStanding } from './deeper'
 import { many } from '../tasks/tasks'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from './operations'
 
@@ -108,7 +108,7 @@ const besideNamed = (hits: readonly DeepHit[], named: readonly DeepHit[]) => {
 }
 const rowsOf = (hits: readonly DeepHit[]) => (filters.value.sort === 'newest'
   ? [...hits].sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? '')) : hits).map((hit) => {
-  const line = lineOf(hit, words.value)
+  const line = lineOf(hit)
   return { hit, key: keyOf(hit), to: placeOfHit(props.level, hit), far: howFar(hit), under: isOnlyName(hit.name, line) ? [] : line }
 })
 const sections = computed(() => [
@@ -220,7 +220,7 @@ const said = computed(() => {
             </div>
             <article v-for="{ hit, key, to, far, under } in section.rows" :key="key" :data-row="key" class="card result" :class="{ stale: waiting }">
               <div class="row tight">
-                <RouterLink class="result-name" :to="to"><MarkedText :pieces="marked(hit.name, words.map(bare))" /></RouterLink>
+                <RouterLink class="result-name" :to="to"><MarkedText :pieces="nameOf(hit, words)" /></RouterLink>
                 <span class="pill is-quiet">{{ visible(hit.kind ?? hit.type) }}</span>
                 <StagePill v-if="hit.stage" :stage="hit.stage" />
                 <span v-if="hit.status !== 'active'" class="pill" :class="`is-${hit.status}`">{{ visible(hit.status) }}</span>

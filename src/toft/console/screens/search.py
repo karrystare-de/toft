@@ -19,11 +19,12 @@ artifact: a query has no kind and no stage, so it is none of a kind's."""
 from __future__ import annotations
 
 import difflib
+import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from toft.console.columns import NAMES, Found, Known
+from toft.console.columns import NAMES, Found, Known, Sought
 from toft.console.screens.base import MOST, Asked, Report, Route, limit_of, of_personal
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError, close_names
@@ -36,6 +37,7 @@ DOCUMENT, QUERY, TASK, TABLE = "document", "query", "task", "lake_table"
 EXAMPLE = "customer ledger"
 COLUMNS = 3  # of a table that was found, as many of its columns as show
 CLOSEST, CLOSE_CHARS = 2, 3  # names that are close to a text of so many letters and digits, or more
+NUMBER = re.compile(r"\d[\d.,]*")  # its dot parts no names
 CLOSE_WORD = 0.7  # how close a word is to one that was typed, from 0 to 1
 FILTERS = (
     *("type", "kind", "tags", "level", "stage", "since", "before", "date", "unsorted"),
@@ -225,14 +227,15 @@ def in_columns(asked: Asked) -> Report:
     if asked.given.get("type") not in (None, "", TABLE):
         return {"artifacts": [], "more": False, "left": 0, "lost": 0, "at": None}
     level = asked.given.get("level") or None
-    looks, found = [], []
+    looks, levels = [], []
     if asked.level == PERSONAL or level != PERSONAL:
         looks.append(_look(asked, asked.level, asked.read))
-        found += _tables(asked, asked.level, "")
+        levels.append(asked.level)
     if asked.level != PERSONAL and level in (None, PERSONAL):
         theirs = of_personal(asked, lambda read: [_look(asked, PERSONAL, read)])
         looks += theirs
-        found += _tables(asked, PERSONAL, PREFIX) if theirs else []
+        levels += [PERSONAL] if theirs else []
+    found = [_table(asked, one) for one in asked.columns.find(levels, _asked_names(asked))]
     if asked.given.get("text") and (over := sum(one.over for one in looks)):
         asked.warnings.append(_no_room(over))
     if found and (kept := _kept(asked, TABLE)) is not None:
@@ -273,19 +276,27 @@ def _look(asked: Asked, level: str, read: Callable[..., Report]) -> Known:
     return known
 
 
-def _tables(asked: Asked, level: str, prefix: str) -> Rows:
+def _asked_names(asked: Asked) -> list[Sought]:
+    """The words that were typed, as names of tables and columns are looked for by them."""
     text = str(asked.given.get("text", ""))
-    if not text.strip():
-        return []
-    parts = [part for word in search_words(text, EXAMPLE) for part in folded(word).split(".")]
-    words = [bare(part) for part in parts if any(map(str.isalnum, part))]
-    return [_table(asked, one, words, prefix) for one in asked.columns.find(level, words)]
+    words = search_words(text, EXAMPLE) if text.strip() else ()
+    return [name for word in words if (name := _sought(folded(word))).name]
 
 
-def _table(asked: Asked, found: Found, words: list[str], prefix: str) -> Report:
+def _sought(word: str) -> Sought:
+    """`word` with what stands before its last dot apart, each part without the signs that it was
+    copied with; with no name when there is none in it. A number has no parts."""
+    if NUMBER.fullmatch(word := bare(word)):
+        return Sought(word)
+    parts = [bare(part) for part in word.split(".") if any(map(str.isalnum, part))]
+    return Sought(parts[-1], ".".join(parts[:-1])) if parts else Sought("")
+
+
+def _table(asked: Asked, found: Found) -> Report:
     table = found.table
     columns = found.columns or table.columns  # what it has, when it was found by its name alone
     shown = columns[:COLUMNS]
+    prefix = "" if found.level == asked.level else PREFIX
     # a table that toft did not write has no artifact, and is opened by its name
     id_ = None if table.artifact_id is None else prefix + own_part(table.artifact_id)
     name = found.columns[0][0] if found.columns else ""
@@ -293,10 +304,11 @@ def _table(asked: Asked, found: Found, words: list[str], prefix: str) -> Report:
         asked,
         TABLE,
         {"id": id_, "name": prefix + table.name},
-        highlighted(name, words, starts=True) or name,
+        highlighted(name, found.in_columns, starts=True) or name,
     ) | {
         "columns": [{"name": name, "type": type_} for name, type_ in shown],
         "more_columns": len(columns) - len(shown),
+        "marks": {"name": [*found.in_name], "columns": [*found.in_columns]},
     }
 
 

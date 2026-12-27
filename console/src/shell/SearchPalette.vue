@@ -29,7 +29,7 @@ import { isToldBy, openIn, opensInPersonal } from '../screens/artifacts/address'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
 import { tellVisit } from '../screens/artifacts/visit'
 import { placeOfView } from '../screens/artifacts/views'
-import { besidesOf, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, placeOfHit, tablesAsOf, toldOf, useClosest, useDeeper, useStanding } from '../screens/search/deeper'
+import { besidesOf, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, nameOf, placeOfHit, tablesAsOf, toldOf, useClosest, useDeeper, useStanding } from '../screens/search/deeper'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from '../screens/search/operations'
 
 /** `aside`: it was opened from the page beside. */
@@ -190,9 +190,9 @@ function deepGroups(level: string): Group[] {
   return standing.value.map((one) => ({
     name: headOf(one), besides: besidesOf(one, deeper.told.columns.value),
     picks: one.hits.filter(({ id }) => id === null || !named.has(id)).slice(0, FEW).map((hit) => {
-      const line = lineOf(hit, words.value)
+      const line = lineOf(hit)
       return {
-        key: `${one.from} ${keyOf(hit)}`, label: marked(hit.name, inNames.value), under: isOnlyName(hit.name, line) ? undefined : line,
+        key: `${one.from} ${keyOf(hit)}`, label: nameOf(hit, words.value), under: isOnlyName(hit.name, line) ? undefined : line,
         hint: [HINTS[one.from], howFar(hit)].filter(Boolean).join(' · '), to: placeOfHit(level, hit), used: toldOf(level, hit),
       }
     }),

@@ -19392,7 +19392,13 @@
               "type": "int64"
             }
           ],
-          "more_columns": 0
+          "more_columns": 0,
+          "marks": {
+            "name": [],
+            "columns": [
+              "id"
+            ]
+          }
         },
         {
           "id": "id-1",
@@ -19412,7 +19418,13 @@
               "type": "int64"
             }
           ],
-          "more_columns": 0
+          "more_columns": 0,
+          "marks": {
+            "name": [],
+            "columns": [
+              "id"
+            ]
+          }
         },
         {
           "id": "id-2",
@@ -19432,7 +19444,13 @@
               "type": "int64"
             }
           ],
-          "more_columns": 0
+          "more_columns": 0,
+          "marks": {
+            "name": [],
+            "columns": [
+              "id"
+            ]
+          }
         }
       ],
       "more": false,

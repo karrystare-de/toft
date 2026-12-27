@@ -29,6 +29,8 @@ export interface DeepHit extends Omit<Hit, 'id' | 'updated_at'> {
   /** The first of its columns that match, and how many more do; of one that was found by its name, the first it has. */
   columns?: { name: string; type: string }[]
   more_columns?: number
+  /** The words that a table was found by, in its name and in its columns' names: what was typed says more, as an alias. */
+  marks?: { name: string[]; columns: string[] }
 }
 /** Of the tables, `left` are still to be looked into (null: how many is not known yet), `lost` can't be, and
  * what is known is as of `at`. */
@@ -186,13 +188,14 @@ export function isOnlyName(name: string, line: readonly Piece[]): boolean {
   const all = line.map(({ text }) => text).join('')
   return !all || all === name || `personal:${all}` === name
 }
-/** The line it was found in, with `words` marked; none for one that says no more than its name does. */
-export function lineOf(hit: DeepHit, words: readonly string[]): Piece[] {
+/** Its name, with those of `words` (`wordsOf`) marked that it was found by. */
+export const nameOf = ({ name, marks }: DeepHit, words: readonly string[]): Piece[] => marked(name, marks?.name ?? words.map(bare))
+/** The line it was found in, marked; none for one that says no more than its name does. */
+export function lineOf(hit: DeepHit): Piece[] {
   const plain = (text: string): Piece => ({ text, hit: false })
-  if (hit.columns) { // `orders.customer` is a table's and a column's
-    const parts = words.flatMap((word) => word.split('.')).map(bare).filter((part) => /[\p{L}\p{N}]/u.test(part))
+  if (hit.columns) {
     return [
-      ...hit.columns.flatMap(({ name, type }, at) => [...(at ? [plain(' · ')] : []), ...marked(name, parts), plain(` ${type}`)]),
+      ...hit.columns.flatMap(({ name, type }, at) => [...(at ? [plain(' · ')] : []), ...marked(name, hit.marks?.columns ?? []), plain(` ${type}`)]),
       ...(hit.more_columns ? [plain(` and ${hit.more_columns} more`)] : []),
     ]
   }

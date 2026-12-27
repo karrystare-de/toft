@@ -334,6 +334,7 @@ def test_a_table_is_found_by_a_column_and_says_its_type(start):
     assert first == artifact(
         "O", type="lake_table", name="sales.orders", snippet="**customer_id**", tags="",
         updated_at=None, columns=[{"name": "customer_id", "type": "string"}], more_columns=0,
+        marks={"name": ["orders"], "columns": ["customer_i"]},
     )  # fmt: skip
     assert (second["id"], second["name"], second["level"], second["read_only"]) == (
         "personal:M", "personal:mine.orders", "personal", True,
@@ -391,6 +392,21 @@ def test_a_column_that_was_copied_out_of_sql_is_found(start, typed):
     said = told(start(LAKE), "columns", f"text={quote(typed)}&part=true")
     assert said["artifacts"][0]["name"] == "sales.orders"
     assert said["artifacts"][0]["snippet"] == "**customer_id**"
+
+
+@pytest.mark.parametrize("typed", ["o.customer_id", "x.customer_id", '"o"."customer_id",'])
+def test_an_alias_before_a_column_is_no_word_that_is_looked_for(start, typed):
+    said = told(start(LAKE), "columns", f"text={quote(typed)}&part=true")
+    assert [one["name"] for one in said["artifacts"]] == ["sales.orders", "sales.other"]
+    for one in said["artifacts"]:
+        assert [column["name"] for column in one["columns"]] == ["customer_id"]
+        assert one["marks"] == {"name": [], "columns": ["customer_id"]}
+
+
+@pytest.mark.parametrize(("typed", "finds"), [("1.2", 0), ("2.", 2), ("..", 0), (".", 0)])
+def test_the_dot_of_a_number_parts_no_names(start, typed, finds):
+    said = told(start(LAKE), "columns", f"text={quote(typed)}&part=true")
+    assert len(said["artifacts"]) == finds  # `customer_2` holds no 1.2, and `1` is no alias
 
 
 def test_what_is_wrong_with_a_lake_is_not_said_to_who_looks_for_a_column(start):
