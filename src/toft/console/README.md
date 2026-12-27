@@ -862,16 +862,31 @@ address for good, stop the console and delete `console.json`.
     the columns of the last result. On the lakes also every lake table of this level that is not in an
     archived lake, and its columns with their types: first the tables that the text names already. A column
     that two tables of the statement have goes with its table's name or alias (`o.customer_id`). On a
-    profile no table of the database is offered yet.
+    profile its tables and views too, once you loaded their names.
+  - **Load the names** (`Alt`+`K`), under the box, reads the names of the tables and views that the profile's
+    login sees, once. The line then says how many there are and when they were read. Press it again after
+    something new was made: until the new names are all there, the old ones are offered, and **Cancel** leaves
+    them as they were. The columns of a table are read at your first dot behind it (`o.`), once: the list says
+    "Reading the columns of orders…" and has them a moment later. Nothing is read that you did not ask for.
+  - **The login's own tables** are offered by their name (`ORDERS`), the others with their schema
+    (`SALES.ORDERS`), and in quotes only where the database needs them.
+  - **Production asks first,** before its names are loaded and before the columns of a table are read. A dot
+    alone never reads production: the list says so, and `Ctrl`+`Space` there asks. On the Scratch page your
+    yes is the one for its runs, for 30 minutes. On a query's page it is for names alone: each run still asks.
+  - **The tenant keeps the names,** in a file of its own that its backups have: names and types, never a row
+    or a comment. Personal keeps none, and nothing you copy or promote takes them along. **Forget them** drops
+    those of the profile at once. When the profile points to another database, the line says so and the old
+    names are not offered. The same in a terminal: `toft db load-names erp`, `toft db forget-names erp`
+    ([db](../../../plugins/db/README.md)).
   - **A few letters are enough.** `khach` finds `Tên khách`, also in capitals. A name that SQL would not read
     as it stands is written in quotes. Nothing is offered inside a text or a comment, nor behind the dot of
     something that the box doesn't know, such as a `WITH`. The list closes by itself at a word of SQL that
     is typed out (`or`, `from`), unless one of your names begins so.
   - **An older version** (`sales."orders@3"`) offers the columns that the table has now, and the list says so.
-  - **The line under the box** says what is known: "Names of 214 lake tables", or how far it is while the
+  - **The line under the box** says what is known: "Names of 214 lake tables", or, on the lakes, how far it is while the
     console reads them, the first time in a level. The tables are offered at once then, and their columns
     when all are read. A new table is offered within a minute, or when you come back to the page. No
-    database is asked for a name, and nothing is recorded in run history.
+    database is asked for a name of a lake, and nothing of it is recorded in run history.
   - **The columns of the last result** are offered as long as the box is on what the rows came from, also
     after a run that was refused. Pick another profile and they are gone, as its tables have others; pick
     the first again and they are back.

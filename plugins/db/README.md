@@ -72,6 +72,20 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   --pattern "ORD*"` lists objects; `toft db show erp SALES.ORDERS` gives one object's
   columns and DDL. A quoted part keeps its case: `toft db show shop '"Sales"."Leads"'`.
   Reports name things; they never read a row.
+- **Names for the editor.** `toft db load-names erp` reads the names of the tables and views that the
+  login sees, once, and the tenant keeps them: the console's SQL boxes offer them as you type.
+  - It says how many it read, and never which. `toft db names erp` shows them, with the day they were read;
+    `toft db load-columns erp --table 12` reads the columns of the table with that number there.
+  - Only names and types are kept, in the tenant's `catalogs/db.sqlite`: no row, no comment, no default and
+    no setting of the profile. Backups have them. Personal keeps none, and no copy and no promote takes them.
+  - Nothing is read by itself, so a table that was made since is not there until you load the names again. A
+    load that you stop, or that fails, leaves the names from before. At most 100,000 tables are kept, the
+    login's own first.
+  - A profile that points to another server, database or login since has names that are no longer right: they
+    are not shown, and `toft db names erp` says so. A new password or a test of the profile changes nothing.
+  - `toft db forget-names erp` drops them. `toft db doctor` finds the names of a profile that is gone, and
+    `toft db doctor --repair` drops those.
+  - In an archived tenant they are shown, and none are loaded.
 - **Fetch rows.** `toft db fetch-all erp "SELECT id, amount FROM sales.orders WHERE
   region = :region" --binds region=EU` returns the rows as a table (`s.db.fetch_all(...)`
   in a notebook gives a `pyarrow.Table`; `--json` adds them as `value`). `fetch-one` gives

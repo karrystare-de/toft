@@ -103,6 +103,23 @@ describe('loading them', () => {
     expect(notice.value?.text).toBe('Cancelled: the names from before are still offered')
     expect(page.all('.names-failed').length).toBe(0)
   })
+  it('its button keeps the focus as it turns to “Cancel” and back, and the line never says that there are none', async () => {
+    const server = new NamesServer(AT, 'erp')
+    server.ends = false
+    const { page } = await onScratch(server)
+    const button = page.button(LOAD)
+    button.focus()
+    await page.click(button)
+    await later(1500)
+    expect([page.button('Cancel') === button, document.activeElement === button]).toEqual([true, true])
+    const lines = new Set<string | undefined>()
+    const watcher = new MutationObserver(() => lines.add(line(page)))
+    watcher.observe(document.body, { childList: true, subtree: true, characterData: true })
+    server.end()
+    await later(2500)
+    watcher.disconnect()
+    expect([line(page)?.includes('Names of 3 tables'), [...lines].filter((one) => one?.includes(LOAD)), document.activeElement === button]).toEqual([true, [], true])
+  })
   it('that another page started, or that went on through a reload, shows here too', async () => {
     const server = new NamesServer(AT, 'erp')
     server.ends = false
@@ -304,6 +321,14 @@ describe('the columns of a table', () => {
     pressIn(editor, 'Ctrl+Space')
     await later(1500)
     expect([offered(editor), asked(page, '/columns').length]).toEqual([['id (INTEGER)', 'region (TEXT)'], 2])
+  })
+  it('of a table that is gone since: the list says so, and what helps', async () => {
+    const server = kept()
+    server.fails = { code: 'NO_COLUMNS', message: 'the server gave no column of this table', hint: 'Load the names again.' }
+    const { editor } = await onScratch(server)
+    await offeredAfter(editor, 'orders o where o.')
+    await later(500)
+    expect(offered(editor)).toEqual(['The database gave no column of orders: it may be gone since. Load the names again'])
   })
   it('of names that another page loaded again are read of the new ones', async () => {
     const server = kept()

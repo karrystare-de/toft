@@ -5,6 +5,7 @@ import { computed } from 'vue'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { notActive } from '../../levels'
 import { visible } from '../../text'
@@ -28,6 +29,8 @@ const { kept, unread, failure, starting, loading, soFar, going, question, isPers
 const name = computed(() => visible(props.of.name))
 const fixed = computed(() => notActive(props.level))
 const has = computed(() => kept.value?.state === 'kept' || kept.value?.state === 'elsewhere')
+const acting = computed(() => (!loading.value ? 'loadNames' : props.keyless ? undefined : 'stopReading'))
+const cannot = computed(() => (loading.value ? going.value?.run_id : !starting.value) ? loading.value ? null : fixed.value : 'It is being started')
 /** A yes to the names alone, which no other place of the page tells of. */
 const openUntil = computed(() => (props.runs || !props.of.production ? null : props.yeses.until(props.of.name)))
 const until = useUntil(() => question.value?.holds ?? null)
@@ -45,13 +48,11 @@ function refuse(): void {
     <span v-else-if="kept.state === 'elsewhere'"><b>{{ name }} points somewhere else</b> since the names of {{ tablesOf(kept.count) }} were read <TimeOf :at="kept.loaded_at ?? ''" />, so they are not offered.</span>
     <span v-else-if="has">Read <TimeOf :at="kept.loaded_at ?? ''" />.<template v-if="missed"> <b>The run found no such name:</b> it may be gone since.</template><template v-if="!kept.count"> The profile’s login sees no table.</template></span>
     <span v-if="openUntil">Production, open for its names until <TimeOf :at="openUntil" />.</span>
-    <KeyButton v-if="loading" v-bind="keyless ? { alike: true as const } : { act: 'stopReading' as const }" small :unavailable="going?.run_id ? null : 'It is being started'" @press="cancel">Cancel</KeyButton>
-    <template v-else>
-      <KeyButton act="loadNames" small :unavailable="fixed ?? (starting ? 'It is being started' : null)" @press="load()">{{ has ? 'Load them again' : 'Load the names' }}</KeyButton>
-      <KeyButton v-if="has" alike small :unavailable="fixed" @press="forget">Forget them</KeyButton>
-    </template>
+    <!-- one button, so that it keeps the focus as it turns -->
+    <KeyButton v-bind="acting ? { act: acting } : { alike: true as const }" small :unavailable="cannot" @press="loading ? cancel() : load()">{{ loading ? 'Cancel' : has ? 'Load them again' : 'Load the names' }}</KeyButton>
+    <KeyButton v-if="has && !loading" alike small :unavailable="fixed" @press="forget">Forget them</KeyButton>
   </template>
-  <span v-if="unread">The names of {{ name }} can’t be looked at now: {{ visible(unread.message) }}</span>
+  <span v-if="unread">The names of {{ name }} can’t be looked at now: <SaidWords :text="unread.message" /></span>
   <ErrorBox v-if="failure" class="names-failed" :issue="failure">{{ kept?.state === 'kept' ? 'The names from before are still offered.' : '' }}</ErrorBox>
   <ConfirmBox v-if="question" over danger :title="visible(question.said)" keep="Don’t read them" :does="question.table ? 'Read its columns' : 'Read the names'" @keep="refuse" @act="question.again()">
     <span v-if="question.table">It reads the names and types of the columns of {{ question.table }}, and no row.</span>

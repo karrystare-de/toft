@@ -5981,6 +5981,11 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
 | `db.probe(profile)` | runtime | S0 | profile | `connection_test`, `permissions` |
 | `db.list(profile, schema=None, pattern=None)` | runtime | S0 | profile | `catalog` |
 | `db.show(profile, object)` | runtime | S0 | profile | `catalog` for one object, and `ddl` as text |
+| `db.load_names(profile)`: a job | runtime | S1 | profile; defers `db.keep_names` | |
+| `db.load_columns(profile, table)`: a job, `table` a number that `db.names` gives | runtime | S1 | profile; defers `db.keep_columns` | |
+| `db.names(profile, since=None, table=None)` | main | S0 | none | |
+| `db.forget_names(profile)` | main | S1 | none | |
+| `db.doctor(repair=False)` | main | S0 | none | |
 | `db.sqlite(profile, database, verb, schema=None, pattern=None, object=None, sql=None, binds={})`: hidden, child-only | runtime | S0 | none | |
 | `db.fetch_*(profile, sql, binds={}, oracle={}, postgres={})` | runtime | S0 | profile; `fetch_targets` | `extract` |
 | `db.download(profile, sql=None, objects=(), format="parquet", csv={}, parquet={}, +FileTarget)` | runtime | S1 | profile; `download_targets` | `extract` to a file, and `ddl` |
@@ -6116,6 +6121,43 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
   - **The sentences** (`toft.core.sql_text`, one `Fault` each) are for the commonest codes, by a
     table in each engine. A text with more `(` than `)` says so, whatever the code. Any other code
     says what it said before, with the line.
+- **The names of a profile's tables that a tenant keeps** *(ticket 126)*, for an editor to offer: see "The
+  names of a profile's tables" for the page.
+  - **Where** *(call)*: a catalog of the plugin's own, `catalogs/db.sqlite`, made by the first load. A list
+    belongs to a profile's id, so a rename keeps it, and another profile that takes the name gets none of it.
+    Rejected: the vault's catalog, which is about what the owner said of a system (its address, its login,
+    where the secret is) and is read by every call that logs in. It would hold what a server answered, and
+    grow from kilobytes to megabytes. Rejected too: the query plugin's catalog. A query is one reader of the
+    names among several (the Scratch page has none), the text a tenant writes would be with what an
+    employer's server said, and that plugin would have to know how each engine is asked.
+  - **Only main writes it.** The worker is of a runtime, which may have another version of the plugin. It
+    writes each batch to a file in the job's temp scope, a line of JSON each, and one deferred call takes the
+    whole of it, in one transaction, in the place of the old list. So a load that fails, is cancelled or is
+    killed leaves the old list whole. Rejected: to put each batch in the catalog as it comes, as an editor
+    would then offer half of a schema as if it were all.
+  - **What is kept:** the schema, the name and the kind of each table and view; names and types of the columns
+    of those that were asked about; when. Not kept: a row, a comment, a default, a key, a size, a setting of
+    the profile. Where the login's own schema is called what its user is, as on Oracle, it is kept as "its
+    own" with no name. 100,000 tables at most, the login's own first, and the answer says when there are more.
+  - **A name may be a secret itself** (a customer's, a project's). So no name is in a param, a report, an
+    error, a log or run history: a table is asked about by its number, and a load says how many it read. What
+    is forgotten or replaced is overwritten in the file.
+  - **Whose names they are now.** The list has a digest of the profile's id, its platform and its settings. One
+    that points to another server, database or login since is said to be `elsewhere`, and gives no name. A new
+    secret, a test of the profile, its environment and its classification change nothing of it. A profile that
+    is edited while its names are read gets none of them.
+  - **Columns are read when they are asked for,** one table at a time and once. Rejected: all of them with the
+    load. 20,000 tables of 40 columns are 800,000 rows of a server's own catalog, and the owner writes a
+    statement about three of them.
+  - **Left over:** `db.doctor` names each list whose profile is archived or gone, and `--repair` forgets it. An
+    archived tenant's names are read, and none are loaded. A backup has them, and a restore brings them back
+    with the date they had, also in a new tenant.
+  - **Personal keeps none** *(owner: "never in personal")*: `NAMES_NOT_AT_PERSONAL`. Promote and Use here
+    copy artifacts, and this is none.
+  - **When Sources come** *(later phase)* they keep a snapshot of schemas, tables, columns and DDL for each
+    profile, and the names here are a part of the newest one. `db.names` then reads that, with the same answer,
+    and `db.load_names` is a collect of names alone. The catalog's lists are not carried over: a list is what a
+    server said on a day, and one load has it again.
 - **Not ported *(call)*:** the old `--reuse` extraction cache. Extracts land in the lake, which
   keeps versions.
 
@@ -9070,7 +9112,8 @@ criteria of the tickets that were still open.
 - **Names as you type,** in two steps: first SQL words, lake tables and the last result's columns;
   then the table and column names of a profile. Those are loaded only when the owner asks, are kept in
   the tenant with their date, and never leave it but in its backups. The later phase's Sources take
-  their place. The first step is built *(ticket 125)*, see "Names as you type" below.
+  their place. Built *(tickets 125 and 126)*, see "Names as you type" and "The names of a profile's tables"
+  below.
 - **Dates as words** in a variable's default or a preset's value: `@today`, `@yesterday`, `@today-7`,
   `@month` (the first of this month), `@last-month`. They are worked out once, as the call is planned,
   and shown above Run. A preset works them out anew each time; a run that is made again keeps the
@@ -9423,6 +9466,44 @@ A box that SQL is written in offers names after two letters, after a dot, and wi
 - **The words of an engine** are kept in the page (`editor/sqlwords.ts`), from the documentation of each.
   Those of DuckDB are compared with DuckDB's own list by a test.
 
+### The names of a profile's tables *(ticket 126)*
+
+What the tenant keeps of them, and how a load works, is in "db (`toft-db`)". This is the page: under the box
+of the Scratch page and of a query's page, for the profile that is picked there.
+
+- **The line under the box says what there is:** how many names, of which profile, read when. Beside it are the
+  button that loads them ("Load the names", later "Load them again") and "Forget them". While they load it says
+  how many it has, and the button cancels. The names from before are offered until the new ones are whole.
+- **Forget them is one press** *(call)*, with no question and no Undo: a load has them again. The approved board
+  had a menu "Names…" with both, and an Undo; two buttons say the same in one press less.
+- **The key is Alt+K** *(call)*. The board had Alt+L, which discards the edit on a query's page.
+- **The first dot behind a table reads its columns.** The list opens at once and says "Reading the columns of
+  orders…", and has them as they come. A dot tries once: after a failure the list says why, and Ctrl+Space
+  there tries again. Nothing else reads columns: not a name that is typed, not a table in a FROM. So where one of
+  several tables has columns that nobody has read, a bare name is offered with its table's (`o.id`), as the other
+  may have it too.
+- **What is offered runs as it is written.** A table of the login's own schema goes by its name alone, the others
+  with their schema. Quotes stand only where the engine needs them: Oracle reads a plain name in capitals and
+  PostgreSQL in small letters, so `"Orders"` and `orders` are two tables there, and a dot offers the columns of
+  the one that the statement names. In SQLite they are one.
+- **Production is asked about first,** for a load and for columns.
+  - A dot is no question *(call)*: it comes in the middle of a word. The list says "Ctrl+Space asks before it
+    reads the columns", and that opens the question. Rejected: to ask at the dot, as the next letters would answer
+    it; and to read without a question, as a dot is typed without a thought of the server.
+  - On the Scratch page the yes is that of its runs, and the 30 minutes are shared *(owner)*. A query's page asks
+    before each run, so a yes for its runs is nothing it could give: there it is for names alone, for 30 minutes
+    or until the page is left, and the server lets no run pass by it *(call)*.
+- **They may be of yesterday.** The line has their date. After a run that found no such table or column it says
+  that the name may be gone, beside the button that loads them again.
+- **Any page finds the load that runs,** also one that another tab started or that went on through a reload. One
+  that a terminal made shows within 30 seconds.
+- **20,000 tables** *(measured in Edge, on an SQLite file)*: a load takes 1.9 s; the page's answer is 2.2 MB and
+  takes 0.25 s once, and 0.02 s each time after, when it only says that they are the same. A letter takes 11 to 15 ms
+  where a table is wanted, against 3 ms with no names, and 25 to 35 ms against 8 to 17 in a text of 70,000 letters. The
+  catalog is 0.9 MB, and would be 41 MB if the 40 columns of every table had been read. The page has all names, so
+  no letter waits for the server; it makes the offers of a list once.
+- **At Personal** the line says that Personal keeps none, and there is no button that could only refuse.
+
 ### The Scratch page *(ticket 123)*
 
 It is the first tab of Queries, and the first page of that screen: `G` `Q` opens it, and so does the
@@ -9496,7 +9577,7 @@ kept with it, never a value.
     whether it is what the cursor stands in.
   - In an archived tenant it is on the page alone, as all that is typed there is. Personal's table has
     neither in a tenant, as a statement reads the lakes of its own level: the button says so.
-- **Its own keys:** Alt+P goes to what it runs on, Alt+W asks about production again from now on, and
+- **Its own keys:** Alt+K loads the names of the profile's tables, as on a query's page. Alt+P goes to what it runs on, Alt+W asks about production again from now on, and
   Alt+G opens the form of the operation that changes a lake. The approved board had Alt+T for the second,
   which is "try again" on every page *(call)*.
 
@@ -10985,7 +11066,8 @@ Each catalog answers one question.
 - **Sources: what do the systems I connect to contain? *(later phase)*** Schemas, tables,
   columns and DDL are collected into stored snapshots, and the owner can see what changed
   between snapshots. The owner's notes are kept apart from the collected facts, so a refresh
-  never overwrites them.
+  never overwrites them. Until then the names of tables and columns alone are kept, for an editor, by the db
+  plugin *(ticket 126)*: Sources take their place, see "db (`toft-db`)".
 - **Dictionaries: what does this value or term mean? *(later phase)*** `lookups` grows into
   named collections with typed columns (type mappings, error codes, a business glossary),
   shown on one table screen.

@@ -67,11 +67,12 @@ export function useProfileNames(level: string, of: () => Of | undefined, yeses: 
   const job = shallowRef<{ id: string; now: Started } | null>(null)
   const going = computed(() => (job.value?.id === loading.value ? job.value?.now ?? null : null))
   useClaim(() => loading.value)
-  /** No load of the profile runs any more. */
-  function rests(name: string): void {
+  let over = '' // the last one that ended
+  /** The load `id` of the profile runs no more: the line says so once it knows what came of it. */
+  async function rests(name: string, id: string): Promise<void> {
+    await look()
     const now = all.get(name)
-    if (now) all.set(name, { ...now, loading: null })
-    void look()
+    if (now?.loading === id) all.set(name, { ...now, loading: null }) // the look failed
   }
   const isOffered = (name: string) => all.get(name)?.state === 'kept'
   usePoll<{ id: string; name: string; now: Started | null } | null>({
@@ -88,13 +89,15 @@ export function useProfileNames(level: string, of: () => Of | undefined, yeses: 
     got(said) {
       if (!said) return
       const { id, name, now } = said
+      if (over === id) return
       if (now) job.value = { id, now }
       if (now && !now.ended) return
+      over = id
       if (now) saw(id)
       const why = now && failureIn(now)
       if (now?.status === 'cancelled') tell(isOffered(name) ? 'Cancelled: the names from before are still offered' : 'Cancelled: no name is kept')
       else if (why) failed.set(name, why)
-      rests(name)
+      void rests(name, id)
     },
     every: () => (loading.value ? 1000 : null),
     turn: () => (loading.value ? going.value ? turn() : atOnce() : undefined),
@@ -168,7 +171,7 @@ export function useProfileNames(level: string, of: () => Of | undefined, yeses: 
       if (why) return void columns.set(key, why)
       await look()
       if (isRead() || of()?.name !== its.name) columns.delete(key)
-      else columns.set(key, unread.value ?? new Failure({ code: 'NO_COLUMNS', message: 'the console did not say them' }))
+      else columns.set(key, unread.value ?? new Failure({ code: 'NOT_SAID', message: 'the console did not say them' }))
     } catch (error) {
       const why = failureOf(error)
       columns.set(key, why)
@@ -183,6 +186,7 @@ export function useProfileNames(level: string, of: () => Of | undefined, yeses: 
     return (table: ProfileTable): string => {
       const now = how.get(keyOf(its?.name ?? '', table))
       const name = called(table)
+      if (now && now !== READING && now.code === 'NO_COLUMNS') return `The database gave no column of ${name}: it may be gone since. Load the names again`
       if (now && now !== READING) return `The columns of ${name} can’t be read: ${visible(now.message)}. Ctrl+Space tries again`
       if (fixed) return `Nobody has read the columns of ${name}. ${fixed}`
       if (isAsked && !now) return `${visible(its?.name ?? '')} is production: Ctrl+Space asks before it reads the columns of ${name}`
