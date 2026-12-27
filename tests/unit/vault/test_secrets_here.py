@@ -11,6 +11,7 @@ import pytest
 
 from toft import modules
 from toft.contracts import Status
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Outcome
 from toft.testing import MemorySecrets, add_profile
 
@@ -142,6 +143,24 @@ def test_a_locked_keyring_is_asked_once_and_the_profiles_are_untold(s):
     (warned,) = result.warnings
     assert warned.code == "KEYRING_UNAVAILABLE" and warned.hint
     assert locked.asked == 1  # each time may ask its owner for a password
+
+
+def test_a_secret_that_was_read_is_in_no_run_whatever_the_keyring_says_next(s, secrets):
+    class Talkative(MemorySecrets):
+        last = ""
+
+        def get(self, service, key):
+            if self.last:
+                why = f"no entry after {self.last}"
+                raise HandlerError(ErrorCategory.RESOURCE, "KEYRING_UNAVAILABLE", why, "Unlock it.")
+            self.last = secrets.get(service, key)
+            return self.last
+
+    with session("t", secrets=Talkative()) as other:
+        (warned,) = look(other).warnings
+        kept = run_rows(other)
+    assert SECRET in warned.message  # as this keyring has it
+    assert "no entry after" in kept and SECRET not in kept
 
 
 def test_a_store_that_keeps_nothing_has_none_of_them(s):
