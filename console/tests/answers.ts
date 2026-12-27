@@ -213,7 +213,7 @@ interface Real {
     no_look: { look: null } & Warned
   }
   trash: { list: TrashFound & Warned; emptying: Emptying & Warned; place: Help & Warned }
-  names: Record<'none' | 'tables' | 'columns', Told<ProfileNames>> & Record<'begun' | 'asks', Begun & { yes: Yes | null }> & { done: Started; forgotten: { forgotten: number } }
+  names: Record<'none' | 'tables' | 'columns', Told<ProfileNames>> & Record<'begun' | 'asks' | 'read', Begun & { yes: Yes | null }> & Record<'done' | 'cancelled' | 'late', Started> & { forgotten: { forgotten: number }; changed: { error: Issue & { hint: string } } }
   scratch: {
     page: OnWhat & Warned
     held: OnWhat & Warned

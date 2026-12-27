@@ -91,6 +91,17 @@ describe('the list opens', () => {
     expect(pressIn(view, 'Escape')).toBe(true)
     expect(list(view)).toBeNull()
   })
+  it('and what there is to say when there are no names yet, and offers them as they come', async () => {
+    const view = box('select ¦ from sales.orders o', { known: { tables: [], binds: [], last: [], none: 'The names are not loaded. Alt+K loads them' } })
+    await typeIn(view, 'o.')
+    expect(list(view)).toBeNull() // nobody asked
+    pressIn(view, 'Ctrl+Space')
+    expect([foot(view), rows(view)]).toEqual(['The names are not loaded. Alt+K loads them', []])
+    editorNow()?.names({ tables: [], binds: [], last: [], none: 'The names are being read' })
+    expect(foot(view)).toBe('The names are being read')
+    editorNow()?.names(LAKES)
+    expect([offered(view), marked(view)]).toEqual([['order_id', 'customer_id', 'amount', 'ordered_at'], 'order_id'])
+  })
   it('over a text that is too long to be read at each letter it doesn’t, and says so', async () => {
     const view = box(`${'-- a comment of a line\n'.repeat(5000)}¦`)
     await typeIn(view, 'sel')
@@ -153,6 +164,22 @@ describe('the list opens', () => {
     const view = box('select ¦ from sales.orders')
     await typeIn(view, 'cu')
     expect(rows(view).slice(0, 2).map((row) => [...row.childNodes].map(({ textContent }) => textContent))).toEqual([['customer_id', 'BIGINT'], ['current row', 'SQL word']])
+  })
+})
+
+describe('a name that needs what stands before it written anew', () => {
+  const known: Known = { tables: [{ number: 1, schema: 'Stock', own: false, name: 'parts', type: 'table', columns: null }], binds: [], last: [] }
+  it('is taken with it, in one step that Ctrl+Z takes back', async () => {
+    const view = box('select * from stock¦ p', { engine: 'postgres', known })
+    await typeIn(view, '.')
+    expect(offered(view)).toEqual(['"Stock".parts'])
+    await typeIn(view, 'pa')
+    expect([offered(view), rows(view)[0]?.querySelector('b')?.textContent]).toEqual([['"Stock".parts'], 'pa'])
+    pressIn(view, 'ArrowDown')
+    pressIn(view, 'Enter')
+    expect(now(view)).toBe('select * from "Stock".parts¦ p')
+    pressIn(view, 'Ctrl+Z')
+    expect(now(view)).toBe('select * from stock.pa¦ p')
   })
 })
 

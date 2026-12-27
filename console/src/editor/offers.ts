@@ -31,6 +31,8 @@ interface List extends Listed {
   asked: boolean
   /** The table whose columns it is to have, which nobody has read: it has no rows until then. */
   wants?: ProfileTable
+  /** It has no rows as there are no names yet: what is said in their place. */
+  says?: string
 }
 interface Now {
   list: List | null
@@ -69,9 +71,9 @@ function listAt(state: EditorState, asked: boolean): List | null {
   if (!main.empty || !statements) return null
   const all = state.field(known)
   const found = namesAt({ sql: state.doc.toString(), engine, tokens, statements }, main.head, all, asked)
-  if (found?.wants) {
-    const { from, to, wants } = found
-    return { from, to, typed: folded(found.typed), offers: [], rows: [], at: -1, asked, wants, foot: all.unread?.(wants) ?? `Nobody has read the columns of ${wants.name}` }
+  if (found && !found.offers.length) {
+    const { from, to, wants, says = '' } = found
+    return { from, to, typed: folded(found.typed), offers: [], rows: [], at: -1, asked, wants, says, foot: wants ? all.unread?.(wants) ?? `Nobody has read the columns of ${wants.name}` : says }
   }
   return found && listed(found.offers, asked ? 0 : -1, { from: found.from, to: found.to, typed: folded(found.typed), asked }, found.says)
 }
@@ -95,7 +97,7 @@ function after({ list, shut }: Now, { changes, isUserEvent, state }: Pick<Transa
 /** The list with the names that are known now, and the same one marked. */
 function again(was: List, state: EditorState): List | null {
   const now = listAt(state, was.asked)
-  if (!now || was.wants) return now
+  if (!now || was.wants || was.says) return now
   const marked = was.offers[was.at]?.text
   const at = marked === undefined ? -1 : now.offers.slice(0, MOST).findIndex(({ text }) => text === marked)
   return { ...now, at, foot: at < 0 === now.at < 0 ? now.foot : listed(now.offers, at, now).foot }
@@ -113,7 +115,7 @@ const names = StateField.define<Now>({
       else if (effect.is(puts)) now = { ...now, made: -1, ...(now.made === state.selection.main.head && !isWord(state, now.shut) && { list: listAt(state, false) }) }
       else if (effect.is(sending) || effect.is(writtenFor)) now = { ...now, list: null }
       else if (effect.is(turns) && now.list) now = { ...now, list: listed(now.list.offers, effect.value, now.list) }
-      else if (effect.is(knows) && (now.list?.rows.length || now.list?.wants)) now = { ...now, list: again(now.list, state) }
+      else if (effect.is(knows) && (now.list?.rows.length || now.list?.wants || now.list?.says)) now = { ...now, list: again(now.list, state) }
       else if (effect.is(asks)) {
         const { head } = state.selection.main
         const foot = state.field(read).statements ? NOTHING : TOO_LONG
@@ -133,7 +135,8 @@ function take(view: EditorView, at: number): boolean {
   const list = listOf(view.state)
   const offer = list?.offers[at]
   if (!list || !offer) return false
-  const { from, to } = list
+  const { to } = list
+  const { from = list.from } = offer
   spend(view) // the Enter that takes it, held down, writes no lines
   view.focus()
   view.dispatch({

@@ -69,7 +69,7 @@ const NO_RUNS = { runs: [], more: false, warnings: [] }
 const NO_COUNTS = { counts: [{ filter: 'total', value: null, runs: 0 }], warnings: [] }
 
 /** The names of a profile's tables, of which none were loaded. */
-export const NO_NAMES = { state: 'none', count: 0, loaded_at: null, more: false, mark: null, whole: true, tables: [], loading: null, warnings: [] }
+export const NO_NAMES = { state: 'none', count: 0, loaded_at: null, more: false, left_out: 0, mark: null, whole: true, tables: [], loading: null, warnings: [] }
 
 /** Tuesday 22 December 2026, with no log on any day. */
 export const TODAY = {

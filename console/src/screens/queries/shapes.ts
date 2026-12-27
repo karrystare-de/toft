@@ -198,6 +198,8 @@ export interface ProfileNames {
   loaded_at: string | null
   /** There are more tables than are kept. */
   more: boolean
+  /** Tables that are not among them because their names can't be typed. */
+  left_out: number
   /** What this answer is; the next one has only what is new since (not `whole`). */
   mark: string | null
   whole: boolean

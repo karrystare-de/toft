@@ -324,7 +324,7 @@ const profile = computed(() => (gives.value ? pickedOf(gives.value, page.value?.
 const yeses = useYeses(props.level, () => undefined, () => undefined)
 const own = useProfileNames(props.level, () => profile.value, yeses, false, () => sqlBox.value?.offer())
 const missed = computed(() => NO_SUCH.has(shown.value?.error?.code ?? '') && ranOn.value === profile.value?.name)
-const names = computed<Known>(() => ({ tables: own.tables.value, unread: own.says.value, binds: gives.value ? namesGiven(gives.value) : [], last: last.value }))
+const names = computed<Known>(() => ({ tables: own.tables.value, unread: own.says.value, none: own.none.value, binds: gives.value ? namesGiven(gives.value) : [], last: last.value }))
 const offers = computed(() => {
   const its = own.offers.value
   return last.value.length ? `${its ?? 'SQL words, the names in the text'}, and the columns of the last result` : its

@@ -19,6 +19,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -35,6 +36,7 @@ from toft import modules
 from toft.artifacts.catalog import ArtifactCatalog, LinkRow, now
 from toft.console.transfers import SENT
 from toft.console.yeses import Yeses
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Outcome
@@ -56,6 +58,7 @@ from toft.vault import portable
 from toft.vault.configs import VaultConfig
 from toft.vault.handlers import Test as ProfileTest
 from toft_day.show import PARTS
+from toft_db import names as db_names
 
 from ..runtimes.conftest import STORE, FakeStorage
 from ..runtimes.executor_helpers import Spawns, executor_storage
@@ -1057,6 +1060,12 @@ def scratch_of(folder: Path) -> dict[str, Any]:
         return json.loads(json.dumps(said).replace(yes, "YES"))
 
 
+def _cancelled(_: Session) -> None:
+    """What the executor says to a call whose job was cancelled; test_names_job.py cancels one."""
+    message = "the job db.load_names was cancelled while it ran (toft runs cancel)"
+    raise HandlerError(ErrorCategory.CONFLICT, "JOB_CANCELLED", message, "Run it again.")
+
+
 def kept_names(folder: Path) -> dict[str, Any]:
     """What is said of the names that a tenant keeps of a profile's tables: over sessions whose
     runtime calls run in this process, in a tenant of its own."""
@@ -1086,6 +1095,19 @@ def kept_names(folder: Path) -> dict[str, Any]:
             look = f"started/{begun['started']}"
             return until(lambda: now if (now := get(look))["ended"] else None)
 
+        def meanwhile(does: Callable[[Session], None]) -> Any:
+            """How a load ends when `does` happens while it reads."""
+            write = db_names.write_progress
+
+            def told(request: Any, progress: Any) -> None:
+                write(request, progress)
+                with session("loft") as other:
+                    does(other)
+
+            with pytest.MonkeyPatch.context() as mp:
+                mp.setattr(db_names, "write_progress", told)
+                return ended(post("erp/load", once=new_id()))
+
         none = get("names/erp")
         begun = post("erp/load", once="a")
         done = ended(begun)
@@ -1099,9 +1121,14 @@ def kept_names(folder: Path) -> dict[str, Any]:
             "done": done,
             "tables": tables,
             "columns": get("names/erp"),
+            "read": post("erp/columns", table=of, once="d"),
             "asks": asks,
+            "cancelled": meanwhile(_cancelled),
             "forgotten": post("erp/forget"),
         }
+        ended(post("erp/load", once="e"))
+        said["late"] = meanwhile(lambda other: ok(other.dispatch("db.forget_names", profile="erp")))
+        said["changed"] = post("erp/columns", table=of, once="f")
         return json.loads(json.dumps(said).replace(asks["yes"]["id"], "YES"))
 
 

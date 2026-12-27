@@ -261,7 +261,7 @@ function toRows(): void {
 const lakes = useLakeNames(level, () => onLakes.value)
 const own = useProfileNames(level, () => profile.value, yeses, true, () => sqlBox.value?.offer())
 const last = useLastColumns(() => shown.value, () => running.value?.on, () => on.value)
-const names = computed<Known>(() => ({ ...(onLakes.value ? { tables: lakes.tables.value } : { tables: own.tables.value, unread: own.says.value }), binds: given.value ? namesGiven(given.value) : [], last: last.value }))
+const names = computed<Known>(() => ({ ...(onLakes.value ? { tables: lakes.tables.value } : { tables: own.tables.value, unread: own.says.value, none: own.none.value }), binds: given.value ? namesGiven(given.value) : [], last: last.value }))
 /** Whether the last run named what the profile does not have, which the names that are kept may still have. */
 const missed = computed(() => NO_SUCH.has(shown.value?.error?.code ?? '') && running.value?.on === on.value)
 const offers = computed(() => {

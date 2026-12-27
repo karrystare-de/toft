@@ -29363,6 +29363,7 @@
       "count": 0,
       "loaded_at": null,
       "more": false,
+      "left_out": 0,
       "mark": null,
       "whole": true,
       "tables": [],
@@ -29388,11 +29389,10 @@
         "profile": "erp",
         "tables": 3,
         "more": false,
+        "left_out": 0,
         "effects": [
           {
-            "profile": "erp",
-            "tables": 3,
-            "loaded_at": "2026-12-22T09:58:00.000+00:00"
+            "kept": "kept"
           }
         ]
       },
@@ -29406,6 +29406,7 @@
       "count": 3,
       "loaded_at": "2026-12-22T09:58:00.000+00:00",
       "more": false,
+      "left_out": 0,
       "mark": "1.2.3",
       "whole": true,
       "tables": [
@@ -29442,6 +29443,7 @@
       "count": 3,
       "loaded_at": "2026-12-22T09:58:00.000+00:00",
       "more": false,
+      "left_out": 0,
       "mark": "1.2.3",
       "whole": true,
       "tables": [
@@ -29482,6 +29484,14 @@
       "loading": null,
       "warnings": []
     },
+    "read": {
+      "problems": [],
+      "asks": [],
+      "started": null,
+      "days": null,
+      "yes": null,
+      "warnings": []
+    },
     "asks": {
       "problems": [],
       "asks": [
@@ -29496,11 +29506,31 @@
       },
       "warnings": []
     },
+    "cancelled": {
+      "operation": "db.load_names",
+      "ended": true,
+      "run_id": "01K00000000000000000000449",
+      "progress": null,
+      "can_cancel": false,
+      "status": "failed",
+      "report": {},
+      "cut": {},
+      "broken": [],
+      "errors": [
+        {
+          "code": "JOB_CANCELLED",
+          "message": "the job db.load_names was cancelled while it ran (toft runs cancel)",
+          "hint": "Run it again.",
+          "field": null
+        }
+      ],
+      "warnings": []
+    },
     "forgotten": {
       "forgotten": 3,
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000449",
+          "run_id": "01K00000000000000000000450",
           "level": "loft",
           "operation": "db.forget_names",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -29508,6 +29538,42 @@
         }
       ],
       "warnings": []
+    },
+    "late": {
+      "operation": "db.load_names",
+      "ended": true,
+      "run_id": "01K00000000000000000000451",
+      "progress": null,
+      "can_cancel": false,
+      "status": "success",
+      "report": {
+        "profile": "erp",
+        "tables": 3,
+        "more": false,
+        "left_out": 0,
+        "effects": [
+          {
+            "kept": "forgotten"
+          }
+        ]
+      },
+      "cut": {},
+      "broken": [],
+      "errors": [],
+      "warnings": [
+        {
+          "code": "NAMES_NOT_KEPT",
+          "message": "what was read is not kept: they were forgotten while the job ran",
+          "hint": "What is kept is as it was. Load the names again if they are missed."
+        }
+      ]
+    },
+    "changed": {
+      "error": {
+        "code": "NAMES_CHANGED",
+        "message": "the names of erp that this page has are not kept any more",
+        "hint": "They were forgotten, or the profile points somewhere else since: load them again."
+      }
     }
   }
 }
