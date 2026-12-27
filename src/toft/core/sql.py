@@ -18,11 +18,10 @@ import threading
 import time
 import weakref
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
 from queue import SimpleQueue
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import (
@@ -32,6 +31,9 @@ from toft.core.interrupts import (
     start_thread,
     stop_if_told,
 )
+
+if TYPE_CHECKING:
+    from concurrent.futures import Future
 
 READ_ONLY_SQL = "READ_ONLY_SQL"
 SQL_ERROR = "SQL_ERROR"
@@ -539,6 +541,9 @@ class Stoppable[C: Running]:
 
     def _ask[R](self, work: Callable[[C], R]) -> tuple[Future[R], UnbrokenEvent]:
         """Have `work` done on the connection's thread: what it will give, and when it has."""
+        # it reads the logging package too: too long for what starts with no query in mind
+        from concurrent.futures import Future
+
         ran: Future[R] = Future()
         over = UnbrokenEvent()
 

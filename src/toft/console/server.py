@@ -64,6 +64,7 @@ from toft.console.sizes import Sizes
 from toft.console.starts import Starts
 from toft.console.tidy import Tidy
 from toft.console.transfers import PART, SAID_MAX, SENT, Coming, Going, page_left, part_of
+from toft.console.worked import Worked
 from toft.console.yeses import Yeses
 from toft.contracts import Issue
 from toft.core.ages import stamp
@@ -207,6 +208,7 @@ class Console:
         unkept: Callable[[str, str, Issue], None] = _nothing,
         at: Address | None = None,  # where it answers, else on a port the system picks
         answered: Answered | None = None,
+        worked: Callable[[str], bool] = lambda level: True,  # notes one that its owner works in
     ) -> None:
         self.pages, self.selected, self.limits, self.routes = pages, selected, limits, routes
         self.at = at or Address(listen())
@@ -217,6 +219,7 @@ class Console:
         waits = {"busy_s": limits.busy_s, "alone_s": limits.alone_s}
         self.levels = Levels(open_session, open_reader, open_passing, open_commands, **waits)
         self.answered = answered or Answered()
+        self.worked = Worked(worked)
         self.backs = Backs()
         self.starts = Starts(open_session, open_in, self.backs)
         self.cursors = Cursors(open_in)
@@ -739,6 +742,11 @@ class _Handler(RequestHandler):
             if self.request.method != "GET":
                 raise WRONG_METHOD
             return await self._start()
+        if self.request.path == API + "worked":
+            if self.request.method != "POST":
+                raise WRONG_METHOD
+            given = self._fields()
+            return {"noted": await asyncio.to_thread(self.console.worked.says, given)}
         level, route, named = self._route()
         try:
             return await self._level(level, route, named)

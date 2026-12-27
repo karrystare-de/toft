@@ -8,17 +8,25 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 
 import pytest
 
+from toft.core import tenant
 from toft.core.catalog import Catalog
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.paths import case_insensitive, refuse_other_tenant
 from toft.core.scoped_paths import ReadOnlyPath
-from toft.core.tenant import TenantContext, resolve_tenant, toft_home
+from toft.core.tenant import (
+    TenantContext,
+    last_worked,
+    resolve_tenant,
+    toft_home,
+    worked_in,
+)
 from toft.dispatch import (
     Dispatcher,
     Handler,
@@ -360,3 +368,60 @@ def test_nor_is_a_program_it_starts_then(monkeypatch, without):
     home, keyring = ran.stdout.splitlines()
     assert is_a_test_runs_own(Path(home)) and Path(home) == toft_home()
     assert keyring == "keyring.backends.fail.Keyring"
+
+
+# -- the level last worked in ----------------------------------------------------------------------
+
+
+def test_the_level_worked_in_last_is_the_first_of_those_that_are_remembered(tmp_path):
+    assert last_worked(tmp_path) == ()
+    for name in ("acme", "northwind", "personal", "acme"):
+        worked_in(tmp_path, name)
+    assert last_worked(tmp_path) == ("acme", "personal", "northwind")
+
+
+def test_the_same_level_again_writes_nothing(tmp_path):
+    worked_in(tmp_path, "acme")
+    before = (tmp_path / "worked.json").stat()
+    worked_in(tmp_path, "acme")
+    assert (tmp_path / "worked.json").stat() == before
+    assert [one.name for one in tmp_path.iterdir()] == ["worked.json"]
+
+
+@pytest.mark.parametrize(
+    "held", [b"", b"{", b"[]", b"7", b'{"levels": 3}', b'{"levels": [3, null, "../x", "A B"]}']
+)
+def test_a_note_that_cant_be_read_says_nothing_and_is_written_anew(tmp_path, held):
+    (tmp_path / "worked.json").write_bytes(held)
+    assert last_worked(tmp_path) == ()
+    worked_in(tmp_path, "acme")
+    assert last_worked(tmp_path) == ("acme",)
+
+
+def test_a_home_that_is_gone_or_a_name_that_is_none_is_no_error(tmp_path):
+    assert not worked_in(tmp_path / "gone", "acme")
+    assert worked_in(tmp_path, "../acme")  # there is nothing to write again
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows holds a file that is open")
+def test_a_note_that_another_program_reads_for_a_moment_is_written_after_it(tmp_path):
+    worked_in(tmp_path, "acme")
+    held = open(tmp_path / "worked.json", "rb")  # noqa: SIM115  (let go by the thread)
+    letting_go = threading.Timer(0.2, held.close)
+    letting_go.start()
+    assert worked_in(tmp_path, "northwind")
+    letting_go.join()
+    assert last_worked(tmp_path) == ("northwind", "acme")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows holds a file that is open")
+def test_a_note_that_stays_held_is_not_taken_for_written(tmp_path, monkeypatch):
+    monkeypatch.setattr(tenant, "WORKED_S", 0.05)
+    worked_in(tmp_path, "acme")
+    with open(tmp_path / "worked.json", "rb"):
+        assert not worked_in(tmp_path, "northwind")
+    assert [one.name for one in tmp_path.iterdir()] == ["worked.json"]
+    assert last_worked(tmp_path) == ("acme",)
+    assert worked_in(tmp_path, "northwind")  # what is done there next
+    assert last_worked(tmp_path) == ("northwind", "acme")

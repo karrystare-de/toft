@@ -10,7 +10,7 @@ dependencies = [
 ]
 
 [project.scripts]
-toft = "toft.cli:main"
+toft = "toft.__main__:main"
 
 [project.optional-dependencies]
 # What main itself uses and the first-party plugins; the tickets that need them fill it.

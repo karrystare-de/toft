@@ -441,6 +441,8 @@ Builders port them to the new shape; they don't reinvent them.
 ```
 TOFT_HOME/
   console.json                 # the console's port, and the key it proves itself with to an open page
+  worked.json                  # the levels that were worked in, the last one first (ticket 140)
+  capture-window.*             # the one capture window that is open: its lock, its process, a wake
   tenants.sqlite               # TenantCatalog: name, display_name, number, colour, status
                                #   (active|archived), created_at, archived_at, settings (promote
                                #   word list)
@@ -859,9 +861,9 @@ included), and fails the build in these cases:
   keyring, and only in `src/toft/vault/types/<engine>/`; no plugin imports keyring.
   `deltalake` and `duckdb` are allowed only in the `dataset` and `pipeline` plugins. Drivers
   are imported lazily.
-- **A root reaching into handlers:** the roots (the `toft` package's own `__init__`,
-  `toft.cli`, `toft.api`, `toft.session`, `toft.console`, `toft.modules`, `toft.worker` and
-  `toft.testing`) may import only each module's and plugin's `cli` and `facade` submodules and
+- **A root reaching into handlers:** the roots (the `toft` package's own `__init__` and
+  `__main__`, `toft.cli`, `toft.api`, `toft.session`, `toft.capture`, `toft.console`,
+  `toft.modules`, `toft.worker` and `toft.testing`) may import only each module's and plugin's `cli` and `facade` submodules and
   `MODULE`, and the core packages and each other.
 - **A call around the Dispatcher:** a module or plugin that calls its context's Dispatcher
   (`self.context.dispatcher.dispatch(...)`, anything but `modules()` and `session_id`; the
@@ -1318,6 +1320,10 @@ to one tenant, an environment, and the jobs it started.
 - **Shortcuts for daily work:** `toft capture "text"` (to the current level's inbox),
   `toft log "text"` (a line in today's daily log), `toft console` (starts the console and opens
   it in the browser), `toft today`.
+- **The capture window** *(calls, ticket 140)* is `toft capture --window`, and its key `toft capture
+  --shortcut [KEY|remove]`, with `--dry-run`. They stand beside the operation that `toft capture` is, and
+  are none themselves: a window is no run, and what it captures is one. `toft` starts at `toft.__main__`,
+  which shows the window before the CLI is read; that alone takes longer than the window may.
 - **Run scripts.** `run.sh [TENANT]` / `run.bat [TENANT]` set `TOFT_HOME` to the current
   folder, then start the console *(owner)* with TENANT selected when given. They set no
   `TOFT_TENANT`, so the console's tenant switcher keeps working. They keep using
@@ -9072,7 +9078,7 @@ criteria of the tickets that were still open.
   Space there). One command makes the shortcut, and only on request. It names the level it saves to,
   large and in its colour: the one last worked in, and Alt+1 to 9 change it. After it saved, it says
   where the thing went, offers Undo and closes itself after 2.5 seconds, unless "Keep it open" is ticked
-  *(owner, ticket 112)*.
+  *(owner, ticket 112)*. How it is built: "Capture, the inbox and the day".
 - **Words at a line's end are read,** English ones only: a day (`fri`, `24 Dec`), `!high`, `#tag`. They
   are shown as chips, and one press puts them back into the title. A note that ends in a day or `!high`
   stays a note, with the words in its title; Alt+T makes it a task *(owner, ticket 112)*.
@@ -10579,6 +10585,49 @@ starts that time again *(owner, ticket 56)*.
     design and a file have it under **More**, without the key.
   - An archived tenant has no box; a notice says why. At Global it is Personal's, and says so. "Keep
     it open for the next one" (Alt+K) holds while the page is open.
+- **The window** *(calls, ticket 140)*, `toft capture --window`:
+  - **What draws it.** Two ways were built and measured, from the start of the process to the first letter
+    in the box: (A, chosen) Tk, which comes with Python, in about half a second; (B) a page of the console
+    in a browser window of its own, in 5 to 8 seconds, or half a second where a console and that browser
+    run already. B has one look with the console. But it needs a console, which the window must not, and
+    what may start a page would be one more way into the console. The price of A is that what the box says
+    of a kind, a day and a refusal is written twice; one table of cases holds both to the same words
+    (`console/tests/capture.json`).
+  - **It shows first.** toft's operations take a second or two to read, so they are read behind it, on a
+    thread, while one types. It saves by `inbox.capture` and writes the drafts of `artifacts` as a page of
+    the console does. So the console lists what a window left, and the window what an earlier one did.
+  - **The level last worked in** is `TOFT_HOME/worked.json`. A level is worked in when its owner does
+    something there: opens a page of it, changes something in it, or comes back to its tab or window. The
+    page knows that and says so (`POST /api/worked`, with the time, so the latest wins). What a page asks by
+    itself says nothing, and the server guesses nothing from silence. Of two windows side by side it is the
+    one that was clicked last. A command that is typed in a terminal notes it too, `toft.init()` in a
+    notebook, and a capture in the window; a script notes none, nor does a command in a console that nobody
+    sees, as Task Scheduler starts one. One that a program runs in the terminal that its owner looks at can't
+    be told from a typed one. A note that can't be written is tried again for a second, and by the next act.
+    It is a help and no record: with none it is the only tenant, else Personal. What is typed goes to the
+    level that shows, and a level that changes elsewhere never changes the one of an open window.
+  - **One window for each `TOFT_HOME`.** A second press wakes the first and ends. The window that is woken
+    empty begins in the level last worked in, as a new one would, or in the one that the second start names
+    (`--tenant`). While something is typed its level stays: the window says which one was asked for, with
+    the key that takes the text there.
+  - **The draft comes first.** A text is a draft before it is captured, and again before its capture is
+    undone; that draft names the run that it undoes. So a window that is ended at any moment leaves a
+    capture or a draft, and the next window makes good what was begun. The window and the console capture
+    one draft by the same word (`once`), so a thought that both capture is there once. Ctrl+Z while a
+    capture is on its way is about that one, and waits for it; it is never about one that no longer shows.
+  - **What can't be kept is said before it closes:** a picture or a file, a line that looks like a
+    password, and a draft that could not be written. The window asks the rule for passwords itself, as the
+    draft may not be written yet. The second Esc lets it go.
+  - **A file that an undo put into the library's trash comes back** when it is captured again, here and in
+    the console: it is what its owner asks for. One that can't come back (another has its title) stays there,
+    and the capture says so.
+  - **What goes wrong before it shows** is said in the system's box when the shortcut started it, as there is
+    no terminal: also a toft that can't be read, and a `TOFT_HOME` that is not there.
+  - **The shortcut** is a file in the Start menu. Windows itself listens for its key, so nothing of toft's
+    runs until it is pressed. toft refuses a key that another shortcut has, in the Start menus and on the
+    desktops, and takes away only the one of its own `TOFT_HOME`. A program of toft's that listens for a key was refused: it would run all day.
+  - **Left out:** files dropped on the window (Tk has no way for it, and one of toft's own could crash the
+    window with a thought in it), a dark look, and a picture or a file pasted on Linux and macOS.
 - **Sorting** *(calls, ticket 59)*:
   - **A suggestion** is made by rules, on this computer, from the kind and the first line; the
     plugin's README lists them. The row says what and why. An initiative that the line names whole is

@@ -937,11 +937,13 @@ def mark(
     tenant: TenantContext,
     name: str,
     changes: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], tuple[Issue, ...]]:
     """Set a scope's status, classification or purpose, or a lake's alias (and rewrite its
     lake.toml). A module's scope is marked like any other: what it says of the scope is not
-    what is inside it, which only its module changes."""
+    what is inside it, which only its module changes. A lake whose folder is gone is marked
+    too, with a warning: its folder isn't made again, as that would hide where it went."""
     validate_text(changes.get("purpose"), "purpose")
+    warnings: tuple[Issue, ...] = ()
     with cat.transaction():
         row = find_scope(cat, validate_scope_name(name))
         refuse_temp(row, "marking")
@@ -957,9 +959,11 @@ def mark(
             validate_alias(cat, changes["alias"], name)
         cat.changed(name, changes)
         row = find_scope(cat, name)
-        if row.is_lake:
+        if row.is_lake and checked_folder(tenant, name).is_dir():
             write_lake_toml(tenant, row)
-    return describe(tenant, row)
+        elif row.is_lake:
+            warnings = (Issue.from_error(folder_missing(name)),)
+    return describe(tenant, row), warnings
 
 
 def relocate(

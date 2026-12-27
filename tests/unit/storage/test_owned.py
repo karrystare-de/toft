@@ -5,6 +5,7 @@ Reads are open to everyone."""
 from __future__ import annotations
 
 import os
+import shutil
 import tomllib
 
 import pytest
@@ -151,6 +152,25 @@ def test_lake_toml_is_rewritten_when_what_it_says_changes(d, files):
     }
     ok(d.dispatch("storage.mark", scope="erp", purpose=""))
     assert "purpose" not in lake_toml(files, "erp")
+
+
+def test_a_lake_whose_folder_is_gone_is_marked_and_the_folder_is_not_made(d, files):
+    """What a lake that was deleted by hand wants most is to be archived."""
+    ok(d.dispatch("storage.create", scope="erp", kind="lake"))
+    shutil.rmtree(files / "erp")
+    result = d.dispatch("storage.mark", scope="erp", status="archived", alias="old_erp")
+    report = ok(result)
+    assert (report["status"], report["alias"]) == ("archived", "old_erp")
+    assert [one.code for one in result.warnings] == ["SCOPE_FOLDER_MISSING"]
+    assert "toft storage trash erp" in result.warnings[0].hint
+    assert not (files / "erp").exists()  # making it again would hide where it went
+
+
+def test_a_folder_scope_whose_folder_is_gone_is_marked_without_a_word(d, files):
+    ok(d.dispatch("storage.create", scope="work"))
+    shutil.rmtree(files / "work")
+    result = d.dispatch("storage.mark", scope="work", status="done")
+    assert ok(result)["status"] == "done" and not result.warnings  # nothing was to be written
 
 
 def test_a_lakes_alias_is_unique(d):

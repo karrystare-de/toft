@@ -17,7 +17,6 @@ import threading
 import traceback
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -25,7 +24,7 @@ import toft
 from toft import modules
 from toft.api import command_groups
 from toft.cli.bash_line import read_line
-from toft.cli.commands import SHORT, TOP_COMMANDS, meant, short_for, top_command
+from toft.cli.commands import BESIDE, SHORT, TOP_COMMANDS, Beside, meant, short_for, top_command
 from toft.cli.complete import LazyRunner, NameFinder, complete
 from toft.cli.escaped import ESCAPED, unescaped
 from toft.cli.flags import (
@@ -66,6 +65,8 @@ from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import given_again
 from toft.core.params import FieldInfo, describe, list_type, pairs_type, parse, parse_part
+from toft.core.tenant import toft_home, worked_in
+from toft.core.terminal import is_seen
 from toft.dispatch import (
     OperationInfo,
     Returns,
@@ -75,7 +76,7 @@ from toft.dispatch import (
     value_required_error,
 )
 from toft.dispatch.files import split_dir_name
-from toft.session import operations
+from toft.session import Session, operations
 
 OWN = "own_"  # ... of a command's own field, given after the operation whose params it takes
 SEEN_AT = "saved_at"  # the field that says which save of a preset was read (`runs.kept`)
@@ -394,20 +395,29 @@ def build_parser(ops: list[OperationInfo]) -> Parser:
         command.add_arguments(added)  # it may say more in its description
     for word in SHORT:
         if (info := short_for(word, ops)) is not None:
-            _add_operation(sub, word, info)
+            _add_operation(sub, word, info, beside=BESIDE.get(word))
     return parser
 
 
 def _add_operation(
-    to: argparse._SubParsersAction[Any], word: str, info: OperationInfo, aliases: Sequence[str] = ()
+    to: argparse._SubParsersAction[Any],
+    word: str,
+    info: OperationInfo,
+    aliases: Sequence[str] = (),
+    beside: Beside | None = None,
 ) -> None:
+    def fill(op: argparse.ArgumentParser) -> None:
+        _fill(op, info)
+        if beside is not None:
+            beside.add_arguments(op)
+
     to.add_parser(
         word,
         aliases=list(aliases),
         # argparse fills %(...)s in a listed help, not in a description without %(prog)
         help=info.help.replace("%", "%%"),
         description=f"{info.help} {info.more_help}".rstrip(),
-        fill=partial(_fill, info=info),
+        fill=fill,
     )
 
 
@@ -531,6 +541,8 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
         result = runner.dispatch(info.name, from_cli=True, **raw)
         if ask and finder is not None and (again := asked_after(result, raw, fields, finder)):
             result = runner.dispatch(info.name, from_cli=True, **again)
+        if ask and isinstance(runner, Session) and is_seen():  # somebody typed it
+            worked_in(toft_home(), runner.context.name)
         if not info.needs_tenant and (ignored := _flags_ignored(args)) is not None:
             result = _with_warning(result, ignored)
         if info.returns is Returns.CURSOR:
@@ -898,6 +910,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         if info is None:
             hint = f"Run: toft {args.command} --help"
             return _usage(args.command, hint, as_json=as_json, help_of=args.group_parser)
+        if (beside := BESIDE.get(args.command)) is not None:
+            given = _under(args, PREFIX)
+            named = [flag(f) for f in describe(info.params_cls) if f.name in given]
+            try:
+                done = beside.run(args, named)
+            except HandlerError as exc:
+                return render(failed_result(args.command, exc), as_json=as_json)
+            if done is not None:
+                result, said = done
+                if as_json:
+                    return render(result, as_json=True)
+                if said:
+                    print(said)
+                return 0
         info = meant(info, bool(_under(args, PREFIX)), ops)
         operation = info.name
         return _run(args, info, ops)

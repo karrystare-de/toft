@@ -45,6 +45,7 @@ import { followClock } from './time'
 import { title } from './title'
 import { showIcon } from './tones'
 import { present } from './visits'
+import { useWorked } from './worked'
 
 const route = useRoute()
 const router = useRouter()
@@ -77,6 +78,7 @@ const levels = usePoll({
   every: () => 30_000,
 })
 useOtherTabs(levels.now)
+useWorked(() => (start.value && known.value ? level.value : null), () => route.fullPath)
 
 useFollowing(() => level.value, (of, ...path) => router.push(pageIn(of, ...path)))
 const shownName = () => title.value ?? (route.meta.title as string | undefined)
