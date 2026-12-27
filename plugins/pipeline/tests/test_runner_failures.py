@@ -420,7 +420,9 @@ def test_ctrl_c_pressed_all_the_while_a_run_cleans_up_leaves_nothing(lakes):
 
 
 # what it runs, and where its process is killed: in a `look` step, as the run is planned, as its
-# document is loaded, or as run history is told of its end
+# document is loaded, as run history is told of its end or of its first write's; or in a write,
+# which calls the first of these before its commit, and the other after it for a new table; or once
+# that is done: before the run index is told of it, or before the table is linked to the run
 KILLED = """
 import json, os, sys
 from pathlib import Path
@@ -429,12 +431,13 @@ sys.path.insert(0, sys.argv[1])
 import running
 from toft import modules
 from toft.core.config import ModuleConfig
+from toft.dispatch import HandlerContext
 from toft.runs.catalog import RunHistory
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
 from toft.testing import MemorySecrets
 from toft.vault.configs import VaultConfig
-from toft_pipeline import saved
+from toft_pipeline import handlers, saved
 from toft_pipeline.ops import register
 
 modules.MODULES = (*modules.MODULES, running.PROBE)
@@ -446,13 +449,26 @@ def killed(*args, **kwargs):
 at = sys.argv[3] if len(sys.argv) > 3 else "look"
 if at == "look":
     running.Look.act = killed
-elif at == "end":
-    real = RunHistory.finished
+elif at in ("end", "written"):
+    ends, real = "pipeline.run" if at == "end" else "dataset.write", RunHistory.finished
     def finished(self, result, **more):
-        killed() if result.operation == "pipeline.run" else real(self, result, **more)
+        killed() if result.operation == ends else real(self, result, **more)
     RunHistory.finished = finished
 elif at == "plan":
     running.Numbers.planned_classification = killed
+elif at in ("dataset.contract_rules", "artifacts.ensure"):
+    real, writes = HandlerContext.dispatch, []
+    def dispatch(self, operation, *given, **more):
+        killed() if writes and operation == at else None  # a plan asks for the first as well
+        writes.append(1) if operation == "dataset.write" else None
+        return real(self, operation, *given, **more)
+    HandlerContext.dispatch = dispatch
+elif at in ("_went_on", "_link"):
+    real = getattr(handlers._Kept, at)
+    def step_done(self, *told):
+        killed() if told[-1] else None
+        return real(self, *told)
+    setattr(handlers._Kept, at, step_done)
 configs = {
     "vault": VaultConfig(secret_store=MemorySecrets()),
     "runtimes": RuntimesConfig(auto_create=False, auto_install=False),

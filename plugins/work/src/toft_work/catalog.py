@@ -357,7 +357,7 @@ class WorkCatalog(UndoStore[Journal, Left]):
         )
         return True
 
-    def rekey(self, of: type, id_: str, to: str) -> None:
+    def rekey(self, id_: str, to: str, *, of: type) -> None:
         """Keep one under another id; a task's subtasks and the task before it follow."""
         self.execute(f"UPDATE {TABLES[of]} SET id = ? WHERE id = ?", (to, id_))
 

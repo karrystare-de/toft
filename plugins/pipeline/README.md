@@ -1197,7 +1197,8 @@ pipeline's last run. In `toft console`, Pipelines draws the steps of each run an
   its first step, one that is stopped. It is there as soon as toft has read the document, before
   it looks at a table. One that is going shows the steps it did so far. One whose process was
   killed is `interrupted`, and so is one that still ran when a backup was made and that backup
-  was restored since.
+  was restored since. What a run in main wrote right before it was killed is listed, and linked
+  to it, when the next session opens.
 - **One stopped or killed before that** is in run history alone (`toft runs list --operation
   pipeline.run`): toft did not know yet which pipeline it was, and it did nothing. What finishes
   the session of a killed one warns of it (`RUN_NOT_INDEXED`).

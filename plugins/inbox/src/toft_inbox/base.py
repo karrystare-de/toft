@@ -10,6 +10,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import from_tenant
 from toft.dispatch import Handler, HandlerContext, Request
@@ -66,6 +67,13 @@ class InboxHandler(Handler):
         assert self.context.tenant is not None  # inbox operations need a tenant
         return self.context.tenant
 
+    def target(self, about: str) -> str:
+        """What a link is made to, by its id: a run by its whole one, which only run history has."""
+        if not about.startswith(RUN):
+            return str(self.context.read("artifacts.get", id=about).report["id"])
+        run = self.context.read("runs.show", run_id=about.removeprefix(RUN)).report
+        return RUN + str(run["run_id"])
+
     def unsaid(self, *words: str | None) -> None:
         """Keep the owner's words out of this call's run history and log."""
         for one in words:
@@ -83,8 +91,9 @@ class InboxRead(InboxHandler):
 
 @dataclass
 class Record:
-    """What a call did so far, kept after each step: a call that is killed in between leaves what it
-    did in one piece, and that can be undone."""
+    """What a call does, step by step. Each is written down before it is done, as one that it is
+    `doing`, and what comes of it with the next. So a call that is killed in between leaves no step
+    that nobody knows of: its undo finds out whether the last was done (`toft_inbox.stopped`)."""
 
     context: HandlerContext
     request: Request[Any]
@@ -92,15 +101,48 @@ class Record:
     times: dict[str, list[str]] = field(default_factory=dict)
     first: str | None = None
     of: str | None = None  # the capture that the next steps are of
+    once: str | None = None  # the word that its caller calls it by, kept with its first step
 
     def begin(self, ids: Collection[str]) -> None:
         """Note when each of the artifacts was last changed, before anything is done to it."""
         self.times = {id_: [at, at] for id_, at in changed_at(self.context, ids).items()}
 
-    def did(self, artifact: str | None, **step: Any) -> None:
-        self.first = self.first or artifact
-        self.steps.append(step | {"of": self.of or artifact})
+    def do(
+        self, artifact: str | None, operation: str, asked: Mapping[str, Any], value: Any = None,
+        **step: Any,
+    ) -> ExecutionResult:  # fmt: skip
+        """Do one step by `operation` of the module that owns the thing. One that is refused is
+        refused as a whole, and one that changed nothing is none."""
+        step |= {"of": self.of or artifact, "by": operation, "doing": True}
+        if self.once and not self.steps:
+            step["once"] = self.once
+        self.steps.append(step)
         self.keep()
+        try:
+            done = self.context.dispatch(operation, value=value, **asked)
+        except HandlerError:
+            self.steps.pop()
+            self.keep()
+            raise
+        if not ended(step, done.run_id, done.report):
+            self.steps.pop()
+        self.first = self.first or step["of"]
+        return done
+
+    def file(
+        self, artifact: str, *, add: Sequence[Step] = (), drop: Sequence[Step] = (),
+        sort: Sequence[str] = (), tags: Step | None = None,
+    ) -> ExecutionResult:  # fmt: skip
+        """Links, tags and what leaves the Inbox, in one change of artifacts'. `drop`: links as
+        `artifacts.linked` lists them."""
+        asked = {
+            "add": [*add], "drop": [link["link_id"] for link in drop], "sort": [*sort],
+            "tags": tags or {},
+        }  # fmt: skip
+        return self.do(
+            artifact, "artifacts.relink", asked, did="filed", wanted=asked["add"],
+            dropped=[as_dropped(link) for link in drop], sorted=asked["sort"], tags=asked["tags"],
+        )  # fmt: skip
 
     def end(self) -> None:
         """Note when each was last changed now, and how what was made is, to tell a later change."""
@@ -113,17 +155,46 @@ class Record:
         self.keep()
 
     def keep(self) -> None:
-        """Write down what was done so far."""
+        """Write down what was done so far, and what is being done."""
+        run_id = self.request.run_id
         with InboxCatalog.for_tenant(self.context.tenant) as catalog:  # type: ignore[arg-type]
-            catalog.keep(
-                self.request.run_id, self.request.operation, self.first, self.steps, self.times
-            )
+            if self.steps:
+                catalog.keep(run_id, self.request.operation, self.first, self.steps, self.times)
+            else:
+                catalog.forget(run_id)
 
     @property
     def undo(self) -> dict[str, str]:
         """What the report says of undoing it."""
         kept = bool(self.steps) and self.request.caller is None
         return {"undo": self.request.run_id} if kept else {}
+
+
+def ended(step: Step, run_id: str, said: Mapping[str, Any]) -> bool:
+    """Add to a step that is done what its undo goes by, as the call `run_id` that did it `said` it;
+    False when nothing was changed by it."""
+    step.pop("doing", None)
+    if step["did"] == "filed":
+        del step["wanted"]
+        added = [link["id"] for link in said["added"]]
+        step |= {"added": added, "dropped": said["dropped"], "sorted": said["sorted"]}
+        return any(step[name] for name in ("added", "dropped", "sorted", "tags"))
+    if step["did"] in ("task", "dropped", "log"):
+        step["run"] = run_id
+    if step["did"] in ("task", "made", "log"):
+        step |= {name: said[name] for name in ("id", "day", "at") if name in said}
+        step["of"] = step["of"] or step["id"]
+    return step["did"] != "made" or bool(said.get("added", True))  # a file may be there already
+
+
+def as_dropped(link: Mapping[str, Any]) -> Step:
+    """A link that `artifacts.linked` lists, as `artifacts.relink` says one that it took away."""
+    ends = (link["of"], link["id"]) if link["direction"] == "->" else (link["id"], link["of"])
+    kept = {name: link[name] for name in ("type", "created_at", "written_by")}
+    source, target = ends
+    revision = link["revision"] or ""
+    return kept | {"id": link["link_id"], "source_id": source, "target": target,
+                   "revision": revision}  # fmt: skip
 
 
 def marks(context: HandlerContext, ids: Iterable[str]) -> dict[str, dict[str, Any]]:

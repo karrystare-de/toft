@@ -44,6 +44,7 @@ from toft.core.undo_store import BegunRow, UndoStore
 EVERY = 2**31  # as a limit of artifacts, all there are: a limit never changes what a name means
 SHOWN = 10  # of those that a title names, how many a hint lists
 MAKING_S = 60  # far more than making one takes
+LINKS_CHANGED = "LINKS_CHANGED"
 
 
 class Answer(Protocol):
@@ -103,6 +104,10 @@ class Words:
         return (
             f"that {self.noun} is here, but toft's artifacts lost it, and its {self.called} with it"
         )
+
+    def recovered(self, id_: str) -> str:
+        """The title of one whose artifact is gone, and its own with it."""
+        return f"Recovered {self.noun} {id_}"
 
     def error(self, category: ErrorCategory, what: str, message: str, hint: str) -> HandlerError:
         """The error `what` of this kind: TASK_`what`."""
@@ -406,6 +411,19 @@ class Titled[T: Held, C: Catalog](Reached[T, C]):
             ) from None
         return list(done.report["times"])
 
+    def recover(
+        self, id_: str, made: Mapping[str, str], rekey: Callable[[C, str, str], object]
+    ) -> None:
+        """List one whose artifact is gone again, under a new id: only storage's artifacts keep an
+        id they are given. The links to it follow, and `rekey` gives its row the new id last: until
+        then repair finds it again, and goes on with the artifact that a stopped one `made` (those
+        that have no row, by their title)."""
+        title = self.words.recovered(id_)
+        to = made.get(title) or self.register(title)
+        move_links(self.context, id_, to)
+        with self.to_write() as catalog, catalog.transaction():
+            rekey(catalog, id_, to)
+
     def unregister(self, ids: Iterable[str]) -> list[HandlerError]:
         """Remove the artifacts of those that have no row (any more); why one can't be."""
         gone = [self.context.dispatch("artifacts.remove", check=False, id=id_) for id_ in ids]
@@ -566,8 +584,19 @@ def is_over(words: Words, code: str) -> bool:
     """Whether artifacts need not be asked again for what they refused by this code: someone else
     gave it a title, or gave its old one to another, or it or a link is gone."""
     return code.removeprefix(f"{words.code}_") in ("RENAMED", "EXISTS") or code in (
-        "ARTIFACT_EXISTS", "ARTIFACT_NOT_FOUND", "LINKS_CHANGED",
+        "ARTIFACT_EXISTS", "ARTIFACT_NOT_FOUND", LINKS_CHANGED,
     )  # fmt: skip
+
+
+def move_links(context: Context, id_: str, to: str) -> None:
+    """Have the links to `id_`, whose artifact is gone, lead to `to`, all of them or none: each is
+    as it was, also whose it is, as a module takes its own away one day."""
+    links = context.dispatch("artifacts.linked", ids=[id_], direction="in").report["links"]
+    drop = [link["link_id"] for link in links]
+    if drop:
+        was = context.dispatch("artifacts.relink", look=True, drop=drop).report["dropped"]
+        again = [{**link, "target": to} for link in was]
+        context.dispatch("artifacts.relink", drop=drop, restore=again)
 
 
 def links_there(context: Context, links: Mapping[str, Any]) -> list[str]:
@@ -585,33 +614,35 @@ def links_there(context: Context, links: Mapping[str, Any]) -> list[str]:
     ]  # fmt: skip
 
 
-def put_links_back(context: Context, links: Mapping[str, Any]) -> None:
+def put_links_back(context: Context, links: Mapping[str, Any], *, again: bool = False) -> None:
     """Take away the links a change made, make again those it took away, and put back into the inbox
-    what left it; LINKS_CHANGED when one of them is not there to take or to make any more."""
+    what left it; LINKS_CHANGED when one of them is not there to take or to make any more. `again`:
+    a call that stopped may have done it already, so none that is gone says that it was changed."""
     if not any(links.values()):
         return
     there = links_there(context, links)
     try:
         context.dispatch("artifacts.relink", drop=there, restore=links["dropped"],
                          unsort=links.get("sorted", []))  # fmt: skip
-        if len(there) >= len(links.get("added", ())):
+        if again or len(there) >= len(links.get("added", ())):
             return
     except HandlerError as exc:
         if exc.category is ErrorCategory.RESOURCE:
             raise  # nobody changed them: the catalog is busy, and may not be later
     raise HandlerError(
         ErrorCategory.CONFLICT,
-        "LINKS_CHANGED",
+        LINKS_CHANGED,
         "its links were changed since, so not all are as they were",
         "See them on its page, and link what is missing.",
     )
 
 
 def settle(
-    its: Titled[Any, Any], run_id: str, left: Any, *, all_: bool = True
+    its: Titled[Any, Any], run_id: str, left: Any, *, all_: bool = True, again: bool = False
 ) -> tuple[HandlerError, ...]:
     """Do what is `left` to do with artifacts for `run_id`, whose rows say already how it ended;
-    what could not be done. Its record is forgotten when nothing is (`all_`: that is known)."""
+    what could not be done. Its record is forgotten when nothing is (`all_`: that is known).
+    `again`: some of it may be done (`put_links_back`)."""
     failed = []
     for id_, (has, back) in left.titles.items():
         try:
@@ -620,7 +651,7 @@ def settle(
             failed.append(exc)
     its.put_back(left)
     try:
-        put_links_back(its.context, left.links)
+        put_links_back(its.context, left.links, again=again)
     except HandlerError as exc:
         failed.append(exc)
     failed += its.unregister(left.gone)
@@ -629,6 +660,16 @@ def settle(
             catalog.forget_begun(run_id)
             catalog.drop_change(run_id)  # there is one when an undo that has no rows stopped
     return tuple(exc for exc in failed if exc.code != "ARTIFACT_NOT_FOUND")
+
+
+def links_left(run_id: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        LINKS_CHANGED,
+        f"the links that the run {run_id} changed were changed since too, so they stay as they are",
+        f"See what it was of: toft runs show {run_id}. Then link or unlink what is not as you "
+        "want it.",
+    )
 
 
 @dataclass(frozen=True)
@@ -641,16 +682,19 @@ class Stopped:
     ids: tuple[str, ...]
     all_: bool = True
 
-    def put_right(self, its: Titled[Any, Any]) -> None:
+    def put_right(self, its: Titled[Any, Any]) -> tuple[HandlerError, ...]:
+        """End it, or take it back; what is to be said of what stays as it is."""
         with its.to_write() as catalog, catalog.transaction():
             row = catalog.take_back(self.row.run_id)
         if row is None:  # it was slow, not killed: its rows are written by now
-            return
-        gone = [*row.left.gone, *self.ids]
-        for exc in settle(its, row.run_id, replace(row.left, gone=gone), all_=self.all_):
+            return ()
+        left = replace(row.left, gone=[*row.left.gone, *self.ids])
+        failed = settle(its, row.run_id, left, all_=self.all_, again=True)
+        for exc in failed:
             if not is_over(its.words, exc.code):
                 exc.hint = f"Run it again: {its.words.repair}. {exc.hint or ''}".rstrip()
                 raise exc
+        return (links_left(row.run_id),) if any(e.code == LINKS_CHANGED for e in failed) else ()
 
 
 def stopped(

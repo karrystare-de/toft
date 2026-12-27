@@ -108,6 +108,10 @@ Plugin `toft-inbox` (import `toft_inbox`), module `inbox`.
   (`CHANGED_SINCE`) and all ten stay as they are. What another program does in that moment can still
   stop it halfway: `UNDONE_IN_PART` says how many are as they were, and the same undo takes back the
   rest, as it does after a power cut.
+- **When a power cut or Ctrl-C ends one** of them, its undo takes back what it did until then: each step
+  is written down before it is done, and undo finds out whether the last one was. You can also make the
+  same call again. A sorting takes back the task that the ended one had made of a note that still waits,
+  unless you changed that task: then it stays beside the new one.
 - **How a suggestion is made** (`words.py`). By rules, on your computer, from the capture's kind and
   its first line; the first that fits, and nothing is filed by it unless you say so. Where a line
   could be several things there is no suggestion, rather than a wrong one:
