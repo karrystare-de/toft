@@ -129,13 +129,10 @@ class _OnMachine(Handler):
 
 class _Notebook(_OnMachine):
     safety_tier = "S1"
-    first_use: tuple[Issue, ...] = ()  # what storage said as it made the scope, for the outcome
 
     def folder(self) -> ScopedPath:
         """The tenant's notebooks scope: made by storage on its first use."""
-        made = self.context.dispatch("storage.path", scope=SCOPE, write=True)
-        self.first_use = made.warnings
-        return made.value
+        return self.context.dispatch("storage.path", scope=SCOPE, write=True).value
 
     def servers(self) -> jupyter.Servers:
         tenant = self.context.tenant
@@ -188,7 +185,7 @@ class _Notebook(_OnMachine):
         done = registration.sync(self.context, folder)
         return Outcome(
             report={**report, **done.report()},
-            warnings=(*self.first_use, *done.warnings),
+            warnings=tuple(done.warnings),
             artifacts=tuple(done.ids),
         )
 
@@ -541,7 +538,7 @@ class Write(_Notebook):
         missing = () if self.machine.importable("jupyterlab") else (_opens_nothing(),)
         return Outcome(
             report={"notebook": made["rel_path"], "path": made["path"]},
-            warnings=(*self.first_use, *missing, *done.warnings),
+            warnings=(*missing, *done.warnings),
             artifacts=tuple(done.ids),
         )
 

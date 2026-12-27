@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from toft_kit.downloads import UV_VERSION
 
-from toft.testing import inline_session
+from toft.testing import inline_session, scope_not_registered
 
 from .toolkit_helpers import error, folder, history, ok, put, temp_scopes
 
@@ -70,6 +70,19 @@ def test_a_dry_run_says_what_the_real_call_would(s, to):
         )
     again = s.dispatch("toolkit.bundle", **asked, dry_run=True, if_exists="overwrite")
     assert ok(again).report["would_write"] == dry["would_write"]
+
+
+@pytest.mark.parametrize(
+    ("operation", "asked"),
+    [("toolkit.bundle", {"names": ["sqlite"]}), ("toolkit.cache", {})],
+    ids=["bundle", "cache"],
+)
+def test_the_first_use_tells_that_the_folders_scope_has_no_artifact(
+    s, monkeypatch, operation, asked
+):
+    told = scope_not_registered(monkeypatch)
+    told(ok(s.dispatch(operation, **asked)), "toolkit")
+    assert ok(s.dispatch("toolkit.cache")).warnings == ()  # its folder is there by now
 
 
 def test_a_dry_run_makes_no_scope(s):

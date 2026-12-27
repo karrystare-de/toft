@@ -16,7 +16,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.paths import same_name_key
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
-from toft.testing import act_before
+from toft.testing import act_before, scope_not_registered
 
 from .conftest import err, ok
 
@@ -214,20 +214,11 @@ def test_the_first_use_tells_that_the_folders_scope_has_no_artifact(
     maker, lab, code, scope, monkeypatch, operation, params
 ):
     """The folder is made and used all the same; only here is it said that nothing knows of it."""
-    (cls,) = [one for one in ARTIFACTS.handlers if one.name == "artifacts.register"]
-    turns = iter([True])  # the scope is registered first, before any notebook
-
-    def busy() -> None:
-        if next(turns, False):
-            raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "it is busy", "Try again.")
-
-    act_before(monkeypatch, cls, "on_handle", busy)
+    told = scope_not_registered(monkeypatch)
     done = maker.dispatch(operation, **params)
     ok(done)
-    assert scope.is_dir()
-    (said,) = done.warnings
-    assert said.code == "ARTIFACT_MISSING" and "CATALOG_BUSY" in said.message
-    assert "scope notebooks" in said.message and "toft artifacts doctor --repair" in said.hint
+    assert scope.is_dir() and len(done.warnings) == 1
+    told(done, "notebooks")
     again = maker.dispatch(
         operation, **(params | {"path": "b.ipynb"} if "path" in params else params)
     )
