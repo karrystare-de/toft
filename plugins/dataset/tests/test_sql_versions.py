@@ -9,18 +9,25 @@ can't be read refuses the statement and is no warning.
 from __future__ import annotations
 
 import json
+import shutil
+import sys
 from pathlib import Path
 
 import deltalake
 import duckdb
+import pyarrow as pa
 import pytest
 
-from toft.core.errors import ErrorCategory
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import HISTORY_TEXT_MAX
-from toft_dataset.types.delta import tables
+from toft.testing import folder_link
+from toft_dataset.handlers import History
+from toft_dataset.types.delta import commits, tables
 
 from .conftest import error, lake_folder, ok, orders, with_ids, write
 from .test_sql import sql, with_lakes
+
+WINDOWS = sys.platform == "win32"
 
 
 @pytest.fixture
@@ -169,6 +176,16 @@ def test_a_version_whose_files_or_log_are_gone_refuses_the_statement(lakes):
     assert e.message.startswith("line 2: ") and e.code.startswith("TABLE_"), e
 
 
+def test_a_damaged_file_of_a_version_is_told_as_that_table_s(lakes):
+    """It has the size that its log says, so only the read finds out: DuckDB says a name of its own
+    for what it reads, and not whose it is."""
+    for data in _files(lakes, 0):
+        data.write_bytes(b"x" * data.stat().st_size)
+    e = error(sql(lakes, 'SELECT sum(id) FROM sales."orders@0"'))
+    assert e.code == "TABLE_UNREADABLE" and "sales.orders (version 0)" in e.message, e
+    assert ids(lakes, "SELECT id FROM sales.orders") == [7, 8, 9]
+
+
 def _files(s, version: int) -> list[Path]:
     folder = lake_folder(s) / "orders"
     return [Path(f) for f in deltalake.DeltaTable(folder, version=version).file_uris()]
@@ -184,7 +201,9 @@ def test_an_older_version_is_read_when_the_newest_is_damaged(lakes):
     assert e.code == "NO_SUCH_TABLE"
 
 
-def test_only_the_versions_that_a_statement_names_are_opened(lakes, monkeypatch):
+@pytest.fixture
+def opened(monkeypatch) -> list[tuple[str, int | None]]:
+    """Each table that is opened, and at which version, as it happens."""
     opened, real = [], tables.open_table
 
     def noted(found):
@@ -192,6 +211,16 @@ def test_only_the_versions_that_a_statement_names_are_opened(lakes, monkeypatch)
         return real(found)
 
     monkeypatch.setattr(tables, "open_table", noted)
+    return opened
+
+
+def test_a_version_that_can_not_be_read_is_told_before_any_other_table_is_opened(lakes, opened):
+    """A level may have a thousand tables, and to open them all takes many seconds."""
+    assert error(sql(lakes, 'SELECT id FROM sales."orders@9"')).code == "TABLE_VERSION_NOT_FOUND"
+    assert opened == [("sales.orders", 9)]
+
+
+def test_only_the_versions_that_a_statement_names_are_opened(lakes, opened):
     newest = [("crm.customer", None), ("sales.orders", None)]
     for query, more in (
         ("SELECT id FROM sales.orders", []),
@@ -270,6 +299,9 @@ def test_no_value_is_said_of_a_name_that_holds_one(lakes):
     ):
         e = error(sql(lakes, query))
         assert "ROW-1" not in e.message + e.hint, (query, e)
+    token = "ghp_" + "aB3" * 12  # it is a plain word, and no name
+    e = error(sql(lakes, f"SELECT id FROM sales.{token}@3"))
+    assert token.casefold() not in f"{e.message}{e.hint}".casefold(), e
 
 
 def test_a_table_whose_name_is_a_word_of_sql_or_has_a_dash(s):
@@ -339,6 +371,34 @@ def test_a_version_is_lost_with_a_file_that_a_later_one_let_go(lakes):
     assert ids(lakes, 'SELECT id FROM sales."orders@0"') == [0, 1]
 
 
+def test_a_partition_whose_folder_is_written_otherwise_in_the_log_is_found(lakes):
+    """A log writes a path as a URL has it: `p=H%C3%A0%20N%E1%BB%99i%201` is a folder's name."""
+    folder = lake_folder(lakes) / "orders"
+    shutil.rmtree(folder)
+    for n in range(2):
+        rows = pa.table({"p": ["Hà Nội 1", "a%20b", "x y"], "id": [n, n + 1, n + 2]})
+        deltalake.write_deltalake(str(folder), rows, mode="overwrite", partition_by=["p"])
+    assert "%" in (folder / "_delta_log" / "00000000000000000000.json").read_text("utf-8")
+    assert readable(lakes) == {1: True, 0: True}
+    assert ids(lakes, 'SELECT id FROM sales."orders@0"') == [0, 1, 2]
+    for data in _files(lakes, 0):
+        data.unlink()
+    assert readable(lakes) == {1: True, 0: False}
+
+
+def test_a_version_whose_folder_is_a_link_out_of_the_table_is_not_readable(lakes, tmp_path):
+    """toft reads nothing there, so no page offers its rows."""
+    folder = lake_folder(lakes) / "orders"
+    shutil.rmtree(folder)
+    for p in ("a", "b"):
+        rows = pa.table({"p": [p], "id": [1]})
+        deltalake.write_deltalake(str(folder), rows, mode="overwrite", partition_by=["p"])
+    shutil.move(folder / "p=a", tmp_path / "away")
+    folder_link(folder / "p=a", tmp_path / "away", "junction" if WINDOWS else "symlink")
+    assert readable(lakes) == {1: True, 0: False}
+    assert error(sql(lakes, 'SELECT id FROM sales."orders@0"')).code == "TABLE_UNREADABLE"
+
+
 def test_a_version_that_the_log_can_not_make_any_more_is_not_readable(lakes):
     log = lake_folder(lakes) / "orders" / "_delta_log"
     deltalake.DeltaTable(lake_folder(lakes) / "orders").create_checkpoint()
@@ -356,6 +416,31 @@ def test_an_entry_of_another_tool_tells_what_it_can(lakes):
     entry.write_text(text.rstrip() + '\n{"remove":{"path"}}\n', "utf-8")
     told = lakes.dispatch("dataset.history", table="sales.orders")
     assert told.errors or {v["readable"] for v in told.report["versions"]} == {None}
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        PermissionError(13, "in use"),
+        ValueError("not JSON"),
+        HandlerError(ErrorCategory.EXTERNAL, "TABLE_UNREADABLE", "an entry of the log", "-"),
+    ],
+    ids=lambda refusal: type(refusal).__name__,
+)
+def test_an_entry_that_can_not_be_looked_through_does_not_end_the_history(
+    lakes, monkeypatch, refusal
+):
+    def refuse(entry: Path) -> None:
+        raise refusal
+
+    monkeypatch.setattr(commits, "files_changed", refuse)
+    assert readable(lakes) == {2: None, 1: None, 0: None}
+
+
+def test_the_history_declares_all_that_it_says_of_a_version(lakes):
+    """The terminal's table has the columns that are declared, and no other."""
+    versions = ok(lakes.dispatch("dataset.history", table="sales.orders")).report["versions"]
+    assert {frozenset(one) for one in versions} == {frozenset(History.tables["versions"])}
 
 
 def test_a_log_too_long_to_look_through_leaves_the_rest_unsaid(lakes, monkeypatch):

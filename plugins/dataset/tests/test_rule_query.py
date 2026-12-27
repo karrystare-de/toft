@@ -169,7 +169,7 @@ def statement(s, place: int, table="sales.people", **params):
     asked = {
         "table": table,
         "place": place,
-        "checked_as": shown(s, "sales.people")["contract"]["checked_as"],
+        "checked_as": shown(s, table.partition("@")[0])["contract"]["checked_as"],
     }
     return s.dispatch("dataset.rule_query", **asked | params)
 
@@ -239,6 +239,21 @@ def test_a_number_that_json_has_not_is_written_as_the_check_binds_it(s):
 def test_it_says_which_other_tables_the_statement_reads_as_they_are_now(t):
     others = {place: ok(statement(t, place)).report["others"] for place in (1, 21, 22, 24, 25)}
     assert others == {1: [], 21: ["sales.customers"], 22: [], 24: [], 25: ["sales.customers"]}
+
+
+def test_a_statement_is_as_strict_as_the_other_table_that_its_contract_reads(s):
+    """Its text holds a rule's values, which may be of either."""
+    lake = {"scope": "work/crm", "kind": "lake", "classification": "restricted"}
+    ok(s.dispatch("storage.create", **lake))
+    ok(write(s, "crm.people", pa.table({"id": [1, 2]})))
+    ok(write(s, "sales.orders", pa.table({"id": [1, 9]})))
+    own = {"type": "range", "column": "id", "max": 5, "level": "warn"}
+    ok(contract(s, "sales.orders", rules=[own]))
+    assert ok(statement(s, 1, table="sales.orders")).classification == "internal"
+    looks = {"type": "relationship", "column": "id", "to": "crm.people", "to_column": "id"}
+    ok(contract(s, "sales.orders", rules=[own, {**looks, "level": "warn"}]))
+    for place in (1, 2):
+        assert ok(statement(s, place, table="sales.orders")).classification == "restricted"
 
 
 @pytest.mark.parametrize(

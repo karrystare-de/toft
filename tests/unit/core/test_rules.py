@@ -476,11 +476,11 @@ def test_an_sql_rule_stands_whole_over_a_with_for_what_it_names():
 def test_a_line_end_that_a_text_box_changes_is_kept_only_where_it_says_nothing():
     sql, _ = _statement({"type": "sql", "sql": "SELECT *\r\nFROM data\rWHERE id > 1"})
     assert "SELECT *\nFROM data\nWHERE id > 1" in sql and "\r" not in sql
-    with pytest.raises(RuleNotRun) as exc:
-        _statement({"type": "sql", "sql": f"SELECT * FROM data WHERE country = '{SENTINEL}\r\n'"})
-    assert (
-        exc.value.code == "INVALID_RULES" and SENTINEL not in f"{exc.value.message}{exc.value.hint}"
-    )
+    for where in (f"country = '{SENTINEL}\r\n'", f'"{SENTINEL}\r" > 1'):  # a text, or a name
+        with pytest.raises(RuleNotRun) as exc:
+            _statement({"type": "sql", "sql": f"SELECT * FROM data WHERE {where}"})
+        assert exc.value.code == "INVALID_RULES"
+        assert SENTINEL not in f"{exc.value.message}{exc.value.hint}"
     # a value of the rule's own is written so that no box changes it
     rule = {"type": "accepted_values", "column": "country", "values": ["a\r\nb"]}
     assert "E'a\\r\nb'" in _statement(rule)[0]
