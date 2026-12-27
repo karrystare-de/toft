@@ -11,7 +11,7 @@ import pytest
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory
 from toft.session import Session
-from toft_day.show import PARTS
+from toft_day.show import NAMED, PARTS
 
 from .conftest import failed, result, until
 
@@ -20,7 +20,7 @@ MINE = "/api/levels/personal/"
 RUN = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
 
 
-@pytest.mark.parametrize("part", PARTS)
+@pytest.mark.parametrize("part", [*PARTS, *NAMED])
 def test_each_part_is_read_by_itself_with_recording_off(start, part):
     up = start({"day.show": {"day": "2026-12-21", part: {}}})
     assert up.browser.get(ACME + f"today/{part}").json()["day"] == "2026-12-21"

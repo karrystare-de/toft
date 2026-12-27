@@ -1,6 +1,7 @@
 """The links of many artifacts at once, for a module that gathers things by them (the work
-plugin's initiatives): `artifacts.linked` reads them, `artifacts.relink` changes them. Both are
-hidden: a person has `artifacts.related`, `link` and `unlink`.
+plugin's initiatives): `artifacts.linked` reads them, `artifacts.relink` changes them, and
+`artifacts.copies` tells which of a tenant's things came from personal. They are hidden: a person
+has `artifacts.related`, `link` and `unlink`.
 
 What `relink` writes is the owner's own link (`written_by`), as they asked the module for it, so
 nothing but another call of theirs takes it away. It makes all of the change or none of it, and
@@ -24,7 +25,8 @@ from toft.core.descriptions import checked_tags
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.params import Params
-from toft.core.personal import personal_part
+from toft.core.personal import is_original, personal_part
+from toft.core.search import check_limit
 from toft.core.undo_store import changed_since
 from toft.dispatch import Request
 
@@ -57,6 +59,36 @@ class Linked(Read):
         ]
         ends = ends_of(levels, {line["id"] for line in lines})
         return {"links": [line | ends[line["id"]] for line in lines]}
+
+
+@dataclass(frozen=True, kw_only=True)
+class CopiesParams(Params):
+    limit: int = field(default=100, metadata={"help": "At most this many; `total` counts all."})
+
+
+class Copies(Read):
+    """The active artifacts of a tenant that are its copies of personal's (`tenant.use_here`), the
+    last one that was taken first (modules only). Personal is not read for it."""
+
+    name = "artifacts.copies"
+    params_cls = CopiesParams
+    hidden = True
+    recorded = False
+
+    def run(self, levels: Levels, p: CopiesParams, r: Request) -> Report:
+        check_limit(p.limit)
+        if levels.own is None:
+            return {"copies": [], "total": 0}
+        taken = dict.fromkeys(  # each once, however often it was linked
+            link.source_id
+            for link in reversed(levels.own.links_away_of("derived_from"))
+            if is_original({"id": link.target, "revision": link.revision})
+        )
+        ends = levels.own.ends(taken)
+        there = (ends.get(id_) for id_ in taken)
+        found = [one for one in there if one is not None and one["status"] == "active"]
+        copies = [{key: one[key] for key in ("id", "type", "name")} for one in found[: p.limit]]
+        return {"copies": copies, "total": len(found)}
 
 
 def links_at(levels: Levels, ids: Collection[str], direction: str) -> Iterator[dict[str, Any]]:
@@ -278,4 +310,4 @@ class Relink(ArtifactsHandler):
         return True
 
 
-HANDLERS = (Linked, Relink)
+HANDLERS = (Linked, Copies, Relink)
