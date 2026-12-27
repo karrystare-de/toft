@@ -8740,19 +8740,34 @@ marked line says, and who types a name gets what they got before.
   shows when it is picked, with a + where it was counted in the first of more. A table that toft did not write
   has no artifact, so no tag and no day: the page says that it is left out by such a filter.
 - **Columns** are read from a table's own files, not from a copy in the catalog, which a write from elsewhere
-  would leave behind. The console keeps them in its memory, looks for what changed once that is 30 s old, and
-  the heading says as of when it is. The first look after a start reads every table, some 15 ms each; it begins
+  would leave behind. The console keeps them in its memory and looks for what changed since, 2 s after the last look
+  at the earliest: one costs 0.15 s for 300 tables that nobody wrote, and 0.8 s for 2,000. Where it costs more than
+  a fifth of a second, ten times as long goes by before the next one, 30 s at most. The heading says as of when it
+  is, and where no table was found a line says so as soon as that is a while ago, as a table that was written since
+  is not found yet. The first look after a start reads every table, some 15 ms each; it begins
   as the box opens, and the box says how far it is. At most 500,000 columns are kept, some 80 MB: a level that nobody
   asked of for a minute gives its room to the one that is looked at, and of one that is larger by itself the box
   says how many tables were not looked into.
+- **What stands before a dot** (`orders.customer_id`) is the table's name when a table with that column is called so:
+  the others are left out. Else it is taken for an alias, as `o` is, and says nothing: every table is found with a
+  column that starts so. The server says which words a table was found by, and those alone are marked.
+- **A condition** copied out of a query (`o.customer_id = 1`, `region in ('north')`, `paid is null`) finds the tables
+  by its names alone: its values, binds, functions and SQL's own words are left out, before anything is looked for.
+  Its names may be of two tables, so it finds those that hold the most of them, of each alias apart.
+- **A table that toft did not write** has no artifact, so nothing else knows it by its name: it is found among the
+  tables by that alone, before those with such a column, says "no artifact" and its first columns, and opens on its
+  page under Lakes, as any table does.
 - **Called nearly so** is offered only when nothing at all matches, at most two, and never marked by itself.
 - **The acts** are one table (`console/src/begins.ts`). Each goes to its page's address and presses that page's own
   button as soon as it can be pressed, so a form is the same from here as from there, and nothing is made by the
-  Enter that picked it. Letters typed on the way are for the form; Esc, a click or another key gives it up. In an
-  archived level a line says why it can't be done; Global has New tenant and New note alone. New note goes to no
-  page: it opens quick capture.
-- **On this page** has the buttons that F1 lists for the side with the focus, in their own words, and leaves out
-  one that can't be pressed now, as F1 does. One that is called just what was typed (`versions`, `move to trash`)
+  Enter that picked it. Letters typed on the way are for the form; Esc, a click or another key gives it up. Who
+  leaves the form by Esc or its Cancel is back where Ctrl+K was opened, one step back in the history, as its page
+  was only the way there; what is made in it stays in sight. In a tab or beside the page it stays: its reader asked
+  for that. In an archived level the group's head says once why none of them can be done; Global has New tenant and
+  New note alone. New note goes to no page: it opens quick capture.
+- **On this page** has what F1 lists for the side with the focus, in the same words: its buttons, but for one that
+  can't be pressed now, and its keys that no button shows ("To the filter", "Show the list"). Only what answers
+  something that is open is not there, nor what a row, a text or a log does with a key of its own. One that is called just what was typed (`versions`, `move to trash`)
   stands before the operations that have the word in their name; what comes to a page that still loads stands
   under the others. Before anything is typed only the arrows mark one, and
   an Enter from before they were seen does none. What ends or replaces something, and Run, gets the focus and

@@ -144,7 +144,7 @@ describe('looks into more than names', () => {
     await later(1000)
     expect(page.asked.filter(({ path }) => path.includes('/search')).map(({ path }) => path.split('/').pop())).toEqual(['search', 'sql', 'tasks', 'columns']) // the names first
     expect(page.of('/search/sql').map(({ query }) => query)).toEqual([{ text: 'id', limit: '200', part: 'true' }])
-    expect(heads(page)).toEqual(['Results', 'In the SQL of queries', 'Tasks', 'Tables with such a column'].map((name) => expect.stringContaining(name)))
+    expect(heads(page)).toEqual(['Results', 'In the SQL of queries', 'Tasks', 'Tables in the lakes'].map((name) => expect.stringContaining(name)))
     expect(names(page)).toEqual(['sales', 'rates', 'invoices', 'refunds', ...tasks.artifacts.map(({ name }) => name), ...columns.artifacts.map(({ name }) => name)])
     expect(page.all('.result').map((e) => e.querySelector('.snippet')?.textContent)).toContain('Line 1: SELECT 1')
     expect(page.the('.result', 'Reply about').textContent).toContain('to chase since Tue 1 Dec')

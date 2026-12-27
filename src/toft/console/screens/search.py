@@ -23,13 +23,14 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from toft.console.columns import NAMES, Found, Known
+from toft.console.columns import NAMES, Found, Known, Sought
 from toft.console.screens.base import MOST, Asked, Report, Route, limit_of, of_personal
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError, close_names
 from toft.core.personal import PERSONAL, PREFIX, own_part, personal_part
 from toft.core.search import bare, folded, highlighted, search_words
 from toft.core.search.words import WORD
+from toft.core.sql_text import condition_names
 
 COUNTED = 100  # matches `matches` counts to
 DOCUMENT, QUERY, TASK, TABLE = "document", "query", "task", "lake_table"
@@ -216,21 +217,26 @@ def _line(asked: Asked, type_: str, one: Mapping[str, Any], snippet: str | None)
 
 
 def in_columns(asked: Asked) -> Report:
-    """The lakes' tables that have a column which holds the words, each with those columns, as far
-    as is known: `left` tables are still to be looked into (null: how many is not known yet), `lost`
-    could not be, and the last look at all of them began `at`. Asked again until `left` is 0, it
-    knows them all. With no text it only looks."""
+    """The lakes' tables that have a column which holds the words, each with those columns; and by
+    its name alone one that no artifact names, as toft did not write it: nothing else finds that.
+
+    As far as is known: `left` tables are still to be looked into (null: how many is not known yet),
+    `lost` could not be, and the last look at all of them began `at`. Asked again until `left` is 0,
+    it knows them all. With no text it only looks."""
     if asked.given.get("type") not in (None, "", TABLE):
         return {"artifacts": [], "more": False, "left": 0, "lost": 0, "at": None}
     level = asked.given.get("level") or None
-    looks, found = [], []
+    looks, levels = [], []
     if asked.level == PERSONAL or level != PERSONAL:
         looks.append(_look(asked, asked.level, asked.read))
-        found += _tables(asked, asked.level, "")
+        levels.append(asked.level)
     if asked.level != PERSONAL and level in (None, PERSONAL):
         theirs = of_personal(asked, lambda read: [_look(asked, PERSONAL, read)])
         looks += theirs
-        found += _tables(asked, PERSONAL, PREFIX) if theirs else []
+        levels += [PERSONAL] if theirs else []
+    names, is_condition = _asked_names(asked)
+    hits = asked.columns.find(levels, names, is_condition=is_condition)
+    found = [_table(asked, one) for one in hits]
     if asked.given.get("text") and (over := sum(one.over for one in looks)):
         asked.warnings.append(_no_room(over))
     if found and (kept := _kept(asked, TABLE)) is not None:
@@ -271,28 +277,42 @@ def _look(asked: Asked, level: str, read: Callable[..., Report]) -> Known:
     return known
 
 
-def _tables(asked: Asked, level: str, prefix: str) -> Rows:
+def _asked_names(asked: Asked) -> tuple[list[Sought], bool]:
+    """The words that were typed, as names of tables and columns are looked for by them; and whether
+    they are a condition's that was copied out of a query (`customer_id = 1`): its names alone then,
+    none of its values."""
     text = str(asked.given.get("text", ""))
-    if not text.strip():
-        return []
-    parts = [part for word in search_words(text, EXAMPLE) for part in folded(word).split(".")]
-    words = [bare(part) for part in parts if any(map(str.isalnum, part))]
-    return [_table(asked, one, words, prefix) for one in asked.columns.find(level, words)]
+    if (names := condition_names(text)) is not None:
+        parts = [[folded(part) for part in name.parts] for name in names]
+        return [Sought(name, ".".join(of)) for *of, name in parts if name], True
+    words = search_words(text, EXAMPLE) if text.strip() else ()
+    return [name for word in words if (name := _sought(folded(word))).name], False
 
 
-def _table(asked: Asked, found: Found, words: list[str], prefix: str) -> Report:
-    table, shown = found.table, found.columns[:COLUMNS]
+def _sought(word: str) -> Sought:
+    """`word` with what stands before its last dot apart, each part without the signs that it was
+    copied with; with no name when there is none in it."""
+    parts = [bare(part) for part in word.split(".") if any(map(str.isalnum, part))]
+    return Sought(parts[-1], ".".join(parts[:-1])) if parts else Sought("")
+
+
+def _table(asked: Asked, found: Found) -> Report:
+    table = found.table
+    columns = found.columns or table.columns  # what it has, when it was found by its name alone
+    shown = columns[:COLUMNS]
+    prefix = "" if found.level == asked.level else PREFIX
     # a table that toft did not write has no artifact, and is opened by its name
     id_ = None if table.artifact_id is None else prefix + own_part(table.artifact_id)
-    name = shown[0][0]
+    name = found.columns[0][0] if found.columns else ""
     return _line(
         asked,
         TABLE,
         {"id": id_, "name": prefix + table.name},
-        highlighted(name, words, starts=True) or name,
+        highlighted(name, found.in_columns, starts=True) or name,
     ) | {
         "columns": [{"name": name, "type": type_} for name, type_ in shown],
-        "more_columns": len(found.columns) - len(shown),
+        "more_columns": len(columns) - len(shown),
+        "marks": {"name": [*found.in_name], "columns": [*found.in_columns]},
     }
 
 

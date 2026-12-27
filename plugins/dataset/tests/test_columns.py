@@ -9,8 +9,10 @@ import deltalake
 import pyarrow as pa
 import pytest
 
+from toft.core.scoped_paths import ScopedPath
 from toft.testing import folder_link, ok
 from toft_dataset import facts as facts_module
+from toft_dataset.types.delta import commits
 
 from .conftest import LINK_KINDS, lake_folder, orders, write
 
@@ -46,6 +48,47 @@ def test_a_table_whose_log_is_as_its_mark_says_is_not_opened(t, monkeypatch):
         patch.setattr(facts_module.delta_engine(), "open_table", opened)
         (same,) = columns(t, marks=(before["mark"],))["tables"]
     assert same == {"table": "sales.orders", "mark": before["mark"], "same": True}
+
+
+def test_a_log_that_changes_during_the_quick_look_is_looked_at_as_any_other(t, monkeypatch):
+    """A clean-up may take a commit away between the listing and the look at it."""
+    mark = of(t)["mark"]
+    real, gone = commits._stamp_of, [FileNotFoundError("a commit")]
+
+    def stamp_of(log: Any) -> str:
+        if gone:
+            raise gone.pop()
+        return real(log)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(commits, "_stamp_of", stamp_of)
+        (same,) = columns(t, marks=(mark,))["tables"]
+    assert not gone and same == {"table": "sales.orders", "mark": mark, "same": True}
+
+
+def test_a_look_at_tables_that_nobody_wrote_resolves_the_lakes_folder_once(t, monkeypatch):
+    """A scoped path is resolved against the disk each time, 1 ms: of thousands of tables that is
+    all that a look costs which finds nothing new, and so whoever looks would look seldom."""
+    names = ["sales.orders", "sales.b", "sales.c", "sales.d"]
+    for name in names[1:]:
+        ok(write(t, name, orders(1)))
+    marks = {row["table"]: row["mark"] for row in columns(t, *names)["tables"]}
+    asked: list[ScopedPath] = []
+    resolve = ScopedPath.os_path_to_read
+
+    def counted(path: ScopedPath) -> Any:
+        asked.append(path)
+        return resolve(path)
+
+    def resolved(*some: str) -> int:
+        asked.clear()
+        told = columns(t, *some, marks=tuple(marks[name] for name in some))["tables"]
+        assert all(row.get("same") for row in told)
+        return len(asked)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ScopedPath, "os_path_to_read", counted)
+        assert resolved(*names) == resolved(names[0])
 
 
 def test_a_column_that_another_program_added_is_told(t):

@@ -13,7 +13,7 @@ const first = <One>([one]: readonly One[]): One => {
 }
 const query = (name: string, more = {}) => ({ ...first(elsewhere.sql.artifacts), id: `Q-${name}`, name, snippet: 'JOIN sales.**orders** o ON o.id = 1', line: 12, ...more })
 const task = (name: string, more = {}, its = {}) => ({ ...first(elsewhere.tasks.artifacts), id: `T-${name}`, name, snippet: 'ask about the **orders**', task: { status: 'open', due: null, late: false, ...its }, ...more })
-const table = (name: string, more = {}) => ({ ...first(elsewhere.columns.artifacts), id: `L-${name}`, name, level: 'tenant', read_only: false, columns: [{ name: 'orders_id', type: 'int64' }], more_columns: 0, ...more })
+const table = (name: string, more = {}) => ({ ...first(elsewhere.columns.artifacts), id: `L-${name}`, name, level: 'tenant', read_only: false, columns: [{ name: 'orders_id', type: 'int64' }], more_columns: 0, marks: { name: [], columns: ['orders'] }, ...more })
 const found = (...artifacts: object[]) => ({ artifacts, more: false })
 const columns = (artifacts: object[], more = {}) => ({ ...found(...artifacts), left: 0, lost: 0, at: '2026-12-22T14:55:00Z', ...more })
 const ANSWERS: Answers = {
@@ -56,7 +56,7 @@ function heldOf(all: Answers, ...ends: string[]) {
 it('shows the line of the SQL, how far a task is and what a column holds, with what matched, and opens each', async () => {
   const page = await box()
   await look(page, 'orders')
-  expect(groups(page)).toEqual(['In the SQL of queries', 'Tasks', 'Tables with such a column as of 15:55'].map((name) => expect.stringContaining(name.split(' as of')[0] ?? '')))
+  expect(groups(page)).toEqual(['In the SQL of queries', 'Tasks', 'Tables in the lakes as of 15:55'].map((name) => expect.stringContaining(name.split(' as of')[0] ?? '')))
   expect(lines(page)).toEqual([
     expect.stringMatching(/^late rates ?Line 12: JOIN sales\.orders o ON o\.id = 1 ?query$/),
     expect.stringMatching(/^Call the shop ?ask about the orders ?task$/),
@@ -80,7 +80,7 @@ it('says when a task is due, that one is over, and what a table has besides', as
     [`${LEVEL}/search/columns`]: columns([table('sales.lines', { more_columns: 2 }), table('raw.orders', { id: null, columns: [{ name: 'orders', type: 'string' }, { name: 'orders_at', type: 'timestamp' }] })], { left: 0, lost: 1 }),
   })
   await look(page, 'orders')
-  expect(said(page.all('.palette-list .palette-hint'))).toEqual(['query', 'task · 3 days late', 'task · tomorrow', 'task · waiting', 'task · done', 'table', 'table'])
+  expect(said(page.all('.palette-list .palette-hint'))).toEqual(['query', 'task · 3 days late', 'task · tomorrow', 'task · waiting', 'task · done', 'table', 'table · no artifact'])
   expect(lines(page).at(-2)).toContain('orders_id int64 and 2 more')
   expect(lines(page).at(-1)).toContain('orders string · orders_at timestamp')
   expect(groups(page).at(-1)).toContain('1 table can’t be read')
@@ -88,12 +88,38 @@ it('says when a task is due, that one is over, and what a table has besides', as
   await page.press('Enter')
   expect(at()).toBe('/l/acme/lakes/raw.orders') // no artifact, but a table
 })
+it('says of a table that toft did not write what it has, that it has no artifact, and leads to its page', async () => {
+  const odd = table('raw.orders', { id: null, snippet: '', columns: [{ name: 'id', type: 'int64' }, { name: 'day', type: 'date' }], more_columns: 3 })
+  const none = { [`${LEVEL}/search/sql`]: found(), [`${LEVEL}/search/tasks`]: found(), [`${LEVEL}/search/columns`]: columns([odd]) }
+  const page = await box(none)
+  await look(page, 'raw.orders')
+  expect(groups(page)).toEqual([expect.stringMatching(/^Tables in the lakes/)])
+  expect(lines(page)).toEqual([expect.stringMatching(/^raw\.orders ?id int64 · day date and 3 more ?table · no artifact$/)])
+  await page.press('Enter')
+  expect(at()).toBe('/l/acme/lakes/raw.orders')
+  close()
+  const other = await open('/l/acme/search', { ...ANSWERS, ...none }, { text: 'raw.orders' })
+  await later(1500)
+  expect(said(other.all('main .result'))).toEqual([expect.stringMatching(/^raw\.orders ?lake_table ?no artifact.*id int64 · day date and 3 more$/)])
+})
 it('marks what was found of a word that was pasted with its signs', async () => {
-  const page = await box({ [`${LEVEL}/search/sql`]: found(query('orders_id by hand', { snippet: '' })) })
+  const its = { marks: { name: ['sales'], columns: ['orders_id'] } }
+  const page = await box({ [`${LEVEL}/search/sql`]: found(query('orders_id by hand', { snippet: '' })), [`${LEVEL}/search/columns`]: columns([table('sales.lines', its)]) })
   await look(page, '"orders_id",')
   expect(said(page.all('.palette mark')).filter((one) => one === 'orders_id')).toHaveLength(2) // the query’s name, and the column
   await look(page, '"sales"."orders_id"')
-  expect(said(page.all('.palette mark'))).toContain('orders_id')
+  expect(said(page.all('.palette mark'))).toEqual(expect.arrayContaining(['sales', 'orders_id']))
+})
+it('marks in a table what the server found it by, and no letter of an alias', async () => {
+  const its = { columns: [{ name: 'customer_id', type: 'int64' }, { name: 'order_day', type: 'date' }], marks: { name: [], columns: ['customer_id'] } }
+  const answers = { [`${LEVEL}/search/sql`]: found(), [`${LEVEL}/search/tasks`]: found(), [`${LEVEL}/search/columns`]: columns([table('sales.orders', its)]) }
+  for (const isBox of [true, false]) {
+    const page = isBox ? await box(answers) : await open('/l/acme/search', { ...ANSWERS, ...answers }, { text: 'o.customer_id' })
+    if (isBox) await page.fill('Search and commands', 'o.customer_id')
+    await later(1500)
+    expect(said(page.all(isBox ? '.palette mark' : 'main .result mark'))).toEqual(['customer_id'])
+    close()
+  }
 })
 it('marks personal’s, which open as personal’s', async () => {
   const theirs = { level: 'personal', read_only: true }
@@ -291,7 +317,7 @@ describe('one that is slow', () => {
       // four of a kind in the box: a better one that comes later pushes none away
       expect(names()).toEqual(['a.1', 'a.2', 'Call', ...(isBox ? ['a.0', 'a.3'] : ['a.0', 'a.3', 'a.4'])])
       const heads = said(isBox ? page.all('.palette-group') : page.all('main h2'))
-      expect(heads.filter((head) => /such a column/.test(head))).toEqual([expect.stringMatching(/^Tables with/), expect.stringMatching(/^More tables with/)])
+      expect(heads.filter((head) => /in the lakes/.test(head))).toEqual([expect.stringMatching(/^Tables/), expect.stringMatching(/^More tables/)])
       close()
     }
   })
@@ -429,6 +455,24 @@ describe('nothing found', () => {
     expect(marked(page)).toContain('oreders')
     await page.press('ArrowDown')
     expect(marked(page)).toContain('New note')
+  })
+  it('says as of when the tables are known, there and on the page, where no head says it and that is a while ago', async () => {
+    const some = columns([table('sales.lines')])
+    for (const [answer, says] of [
+      [columns([], { at: '2026-12-22T14:59:50Z' }), true], [columns([], { at: '2026-12-22T14:59:59Z' }), false],
+      [columns([], { at: null }), false], [some, false],
+    ] as const) {
+      for (const isBox of [true, false]) {
+        const answers = { ...NONE, [`${LEVEL}/search/columns`]: answer, ...(says && isBox ? { [`${LEVEL}/search/tasks`]: found(task('Call the shop')) } : {}) }
+        const page = isBox ? await box(answers) : await open('/l/acme/search', { ...ANSWERS, ...answers }, { text: 'orders' })
+        if (isBox) await page.fill('Search and commands', 'orders')
+        await later(1500)
+        const { textContent } = page.the(isBox ? '.palette' : 'main', '')
+        if (says) expect(textContent).toMatch(/The tables are known as of \d\d:59:50: one that was written since is not found yet/)
+        else expect(textContent).not.toContain('The tables are known')
+        close()
+      }
+    }
   })
   it('offers what is called nearly so, which only the arrows mark', async () => {
     const page = await box({ ...NONE, ...CLOSE })

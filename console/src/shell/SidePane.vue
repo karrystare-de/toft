@@ -83,7 +83,7 @@ function swap(): void {
   void router.push(there)
 }
 const page = useTemplateRef('page')
-defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), toLast: () => !!page.value?.toLast(), here, name, pane: () => box.value })
+defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), toLast: () => !!page.value?.toLast(), here, name, pane: () => box.value, steps: () => steps.value, back })
 </script>
 
 <template>

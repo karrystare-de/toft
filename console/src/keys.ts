@@ -276,7 +276,7 @@ export function keysNow(named?: string): KeyGroup[] {
 }
 
 // -- pressed from elsewhere: Ctrl+K lists what the page can do, and begins things on other pages
-/** What a button of the page does now, in its own words. */
+/** What a button of the page does now, or a key that no button shows, in its own words. */
 export interface PageAct {
   act: Act
   does: string
@@ -288,11 +288,11 @@ export interface PageAct {
 const NONE: readonly Act[] = ['cancel', 'confirm', 'yes', ...LEVELS]
 /** What ends or replaces something, or runs something. */
 const SEEN: readonly Act[] = [...HARMS, 'doIt', 'run']
-/** The buttons of the page with the focus that can be pressed now, in the order of `acts.ts`. `isUnder`: of
- * the page under the box that is on top. */
+/** What the page with the focus can do now, in the order of `acts.ts`: its buttons that can be pressed, and
+ * its keys that no button shows. `isUnder`: of the page under the box that is on top. */
 export function pageActs(isUnder = false): PageAct[] {
   const over = isUnder ? modals.pop() : undefined
-  const able = bound.filter((one) => one.button && !NONE.includes(one.act) && !everywhere(one) && isAble(one) && words(one))
+  const able = bound.filter((one) => !NONE.includes(one.act) && !everywhere(one) && viewOf(one).above < (over?.above ?? Infinity) && isAble(one) && words(one))
   if (over) modals.push(over)
   return onTopOf(able).sort((a, b) => ORDER.indexOf(a.act) - ORDER.indexOf(b.act)).map((one) => {
     const goes = SEEN.includes(one.act)
@@ -327,13 +327,17 @@ const COMES = 15_000 // ms that a page may take until it has the button
 const LOOK = 30 // ms
 /** The same for a page that is still to be opened: what is typed until then is for what the button opens.
  * What this gives is to be called once the page is there. Esc, a click or a key that means something else
- * gives it up. */
-export function pressSoon(wanted: Wanted): () => void {
+ * gives it up. `then`: once it is pressed; it can ask whether its reader pressed nothing since. */
+export function pressSoon(wanted: Wanted, then?: (isLast: () => boolean) => void): () => void {
   toText(wanted.act)
   return () => {
     const end = performance.now() + COMES
     const look = () => {
-      if (!isTextAwaited(wanted.act) || pressNow(wanted)) return
+      if (!isTextAwaited(wanted.act)) return
+      if (pressNow(wanted)) {
+        const at = presses
+        return then?.(() => presses === at)
+      }
       if (performance.now() < end) window.setTimeout(look, LOOK)
       else meant()
     }
@@ -365,6 +369,9 @@ function endNext(): void {
   next = undefined
   was?.end()
 }
+let wayOut = false
+/** Whether the last thing that the reader pressed is what leaves a box as it is: Esc, or the button that has it. */
+export const isWayOut = (): boolean => wayOut
 function heard(event: KeyboardEvent): void {
   if (/^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/.test(event.key)) return // not pressed for itself
   const mine = () => {
@@ -372,6 +379,7 @@ function heard(event: KeyboardEvent): void {
     event.stopImmediatePropagation()
   }
   if (isSecond(event)) return mine()
+  wayOut = event.key === 'Escape'
   if (!event.repeat) typing(event, matches(event, ACTS.keepVersion))
   if (isTyped()) endNext()
   // a letter that is held must not go on into the field of the page that it opened
@@ -388,11 +396,14 @@ function heard(event: KeyboardEvent): void {
   if (was === 'none') unheard(event)
 }
 function clickedTwice(event: MouseEvent): void {
-  if (!isSecondClick(event)) return
+  if (!isSecondClick(event)) return void (wayOut = event.target instanceof Element && !!event.target.closest('[aria-keyshortcuts=Escape]'))
   event.preventDefault()
   event.stopImmediatePropagation()
 }
-const pointed = (event: Event) => { clicked(event.composedPath()[0]) }
+const pointed = (event: Event) => {
+  presses += 1
+  clicked(event.composedPath()[0])
+}
 function moved(event: FocusEvent): void {
   cameTo(event.composedPath()[0])
   if (next && (!isAble(next.by) || isKept(next.by, event.composedPath()[0]))) endNext()
@@ -436,7 +447,9 @@ function pressed(event: KeyboardEvent): void {
   run(found)
 }
 let byKey: Element | null = null // the button that a key presses now
+let presses = 0 // by a key or a click
 function run(one: Bound): void {
+  presses += 1
   byKey = one.button?.() ?? null
   window.setTimeout(() => { byKey = null }) // what it opens is there by then
   one.run()

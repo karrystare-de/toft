@@ -17,7 +17,7 @@ export type From = (typeof FROM)[number]
 const SOURCES: Record<From, { name: string; what: string }> = {
   sql: { name: 'In the SQL of queries', what: 'the SQL of the queries' },
   tasks: { name: 'Tasks', what: 'the tasks' },
-  columns: { name: 'Tables with such a column', what: 'the tables’ columns' },
+  columns: { name: 'Tables in the lakes', what: 'the tables’ columns' },
 }
 /** `id` is null for a table that toft did not write, and `updated_at` for every table. */
 export interface DeepHit extends Omit<Hit, 'id' | 'updated_at'> {
@@ -26,9 +26,11 @@ export interface DeepHit extends Omit<Hit, 'id' | 'updated_at'> {
   /** The number of the line of its SQL that `snippet` is. */
   line?: number
   task?: { status: Status; due: string | null; late: boolean }
-  /** The first of its columns that match, and how many more do. */
+  /** The first of its columns that match, and how many more do; of one that was found by its name, the first it has. */
   columns?: { name: string; type: string }[]
   more_columns?: number
+  /** The words that a table was found by, in its name and in its columns' names: what was typed says more, as an alias. */
+  marks?: { name: string[]; columns: string[] }
 }
 /** Of the tables, `left` are still to be looked into (null: how many is not known yet), `lost` can't be, and
  * what is known is as of `at`. */
@@ -186,22 +188,24 @@ export function isOnlyName(name: string, line: readonly Piece[]): boolean {
   const all = line.map(({ text }) => text).join('')
   return !all || all === name || `personal:${all}` === name
 }
-/** The line it was found in, with `words` marked; none for one that says no more than its name does. */
-export function lineOf(hit: DeepHit, words: readonly string[]): Piece[] {
+/** Its name, with those of `words` (`wordsOf`) marked that it was found by. */
+export const nameOf = ({ name, marks }: DeepHit, words: readonly string[]): Piece[] => marked(name, marks?.name ?? words.map(bare))
+/** The line it was found in, marked; none for one that says no more than its name does. */
+export function lineOf(hit: DeepHit): Piece[] {
   const plain = (text: string): Piece => ({ text, hit: false })
-  if (hit.columns) { // `orders.customer` is a table's and a column's
-    const parts = words.flatMap((word) => word.split('.')).map(bare).filter((part) => /[\p{L}\p{N}]/u.test(part))
+  if (hit.columns) {
     return [
-      ...hit.columns.flatMap(({ name, type }, at) => [...(at ? [plain(' · ')] : []), ...marked(name, parts), plain(` ${type}`)]),
+      ...hit.columns.flatMap(({ name, type }, at) => [...(at ? [plain(' · ')] : []), ...marked(name, hit.marks?.columns ?? []), plain(` ${type}`)]),
       ...(hit.more_columns ? [plain(` and ${hit.more_columns} more`)] : []),
     ]
   }
   const pieces = piecesOf(hit.snippet)
   return hit.line ? [plain(`Line ${hit.line}: `), ...pieces] : pieces
 }
-/** How far a task is: `3 days late`, `waiting · to chase since yesterday`, `done`; '' for one that is open and has no day. */
-export function howFar({ task }: DeepHit): string {
-  if (!task) return ''
+/** How far a task is: `3 days late`, `waiting · to chase since yesterday`, `done`; '' for one that is open and has no
+ * day. Of a table, that toft did not write it: it has no artifact then, so no tags, no links and no day. */
+export function howFar({ id, task }: DeepHit): string {
+  if (!task) return id === null ? 'no artifact' : ''
   const { status, due } = task
   return isClosed(task) ? lower(status) : [status === 'open' ? '' : lower(status), due ? dueText({ status, due }, midnight()) : ''].filter(Boolean).join(' · ')
 }
@@ -209,6 +213,12 @@ export function howFar({ task }: DeepHit): string {
 export function inWords(some: readonly From[]): string {
   const names = some.map((from) => SOURCES[from].what)
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join()
+}
+const NEW = 3000 // ms: what is known of the tables since less than that is as good as new
+/** As of when the tables are known, where no head of theirs says it (`besidesOf`): one that was written since is
+ * not found, and is no table that isn't there. */
+export function tablesAsOf({ at }: Told): string {
+  return at && Date.now() - Date.parse(at) > NEW ? `The tables are known as of ${startedAt(at)}: one that was written since is not found yet. Look again in a moment.` : ''
 }
 /** What is to be said beside its head of what is known of the `columns`: how old it is, and what it is without. */
 export function besidesOf({ from, isMore }: Standing, { left, lost, at }: Told): string {

@@ -334,6 +334,7 @@ def test_a_table_is_found_by_a_column_and_says_its_type(start):
     assert first == artifact(
         "O", type="lake_table", name="sales.orders", snippet="**customer_id**", tags="",
         updated_at=None, columns=[{"name": "customer_id", "type": "string"}], more_columns=0,
+        marks={"name": ["orders"], "columns": ["customer_i"]},
     )  # fmt: skip
     assert (second["id"], second["name"], second["level"], second["read_only"]) == (
         "personal:M", "personal:mine.orders", "personal", True,
@@ -347,6 +348,18 @@ def test_a_table_is_found_by_a_column_and_says_its_type(start):
         "customer_2",
     ]
     assert one["more_columns"] == 1 and said["more"] is True
+
+
+@pytest.mark.parametrize("typed", ["sales.other", "other", "Sales.Oth", "other sales"])
+def test_a_table_that_toft_did_not_write_is_found_by_its_name_and_says_its_first_columns(
+    start, typed
+):
+    """No artifact names it, so nothing else finds it by that."""
+    said = told(start(LAKE), "columns", f"text={quote(typed)}&part=true")
+    (one,) = said["artifacts"]
+    assert (one["id"], one["name"], one["type"]) == (None, "sales.other", "lake_table")
+    assert [column["name"] for column in one["columns"]] == ["id", "customer_id", "customer"]
+    assert (one["more_columns"], one["snippet"]) == (2, "")
 
 
 def test_the_columns_are_looked_at_before_anything_is_typed(start):
@@ -379,6 +392,51 @@ def test_a_column_that_was_copied_out_of_sql_is_found(start, typed):
     said = told(start(LAKE), "columns", f"text={quote(typed)}&part=true")
     assert said["artifacts"][0]["name"] == "sales.orders"
     assert said["artifacts"][0]["snippet"] == "**customer_id**"
+
+
+@pytest.mark.parametrize("typed", ["o.customer_id", "x.customer_id", '"o"."customer_id",'])
+def test_an_alias_before_a_column_is_no_word_that_is_looked_for(start, typed):
+    said = told(start(LAKE), "columns", f"text={quote(typed)}&part=true")
+    assert [one["name"] for one in said["artifacts"]] == ["sales.orders", "sales.other"]
+    for one in said["artifacts"]:
+        assert [column["name"] for column in one["columns"]] == ["customer_id"]
+        assert one["marks"] == {"name": [], "columns": ["customer_id"]}
+
+
+@pytest.mark.parametrize(
+    "typed",
+    ["customer_id = 1", "customer_id=1", "where o.customer_id = 1 and o.id > 2.5",
+     "customer_id = 'orders of 2026'", "customer_id in (1, 2)", "o.customer_id = x.id",
+     "customer_id = :old_customer", "customer_id is not null", "customer_id =",
+     '"CUSTOMER_ID" = 1', 'O."Cüstomer_Id" = 1'],
+)  # fmt: skip
+def test_a_condition_that_was_copied_out_of_sql_finds_the_tables_by_its_names(start, typed):
+    said = told(start(LAKE), "columns", f"text={quote(typed)}&part=true")
+    assert [one["name"] for one in said["artifacts"]] == ["sales.orders", "sales.other"]
+    for one in said["artifacts"]:
+        assert one["marks"]["name"] == [] and "customer_id" in one["marks"]["columns"]
+        assert {*one["marks"]["columns"]} <= {"customer_id", "id"}
+
+
+def test_the_two_sides_of_a_join_may_be_of_two_tables(start):
+    columns = {"sales.orders": [["customer_id", "string"]], "sales.other": [["region", "string"]]}
+    up = start(LAKE | {"dataset.columns": lambda s, tables, marks: {"left": [], "tables": [
+        {"table": name, "mark": "1", "problem": None, "columns": columns[name]}
+        for name in tables]}})  # fmt: skip
+    said = told(up, "columns", f"text={quote('o.customer_id = r.region')}")
+    assert [one["name"] for one in said["artifacts"]] == ["sales.orders", "sales.other"]
+    assert told(up, "columns", f"text={quote('o.customer_id r.region')}")["artifacts"] == []
+
+
+@pytest.mark.parametrize("typed", ["1 = 1", "'customer_id' = 1", "=", "region = 'customer_id'"])
+def test_a_value_finds_no_table(start, typed):
+    assert told(start(LAKE), "columns", f"text={quote(typed)}&part=true")["artifacts"] == []
+
+
+@pytest.mark.parametrize(("typed", "finds"), [("1.2", 0), ("2.", 2), ("..", 0), (".", 0)])
+def test_the_dot_of_a_number_parts_no_names(start, typed, finds):
+    said = told(start(LAKE), "columns", f"text={quote(typed)}&part=true")
+    assert len(said["artifacts"]) == finds  # `customer_2` holds no 1.2, and `1` is no alias
 
 
 def test_what_is_wrong_with_a_lake_is_not_said_to_who_looks_for_a_column(start):

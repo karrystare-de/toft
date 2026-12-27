@@ -468,6 +468,11 @@ def stamp(found: Located) -> str:
         raise damage.why_unopened(found, exc) from None
 
 
+def has_stamp(log: ReadOnlyPath, mark: str) -> bool:
+    """Whether `mark` is still the `stamp` of the table whose log this is (`commits.has_stamp`)."""
+    return commits.has_stamp(log, mark)
+
+
 def told(ref: TableRef, log: ReadOnlyPath) -> dict[str, Any]:
     """Which version the table is at, or the one it is named at (`@N`): the `version`, its
     `version_id` (`commits.info`) and when it was committed (`at`, None when its commit gives no

@@ -61,13 +61,26 @@ def stamp(folder: ScopedPath) -> str:
     "" when it has none. A table made anew in another's place has another."""
     try:
         with os.scandir((folder / DELTA_LOG).os_path_to_read()) as listing:
-            commits = (entry for entry in listing if _COMMIT.fullmatch(entry.name))
-            newest = max(commits, key=lambda entry: entry.name, default=None)
-            if newest is None:
-                return ""
-            return f"{int(newest.name[:20])}.{newest.stat(follow_symlinks=False).st_mtime_ns}"
+            return _stamp_of(listing)
     except (FileNotFoundError, NotADirectoryError):
         return ""
+
+
+def has_stamp(log: ReadOnlyPath, mark: str) -> bool:
+    """Whether `mark` is still the table's `stamp`, by the log's own folder (`refs.log_of`): for who
+    asks of thousands of tables. A folder that can't be looked into has none; `stamp` says why."""
+    try:
+        return _stamp_of(log.glob("*.json")) == mark
+    except OSError:
+        return False
+
+
+def _stamp_of(log: Iterable[os.DirEntry[str] | ReadOnlyPath]) -> str:
+    commits = (entry for entry in log if _COMMIT.fullmatch(entry.name))
+    newest = max(commits, key=lambda entry: entry.name, default=None)
+    if newest is None:
+        return ""
+    return f"{int(newest.name[:20])}.{newest.stat(follow_symlinks=False).st_mtime_ns}"
 
 
 def info(folder: ScopedPath, version: int) -> tuple[dict[str, Any], str] | None:
