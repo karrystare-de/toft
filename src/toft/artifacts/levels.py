@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from toft.artifacts.catalog import MAIN, ArtifactCatalog, ArtifactRow
-from toft.artifacts.fields import invalid, name_key, shown
+from toft.artifacts.fields import Naming, invalid, name_key, shown
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.personal import (
@@ -69,8 +69,12 @@ class Found:
         return f"{PREFIX}{self.row.name}" if self.personal else self.row.name
 
     @property
+    def called(self) -> str:
+        return f"({self.row.type} {self.name})"
+
+    @property
     def label(self) -> str:
-        return f"{self.ref} ({self.row.type} {self.name})"
+        return f"{self.ref} {self.called}"
 
     def shown(self) -> dict[str, Any]:
         """What a screen calls it, and picks its page by: a design has its own, and a page that
@@ -253,15 +257,15 @@ def resolve(
         raise ambiguous(rows, level + key, level=level)
     near = did_you_mean(key, cat.names() if cat is not None else [])
     where = "personal" if level else "here"
-    raise HandlerError(
+    raise Naming(
         ErrorCategory.NOT_FOUND,
         "ARTIFACT_NOT_FOUND",
         f"no artifact {shown(level + key)} {where}",
         f"{near} Find them: toft artifacts find".lstrip() + (" --name personal:" if level else ""),
-    )
+    ).of(near)
 
 
-def ambiguous(rows: list[ArtifactRow], ref: str, *, level: str = "") -> HandlerError:
+def ambiguous(rows: list[ArtifactRow], ref: str, *, level: str = "") -> Naming:
     """ARTIFACT_ID_AMBIGUOUS: `ref` names each of `rows`, and what tells them apart."""
     if len({r.name_key for r in rows}) > 1:
         how = "Type more of the id"
@@ -272,10 +276,11 @@ def ambiguous(rows: list[ArtifactRow], ref: str, *, level: str = "") -> HandlerE
         )
     else:
         how = "Pass its id"
-    listed = ", ".join(f"{level}{r.id} ({r.type} {level}{r.name})" for r in rows[:5])
-    return HandlerError(
+    names = [f"({r.type} {level}{r.name})" for r in rows[:5]]
+    listed = ", ".join(f"{level}{r.id} {name}" for r, name in zip(rows, names, strict=False))
+    return Naming(
         ErrorCategory.INVALID_INPUT,
         "ARTIFACT_ID_AMBIGUOUS",
         f"several artifacts match {shown(ref)}",
         f"{how}; it matches {listed}.",
-    )
+    ).of(*names)

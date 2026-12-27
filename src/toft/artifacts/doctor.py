@@ -96,13 +96,15 @@ class Scope:
 @dataclass(frozen=True)
 class Finding:
     """One thing out of step: what `--repair` does about it, the link's or artifact's id, a
-    name, what is wrong, and the fix a person runs."""
+    name, what is wrong, and the fix a person runs. `titled`: where `what` names an artifact that
+    may be no scope, as it does so: that may be a title, which run history doesn't keep."""
 
     action: Action
     id: str
     name: str
     what: str
     fix: str = REPAIR
+    titled: str = ""
 
     @property
     def code(self) -> str:
@@ -147,6 +149,9 @@ class Doctor(ArtifactsHandler):
         scopes = self.scopes()
         levels.personal()  # from a tenant: one left out is a finding, not a warning
         findings = find(levels, scopes)
+        for one in findings:
+            if one.titled:
+                self.context.mark_secret(one.titled)
         levels.warnings.clear()
         report: Report = {"found": len(findings), "findings": [f.report() for f in findings]}
         if not p.repair:
@@ -268,15 +273,12 @@ def out_of_step(cat: ArtifactCatalog, scopes: dict[str, Scope]) -> list[Finding]
 
 
 def superseder_gone(cat: ArtifactCatalog) -> list[Finding]:
-    return [
-        Finding(
-            Action.CLEAR,
-            row.id,
-            row.name,
-            f"{row.type} {row.name} is superseded by {row.superseded_by}, which is gone",
-        )  # fmt: skip
-        for row in cat.superseded_by_nothing()
-    ]
+    found = []
+    for row in cat.superseded_by_nothing():
+        named = f"{row.type} {row.name}"
+        what = f"{named} is superseded by {row.superseded_by}, which is gone"
+        found.append(Finding(Action.CLEAR, row.id, row.name, what, titled=named))
+    return found
 
 
 def broken_links(levels: Levels, scopes: dict[str, Scope]) -> list[Finding]:
@@ -289,9 +291,10 @@ def broken_links(levels: Levels, scopes: dict[str, Scope]) -> list[Finding]:
             continue
         source = cat.artifact(link.source_id)
         name = source.name if source is not None else link.source_id
-        what = f"{name} {link.type} {link.target}, which is gone"
+        named = f"{name} {link.type}"
+        what = f"{named} {link.target}, which is gone"
         fix = f"toft artifacts unlink {link.id}"
-        found.append(Finding(Action.UNLINK, link.id, name, what, fix))
+        found.append(Finding(Action.UNLINK, link.id, name, what, fix, titled=named))
     return found
 
 

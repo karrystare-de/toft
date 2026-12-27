@@ -85,7 +85,10 @@ are kept: refusing what a person wrote costs more than a log line redacted. Pros
 "my password is X" can't be told from plain text, and is not caught.
 
 Run history keeps ids and counts: an artifact's description, its tags and a saved view's
-filter are kept there as their length only (`<12 not recorded>`).
+filter are kept there as their length only (`<12 not recorded>`). A refusal may name a thing that
+you did not name so yourself: what is called almost as you typed, or what you gave the id of. So
+does `doctor`, of what it finds. You see that name, in the terminal and the console; run history
+has `<redacted>` in its place, in the call's own run and in that of the call that made it.
 
 ## Finding one
 

@@ -174,7 +174,7 @@ class Register(ArtifactsHandler):
         if p.dry_run:
             alone = row.status == "active" and not row.shared_name
             if alone and cat.active_named(row.type, row.name_key) is not None:
-                raise exists_error(cat, row.type, row.name)
+                raise exists_error(cat, row.type, row.name, given=row.name)
             return {"type": row.type, "name": row.name, "dry_run": True}
         if p.id and (there := cat.artifact(p.id)) is not None:
             owned(there, module)  # registering again is nothing new for its owner
@@ -192,7 +192,7 @@ class Register(ArtifactsHandler):
 
     def taken(self, cat: ArtifactCatalog, row: ArtifactRow) -> Report:
         """An active artifact has the name."""
-        raise exists_error(cat, row.type, row.name) from None
+        raise exists_error(cat, row.type, row.name, given=row.name) from None
 
     def owner(self, r: Request, type_: str) -> tuple[str, ModuleSpec]:
         """The calling module and its spec; NOT_OWNER for a call that comes from none."""
