@@ -23,6 +23,13 @@ user32.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
 user32.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
 
 
+def the_box() -> tuple[int, str] | None:
+    """A box that shows, once it has its words: Windows makes them after it."""
+    box = user32.FindWindowExW(None, None, BOX, None)
+    said = text_of(user32.GetDlgItem(box, WORDS)) if box else ""
+    return (box, said) if said else None
+
+
 def text_of(window: int) -> str:
     said = ctypes.create_unicode_buffer(4096)
     user32.GetWindowTextW(window, said, len(said))
@@ -34,12 +41,13 @@ def main(args: list[str]) -> None:
     ran = subprocess.Popen([pythonw, "-P", "-m", "toft.capture", *args])
     by = time.monotonic() + 40
     try:
-        while not (box := user32.FindWindowExW(None, None, BOX, None)):
+        while (found := the_box()) is None:
             if ran.poll() is not None or time.monotonic() > by:
                 print(json.dumps({"box": None, "code": ran.poll()}))
                 return
             time.sleep(0.02)
-        title, said = text_of(box), text_of(user32.GetDlgItem(box, WORDS))
+        box, said = found
+        title = text_of(box)
         user32.PostMessageW(box, CLOSE, 0, 0)
         print(json.dumps({"title": title, "box": said, "code": ran.wait(20)}))
     finally:

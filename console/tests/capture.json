@@ -3,6 +3,7 @@
   ["https://docs.python.org/3/library/re.html", true],
   ["  HTTP://Example.com/a?b=c#d \n", true],
   ["https://x", true],
+  ["\ufeffhttps://x\n", true],
   ["https://", false],
   ["https:// x", false],
   ["see https://example.com", false],

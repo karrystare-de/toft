@@ -35,6 +35,7 @@ def test_what_a_clipboard_is_taken_for(there, what):
 
 def test_a_text_is_as_the_box_has_it_and_one_too_long_for_a_draft_is_refused():
     assert as_typed("a\r\nb\rc\0") == "a\nb\nc"
+    assert as_typed("\ufeffhttps://x") == "https://x"  # as a file of Notepad's begins
     assert as_typed("ế" * (TEXT_MAX // 3)) == "ế" * (TEXT_MAX // 3)
     refused = as_typed("ế" * (TEXT_MAX // 3 + 1))
     assert (refused.code, refused.hint) == (
@@ -88,4 +89,4 @@ def test_each_kind_of_a_paste_from_a_clipboard_of_its_own(tmp_path):
     blue, white, red, green = b"\0\0\xff", b"\xff" * 3, b"\xff\0\0", b"\0\xff\0"
     assert dots_of(bytes.fromhex(data)) == (2, 2, blue + white + red + green)
     assert bytes.fromhex(saw["png"][-1]) == b"\x89PNG as it is"
-    assert saw["long"] == "TEXT_TOO_LONG"
+    assert (saw["long"], saw["busy"]) == ("TEXT_TOO_LONG", "CLIPBOARD_BUSY")

@@ -46,3 +46,8 @@
     the file. **Only the owner can see** that Windows opens the window by the key, and that it has the focus.
   - *The mockup:* compared with the board at the sizes of a 100 % and a 150 % screen. It has the light look
     alone, and takes no file that is dropped on it. The design says why ("Capture, the inbox and the day").
+- 2026-12-27, after two reviews: the level last worked in is the one where its owner did something, which the
+  console's page says; a second start with `--tenant` tells the open window; the draft is written before a
+  capture is undone; the window and the console capture one draft by the same word; a file that was undone
+  comes back out of the trash; and what goes wrong with no terminal is said in a box. The design has each
+  under "The window".

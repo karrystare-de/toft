@@ -8,6 +8,7 @@ import ctypes
 import json
 import struct
 import sys
+import threading
 from ctypes import wintypes as w
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +23,12 @@ kernel32.GlobalLock.argtypes, kernel32.GlobalLock.restype = [w.HGLOBAL], w.LPVOI
 kernel32.GlobalUnlock.argtypes = [w.HGLOBAL]
 user32.SetClipboardData.argtypes, user32.SetClipboardData.restype = [w.UINT, w.HANDLE], w.HANDLE
 user32.GetProcessWindowStation.restype = w.HANDLE
+user32.CreateWindowExW.argtypes = [
+    w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD, *[ctypes.c_int] * 4, w.HWND, w.HMENU, w.HANDLE,
+    w.LPVOID,
+]  # fmt: skip
+user32.CreateWindowExW.restype = w.HWND
+user32.OpenClipboard.argtypes = [w.HWND]
 user32.GetUserObjectInformationW.argtypes = [
     w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD, w.LPVOID,
 ]  # fmt: skip
@@ -102,4 +109,20 @@ if __name__ == "__main__":
     said["cells"] = seen()
     put(text=text("words" * 300_000))
     said["long"] = seen()
+    has_it, is_seen = threading.Event(), threading.Event()
+
+    def holds() -> None:
+        """As another program does: by a window of its own, which shows nowhere."""
+        window = user32.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, None, None, None, None)
+        if user32.OpenClipboard(window):
+            has_it.set()
+            is_seen.wait(20)
+            user32.CloseClipboard()
+
+    other = threading.Thread(target=holds)
+    other.start()
+    assert has_it.wait(20)
+    said["busy"] = seen()
+    is_seen.set()
+    other.join()
     print(json.dumps(said))

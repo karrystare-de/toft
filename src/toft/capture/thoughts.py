@@ -32,7 +32,7 @@ def new_id() -> str:
 @dataclass(frozen=True)
 class Thought:
     """One thing that is typed, from its first letter until it is captured. `picked`: the kind that
-    its writer chose. `keep`: the words at its line's end that he put back into the title.
+    its writer chose. `keep`: the words at its line's end that they put back into the title.
 
     It has an id of its own, by which its draft is found (`of`), and each change of it a `number`.
     `once` is the word that its capture is found by: the console says the same one when it captures

@@ -286,12 +286,13 @@ def test_one_that_is_refused_waits_below_what_is_typed_by_then(desk):
 
 
 def test_a_large_file_is_captured_once_its_reader_says_so(desk):
-    desk.toft.refuses["capture"] = refused("COPY_NOT_CONFIRMED")
     desk.window.take([File("dump.zip", 9_000_000_000)])
     desk.window.save()
     desk.answer()
     assert desk.view.can_confirm and desk.view.file.name == "dump.zip"
-    del desk.toft.refuses["capture"]
+    desk.window.save()  # that is no yes
+    desk.answer()
+    assert not desk.toft.captured
     desk.window.save(confirm=True)
     desk.answer()
     assert desk.toft.captured[0][1].file.name == "dump.zip"
@@ -332,6 +333,18 @@ def test_a_level_that_is_picked_is_the_one_it_saves_to_and_the_text_goes_along(d
     desk.window.save()
     desk.answer()
     assert [level for level, _ in desk.toft.captured] == ["northwind"]
+
+
+def test_a_text_that_went_to_another_level_is_another_there(desk):
+    """The console may have captured the draft of the first level meanwhile, by its word."""
+    desk.type("Call Anna")
+    desk.wait(1100)
+    before = desk.window.thought.once
+    desk.window.pick_number(3)
+    desk.window.save()
+    desk.answer()
+    ((level, thought),) = desk.toft.captured
+    assert level == "northwind" and thought.once != before
 
 
 def test_the_draft_is_in_the_new_level_before_it_goes_from_the_one_before(desk):
@@ -496,6 +509,33 @@ def test_a_window_that_closed_before_it_knew_comes_back_with_the_text(desk):
     desk.window.close()
     desk.answer()
     assert desk.screen.ended
+
+
+def test_esc_again_while_it_finishes_out_of_sight_lets_nothing_go(desk):
+    """Two quick ones: the second is not the answer to what the window had no time to say."""
+    desk.toft.refuses["keep"] = refused("DISK_FULL")
+    desk.type("Call Anna")
+    desk.window.close()
+    desk.window.close()
+    desk.answer()
+    assert (desk.screen.visible, desk.screen.ended) == (True, False)
+    assert desk.view.wrong.code == "DISK_FULL"
+
+
+def test_what_is_typed_while_its_draft_is_written_is_written_too(desk):
+    desk.type("Call Anna")
+    desk.wait(1100, answers=False)  # it is asked for, and the answer takes its time
+    desk.type("Call Anna and Bo")
+    desk.wait(1100, answers=False)
+    desk.answer()
+    desk.wait(1100)
+    assert desk.toft.texts("acme") == ["Call Anna and Bo"]
+
+
+def test_what_is_sent_at_once_is_a_draft_before_it_is_captured(desk):
+    desk.toft.did.clear()
+    saved(desk, "Call Anna")
+    assert [name for name, _ in desk.toft.did] == ["keep", "capture"]
 
 
 def test_a_draft_is_tried_again_by_itself(desk):

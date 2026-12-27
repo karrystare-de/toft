@@ -43,14 +43,15 @@ class Why(NamedTuple):
 
 # -- what a text is --------------------------------------------------------------------------------
 
-_LONE_ADDRESS = re.compile(r"https?://\S+", re.IGNORECASE)
+# a file's mark U+FEFF is blank to the console's language, and not to Python
+_LONE_ADDRESS = re.compile(r"[\s\ufeff]*https?://[^\s\ufeff]+[\s\ufeff]*", re.IGNORECASE)
 _ADDRESS = re.compile(r"https?://\S", re.IGNORECASE)
 _NAMELESS = re.compile(r"image\.\w+")
 
 
 def is_address(text: str) -> bool:
     """Whether a text is a web address and nothing else, which makes it a link."""
-    return _LONE_ADDRESS.fullmatch(text.strip()) is not None
+    return _LONE_ADDRESS.fullmatch(text) is not None
 
 
 def lines_of(text: str) -> int:

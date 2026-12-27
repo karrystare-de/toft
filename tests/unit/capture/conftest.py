@@ -96,6 +96,7 @@ class FakeToft:
     kept: Kept = Kept()
     report: dict[str, Any] = field(default_factory=dict)
     warnings: tuple[str, ...] = ()
+    asks_above: int = 1 << 30
     undone: list[tuple[str, str]] = field(default_factory=list)
 
     def _call(self, name: str, level: str) -> None:
@@ -128,6 +129,8 @@ class FakeToft:
         return list(self.drafts.get(level, {}).values())
 
     def capture(self, level: str, thought: Thought, *, confirm: bool = False) -> Captured:
+        if thought.file is not None and thought.file.size > self.asks_above and not confirm:
+            raise refused("COPY_NOT_CONFIRMED")
         self._call("capture", level)
         self.captured.append((level, thought))
         self.drafts.setdefault(level, {}).pop(thought.id, None)

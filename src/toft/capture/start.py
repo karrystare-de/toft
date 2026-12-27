@@ -50,7 +50,15 @@ def run(home: Path, asked: str | None = None) -> bool:
     already, which comes to the front (False), and goes to the level that was `asked` for. Raises
     HandlerError when there is no level, or no screen."""
     first_level(home, levels_of(home), asked)  # a wrong one is said where it was typed
-    alone = one.take(home, asked)
+    try:
+        alone = one.take(home, asked)
+    except OSError as exc:
+        raise HandlerError(
+            ErrorCategory.RESOURCE,
+            "WINDOW_NOT_OPENED",
+            f"toft can't write in TOFT_HOME: {exc.strerror or type(exc).__name__}",
+            f"Look whether {home} is there, and whether you may write in it.",
+        ) from exc
     if alone is None:
         return False
     try:

@@ -925,8 +925,8 @@ class Session(_Facades):
         return self
 
     def _works_here(self) -> None:
-        """Note that the owner works in this level, when it is a notebook of his that opened it: a
-        script may run by itself (`toft.core.tenant.worked_in`)."""
+        """Note that the owner works in this level, when a notebook opened it: a script may run by
+        itself (`toft.core.tenant.worked_in`)."""
         if self._notebook is not None:
             worked_in(self._home, self.context.name)
 

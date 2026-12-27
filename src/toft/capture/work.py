@@ -20,9 +20,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from toft.capture.levels import Level, levels_of, why
-from toft.capture.thoughts import Captured, Kept, Line, Thought, Toft, new_id
-from toft.capture.words import Kind, Why
-from toft.core.errors import HandlerError
+from toft.capture.thoughts import Captured, File, Kept, Line, Thought, Toft, new_id
+from toft.capture.words import Kind, Why, human_size
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import read_tenants, tenant_not_found, worked_in
 from toft.core.terminal import unattended
 
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from toft.session import Session
 
 CAPTURE = "inbox.capture"
+ASKS_ABOVE = 1 << 30  # bytes of a file: as `StorageConfig.copy_warn_bytes` has it
 OURS = "sent:window-"  # what a draft of a window's is of, before the id of its thought
 
 
@@ -73,12 +74,17 @@ class Home:
             self._draft(level, thought, thought.number + 1, None)
 
     def left(self, level: str) -> list[Thought]:
-        drafts = self._read(level, "artifacts.drafts", save=CAPTURE)["drafts"]
-        return [
-            self._thought(level, one)
-            for one in reversed(drafts)
-            if one["of"].startswith(OURS) and (one["texts"] or {}).get("text")
-        ]
+        is_used = level in self._sessions
+        try:
+            drafts = self._read(level, "artifacts.drafts", save=CAPTURE)["drafts"]
+            return [
+                self._thought(level, one)
+                for one in reversed(drafts)
+                if one["of"].startswith(OURS) and (one["texts"] or {}).get("text")
+            ]
+        finally:
+            if not is_used:  # it was looked at: a restore of it needn't wait for this window
+                self._close(level)
 
     def _thought(self, level: str, draft: dict[str, Any]) -> Thought:
         texts = draft["texts"]
@@ -107,6 +113,8 @@ class Home:
                 given["read_on"] = thought.read_on
             done = self._session(level).dispatch(CAPTURE, **given)
         elif file.path is not None:
+            if not confirm:
+                _refuse_large(file)
             title = None if file.name == file.path.name else file.name
             given |= {"file": str(file.path), "text": text or None, "title": title}
             done = self._session(level).dispatch(CAPTURE, confirm=confirm, **given)
@@ -156,9 +164,14 @@ class Home:
         return found["archived_because"] == "gone"
 
     def close(self) -> None:
-        for session in self._sessions.values():
-            session.close()
-        self._sessions.clear()
+        for level in list(self._sessions):
+            self._close(level)
+
+    def _close(self, level: str) -> None:
+        """What it can't put away, the level's next session does."""
+        if (session := self._sessions.pop(level, None)) is not None:
+            with contextlib.suppress(HandlerError, OSError):
+                session.close()
 
     def _draft(
         self, level: str, thought: Thought, number: int, texts: dict[str, Any] | None
@@ -188,11 +201,23 @@ class Home:
             raise tenant_not_found(level, [one.name for one in records])
         session = self._sessions.get(level)
         if session is not None and session.context.archived != record.archived:
-            self._sessions.pop(level).close()
+            self._close(level)
             session = None
         if session is None:
             session = self._sessions[level] = Session(level, record=False)
         return session
+
+
+def _refuse_large(file: File) -> None:
+    """The copy of a large file asks in a terminal, and where there is none it goes on: this window
+    is looked at, so it asks."""
+    if file.size > ASKS_ABOVE:
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "COPY_NOT_CONFIRMED",
+            f"the file has {human_size(file.size)}, and all of it is copied to the Library",
+            "Keep it all the same, or take it out and say in a note where it is.",
+        )
 
 
 class Worker:

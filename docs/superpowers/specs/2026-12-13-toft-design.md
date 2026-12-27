@@ -10560,18 +10560,36 @@ starts that time again *(owner, ticket 56)*.
   - **It shows first.** toft's operations take a second or two to read, so they are read behind it, on a
     thread, while one types. It saves by `inbox.capture` and writes the drafts of `artifacts` as a page of
     the console does. So the console lists what a window left, and the window what an earlier one did.
-  - **The level last worked in** is `TOFT_HOME/worked.json`. A page of the console notes it as it comes to a
-    level, or asks again after it was away for 20 seconds; so do a command that is typed in a terminal,
-    `toft.init()` in a notebook, and a capture in the window. A script notes none. It is a help and no
-    record: with none it is the only tenant, else Personal. What is typed goes to the level that shows, and
-    a level that changes elsewhere never changes the one of an open window.
+  - **The level last worked in** is `TOFT_HOME/worked.json`. A level is worked in when its owner does
+    something there: opens a page of it, changes something in it, or comes back to its tab or window. The
+    page knows that and says so (`POST /api/worked`, with the time, so the latest wins). What a page asks by
+    itself says nothing, and the server guesses nothing from silence. Of two windows side by side it is the
+    one that was clicked last. A command that is typed in a terminal notes it too, `toft.init()` in a
+    notebook, and a capture in the window; a script notes none, nor does a command in a console that nobody
+    sees, as Task Scheduler starts one. One that a program runs in the terminal that its owner looks at can't
+    be told from a typed one. A note that can't be written is tried again for a second, and by the next act.
+    It is a help and no record: with none it is the only tenant, else Personal. What is typed goes to the
+    level that shows, and a level that changes elsewhere never changes the one of an open window.
   - **One window for each `TOFT_HOME`.** A second press wakes the first and ends. The window that is woken
-    empty begins in the level last worked in, as a new one would.
+    empty begins in the level last worked in, as a new one would, or in the one that the second start names
+    (`--tenant`). While something is typed its level stays: the window says which one was asked for, with
+    the key that takes the text there.
+  - **The draft comes first.** A text is a draft before it is captured, and again before its capture is
+    undone; that draft names the run that it undoes. So a window that is ended at any moment leaves a
+    capture or a draft, and the next window makes good what was begun. The window and the console capture
+    one draft by the same word (`once`), so a thought that both capture is there once. Ctrl+Z while a
+    capture is on its way is about that one, and waits for it; it is never about one that no longer shows.
   - **What can't be kept is said before it closes:** a picture or a file, a line that looks like a
-    password, and a draft that could not be written. The second Esc lets it go.
+    password, and a draft that could not be written. The window asks the rule for passwords itself, as the
+    draft may not be written yet. The second Esc lets it go.
+  - **A file that an undo put into the library's trash comes back** when it is captured again, here and in
+    the console: it is what its owner asks for. One that can't come back (another has its title) stays there,
+    and the capture says so.
+  - **What goes wrong before it shows** is said in the system's box when the shortcut started it, as there is
+    no terminal: also a toft that can't be read, and a `TOFT_HOME` that is not there.
   - **The shortcut** is a file in the Start menu. Windows itself listens for its key, so nothing of toft's
-    runs until it is pressed. toft refuses a key that another shortcut has, and takes away only the one of
-    its own `TOFT_HOME`. A program of toft's that listens for a key was refused: it would run all day.
+    runs until it is pressed. toft refuses a key that another shortcut has, in the Start menus and on the
+    desktops, and takes away only the one of its own `TOFT_HOME`. A program of toft's that listens for a key was refused: it would run all day.
   - **Left out:** files dropped on the window (Tk has no way for it, and one of toft's own could crash the
     window with a thought in it), a dark look, and a picture or a file pasted on Linux and macOS.
 - **Sorting** *(calls, ticket 59)*:

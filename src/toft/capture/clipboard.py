@@ -45,8 +45,8 @@ def read(root: tk.Misc, now: datetime) -> str | Files | Why:
 
 
 def as_typed(text: str) -> str | Why:
-    """A text with the ends of its lines as the box has them; refused when it is too long to be
-    kept as one types."""
+    """A text with the ends of its lines as the box has them, and without the mark that some files
+    begin with; refused when it is too long to be kept as one types."""
     size = len(text.encode("utf-8", "surrogatepass"))
     if size > TEXT_MAX:
         return Why(
@@ -54,7 +54,8 @@ def as_typed(text: str) -> str | Why:
             f"{human_size(size)} of text is more than a capture takes",
             "Save it as a file, and give that.",
         )
-    return text.replace("\r\n", "\n").replace("\r", "\n").replace("\0", "")
+    text = text.removeprefix("\ufeff").replace("\0", "")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def file_at(path: Path) -> File:
@@ -115,17 +116,19 @@ def _read_windows(now: datetime) -> str | Files | Why:
         formats = {TEXT: "text", FILES: "files", page: "page", BITMAP: "picture", as_png: "picture"}
         there = {n: name for n, name in formats.items() if user32.IsClipboardFormatAvailable(n)}
         what = what_is(there.values())
-        if what == "files":
-            return files_at(_paths(user32.GetClipboardData(FILES)))
+        paths = _paths(user32.GetClipboardData(FILES)) if what == "files" else []
         if what == "text":
             held = _bytes(kernel32, user32.GetClipboardData(TEXT))
             return held.decode("utf-16-le", "replace").partition("\0")[0]
         if what is None:
             return ""
         # a program that knows better has the file itself there: what shows through stays so too
-        data = _bytes(kernel32, user32.GetClipboardData(as_png)) if as_png in there else b""
-        if not data.startswith(b"\x89PNG"):
+        has_png = what == "picture" and as_png in there
+        data = _bytes(kernel32, user32.GetClipboardData(as_png)) if has_png else b""
+        if what == "picture" and not data.startswith(b"\x89PNG"):
             bitmap = _bitmap(user32.GetClipboardData(BITMAP))
+    if what == "files":  # one on a share may take long: no other program waits for it meanwhile
+        return files_at(paths)
     if not data.startswith(b"\x89PNG"):
         if bitmap is None:
             return Why(

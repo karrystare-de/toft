@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import subprocess
 import sys
 import threading
 from contextlib import closing
@@ -312,6 +313,16 @@ def test_a_notebook_is_worked_in_and_a_script_is_not(home, monkeypatch):
     monkeypatch.setenv("JPY_SESSION_NAME", "work/orders.ipynb")
     level = toft.init().context.name
     assert last_worked(home) == (level,)
+    toft.use(tenant="personal")
+    assert last_worked(home)[0] == "personal"
+
+
+def test_toft_s_version_is_among_its_names_before_it_was_read():
+    code = "import toft; print('__version__' in dir(toft), '__version__' in vars(toft))"
+    ran = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=True
+    )
+    assert ran.stdout.split() == ["True", "False"]
 
 
 def test_ipython_outside_a_notebook_names_none(home, monkeypatch):

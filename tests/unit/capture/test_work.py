@@ -10,10 +10,12 @@ from dataclasses import replace
 import pytest
 
 from toft.capture.thoughts import File, Thought, new_id
-from toft.capture.work import Home, Worker
+from toft.capture.work import ASKS_ABOVE, Home, Worker
+from toft.core import terminal
 from toft.core.errors import HandlerError
 from toft.core.tenant import last_worked, toft_home
 from toft.session import Session
+from toft.storage import StorageConfig
 
 from .conftest import Desk, refused, tenant
 
@@ -222,6 +224,37 @@ def test_a_level_that_something_was_captured_to_is_the_last_worked_in(home):
     assert last_worked(toft_home()) == ("personal",)
 
 
+@pytest.mark.parametrize("does", ["looks", "writes"])
+def test_a_level_that_was_only_looked_at_is_open_for_a_restore(home, does):
+    thought = Thought(text="Call Anna", number=1)
+    if does == "writes":
+        home.keep("acme", thought)
+    home.left("acme")
+    held = list((toft_home() / "tenants" / "acme" / "temp" / "sessions").glob("*.lock"))
+    assert len(held) == (0 if does == "looks" else 1)
+    home.close()
+    assert not [one for one in held if one.exists()]
+
+
+def test_a_draft_that_was_written_later_elsewhere_is_not_ours(home):
+    thought = Thought(text="Call Anna", number=5)
+    home.keep("acme", thought)
+    assert not home.keep("acme", replace(thought, text="Call Bo", number=3)).ours
+    assert [one["texts"]["text"] for one in drafts()] == ["Call Anna"]
+
+
+def test_a_large_file_is_captured_once_it_is_said_so(home, tmp_path):
+    assert StorageConfig().copy_warn_bytes == ASKS_ABOVE
+    path = tmp_path / "dump.zip"
+    path.write_bytes(b"0" * 200)
+    thought = Thought(file=File("dump.zip", 2 << 30, path=path), number=1)  # as it says
+    with pytest.raises(HandlerError) as error:
+        home.capture("acme", thought)
+    assert error.value.code == "COPY_NOT_CONFIRMED" and "2.0 GiB" in error.value.message
+    assert waiting() == []
+    assert home.capture("acme", thought, confirm=True).report["added"]
+
+
 # -- ended at any moment -------------------------------------------------------------------------
 
 
@@ -274,6 +307,17 @@ def test_whenever_the_process_is_ended_the_thought_is_captured_or_there_to_captu
 
 
 # -- the thread ----------------------------------------------------------------------------------
+
+
+def test_nobody_is_asked_in_the_terminal_that_opened_the_window(monkeypatch):
+    monkeypatch.setattr(terminal, "is_terminal", lambda _: True)
+    got = []
+    worker = Worker(toft=None)
+    worker.ask(terminal.interactive, got.append, got.append)
+    worker.start()
+    worker.stop(10)
+    worker.answers()
+    assert (got, terminal.interactive()) == ([False], True)
 
 
 def test_the_worker_works_in_turn_and_answers_on_the_thread_that_asks():

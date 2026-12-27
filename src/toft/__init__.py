@@ -117,7 +117,8 @@ class _Toft(types.ModuleType):
         )
 
     def __dir__(self) -> list[str]:
-        return sorted({*super().__dir__(), *_session().namespace_names()} - {"session"})
+        names = {*super().__dir__(), *__all__, *_session().namespace_names()}
+        return sorted(names - {"session"})
 
 
 sys.modules[__name__].__class__ = _Toft

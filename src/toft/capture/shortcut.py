@@ -12,7 +12,7 @@ import ctypes
 import os
 import re
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +20,7 @@ from subprocess import list2cmdline
 from typing import Any
 
 from toft.capture.windows import ICON
+from toft.capture.windows import folder as windows_folder
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 
@@ -27,6 +28,10 @@ KEY = "Ctrl+Alt+J"  # the one that is offered
 REMOVE = "remove"
 NAME = "toft Quick capture"
 _KEY = re.compile(r"(?:ctrl\s*\+\s*alt\s*\+\s*)?([a-z0-9])", re.IGNORECASE)
+_HAVE_KEYS = {
+    "start menu": "**/*.lnk", "start menu of all": "**/*.lnk",
+    "desktop": "*.lnk", "desktop of all": "*.lnk",
+}  # fmt: skip
 _CTRL_ALT = 0x600  # HOTKEYF_CONTROL | HOTKEYF_ALT, of a shortcut's key
 _KEY_AT = 0x40  # where a shortcut's file has its key
 
@@ -68,10 +73,11 @@ def make(home: Path, said: str = KEY, *, dry_run: bool = False) -> Shortcut:
     """Have a shortcut for `home` by this key, in the place of the one there is."""
     key = read_key(said)
     folder = _folder(home)
-    before = _ours(folder, home)
-    _refuse_taken(folder, key, before)
-    path = before or next(one for one in _names(folder) if not one.exists())
     command = command_of(home)
+    _refuse_variables(command)
+    before = _ours(folder, home)
+    _refuse_taken(key, before)
+    path = before or next(one for one in _names(folder) if not one.exists())
     was = _key_in(path) if before else None
     if not dry_run:
         _write(path, command, home, key)
@@ -90,7 +96,15 @@ def remove(home: Path, *, dry_run: bool = False) -> Shortcut:
         )
     gone = Shortcut(path, _key_in(path) or "", list2cmdline(command_of(home)))
     if not dry_run:
-        path.unlink()
+        try:
+            path.unlink()
+        except OSError as exc:
+            raise HandlerError(
+                ErrorCategory.RESOURCE,
+                "SHORTCUT_NOT_REMOVED",
+                f"Windows did not delete the shortcut: {_why(exc)}",
+                f"Look whether it is read-only, or delete it yourself: {path}",
+            ) from exc
         _tell(path, is_gone=True)
     return gone
 
@@ -117,7 +131,7 @@ def elsewhere(home: Path) -> HandlerError:
 def _folder(home: Path) -> Path:
     if sys.platform != "win32":
         raise elsewhere(home)
-    folder = _menu("APPDATA")
+    folder = windows_folder("programs")
     if folder is None or not folder.is_dir():
         raise HandlerError(
             ErrorCategory.NOT_FOUND,
@@ -129,9 +143,17 @@ def _folder(home: Path) -> Path:
     return folder
 
 
-def _menu(variable: str) -> Path | None:
-    root = os.environ.get(variable)
-    return Path(root, "Microsoft", "Windows", "Start Menu", "Programs") if root else None
+def _refuse_variables(command: Sequence[str]) -> None:
+    """Windows puts its own words in the place of `%TEMP%` in what a shortcut runs, and has no way
+    to say that a name has it so: the shortcut would open the window of another home."""
+    if found := re.search(r"%[^%]+%", " ".join(command)):
+        raise HandlerError(
+            ErrorCategory.UNSUPPORTED,
+            "SHORTCUT_PATH_REFUSED",
+            f"a shortcut can't lead to a folder with {found[0]} in its name, which Windows takes "
+            "for one of its variables",
+            "Give that folder another name: it is in the path of TOFT_HOME, or of toft itself.",
+        )
 
 
 def _names(folder: Path) -> Iterator[Path]:
@@ -156,13 +178,13 @@ def _home_in(path: Path) -> str | None:
     return os.path.normcase(found[1] or found[2]) if found else None
 
 
-def _refuse_taken(folder: Path, key: str, ours: Path | None) -> None:
-    """One key opens one shortcut, and Windows doesn't say which: so not one that another has."""
-    desktop = Path.home() / "Desktop"
-    for place in (folder, _menu("PROGRAMDATA"), desktop):
-        if place is None:
+def _refuse_taken(key: str, ours: Path | None) -> None:
+    """One key opens one shortcut, and Windows doesn't say which: so not one that another has. It
+    looks for keys in the Start menus, and on the desktops but not in folders there."""
+    for name, pattern in _HAVE_KEYS.items():
+        if (place := windows_folder(name)) is None:
             continue
-        for path in place.glob("*.lnk") if place == desktop else place.rglob("*.lnk"):
+        for path in place.glob(pattern):
             if path != ours and _key_in(path) == key:
                 raise HandlerError(
                     ErrorCategory.CONFLICT,
@@ -184,6 +206,10 @@ def _key_in(path: Path) -> str | None:
     letter = chr(number & 0xFF)
     is_ours = number & 0xFF00 == _CTRL_ALT and letter.isascii() and letter.isalnum()
     return f"Ctrl+Alt+{letter}" if is_ours else None
+
+
+def _why(exc: OSError) -> str:
+    return exc.strerror or type(exc).__name__
 
 
 # -- Windows' own way of writing one ---------------------------------------------------------------
@@ -256,7 +282,7 @@ def _write(path: Path, command: list[str], home: Path, key: str) -> None:
         raise HandlerError(
             ErrorCategory.RESOURCE,
             "SHORTCUT_NOT_WRITTEN",
-            f"Windows did not take the shortcut: {exc.strerror or type(exc).__name__}",
+            f"Windows did not take the shortcut: {_why(exc)}",
             f"Look whether you may write in {path.parent}.",
         ) from exc
     _tell(path)
