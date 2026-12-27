@@ -370,7 +370,7 @@ describe('a change of toft’s own that comes with the answer to a draft, while 
   })
   it('however late, lost or swapped the answers are', async () => {
     for (let seed = 1; seed <= 150; seed += 1) await atRandom(seed)
-  }, 60_000)
+  })
 })
 
 /** Types, versions, looks, and changes of toft's own in any order, with answers that come late or

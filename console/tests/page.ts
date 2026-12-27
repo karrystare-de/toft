@@ -213,6 +213,7 @@ function takenBack({ method, path, body }: Asked): unknown {
 
 let app: VueApp | undefined
 let router: Router | undefined
+let shown: ShownPage | undefined
 
 /** What a browser hands over with a paste or a drop: happy-dom's own tells nothing of its files. */
 export const carrying = (files: readonly File[], folders: readonly string[] = [], words = ''): DataTransfer => ({
@@ -288,6 +289,9 @@ export class ShownPage {
   readonly sent: SentFile[] = []
   /** The addresses that a button opened a tab at. happy-dom would ask the network for each. */
   readonly tabs: string[] = []
+  /** Its test is over. Vitest fails one that ran out of time, and doesn't stop it: what it still does
+   * would reach the page of the next test, and fail that too. */
+  isClosed = false
 
   constructor(answers: Answers, drafts = new DraftServer()) {
     this.answers = { '/api/start': START, ...answers }
@@ -366,7 +370,12 @@ export class ShownPage {
     return [document.body.textContent, ...said].join('\n')
   }
 
+  #here(): void {
+    if (this.isClosed) throw new Error('This page was closed, as its test is over: did it run out of time?')
+  }
+
   all<E extends Element = HTMLElement>(selector: string): E[] {
+    this.#here()
     return [...document.body.querySelectorAll<E>(selector)]
   }
 
@@ -390,12 +399,14 @@ export class ShownPage {
   }
 
   async click(element: HTMLElement): Promise<void> {
+    this.#here()
     element.click()
     await settled()
   }
 
   /** `repeat`: the key is held since before, and its system sends it again. */
   async press(keys: string, on: Element = document.activeElement ?? document.body, repeat = false): Promise<void> {
+    this.#here()
     const parts = keys.split('+')
     const key = parts.pop() ?? ''
     const code = /^[A-Z]$/.test(key) ? `Key${key}` : /^\d$/.test(key) ? `Digit${key}` : key
@@ -480,7 +491,7 @@ export async function open(address: string, answers: Answers = {}, typed: Record
   forgetConsole(true) // this console proves nothing: `recognise.test.ts` is of one that does
   vi.useFakeTimers({ now: new Date('2026-12-22T15:00:00Z') })
   pace.first = 0
-  const page = new ShownPage(answers, drafts)
+  const page = shown = new ShownPage(answers, drafts)
   const step = { back: null, current: address, forward: null, position: window.history.length - 1, replaced: true, scroll: null }
   window.history.replaceState(at ?? (Object.keys(typed).length ? { ...step, typed } : null), '', address)
   const place = document.createElement('div')
@@ -498,6 +509,8 @@ export async function open(address: string, answers: Answers = {}, typed: Record
 
 /** After each test, which fails when the page threw something. */
 export function close(): void {
+  if (shown) shown.isClosed = true
+  shown = undefined
   forgetDrafts() // nothing is sent as the page goes
   forgetLeft()
   app?.unmount()
