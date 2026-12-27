@@ -1,6 +1,7 @@
 """A process that restores a backup of tenant t and dies at a step: `python kill_at.py STEP NAME
-STORE`. It opens a session as a command does; `STORE` is a file that stands in for the OS
-keyring, which outlives the process. Each step is the return of the function that does it."""
+STORE`. Without a TEST_PASSPHRASE it leaves the secrets out. It opens a session as a command does;
+`STORE` is a file that stands in for the OS keyring, which outlives the process. Each step is the
+return of the function that does it."""
 
 from __future__ import annotations
 
@@ -26,6 +27,8 @@ STEPS = {
     "swapped": (level_swap.Restore, "swap"),
     "settings back": (restoring.Restore, "put_settings_back"),
     "secrets back": (restoring.Restore, "put_secrets_back"),
+    "read through": (restoring.Restore, "read_through"),
+    "logins told": (restoring.Restore, "logins"),
 }
 
 
@@ -75,7 +78,7 @@ if __name__ == "__main__":
     portable.LOG2_N = min(portable.LOG2_N_ACCEPTED)
     with open_session(Path(store)) as session:
         die_after(step)
-        found = session.dispatch(
-            "backup.restore", name=backup, passphrase=os.environ["TEST_PASSPHRASE"]
-        )
+        given = os.environ.get("TEST_PASSPHRASE")
+        how = {"passphrase": given} if given else {"without_secrets": True}
+        found = session.dispatch("backup.restore", name=backup, **how)
     sys.exit(f"it lived: {found.errors}")

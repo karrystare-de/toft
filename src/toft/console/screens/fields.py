@@ -35,6 +35,14 @@ from toft.core.scoped_paths import OutsidePath
 from toft.dispatch import OPERATION_NAMES, OperationInfo
 
 Report = dict[str, Any]
+_DRY_RUN = "dry_run"  # a form has a button for it, and it tries what is typed
+
+
+def fields_of(fields: Sequence[FieldInfo]) -> list[Report]:
+    """The fields as a form shows them. `stood_in_by`: the flags that a form puts the field away
+    for, as a terminal does not ask for it when one is given (`ask_unless`)."""
+    flags = {f.name for f in fields if kind_of(f) == "flag" and f.name != _DRY_RUN}
+    return [{**field_of(f), "stood_in_by": [n for n in f.ask_unless if n in flags]} for f in fields]
 
 
 def field_of(f: FieldInfo) -> Report:

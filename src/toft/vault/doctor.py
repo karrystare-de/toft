@@ -6,15 +6,17 @@ each profile's artifact is there."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
-from toft.dispatch import Outcome, platform_owner
+from toft.dispatch import DoctorNote, Outcome, platform_owner
 from toft.vault import profiles
 from toft.vault.catalog import ProfileRow, VaultCatalog
 from toft.vault.handlers import NoParams, ProfileHandler
+from toft.vault.overview import forms_of
 
 
 @dataclass(frozen=True)
@@ -65,8 +67,27 @@ class Doctor(ProfileHandler):
             },
             "findings": [asdict(f) for f in found],
             "found": len(found),
+            "notes": self.without_secret([row for row in rows if not row.has_secret]),
         }
         return Outcome(report=report, warnings=tuple(f.issue() for f in found))
+
+    def without_secret(self, rows: Sequence[ProfileRow]) -> list[DoctorNote]:
+        """NO_SECRET, a note: the profiles that have none on a platform whose form asks for one, as
+        after a restore without the secrets. Only the system knows whether it needs one."""
+        asked = {row.platform for row in rows}
+        forms = {one["name"]: one["form"] for one in forms_of(self.context, only=asked)}
+        names = [r.name for r in rows if r.platform in forms and forms[r.platform]["secret"]]
+        if not names:
+            return []
+        fixes = "; ".join(profiles.set_secret(name) for name in names[:3])
+        return [
+            DoctorNote(
+                code="NO_SECRET",
+                message=f"{len(names)} profile(s) have no secret: {', '.join(names)}",
+                hint=f"If the system asks for one, set it: {fixes}"
+                + (" (and so on)" if len(names) > 3 else ""),
+            )
+        ]
 
     def store_state(self) -> Finding | None:
         """Why the store can keep no secret (keyring's fail or null backend, one that does

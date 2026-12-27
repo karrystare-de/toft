@@ -24,6 +24,8 @@ export interface Field {
   confirm: boolean
   /** What a terminal asks for: it shows with the required ones. */
   asked: boolean
+  /** The flags that stand in for it: while one is on, it neither shows nor goes with the call. */
+  stood_in_by?: string[]
   names: boolean
   names_need: string[]
   names_typed: boolean

@@ -110,7 +110,7 @@ class Overview(_PageRead):
             rows = cat.every()
         tests = _last_tests(self.context)
         asked = {row.platform for row in rows if row.archived_at is None or not row.has_secret}
-        forms = {one["name"]: one["form"] for one in _forms(self.context, only=asked)}
+        forms = {one["name"]: one["form"] for one in forms_of(self.context, only=asked)}
         last = {} if tests is None else tests
         lines = [_line(row, last.get(row.name.lower()), forms.get(row.platform)) for row in rows]
         report = {"profiles": [asdict(line) for line in lines], "tests_known": tests is not None}
@@ -233,13 +233,13 @@ class Forms(_PageRead):
         by = self.config.classification_by_environment
         return Outcome(
             report={
-                "platforms": _forms(self.context),
+                "platforms": forms_of(self.context),
                 "classification_by_environment": {name: level.value for name, level in by.items()},
             }
         )
 
 
-def _forms(context: HandlerContext, only: Container[str] | None = None) -> list[dict[str, Any]]:
+def forms_of(context: HandlerContext, only: Container[str] | None = None) -> list[dict[str, Any]]:
     """Each platform, or those of `only`: its name, the module that has it, its form and its
     connector's fields."""
     found = [

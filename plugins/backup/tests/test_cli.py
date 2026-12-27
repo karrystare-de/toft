@@ -62,6 +62,25 @@ def test_a_dry_run_asks_for_nothing(cli, typed):
     assert shown == [] and not (level("acme") / "restore/new").exists()
 
 
+def test_a_restore_without_secrets_asks_for_nothing_and_says_what_to_do(cli, typed):
+    name = create(cli)
+    shown = typed()
+    code, out, err = cli("backup", "restore", name, "--without-secrets", tty=True)
+    assert code == 0 and shown == [], out + err
+    code, _, err = cli(
+        "backup", "restore", name, "--without-secrets", "--passphrase", PASSPHRASE, tty=True
+    )
+    assert code == 2 and "not both" in err and PASSPHRASE not in err
+
+
+def test_an_empty_answer_names_the_way_without_the_passphrase(cli, typed):
+    name = create(cli)
+    typed("")
+    code, _, err = cli("backup", "restore", name, tty=True)
+    assert code == 2 and "PASSPHRASE_REQUIRED" in err
+    assert f"toft backup restore {name} --without-secrets" in err
+
+
 def test_a_restore_asks_once(cli, typed):
     name = create(cli)
     shown = typed(PASSPHRASE)

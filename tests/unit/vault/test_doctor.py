@@ -63,6 +63,24 @@ def test_a_clean_vault_finds_nothing():
         assert report["secret_store"] == {"usable": True, "code": None, "why": None, "fix": None}
 
 
+def test_a_profile_without_a_secret_is_noted_where_its_platform_may_ask_for_one():
+    """A restore without the secrets leaves one behind, say. No finding: the system may ask for
+    none, and `toft doctor` exits 5 on each."""
+    with session() as s:
+        three_profiles(s)
+        add_profile(s, "files", "sqlite", settings={"path": "x.sqlite"})
+        report, found = doctor(s)
+        (note,) = report["notes"]
+        assert found == {} and note["code"] == "NO_SECRET"
+        assert "plain" in note["message"]
+        assert "erp" not in note["message"] and "files" not in note["message"]
+        assert "toft vault edit plain --secret -" in note["hint"]
+        for n in range(3):
+            add_profile(s, f"one{n}", "echo")
+        (note,) = doctor(s)[0]["notes"]
+        assert note["hint"].count("toft vault edit ") == 3 and "(and so on)" in note["hint"]
+
+
 @pytest.mark.parametrize("plain", [0, 2])
 def test_an_unusable_store_with_no_secret_to_keep_is_a_note_not_a_finding(plain):
     """A fresh headless machine (keyring's fail backend) whose profiles hold no secret: the
@@ -148,9 +166,11 @@ def test_a_platform_no_plugin_provides_any_more():
     secrets = MemorySecrets()
     with session(secrets=secrets) as s:
         add_profile(s, "erp", "echo", secret=SECRET)
+        add_profile(s, "plain", "echo")
     with inline_session("t", modules=(ASKER,), vault=VaultConfig(secret_store=secrets)) as s:
-        _, found = doctor(s)
-        (f,) = found["PROFILE_PLATFORM_UNOWNED"]
+        report, found = doctor(s)
+        f, plain = found["PROFILE_PLATFORM_UNOWNED"]
+        assert plain["profile"] == "plain" and report["notes"] == []  # nobody knows its form
         assert f["profile"] == "erp" and "'echo'" in f["why"]
         assert "toft vault archive erp" in f["fix"]
 

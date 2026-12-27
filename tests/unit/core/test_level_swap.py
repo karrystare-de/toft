@@ -15,7 +15,7 @@ from toft.core import level_swap
 from toft.core.catalog import Catalog
 from toft.core.errors import HandlerError
 from toft.core.level_backup import Level
-from toft.core.level_swap import Restore
+from toft.core.level_swap import Restore, Unfinished
 from toft.core.locks import try_lock, unlock
 from toft.core.tenant import TenantContext
 from toft.testing import act_as_looked_up
@@ -186,7 +186,7 @@ def test_leaving_after_the_swap_says_that_the_secrets_are_not_back(level):
         restore.keep("acme-2-replaced", {})
         restore.swap()
         raise ZeroDivisionError
-    assert held(level) == NEW and level_swap.unfinished(level) == "acme-1"
+    assert held(level) == NEW and level_swap.unfinished(level) == Unfinished("acme-1")
     with staged(level) as restore:  # the next restore that ends clears it
         restore.close("acme-1")
         restore.keep("acme-3-replaced", {})
@@ -194,6 +194,45 @@ def test_leaving_after_the_swap_says_that_the_secrets_are_not_back(level):
         restore.finish()
     assert level_swap.unfinished(level) is None
     assert [p.name for p in level_swap.replaced(level)] == ["acme-2-replaced", "acme-3-replaced"]
+
+
+def test_a_restore_that_brings_no_secrets_back_waits_for_its_settings_alone(level):
+    """Its owner lost the passphrase, so nobody may tell them to give it. What is still to do is
+    done by the same command, with what keeps it from asking."""
+    with pytest.raises(ZeroDivisionError), staged(level) as restore:
+        restore.close("acme-1", secrets=False)
+        restore.keep("acme-2-replaced", {})
+        restore.swap()
+        raise ZeroDivisionError
+    left = level_swap.unfinished(level)
+    assert left == Unfinished("acme-1", secrets=False)
+    assert left.waits_for == "settings"
+    assert left.command == "toft backup restore acme-1 --without-secrets"
+
+
+@pytest.mark.parametrize("journal", ["its own", "its copy"])
+def test_a_killed_restore_says_whether_secrets_were_to_come_back(level, capsys, journal):
+    half_moved(level, 2, secrets=False)
+    if journal == "its copy":
+        (level / "restore/journal.json").write_bytes(b"")
+    assert held(level) == {**NEW, **STORE}
+    assert level_swap.unfinished(level) == Unfinished("acme-1", secrets=False)
+    said = capsys.readouterr().err
+    assert "finished but for its settings" in said and "secrets and" not in said
+    assert "toft backup restore acme-1 --without-secrets" in said
+
+
+def test_a_journal_of_an_older_toft_waits_for_its_secrets(level):
+    """It says nothing of them: they were always to come back then."""
+    half_moved(level, 2)
+    journal = level / "restore/journal.json"
+    body = json.loads(journal.read_text("utf-8"))
+    del body["secrets"]
+    journal.write_text(json.dumps(body), "utf-8")
+    assert held(level) == {**NEW, **STORE}
+    left = level_swap.unfinished(level)
+    assert left == Unfinished("acme-1") and left.waits_for == "secrets and settings"
+    assert left.command == "toft backup restore acme-1"
 
 
 # -- killed ---------------------------------------------------------------------------------------
@@ -234,13 +273,13 @@ def test_a_settle_killed_at_any_step_is_settled_by_the_next(tmp_path, renamed):
         half_moved(root, renamed)
         died = killed(root, stop, "settle")
         assert held(root) == {**NEW, **STORE}, stop
-        assert level_swap.unfinished(root) == "acme-1"
+        assert level_swap.unfinished(root) == Unfinished("acme-1")
         if not died:
             return
     pytest.fail("it never got to its end")
 
 
-def half_moved(root: Path, renamed: int) -> None:
+def half_moved(root: Path, renamed: int, *, secrets: bool = True) -> None:
     """The level as a restorer that died after `renamed` renames left it."""
     restore = staged(root)
     real, calls = level_swap.rename_folder, []
@@ -253,7 +292,7 @@ def half_moved(root: Path, renamed: int) -> None:
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(level_swap, "rename_folder", rename)
-        restore.close("acme-1")
+        restore.close("acme-1", secrets=secrets)
         restore.keep("acme-2-replaced", {})
         with pytest.raises(KeyboardInterrupt):
             restore.swap(["runtimes/store"])
@@ -355,7 +394,7 @@ def test_without_its_journal_a_killed_restore_is_finished_all_the_same(level, re
     half_moved(level, renamed)
     (level / "restore/journal.json").write_bytes(garbage)
     assert held(level) == {**NEW, **STORE}
-    assert level_swap.unfinished(level) == "acme-1"
+    assert level_swap.unfinished(level) == Unfinished("acme-1")
     assert sorted(p.name for p in (level / "restore").iterdir()) == ["lock", "unfinished.json"]
     [aside] = level_swap.replaced(level)
     assert (aside / "files/raw/since.txt").read_text() == "old"

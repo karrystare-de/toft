@@ -17,7 +17,7 @@ from toft.console.screens.days import DAYS, handler_of, has_days, settled, shown
 from toft.console.screens.drafts import DRAFT, saves
 from toft.console.screens.fields import (
     error_said,
-    field_of,
+    fields_of,
     invalid,
     problem_said,
     read,
@@ -135,7 +135,7 @@ def form_of(info: OperationInfo) -> Report:
         "in": runs_in(info),
         "dry_run": info.dry_run,
         "dated": has_days(info),
-        "fields": [field_of(f) for f in fields],
+        "fields": fields_of(fields),
     }
 
 

@@ -157,6 +157,7 @@ tickets build all of it, in the phases of the design's "Build order".
 | 108 | [The pipeline plugin takes its names from `toft.dispatch.named`](2026-12-14-toft-rebuild/108-the-pipeline-plugin-takes-its-names-from-dispatch.md) | 83 | How a saved thing is found by its name, at both levels, is written once, for queries and pipelines; so is the number a new revision takes. |
 | 109 | [A fetch of a table by name says that its files are gone](2026-12-14-toft-rebuild/109-a-fetch-by-table-name-says-which-file-is-missing.md) | 87 | `dataset.fetch_all` and its two siblings answer `TABLE_UNREADABLE` for a table whose data file was removed, not "a bug in toft". |
 | 110 | [A kill while a job starts leaves nothing behind](2026-12-14-toft-rebuild/110-a-kill-while-a-job-starts-leaves-nothing-behind.md) | 104 | No worker stays suspended on the machine, and no temp scope stays taken, when main is killed in the moment it starts one. |
+| 143 | [Restore without the passphrase](2026-12-14-toft-rebuild/143-restore-without-the-passphrase.md) | 79 | A lost passphrase costs the logins' passwords and keys, not the way back: `toft backup restore NAME --without-secrets`. |
 
 ## From the screen review
 

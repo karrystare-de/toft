@@ -4196,7 +4196,9 @@ person using it.
   *(built in ticket 79)*. It writes
   each entry's secret under the entry's `id` when an active profile has that id, and reports
   the rest: an entry whose id no active profile has, and a profile that needs a secret no
-  entry gives.
+  entry gives. A restore that leaves the secrets out asks `vault.secrets_here` for its dry run and
+  `vault.note_secrets` at its end *(ticket 143)*: child-only for the backup module too, they say which
+  profiles have an entry in the store, and the second notes in the catalog which have none.
 - **The facade keyword rule.** An operation whose suffix is a Python keyword gets a trailing
   underscore as its facade method, for every module: `s.vault.import_(...)`. The CLI and the
   operation name keep `import`.
@@ -7885,15 +7887,16 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   one in a git worktree is `PATH_IN_SOURCE_TREE`. The CLI has no settings file, so the
   variable `TOFT_BACKUP_DIR`, when it is set, is `dir`'s default *(call, ticket 79)*.
 - **Operations:** `create(passphrase, dry_run=False)` (S1), `list` (S0),
-  `restore(name, passphrase, incomplete=False, dry_run=False)` (S2), `prune(dry_run=False)` (S2), which keeps
+  `restore(name, passphrase=None, without_secrets=False, incomplete=False, dry_run=False)` (S2; one of the
+  first two, but for a dry run), `prune(dry_run=False)` (S2), which keeps
   `keep_last`, `delete(name, dry_run=False)` (S2), which deletes the one named,
-  `take_secret(name, profile, passphrase)` (S2), which puts one secret back, and `doctor`.
+  `take_secret(name, profile=None, passphrase)` (S2), which puts one secret back, or all that are
+  missing, and `doctor`.
 - **Only the secrets are encrypted** *(owner, 27 December 2026)*. Whoever can read the folder of a backup
   can read the rest of it: the files, each query's SQL, the hosts and users of the profiles. The other way
   was to encrypt all of it. A lost passphrase then costs the whole backup, and now only the passwords: the
-  catalogs and files lie there as they are. The pages and the README say so. `restore` still wants the
-  passphrase and puts back nothing without it, so today the rest is then copied out by hand. A restore that
-  leaves the secrets out is ticket 143's.
+  catalogs and files lie there as they are. The pages and the README say so. Whoever lost it restores
+  all but the secrets *(ticket 143, "Without the passphrase" below)*.
 - **What a backup holds.** One level's folder:
   - catalogs are copied with SQLite's backup API, which is safe while they are open;
   - keyring entries are exported encrypted through `vault.export` (child); restore copies
@@ -8045,6 +8048,10 @@ whatever ends it.
   | 6. open | removes the journal | the new level |
   | 7. read through | hashes each file of `replaced/<name>/` into its `files.jsonl`, for its next restore; the level is open meanwhile | the new level; the replaced one has no hashes yet |
 
+  Without its secrets (`--without-secrets`, below) a restore opens none in step 1, sets the level aside
+  without a copy of its own in step 3, and puts none back in step 5. After step 7 it looks which profiles
+  have theirs.
+
 - **The next call settles it.** `TenantContext.catalog_path` and `files_root`, which every
   access to a level passes, look for `journal.json` (one `stat`). While its restorer lives
   (it holds `restore/lock`) a call waits up to ten seconds, then is `LEVEL_BEING_RESTORED`.
@@ -8104,17 +8111,19 @@ whatever ends it.
   while A is a call after the swap. Without the plugin the index goes back with the run still
   `running`, as with A.
 - **No secret is lost to a restore** *(call, after the review of losses)*. The OS keyring is one for
-  every `TOFT_HOME` of the person, and the vault's catalog may be what is damaged. So the keyring
-  can have a secret, newer than the backup's, that no copy has. `vault.restore_secrets` gets the
-  export of the level as it was beside the backup's own, and looks at each entry before it writes:
-  none there, or one that is in that export, is written over; the backup's own is left; any other
-  stays, and `SECRET_KEPT` names its profile. When the export can't be made for another reason than
-  a vault that can't be read, the restore stops before the swap. Options for taking the backup's
-  after all. A: a param of `restore`, for all of them. B: `backup.take_secret(name, profile)`, for
-  one, once the person has seen which. **B**: with A one more restore would be needed, and it takes
-  every secret or none. The dry run says which would stay, by today's vault. A profile of today's
-  level that has lost its secret is no warning of a restore: the command that sets it would write
-  over the restored one's.
+  every `TOFT_HOME` of the person, and the vault's catalog may be what is damaged. So the keyring can
+  have a secret, newer than the backup's, that no copy has. `vault.restore_secrets` gets the export of
+  the level as it was beside the backup's own, and looks at each entry before it writes: none there, or
+  one that is in that export, is written over; the backup's own is left; any other stays, and
+  `SECRET_KEPT` names its profile. *(Ticket 143)* `SECRET_REPLACED` names each profile that had another
+  one, which is written over: the backup's may be the older, and the one from before is in the level
+  that the restore sets aside, by the command in the hint. When the export can't be made for another
+  reason than a vault that can't be read, the restore stops before the swap. Options for taking the
+  backup's after all. A: a param of `restore`, for all of them. B: `backup.take_secret(name, profile)`,
+  for one, once the person has seen which. **B**: with A one more restore would be needed, and it takes
+  every secret or none. The dry run says which would stay, by today's vault. A profile of today's level
+  that has lost its secret is no warning of a restore: the command that sets it would write over the
+  restored one's.
 - **No undo reaches over a restore** *(call, with ticket 57)*. The artifacts and the work catalog
   keep what the owner's last changes replaced, for an hour. A: hand it over with the rest, since
   the catalogs are of one moment and know the same changes. B: erase it. **B**: what one replaced
@@ -8162,7 +8171,63 @@ whatever ends it.
   other: `toft tenant undo-settings` puts today's list back for an hour, a page that edits the
   list is `CHANGED_SINCE`, and the replaced level has a copy.
 - **The passphrase of a dry run** is optional: what is there can be listed without it. One that
-  is given is tried, so a wrong one is found before the restore.
+  is given is tried, so a wrong one is found before the restore. *(Ticket 143)* The command in the hint of a
+  refused restore has every word that the call had (`--incomplete`, `--dry-run`): one that drops a word leads
+  to the refusal for that word.
+- **Without the passphrase** *(ticket 143, asked for by the owner)*. Only the logins of a backup are
+  encrypted, so a lost passphrase costs those alone: `restore --without-secrets` brings back the rest.
+  - *(call)* **It is asked for,** never a fallback: whoever mistypes a passphrase is to type it again, not
+    to find their logins gone. So a missing or a wrong one still changes nothing, and its hint names this
+    way and what it costs. Both together are `INVALID_PARAMS`, a dry run too. The other way was to let one
+    of them win, which is not what somebody who gave the other meant.
+  - *(call)* **The level is set aside without a copy of its secrets** (`SECRETS_NOT_SET_ASIDE`, as for a vault
+    that can't be read). What the OS keyring has of them stays there under their profiles' ids, and this restore
+    writes nothing there, so going back on this computer has every login work again. Options: B, ask for a
+    new passphrase to encrypt that copy with. It outlives the keyring, but it is one more passphrase, asked for
+    beside the one that is lost, and every secret would be read for it. **A.**
+  - *(call, after the review)* **Until a restore with a passphrase puts other secrets there.** Back up,
+    set a new secret, restore without the secrets, restore with them, go back to the first level: its
+    login has the backup's old secret now. Options: A, keep a hash or a time of each secret with the
+    level, and compare; B, say what may be so. **B**: nothing of a secret is kept outside the keyring
+    and an encrypted export, not even what only tells two apart. So the restore that writes over another
+    one says so (`SECRET_REPLACED`), and going back warns when a level that was set aside later has a
+    copy of its secrets, as then that restore put some into the keyring (`SECRET_MAY_BE_OLDER`). It
+    names the earliest such level for each profile, which has the one from before. Its dry run and the
+    console's plan say it too. It can warn of a secret that is the same.
+  - **A level that was set aside so has nothing to open,** so its restore asks for no passphrase
+    (`needs_passphrase` in `list`). *(call, after the review)* One that is typed is not used. It can't
+    be tried, so a slip of the hand would lock a copy of today's secrets for good; and that copy is not
+    needed, as a restore that brings none back writes over none.
+  - *(call)* **Who has their secret** is told by the backup's ids, not by its profiles' names: today's
+    `erp` may be another one. The manifest has names alone, so the dry run reads the backup's vault
+    catalog, in memory (`Catalog.in_memory`): no file is made beside it, and an older schema is brought
+    up to date there. The other way was to write the ids into the manifest: then no backup made before
+    could say it. A keyring has no way to say that an entry is there but to give it. So
+    `vault.secrets_here` reads each, marks it as a secret, and answers with names. A keyring that
+    refuses is asked once, as it may ask its owner each time, and stops nothing (`secrets_untold`). The
+    restore itself looks last of all, with the level open again. A Ctrl-C then stops the look and not
+    the answer: the level is restored.
+  - *(call, after the review)* **The vault then knows who has none.** The look at the end is
+    `vault.note_secrets`, which turns `has_secret` off for a profile whose entry the keyring told to be
+    missing. Else its list, its page and Start here would show such a login as ready until its first
+    test. Nothing is noted when the keyring keeps no secrets or would not tell of one: they may be
+    there. Nor of a profile that was changed while the keyring was asked: it may have got its secret
+    just then. Options: B, read the last look from run history for the state `gone` of the page: list,
+    page and Start here would each need it, and a pruned history forgets. **A.** What it costs:
+    `vault.doctor` goes by `has_secret`, so such a profile is `NO_SECRET` there, a note and no finding.
+    For it does not know which system asks for a login; `vault.import` keeps `has_secret` on for one
+    that came without its secret.
+  - *(call)* **A backup of which `secrets.tftvault` alone is gone** or damaged is restored so too: nothing else of
+    it is worse for that. Without the flag it is `BACKUP_DAMAGED`, which names the way. It is not whole all the
+    same: the doctor and Start here ask for a new one, as this one brings no login back with its password.
+  - *(call)* **It is finished when it ends.** `journal.json` and `unfinished.json` say whether secrets are to come back
+    (`secrets`; an older toft's say nothing, which is yes). So one that was cut short after step 4 waits for
+    its settings alone, and what the next call, the doctor and a refusal name is the same command, with
+    `--without-secrets`. That profiles lack a secret is for `toft vault doctor` to say, as of any other.
+  - *(call)* **The passphrase turns up:** `take_secret` without a profile puts back the secret of every
+    profile that has none, over none that is there. A secret of a profile that was archived since goes
+    nowhere, and is named. It is the call of `vault.restore_secrets` that a restore makes, on the level
+    as it is. A second restore was the other way: it would take back all that was done since.
 - **A folder for backups that is not there** (its drive was taken out) is told by `list` and
   `prune` (`BACKUPS_NOT_THERE`), as an empty list would say that there are none. The first backup
   makes the folder, so the doctor misses it only when its drive is gone or run history has a backup
@@ -8213,7 +8278,10 @@ whatever ends it.
 - **The tab** lists the level's backups, and makes, restores, prunes and deletes them. Each
   button makes a dry run, shows what it says in two lists, and only then the operation's own
   form below it: the passphrase, and the two questions an S2 operation asks (ticket 101). What
-  the dry run was about can't be changed in that form. A dry run that fails, or that finds nothing to do, has
+  the dry run was about can't be changed in that form, but for one: a tick (`without_secrets`) restores without the
+  secrets *(ticket 143)*. It puts the passphrase's field away, as a terminal does not ask for it then
+  (`ask_unless`), and the dry run is made again for the plan above. While that runs the old plan stays,
+  so that the form does not move under the pointer. A dry run that fails, or that finds nothing to do, has
   no form.
 - **Against the mockup** *(call)*: the restore's text said that what was made since is lost; it
   is kept as a replaced level, so it says that, the table marks such a level, and it can be

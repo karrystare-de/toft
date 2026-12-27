@@ -92,6 +92,8 @@ export interface Backup {
   replaced: boolean
   /** Made in another TOFT_HOME, or on another machine. */
   elsewhere: boolean
+  /** Secrets are in it, which its passphrase opens. */
+  needs_passphrase: boolean
   /** Dated later than now. */
   ahead: boolean
 }

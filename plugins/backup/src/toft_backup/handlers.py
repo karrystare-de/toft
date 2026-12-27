@@ -72,7 +72,7 @@ class Create(BackupHandler):
             left = [*self.waiting(), *measured.files.left_out]
             warnings = (left_out_issue(left, len(left)),) if left else ()
             return Outcome(report={"name": None, **report, "whole": not left}, warnings=warnings)
-        passphrase = needed(p.passphrase, "create")
+        passphrase = needed(p.passphrase, "toft backup create --passphrase -")
         level.clear_leftovers()
         holds, warnings = self.holds(passphrase, skips)
         progress = Progress(measured.bytes)
@@ -126,6 +126,7 @@ class List(BackupHandler):
             "gone": str,
             "replaced": bool,
             "elsewhere": bool,
+            "needs_passphrase": bool,
             "ahead": bool,
         }
     }
@@ -163,23 +164,25 @@ def not_there(level: Level, config: BackupConfig) -> tuple[Issue, ...]:
 
 
 def not_finished(level: Level) -> tuple[Issue, ...]:
-    """RESTORE_UNFINISHED: a restore ended before every secret and setting was back."""
-    name = level.unfinished()
-    if name is None:
+    """RESTORE_UNFINISHED: a restore ended before every secret and setting was back that was to
+    come back: one that left the secrets out waits for its settings alone."""
+    left = level.unfinished()
+    if left is None:
         return ()
-    if level.has(name):
-        fix = f"Run it again, which puts them back: toft backup restore {name}"
+    if level.has(left.backup):
+        fix = f"Run it again, which puts them back: {left.command}"
     else:
+        look = "toft vault doctor names each profile whose secret is missing, and how to set it"
+        if not left.secrets:
+            look = f"toft tenant settings {level.name} shows the settings as they are"
         fix = (
-            "Its backup is gone. toft vault doctor names each profile whose secret is missing, and "
-            "how to set it. A restore of any other backup (toft backup list) that ends well ends "
-            "this too."
+            f"Its backup is gone. {look}. A restore of any other backup (toft backup list) that "
+            "ends well ends this too."
         )
     return (
         Issue(
             "RESTORE_UNFINISHED",
-            "the last restore ended before the level's secrets were all back in the keyring, and "
-            "its settings in the tenant list",
+            f"the last restore ended before the level's {left.waits_for} were all back",
             fix,
         ),
     )

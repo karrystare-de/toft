@@ -4,6 +4,7 @@ a folder), what the level holds beside its files, and how a backup is reported."
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -16,6 +17,7 @@ from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext
 from toft_backup.configs import BackupConfig
+from toft_backup.params import RestoreParams
 
 SHOWN = 20  # how many names a report or a message lists; it counts them all
 COPIED = ("folder", "project", "lake")  # the kinds of scope whose files a backup holds
@@ -111,16 +113,39 @@ def skips_of(scopes: Mapping[str, Sequence[str]]) -> Skips:
     )
 
 
-def needed(passphrase: str | None, operation: str) -> str:
-    """The passphrase, or PASSPHRASE_REQUIRED."""
+def as_typed(p: RestoreParams, **changed: Any) -> str:
+    """The restore that `p` asks for as a command, with what is `changed`: a hint that drops a word
+    of the call it is about sends its reader to a refusal for that word."""
+    p = replace(p, **changed)
+    words = {
+        "--incomplete": p.incomplete,
+        "--without-secrets": p.without_secrets,
+        "--passphrase -": p.passphrase,
+        "--dry-run": p.dry_run,
+    }
+    return " ".join(
+        ["toft backup restore", p.name, *(word for word, given in words.items() if given)]
+    )
+
+
+def without_them(p: RestoreParams) -> str:
+    """The way to restore the backup for who lost its passphrase, and what it costs."""
+    return (
+        "To restore everything but the logins' passwords and keys, without a passphrase: "
+        f"{as_typed(p, passphrase=None, without_secrets=True)}. A login whose secret is not in "
+        "this computer's keyring then needs it set again."
+    )
+
+
+def needed(passphrase: str | None, command: str) -> str:
+    """The passphrase, or PASSPHRASE_REQUIRED, whose hint has the `command` that gives it."""
     if passphrase:
         return passphrase
     raise HandlerError(
         ErrorCategory.INVALID_INPUT,
         "PASSPHRASE_REQUIRED",
         "a backup's secrets are encrypted with a passphrase, and none was given",
-        f"Give it: toft backup {operation} --passphrase - asks for it, typed hidden (in Python: "
-        "passphrase=...).",
+        f"Give it: {command} asks for it, typed hidden (in Python: passphrase=...).",
     )
 
 
@@ -144,6 +169,7 @@ def line(backup: Backup, level: Level) -> dict[str, Any]:
         "gone": ", ".join(backup.gone) or None,
         "replaced": m.replaced,
         "elsewhere": not level.is_from_here(backup),
+        "needs_passphrase": m.has_secrets,  # else there is nothing in it to open
         "ahead": m.made_at > stamp(now()),
     }
 
@@ -171,16 +197,16 @@ def lacking_issue(backup: Backup) -> Issue:
     )
 
 
-def refuse_lacking(backup: Backup) -> None:
-    """BACKUP_NOT_WHOLE when `backup` lacks a file."""
-    if backup.manifest.whole:
+def refuse_lacking(backup: Backup, p: RestoreParams) -> None:
+    """BACKUP_NOT_WHOLE when `backup` lacks a file, unless the call `p` says that it may."""
+    if backup.manifest.whole or p.incomplete:
         return
     raise HandlerError(
         ErrorCategory.CONFLICT,
         "BACKUP_NOT_WHOLE",
         f"nothing was restored: {lacking_issue(backup).message}",
-        f"To restore it without them: toft backup restore {backup.name} --incomplete. toft backup "
-        "list shows which backups are whole.",
+        f"To restore it without them: {as_typed(p, incomplete=True)}. toft backup list shows which "
+        "backups are whole.",
     )
 
 
