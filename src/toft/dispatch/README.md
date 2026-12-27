@@ -18,7 +18,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `handoff.py` | `HandOff`: what a `fetch_many` that runs in main gives instead of a cursor, for the Dispatcher to open one with a call of its own ("Cursors" below). |
 | `asking.py` | What a call made for a person by another name (a run's id, a preset's, a form) needs of its operation first: `operation_named`, what it declares, and `asked_first`, what the call deletes, stops or replaces, a sentence each. |
 | `named.py` | `NamedArtifacts`: what a plugin that keeps things by name (saved queries, saved pipelines) needs of their artifacts. It finds one, or every active one, at the call's level or at personal's, refuses a name that is none with the closest name or what became of an archived one. That refusal names `listing`, the plugin's command that lists them; give `personal_listing` too when `listing` lists the call's own level alone. With `quiet` its reads leave no run, for an operation that is not recorded itself. `for_save` gives the one a save keeps a revision under, registered when there is none, and `describe` says what it is for once the save is kept. `rename` gives one another name: of two renames of it at once, the second finds no such name. `next_rev` gives the number a new revision takes: one more than any the plugin's catalog tells of, in the columns it is given (`RevNumbers`). `ranges` says revision numbers in a few words. |
-| `given_names.py` | What a call's params name (`named_by`: a type, a name and the revision it keeps to), as their fields say it with `complete`, `revision_of` and `lookups`, which revisions those are, of a thing with no name too (`kept_to`), and the same params as a level calls its own things (`own_names`); `HOLE` and `lookup_in`, how a text reads a lookup: `{{lookup:NAME}}`. |
+| `given_names.py` | What a call's params name (`named_by`: a type, a name and the revision it keeps to), as their fields say it with `complete`, `revision_of`, `makes` and `lookups`, which revisions those are, of a thing with no name too (`kept_to`), and the same params as a level calls its own things (`own_names`); `HOLE` and `lookup_in`, how a text reads a lookup: `{{lookup:NAME}}`. |
 | `fetch.py` | The fetch verbs: `FetchConfig`, `FetchHandler` and the `fetch_one`, `fetch_many`, `fetch_all` it gives a module. |
 | `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`; `options_for_writing` gives the one a written file follows), `safe_name`, the name templates (`check_name_template`), the one folder rule (`check_folder`), `planned_dir` / `planned_name` / `planned_path`, `staged_name` / `staged_file` (an outside file main staged), and `download_report` (a call's `files` rows). |
 | `row_files.py` | Record batches as files, for `files.write` and `db.download`: `row_format` gives a `RowFormat`, one format (Parquet, CSV, JSON, JSON Lines, XML) with its options: `refuse_columns` before a row is read, `write` as they come. files' Excel writer is a `RowFormat` of its own. |
@@ -67,6 +67,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `full_help` | `True`: `--help` gives the operation's whole docstring, which is then written for the person who runs it (`tenant.archive` says what becomes of what still runs). Default `False`: the first line alone. |
 | `needs_terminal` | `True`: it opens a program in the person's terminal (`docs.edit`, their editor), so the console never runs it: the terminal it would find is the one `toft console` was started in. The operation itself still refuses a call that has none. Default `False`. |
 | `needs_level_alone` | `True`: it takes the level away from every other call while it runs (`backup.restore`), so the console, which keeps a session open for each level, runs it in that session and holds its other calls back. The operation still looks itself who has the level open. Default `False`. |
+| `level_may_be_gone` | `True`: it runs also in a level whose folder is gone, where every other call is `LEVEL_MISSING`: `backup.list`, `backup.restore` and what the restore asks. It makes nothing there but what a restore puts back. Default `False`. |
 | `child_only` | `True`: only another operation runs it; a top-level call is `CHILD_ONLY`. Default `False`. |
 | `recorded` | `False`: run history does not keep it (the session's bookkeeping, reads of run history); a recorded child of it hangs under the nearest recorded run, but one that only reads (`reads_only`) records none of the reads it makes. Default `True`. |
 | `tables` | The report's lists of records, each with its columns' Python types (`str`, `int`, `float`, `bool`): `{"nodes": {"id": str, ...}}`. A facade gives each as `Rows` whose `to_arrow()` has those typed columns even with no row (see `toft.api`). Default: none. |
@@ -789,6 +790,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `INVALID_PARAMS` | `path_under` is a folder no file could match: `..`, a drive or a leading `/`, read as storage reads a path in a scope (`relative_parts`; or not text). |
 | `INVALID_NAME` | A folder name in `path_under` breaks Windows' name rule (`core.names.WINDOWS_NAME_RULE`: a forbidden character, a dot or a space at the end, a device name, more than 255 bytes). The message names the folder by its place, never by its text. |
 | `UNEXPECTED_ERROR` | A `plan()` hook raised something other than a `HandlerError`. The message names the exception's type and the operation only, never the exception's text, which could hold a secret. |
+| `PATH_TOO_LONG` | A `plan()` hook or a handler met a path longer than the system allows, and said nothing of its own about it: Windows' long paths are off. The hint says how to turn them on. |
 | `TENANT_ARCHIVED` | In an archived tenant, a planned child or deferred write is not S0. |
 | `STAGE_WITHOUT_TEMP` | `stage` was called on a call that has no temp scope (an explain plan, or a planner made without one). |
 | `NO_EXECUTOR` | `stage` was called and no module provides an executor, so there is no temp scope to stage into. |
@@ -948,9 +950,9 @@ A value that begins in main's words and ends in the job's is taken out whole. In
 value stands in is kept in no history or log, not in part either: `orders_<redacted>.csv` beside a
 `to_name` of `orders_{date}.csv` would say which value it was. That holds for each run of the call
 (the plan's `storage.path`, the write) and for what a refusal says (`FILE_EXISTS`), and for the
-folder too (`mark_names`). What the call returns has the names, in its `files` and its errors. One
-name stays in part: a name only the job knew, in what the job itself says of it, which reaches
-main scrubbed as all it sends.
+folder too (`mark_names`), and for what is left of a name in `VALUE_IN_FILE_NAME`. What the call returns has
+the names, in its `files` and its errors. One name stays in part: a name only the job knew, in what
+the job itself says of it, which reaches main scrubbed as all it sends.
 
 Back in main, `apply_result(context, ticket, result)` takes the envelope against the ticket
 main planned, and trusts nothing else:
@@ -1332,8 +1334,9 @@ since a plan reads the profile's secret before the operation's `plan()` runs.
   params.outside)`, a read-only `ScopedPath`. The Dispatcher already checked the path when it
   bound it (`INSIDE_TOFT_HOME`, `OTHER_TENANT_PATH`, a link that leads out,
   `HARD_LINKED_FILE`) and copy_in checks it again. The file's identity, size and change time
-  are compared before and after the copy: a file written to or replaced meanwhile is
-  `SOURCE_CHANGED`, never read torn. A folder is `OUTSIDE_NOT_A_FILE`, no file
+  are compared before and after the copy, which begins once a write would show in them
+  (`toft.core.paths.at_rest`): a file written to or replaced meanwhile is `SOURCE_CHANGED`,
+  never read torn. A folder is `OUTSIDE_NOT_A_FILE`, no file
   `FILE_NOT_FOUND` (`files.validate_outside`, which a plugin's `plan()` calls too, so a dry run
   or explain, which copy nothing, refuse them alike), no executor the Dispatcher's own
   `NO_EXECUTOR`. A fetch source stages in `stage_source`.

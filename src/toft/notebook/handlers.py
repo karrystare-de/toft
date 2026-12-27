@@ -1,5 +1,6 @@
 """Start, list and stop the tenant's JupyterLab, rooted at its `notebooks` scope, open a
-notebook in it or the folder in VS Code, and test main's packages (see README.md). The
+notebook in it or the folder in VS Code, write one for another module and put it into the trash
+again, and test main's packages (see README.md). The
 servers and VS Code's command are `toft.core.jupyter`'s, reached through the machine
 (machine.py): this module asks storage for its scope, starts what the tenant needs there and
 reports it, never with the server's token. The token goes only to a terminal, and to the
@@ -19,10 +20,11 @@ from toft.contracts import Issue
 from toft.core import jupyter
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params
+from toft.core.paths import same_name_key
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext, read_tenants, toft_home
 from toft.dispatch import DoctorNote, Handler, HandlerContext, Outcome, Request
-from toft.notebook import drift, machine, registration
+from toft.notebook import document, drift, machine, registration
 
 SCOPE = "notebooks"  # the module's scope (MODULE.scope), made on first use
 RUNTIME = "notebook"  # the servers' runtime files, in the tenant's temp/
@@ -64,6 +66,32 @@ class OpenParams(Params):
     vscode: bool = field(
         default=False,
         metadata={"help": "Open the folder in VS Code, with main's Python as kernel."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class WriteParams(Params):
+    path: str = field(metadata={"help": "Where it goes in the folder, e.g. orders.ipynb."})
+    cells: tuple[Any, ...] = field(
+        metadata={
+            "help": 'Its cells in order, each {"text": "..."} or {"code": "..."}.',
+            "unrecorded": True,
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class TrashParams(Params):
+    notebook: str = field(
+        metadata={"help": "A notebook in the folder, e.g. orders.ipynb.", "positional": True}
+    )
+    saved_in: int = field(
+        default=0,
+        metadata={"help": "How many pages of JupyterLab have it open with every cell saved."},
+    )
+    while_open: bool = field(
+        default=False,
+        metadata={"help": "Also when it is open in JupyterLab, where cells may not be saved."},
     )
 
 
@@ -159,6 +187,23 @@ class _Notebook(_OnMachine):
             report={**report, **done.report()},
             warnings=tuple(done.warnings),
             artifacts=tuple(done.ids),
+        )
+
+    def notebook(self, folder: ScopedPath, notebook: str) -> str:
+        """`notebook`, a notebook in the folder, as JupyterLab names it; NOTEBOOK_NOT_FOUND
+        with the closest names otherwise."""
+        parts = [part for part in notebook.replace("\\", "/").split("/") if part]
+        if parts and folder.joinpath(*parts).is_file():
+            return "/".join(parts)
+        raise self.no_notebook(folder, notebook)
+
+    def no_notebook(self, folder: ScopedPath, notebook: str) -> HandlerError:
+        known, _ = registration.notebooks(folder)
+        return HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "NOTEBOOK_NOT_FOUND",
+            f"no notebook {notebook!r} in {self.context.tenant.name}'s notebooks folder",
+            f"{did_you_mean(notebook, known)} Its notebooks: {', '.join(known) or '(none)'}.",
         )
 
     def shown(self, server: jupyter.Server) -> Report:
@@ -342,20 +387,6 @@ class Open(_Notebook):
         }
         return dataclasses.replace(outcome, report=report)
 
-    def notebook(self, folder: ScopedPath, notebook: str) -> str:
-        """`notebook`, a notebook in the folder, as JupyterLab names it; NOTEBOOK_NOT_FOUND
-        with the closest names otherwise."""
-        parts = [part for part in notebook.replace("\\", "/").split("/") if part]
-        if parts and folder.joinpath(*parts).is_file():
-            return "/".join(parts)
-        known, _ = registration.notebooks(folder)
-        raise HandlerError(
-            ErrorCategory.NOT_FOUND,
-            "NOTEBOOK_NOT_FOUND",
-            f"no notebook {notebook!r} in {self.context.tenant.name}'s notebooks folder",
-            f"{did_you_mean(notebook, known)} Its notebooks: {', '.join(known) or '(none)'}.",
-        )
-
     def vscode(self) -> Outcome:
         code = self.machine.find_code()
         if code is None:
@@ -479,4 +510,90 @@ class Doctor(_OnMachine):
         return found
 
 
-HANDLERS = (Start, Stop, List, Reach, Open, Doctor)
+class Write(_Notebook):
+    """Write a new notebook into the folder, for a module that lays one out (`pipeline.new`).
+
+    A file that is there is never written over, and a reader never sees half of a new one. It is
+    written without JupyterLab too, with a warning (NOT_INSTALLED) that nothing here opens it."""
+
+    name = "notebook.write"
+    params_cls = WriteParams
+    hidden = True
+    child_only = True
+    history_keys = ("notebook",)
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: WriteParams = request.params
+        if not registration.is_notebook(p.path):
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "`path` names no notebook",
+                "End it with a name and .ipynb: orders.ipynb.",
+            )
+        data = document.written(p.cells)
+        self.folder()
+        made = self.context.dispatch("storage.write_file", data, scope=SCOPE, path=p.path).report
+        done = registration.keep(self.context, made["rel_path"])
+        missing = () if self.machine.importable("jupyterlab") else (_opens_nothing(),)
+        return Outcome(
+            report={"notebook": made["rel_path"], "path": made["path"]},
+            warnings=(*missing, *done.warnings),
+            artifacts=tuple(done.ids),
+        )
+
+
+def _opens_nothing() -> Issue:
+    return Issue.from_error(
+        not_installed("JupyterLab", f"{INSTALL_HINT}. VS Code opens it without that.")
+    )
+
+
+class Trash(_Notebook):
+    """Put a notebook into the trash, for the console's Undo of making one.
+
+    What is typed in JupyterLab and not saved is in no file: only the page that has it open knows.
+    So one that is open in more pages than the caller knows to have it saved (`saved_in`) is left as
+    it is (NOTEBOOK_OPEN) unless `while_open`. JupyterLab tells of those with a kernel. One that is
+    open without, or in VS Code, is not known to be."""
+
+    name = "notebook.trash"
+    params_cls = TrashParams
+    hidden = True
+    asks_first = "The notebook goes to the trash, and no operation brings one back from there."
+    history_keys = ("trash_id",)
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: TrashParams = request.params
+        folder = self.folder()
+        name = self.notebook(folder, p.notebook)
+        if not registration.is_notebook(name):
+            raise self.no_notebook(folder, p.notebook)
+        if not p.while_open:
+            self.refuse_open(name, p.saved_in)
+        gone = self.context.dispatch("storage.trash", scope=SCOPE, path=name).report
+        return self.synced(folder, {"notebook": name, "trash_id": gone["trash_id"]})
+
+    def refuse_open(self, name: str, saved_in: int) -> None:
+        for server in self.servers().running():
+            try:
+                pages = self.machine.processes.opened(server)
+            except (OSError, ValueError):
+                raise _maybe_open(
+                    f"JupyterLab gives no answer now, so toft can't tell whether {name} is open "
+                    "there with cells that are not saved",
+                    "Wait a moment, then try again.",
+                ) from None
+            its = same_name_key(name)
+            if sum(n for path, n in pages.items() if same_name_key(path) == its) > saved_in:
+                raise _maybe_open(
+                    f"JupyterLab has {name} open, where cells of it may not be saved",
+                    "Look there first, in each tab: what is not saved would be lost.",
+                )
+
+
+def _maybe_open(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.CONFLICT, "NOTEBOOK_OPEN", message, hint)
+
+
+HANDLERS = (Start, Stop, List, Reach, Open, Write, Trash, Doctor)

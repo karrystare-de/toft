@@ -35,7 +35,15 @@ from toft.core.interrupts import finishes, interruptible
 from toft.core.scoped_paths import ReadOnlyPath
 from toft.testing import ctrl_c_at, held_open, on_each_move
 
-from .conftest import DELETE, READ, SHARE_ALL, SHARE_READ, held_by_another
+from .conftest import (
+    DELETE,
+    READ,
+    SHARE_ALL,
+    SHARE_READ,
+    held_by_another,
+    refused_while_mapped,
+    still_mapped,
+)
 
 MARKER = "s3cr3t-marker-7f9c"
 
@@ -824,6 +832,51 @@ def test_a_catalog_nobody_may_write_can_still_be_read(path, monkeypatch):
         with pytest.raises(HandlerError) as caught:
             cat.execute("INSERT INTO a (v) VALUES ('y')")
     assert caught.value.code == "CATALOG_UNAVAILABLE"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows empties no file that is mapped")
+@pytest.mark.parametrize("read_only", [False, True])
+def test_a_catalog_of_a_process_that_is_just_dying_opens_once_it_is_gone(path, read_only):
+    with Probe(path):
+        pass
+    with still_mapped(path) as mapped:
+        threading.Timer(0.1, mapped.close).start()
+        with Probe(path, read_only=read_only) as cat:
+            assert cat.query("SELECT v FROM a") == []
+
+
+def test_an_open_that_is_refused_for_a_mapped_file_is_tried_again(path, monkeypatch):
+    looks = refused_while_mapped(monkeypatch, Probe, "_prepare", times=3)
+    with Probe(path) as cat:
+        assert cat.query("SELECT v FROM a") == [] and len(looks) == 3
+
+
+def test_a_catalog_that_stays_mapped_is_refused_as_ever(path, monkeypatch):
+    looks = refused_while_mapped(monkeypatch, Probe, "_prepare")
+    monkeypatch.setattr(catalog_module, "DENIED_S", 0.05)
+    with pytest.raises(HandlerError) as caught:
+        Probe(path).open()
+    assert caught.value.code == "CATALOG_UNAVAILABLE" and len(looks) > 1
+    monkeypatch.setattr(catalog_module, "DENIED_S", 60)
+    looks.clear()
+    with catalog_module.brief_waits(0), pytest.raises(HandlerError) as caught:
+        Probe(path).open()  # for one that waits for nothing, at once
+    assert caught.value.code == "CATALOG_UNAVAILABLE" and len(looks) == 1
+
+
+def test_a_catalog_that_is_refused_for_anything_else_is_not_tried_again():
+    """One that is busy, say, was waited for already."""
+    looks = []
+
+    def busy() -> None:
+        looks.append(time.monotonic())
+        exc = sqlite3.OperationalError("database is locked")
+        exc.sqlite_errorcode = sqlite3.SQLITE_BUSY
+        raise exc
+
+    with pytest.raises(sqlite3.OperationalError, match="locked"):
+        catalog_module.once_it_died(busy)
+    assert len(looks) == 1
 
 
 @contextmanager

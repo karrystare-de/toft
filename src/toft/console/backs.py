@@ -8,6 +8,9 @@ thing is as the call left it, by what tells it from another of its name: else th
 CHANGED_SINCE, and nothing is changed. What it was after is read again then, and never taken from
 what was typed: the operation may have written it in another way.
 
+What it was may be something that this toft can't put back, as a later toft wrote it: a colour, a
+kind, a view's filter. Then nothing takes the change back, and no page says that something does.
+
 An undo leaves the thing as the change before it left it, so that one can be undone next
 (`Backs.taken_back`). Nothing kept here is said, logged or stored."""
 
@@ -31,6 +34,8 @@ from toft.contracts import ExecutionResult, Status
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.mentions import mentions_in
+from toft.core.tenant import TenantColour
+from toft.core.titles import checked_title
 
 KEPT_S = 60 * 60  # as long as a module keeps what a change replaced
 KEPT_MOST = 500  # changes, of every level together
@@ -89,7 +94,7 @@ def _changed(fact: str, left: Thing, now: Thing) -> str:
 
 SAID = {"restore_by": "place in the trash", "latest": "latest revision", "saved_at": "call",
         "params": "call", "bytes": "copy", "files": "copy",
-        "archived_at": "status", "held": "content"}  # fmt: skip
+        "archived_at": "status", "held": "content", "unreadable": "contract"}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -154,7 +159,9 @@ def _document(read: Read, at: str) -> Thing:
     held = {**now["fields"], **now["own_fields"]}
     facts |= {f"field {name}": value for name, value in held.items()}
     facts["text"] = _digest(now["text"] or "")
-    return Thing(now["id"], facts, {"own": tuple(now["own_fields"])})
+    # it is shown as a note when this toft doesn't know its kind
+    kept_as = read("artifacts.get", id=now["id"])["kind"] or now["kind"]
+    return Thing(now["id"], facts, {"own": tuple(now["own_fields"]), "kind": kept_as})
 
 
 def _file(read: Read, at: str) -> Thing:
@@ -184,7 +191,8 @@ def _view(read: Read, at: str) -> Thing:
     name = unicodedata.normalize("NFC", at).strip()  # as artifacts keeps one
     for view in saved["views"]:
         if view["name"] == name:
-            return Thing(name, dict(view))
+            facts = {key: value for key, value in view.items() if key != "valid"}
+            return Thing(name, facts, {"valid": view["valid"]})
     raise _gone("the view")
 
 
@@ -197,13 +205,16 @@ def _contract(read: Read, at: str) -> Thing:
     now = read("dataset.show", table=at)
     contract = now["contract"] or {}
     facts = {"id": now["artifact_id"], "contract": contract.get("id")}
+    facts["unreadable"] = contract.get("unreadable", False)  # and then its id is not told
     return Thing(at, facts, {"rules": contract.get("rules")})
 
 
 def _preset(read: Read, at: str) -> Thing:
     now = read("runs.preset_show", name=at)
     facts = {key: now[key] for key in ("id", "name", "operation", "params", "description")}
-    return Thing(at, facts | {"saved_at": now["saved_at"]})
+    # `asks_for` is there when its operation takes the call, `wrong` has the values it does not take
+    valid = "asks_for" in now and not now["wrong"]
+    return Thing(at, facts | {"saved_at": now["saved_at"]}, {"valid": valid})
 
 
 def _tenant(read: Read, at: str) -> Thing:
@@ -358,10 +369,12 @@ def _fields_of(thing: Thing) -> dict[str, str]:
     return {name.removeprefix("field "): v for name, v in held if name.startswith("field ")}
 
 
-def _kind_back(did: Did) -> list[Call]:
+def _kind_back(did: Did) -> list[Call] | None:
     """The kind it had, then what its fields were that went with that. Those of the level's own
     template are kept by the kind, and are there again with it."""
     was = did.before()
+    if was.more["kind"] != was.facts["kind"]:
+        return None
     calls: list[Call] = [("docs.set_kind", {"doc": was.at, "kind": was.facts["kind"]})]
     held = {name: v for name, v in _fields_of(was).items() if name not in was.more["own"]}
     if lost := {name: v for name, v in held.items() if f"field {name}" in did.changed}:
@@ -390,11 +403,20 @@ def _title_back(operation: str, param: str) -> Callable[[Did], list[Call] | None
     the documents that showed the other with this one."""
 
     def calls(did: Did) -> list[Call] | None:
-        if did.params.get("take_over"):
+        if did.params.get("take_over") or not _is_title(did.before().facts["title"]):
             return None
         return [(operation, {param: did.after().at, "to": did.before().facts["title"]})]
 
     return calls
+
+
+def _is_title(title: str) -> bool:
+    """Whether this toft gives a thing that title."""
+    try:
+        checked_title(title, "to", "")
+    except HandlerError:
+        return False
+    return True
 
 
 def _source_back(did: Did) -> list[Call]:
@@ -416,7 +438,7 @@ def _query_back(did: Did) -> list[Call]:
 REVISION = "query.save"  # its `rev` stands for the text of that revision (`Backs.calls`)
 
 
-def _view_back(did: Did) -> list[Call]:
+def _view_back(did: Did) -> list[Call] | None:
     """The view as it was: there, or not there; pinned, or not."""
     if did.was is None:
         return [("artifacts.views", {"action": "delete", "name": did.after().at})]
@@ -426,6 +448,8 @@ def _view_back(did: Did) -> list[Call]:
         return [("artifacts.views", how)]
     calls: list[Call] = []
     if any(key != "pinned" for key in did.changed):
+        if not did.was.more["valid"]:
+            return None
         shows = {key: was[key] for key in ("filter", "columns", "sort")}
         calls.append(("artifacts.views", {"action": "save", "name": name, **shows}))
     if was["pinned"] != (did.left is not None and did.left.facts["pinned"]):
@@ -443,10 +467,11 @@ def _note_back(did: Did) -> list[Call]:
 def _contract_back(did: Did) -> list[Call] | None:
     was, left = did.before(), did.after()
     given = {"table": left.at, "replaces": left.facts["contract"] or ""}
+    if was.facts["unreadable"]:  # a later toft kept it
+        return None
     if was.facts["contract"] is None:
         return [("dataset.contract", {**given, "clear": True})]
-    if not (rules := was.more["rules"]):  # a newer toft kept them, and this one can't read them
-        return None
+    rules = was.more["rules"]
     # one from before may have a rule that a new contract may not
     return [("dataset.contract", {**given, "rules": json.dumps(rules), "put_back": True})]
 
@@ -458,10 +483,12 @@ def _put_away(did: Did) -> list[Call]:
     return [(PUT_AWAY, {"id": did.after().facts["id"], "status": "archived"})]
 
 
-def _preset_back(did: Did) -> list[Call]:
+def _preset_back(did: Did) -> list[Call] | None:
     """A new one is archived; one that took another call's place gives it back."""
     if did.was is None:
         return _put_away(did)
+    if not did.was.more["valid"]:
+        return None
     was = {key: did.was.facts[key] for key in ("name", "operation", "params")}
     description = did.was.facts["description"] or ""
     how = {"description": description, "if_exists": "overwrite"}
@@ -479,13 +506,24 @@ def _to_trash(did: Did) -> list[Call]:
     return [("storage.trash", {"scope": scope} | ({"path": path} if path else {}))]
 
 
+def _notebook_at(report: Mapping[str, Any]) -> str:
+    """Where `pipeline.new` made a notebook: the notebook module's own scope."""
+    return f"notebooks{IN}{report['notebook']}"
+
+
+def _notebook_to_trash(did: Did) -> list[Call]:
+    return [("notebook.trash", {"notebook": did.after().at.partition(IN)[2]})]
+
+
 def _undropped(did: Did) -> list[Call]:
     return [("dataset.restore", {"trash_id": did.report["trash_id"]})]
 
 
-def _colour_back(did: Did) -> list[Call]:
+def _colour_back(did: Did) -> list[Call] | None:
     """The colour it had, from the very tenant that got it: another may have had it all along."""
     was, left = did.before(), did.after()
+    if was.more["colour"] not in TenantColour:
+        return None
     fact = f"{HAVE}{was.more['colour']}"
     got = [name for name in left.facts.get(fact, ()) if name not in was.facts[fact]]
     given = {"name": left.at, "colour": was.more["colour"], "swap_with": next(iter(got), None)}
@@ -516,6 +554,7 @@ BACKS: dict[str, Back] = {
     "docs.library_restore": Back(
         _file, _by("docs.library_delete", "file"), "file", "id", whole=True
     ),
+    "pipeline.new": Back(_stored, _notebook_to_trash, says=_notebook_at, whole=True),
     "schedule.notes": Back(_document, _made, says="document", whole=True),
     "query.rename": Back(_query, _name_back, "name", "name"),
     "query.save": Back(_query, _query_back, "name", "name"),

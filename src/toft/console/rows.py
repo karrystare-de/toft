@@ -20,6 +20,8 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Literal
 
+from toft.core.arrow import duration_text, holds, length_text, lengths_said
+
 if TYPE_CHECKING:
     import pyarrow as pa
 
@@ -108,10 +110,20 @@ def _texts(column: pa.ChunkedArray) -> Iterator[str | None]:
         column = column.cast(pa.int32() if is_.is_time32(t) else pa.int64())
         said = lambda n: _clock(*divmod(n, _PER_SECOND[unit]), unit)  # noqa: E731
     elif is_.is_duration(t):
-        unit = t.unit
-        column, said = column.cast(pa.int64()), lambda n: _length(n, unit)
+        a_tick = _PER_SECOND["ns"] // _PER_SECOND[t.unit]
+        column, said = column.cast(pa.int64()), lambda n: duration_text(n * a_tick)
+    elif is_.is_interval(t):
+        said = lambda parts: length_text(*parts)  # noqa: E731
+    elif is_.is_nested(t) and holds(t, _is_length):
+        said = lambda value: _said(lengths_said(value))  # noqa: E731
     for value in column.to_pylist():
         yield None if value is None else said(value)
+
+
+def _is_length(t: pa.DataType) -> bool:
+    import pyarrow.types as is_
+
+    return is_.is_interval(t) or is_.is_duration(t)
 
 
 def _said(value: Any) -> str:
@@ -169,11 +181,3 @@ def _clock(seconds: int, part: int, unit: str) -> str:
         return text
     places = len(str(_PER_SECOND[unit])) - 1
     return f"{text}.{part:0{places}d}".rstrip("0")
-
-
-def _length(n: int, unit: str) -> str:
-    sign = "-" if n < 0 else ""
-    seconds, part = divmod(abs(n), _PER_SECOND[unit])
-    days, rest = divmod(seconds, _DAY_S)
-    said = f"{days} day{'s' * (days != 1)} " if days else ""
-    return f"{sign}{said}{_clock(rest, part, unit)}"

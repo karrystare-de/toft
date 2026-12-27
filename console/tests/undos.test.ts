@@ -540,6 +540,20 @@ describe('what was changed by another tab, or before the page was loaded again',
     await page.press('Ctrl+Z')
     expect(world.back).toEqual(['R3'])
   })
+  it('is taken back on the page of its run all the same, when Undo is pressed there again', async () => {
+    await shown()
+    const [other, newest] = [change(), change()]
+    const free = refuse(other, 'NOTEBOOK_OPEN', 'JupyterLab has a.ipynb open, where cells of it may not be saved')
+    const press = () => undoRun({ ...other, level: 'acme' }, 'a.ipynb', () => undefined)
+    await press()
+    expect(text(page)).toMatch(/may not be saved\. Look at it\. Undo again undoes it all the same\./) // Ctrl+Z is for the newest
+    free()
+    await press()
+    expect(page.of(`/${other.run_id}/undo`, 'POST').map(({ body }) => body)).toEqual([{}, { sure: true }])
+    await gone()
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual([other.run_id, newest.run_id])
+  })
   it('goes back without those of its runs that were taken back on their own pages', async () => {
     await shown()
     const [one, two] = [change(), change()]

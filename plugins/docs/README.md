@@ -224,6 +224,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   in no run, and `show` gives them back as `place`, so that its page opens there. It changes nothing
   else: not the text, its `edit`, nor when it was changed. Its rows go with the document, and are in a backup. A tenant
   can't keep one for personal's document. A line that the text no longer has is the caller's to settle.
+  While another process writes the catalog it is `CATALOG_BUSY` after a tenth of a second, not after
+  five: a page's next call waits behind it, and the next place comes as soon as the cursor rests.
 - **Two writers never replace each other's text in silence.** `show`, `draft` and `save` give the
   document's `edit`, a number that goes up with each change of its text. A caller sends it back as
   `base`: when someone else wrote since, its text is refused (`DRAFT_STALE`) and nothing changes.

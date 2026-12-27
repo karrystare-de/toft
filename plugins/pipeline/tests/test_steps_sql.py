@@ -204,6 +204,13 @@ def test_a_literal_of_the_query_is_in_no_error_and_no_record(lakes):
         assert SECRET not in json.dumps(kept), query
 
 
+def test_a_query_that_is_too_deep_says_so_and_names_no_setting(lakes):
+    """DuckDB's words say to raise its limit, which the sandbox refuses."""
+    for error in both_refuse(lakes, ORDERS, "sql", query=f"select {'- ' * 1100}id as a from input"):
+        assert error.code == "SQL_ERROR" and "deeper than the 1,000 levels" in error.message
+        assert "SET" not in error.message + error.hint and "fewer" in error.hint
+
+
 def test_a_column_no_file_keeps_is_told_without_the_texts_of_its_type(lakes):
     query = f"select {{'{SECRET}': region::enum('n', 's', '{SECRET}'), 'i': interval 1 day}} as a"
     for error in both_refuse(lakes, ORDERS, "sql", query=query + " from input"):

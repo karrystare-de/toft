@@ -5,7 +5,11 @@ program holds open, and stand-ins for the DuckDB pieces `toft.core.sql` and `tof
 from __future__ import annotations
 
 import contextlib
+import math
+import mmap
+import sqlite3
 import threading
+import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,6 +38,37 @@ def seed() -> Callable[..., Path]:
     with their folders, as `tenant.create` leaves them, without the tenants module. Gives
     TOFT_HOME."""
     return _seed
+
+
+@contextlib.contextmanager
+def still_mapped(path: Path) -> Iterator[mmap.mmap]:
+    """The -shm file of the catalog at `path` as a process that was killed a moment ago leaves it
+    on Windows: its locks are gone, and its memory still maps the file, so nobody may empty it.
+    SQLite 3.53 refuses to open the catalog then; an older one (3.49) opens it all the same."""
+    with open(f"{path}-shm", "w+b") as shm:
+        shm.truncate(32768)
+        with mmap.mmap(shm.fileno(), 32768) as mapped:
+            yield mapped
+
+
+def refused_while_mapped(
+    monkeypatch: pytest.MonkeyPatch, owner: Any, step: str, *, times: float = math.inf
+) -> list[float]:
+    """The first `times` that `owner`'s `step` is taken, SQLite refuses it as it does for a file
+    that is mapped (`still_mapped`), on every system. When it did."""
+    looks, real = [], getattr(owner, step)
+
+    def refused(*args: Any) -> Any:
+        if len(looks) == times:
+            return real(*args)
+        looks.append(time.monotonic())
+        exc = sqlite3.OperationalError("disk I/O error")
+        exc.sqlite_errorcode = sqlite3.SQLITE_IOERR_TRUNCATE
+        exc.sqlite_errorname = "SQLITE_IOERR_TRUNCATE"
+        raise exc
+
+    monkeypatch.setattr(owner, step, refused)
+    return looks
 
 
 @contextlib.contextmanager

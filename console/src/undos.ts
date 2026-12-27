@@ -40,6 +40,8 @@ export interface Change extends Undo {
   /** When its undo was asked for whose answer got lost. Until the console says what came of that, a
    * press is about this change and no other, but for one that was made since. */
   asked?: number
+  /** Its reader was told what may be lost with it, and that the next press takes it back all the same. */
+  sure: boolean
 }
 
 const MOST = 10
@@ -47,7 +49,7 @@ const HOUR = 3_600_000 // ms, as long as toft keeps what a change replaced
 let known: Change[] = []
 const idsOf = ({ runs }: Undo) => runs.map(({ run_id }) => run_id)
 const has = (change: Undo, run: string) => change.runs.some(({ run_id }) => run_id === run)
-const unsaid = { text: null, about: null, own: true, over: false, told: false, waits: false }
+const unsaid = { text: null, about: null, own: true, over: false, told: false, waits: false, sure: false }
 const alone: Undo['back'] = (undo) => undo()
 
 /** What takes back what was made for `answer`, for `changed` to say: every change that a page makes
@@ -160,10 +162,15 @@ export function areBack(runs: readonly Run[]): void {
     if (!one.runs.length) one.over = true
   }
 }
-/** The change of a run, for that run's page: the one that the page made, or one to take back once. */
+const onItsPage = new Map<string, Change>()
+/** The change of a run, for that run's page: the one that is known, or one that no press of Ctrl+Z
+ * comes to; the same when it is asked for again. */
 export function ofRun(run: Run, about: string | null): Change {
-  const there = known.find((one) => one.runs.length === 1 && has(one, run.run_id))
-  return there ?? { ...unsaid, level: run.level, runs: [run], undoable: true, back: alone, about, at: Date.parse(run.at), own: false }
+  const there = known.find((one) => one.runs.length === 1 && has(one, run.run_id)) ?? onItsPage.get(run.run_id)
+  if (there) return there
+  const change = { ...unsaid, level: run.level, runs: [run], undoable: true, back: alone, about, at: Date.parse(run.at), own: false }
+  onItsPage.set(run.run_id, change)
+  return change
 }
 
 /** Whether it was made in a level that the page does not show: only there is said what it was of. */
@@ -186,5 +193,6 @@ export const changedSince = (why: string): Failure => new Failure({
 /** For a test: a page that starts anew made none. */
 export function forgetChanges(): void {
   known = []
+  onItsPage.clear()
   begun.clear()
 }

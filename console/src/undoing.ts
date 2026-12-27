@@ -4,6 +4,7 @@
 import { allSent, Failure, failureOf, inLevel, isSending, type Issue, post, warningsIn } from './api'
 import { labelOf } from './levels'
 import { notice, show, tell, type Words } from './notices'
+import { closed, labs } from './screens/notebooks/frames'
 import { follow } from './screens/search/started'
 import { areBack, asOfNow, type Change, changesFrom, doubt, inItsLevel, isAway, nextAfter, nextOf, ofRun, type Run, sayOf } from './undos'
 
@@ -50,17 +51,26 @@ const sayUndoing = (): void => show({
 const UNDONE = 'CHANGE_UNDONE' // the console took it back already
 let told: number | undefined // when a notice said what the next press is for
 type Begun = { started?: string } & Record<string, unknown>
-/** Have the console take its runs back, the last one first; what it says of that. */
-async function askFor({ level, runs }: Change): Promise<Record<string, unknown>> {
+/** Have the console take its runs back, the last one first; what it says of that. It is told what is
+ * open in this page's JupyterLab, as cells that are not saved there are in no file: a notebook that
+ * has some stays. One that goes is closed there. */
+async function askFor({ level, runs, sure }: Change): Promise<Record<string, unknown>> {
   const [last = '', ...others] = runs.map(({ run_id }) => run_id).reverse()
   const path = level === null ? `/api/tenants/changes/${encodeURIComponent(last)}/undo` : inLevel(level, 'changes', last, 'undo')
-  const said = await post<Begun>(path, others.length ? { with: others } : {})
+  const lab = level === null ? undefined : labs.get(level)
+  const said = await post<Begun>(path, {
+    ...(others.length ? { with: others } : {}),
+    ...(lab?.open.length ? { lab: { open: lab.open, unsaved: lab.unsaved } } : {}),
+    ...(sure ? { sure } : {}),
+  })
+  if (level !== null && typeof said.notebook === 'string') closed(level, said.notebook)
   if (!said.started || level === null) return said
   const { errors, report } = await follow(level, said.started, ({ ended }) => ended) // it may take long
   if (errors?.[0]) throw new Failure(errors[0])
   return report ?? {}
 }
 
+const AGAIN = ['TYPED_SINCE', 'NOTEBOOK_OPEN'] // what would be lost was said: the next press is a yes to that
 /** What the next press is for once `change` is over. On a run's page (`Undo`) others may have been
  * made after it that this page has not heard of. */
 function nextIs(change: Change, press: string): string {
@@ -110,10 +120,11 @@ async function takeBack(change: Change, press: 'Ctrl+Z' | 'Undo' = 'Ctrl+Z'): Pr
   const how = failure.unsure || change.asked ? 'Maybe undone' : failure.code === UNDONE ? 'Undone already' : 'Not undone'
   change.over = failure.over && !failure.unsure
   change.waits = failure.code === 'EDITED_SINCE'
+  change.sure = AGAIN.includes(failure.code)
   if (failure.unsure) doubt(change)
   else if (change.over) change.asked = undefined
   told = asOfNow()
-  const again = `${press} again ${failure.code === 'TYPED_SINCE' ? 'undoes it all the same' : 'tries it once more'}.`
+  const again = `${press} again ${change.sure ? 'undoes it all the same' : 'tries it once more'}.`
   const next = !change.over && !change.waits ? again : nextIs(change, press)
   const on = words(how, failure.code === UNDONE ? next : why(failure, next), [`A page of ${labelOf(change.level ?? '')} can show why.`, next].filter(Boolean).join(' '))
   refuse(on(change.level), on)

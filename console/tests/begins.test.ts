@@ -71,7 +71,7 @@ describe('what is begun', () => {
     const page = await box('/l/acme/runs')
     await look(page, 'new')
     expect(inGroup(page, 'Do it').map((line) => line.replace(/ ?(a form|its page|asks first|quick capture)$/, ''))).toEqual([...BEGINS.map(({ name }) => name).filter((name) => name.startsWith('New')), 'Add a profile', 'Add files'])
-    for (const [typed, name] of [['todo', 'New task'], ['write note', 'New note'], ['write page', 'New document'], ['capture', 'New note'], ['add query', 'New query'], ['journal', 'Today’s log'], ['today\'s log', 'Today’s log'], ['backup', 'Back up now'], ['upload', 'Add files'], ['venv', 'New runtime'], ['create folder', 'New scope'], ['meeting', 'New entry'], ['add deadline', 'New entry'], ['appointment', 'New entry']] as const) {
+    for (const [typed, name] of [['todo', 'New task'], ['write note', 'New note'], ['write page', 'New document'], ['capture', 'New note'], ['add query', 'New query'], ['make pipeline', 'New pipeline'], ['journal', 'Today’s log'], ['today\'s log', 'Today’s log'], ['backup', 'Back up now'], ['upload', 'Add files'], ['venv', 'New runtime'], ['create folder', 'New scope'], ['meeting', 'New entry'], ['add deadline', 'New entry'], ['appointment', 'New entry']] as const) {
       await look(page, typed)
       expect(inGroup(page, 'Do it').join(), typed).toContain(name)
     }

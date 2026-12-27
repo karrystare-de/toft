@@ -286,6 +286,23 @@ def test_a_folder_grant_takes_only_a_file_staged_in_the_calls_temp(make_ticket, 
         assert e.value.code == "NOT_GRANTED", source
 
 
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_a_link_that_leads_to_itself_is_no_file_that_a_call_staged(make_ticket, tmp_path, kind):
+    """What a job says of where a file is may be anything: it is refused, and no bug's error."""
+    temp, there = tmp_path / "temp", tmp_path / "there"
+    temp.mkdir()
+    there.mkdir()
+    folder_link(temp / "ring", there, kind)
+    there.rmdir()
+    folder_link(there, temp / "ring", kind)
+    ring = temp / "ring"
+    for its, file in ((temp, ring), (ring, ring / "a.csv")):  # and the call's own folder is one
+        grants = Grants.from_ticket(make_ticket("dl.get", temp=its, deferred=(folder_grant(),)))
+        params = write("out/a.csv", staged=str(file))
+        refused(grants, "dl", WRITE, params)
+        assert grants.own_words(Effect(Call("dl", WRITE, params), grant=0))["path"] == "out/"
+
+
 KNOWN = dataclasses.replace(folder_grant(), files=("out/a-1.csv", "out/in/a-2.csv"))
 WHOLE_SCOPE = DeferredGrant(Call("dl", WRITE, write("")), path_under="", files=("a-1.csv",))
 OF_OLD = folder_grant()  # what a toft without `files` planned, or left in a job's record

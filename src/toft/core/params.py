@@ -103,8 +103,9 @@ class Params:
     CLI reads from stdin, all of it and exactly, when it is given as `-` (a document's).
     revision_of names the field whose thing this one gives a revision of (`rev` of `name`), or
     another mark that only one level's has (its id), and
-    lookups says that a text in the field may read a lookup, as `{{lookup:NAME}}`: with `complete`,
-    they say what a call names (`toft.dispatch.given_names`).
+    lookups says that a text in the field may read a lookup, as `{{lookup:NAME}}`, and makes that
+    the call makes the thing it names when there is none (a lake table that rows are written to):
+    with `complete`, they say what a call names (`toft.dispatch.given_names`).
 
     A params object's repr is what run history keeps of it (`sanitize`): a secret is never
     shown, in a log, a traceback or a notebook."""
@@ -163,6 +164,7 @@ class FieldInfo:
     flag: str | None = None
     revision_of: str | None = None  # the field whose thing it gives a revision or the id of
     lookups: bool = False  # a text in it may read a lookup, as `{{lookup:NAME}}`
+    makes: bool = False  # the call makes what it names, when there is none
 
     @property
     def cli_name(self) -> str:
@@ -205,6 +207,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 flag=f.metadata.get("flag"),
                 revision_of=f.metadata.get("revision_of"),
                 lookups=bool(f.metadata.get("lookups")),
+                makes=bool(f.metadata.get("makes")),
             )
         )
     return out

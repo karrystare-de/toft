@@ -48,8 +48,14 @@ it('a moment that no calendar holds goes by its number, with those that one does
   always('time', ['-9223372036854775808 us from 1970-01-01', '-62135596800001 ms from 1970-01-01', '2026-12-01 00:00:00', '9223372036854775806 us from 1970-01-01', '9223372036854775807 us from 1970-01-01', '9223372036854775807 s from 1970-01-01'])
 })
 it('lengths of time go by how long they are, and a time of day by the day', () => {
-  always('time', ['-2 days 00:00:01', '-1 day 09:05:07', '-00:00:01', '-00:00:00.5', '00:00:00', '00:00:00.5', '23:59:59', '1 day 00:00:00', '10 days 00:00:00'])
+  always('time', ['-2 days -00:00:01', '-1 day -09:05:07', '-00:00:01', '-00:00:00.5', '00:00:00', '00:00:00.5', '23:59:59', '1 day', '10 days'])
   always('time', ['00:00:00', '09:05:07.25', '09:05:07.3', '12:00:00'])
+})
+it('an interval goes by all of its parts, each with its own sign, and a month as 30 days', () => {
+  always('time', ['-1 year -1 month', '-1 month', '-1 month 2 days', '-1 day', '-1 day 03:00:00', '-00:00:03', '00:00:00', '1 month -29 days -00:00:01', '1 day', '1 day 00:00:00.000000001', '30:00:00', '1 month', '1 month 2 days 03:00:00', '10 months', '1 year', '1 year 1 day', '178956970 years 7 months 2147483647 days 2562047:47:16.854775807'])
+  const same: GridCell[] = ['1 month', '30 days', '720:00:00']
+  expect(by('time', same)).toEqual(same)
+  expect(by('time', ['not a length', '1 day', ''])).toEqual(['1 day', '', 'not a length'])
 })
 it('texts go by their letters, whatever their case and their accents', () => {
   always('text', ['Aachen', 'ärger', 'Berlin', 'berlin 2', 'Đức', 'zebra', 'Zürich'])

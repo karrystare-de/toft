@@ -35,6 +35,7 @@ from urllib.parse import unquote
 
 from toft.core import catalog
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import unbroken
 from toft.core.names import is_segment
 from toft.core.paths import (
     LAKE_LOCKS,
@@ -58,9 +59,17 @@ LOCK_MS = 50  # how long one catalog's lock is waited for while others are held
 SUFFIX = ".sqlite"
 DELTA_LOG, LAST_CHECKPOINT = "_delta_log", "_last_checkpoint"
 RUNTIME_TOML = "runtime.toml"
-UNREADABLE = frozenset({"CATALOG_CORRUPT", "CATALOG_TOO_NEW"})  # no toft here reads it again
+# no toft here reads it again, or it is gone: a restore, which replaces it, goes on without it
+UNREADABLE = frozenset({"CATALOG_CORRUPT", "CATALOG_TOO_NEW", "LEVEL_MISSING"})
 # what SQLite says of a file that another program holds, or that this user may not open: no damage
-_REFUSED = frozenset({sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY, sqlite3.SQLITE_IOERR_LOCK})
+_REFUSED = frozenset(
+    {
+        sqlite3.SQLITE_CANTOPEN,
+        sqlite3.SQLITE_READONLY,
+        sqlite3.SQLITE_IOERR_LOCK,
+        sqlite3.SQLITE_IOERR_TRUNCATE,  # its -shm file, which another process maps
+    }
+)
 REBUILT = frozenset({".venv", "node_modules", "__pycache__"})  # in a project: its tools make them
 _WINDOWS = sys.platform == "win32"
 _FULL = (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
@@ -196,13 +205,15 @@ def _begin_reading(reader: sqlite3.Connection) -> None:
 
 def _lock_all(writers: Mapping[Path, sqlite3.Connection]) -> list[sqlite3.Connection]:
     """Hold the write lock of every catalog at once, but for one that stays busy for as long as a
-    call waits. While one is, none is held: nobody is made to wait for what this waits for."""
+    call waits. One that was busy is asked for first in the next try, before any is held: nobody
+    is made to wait for what this waits for."""
     until, wanted = time.monotonic() + catalog.BUSY_TIMEOUT_MS / 1000, dict(writers)
     while True:
         locked: list[sqlite3.Connection] = []
         for path, writer in wanted.items():
             try:
-                _attempt(path, partial(writer.execute, "BEGIN IMMEDIATE"))
+                begin = partial(writer.execute, "BEGIN IMMEDIATE")
+                _attempt(path, partial(catalog.once_it_died, begin))
             except HandlerError as exc:
                 if exc.code != "CATALOG_BUSY":
                     raise
@@ -214,6 +225,8 @@ def _lock_all(writers: Mapping[Path, sqlite3.Connection]) -> list[sqlite3.Connec
             held.execute("ROLLBACK")
         if time.monotonic() >= until:
             del wanted[path]
+        else:
+            wanted = {path: wanted.pop(path), **wanted}
         time.sleep(LOCK_MS / 1000)
 
 
@@ -270,7 +283,7 @@ def settle_catalog(folder: Path, name: str) -> CatalogCopy:
     CATALOG_CORRUPT when it is damaged, or fails SQLite's own test; CATALOG_UNAVAILABLE when it
     can't be opened."""
     path = folder / f"{name}{SUFFIX}"
-    return _described(path, _attempt(path, partial(_one_file, path)))
+    return _described(path, _attempt(path, partial(catalog.once_it_died, partial(_one_file, path))))
 
 
 def _one_file(path: Path) -> int:
@@ -1008,6 +1021,7 @@ def _forget(target: Path | None) -> None:
         target.unlink()
 
 
+@unbroken  # half way, nothing would close it: Windows lets nobody move its folder until then
 def open_plain(path: Path) -> IO[bytes]:
     """The file at `path` itself, open to read, as others may go on using it: no link is
     followed, whether it is swapped in for the file or for a folder above it. A

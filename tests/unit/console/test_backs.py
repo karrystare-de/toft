@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import sqlite3
 import threading
 import time
 import unicodedata
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from typing import Any
 
@@ -888,6 +890,104 @@ def test_a_swap_goes_back_with_the_same_tenant_when_several_have_the_colour(page
     assert not [p.name for p in held if any(name in p.read_bytes() for name in others)]
 
 
+# -- what this toft can't put back ----------------------------------------------------------------
+
+
+def later(catalog: str, sql: str, *values: Any) -> None:
+    """Write in a catalog of acme's what only a later toft would write there."""
+    at = "tenants.sqlite" if catalog == "tenants" else f"tenants/acme/catalogs/{catalog}.sqlite"
+    with closing(sqlite3.connect(toft_home() / at)) as con, con:
+        assert con.execute(sql, values).rowcount == 1
+
+
+def later_view(s: Hand, column: str, value: str) -> None:
+    do(s, "artifacts.views", action="save", name=WHO, sort="name")
+    later("artifacts", f"UPDATE views SET {column} = ?", value)
+
+
+def later_preset(s: Hand, column: str, value: str) -> None:
+    preset(s, 3)
+    later("runs", f"UPDATE presets SET {column} = ?", value)
+
+
+def later_contract(s: Hand) -> None:
+    lake(s, rules=NOT_NULL)
+    later("dataset", "UPDATE entries SET rules_json = replace(rules_json, 'not_null', 'later')")
+
+
+def later_document(s: Hand, column: str, value: str) -> str:
+    its = note(s, kind="decision")
+    later("artifacts", f"UPDATE artifacts SET {column} = ? WHERE type = 'document'", value)
+    return its
+
+
+SAVE_VIEW = ("artifacts.views", {"action": "save", "name": WHO, "filter": {"type": "query"}})
+SAVE_PRESET = ("runs.preset_save", {**P, "params": {"limit": 5}, **OVER})
+OF_A_LATER_TOFT: dict[str, tuple[Callable[[Hand], Any], tuple[str, dict[str, Any]]]] = {
+    "a view's filter": (lambda s: later_view(s, "filter", '{"later": 1}'), SAVE_VIEW),
+    "a view's columns": (lambda s: later_view(s, "columns", '["later"]'), SAVE_VIEW),
+    "a view's sort": (
+        lambda s: later_view(s, "sort", "later"),
+        ("artifacts.views", {"action": "delete", "name": WHO}),
+    ),
+    "a preset's operation": (
+        lambda s: later_preset(s, "operation", "docs.later"), SAVE_PRESET,
+    ),
+    "a preset's param": (lambda s: later_preset(s, "params_json", '{"later": 1}'), SAVE_PRESET),
+    "a preset's value": (
+        lambda s: later_preset(s, "params_json", '{"status": "later"}'), SAVE_PRESET,
+    ),
+    "a contract": (later_contract, ("dataset.contract", {"table": TABLE, "rules": UNIQUE})),
+    "a contract cleared": (later_contract, ("dataset.contract", {"table": TABLE, "clear": True})),
+    "a document's kind": (
+        lambda s: later_document(s, "kind", "later"),
+        ("docs.set_kind", {"doc": ITS, "kind": "idea"}),
+    ),
+    "a document's title": (
+        lambda s: later_document(s, "name", "long " * 50),
+        ("docs.rename", {"doc": ITS, "to": "Short"}),
+    ),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("what", OF_A_LATER_TOFT)
+def test_what_only_a_later_toft_knows_is_not_said_to_come_back(page, hand, what):
+    """The undo would be refused, or put something else there and call it undone."""
+    before, (call, params) = OF_A_LATER_TOFT[what]
+    its = before(hand)
+    said = page.post(f"{ACME}make/{call}", {"params": given(params, its)}).json()
+    if "started" in said:
+        said = ended(page, said["started"])
+    (made,) = said["runs_made"]
+    assert (made["operation"], made["undoable"]) == (call, False)
+    assert listed(page) == [(call, False)]
+    assert not page.get(f"{ACME}runs/{made['run_id']}").json()["undo"]
+    error = undo(page, made["run_id"])
+    assert error is not None and error["code"] == "CHANGE_NOT_FOUND"
+
+
+def test_a_colour_that_only_a_later_toft_has_is_not_said_to_come_back(page):
+    with TenantCommands() as commands:
+        ok(commands.dispatch("tenant.create", name="beta"))
+    later("tenants", "UPDATE tenants SET colour = 'gold' WHERE name = 'acme'")
+    (made,) = page.post(f"{TENANTS}acme/colour", {"colour": "brown"}).json()["runs_made"]
+    assert not made["undoable"]
+    # they swapped, so beta has it now
+    (made,) = page.post(f"{TENANTS}beta/colour", {"colour": "teal"}).json()["runs_made"]
+    assert not made["undoable"]
+    (made,) = page.post(f"{TENANTS}beta/colour", {"colour": "pink"}).json()["runs_made"]
+    assert made["undoable"] and undo(page, made["run_id"], of=TENANTS) is None
+
+
+def test_a_view_with_a_filter_of_a_later_toft_is_pinned_and_unpinned_again(page, hand):
+    """That says nothing of its filter, which stays as it is."""
+    later_view(hand, "filter", '{"later": 1}')
+    was = views(hand)
+    run = change(page, "artifacts.views", action="pin", name=WHO)
+    assert views(hand) != was
+    assert undo(page, run) is None and views(hand) == was
+
+
 def test_a_change_is_not_taken_back_in_another_level_than_its_own(page, hand):
     with TenantCommands() as commands:
         ok(commands.dispatch("tenant.create", name="beta"))
@@ -948,7 +1048,7 @@ def test_it_is_kept_for_an_hour_in_one_console_and_never_more_than_so_many(monke
 
     def read(operation: str, **params: Any) -> Any:
         shows = {"filter": things["doc"], "columns": [], "sort": None}
-        views = [{"name": "v", "pinned": False, **shows}]
+        views = [{"name": "v", "pinned": False, "valid": True, **shows}]
         return {"views": views, "pins": []}
 
     def make() -> Any:

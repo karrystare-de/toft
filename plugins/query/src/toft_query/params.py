@@ -358,6 +358,14 @@ class FetchParams(Params):
         },
     )
     rev: int | None = _rev()
+    id: str | None = field(
+        default=None,
+        metadata={
+            "help": "The query's id, as save and show give it: the run is refused when `name` is "
+            "another query's by now.",
+            "revision_of": "name",
+        },
+    )
 
 
 def _fetch_params(verb: type[FetchOne] | type[FetchMany] | type[FetchAll]) -> type[FetchParams]:

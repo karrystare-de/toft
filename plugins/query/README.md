@@ -104,7 +104,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   changed. `--after 0` saves only a new query (`QUERY_EXISTS`). Without it a save makes its text the
   latest whatever came before, and the one before stays a revision. The console always says it.
   `--of ID` says which query the text is for: when that one was renamed or archived, and another has
-  its name now, the save is `QUERY_REPLACED` and goes into neither.
+  its name now, the save is `QUERY_REPLACED` and goes into neither. A fetch takes the same as `--id ID`,
+  and runs neither. The console always says it.
 
   ```sh
   toft query save orders --file orders.sql --engine postgres --after 3

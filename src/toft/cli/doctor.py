@@ -19,6 +19,7 @@ from toft.cli.render import EXIT_PARTIAL, issue_lines, json_text, render
 from toft.cli.runners import runner_for
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import HandlerError
+from toft.core.personal import MISSING
 from toft.dispatch import OperationInfo, failed_result, is_doctor, notes_of
 
 DOCTOR = "doctor"  # the command
@@ -95,10 +96,14 @@ def doctor(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
 def _lines(results: Sequence[Examined]) -> list[str]:
     if not results:
         return ["no doctors yet"]
-    lines = []
+    lines, told = [], False
     for result in results:
         lines.append(f"{result.operation}: {state(result)}")
         for kind, issue in issues(result):
+            if kind == "error" and issue.code == MISSING:  # each doctor of the level says it
+                if told:
+                    continue
+                told = True
             lines += ["  " + x for x in issue_lines(kind, issue)]
     with_findings = sum(map(found, results))
     skipped = sum(isinstance(r, Skipped) for r in results)

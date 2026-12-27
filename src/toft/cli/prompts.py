@@ -103,8 +103,9 @@ def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> str | No
     hidden and never shown back."""
     # a project's tasks need the project given before; every operation is too long a list
     options = values(f, finder, given) if f.complete != OPERATION_NAMES else []
+    beside = finder.beside(f.complete) if options else {}
     for i, o in enumerate(options, 1):
-        print(f"  {i}) {o}")
+        print(f"  {i}) {o}{f' ({beside[o]})' if o in beside else ''}")
     label = f.name + (f" ({f.help.rstrip('.')})" if f.help else "")
     label += ("" if f.required else " [Enter for none]") + ": "
 
