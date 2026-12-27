@@ -372,12 +372,27 @@ class WorkCatalog(UndoStore[Journal, Left]):
         found = self.changes("run_id = ? AND operation = ?", (change, CREATE_FOR))
         return found[0].journal if found else None
 
-    def same_again(self, id_: str, edit: int, now: int) -> None:
-        """An undo put one back as it was at `edit`, and that is its edit `now`: the change that
-        left it so finds it as it left it, and can be undone next: the owner's, or the one of
-        another module that made it."""
-        for kept in self.changes():
-            what = kept.journal
-            if id_ in what.edits and what.edits[id_][1] == edit:
-                what.edits[id_][1] = now
-                self.keep_again(kept.run_id, what)
+    def read_changes(self) -> dict[str, Journal]:
+        """What each kept change replaced, by the text that it is kept as: read before the catalog
+        is locked, for `same_again`, as a hundred changes of hundreds of tasks take long."""
+        return {text: Journal(**json.loads(text)) for _, text in self._texts()}
+
+    def same_again(self, back: Mapping[str, tuple[int, int]], read: dict[str, Journal]) -> None:
+        """An undo put these back: each as it was at one of its edits, and that is another edit now.
+        The change that left it so finds it as it left it, and can be undone next: the owner's, or
+        the one of another module that made it. `read`: `read_changes`; one that was kept or changed
+        since then has another text, and is read here."""
+        for run_id, text in self._texts():
+            if (what := read.pop(text, None)) is None:
+                what = Journal(**json.loads(text))
+            edits = what.edits
+            same = [id_ for id_ in back.keys() & edits.keys() if edits[id_][1] == back[id_][0]]
+            for id_ in same:
+                edits[id_][1] = back[id_][1]
+            if same:
+                self.keep_again(run_id, what)
+
+    def _texts(self) -> list[tuple[str, str]]:
+        """Each kept change: its run, and what it replaced as it is kept."""
+        kept = self.query("SELECT run_id, what FROM changes")
+        return [(one["run_id"], one["what"]) for one in kept]

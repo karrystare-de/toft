@@ -91,12 +91,13 @@ class Undo(WorkChange):
             marks = seen_beside(self, catalog, before)
             if any(before.links.values()):  # its only change, and all of it in the other catalog
                 self.put_links_back(before.links)
+            read = catalog.read_changes()
             with catalog.transaction():
                 kept = catalog.change_to_undo(run_id)
                 what = kept.journal
                 ids = (*what.rows, *what.titles, *what.made)
                 kind = self.initiatives if catalog.rows(InitiativeRow, ids) else tasks
-                take_back(catalog, what, marks)
+                take_back(catalog, what, marks, read)
                 catalog.drop_change(run_id)
                 titles = {id_: [now, was] for id_, (was, now) in what.titles.items()}
                 left = Left(gone=list(what.made), titles=titles, at=what.at, of=kind.TYPE)
@@ -248,9 +249,12 @@ def as_left(
     return rows
 
 
-def take_back(catalog: WorkCatalog, what: Journal, marks: Mapping[str, Any]) -> None:
-    """Put back what a change replaced; CHANGED_SINCE when anything isn't `as_left`."""
-    rows = as_left(catalog, what, marks)
+def take_back(
+    catalog: WorkCatalog, what: Journal, marks: Mapping[str, Any], read: dict[str, Journal]
+) -> None:
+    """Put back what a change replaced; CHANGED_SINCE when anything isn't `as_left`. `read`: the
+    changes there are (`WorkCatalog.read_changes`)."""
+    rows, same = as_left(catalog, what, marks), dict[str, tuple[int, int]]()
     for id_, columns in what.rows.items():
         row = rows[id_]
         if (parent := columns.get("parent_id", [None])[0]) is not None:
@@ -261,7 +265,8 @@ def take_back(catalog: WorkCatalog, what: Journal, marks: Mapping[str, Any]) -> 
         catalog.change(row, **{column: before for column, (before, _) in columns.items()})
         before, after = what.edits.get(id_, (0, 0))
         if row.edit == after:  # nothing else changed it since
-            catalog.same_again(id_, before, after + 1)
+            same[id_] = (before, after + 1)
+    catalog.same_again(same, read)
     catalog.delete(what.made)
 
 

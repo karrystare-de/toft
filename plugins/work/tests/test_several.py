@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 import time
+from collections import Counter
 
 import pytest
 
 import toft_work
 from toft.contracts import Status
+from toft.core.catalog import held_catalog
 from toft.testing import act_before, inline_session
-from toft_work.catalog import WorkCatalog
+from toft_work.catalog import Journal, WorkCatalog
 
 from .conftest import done, listed, many_more, new, ok, refused, rows, runs, show
 
@@ -391,3 +393,74 @@ def test_a_person_gives_many_a_day_from_the_command_line(cli):
     assert code == 0 and "high" in out, err
     code, _, err = cli("work", "set-priority", "hgih", "First")
     assert code != 0 and "Did you mean `high`?" in err
+
+
+@pytest.mark.parametrize("many", [2, 20])
+def test_an_undo_reads_each_change_that_is_kept_once_and_before_it_locks_the_catalog(
+    s, monkeypatch, many
+):
+    """Not once for each task: an undo of 400 locked it for half a minute with 100 changes kept,
+    and any other change gives up after 5 seconds."""
+    ids = [new(s, f"Task {n}") for n in range(many)]
+    for priority in ("high", "low"):
+        ok(give(s, "set_priority", *ids, priority=priority))
+    last = ok(give(s, "set_due", *ids, due="fri"))["undo"]
+    kept, read, make = rows("SELECT count(*) FROM changes")[0][0], Counter(), Journal.__init__
+
+    def counted(self, **fields):
+        read["locked" if held_catalog() else "before"] += bool(fields)
+        make(self, **fields)
+
+    monkeypatch.setattr(Journal, "__init__", counted)
+    ok(s.dispatch("work.undo", run_id=last))
+    # the one that it takes back is read by itself as well, and again once the catalog is locked
+    assert kept == many + 3 and read == {"before": kept + 1, "locked": 1}
+
+
+def test_a_change_that_another_process_undoes_just_before_the_lock_is_taken_is_seen(s, monkeypatch):
+    """What an undo read of the kept changes by then is not what they are."""
+    made = [ok(s.dispatch("work.create", title=title)) for title in "ab"]
+    a, b = (one["id"] for one in made)
+    both = ok(give(s, "set_priority", a, b, priority="high"))["undo"]
+    of_b = ok(give(s, "set_due", b, due="fri"))["undo"]
+    of_a = ok(give(s, "set_due", a, due="fri"))["undo"]
+    real, waiting = WorkCatalog.read_changes, [of_b]
+
+    def read_changes(self):
+        read = real(self)
+        if waiting:
+            with inline_session(modules=(toft_work.MODULE,)) as other:
+                ok(other.dispatch("work.undo", run_id=waiting.pop()))
+        return read
+
+    monkeypatch.setattr(WorkCatalog, "read_changes", read_changes)
+    for run_id in (of_a, both, *(one["undo"] for one in made)):  # each is now as this one left it
+        ok(s.dispatch("work.undo", run_id=run_id))
+    assert not waiting and listed(s, status="all") == []
+
+
+def test_an_undo_of_many_leaves_each_as_the_change_before_it_did(s):
+    """Which is another one for some of them than for others."""
+    made = [ok(s.dispatch("work.create", title=title)) for title in "abcd"]
+    ids = a, b, c, d = [one["id"] for one in made]
+    before = [show(s, id_) for id_ in ids]
+    first, second, third = [
+        ok(give(s, operation, *tasks, **given))["undo"]
+        for operation, tasks, given in (
+            ("set_priority", (a, b), {"priority": "high"}),
+            ("set_due", (b, c), {"due": "fri"}),
+            ("set_status", (a, b, c, d), {"status": "waiting"}),
+        )
+    ]
+    ok(s.dispatch("work.undo", run_id=third))
+    for one in made[:3]:  # each was changed since it was made, and by more than what is undone
+        ((what,),) = rows("SELECT what FROM changes WHERE run_id = ?", one["undo"])
+        assert json.loads(what)["edits"] == {one["id"]: [0, 1]}
+        refused(s.dispatch("work.undo", run_id=one["undo"]), "CHANGED_SINCE")
+    ok(s.dispatch("work.undo", run_id=second))
+    ok(s.dispatch("work.undo", run_id=first))
+    after = [show(s, id_) for id_ in ids]
+    assert [{**one, "edit": 0} for one in after] == [{**one, "edit": 0} for one in before]
+    for one in made:
+        ok(s.dispatch("work.undo", run_id=one["undo"]))
+    assert listed(s, status="all") == []
