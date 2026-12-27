@@ -49,6 +49,16 @@ mentions. Types come from one fixed list. Writing `[[name]]` in text makes a men
 which stays when what it names is renamed, and toft adds the links it knows about itself.
 _Avoid_: relation, edge, reference (references is one link type)
 
+**Broken link**:
+A link in a text that leads nowhere: nothing has its name, what it names is in the trash, or the
+section it names is gone. One to something archived is not broken.
+_Avoid_: dead link, dangling link
+
+**Unlinked mention**:
+A place where a text says a document's title in plain words, without `[[` and `]]`. It is no link
+until the owner makes it one.
+_Avoid_: implicit link, potential link
+
 **Dispatcher**:
 The one gate every action passes through, so that every action has the same interface and is
 permitted, recorded and observable.

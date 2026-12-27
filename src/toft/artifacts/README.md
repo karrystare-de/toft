@@ -292,6 +292,11 @@ of active ones that share it, as tasks may; with `alike=True` it says which thos
 has to tell which one is meant, as Today does. A tenant's text names personal's with `personal:`, and
 personal's text never a tenant's.
 
+Two more help who writes such a link, and keep no run. `artifacts.linkable` offers the names that hold
+the words typed so far, the nearest first, and `artifacts.near_names` those that are spelled most like a
+name that nothing has. Each comes with the target that leads to that artifact and to no other. Both read
+every name of the level and of personal, without an index: 0.1 s for 20,000.
+
 **Many links at once.** Two more hidden operations are for a module that gathers things by their
 links, as the work plugin's initiatives do. `artifacts.linked` gives the links of up to a whole
 list of artifacts in one read, each with what its other end is (`trashed` for one in the trash,

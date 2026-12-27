@@ -286,8 +286,11 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     name goes on naming it until something else has it.
   - One text has at most 5,000 names (`MENTIONS_LEFT_OUT`).
 
-  `toft artifacts related "Kafka naming" --direction in` lists what links to a document, as its page
-  in the console does.
+  `toft artifacts related "Kafka naming" --direction in` lists what links to a document. Its page in
+  the console does too, with the sentence around each link, and offers names as you type `[[`, shows
+  what a link leads to, links a place that says the title in plain words (`docs.link_mention`, which
+  `docs.undo` takes back for an hour), and lists the links that lead nowhere, each with
+  what it may have been meant to be. The reads for that keep no run.
 - **`docs.rename`** also puts the new title in the `[[links]]` of every document of the level that
   names it: each is a new version, with a draft it had in it, and its links stay as they are. The
   section, the words after `|` and the rest of the text stay. `--dry-run` lists those documents and

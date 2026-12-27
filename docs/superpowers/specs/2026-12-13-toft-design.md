@@ -1795,7 +1795,8 @@ after it.
     started from a design `implements` it; an idea turned into a design is `derived_from`
     it.
   - Removing an artifact deletes its outgoing links. Incoming links become broken, and
-    `artifacts.doctor` lists them; the console's broken-link list suggests fixes.
+    `artifacts.doctor` lists them; the console's broken-link list suggests fixes, in the page of the
+    text that has them ("Links as you write").
 - **Stage *(owner)*.** Ideas, designs and projects share one set of stages: `captured`,
   `researching`, `designed`, `building`, `validated`, `reusable`, `in_use` and `archived`.
   Any stage can be skipped or revisited, and a move never blocks: moving a design ahead with
@@ -9841,7 +9842,7 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   ask first goes by the Library page. Leaving the page stops what is on its way.
 - **Linking:** backlinks, each with the sentence around it; unlinked mentions (where this
   document's name appears as plain text), linkable in one click; previews on hover; a list of
-  broken links with suggested fixes; a local graph in the side panel.
+  broken links with suggested fixes; a local graph in the side panel. "Links as you write" below says how.
 - **Finding and moving around:** Ctrl+K; recent and pinned documents; tabs, two documents
   side by side, back and forward; saved views; nested tags with suggestions; bulk tag,
   change kind and archive on lists.
@@ -9959,6 +9960,41 @@ version it tells of, not what was typed since, and gives the focus back to the t
 says so. The button asks for a name first, as before. *(Call:)* it works in the middle of a word that an
 input method makes, as Vietnamese typing does for whole words: the browser would open its own "Save as"
 there otherwise. The keys that the method takes itself stay its own.
+
+**Links as you write** *(calls, ticket 137)*. Whatever this shows is asked for by reads that keep no run, as they
+hold words of a text. Their answers name what the level may see: its own and personal's, in personal only
+its own.
+
+- **`[[` offers names** with the letters that are typed, of every type, in any order of the words, without
+  case or marks: the name itself first, then what begins so, then what was opened last. What a list row puts
+  in the text leads to that artifact and to no other (`query:`, `personal:`), or it is not offered. There is
+  **no index**: 20,000 names are read and ranked in 55 to 110 ms, and an index would be one more thing to be out
+  of step. Its first row is marked at once, unlike in a SQL box, as nobody types `[[` without meaning a name; and
+  it stays open while an input method makes a word, as whole names in Vietnamese are written so.
+- **A new document** is a note in the Inbox. The page stays: who names a thing in the middle of a sentence goes on
+  with the sentence. One Undo takes back the note and the brackets, not the words. The other way was to open its
+  page, as "New document" does.
+- **Backlinks** have the sentence of each link from the text's last kept version, as that is what the links
+  themselves are of: a paragraph's sentence, a list's line, a table's row, at most 160 letters a side.
+- **Unlinked mentions** are of the texts as they are now, of the title of today alone, whole words, in any case,
+  outside code and links. At most 50 texts and 5 places of each show, and at most 8 million letters are read
+  (300 ms with 5,000 documents). A name without a letter, as a day's, is not looked for. **"Link it"** is a
+  change of that text by toft, as a carried line is: it is refused unless the text is the one that was shown
+  and says the title in that place, who has that text open goes on with what they typed, and its Undo holds
+  for an hour. There is no "Link all": each place is looked at by a person.
+- **The preview** opens when the pointer has rested on a link for 0.4 s, and with Ctrl+Shift+Enter for the link
+  the cursor is in; a finger opens none. It has a document's first lines, or its section's; the SQL of a query;
+  the columns of a table; how a task stands. It never has the focus, it closes with the next letter, and it
+  is never over the line that is written in. Esc closes it and nothing else. A click in it opens the link.
+- **Broken links** are listed in the Links panel of the text that has them, with a count on its tab: a name that
+  nothing has, one in the trash, a section that is gone, a file the library doesn't have. What is archived is not
+  broken. The text is read as it is now, so a name is told as wrong a moment after it was typed. `![[preset:NAME]]`
+  is no artifact's, so the list says nothing of it. A list of the whole level is `toft artifacts doctor`'s.
+- **A fix** is the nearest name by its spelling, or the nearest section, and never one that would be broken in its
+  turn. It is the **editor's own change** and not one of toft's: that place alone, only while the text is letter
+  for letter the one the list was made from, and Ctrl+Z takes it back like a typed letter. The other way, an
+  operation as "Link it" is, would have made a version of a text that its writer has open. Else a note is made of the
+  name, or what is in the trash is restored; both change no text.
 
 ### Daily log
 
