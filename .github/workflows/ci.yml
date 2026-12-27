@@ -19,8 +19,8 @@ concurrency:
 
 jobs:
   # Each system runs the unit tests in parts, on several runners at once, with these same steps
-  # (&test-steps); each step reads its part from the matrix. Linux runs them in six parts:
-  # in five, one took 303 s on a slow runner. Each part has its own check,
+  # (&test-steps); each step reads its part from the matrix. Linux runs them in seven
+  # parts: in six, a part took up to 285 s on slow runners. Each part has its own check,
   # `test (ubuntu-latest, part I of N)`.
   ubuntu-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
@@ -30,8 +30,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        part: [1, 2, 3, 4, 5, 6]
-        parts: [6]
+        part: [1, 2, 3, 4, 5, 6, 7]
+        parts: [7]
     defaults:
       run:
         shell: bash
@@ -109,7 +109,7 @@ jobs:
       # reach run in the test's process: they need no image and no network. Linux alone, as it
       # has time to spare; conftest.py counts it when it deals the files (INTEGRATION).
       - name: SFTP and Exchange integration tests
-        if: steps.scope.outputs.skip != 'true' && matrix.os == 'ubuntu-latest' && matrix.part == 6
+        if: steps.scope.outputs.skip != 'true' && matrix.os == 'ubuntu-latest' && matrix.part == 7
         run: >-
           uv run pytest plugins/transfer plugins/mail -m "integration and (sftp or ews)"
           -n logical --dist worksteal
@@ -143,11 +143,11 @@ jobs:
           echo "The Linux parts: $RESULT"
           [ "$RESULT" = success ]
 
-  # Windows runs the unit tests in twelve parts, on as many runners at once: there the tests mostly
-  # wait on the disk. Now and then a runner takes up to twice as long as a usual one over the
-  # same tests (256 s against 124 s for one of these parts), so a part must be short enough to
-  # stay under 5 minutes there too. Each part has Linux's steps (*test-steps) and its own
-  # check, `test (windows-latest, part I of N)`.
+  # Windows runs the unit tests in thirteen parts, on as many runners at once: there the tests
+  # mostly wait on the disk. Now and then a runner takes up to twice as long as a usual one over
+  # the same tests (256 s against 124 s for one part), so a part must be short enough to stay
+  # under 5 minutes there too. Each part has Linux's steps (*test-steps) and its own check,
+  # `test (windows-latest, part I of N)`.
   windows-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
     timeout-minutes: 15
@@ -156,8 +156,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest]
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-        parts: [12]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        parts: [13]
     defaults:
       run:
         shell: bash
