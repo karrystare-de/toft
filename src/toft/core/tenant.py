@@ -6,6 +6,8 @@ folder is `toft.core.paths.refuse_other_tenant`."""
 
 from __future__ import annotations
 
+import contextlib
+import json
 import os
 from collections import Counter
 from collections.abc import Iterator, Sequence
@@ -21,7 +23,7 @@ from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.level_swap import is_restoring, settle
 from toft.core.names import TENANT_NAME, validate_segment, validate_tenant_name
-from toft.core.paths import CATALOGS, FILES, TEMP, TENANTS, Area
+from toft.core.paths import CATALOGS, FILES, TEMP, TENANTS, Area, write_atomic
 from toft.core.personal import MISSING, PERSONAL
 from toft.core.scoped_paths import ReadOnlyPath
 
@@ -492,6 +494,38 @@ def default_tenant(records: Sequence[TenantRecord]) -> str | None:
         return named
     active = [r for r in employers(records) if not r.archived]
     return active[0].name if len(active) == 1 else None
+
+
+WORKED_FILE = "worked.json"
+WORKED_MAX = 20  # levels that are remembered
+
+
+def worked_in(home: Path, name: str) -> None:
+    """Remember that the owner works in level `name` now: he opened it in the console, ran a command
+    of it in a terminal, or captured something to it. `TOFT_HOME/worked.json` has the names, the
+    last one first, for what starts without any level and has to begin in one (`toft capture
+    --window`).
+    It is a help and no record: when it can't be written, nothing is said, and the next time
+    writes it."""
+    before = last_worked(home)
+    if before[:1] == (name,) or not TENANT_NAME.fullmatch(name):
+        return
+    names = [name, *(one for one in before if one != name)][:WORKED_MAX]
+    with contextlib.suppress(OSError):
+        write_atomic(home / WORKED_FILE, json.dumps({"levels": names}).encode())
+
+
+def last_worked(home: Path) -> tuple[str, ...]:
+    """The levels that were worked in, the last one first (`worked_in`). One may be archived by now,
+    or gone. Empty when nothing says so."""
+    try:
+        said = json.loads((home / WORKED_FILE).read_bytes())
+    except (OSError, ValueError, RecursionError):
+        return ()
+    names = said.get("levels") if isinstance(said, dict) else None
+    if not isinstance(names, list):
+        return ()
+    return tuple(one for one in names if isinstance(one, str) and TENANT_NAME.fullmatch(one))
 
 
 def _named(name: str, otherwise: str) -> str:

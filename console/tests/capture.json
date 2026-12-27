@@ -1,0 +1,53 @@
+{
+ "address": [
+  ["https://docs.python.org/3/library/re.html", true],
+  ["  HTTP://Example.com/a?b=c#d \n", true],
+  ["https://x", true],
+  ["https://", false],
+  ["https:// x", false],
+  ["see https://example.com", false],
+  ["https://example.com and more", false],
+  ["https://example.com\nhttps://example.org", false],
+  ["ftp://example.com", false],
+  ["", false]
+ ],
+ "lines": [
+  ["", 0],
+  ["one", 1],
+  ["one\n", 1],
+  ["one\n\n  \ntwo", 2],
+  ["  one\ntwo\nthree  ", 3]
+ ],
+ "names": [
+  ["", "image/png", "2026-12-07T09:05", "2026-12-07 09.05.png"],
+  ["image.png", "image/png", "2026-12-24T23:59", "2026-12-24 23.59.png"],
+  ["lock tree.png", "image/png", "2026-12-24T23:59", "lock tree.png"],
+  ["my image.png", "image/png", "2026-12-24T23:59", "my image.png"],
+  ["image.txt", "text/plain", "2026-12-24T23:59", "image.txt"],
+  ["orders.csv", "text/csv", "2026-12-24T23:59", "orders.csv"]
+ ],
+ "stay": [
+  [[], null],
+  [[{"what": "day", "words": "fri", "value": "2026-12-25"}], "“fri” stays in the title: only a task has a day."],
+  [[{"what": "priority", "words": "!high", "value": "high"}], "“!high” stays in the title: only a task has a priority."],
+  [[{"what": "day", "words": "fri", "value": "2026-12-25"}, {"what": "priority", "words": "!high", "value": "high"}],
+   "“fri” and “!high” stay in the title: only a task has a day or a priority."]
+ ],
+ "read": [
+  [{"what": "day", "words": "today", "value": "2026-12-24"}, "2026-12-24", "Due today"],
+  [{"what": "day", "words": "tomorrow", "value": "2026-12-25"}, "2026-12-24", "Due tomorrow"],
+  [{"what": "day", "words": "23 dec", "value": "2026-12-23"}, "2026-12-24", "Due yesterday"],
+  [{"what": "day", "words": "mon", "value": "2026-12-28"}, "2026-12-24", "Due Mon 28 Dec"],
+  [{"what": "day", "words": "fri", "value": "2027-01-01"}, "2026-12-24", "Due Fri 1 Jan 2027"],
+  [{"what": "priority", "words": "!high", "value": "high"}, "2026-12-24", "High priority"],
+  [{"what": "tag", "words": "#oracle", "value": "oracle"}, "2026-12-24", "#oracle"]
+ ],
+ "sizes": [[0, "0 B"], [1023, "1023 B"], [1024, "1.0 KiB"], [3145728, "3.0 MiB"], [5368709120, "5.0 GiB"]],
+ "shown": [
+  ["Đối soát 🚀", "Đối soát 🚀"],
+  ["a\u0007b\u001b[31m", "a^Gb^[[31m"],
+  ["a\u202eb\u200bc", "a⟨202E⟩b⟨200B⟩c"],
+  ["a\r\nb\tc", "a\nb\tc"]
+ ],
+ "hints": ["A thought, a finding, a line to keep…", "Ask the DBA about the lock fri !high #oracle", "What if…", "https://", "What it is, in a few words. It can stay empty.", "What just happened. The time is put in front."]
+}

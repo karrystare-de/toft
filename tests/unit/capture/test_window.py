@@ -1,0 +1,510 @@
+"""What the window does, without a screen: nothing that is typed is lost, and it goes to the level
+that shows."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+import pytest
+
+from toft.capture.thoughts import File, Kept, Line, Thought
+
+from .conftest import (
+    ACME,
+    NORTHWIND,
+    OLDCO,
+    PERSONAL,
+    Desk,
+    FakeToft,
+    refused,
+)
+
+PICTURE = File("2026-12-24 14.05.png", 2048, is_picture=True, data=b"png")
+
+
+# -- capture -------------------------------------------------------------------------------------
+
+
+def test_what_is_typed_goes_to_the_level_that_shows_and_the_window_says_so(desk):
+    desk.type("Call Anna")
+    desk.window.save()
+    assert (desk.screen.text, desk.view.saved.said) == ("", "Saving to acme…")
+    desk.answer()
+    assert [(level, one.text) for level, one in desk.toft.captured] == [("acme", "Call Anna")]
+    saved = desk.view.saved
+    assert (saved.said, saved.what, saved.ink) == (
+        "Saved to acme’s Inbox",
+        "Note: Call Anna",
+        ACME.ink,
+    )
+    assert saved.can_undo and saved.is_done
+
+
+def test_it_closes_itself_after_two_and_a_half_seconds(desk):
+    desk.type("Call Anna")
+    desk.window.save()
+    desk.wait(2400)
+    assert desk.screen.visible
+    desk.wait(200)
+    assert (desk.screen.visible, desk.screen.ended) == (False, True)
+
+
+def test_kept_open_it_is_there_empty_for_the_next_one(desk):
+    desk.window.toggle_stays_open()
+    desk.type("Call Anna")
+    desk.window.save()
+    desk.wait(1400)
+    assert desk.view.saved is not None
+    desk.wait(5000)
+    assert (desk.view.saved, desk.screen.text, desk.screen.visible) == (None, "", True)
+
+
+def test_the_clock_stands_still_while_its_reader_is_at_undo(desk):
+    desk.type("Call Anna")
+    desk.window.save()
+    desk.answer()
+    desk.window.held(True)
+    desk.wait(60_000)
+    assert desk.screen.visible
+    desk.window.held(False)
+    desk.wait(2600)
+    assert desk.screen.ended
+
+
+def test_undo_takes_it_back_and_the_text_is_in_the_box_again(desk):
+    desk.type("Call Anna")
+    desk.window.save()
+    desk.answer()
+    assert desk.window.undo()
+    desk.wait(10_000)
+    assert ("undo", "acme") in desk.toft.did
+    assert (desk.screen.text, desk.view.saved, desk.screen.visible) == ("Call Anna", None, True)
+    assert desk.toft.texts("acme") == ["Call Anna"]  # it is a draft again
+    desk.window.save()
+    desk.answer()
+    first, second = (one.once for _, one in desk.toft.captured)
+    assert first != second
+
+
+def test_an_undo_that_fails_says_why_and_the_window_stays(desk):
+    desk.type("Call Anna")
+    desk.window.save()
+    desk.answer()
+    desk.toft.refuses["undo"] = refused("CHANGE_NOT_FOUND", "no change to undo")
+    desk.window.undo()
+    desk.wait(10_000)
+    assert desk.view.saved.wrong.code == "CHANGE_NOT_FOUND"
+    assert desk.screen.visible
+
+
+def test_the_next_thought_can_be_typed_while_the_one_before_is_saved(desk):
+    desk.type("One")
+    desk.window.save()
+    desk.type("T")
+    assert desk.view.saved is None and "still being saved" in desk.view.told
+    desk.answer()
+    assert (desk.screen.text, desk.view.saved) == ("T", None)
+    assert desk.view.told == "Saved to acme’s Inbox: Note: One" and desk.view.can_undo
+    desk.wait(60_000)
+    assert desk.screen.visible  # something is typed there
+    desk.type("Two")
+    desk.window.save()
+    desk.answer()
+    assert [one.text for _, one in desk.toft.captured] == ["One", "Two"]
+
+
+def test_the_second_of_two_quick_presses_does_nothing(desk):
+    desk.type("One")
+    desk.window.save()
+    desk.answer()
+    desk.window.save()
+    assert desk.view.wrong is None and desk.view.saved.said == "Saved to acme’s Inbox"
+    desk.wait(500)
+    desk.window.save()
+    assert desk.view.wrong.code == "VALUE_REQUIRED"
+    assert len(desk.toft.captured) == 1
+
+
+def test_what_toft_refuses_is_in_the_box_again_with_why(desk):
+    desk.toft.refuses["capture"] = refused("SECRET_IN_TEXT")
+    desk.type("One")
+    desk.window.save()
+    desk.answer()
+    assert (desk.screen.text, desk.view.saved, desk.view.wrong.code) == (
+        "One",
+        None,
+        "SECRET_IN_TEXT",
+    )
+    del desk.toft.refuses["capture"]
+    desk.window.save()
+    desk.answer()
+    assert [one.text for _, one in desk.toft.captured] == ["One"]
+
+
+def test_one_that_is_refused_waits_below_what_is_typed_by_then(desk):
+    desk.toft.refuses["capture"] = refused("TITLE_TAKEN", "it is taken")
+    desk.type("One")
+    desk.window.save()
+    desk.type("Two")
+    desk.answer()
+    assert (desk.screen.text, desk.view.others) == ("Two", "Not captured: “One”: it is taken")
+    desk.window.open_left()
+    desk.answer()
+    assert (desk.screen.text, desk.view.wrong.code) == ("One", "TITLE_TAKEN")
+    assert desk.view.others == "Not captured: “Two”"
+    assert sorted(desk.toft.texts("acme")) == ["One", "Two"]
+
+
+def test_a_large_file_is_captured_once_its_reader_says_so(desk):
+    desk.toft.refuses["capture"] = refused("COPY_NOT_CONFIRMED")
+    desk.window.take([File("dump.zip", 9_000_000_000)])
+    desk.window.save()
+    desk.answer()
+    assert desk.view.can_confirm and desk.view.file.name == "dump.zip"
+    del desk.toft.refuses["capture"]
+    desk.window.save(confirm=True)
+    desk.answer()
+    assert desk.toft.captured[0][1].file.name == "dump.zip"
+
+
+def test_a_file_that_the_library_has_captures_nothing_and_its_text_stays(desk):
+    desk.toft.report = {"added": False}
+    desk.window.take([PICTURE])
+    desk.window.save()
+    desk.answer()
+    assert desk.view.saved.said == "Nothing was captured" and not desk.view.saved.can_undo
+    desk.wait(500)
+    desk.window.take([PICTURE])
+    desk.type("The lock tree")
+    desk.window.save()
+    desk.answer()
+    assert (desk.screen.text, desk.view.wrong.code, desk.view.file) == (
+        "The lock tree",
+        "LIBRARY_FILE_THERE",
+        None,
+    )
+
+
+# -- the level -----------------------------------------------------------------------------------
+
+
+def test_a_level_that_is_picked_is_the_one_it_saves_to_and_the_text_goes_along(desk):
+    desk.type("Call Anna")
+    desk.wait(1100)
+    assert desk.toft.texts("acme") == ["Call Anna"]
+    desk.window.pick_number(3)
+    desk.answer()
+    assert (desk.view.level, desk.screen.text) == (NORTHWIND, "Call Anna")
+    assert (desk.toft.texts("acme"), desk.toft.texts("northwind")) == ([], ["Call Anna"])
+    desk.window.save()
+    desk.answer()
+    assert [level for level, _ in desk.toft.captured] == ["northwind"]
+
+
+def test_the_draft_is_in_the_new_level_before_it_goes_from_the_one_before(desk):
+    desk.type("Call Anna")
+    desk.wait(1100)
+    desk.toft.did.clear()
+    desk.window.pick_number(3)
+    desk.answer()
+    assert [one for one in desk.toft.did if one[0] in ("keep", "drop")] == [
+        ("keep", "northwind"),
+        ("drop", "acme"),
+    ]
+
+
+def test_an_archived_level_is_refused_and_the_level_stays_as_it_was(desk):
+    desk.type("Call Anna")
+    desk.window.pick_number(4)
+    assert desk.view.level == ACME
+    assert desk.view.refused.code == "TENANT_ARCHIVED"
+    assert "goes to acme now" in desk.view.refused.hint
+    desk.window.save()
+    desk.answer()
+    assert [level for level, _ in desk.toft.captured] == ["acme"]
+
+
+def test_a_level_archived_meanwhile_is_refused_and_the_text_stays(desk):
+    desk.toft.refuses["capture"] = refused("TENANT_ARCHIVED")
+    desk.type("Call Anna")
+    desk.window.save()
+    desk.answer()
+    assert (desk.view.level.archived, desk.screen.text) == (True, "Call Anna")
+    del desk.toft.refuses["capture"]
+    desk.window.save()  # it knows by now, and does not ask
+    desk.answer()
+    assert (desk.toft.captured, desk.view.wrong.code) == ([], "TENANT_ARCHIVED")
+    desk.window.pick_number(1)
+    desk.window.save()
+    desk.answer()
+    assert [level for level, _ in desk.toft.captured] == ["personal"]
+
+
+def test_picking_a_level_while_one_is_sent_does_not_move_that_one(desk):
+    desk.type("One")
+    desk.window.save()
+    desk.window.pick_number(3)
+    desk.type("Two")
+    desk.window.save()
+    desk.answer()
+    assert [(level, one.text) for level, one in desk.toft.captured] == [
+        ("acme", "One"),
+        ("northwind", "Two"),
+    ]
+
+
+def test_one_that_is_refused_shows_the_level_that_it_was_sent_to(desk):
+    desk.toft.refuses["capture"] = refused("TITLE_TAKEN")
+    desk.type("One")
+    desk.window.save()
+    desk.window.pick_number(3)
+    desk.answer()
+    assert (desk.view.level, desk.screen.text) == (ACME, "One")
+
+
+def test_a_window_that_begins_in_an_archived_level_says_so_and_keeps_nothing_there():
+    desk = Desk(FakeToft(), OLDCO)
+    desk.answer()
+    assert desk.view.refused.code == "TENANT_ARCHIVED"
+    desk.type("One")
+    desk.window.save()
+    assert desk.view.wrong.code == "TENANT_ARCHIVED" and not desk.toft.captured
+
+
+# -- what was typed is kept ----------------------------------------------------------------------
+
+
+def test_what_is_typed_is_a_draft_within_two_seconds_while_one_types_on(desk):
+    for n in range(1, 21):
+        desk.type("x" * n)
+        desk.wait(100)
+    kept = desk.toft.texts("acme")
+    assert kept and len(kept[0]) >= 10
+    desk.wait(1100)
+    assert desk.toft.texts("acme") == ["x" * 20]
+
+
+def test_esc_closes_at_once_and_the_text_is_there_the_next_time(desk):
+    desk.type("Call Anna\nabout the lock")
+    desk.window.close()
+    assert not desk.screen.visible and not desk.screen.ended  # until it is kept
+    desk.answer()
+    assert desk.screen.ended
+    again = Desk(desk.toft)
+    again.answer()
+    assert again.screen.text == "Call Anna\nabout the lock"
+
+
+def test_a_text_that_was_left_says_from_when_and_can_be_emptied(toft):
+    typed_at = datetime(2026, 12, 23, 17, 52)
+    toft.drafts["acme"] = {"a": Thought(id="a", text="Compare", number=3, typed_at=typed_at)}
+    desk = Desk(toft)
+    desk.answer()
+    assert desk.view.still_here == "Still here from yesterday 17:52: it was not captured."
+    desk.window.empty()
+    desk.wait(1100)
+    assert (desk.toft.texts("acme"), desk.view.still_here) == ([], None)
+    assert desk.screen.before == "Compare"
+
+
+def test_what_is_typed_before_toft_is_ready_stays_and_the_other_waits_below(toft):
+    toft.drafts["acme"] = {"a": Thought(id="a", text="Compare", number=3)}
+    desk = Desk(toft)
+    desk.type("Call Anna")
+    desk.answer()
+    assert (desk.screen.text, desk.view.others) == ("Call Anna", "Not captured: “Compare”")
+    desk.window.open_left()
+    desk.wait(1100)
+    assert (desk.screen.text, desk.view.others) == ("Compare", "Not captured: “Call Anna”")
+    assert sorted(desk.toft.texts("acme")) == ["Call Anna", "Compare"]
+
+
+def test_one_left_in_another_level_is_named_with_it_and_opens_there(toft):
+    toft.drafts["northwind"] = {"a": Thought(id="a", text="Compare", number=3)}
+    desk = Desk(toft)
+    desk.answer()
+    assert desk.screen.text == "" and desk.view.level == ACME
+    assert desk.view.others == "Not captured in northwind: “Compare”"
+    desk.window.open_left()
+    assert (desk.view.level, desk.screen.text) == (NORTHWIND, "Compare")
+
+
+def test_a_draft_that_cant_be_written_is_said_and_esc_asks_once(desk):
+    desk.toft.refuses["keep"] = refused("DISK_FULL", "the disk is full")
+    desk.type("Call Anna")
+    desk.wait(1100)
+    assert "the disk is full" in desk.view.note
+    desk.window.close()
+    assert desk.screen.visible and desk.view.wrong.code == "DISK_FULL"
+    desk.window.close()
+    desk.answer()
+    assert desk.screen.ended
+
+
+def test_a_window_that_closed_before_it_knew_comes_back_with_the_text(desk):
+    desk.toft.refuses["keep"] = refused("DISK_FULL")
+    desk.type("Call Anna")
+    desk.window.close()
+    assert not desk.screen.visible
+    desk.answer()
+    assert (desk.screen.visible, desk.screen.ended) == (True, False)
+    assert (desk.screen.text, desk.view.wrong.code) == ("Call Anna", "DISK_FULL")
+    desk.window.close()
+    desk.answer()
+    assert desk.screen.ended
+
+
+def test_a_draft_is_tried_again_by_itself(desk):
+    desk.toft.refuses["keep"] = refused("CATALOG_BUSY")
+    desk.type("Call Anna")
+    desk.wait(1100)
+    del desk.toft.refuses["keep"]
+    desk.wait(5100)
+    assert desk.toft.texts("acme") == ["Call Anna"] and desk.view.note is None
+
+
+@pytest.mark.parametrize("why", ["password", "picture"])
+def test_esc_says_first_what_is_not_kept(desk, why):
+    if why == "password":
+        desk.toft.kept = Kept(whole=False)
+        desk.type("Call Anna\npassword=x")
+    else:
+        desk.window.take([PICTURE])
+        desk.type("The lock tree")
+    desk.wait(1100)
+    desk.window.close()
+    assert desk.screen.visible and "not kept when this closes" in desk.view.wrong.message
+    desk.window.close()
+    desk.answer()
+    assert desk.screen.ended
+
+
+def test_a_letter_after_that_and_it_asks_again(desk):
+    desk.window.take([PICTURE])
+    desk.window.close()
+    desk.type("more")
+    desk.window.close()
+    assert desk.screen.visible
+
+
+def test_a_draft_that_somebody_else_took_is_written_as_one_of_its_own(desk):
+    desk.type("Call Anna")
+    before = desk.window.thought.id
+    desk.toft.kept = Kept(ours=False)
+    desk.wait(1100)
+    desk.toft.kept = Kept()
+    assert desk.window.thought.id != before
+    desk.wait(1100)
+    assert desk.toft.drafts["acme"][desk.window.thought.id].text == "Call Anna"
+
+
+def test_the_window_waits_for_what_is_sent_and_comes_back_when_it_is_refused(desk):
+    desk.toft.refuses["capture"] = refused("TITLE_TAKEN")
+    desk.type("One")
+    desk.window.save()
+    desk.window.close()
+    assert not desk.screen.visible and not desk.screen.ended
+    desk.answer()
+    assert (desk.screen.visible, desk.screen.text, desk.screen.ended) == (True, "One", False)
+
+
+# -- its key again -------------------------------------------------------------------------------
+
+
+def test_a_second_press_brings_it_to_the_front_with_its_text_and_its_level(desk):
+    desk.type("Call Anna")
+    desk.window.pressed_again(NORTHWIND, desk.toft.levels())
+    assert (desk.screen.appeared, desk.screen.text, desk.view.level) == (1, "Call Anna", ACME)
+
+
+def test_with_nothing_in_it_it_begins_where_a_new_one_would(desk):
+    desk.window.pressed_again(NORTHWIND, desk.toft.levels())
+    assert desk.view.level == NORTHWIND
+
+
+def test_a_press_while_it_finishes_out_of_sight_shows_it_again(desk):
+    desk.type("Call Anna")
+    desk.window.close()
+    desk.window.pressed_again(PERSONAL, desk.toft.levels())
+    desk.answer()
+    assert (desk.screen.visible, desk.screen.ended, desk.screen.text) == (True, False, "Call Anna")
+
+
+# -- what a text is taken for --------------------------------------------------------------------
+
+
+def test_what_the_line_says_shows_as_chips_and_one_press_puts_it_back(desk):
+    fri = {"what": "day", "words": "fri", "value": "2026-12-25"}
+    desk.toft.line = Line("Call Anna", [fri], read_on="2026-12-24")
+    desk.window.pick_kind("task")
+    desk.type("Call Anna fri")
+    desk.wait(130)
+    assert desk.view.read == (("Due tomorrow", "fri"),)
+    assert desk.view.title == ("Title:", "Call Anna")
+    desk.window.put_back("fri")
+    assert (desk.view.read, desk.window.thought.keep) == ((), ("fri",))
+    desk.type("Call Anna friday")
+    assert desk.window.thought.keep == ()
+
+
+def test_an_answer_that_comes_late_says_nothing_of_what_was_typed_since(desk):
+    desk.toft.line = Line("Old", [{"what": "tag", "words": "#a", "value": "a"}])
+    desk.window.pick_kind("task")
+    desk.type("One #a")
+    desk.wait(130, answers=False)
+    desk.type("One two")
+    desk.answer(1)
+    assert desk.view.read == ()
+
+
+def test_a_web_address_alone_is_a_link_until_its_reader_says_otherwise(desk):
+    desk.type("https://docs.python.org")
+    assert (desk.view.kind, "so it is a link" in desk.view.took) == ("link", True)
+    desk.window.pick_kind("note")
+    assert (desk.view.kind, desk.view.took) == ("note", None)
+
+
+def test_a_paste_of_lines_is_one_thing(desk):
+    desk.type("One\ntwo\nthree", pasted=True)
+    assert desk.view.took == "3 lines, so it stays one note: the first line is its title."
+
+
+def test_a_line_for_the_log_names_the_log(desk):
+    desk.window.pick_kind("log")
+    desk.type("Restarted it")
+    assert (desk.view.to, desk.view.title) == (
+        "to today’s log of",
+        ("The line:", "14:05 Restarted it"),
+    )
+
+
+def test_a_picture_is_a_file_and_ctrl_z_takes_it_out(desk):
+    desk.window.take([PICTURE])
+    assert (desk.view.kind, desk.view.took) == (
+        "file",
+        "A picture, so it is a file now, named by its time.",
+    )
+    assert desk.window.undo() and desk.view.file is None
+    assert not desk.window.undo()  # now it is the text's own
+
+
+@pytest.mark.parametrize(
+    ("files", "folders", "code"),
+    [([PICTURE, PICTURE], 0, "ONE_FILE"), ([], 1, "NOT_A_FILE")],
+)
+def test_more_than_one_file_or_a_folder_is_refused(desk, files, folders, code):
+    desk.window.take(files, folders)
+    assert (desk.view.wrong.code, desk.view.file) == (code, None)
+
+
+def test_a_second_file_does_not_take_the_place_of_the_first(desk):
+    desk.window.take([PICTURE])
+    desk.window.take([File("b.csv", 1)])
+    assert (desk.view.wrong.code, desk.view.file) == ("ONE_FILE", PICTURE)
+
+
+def test_the_key_of_a_file_chooses_one_the_second_time(desk):
+    desk.window.pick_kind("file")
+    assert desk.screen.chooses == 0
+    desk.window.pick_kind("file")
+    assert desk.screen.chooses == 1
