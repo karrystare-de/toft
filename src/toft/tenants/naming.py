@@ -107,9 +107,9 @@ def _note_of(named: GivenName, live: list[Copy], theirs: Theirs) -> str:
     if named.made:
         lake = named.name.partition(".")[0]
         return (
-            f"{said}, which stays. The copy's first run makes one in personal's lake {lake}. If there "
-            f"is no such lake, make that first: toft --tenant {PERSONAL} storage create {lake} "
-            "--kind lake."
+            f"{said}, which stays. The copy's first run makes one in personal's lake {lake}. If "
+            f"there is no such lake, make that first: toft --tenant {PERSONAL} storage create "
+            f"{lake} --kind lake."
         )
     return (
         f"{said}, which stays. Personal has none of that name, so the copy won't run until it has."
