@@ -1,6 +1,7 @@
 """A process that restores a backup of tenant t and dies at a step: `python kill_at.py STEP NAME
-STORE`. Without a TEST_PASSPHRASE it leaves the secrets out. It opens a session as a command does; `STORE` is a file that stands in for the OS
-keyring, which outlives the process. Each step is the return of the function that does it."""
+STORE`. Without a TEST_PASSPHRASE it leaves the secrets out. It opens a session as a command does;
+`STORE` is a file that stands in for the OS keyring, which outlives the process. Each step is the
+return of the function that does it."""
 
 from __future__ import annotations
 

@@ -159,23 +159,25 @@ def not_there(level: Level, config: BackupConfig) -> tuple[Issue, ...]:
 
 
 def not_finished(level: Level) -> tuple[Issue, ...]:
-    """RESTORE_UNFINISHED: a restore ended before every secret and setting was back."""
+    """RESTORE_UNFINISHED: a restore ended before every secret and setting was back that was to
+    come back: one that left the secrets out waits for its settings alone."""
     left = level.unfinished()
     if left is None:
         return ()
     if level.has(left.backup):
         fix = f"Run it again, which puts them back: {left.command}"
     else:
+        look = "toft vault doctor names each profile whose secret is missing, and how to set it"
+        if not left.secrets:
+            look = f"toft tenant settings {level.name} shows the settings as they are"
         fix = (
-            "Its backup is gone. toft vault doctor names each profile whose secret is missing, and "
-            "how to set it. A restore of any other backup (toft backup list) that ends well ends "
-            "this too."
+            f"Its backup is gone. {look}. A restore of any other backup (toft backup list) that "
+            "ends well ends this too."
         )
     return (
         Issue(
             "RESTORE_UNFINISHED",
-            "the last restore ended before the level's secrets were all back in the keyring, and "
-            "its settings in the tenant list",
+            f"the last restore ended before the level's {left.waits_for} were all back",
             fix,
         ),
     )

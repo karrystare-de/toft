@@ -4,14 +4,16 @@ no secret is copied, written over or deleted, and the way back to the level as i
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 from contextlib import closing
 
 import pytest
 
-from toft.contracts import Status
+from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.testing import MemorySecrets, add_profile
+from toft_backup import restoring
 
 from .conftest import (
     PASSPHRASE,
@@ -196,6 +198,26 @@ def test_no_secret_and_no_name_of_one_is_in_history(filled, name, secrets):
     data = b"".join(p.read_bytes() for p in (level() / "catalogs").glob("runs.sqlite*"))
     for text in (SECRET, "the crm's"):
         assert text.encode() not in data and text not in str(done) + json.dumps(done.to_dict())
+
+
+def test_settings_that_could_not_be_put_back_are_all_that_it_waits_for(filled, name, monkeypatch):
+    """Whoever does it again is not asked for a passphrase, and one whose backup is gone since is
+    told of the settings alone."""
+    refused = Issue("CATALOG_BUSY", "the tenant list is locked", "Try again.")
+
+    def fails(self, checked):
+        return (), restoring._again([refused], checked)
+
+    monkeypatch.setattr(restoring.Restore, "put_settings_back", fails)
+    done = without(filled, name)
+    assert done.status is Status.PARTIAL
+    (error,) = done.errors
+    assert f"to put the settings back too: toft backup restore {name} {WAY}" in error.hint
+    (left,) = filled.dispatch("backup.doctor").warnings
+    assert left.code == "RESTORE_UNFINISHED" and "secret" not in left.message
+    shutil.rmtree(place() / name)
+    (left, _) = filled.dispatch("backup.doctor").warnings
+    assert "toft tenant settings t" in left.hint and "vault" not in left.hint
 
 
 # -- it is asked for, never a fallback ------------------------------------------------------------
