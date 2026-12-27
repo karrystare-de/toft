@@ -15,7 +15,7 @@ or is done (`REVIEWED`), but no daily log and no weekly review: that time is ove
 as they were.
 
 **`docs.tick_question` ticks the question that was seen, or none**: it is told by what it says and
-where it stands, not by the number of its line."""
+where it stands, not by the number of its line, nor by what is ticked beside it or under it."""
 
 from __future__ import annotations
 
@@ -217,7 +217,7 @@ def lines_of(about: Report, asks: Asks) -> list[Report]:
             "kind": kind_of(about["kind"]).name,
             "updated_at": about["updated_at"],
             "id": about["id"],
-            "key": one.key,
+            "key": one.seen,
         }
         for one, more in asks.open[:QUESTIONS_SHOWN]
     ]
@@ -388,7 +388,7 @@ class TickQuestion(DocsChange):
             ticked[:] = [
                 one
                 for one, _ in asked_in(now.text).open
-                if (one.line == p.line if p.key is None else one.key == p.key)
+                if (one.line == p.line if p.key is None else one.seen == p.key)
             ][:1]
             done = tick_all(now.text, ticked[0].key) if ticked else None
             if done is None:

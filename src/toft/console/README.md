@@ -74,13 +74,18 @@ address for good, stop the console and delete `console.json`.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
   - *It looks deeper than names*, a moment after you stop typing (from two letters on): into the SQL of
     saved queries, into tasks (title and description, those left to do first) and into the columns of lake tables,
-    with a table's name before a column too (`orders.customer_id`), and as you copy it out of SQL (`"customer_id",`).
+    with a table's name or its alias before a column too (`orders.customer_id`, `o.customer_id`), and as you copy it
+    out of SQL (`"customer_id",`). A whole condition finds the tables by its names, without its values
+    (`o.customer_id = 1`).
     Each match shows where it was found: the
     line of the SQL with its number, the words of the task, the column with its type. These stand under all the
     rest, up to four of each, and one that comes late goes under what is there, so no line moves
     under your hand. A place that can't be looked into, as when its search index was damaged, is named with how
     to mend it, and the others show. An edit of a query that you did not save is not looked into. At most 500,000
-    columns are kept: past that it says how many tables were not looked into.
+    columns are kept: past that it says how many tables were not looked into. A table that was just written is
+    found within 2 seconds; with thousands of tables, or on a slow disk, it can take up to 30, and as long as it
+    isn't found a line says as of when the tables are known. One that toft did not write is found by its name as
+    well: it says "no artifact", and opens on its page under Lakes.
   - *When nothing matches*, what is called nearly so is offered, for three letters or more. Only the arrows
     pick one, never `Enter` by itself.
   - *It begins things in plain words*: New task, New note, New document, New design, New query, New initiative,
@@ -88,10 +93,10 @@ address for good, stop the console and delete `console.json`.
     shows all that are new, and other words find them too (`upload`, `journal`). What you would say for one marks
     it, in any order and number: `new tasks`, `tasks new`, `add a document`, `to do`, `notes`; an operation's own
     name, such as `docs.new`, stays the operation. Each opens the page and the form that its button opens (a note:
-    quick capture), and nothing is made or run before you say so there. In an archived level the line says why it
-    can't be.
-  - *On this page* has the buttons of the page you are on, or of the side that has the focus: the same that
-    F1 lists, by their words (`versions`, `copy link`). One that is called just what you type comes before the
+    quick capture), and nothing is made or run before you say so there. `Esc` in that form brings you back to
+    where you pressed `Ctrl`+`K`. In an archived level it says once, over them, why they can't be.
+  - *On this page* has what the page you are on can do, or the side that has the focus: its buttons, and its keys
+    that no button shows, as F1 lists them, by their words (`versions`, `copy link`, `to the filter`). One that is called just what you type comes before the
     operations of that word. `Enter` presses one. What ends or replaces something,
     and Run, only gets the focus on its button, so that you see it before you press it.
   - *The last line is a new note* with what you typed. Once everything was looked into, the arrow up gets
@@ -112,11 +117,16 @@ address for good, stop the console and delete `console.json`.
   tác" before "Đồi chè"); here, what is called so is before the documents that say it, each in that order.
   A filter keeps the order of its list. A sign between the words, such as the dash of a title you pasted,
   asks for nothing.
+- **A field of one line** takes several lines that you paste as one: a space stands where a line ended,
+  and a comma in a list of tags. The page says how many lines it was, and `Ctrl`+`Z` in the field takes it
+  back. A param of a call and a secret keep their lines.
 - **Search and commands** (screen 4) is the same on a page of its own, with filters. It shows the
   best 200 matches, then as many each of the SQL, the tasks and the columns with the line that matched, and
   its filters say how many each leaves (`35+`: that many or more, when there are more than were counted). A table
-  that toft did not write has no tags and no day here, so such a filter leaves it out, and the page says so. A query, a task and a table have no kind and no stage, so none of them
-  stands there while one of those is picked; the page says so. What you type to look for something is in
+  that toft did not write is found by its name and by its columns, and says that it has no artifact: so it
+  has no tags and no day, a filter by one of these leaves it out, and the page says so. A query, a task and
+  a table have no kind and no stage, so none of them stands there while one of those is picked; the page
+  says so. What you type to look for something is in
   no address, here and on every other screen, as it may be words of a text that is yours alone. It
   is kept with the page's step in the browser's history, so back, forward and a reload find it
   again, and a bookmark opens the page without it. The filters you pick are in the address.
@@ -237,8 +247,8 @@ address for good, stop the console and delete `console.json`.
     captures are sorted at Personal. Global shows how many wait in each level.
 - **Tasks** (screen 6) starts with what is late or due today, beside what waits on others, sorted by the
   day to ask for it again. Once that day has come, the task stands in Next too, as **Chase: WHO**, and once
-  it has passed the task says since when it is **to chase**, wherever another says how late it is. Under it
-  is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
+  it has passed the task says since when it is **to chase**, wherever another says how late it is. The
+  filter **Today** leaves such a task out, as others have it to do. Under it is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
   change its status; by keyboard `Space` picks it up, the arrows move it, `Space` sets it down and
   `Esc` puts it back. A card set down on Waiting asks what it waits for. In the list, tick several
   tasks and give them one status, day or priority, and see what would change first. One that somebody
@@ -249,7 +259,8 @@ address for good, stop the console and delete `console.json`.
   By keyboard, `Alt`+`F` goes to the first of what is late or due today. There `Space` marks a task done,
   **Tomorrow** (`Alt`+`O`) moves it and **Day…** (`Alt`+`G`) asks for another day. Each leaves an
   **Undo**, and the next task has the focus. For half a second that one takes none of these keys, so
-  pressing twice changes one task, and `↓` stays on it: the step was taken already. A key that is held
+  pressing twice changes one task, and `↓` stays on it: the step was taken already. `Space`, `↓`, `Space`
+  marks two done, however quick. A key that is held
   changes one task too. A task that is still due after you gave it a day keeps the focus: there an `Enter`
   too many opens its page.
 - **A task's page** has its status, day, priority, repeat rule, description, subtasks, tags, links
@@ -723,7 +734,9 @@ address for good, stop the console and delete `console.json`.
 - **The Scratch page** is what Queries (screen 21) opens with: SQL that has no name yet, "how many orders
   today?" for one. Each level has one, on its first tab. Pick what it runs on (`Alt`+`P`): a profile, or
   **The lakes**, whose tables are named `LAKE.TABLE`. Type, and press `Ctrl`+`Enter`: the statement at
-  the cursor runs, and its rows stand below. The box has every key of a query's (below).
+  the cursor runs, and its rows stand below. The box has every key of a query's (below). On the lakes
+  an older version is a table of its own, in quotes: `select * from sales."orders@3"`
+  ([dataset](../../../plugins/dataset/README.md)).
   - **It only reads.** Anything else is `READ_ONLY_SQL`, which says what changes data instead. On the
     lakes that is `dataset.write`, and a button opens its form. A statement that shows that it changes
     something is refused before anything is asked. What a function does its text does not show: there
@@ -746,6 +759,9 @@ address for good, stop the console and delete `console.json`.
     the one it ran on. **Undo** takes it out again.
     History keeps a text without the passwords in it, so one that held any stands there but can't be
     put back: it is another text now.
+  - **A table's page puts a statement here too:** **Query it** and **Read these rows** (see Lakes). It
+    goes to the end of the box, and what stood there stays; one that is there already is gone to. The
+    page is on the lakes then, and says what it was on before. **Undo** takes both back.
   - **When you leave** by the menu, a tab or another level, the cursor closes, and the page says so and
     that production asks again. The text is there when you come back, the rows are not.
 - **Saved queries** are the second tab: the level's queries, and personal's beside them, read-only in a
@@ -889,6 +905,21 @@ address for good, stop the console and delete `console.json`.
   version and how many rows broke each rule, and never a value.
 - **A table's rows** come 50 at a time, when you press **Read the first 50 rows** (`Ctrl`+`Enter`): that
   is a run, as every fetch is. They come from a cursor, as a query's do.
+- **A table in SQL.** **Query it** (`Alt`+`P`) opens the Scratch page with `select * from sales.orders`
+  at the end of what you have there. It does not run: change it first, or press `Ctrl`+`Enter`. In
+  **History**, **Read these rows** beside an older version does the same with that version, and shows
+  its rows, as that is what you asked for: the statement above them says which version they are of. A
+  version whose files a vacuum took says so in place of the button. In **Contract**, **Query them**
+  beside a rule that rows broke puts the statement there that finds all of them, in the version that was
+  checked, whatever is written meanwhile; it does not run it. An `sql` rule that looks at the clock
+  (`current_date`) finds what breaks it at the moment you run it. The statement has the rule's values in it,
+  and once you run it run history keeps it, as any SQL you type. A rule about the table as a whole
+  (`row_count`, `columns`) has none. **The refused write** has a column of its own there: it counts the
+  rows as that write would have left them, for an append the table's own too. The column beside it says
+  how many of those are in the table, once a write or a check tested it, and has the button. A table of
+  personal's has none of these in a tenant, where a statement reads the tenant's own lakes: open it in
+  Personal. Nor has a table of an archived lake, or a rule that looks into one, as SQL reads the active
+  lakes alone: **History** names the command that reads an older version there.
 - **Pipelines** (screen 22) lists the level's pipelines, and personal's beside them, read-only in a
   tenant: the latest revision, how the last run went and the ones before it, and the tables each writes.
   What failed is first, and the newest of those stands above the list with why. The filter
@@ -1026,6 +1057,8 @@ address for good, stop the console and delete `console.json`.
 - **Undo** (`Ctrl`+`Z`) takes back the last change, also when its notice has gone, and says which.
   Again takes back the one before, up to ten and for an hour. In a field `Ctrl`+`Z` is the field's own, as
   in any program. `Alt`+`Z` does the same outside a field, and in one only while a notice offers it.
+  On a Mac toft's keys are the same, with the control key. A field's own is `Cmd`+`Z` there, and the
+  editors of a text and of SQL take both.
   - *Which changes:* in a level all of that level's that were made in the console, by any tab and before
     a reload too, and what this tab changed anywhere. In another level, and in Global, only what this tab
     changed; the notice then says which operation, in which level and when, and no name. What a terminal
@@ -1450,7 +1483,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/sessions` | `sessions.list` |
 | `POST …/sessions/TOKEN/finish` | `sessions.finish` |
 | `GET …/search`, `…/search/matches` | `artifacts.search` and `docs.search`: the matches of both, each once; how many, up to 100, with those of SQL and tasks |
-| `GET …/search/sql`, `…/search/tasks`, `…/search/columns` | `query.search`, `work.search` and `dataset.columns`: each match with its line. The filters are asked of `artifacts.find` first. The console keeps the tables' columns in its memory only, 500,000 at most (`COLUMNS_NOT_KEPT` says what is not looked into), and looks for what changed after 30 s. Each is asked on its own, so a slow one holds nobody up. They record no run |
+| `GET …/search/sql`, `…/search/tasks`, `…/search/columns` | `query.search`, `work.search` and `dataset.columns`: each match with its line. The filters are asked of `artifacts.find` first. The console keeps the tables' columns in its memory only, 500,000 at most (`COLUMNS_NOT_KEPT` says what is not looked into), and looks for what changed 2 s after the last look, or later where a look costs more (30 s at most). Each is asked on its own, so a slow one holds nobody up. They record no run |
 | `GET …/search/closest` | `artifacts.names`: up to two that are called nearly so |
 | `GET …/artifacts`, `…/artifacts/counts` | `artifacts.find`, `artifacts.counts` |
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
@@ -1552,7 +1585,8 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/lakes`, `…/lakes/count` | `storage.list`, `dataset.tables`: the lakes with their tables' names, and personal's; how many, for Global |
 | `POST …/lakes/facts` | `dataset.facts`: what the list says of up to 500 tables, only of those that changed since their `marks`. It reads, and is no run |
 | `GET …/lakes/last` | `runs.latest`: the last write of each table by the table's id (`writes`), or by the name it was given when it kept no id (`named`), and the last check of each contract at a version (`checks`), each with how the rules went |
-| `GET …/lakes/table/TABLE` | `dataset.show`; with its `mark`, nothing while the table is as it was. Personal's is `personal:TABLE` |
+| `GET …/lakes/table/TABLE` | `dataset.show`; with its `mark`, nothing while the table is as it was. Either way `archived_lakes`, which no statement reads (`storage.list`). Personal's is `personal:TABLE` |
+| `GET …/lakes/table/TABLE/rule` | `dataset.rule_query`: the statement that finds the rows that break the rule at `place` of the contract at a version (`checked_as`). It reads no row, and is no run |
 | `GET …/lakes/table/TABLE/history`, `…/links` | `dataset.history`, with who made each version (`runs.makers`); `artifacts.graph` |
 | `POST …/lakes/table/TABLE/note`, `…/contract` | `dataset.annotate`, in the place of the note that was read (`was`); `dataset.contract`, of the contract that was (`replaces`): to clear it, or to put rules back as they were (`put_back`) |
 | `POST …/lakes/table/TABLE/job/summary`, `…/job/check` | `dataset.stats`, `dataset.check`, each a started job; `of` is what the page shows, and one that runs for a page that shows the same is that one; a `GET` says why an archived tenant can't start it (`runtimes.explain`) |

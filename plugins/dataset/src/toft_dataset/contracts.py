@@ -22,6 +22,7 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import holds_unmistakable_credential
+from toft.core.rules import refuse_not_finite
 from toft.dispatch import Handler, Outcome, Request
 from toft_dataset import locking, refs
 from toft_dataset.catalog import Change, DatasetCatalog, Key, contract_unreadable, key_of
@@ -144,6 +145,7 @@ class Contract(DatasetHandler):
             )
         if not old:
             refuse_constant(rules, lambda: column_names(found))
+            refuse_not_finite(rules)
         if len(json.dumps(rules).encode()) > MAX_RULES_BYTES:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,

@@ -39,8 +39,8 @@ it('lists every design with its stage, its initiative, its project, its baseline
   expect(lines(page, 'tbody tr').map((said) => said?.replace(/\d+ h ago$/, ''))).toEqual([
     'Lake layoutdata modelcapturednonenone yetnone yet0 of /10 ticked',
     'Orders <b>extract</b>data pipelinedesignednoneorders-lakev2 · 22 Dec1 of /13 ticked',
-    'Personalread-only hereWatermarkssystem · Personal, read-onlycapturednonenone yetnone yet1 of /12 ticked',
-    'Personalread-only hereRefundssystem · Personal, read-onlycapturednonenone yetnone yet0 of /12 ticked',
+    'Personal read-only here Watermarkssystem · Personal, read-onlycapturednonenone yetnone yet1 of /12 ticked',
+    'Personal read-only here Refundssystem · Personal, read-onlycapturednonenone yetnone yet0 of /12 ticked',
     'Refunds at Contososystemcapturednonenone yetnone yet0 of /12 ticked',
     'Billing on ORA7systemcapturedMove <b>billing</b>none yetnone yet0 of /12 ticked',
   ])

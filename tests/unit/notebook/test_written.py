@@ -198,3 +198,38 @@ def test_a_jupyterlab_that_gives_no_answer_may_have_it_open(maker, scope, lab):
     assert "no answer" in error.message
     ok(maker.dispatch("notebook.trash", notebook="orders.ipynb", while_open=True))
     assert not (scope / "orders.ipynb").exists()
+
+
+@pytest.mark.parametrize(
+    ("operation", "params"),
+    [
+        ("notebook.start", {}),
+        ("notebook.open", {}),
+        ("notebook.open", {"vscode": True}),
+        ("maker.ask", {"path": "orders.ipynb"}),
+    ],
+    ids=["start", "open", "vscode", "write"],
+)
+def test_the_first_use_tells_that_the_folders_scope_has_no_artifact(
+    maker, lab, code, scope, monkeypatch, operation, params
+):
+    """The folder is made and used all the same; only here is it said that nothing knows of it."""
+    (cls,) = [one for one in ARTIFACTS.handlers if one.name == "artifacts.register"]
+    turns = iter([True])  # the scope is registered first, before any notebook
+
+    def busy() -> None:
+        if next(turns, False):
+            raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "it is busy", "Try again.")
+
+    act_before(monkeypatch, cls, "on_handle", busy)
+    done = maker.dispatch(operation, **params)
+    ok(done)
+    assert scope.is_dir()
+    (said,) = done.warnings
+    assert said.code == "ARTIFACT_MISSING" and "CATALOG_BUSY" in said.message
+    assert "scope notebooks" in said.message and "toft artifacts doctor --repair" in said.hint
+    again = maker.dispatch(
+        operation, **(params | {"path": "b.ipynb"} if "path" in params else params)
+    )
+    ok(again)
+    assert again.warnings == ()  # its folder is there by now

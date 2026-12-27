@@ -188,7 +188,7 @@ const moved = computed(() => going.value.some((row) => row.move))
           <label class="stack of-file grow"><span class="muted">Source · {{ forAll }}</span>
             <input v-model="source" class="line" type="text" maxlength="1000" autocomplete="one-time-code" form="nowhere" aria-label="Source" placeholder="An address, or who sent it"></label>
           <label class="stack of-file grow"><span class="muted">Tags, with commas between · {{ forAll }}</span>
-            <input v-model="tags" class="line" type="text" maxlength="1000" autocomplete="one-time-code" form="nowhere" aria-label="Tags" placeholder="lake, meetings"></label>
+            <input v-model="tags" class="line" type="text" maxlength="1000" data-between=", " autocomplete="one-time-code" form="nowhere" aria-label="Tags" placeholder="lake, meetings"></label>
         </div>
         <div v-if="command" class="command">
           <span class="grow"><TypedCommand :command="command" /></span>

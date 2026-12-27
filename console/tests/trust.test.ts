@@ -13,7 +13,7 @@ const TESTED = { ...RULES, tested: true }
 const HOUR = 3600
 const run = (more: Partial<Write> = {}): Write => ({
   run_id: 'W', operation: 'dataset.write', status: 'failed', started_at: at('15:00:00'), finished_at: at('15:00:09'),
-  opened_by: 'notebook', parent_operation: null, broken: null, contract_id: null, refused: false, ...more,
+  opened_by: 'notebook', parent_operation: null, broken: null, contract_id: null, mode: 'append', refused: false, ...more,
 })
 const written = (write: Partial<Write>): Partial<Last> => ({ writes: { 'L/orders': run(write) } })
 const named = (write: Partial<Write>): Partial<Last> => ({ named: { 'sales.orders': run(write) } })

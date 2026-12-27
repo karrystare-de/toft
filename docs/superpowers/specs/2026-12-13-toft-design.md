@@ -4552,6 +4552,35 @@ statement (`identified by tiger` alone) reads as English, and stays. A value it 
 (`WHERE customer = 'ACME'`) is kept with it. What the run keeps of a refusal is toft's own: the
 line, the column and the name that is wrong, and none of DuckDB's words *(ticket 121)*.
 
+**An older version is a part of the table's name *(ticket 124)*:** `sales."orders@3"`, a view that
+is made only when a query names it. What a person must never get is the newest version for one they
+named. Two ways were tried:
+
+| | A: `sales."orders@3"` | B: `sales.orders AT (VERSION => 3)`, DuckDB's own clause |
+|---|---|---|
+| Runs as it is written | yes: a view of that name | no: DuckDB refuses the clause for a view, so toft would have to change the text, and the lines and words of a refusal would be of another text |
+| In the CLI, Python, run history | the name `fetch-all sales.orders@3` has, but for the quotes | a second way to write it |
+| Mistaken | another name is no table: refused | a clause that is lost in the change reads the newest |
+| In a longer query | a name, wherever a table stands | after the table's short name: `sales.orders o AT (VERSION => 3)` |
+
+A won. No table's own name can hold an `@` (`is_table_name`), so the names never meet. Which
+versions a query names is read from the query as DuckDB parses it (`toft.core.sql.tables_read`),
+not from its text: a string, a comment, a column and a `WITH` of that name open nothing. Only the
+named ones are opened, so a table's 10,000 versions cost nothing, and they are opened first: one
+that can't be read refuses the query (`TABLE_VERSION_NOT_FOUND`, `TABLE_UNREADABLE`,
+`TABLE_VERSION_INVALID`) at the place that names it, before another table is opened. It is no
+`TABLE_SKIPPED`, which is for the tables that no query named. `sales.orders@3` without its
+quotes, `"sales.orders@3"` and `AT (...)` are refused, with the name to write in the hint. The
+newest version of a table is looked up once for a query, and the report's `versions` has the
+older ones as `sales.orders@3`. The level is the strictest active lake's, as without a version.
+
+*Measured (5 million rows of 3 columns, two versions):* a statement over an older version costs what
+one over the newest does: the first 10,000 rows after 0.2 s, a hundred such batches in 0.3 s, with
+about 100 MB more held than before. An `EXCEPT` of two versions had its first rows after 0.8 s, a sort
+of one after 0.5 s and a join of the two after 0.3 s, and held 450 to 650 MB: DuckDB's own work, up to
+its limit. Past that it spills into the call's temp scope (`temp/scopes/<id>/duckdb/`), which is gone
+with the last batch, a close or Ctrl+C. The table's files are the same before and after.
+
 ### Settled when it was built (Task 18a)
 
 The plugin, its packaging and `dataset.write`, with reads, `show` and `history`. Task 18b
@@ -4925,8 +4954,10 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
   sandbox runs DuckDB's built-in functions only; an unknown column points to
   `toft dataset show`. A sandbox refusal is `SQL_SANDBOX_REFUSED`
   (PERMISSION); anything but one `SELECT` is `READ_ONLY_SQL`.
-- **The report** is `versions`: each view's `alias.table` and the version it read. The rows
-  stream from DuckDB's Arrow reader in batches of the module's `fetch_size`; `max_rows`,
+- **The report** is `versions`: each view's `alias.table` and the version it read. `read` is a short
+  text of those the statement names, `sales.orders@2 (the newest then), sales.orders@1`: a level may
+  have a thousand tables, and run history keeps short texts only. An open cursor has the report as
+  well (`FetchHandler.reports_at_once`). The rows stream from DuckDB's Arrow reader in batches of the module's `fetch_size`; `max_rows`,
   `fetch_one` and a cursor work as for a table.
 - **A result may show the call's temp path.** `current_setting('temp_directory')` and
   `duckdb_settings()` are ordinary SELECTs, so a query can return the call's spill folder
@@ -4953,6 +4984,8 @@ The expression language and the rule engine in `toft.core`.
 - **`compile_rule(rule, now, *, view, columns, views)`** returns a `Query(sql, binds, kind)` for
   all ten types: `rows` (the SQL selects violating rows), `count` (`row_count`) or `schema`
   (`columns`: no SQL). `view` is a view name, quoted by the compiler.
+- **`statement(con, place, rule, now, *, rows, others, views)`** returns the same query as a person can
+  run it: the values in its text, the tables by the names given *(ticket 124; see "The Lakes screen")*.
 - **`evaluate(con, view, rules, now, *, sample, views, unable=None)`** returns `Verdict`s (`rule`, `type`,
   `name`, `level`, `passed`, `violations`, `sample`; `to_dict()`), and an optional `detail`
   (left out of `to_dict()` when empty): a failed `row_count` counts as 1
@@ -8707,19 +8740,34 @@ marked line says, and who types a name gets what they got before.
   shows when it is picked, with a + where it was counted in the first of more. A table that toft did not write
   has no artifact, so no tag and no day: the page says that it is left out by such a filter.
 - **Columns** are read from a table's own files, not from a copy in the catalog, which a write from elsewhere
-  would leave behind. The console keeps them in its memory, looks for what changed once that is 30 s old, and
-  the heading says as of when it is. The first look after a start reads every table, some 15 ms each; it begins
+  would leave behind. The console keeps them in its memory and looks for what changed since, 2 s after the last look
+  at the earliest: one costs 0.15 s for 300 tables that nobody wrote, and 0.8 s for 2,000. Where it costs more than
+  a fifth of a second, ten times as long goes by before the next one, 30 s at most. The heading says as of when it
+  is, and where no table was found a line says so as soon as that is a while ago, as a table that was written since
+  is not found yet. The first look after a start reads every table, some 15 ms each; it begins
   as the box opens, and the box says how far it is. At most 500,000 columns are kept, some 80 MB: a level that nobody
   asked of for a minute gives its room to the one that is looked at, and of one that is larger by itself the box
   says how many tables were not looked into.
+- **What stands before a dot** (`orders.customer_id`) is the table's name when a table with that column is called so:
+  the others are left out. Else it is taken for an alias, as `o` is, and says nothing: every table is found with a
+  column that starts so. The server says which words a table was found by, and those alone are marked.
+- **A condition** copied out of a query (`o.customer_id = 1`, `region in ('north')`, `paid is null`) finds the tables
+  by its names alone: its values, binds, functions and SQL's own words are left out, before anything is looked for.
+  Its names may be of two tables, so it finds those that hold the most of them, of each alias apart.
+- **A table that toft did not write** has no artifact, so nothing else knows it by its name: it is found among the
+  tables by that alone, before those with such a column, says "no artifact" and its first columns, and opens on its
+  page under Lakes, as any table does.
 - **Called nearly so** is offered only when nothing at all matches, at most two, and never marked by itself.
 - **The acts** are one table (`console/src/begins.ts`). Each goes to its page's address and presses that page's own
   button as soon as it can be pressed, so a form is the same from here as from there, and nothing is made by the
-  Enter that picked it. Letters typed on the way are for the form; Esc, a click or another key gives it up. In an
-  archived level a line says why it can't be done; Global has New tenant and New note alone. New note goes to no
-  page: it opens quick capture.
-- **On this page** has the buttons that F1 lists for the side with the focus, in their own words, and leaves out
-  one that can't be pressed now, as F1 does. One that is called just what was typed (`versions`, `move to trash`)
+  Enter that picked it. Letters typed on the way are for the form; Esc, a click or another key gives it up. Who
+  leaves the form by Esc or its Cancel is back where Ctrl+K was opened, one step back in the history, as its page
+  was only the way there; what is made in it stays in sight. In a tab or beside the page it stays: its reader asked
+  for that. In an archived level the group's head says once why none of them can be done; Global has New tenant and
+  New note alone. New note goes to no page: it opens quick capture.
+- **On this page** has what F1 lists for the side with the focus, in the same words: its buttons, but for one that
+  can't be pressed now, and its keys that no button shows ("To the filter", "Show the list"). Only what answers
+  something that is open is not there, nor what a row, a text or a log does with a key of its own. One that is called just what was typed (`versions`, `move to trash`)
   stands before the operations that have the word in their name; what comes to a page that still loads stands
   under the others. Before anything is typed only the arrows mark one, and
   an Enter from before they were seen does none. What ends or replaces something, and Run, gets the focus and
@@ -9159,8 +9207,13 @@ once the owner has turned to something else.
   is a session that keeps no record, so nothing of the archived tenant changes by it.
 - **Cancel** stops a batch that is on its way, the first one too, as Ctrl-C in a terminal does:
   `Session.interrupt()` makes the wait for the worker end in another thread, the worker is
-  killed, and the run is recorded as cancelled. It is for a session that has no other use, as
-  every later runtime call of it ends too, and its `close()` drops the cursors still open.
+  killed, and the run is recorded as cancelled. A query over the lakes runs in the console's own
+  process: DuckDB is told to stop, also while it opens the tables and between two batches, and what
+  it spilled goes *(call, ticket 124)*. `toft.core.interrupts.stopped_by` gives a call the event of
+  its Dispatcher, and whatever waits in another thread looks at it (`stop_if_told`), but for what is
+  `unbroken`: what no Ctrl-C cuts in two, no Cancel does. DuckDB is told within a twentieth of a second,
+  and ends when it looks: mostly within a second, and a join of four billion pairs took it 2 to 6. It is for a session that has no other use,
+  as every later runtime call or query of it ends too, and its `close()` drops the cursors still open.
   *(Call.)* Rejected: `runs.cancel`, which ends jobs and a cursor is none; raising in the thread from outside (`PyThreadState_SetAsyncExc`), which may
   land in the middle of the record's own writes.
 - **A close has 30 seconds.** A worker that does not answer it (a server that hangs, a process that
@@ -9249,7 +9302,8 @@ kept with it, never a value.
   the lakes. A profile that turns production while the page is open is seen as that within 15 seconds; its
   next run asks at once, as the server looks at the vault for each. The answer to a run says what the
   profile is now, and the page goes by that: the pill, the band, the question and the line over the rows.
-- **The page names what runs.** The button and the line over the rows say which statement it is. In a
+- **The page names what runs.** The button and the line over the rows say which statement it is, and over
+  rows of the lakes the line says which version of each table they are of *(ticket 124)*. In a
   text of more than 100,000 letters the box does not read the statements at each step of the cursor. The
   button says "Run" alone then, until the cursor has stood still for 0.3 s; what runs is read as it is
   pressed, and the rows have its name.
@@ -9259,6 +9313,21 @@ kept with it, never a value.
   They are walked as every list is, but Enter puts the text in the box where it opens a link elsewhere: a
   row here has no link *(call)*.
 - **The lakes** ask no question: they are the level's own files, and nothing on this page changes them.
+- **A statement from a table's page *(ticket 124)*.** "Query it", "Read these rows" of an older version, and
+  "Query them" of the rows that break a rule open this page with a statement. It is handed over in the page's memory alone, so it stands in no address,
+  no storage of the browser and no log, and only for the Scratch page of that level that opens next.
+  - **Nothing that stood in the box goes.** The page waits until the console has said what was typed there,
+    by this tab or another, and puts the statement at the end as one of its own. Where the text ends in a
+    quote or a comment that never ends, all that follows would be a part of that, so the statement goes to
+    the start. One that stands there already is gone to, and not put twice; a comment around it does
+    not count. While the console can't say what was typed, the page says that the statement waits.
+  - **The box is on the lakes then** *(call)*, and the notice says what it was on before: a statement over
+    the lakes that runs on a profile would read another table of that name. Undo takes back both.
+  - **"Query it" and "Query them" never run by themselves.** "Read these rows" does *(call)*: its rows are what was asked for,
+    the lakes have no question and only read. What runs then is that statement or none: the page looks
+    whether it is what the cursor stands in.
+  - In an archived tenant it is on the page alone, as all that is typed there is. Personal's table has
+    neither in a tenant, as a statement reads the lakes of its own level: the button says so.
 - **Its own keys:** Alt+P goes to what it runs on, Alt+W asks about production again from now on, and
   Alt+G opens the form of the operation that changes a lake. The approved board had Alt+T for the second,
   which is "try again" on every page *(call)*.
@@ -9355,9 +9424,65 @@ kept with it, never a value.
   again by the code that has its rows. An answer gives them apart from its report (`broken`), as the
   texts of a grid, so an id of more than 15 digits stays right, and each has its secrets hidden before
   it is cut.
+- **The statement that finds the rows that break a rule *(ticket 124)*.** The report of a check has some
+  of those rows, and only the page that asked for it has the report. So a rule that broke has "Query them"
+  in the contract's table, which puts the SELECT that finds them all on the Scratch page, as "Query it"
+  does, and does not run it. `dataset.rule_query`, a hidden read, writes it.
+  - **It is the check's own query** (`toft.core.rules.statement`): one place makes both, and in the
+    statement each value stands in the text where the check binds it. A number with a point is written with
+    an exponent (`1.25e0`), as DuckDB would read `1.25` as a DECIMAL, which compares otherwise. A `unique`
+    rule so gives each value that is there more than once, and how often, and `freshness` the newest one:
+    what the check counts, and the comment above says it. A `sql` rule stands in the statement as it is,
+    over a WITH for `data` and for the other tables that it reads. One that names `data` twice makes DuckDB
+    hold the table for the statement, where the check's view does not (5 million rows: 590 MB for 32 MB);
+    `NOT MATERIALIZED` changes nothing in DuckDB 2.0.1 (597 MB), and to write the table's name into the
+    rule's own text could make another rule of it. What is over DuckDB's limit it spills. A test checks each kind of rule over
+    nulls, NaN, empty texts, numbers a FLOAT or a DOUBLE rounds, the edges of a day and Vietnamese letters
+    in one part and in two, writes the table again, and holds the rows of each statement against those of
+    the verdict; another does so with the verdicts of an overwrite, an append and a merge. A `sql` rule
+    that looks at the clock (`current_date`) finds what breaks it when the statement runs.
+  - **It names the version that was checked,** so what is written meanwhile changes nothing. The page
+    asks with `checked_as`, which is a contract at a version: when either is another, there is no statement
+    (`CONTRACT_REPLACED`), and the page asks for the table and its contract at once. A `relationship` rule reads its other table as that is when the statement runs,
+    as a check does, and the comment says so.
+  - **None where it would find something else:** `row_count` and `columns` are about the table as a whole;
+    a rule that could not run counted nothing; a `sql` rule that has its rows by a name only a check gives them (`main.data`, `query_table('data')`), or
+    a text with a line end that the box would change, is `RULE_NOT_A_QUERY`. DuckDB reads each statement, over
+    the views that a query has and no other, before the page gets it. Personal's table has none in a tenant.
+  - **After a refused write the page tells two counts apart.** That write was tested as it would have left
+    the table: an append or a merge with the rows that are there, which may break a contract that was set
+    after them, and a write that replaces the table by its own alone. So the count of the refused write
+    stands in a column of its own, beside what the last test of the newest version found, which has "Query
+    them" and is there after a reload too. Where nobody tested that version, the page says that a check
+    tells which of the rows are in the table, and only of the others that they were kept nowhere.
+  - **It holds the rule's values,** which messages and run history leave out *(call)*. The page shows the
+    rule beside it, and nothing runs by itself; a statement that its reader runs is kept in history as
+    any other that they typed. A contract with what is a credential beyond doubt can't be set.
+  - *A, chosen:* the statement is written when it is asked for. *B:* the check's report has one for
+    each rule. A works after a reload, and for the warnings of a write, whose report the page never had;
+    it costs a look at the table's log. B would be free, and gone with the report.
 - **The history** says who made each version, by its run: the pipeline by its name, the operation that
   the write was a part of, the notebook, or the CLI (`runs.makers`, one read for all). Its number of
   rows is what the operation wrote: a merge's counts the rows it changed as well as those it added.
+  Each older version has "Read these rows" *(ticket 124)*, which opens the Scratch page, but for one that
+  can't be read any more. `dataset.history` says that (`readable`): it goes back from the newest version
+  through the log's entries, and looks once whether each file that one of them let go is still there. It
+  reads 64 MB of the log at most; of the versions before that it says nothing, and the button stands
+  there: a read that finds a file missing refuses, and says which version. A file that the newest version
+  has too is not looked at: when that is missing, the table is damaged, and every read says so.
+- **"Query it"** (Alt+P) stands beside the table's name *(ticket 124)*, and Ctrl+K has it on that page as
+  "Query it in SQL". The statement names the table
+  without quotes where DuckDB takes it so (`sales.orders`), and with them for a word of SQL, a dash or a
+  number at the start (`"order".orders`).
+- **A table of an archived lake has no statement** *(call, ticket 124)*. A query sees the active lakes
+  alone, so "Query it", "Read these rows" and "Query them" would each end in "there is no such table".
+  They are not there, or can't be pressed, and each place says why; History names the command that reads
+  an older version still (`toft dataset fetch-all TABLE@N`), and a check goes on working. The same holds
+  for a rule that looks into an archived lake. *Rejected:* a query that reads an archived lake when it
+  names it: its level would depend on what is archived, and "archived" would mean something else in SQL
+  than in every list. A lake is archived while a page is open and its tables stay as they are, so each
+  answer about a table says which lakes are (`archived_lakes`), and `dataset.rule_query` refuses too
+  (`LAKE_ARCHIVED`).
 - **A table that is gone** (dropped, renamed, its lake in the trash) shows the error with its hint in
   place of its page, with a way back to the list. The rows that had come stay, and a note that was
   typed can be copied. A table that can't be read says why in its line of the list, and the others

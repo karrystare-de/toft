@@ -20,7 +20,7 @@ import { useFilters } from '../../filters'
 import { screensLike } from '../../goto'
 import { useFilterKey } from '../../keys'
 import { labelOf, pageIn } from '../../levels'
-import { bare, marked, wordsOf } from '../../marks'
+import { marked, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
@@ -30,7 +30,7 @@ import type { Hits } from '../artifacts/shapes'
 import TagChips from '../artifacts/TagChips.vue'
 import { useTags } from '../artifacts/tags'
 import { useWords } from '../artifacts/words'
-import { besidesOf, type DeepHit, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, placeOfHit, useClosest, useDeeper, useStanding } from './deeper'
+import { besidesOf, type DeepHit, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, nameOf, placeOfHit, tablesAsOf, useClosest, useDeeper, useStanding } from './deeper'
 import { many } from '../tasks/tasks'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from './operations'
 
@@ -108,7 +108,7 @@ const besideNamed = (hits: readonly DeepHit[], named: readonly DeepHit[]) => {
 }
 const rowsOf = (hits: readonly DeepHit[]) => (filters.value.sort === 'newest'
   ? [...hits].sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? '')) : hits).map((hit) => {
-  const line = lineOf(hit, words.value)
+  const line = lineOf(hit)
   return { hit, key: keyOf(hit), to: placeOfHit(props.level, hit), far: howFar(hit), under: isOnlyName(hit.name, line) ? [] : line }
 })
 const sections = computed(() => [
@@ -137,6 +137,7 @@ const leftOut = computed(() => {
   if (!length || !(tags || since || unsorted)) return ''
   return `${many(length, 'table')} that toft did not write ${length === 1 ? 'has' : 'have'} no tags and no day here, so ${length === 1 ? 'it does' : 'they do'} not show with these filters.`
 })
+const asOf = computed(() => (deeper.isWhole('columns') && !filters.value.kind && !filters.value.stage && !standing.value.some(({ from }) => from === 'columns') ? tablesAsOf(deeper.told.columns.value) : ''))
 const isNothing = computed(() => !!wanted.value && !waiting.value && !failure.value && !isSeeking.value && !shown.value)
 const { close } = useClosest(() => props.level, () => (isNothing.value && !everything.value.length ? looked.value : ''))
 const counted = (of: (hit: DeepHit) => string[]) => {
@@ -219,7 +220,7 @@ const said = computed(() => {
             </div>
             <article v-for="{ hit, key, to, far, under } in section.rows" :key="key" :data-row="key" class="card result" :class="{ stale: waiting }">
               <div class="row tight">
-                <RouterLink class="result-name" :to="to"><MarkedText :pieces="marked(hit.name, words.map(bare))" /></RouterLink>
+                <RouterLink class="result-name" :to="to"><MarkedText :pieces="nameOf(hit, words)" /></RouterLink>
                 <span class="pill is-quiet">{{ visible(hit.kind ?? hit.type) }}</span>
                 <StagePill v-if="hit.stage" :stage="hit.stage" />
                 <span v-if="hit.status !== 'active'" class="pill" :class="`is-${hit.status}`">{{ visible(hit.status) }}</span>
@@ -236,6 +237,7 @@ const said = computed(() => {
             <span>{{ filtered && everything.length ? 'Clear them to see what matches without.' : 'Try part of a name, a tag, a word of a document or of a query’s SQL, or another level.' }}</span>
             <span v-if="close.length">Called nearly so: <template v-for="(near, at) in close" :key="near.id">{{ at ? ', ' : '' }}<RouterLink :to="placeOfHit(props.level, near)">{{ visible(near.name) }}</RouterLink></template></span>
           </EmptyState>
+          <p v-if="asOf" class="muted small">{{ asOf }}</p>
           <p v-if="isMore && !waiting" class="muted" data-rest>The best {{ shown }} are shown: another word, or a filter, narrows them.</p>
         </template>
         <EmptyState v-else title="Search what this level keeps">

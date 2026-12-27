@@ -211,6 +211,7 @@ LOOKS = {
     "the facts": ("POST", "lakes/facts"),
     "a table": ("GET", "lakes/table/sales.orders"),
     "its history": ("GET", "lakes/table/sales.orders/history"),
+    "a rule's statement": ("GET", "lakes/table/sales.orders/rule?place=1&version=0&checked_as=A"),
     "its links": ("GET", "lakes/table/sales.orders/links?artifact=A"),
     "why a job can't start": ("GET", "lakes/table/sales.orders/job/check"),
 }
@@ -231,6 +232,7 @@ def test_no_look_waits_for_a_call_of_the_level_nor_holds_one_up(start, look):
         "runs.latest": {"latest": [], "by_param": []},
         "dataset.show": shown,
         "dataset.history": {"versions": []},
+        "dataset.rule_query": {"table": "sales.orders", "version": 0, "sql": "", "others": []},
         "dataset.facts": {"tables": [], "left": []},
         "artifacts.graph": {"nodes": [], "links": []},
     })  # fmt: skip
@@ -282,7 +284,7 @@ def test_the_last_write_of_a_table_is_told_by_the_tables_id_and_else_by_its_name
             checked = ran("C1@4.a", "R9", "RULE_FAILED", broken="2:6")
             return {"latest": [checked], "by_param": [], "since": None}
         assert params == {"key": "table_id", "param": "table", "dry_runs": False,
-                          "tell": ["contract_id", "broken"]}  # fmt: skip
+                          "tell": ["contract_id", "broken", "mode"]}  # fmt: skip
         return {
             "latest": [
                 ran("L/a", "R1", contract_id=None, broken=None),
@@ -367,7 +369,8 @@ def test_a_table_shows_what_it_holds_and_looking_is_no_run(page):
     assert said["columns"] == [{"name": "id", "type": "int64"}, {"name": "name", "type": "string"}]
     assert (said["level"], said["classification"]) == ("acme", "internal")
     assert said["contract"] == {"count": 0, "rules": [], "text": ""}
-    assert page.get(f"{ORDERS}?mark={said['mark']}").json() == {"same": True, "warnings": []}
+    same = page.get(f"{ORDERS}?mark={said['mark']}").json()
+    assert same == {"same": True, "archived_lakes": [], "warnings": []}
     assert page.get(f"{ORDERS}?mark=old").json() == said
     versions = page.get(f"{ORDERS}/history").json()
     assert [v["run_id"] for v in versions["versions"]] == [said["run_id"]]
@@ -732,6 +735,50 @@ def test_a_check_says_how_each_rule_went_with_the_rows_that_break_it(page):
     assert said["checked_as"] == now and said["version_id"] is None
 
 
+def test_a_broken_rule_has_the_statement_that_finds_its_rows(page):
+    wants = {"type": "accepted_values", "column": "name", "values": ["name 0"], "level": "warn"}
+    put(page, rules=json.dumps([{"type": "row_count", "min": 1}, wants]))
+    ended(page, do(page, "check"))
+    now, before = shown(page), len(runs())
+    asked = f"version={now['version']}&checked_as={now['contract']['checked_as']}"
+    said = page.get(f"{ORDERS}/rule?place=2&{asked}").json()
+    text = """SELECT * FROM "sales"."orders@0" WHERE "name" NOT IN ('name 0')"""
+    assert said == {"sql": text, "version": 0, "others": [], "warnings": []}
+    assert len(runs()) == before
+    # as the Scratch page runs it
+    sent = {"sql": text, "size": 50, "once": "s1"}
+    opened = page.post(ACME + "scratch/rows", sent).json()
+    cursor = f"{ACME}cursors/{opened['started']}"
+    said = until(lambda: x if (x := page.get(cursor).json())["state"] == "ended" else None)
+    assert [row[1] for row in said["batch"]["rows"]] == ["name 1", "name 2"]
+    for bad, code in (
+        (f"place=1&{asked}", "RULE_HAS_NO_ROWS"),
+        (f"place=2&{asked}x", "CONTRACT_REPLACED"),
+        (f"place=two&{asked}", "INVALID_REQUEST"),
+        ("place=2", "INVALID_REQUEST"),
+    ):
+        assert page.get(f"{ORDERS}/rule?{bad}").json()["error"]["code"] == code, bad
+
+
+def test_a_table_says_which_lakes_no_statement_reads(page):
+    """SQL sees the active lakes alone. A lake can be archived while the table stays as it is, so
+    it is in the answer for a page that has the table already too."""
+    with inline_session("acme") as s:
+        ok(s.dispatch("storage.create", scope="work/crm", kind="lake"))
+        ok(s.dispatch("dataset.write", rows(), table="crm.people"))
+    looks = {"type": "relationship", "column": "id", "to": "crm.people", "to_column": "id"}
+    put(page, rules=json.dumps([looks, {"type": "not_null", "column": "id"}]))
+    said = shown(page)
+    assert said["archived_lakes"] == []
+    assert [rule["to"] for rule in said["contract"]["rules"]] == ["crm.people", None]
+    for scope, archived in (("work/crm", ["crm"]), ("work/sales", ["crm", "sales"])):
+        with inline_session("acme") as s:
+            ok(s.dispatch("storage.mark", scope=scope, status="archived"))
+        same = page.get(f"{ORDERS}?mark={said['mark']}").json()
+        assert same == {"same": True, "archived_lakes": archived, "warnings": []}
+        assert shown(page)["archived_lakes"] == archived
+
+
 def test_a_refused_write_is_known_though_the_lake_has_another_alias_since(page):
     put(page, rules=json.dumps(UNIQUE))
     with inline_session("acme") as s:
@@ -739,7 +786,7 @@ def test_a_refused_write_is_known_though_the_lake_has_another_alias_since(page):
         ok(s.dispatch("storage.mark", scope="work/sales", alias="shop"))
     said = shown(page, "shop.orders")
     write = page.get(ACME + "lakes/last").json()["writes"][said["table_id"]]
-    assert (write["refused"], write["broken"]) == (True, "1:3")
+    assert (write["refused"], write["broken"], write["mode"]) == (True, "1:3", "append")
     assert write["contract_id"] == said["contract"]["id"]
 
 

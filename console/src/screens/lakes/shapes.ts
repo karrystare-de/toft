@@ -75,8 +75,9 @@ export interface Ran {
 }
 /** `broken`: the rules that did not hold, as run history keeps them. */
 export interface Check extends Ran { broken: string | null }
-/** A write that the contract `contract_id` refused is told from one that failed another way. */
-export interface Write extends Check { refused: boolean; contract_id: string | null }
+/** A write that the contract `contract_id` refused is told from one that failed another way. `mode`:
+ * `append`, `merge` or `overwrite`; null for one that ended before that was kept. */
+export interface Write extends Check { refused: boolean; contract_id: string | null; mode: string | null }
 /** The last write of each table that was meant, by the table's id, or `named` by the name it was
  * asked with when it kept no id; and the last check of each contract at a version. */
 export interface Last { writes: Record<string, Write>; named: Record<string, Write>; checks: Record<string, Check> }
@@ -89,7 +90,12 @@ export interface Rule {
   level: string
   /** What must hold, in words. */
   holds: string
+  /** The other table that it looks into. */
+  to: string | null
 }
+/** What finds the rows that break one of them: its SQL, the version of the table it reads, and the
+ * other tables it reads, as they are when it runs. */
+export interface RuleQuery { sql: string; version: number; others: string[] }
 export interface Table extends Written {
   table: string
   table_id: string
@@ -105,11 +111,15 @@ export interface Table extends Written {
   /** `text` is its rules as they were given, as JSON. */
   contract: Promised & { rules?: Rule[]; text?: string }
   mark: string
+  /** The lakes of its level that no statement reads, by alias: it may be in one, or a rule look into one. */
+  archived_lakes: string[]
 }
+/** It is as it was, by its mark: but for the lakes, which it has no part in. */
+export type SameTable = { same: true } & Pick<Table, 'archived_lakes'>
 /** What made a version's run: the run it is a part of and what that was about, or where it was started. */
 export interface Maker { opened_by: string | null; notebook: string | null; parent_operation: string | null; parent_about: string | null }
 /** `maker`: null when the level's history has no such run. */
-export interface Version { version: number; at: string | null; operation: string | null; rows: number | null; run_id: string | null; maker: Maker | null }
+export interface Version { version: number; at: string | null; operation: string | null; rows: number | null; run_id: string | null; maker: Maker | null; readable: boolean | null }
 export interface Versions { versions: Version[]; more: boolean }
 export interface Link { id: string; type: string; kind: string | null; name: string; status: string; link: string; out: boolean }
 

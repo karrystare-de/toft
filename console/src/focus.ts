@@ -53,6 +53,17 @@ export function give(to: HTMLElement): void {
   given = new WeakRef(to)
   to.focus({ preventScroll: true })
 }
+/** What opened something over the page (`before`) has the focus again as that closes, else what `beside`
+ * gives it to. When nothing had it, or both are gone, the page has it: a moment later, as it is for whoever
+ * took them away to know better. */
+export function giveBack(before: Element | null, beside?: () => void): void {
+  if (before instanceof HTMLElement && before.isConnected) before.focus()
+  else beside?.()
+  void nextTick().then(nextTick).then(() => {
+    const page = document.querySelector<HTMLElement>('main')
+    if (page && lost()) give(page)
+  })
+}
 /** Whether the reader is not where the focus is: nothing has it, or a list gave it on. */
 export const isNobodys = (): boolean => lost() || document.activeElement === given?.deref()
 

@@ -146,6 +146,8 @@ export interface Told {
   idle_s: number
   error: Issue | null
   run_id: string | null
+  /** The lake tables that the statement names, each with the version that was read. */
+  read: string | null
   batches: number
   rows: number
   batch: { number: number; columns: Column[]; rows: Cell[][] } | null

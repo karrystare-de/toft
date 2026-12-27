@@ -167,6 +167,19 @@ def test_the_lakes_of_the_level_are_read_with_no_profile_and_no_question(page):
     assert runs("dataset.fetch_many") == [None]
 
 
+def test_the_rows_say_which_version_of_each_lake_table_they_are_of(page):
+    """From the first batch on, and a table's rows and a database's say none."""
+    with session("acme") as s:
+        s.dispatch("storage.create", scope="sales", kind="lake").raise_for_error()
+        for n in range(2):
+            rows = pa.table({"id": range(100 * n, 100 * n + 80)})
+            s.dispatch("dataset.write", rows, table="sales.orders").raise_for_error()
+    began = run(page, 'SELECT id FROM sales.orders EXCEPT SELECT id FROM sales."orders@0"', None)
+    now = when(page, began["started"], "open")
+    assert now["read"] == "sales.orders@1 (the newest then), sales.orders@0"
+    assert when(page, run(page, "SELECT 1", "erp")["started"], "ended")["read"] is None
+
+
 def test_the_page_is_offered_the_profiles_of_databases_with_their_environment(page):
     said = page.get(SCRATCH).json()
     offered = [

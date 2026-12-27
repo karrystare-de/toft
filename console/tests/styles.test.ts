@@ -63,3 +63,14 @@ it('the row that has the focus is marked, stops clear of what stays in sight ove
   expect(of('display', '[data-row]:has(:focus-visible) .in-row')).toHaveLength(1)
   for (const pane of ['main [data-row]', '.beside-page:has(']) expect(of('overflow-anchor', pane), 'or the browser scrolls as well as rows.ts').toHaveLength(1)
 })
+
+it('nothing makes the page wider than the window: no long name in the header, no long word in a text, no hidden name in the head of a table that scrolls', () => {
+  // seen in Edge: each of the three gave the whole page a bar to scroll sideways with
+  expect(css).toMatch(/\nbody \{[^}]*overflow-wrap: break-word;/)
+  const pick = /\n\.segments > \.level-pick \{([^}]*)\}/.exec(css)?.[1]
+  for (const one of ['height: auto;', 'min-height: 26px;', 'white-space: normal;', 'overflow-wrap: anywhere;']) expect(pick).toContain(one)
+  for (const name of ['running', 'button\\.level']) expect(css).toMatch(new RegExp(`\\n\\.${name} \\{[^}]*overflow-wrap: anywhere;`))
+  // `.hidden` is laid out from the nearest box with a position: the box that scrolls has none, as what a button in it opens reaches over its edge
+  expect(css).toMatch(/\n\.scroll th:has\(> \.hidden\) \{ position: relative; \}/)
+  expect(css).not.toMatch(/\n\.scroll \{[^}]*position:/)
+})

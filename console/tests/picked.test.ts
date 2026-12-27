@@ -63,12 +63,12 @@ it.each([
 describe('the word of an input method', () => {
   const composition = (view: EditorView, what: string, data = '') => view.contentDOM.dispatchEvent(new CompositionEvent(what, { data, bubbles: true, composed: true }))
   /** What a browser does with the first letters: they are in the page, and the cursor is where it counted. */
-  async function first(view: EditorView, letters: string, cursor: [Node, number]): Promise<void> {
+  async function first(view: EditorView, letters: string, cursor?: [Node, number]): Promise<void> {
     const { node, offset } = view.domAtPos(view.state.selection.main.head)
     const comes = document.createTextNode(letters)
     if (node instanceof Text) node.parentNode?.insertBefore(comes, offset ? node.nextSibling : node)
     else node.insertBefore(comes, node.childNodes[offset] ?? null)
-    document.getSelection()?.collapse(...cursor)
+    document.getSelection()?.collapse(...cursor ?? [comes, 0])
     const event = new InputEvent('input', { inputType: 'insertCompositionText', data: letters, bubbles: true, composed: true })
     Object.defineProperty(event, 'data', { value: letters })
     view.contentDOM.dispatchEvent(event)
@@ -89,6 +89,36 @@ describe('the word of an input method', () => {
     const last = view.contentDOM.querySelector('.cm-line:last-child') as HTMLElement
     await first(view, 'v', [last, last.childNodes.length])
     expect(now(view)).toBe('one\nv¦four')
+  })
+  it('and when the browser left it before them', async () => {
+    const view = opened('| a | b |\n|--«-»|---|\n| c | d |')
+    composition(view, 'compositionstart')
+    await first(view, 'v')
+    expect(now(view)).toBe('| a | b |\n|--v¦|---|\n| c | d |')
+  })
+  it('also when another part of the page heard of them first', async () => {
+    const view = opened('| a | b |\n|--«-»|---|\n| c | d |')
+    composition(view, 'compositionstart')
+    const { node } = view.domAtPos(view.state.selection.main.head)
+    const comes = document.createTextNode('v')
+    node.parentNode?.insertBefore(comes, node.nextSibling)
+    document.getSelection()?.collapse(comes, 0)
+    await Promise.resolve() // between two that listen, a browser tells of what changed in the page
+    const event = new InputEvent('input', { inputType: 'insertCompositionText', data: 'v', bubbles: true, composed: true })
+    Object.defineProperty(event, 'data', { value: 'v' })
+    view.contentDOM.dispatchEvent(event)
+    expect(document.getSelection()?.focusOffset).toBe(1)
+  })
+  it('it is so in SQL too, where a word of another colour would end it', () => {
+    const view = opened('«SELECT one», two', { language: 'sql', engine: 'oracle' })
+    composition(view, 'compositionstart')
+    expect(now(view)).toBe('¦, two')
+    pressIn(view, 'Ctrl+Z')
+    expect(now(view)).toBe('«SELECT one», two')
+  })
+  it('and what is picked over several lines of SQL is still put between brackets', () => {
+    const view = opened('«a,\nb»', { language: 'sql', engine: 'oracle' })
+    expect(says(view, 'insertText', { data: '(' })).toBe(false)
   })
   it('also in a text that is too long for a look', () => {
     const view = opened(`${'a '.repeat(60_000)}\n«one» three`)

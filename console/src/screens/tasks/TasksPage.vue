@@ -114,12 +114,12 @@ const line = computed(() => {
 /** Why nothing in this level can be changed, and why a task can't. */
 const stopped = computed(() => notActive(props.level))
 const fixed = (task: Task) => fixedAt(props.level, task)
-const { change, inTurn, making } = useChanges(() => props.level, now)
+const { change, changeOf, inTurn, making, makingOf } = useChanges(() => props.level, now)
 const said = (answer: StatusSet) => saidOfStatus(answer, today.value)
-const finish = (task: Task) => change(['tasks', 'status'], { status: 'done', tasks: [task.id] }, said)
+const finish = (task: Task) => changeOf(task.id, ['tasks', 'status'], { status: 'done', tasks: [task.id] }, said)
 const later = (task: Task) => {
   const asked = { due: plus(today.value, 1) }
-  return change<Updated>(['tasks', task.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value))
+  return changeOf<Updated>(task.id, ['tasks', task.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value))
 }
 /** A day that was typed waits its turn, and says itself why it was refused. */
 const giveDay = (task: Task, day: string, refused: (failure: Failure) => void) =>
@@ -167,7 +167,7 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
         <span>A task needs only a title. Add one here, or with <TypedCommand :command="`--tenant ${level} work create &quot;Reply to the DBA&quot; --due fri`" />.</span>
       </EmptyState>
       <template v-else>
-        <NextTasks :level="level" :tasks="tasks" :today="today" :fixed="fixed" :making="making" :give="giveDay" @done="finish" @later="later" @all="moveAll" />
+        <NextTasks :level="level" :tasks="tasks" :today="today" :fixed="fixed" :making="making" :making-of="makingOf" :give="giveDay" @done="finish" @later="later" @all="moveAll" />
         <div class="row">
           <div class="segments" role="group" aria-label="Show as">
             <KeyButton alike look="segment" :current="!asList" @press="show('board')">Board</KeyButton>

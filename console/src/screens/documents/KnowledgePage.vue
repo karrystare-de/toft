@@ -171,7 +171,7 @@ const restore = (line: Line) => change(line.id, ['restore'], () => ({ text: `“
                 <td>{{ line.links }}</td>
                 <td v-if="isTrash">
                   <span class="muted" :title="wholeMoment(line.restore_by)">{{ wholeMoment(line.restore_by).slice(0, 10) }}</span>
-                  <KeyButton v-if="!(inTenant && line.level === 'personal')" alike small :unavailable="notActive(level) ?? changing" @press="restore(line)">Restore<span class="hidden"> {{ visible(line.title) }}</span></KeyButton>
+                  <KeyButton v-if="!(inTenant && line.level === 'personal')" alike small :unavailable="notActive(level) ?? changing" @press="restore(line)">Restore <span class="hidden">{{ visible(line.title) }}</span></KeyButton>
                 </td>
                 <td v-else><span class="muted" :title="wholeMoment(line.updated)">{{ ago(line.updated) }}</span></td>
               </tr>

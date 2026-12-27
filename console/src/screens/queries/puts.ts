@@ -1,19 +1,35 @@
-// A text that ran before, put into the box of the Scratch page again: at its end as a statement of its
-// own, unless it stands there already.
+// A statement that is put into the box of the Scratch page: one that ran before, or one that another
+// page has for it (`carried.ts`). It stands there as one of its own, unless it does already.
 import type { At, Part } from '../../editor/box'
 import { type Statement, statementsOf } from '../../editor/statements'
 
-/** What the box holds with `text` in it, and where the first word of `text` is. */
-export function put(box: string, text: string, engine: string): { sql: string; at: number; isNew: boolean } {
-  const wordsOf = (sql: string, { from, to }: Statement) => sql.slice(from, to)
+interface Put {
+  /** What the box holds with it. */
+  sql: string
+  /** Where its first word is. */
+  at: number
+  /** Where it stands: `there` when it did already. */
+  where: 'end' | 'start' | 'there'
+}
+/** The one statement that `text` is, without what stands around it; null when it is none, or several. */
+export function onlyOf(text: string, engine: string): string | null {
+  const [only, ...others] = statementsOf(text, engine)
+  return only && !others.length ? text.slice(only.from, only.to) : null
+}
+/** The box with `text` at its end. It stands at its start when nothing at the end would be a statement
+ * of its own: a quote or a comment that never ends has all that follows it. */
+export function put(box: string, text: string, engine: string): Put {
   const there = statementsOf(box, engine)
-  const its = statementsOf(text, engine)
-  const [only] = its
-  const same = only && its.length === 1 ? there.find((one) => wordsOf(box, one) === wordsOf(text, only)) : undefined
-  if (same) return { sql: box, at: same.from, isNew: false }
+  const its = onlyOf(text, engine)
+  const isIts = (sql: string) => ({ from, to }: Statement) => sql.slice(from, to) === its
+  const same = there.find(isIts(box))
+  if (same) return { sql: box, at: same.from, where: 'there' }
+  const [first] = statementsOf(text, engine)
   const before = closed(box, there.at(-1))
   const start = before && `${before}\n\n`
-  return { sql: `${start}${text}`, at: start.length + (only?.from ?? 0), isNew: true }
+  const [sql, at] = [`${start}${text}`, start.length + (first?.from ?? 0)]
+  if (its === null || statementsOf(sql, engine).some((one) => one.from === at && isIts(sql)(one))) return { sql, at, where: 'end' }
+  return { sql: `${closed(text, first)}\n\n${box}`, at: first?.from ?? 0, where: 'start' }
 }
 /** The text with its last statement ended: right behind it, as a `;` in a comment ends nothing. */
 function closed(box: string, last: Statement | undefined): string {

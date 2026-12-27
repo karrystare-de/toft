@@ -5,7 +5,7 @@ import { longDay, monday, monthDay, monthsOf, near, plus, shortDay, stripDay, wh
 import { chase, dueText, type DueSet, dueWords, kindOf, partsOf, type PrioritySet, ruleOf, saidOfMany, saidOfOne, saidOfStatus, type Status, type StatusSet, type Task } from '../src/screens/tasks/tasks'
 import { keysNow } from '../src/keys'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled, START } from './page'
+import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled, START, undoneBy } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -179,15 +179,20 @@ describe('the start of the page', () => {
     expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe('Mark done: Task sub')
     expect((document.activeElement as HTMLInputElement).checked).toBe(false)
   })
-  it('marks no second one done by a double click', async () => {
+  it.each([['input[type=checkbox]', 'Mark done: Task late', 'Mark done: Task sub', 'Mark done: Task today'], ['button', 'move Task late to tomorrow', 'move Task sub to tomorrow', 'move Task today to tomorrow']])('changes no second one by a double click on %s, and two that are clicked are two', async (what, first, second, third) => {
     const page = await show()
-    page.the('input[type=checkbox]', 'Mark done: Task late').click()
-    await settled()
-    await tick(page, 'Mark done: Task sub')
+    const click = async (name: string, clientY: number) => {
+      page.the(what, name).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: 20, clientY }))
+      await settled()
+    }
+    await click(first, 200)
+    await click(second, 201) // the next row is where that one was
     expect(did(page)).toHaveLength(1)
-    await later(500)
-    await tick(page, 'Mark done: Task sub')
+    await click(third, 240) // another place: it is meant
     expect(did(page)).toHaveLength(2)
+    await later(500)
+    await click(second, 240)
+    expect(did(page)).toHaveLength(3)
   })
   it('moves one to tomorrow, and Undo takes that back', async () => {
     const page = await show(SOME, { [`POST ${LEVEL}/changes/${RUN}/undo`]: {} })
@@ -388,6 +393,47 @@ describe('Next, with the keys', () => {
       await later(400)
     }
     expect(marked(page)).toEqual([['T1'], ['T2']])
+  })
+  it.each([[' ', 'tasks/status'], ['Alt+O', 'tasks/T2/update']])('%s, ↓ and that again at once is two tasks, however quick', async (keys, path) => {
+    const page = await show([1, 2, 3, 4].map((n) => task(`T${n}`, { due: '2026-12-18' })))
+    await page.press('Alt+F')
+    for (const each of [keys, 'ArrowDown', keys]) await page.press(each)
+    expect(did(page)).toHaveLength(2)
+    expect(did(page)[1]?.[0]).toBe(path)
+    await later(1000)
+    expect(did(page)).toHaveLength(2)
+  })
+  it('one that is marked while another is on its way has its turn after that, and once', async () => {
+    let answer: (() => void) | undefined
+    const page = await show([1, 2, 3, 4].map((n) => task(`T${n}`, { due: '2026-12-18' })), {
+      [`POST ${TASKS}/status`]: ({ body }: { body: unknown }) => new Promise((done) => { answer = () => done(setTo('done', (body as { tasks: string[] }).tasks)) }),
+    })
+    await page.press('Alt+F')
+    for (const keys of [' ', 'ArrowDown', ' ', ' ']) await page.press(keys)
+    expect(marked(page)).toEqual([['T1']])
+    answer?.()
+    await settled()
+    expect(marked(page)).toEqual([['T1'], ['T2']])
+    answer?.()
+    await later(1000)
+    expect(marked(page)).toEqual([['T1'], ['T2']])
+  })
+  it('while one is moved its own buttons say so and the others’ are free, and none is while all the late ones are moved', async () => {
+    const answers: (() => void)[] = []
+    const on = (answer: unknown) => () => new Promise((done) => { answers.push(() => done(answer)) })
+    const page = await show([1, 2].map((n) => task(`T${n}`, { due: '2026-12-18' })), { [`POST ${TASKS}/T1/update`]: on({ id: 'T1', changed: ['due'], ...undoneBy() }), [`POST ${TASKS}/due`]: on(dueTo(TODAY, ['T1', 'T2'])) })
+    const why = () => ['T1', 'T2'].map((id) => page.the(`.next[data-row=${id}] button`, 'Tomorrow')).map((button) => [button.getAttribute('aria-disabled'), button.textContent?.includes('A change of it is being made') || button.title.includes('A change of it is being made')])
+    const [free, taken] = [[null, false], ['true', true]]
+    await page.click(page.the('.next[data-row=T1] button', 'Tomorrow'))
+    expect(why()).toEqual([taken, free])
+    answers.shift()?.()
+    await later(1000)
+    expect(why()).toEqual([free, free])
+    await page.click(page.the('.all-late button', 'Today'))
+    expect(why()).toEqual([taken, taken])
+    answers.shift()?.()
+    await later(1000)
+    expect(why()).toEqual([free, free])
   })
   it('leaves Space to a button in a row, and shows the key of each', async () => {
     const page = await show()
@@ -797,6 +843,16 @@ describe('the filters', () => {
     expect(window.location.search).toBe('?due=late&show=list')
     await page.press('Alt+X')
     expect(window.location.search).toBe('?show=list')
+  })
+  it('have a task that waits until today not among those due today, as Next has it, but in this week', async () => {
+    const page = await show([task('mine', { due: TODAY }), task('waits', { status: 'waiting', due: TODAY, waiting_for: 'Bo' })], {}, '?show=list')
+    const pick = (name: string) => page.click(page.the('.choice', name).querySelector('input') as HTMLElement)
+    expect(page.the('section[aria-label=Next]', '').textContent).toContain('1 due today, 1 to chase')
+    expect([page.the('.choice', 'Today').textContent, page.the('.choice', 'This week').textContent]).toEqual(['Today1', 'This week2'])
+    await pick('Today')
+    expect(rows(page)).toEqual(['mine'])
+    await pick('This week')
+    expect(rows(page)).toEqual(['mine', 'waits'])
   })
   it('have a task that waits among the late in no list, and its card says since when it is to chase', async () => {
     const waits = task('past', { status: 'waiting', due: '2026-12-18', waiting_for: 'Bo' })

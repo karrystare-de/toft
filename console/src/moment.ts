@@ -4,6 +4,9 @@
 //
 // And the moment after quick capture or Ctrl+K closed (`useSecond`): what was under it has the focus again,
 // or the button that Ctrl+K went to, and the second of two quick presses was meant for the box.
+//
+// And the second click of a double one after a change of a row (`changes`): the next row stands there by
+// then, and nobody meant that one.
 import { inject, type InjectionKey, onBeforeUnmount, provide, watch } from 'vue'
 import type { Act } from './acts'
 
@@ -56,7 +59,20 @@ export function isSecond(event: KeyboardEvent): boolean {
   waits = event.repeat || isSoon()
   return waits
 }
-/** The same of a click: the second one of a double click. */
-export const isSecondClick = (event: MouseEvent): boolean => event.detail > 1 && isSoon()
+const NEAR = 5 // px
+let click = { x: 0, y: 0, at: -Infinity, changes: false } // the last one
+/** What was clicked last, if it was a click, changes one thing of several. */
+export const changes = (): void => { click.changes = true }
+/** The same of a click: the second one of a double click. Asked once of each click. */
+export function isSecondClick({ detail, clientX: x, clientY: y }: MouseEvent): boolean {
+  if (!detail) return false // of a key
+  const at = performance.now()
+  const isAgain = click.changes && at - click.at < MOMENT && Math.abs(x - click.x) < NEAR && Math.abs(y - click.y) < NEAR
+  click = { x, y, at, changes: isAgain }
+  return isAgain || (detail > 1 && isSoon())
+}
 /** For a test: a page that starts anew has closed none. */
-export const forgetSecond = (): void => { [closedAt, waits, isInto] = [-Infinity, false, false] }
+export const forgetSecond = (): void => {
+  [closedAt, waits, isInto] = [-Infinity, false, false]
+  click = { x: 0, y: 0, at: -Infinity, changes: false }
+}

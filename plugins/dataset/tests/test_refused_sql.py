@@ -158,7 +158,7 @@ def test_a_place_in_what_duckdb_writes_itself_is_never_said(lakes):
 def test_a_query_that_is_too_deep_for_duckdb_is_not_called_misspelled(lakes, query):
     e = refused(lakes, query, "SQL_ERROR")
     assert e.at is None and "spelled" not in e.hint
-    assert e.message.startswith("the SQL was refused: it is nested deeper than the 1,000 levels")
+    assert e.message.startswith("the query is nested deeper than the 1,000 levels")
     assert "fewer" in e.hint
 
 

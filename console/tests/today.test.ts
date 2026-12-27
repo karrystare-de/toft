@@ -1160,6 +1160,21 @@ describe('the last backup', () => {
   })
 })
 
+describe('a task that is moved to tomorrow', () => {
+  it('says so on its own button while that is on its way, and the others can be moved', async () => {
+    let say: ((answer: unknown) => void) | undefined
+    const [one, other] = [nth(day.tasks.tasks.due), nth(day.tasks.tasks.due, 1)]
+    const page = await show({ [`POST ${AT}/tasks/${one.id}/update`]: () => new Promise((then) => { say = then }) })
+    const buttons = [one, other].map(({ id }) => nth(page.all(`[data-row="${id}"] button`).filter((each) => each.textContent?.includes('Tomorrow'))))
+    const taken = () => buttons.map((each) => each.getAttribute('aria-disabled'))
+    await page.click(nth(buttons))
+    expect(taken()).toEqual(['true', null])
+    say?.(refused(409, 'X', 'It was not moved', 'Look.'))
+    await later(1000)
+    expect(taken()).toEqual([null, null])
+  })
+})
+
 describe('Personal’s tasks in a tenant', () => {
   it('stand with the others, and are read-only', async () => {
     const one = nth(day.tasks.tasks.due)
@@ -1213,11 +1228,11 @@ describe('in Ctrl+K, which lists what a page can do by its own words alone', () 
   it('each says what it is of', async () => {
     const page = await show()
     nth(page.all('[data-rows=due] .day-row').filter((one) => one.textContent?.includes('See the scopes'))).querySelector('a')?.focus()
-    expect(listed()).toEqual(['Run…: preset scopes', 'Tomorrow: move See the scopes to tomorrow', 'Copy as update…'])
+    expect(listed()).toEqual(['To the first row', 'Run…: preset scopes', 'Add a line to the log', 'To what is late or due today', 'Tomorrow: move See the scopes to tomorrow', 'Copy as update…'])
     nth(page.all('[data-rows=running] a')).focus()
-    expect(listed()).toEqual(['Cancel…: echo.register', 'Copy as update…'])
+    expect(listed()).toEqual(['To the first row', 'Add a line to the log', 'Cancel…: echo.register', 'To what is late or due today', 'Copy as update…'])
     nth(page.all('[data-rows=failures] a')).focus()
-    expect(listed()).toEqual(['Re-run: storage.show nowhere', 'Copy as update…'])
+    expect(listed()).toEqual(['To the first row', 'Re-run: storage.show nowhere', 'Add a line to the log', 'To what is late or due today', 'Copy as update…'])
   })
   it('also of a day that has no log', async () => {
     day = copy(EMPTY)

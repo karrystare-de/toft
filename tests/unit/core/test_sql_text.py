@@ -26,6 +26,7 @@ from toft.core.sql_text import (
     UnendedSql,
     bind_names,
     certain_binds,
+    condition_names,
     is_name,
     letters_in,
     name_at,
@@ -557,3 +558,63 @@ def test_the_console_splits_the_same_texts_in_the_same_way():
     if os.environ.get("TOFT_WRITE_ANSWERS"):
         TEXTS.write_text(whole, encoding="utf-8", newline="\n")
     assert json.loads(TEXTS.read_text(encoding="utf-8")) == said
+
+
+# -- the names in a condition ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        ("customer_id = 1", ["customer_id"]),
+        ("customer_id=1", ["customer_id"]),
+        ("customer_id =", ["customer_id"]),  # still typed
+        ("WHERE o.Customer_ID >= 1e5 AND o.status <> 'open'", ["o.customer_id", "o.status"]),
+        ('"o"."customer_id" = c.id', ["o.customer_id", "c.id"]),
+        ("[order lines].`day` < DATE '2026-12-01'", ["order lines.day"]),
+        ("region IN ('north', N'south')", ["region"]),
+        ("region is not null and paid is null", ["region", "paid"]),
+        ("name like 'A%' escape '!'", ["name"]),
+        ("day between :a and @b", ["day"]),
+        ("day between date '2026-12-01' and date '2026-12-31'", ["day"]),
+        ("lower(o.name) = $1 or x.id = %(id)s", ["o.name", "x.id"]),
+        ("y = {y} and z = &z", ["y", "z"]),
+        ("created::date = 1_000 and code = 0xFF and n = 1.x", ["created", "code", "n"]),
+        ("date = 1 and type = 2", ["date", "type"]),  # what may be a column's name is one
+        ('"order" = 1 and [Group] = 2 or null = 3', ["order", "group"]),  # so is any in quotes
+        ("1 = 1", []),
+        ("=", []),
+    ],
+)  # fmt: skip
+def test_a_condition_asks_about_its_names_and_not_about_its_values(text, names):
+    assert [".".join(name.parts) for name in condition_names(text) or []] == names
+    assert condition_names(text) is not None
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["customer_id", "o.customer_id", "orders in the north", "looks like rain", "what is new", "",
+     "lines between stores", "it's between us", "day 2026-12-01", "100%", 'like "a', "like",
+     '"customer_id",'],
+)  # fmt: skip
+def test_plain_words_are_no_condition(text):
+    assert condition_names(text) is None
+
+
+@pytest.mark.parametrize("quote", ["'", '"', "`", "[", "/*", "--", "(", "$$", "%(", "{"])
+def test_a_condition_that_is_not_closed_is_read_too_and_a_long_one_in_no_time(quote):
+    assert condition_names(f"key = {quote}{MARKER}") is not None
+    began = time.perf_counter()
+    condition_names(f"key = {quote * 100_000}")
+    assert time.perf_counter() - began < 5
+
+
+def test_long_words_that_compare_nothing_are_read_in_no_time():
+    began = time.perf_counter()
+    assert condition_names("like is " * 50_000) is None
+    assert time.perf_counter() - began < 5
+
+
+def test_a_value_that_was_typed_is_among_no_names():
+    for value in (f"'{MARKER}'", f"'{MARKER}", f"N'{MARKER}'", f":{MARKER}", f"'it''s {MARKER}'"):
+        assert MARKER.casefold() not in repr(condition_names(f"password = {value}")).casefold()

@@ -65,7 +65,7 @@ async function remove(link: Link): Promise<void> {
           </span>
           <span class="muted small">by {{ link.written_by === 'owner' ? 'you' : visible(link.written_by) }}</span>
           <KeyButton v-if="mine(link)" alike small :unavailable="gone ? 'It is being removed' : null" @press="remove(link)">
-            Remove<span class="hidden"> {{ visible(link.type) }} {{ visible(nameOf(link)) }}</span>
+            Remove <span class="hidden">{{ visible(link.type) }} {{ visible(nameOf(link)) }}</span>
           </KeyButton>
         </div>
         <span v-if="!side.links.length" class="muted">{{ side.none }}</span>

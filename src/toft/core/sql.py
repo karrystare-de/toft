@@ -25,7 +25,13 @@ from queue import SimpleQueue
 from typing import Any, Protocol
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.interrupts import UnbrokenEvent, finishes, interruptible, start_thread
+from toft.core.interrupts import (
+    UnbrokenEvent,
+    finishes,
+    interruptible,
+    start_thread,
+    stop_if_told,
+)
 
 READ_ONLY_SQL = "READ_ONLY_SQL"
 SQL_ERROR = "SQL_ERROR"
@@ -166,6 +172,17 @@ def names_written(con: Statements, sql: str) -> frozenset[str]:
     an alias, a table's, a function's; and none of its constants. A column of its result called
     otherwise has a name DuckDB made up, from the expression with the literals in it."""
     return frozenset(name.casefold() for name in _names(_serialized(con, sql)))
+
+
+def tables_read(con: Statements, sql: str) -> list[tuple[str, str]]:
+    """The tables that `sql`, which `single_select` let through, reads by name: each one's schema
+    ("" for none) and its name, as they are written and as often. A WITH of its own is one too, and
+    what the text of a string names (`query_table('sales.orders')`) is none."""
+    return [
+        (part.get("schema_name") or "", part.get("table_name") or "")
+        for part in _each(_serialized(con, sql))
+        if isinstance(part, dict) and part.get("type") == "BASE_TABLE"
+    ]
 
 
 def _names(tree: Any) -> Iterator[str]:
@@ -483,7 +500,8 @@ def sandbox_statements(
 
 
 class Stoppable[C: Running]:
-    """Connection `con`, whose queries stop within a second of Ctrl-C (or SIGTERM).
+    """Connection `con`, whose queries stop within a second of Ctrl-C (or SIGTERM), or of the word
+    to stop that another thread gives the call they are in (`Dispatcher.interrupt`).
 
     DuckDB's client looks for Ctrl-C only between two of its tasks, and a long sort or group-by
     can be one task for minutes. So all that `con` does is done on one thread of its own (`run`),
@@ -507,8 +525,8 @@ class Stoppable[C: Running]:
 
     @finishes
     def run[R](self, work: Callable[[C], R]) -> R:
-        """What `work` gives of the connection. Stopped by Ctrl-C it is over before this raises
-        KeyboardInterrupt, so the caller can close what the query used."""
+        """What `work` gives of the connection. Stopped by Ctrl-C, or told to stop, it is over
+        before this raises KeyboardInterrupt, so the caller can close what the query used."""
         if self._closed or self._is_alone():  # closed, it has its own error for that
             return work(self._con)
         ran, over = self._ask(work)
@@ -611,8 +629,9 @@ def _start_deep(thread: threading.Thread) -> None:
 
 
 def _until(over: UnbrokenEvent) -> None:
+    stop_if_told()  # at each step: a call may make thousands of short ones, a view per table
     while not over.wait(_LOOK_S):  # in short waits: on Windows a long one hears no Ctrl-C
-        pass
+        stop_if_told()
 
 
 def _do_each(jobs: SimpleQueue[Callable[[], None] | None]) -> None:

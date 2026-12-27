@@ -4,6 +4,7 @@
 // content's own. One that is complete as it opens takes no yes for a moment (`moment.ts`), until
 // something is typed in it.
 import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+import { giveBack } from '../focus'
 import { openedBy, useOwnKeys } from '../keys'
 import { closeBox, openOver } from '../modal'
 import { useMoment } from '../moment'
@@ -26,8 +27,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   closeBox(box.value)
-  if (before?.isConnected) before.focus()
-  else toRow()
+  giveBack(before, toRow)
 })
 </script>
 

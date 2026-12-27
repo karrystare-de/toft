@@ -27,13 +27,14 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.fetch_all` | main | S0 | Fetch every row as one table, up to `max_rows`. |
 | `dataset.fetch_many` | main | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
 | `dataset.fetch_one` | main | S0 | Fetch the first row as a one-row table, then close the source. |
-| `dataset.history` | main | S0 | List a lake table's versions, newest first: when, the operation, rows written, the run. |
+| `dataset.history` | main | S0 | List a lake table's versions, newest first: when, what, rows, run, and if still readable. |
 | `dataset.inspect_tables` | runtime | S0 | Open each table of a lake with deltalake, for dataset.doctor --deep. |
 | `dataset.newest` | main | S0 | Tell which version each of many lake tables is at, and since when. |
 | `dataset.read_rules` | main | S0 | Read a TOML rules file in a scope and validate its rules, for `dataset.check` to plan. |
 | `dataset.reconcile` | runtime | S0 | Reconcile two lake tables, or two versions of one, and report what differs. |
 | `dataset.register` | main | S1 | Register a lake table that is there with no artifact, for the operation that wrote it. |
 | `dataset.restore` | main | S1 | Put a dropped lake table back from the trash, every version, and its artifact with it. |
+| `dataset.rule_query` | main | S0 | Write the SELECT that finds the rows that break a rule of a lake table's contract. |
 | `dataset.show` | main | S0 | Show a lake table: version, rows, files, columns, level, artifact, note and contract. |
 | `dataset.stats` | runtime | S0 | Summarize a lake table: each column's type, minimum, maximum, distinct and null counts. |
 | `dataset.tables` | main | S0 | List the lakes' tables: each folder that holds a Delta log, its level and artifact. |
@@ -298,11 +299,41 @@ rows = s.dataset.fetch_all(sql="SELECT * FROM sales.orders WHERE id > 1")
 cur = s.dataset.fetch_many(sql="SELECT * FROM sales.orders", size=1000)
 ```
 
+An older version is a name of its own, in quotes: `sales."orders@3"` is version 3 of
+`sales.orders` (`toft dataset history sales.orders` lists them, and which can still be read). It
+stands wherever a table does, also beside the table as it is now:
+
+```sh
+toft dataset fetch-all --sql 'select * from sales."orders@3" where id = 7'
+```
+
+```python
+# what was in version 3 and is not in the table any more
+gone = s.dataset.fetch_all(sql='SELECT id FROM sales."orders@3" EXCEPT SELECT id FROM sales.orders')
+```
+
+In `cmd` the quotes inside are written `\"`: `--sql "select * from sales.\"orders@3\""`. Windows
+PowerShell 5.1 (`powershell`) drops them otherwise too: `--sql 'select * from sales.\"orders@3\"'`
+there. PowerShell 7 (`pwsh`) and bash take the line above as it is.
+
+- **A version that is named is the one that is read.** One that isn't there
+  (`TABLE_VERSION_NOT_FOUND`), or whose files are gone since a vacuum (`TABLE_UNREADABLE`),
+  refuses the query, with the line that names it: it is never left out with a warning, and the
+  newest is never read in its place. `sales.orders@3` without the quotes, as `fetch-all` takes a
+  table, is no SQL: it is refused, and the hint has the name to write. The report's `versions`
+  has the version beside the newest ones: `{"sales.orders": 9, "sales.orders@3": 3}`.
+- **What it read is kept.** `read` in the report, also while a cursor is open, and on the run's page
+  names the tables of the statement with their versions, as `sales.orders` is another version
+  tomorrow: `sales.orders@9 (the newest then), sales.orders@3`.
+- **One look for one query.** A table's newest version is looked up once, however often the query
+  reads it, and a write meanwhile changes nothing in its rows.
+
 - **Where it runs.** A query is a lake read, so it runs where its call runs: from main, in main
   with no runtime (ADR 0004; main has duckdb with its `main` extra), and as a job's step, in
   the job's runtime. Each call opens one DuckDB connection of its own and closes it however
-  the call ends. `max_rows`, `fetch_one` and a cursor work as for a table. Ctrl-C stops a query
-  within a second, however long it would have run; a write's contract, `check`, `stats` and
+  the call ends. `max_rows`, `fetch_one` and a cursor work as for a table. Ctrl-C stops a query,
+  and so does Cancel in the console, mostly within a second, however long it would have run (a join
+  of billions of pairs took some seconds to end); a write's contract, `check`, `stats` and
   `reconcile` stop the same way.
 - **One SELECT.** Anything else is `READ_ONLY_SQL`: two statements in one string, a WITH that
   changes data, COPY, ATTACH, SET. DuckDB tests the statement on the call's own connection,
@@ -377,7 +408,7 @@ level = "warn"
 | --- | --- | --- |
 | `not_null` | `column` | the column is null |
 | `unique` | `columns` | its values repeat on another row (one violation per repeated key; nulls skip) |
-| `accepted_values` | `column`, `values` | its value is not in the list (a null passes) |
+| `accepted_values` | `column`, `values` | its value is not in the list (a null passes). In a contract NaN and the infinities are texts: `['NaN', 'Infinity']` |
 | `range` | `column`, `min` and/or `max` | its value is outside the bounds |
 | `relationship` | `column`, `to` (a lake table), `to_column` | the value is missing from the other table |
 | `freshness` | `column`, `max_age` | (the table) its newest value is older than `max_age`, or it has none |

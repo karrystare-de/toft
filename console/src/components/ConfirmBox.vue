@@ -5,6 +5,7 @@
 // or whose yes nothing takes back, has a key of its own (`by="yes"`): Enter twice answers one. `cannot`
 // says why there is nothing to say yes to, for a question in which something is picked.
 import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+import { giveBack } from '../focus'
 import { openedBy, useOwnKeys } from '../keys'
 import { closeBox, openOver } from '../modal'
 import { MOMENT, useMoment } from '../moment'
@@ -34,9 +35,7 @@ onBeforeUnmount(() => {
   clearTimeout(reading)
   const elsewhere = !inBox() && document.activeElement !== document.body
   closeBox(box.value)
-  if (elsewhere) return
-  if (before?.isConnected) before.focus()
-  else toRow()
+  if (!elsewhere) giveBack(before, toRow)
 })
 </script>
 

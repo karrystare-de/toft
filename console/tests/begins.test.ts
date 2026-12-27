@@ -5,7 +5,7 @@ import { BEGINS } from '../src/begins'
 import { SAMPLES } from './addresses'
 import { REAL } from './answers'
 import { saysOf } from './buttons'
-import { addressesSeen, type Answers, type Asked, close, focused, keptByBrowser, later, level, open, settled, START } from './page'
+import { addressesSeen, type Answers, type Asked, close, focused, keptByBrowser, later, level, open, refused, settled, START } from './page'
 import { leave } from './states'
 
 afterEach(() => { leave(); vi.restoreAllMocks() })
@@ -120,17 +120,28 @@ describe('what is begun', () => {
       close()
     }
   })
-  it('in an archived level says why not, and Enter passes it by', async () => {
+  it('in an archived level says why not, once over them all, and Enter passes them by', async () => {
     const page = await box('/l/old/runs', { '/api/start': { ...START, levels: [...START.levels, level('old', 4, 'red', { status: 'archived' })] } })
+    const why = 'old is archived: nothing in it can be changed'
+    const times = () => (page.the('.palette', '').textContent ?? '').split(why).length - 1
+    const head = () => said(page.all('.palette-group')).find((one) => one.startsWith('Do it'))
+    await look(page, 'new')
+    expect(inGroup(page, 'Do it').length).toBeGreaterThan(10)
+    expect([head(), times()]).toEqual([expect.stringContaining(why), 1])
+    expect(options(page).filter((one) => one.getAttribute('aria-disabled') === 'true').length).toBe(inGroup(page, 'Do it').length) // but New tenant, and the note at the end
+    await look(page, 'orders')
+    expect([lines(page).at(-1)?.includes(why), times()]).toEqual([true, 1]) // where no other line says it, New note does
     await look(page, 'new task')
-    expect(inGroup(page, 'Do it')).toEqual([expect.stringContaining('old is archived: nothing in it can be changed')])
+    expect([head(), times()]).toEqual([expect.stringContaining(why), 1])
     expect(marked(page)).toBe('')
     await page.press('Enter')
     await page.click(options(page)[0] as HTMLElement)
     expect(at()).toBe('/l/old/runs')
-    expect(lines(page).at(-1)).toContain('nothing in it can be changed') // no note either
+    await page.click(options(page).at(-1) as HTMLElement) // no note either
+    expect(page.all('dialog.capture-box')).toEqual([])
     await look(page, 'today’s')
     expect(marked(page)).toContain('Today’s log') // its page only shows it
+    expect(head()).toBe('Do it')
     await look(page, 'new tenant')
     expect(marked(page)).toContain('New tenant') // which is no part of this one
   })
@@ -183,6 +194,121 @@ it('presses the button that says so, and no other of the same key', async () => 
   expect(page.asked.map(({ path }) => path)).not.toContain(`${LEVEL}/commands/storage.mkdir`)
 })
 
+describe('a form that was opened from another page', () => {
+  const FORMED = BEGINS.flatMap((one) => (one.press && one.path ? [[one.name, one.path] as const] : []))
+  /** Ctrl+K at the runs, and the form that it opens; `from` is the step of the history that it was opened at. */
+  async function begun(name: string, path: string, answers: Answers = {}): Promise<{ page: Page; from: unknown }> {
+    const page = await box('/l/acme/runs?status=failed', { ...FORMS, ...SAMPLES.runs?.answers, ...SAMPLES[path]?.answers, ...answers })
+    const from = window.history.state?.position
+    await look(page, name)
+    while (!marked(page).startsWith(name)) await page.press('ArrowDown')
+    await page.press('Enter')
+    await arrive()
+    expect([at(), window.history.state?.position]).toEqual([`/l/acme/${path}`, from + 1])
+    expect(field().closest('dialog')).toBeTruthy()
+    return { page, from }
+  }
+  const isBack = (page: Page, from: unknown) => {
+    expect(at() + location.search).toBe('/l/acme/runs?status=failed')
+    expect(window.history.state?.position).toBe(from)
+    expect(page.all('dialog')).toEqual([])
+    expect(sent(page)).toEqual([])
+  }
+  it.each(FORMED)('%s: Esc leads back to where Ctrl+K was opened', async (name, path) => {
+    const { page, from } = await begun(name, path)
+    await page.press('Escape')
+    await arrive()
+    isBack(page, from)
+  })
+  it('and so does its Cancel, also after something was typed', async () => {
+    const { page, from } = await begun('New document', 'knowledge')
+    await page.fill('Title', 'Something')
+    page.the('dialog.form-box', '').querySelector<HTMLElement>('[aria-keyshortcuts=Escape]')?.click()
+    await arrive()
+    isBack(page, from)
+  })
+  it('but what was made in it stays in sight, and so does another page that was gone to', async () => {
+    const { page } = await begun('New document', 'knowledge', { [`POST ${LEVEL}/documents/new`]: { ...REAL.documents.made, id: DOC.at.split('/').at(-1) }, ...DOC.answers })
+    await page.fill('Title', 'Something')
+    await page.press('Ctrl+Enter')
+    await arrive()
+    expect(at()).toBe(`/l/acme/${DOC.at}`)
+    close()
+    const other = await begun('New document', 'knowledge')
+    await other.page.press('F1')
+    expect(other.page.all('.key-sheet')).toHaveLength(1)
+    await other.page.press('Escape') // the keys only: the form is still there, and Esc is what was pressed last
+    await arrive()
+    expect([other.page.all('.key-sheet').length, other.page.all('dialog.form-box').length]).toEqual([0, 1])
+    window.history.back()
+    await arrive()
+    expect([at(), window.history.state?.position]).toEqual(['/l/acme/runs', other.from]) // one step, not two
+    await other.page.press('Escape')
+    await arrive()
+    expect([at(), window.history.state?.position]).toEqual(['/l/acme/runs', other.from])
+  })
+  it('and nothing leads back from a form that its reader opened there by hand, as the first did not come', async () => {
+    let form: unknown = refused(500, 'LEVEL_BUSY', 'the level is busy', 'Try again.')
+    const page = await box('/l/acme/runs', { ...FORMS, ...SAMPLES.runs?.answers, ...SAMPLES.tasks?.answers, [`${LEVEL}/commands/work.create`]: () => form })
+    await look(page, 'new task')
+    await page.press('Enter')
+    await arrive()
+    expect([at(), page.all('main dialog').length]).toEqual(['/l/acme/tasks', 0])
+    form = FORMS[`${LEVEL}/commands/work.create`]
+    await page.press('Alt+N')
+    await arrive()
+    expect(page.all('main dialog')).toHaveLength(1)
+    await page.press('Escape')
+    await arrive()
+    expect([at(), page.all('main dialog').length]).toEqual(['/l/acme/tasks', 0])
+  })
+  it('leads back after a refusal too, and stays where it is when that page was the one', async () => {
+    const { page } = await begun('New document', 'knowledge', { [`POST ${LEVEL}/documents/new`]: refused(500, 'DISK_FULL', 'the disk is full', 'Make room.') })
+    await page.fill('Title', 'Something')
+    await page.press('Ctrl+Enter')
+    await settled()
+    expect(page.the('dialog.form-box', '').textContent).toContain('the disk is full')
+    await page.press('Escape')
+    await arrive()
+    expect(at()).toBe('/l/acme/runs') // nothing was made
+    close()
+    const again = await box('/l/acme/knowledge', SAMPLES.knowledge?.answers)
+    await look(again, 'new document')
+    await again.press('Enter')
+    await settled()
+    expect(again.all('dialog.form-box')).toHaveLength(1)
+    await again.press('Escape')
+    await arrive()
+    expect(at()).toBe('/l/acme/knowledge') // it is where Ctrl+K was opened
+  })
+  it('stays in a tab of its own and beside, which were asked for; opened from beside it leads back there', async () => {
+    for (const keys of ['Ctrl+Enter', 'Alt+Enter']) {
+      const page = await box('/l/acme/runs', { ...SAMPLES.runs?.answers, ...SAMPLES.knowledge?.answers })
+      await look(page, 'new document')
+      await page.press(keys)
+      await arrive()
+      await page.press('Escape')
+      await arrive()
+      expect(at()).toBe(keys === 'Ctrl+Enter' ? '/l/acme/knowledge' : '/l/acme/runs')
+      expect(page.all('.beside-page')).toHaveLength(keys === 'Ctrl+Enter' ? 0 : 1)
+      if (keys === 'Alt+Enter') {
+        const name = () => page.the('.beside-bar b', '').textContent
+        const before = name()
+        Object.assign(page.answers, SAMPLES.queries?.answers)
+        await page.press('Ctrl+K')
+        await look(page, 'new query')
+        await page.press('Enter')
+        await arrive()
+        expect([page.all('.beside-page dialog').length, name() === before]).toEqual([1, false])
+        await page.press('Escape')
+        await arrive()
+        expect([page.all('dialog').length, name(), at()]).toEqual([0, before, '/l/acme/runs'])
+      }
+      close()
+    }
+  })
+})
+
 describe('on the way to a form', () => {
   /** The knowledge page, whose buttons come when the test says so. */
   async function onTheWay(): Promise<{ page: Page; there: () => Promise<void> }> {
@@ -223,6 +349,23 @@ describe('on this page', () => {
     await page.press('F1')
     const sheet = page.the('.key-sheet', '').textContent ?? ''
     for (const line of acts) expect(sheet).toContain(line.replace(/ ?(goes to its button · )?\S+$/, ''))
+  })
+  it('has the keys that no button shows too, and does what they do', async () => {
+    const page = await box('/l/acme/tasks', SAMPLES.tasks?.answers)
+    const acts = inGroup(page, 'On this page')
+    for (const line of [/^To the filter ?Alt\+Q$/, /^Show the list ?Alt\+B$/, /^To due ?Alt\+U$/, /^To what is late or due today ?Alt\+F$/]) expect(acts).toEqual(expect.arrayContaining([expect.stringMatching(line)]))
+    await later(1000) // it looks again for what came to the page meanwhile, which none of its own keys did
+    expect(inGroup(page, 'On this page')).toEqual(acts)
+    await look(page, 'show the list')
+    expect(marked(page)).toContain('Show the list')
+    await page.press('Enter')
+    await later(100)
+    expect(location.search).toContain('show=list')
+    await page.press('Ctrl+K')
+    await look(page, 'to the filter')
+    await page.press('Enter')
+    await later(100)
+    expect([page.all('dialog').length, field().matches('main input')]).toEqual([0, true])
   })
   it('marks none by itself while nothing is typed', async () => {
     const page = await box('/l/acme/tasks', SAMPLES.tasks?.answers)

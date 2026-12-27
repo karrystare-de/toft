@@ -61,13 +61,26 @@ def stamp(folder: ScopedPath) -> str:
     "" when it has none. A table made anew in another's place has another."""
     try:
         with os.scandir((folder / DELTA_LOG).os_path_to_read()) as listing:
-            commits = (entry for entry in listing if _COMMIT.fullmatch(entry.name))
-            newest = max(commits, key=lambda entry: entry.name, default=None)
-            if newest is None:
-                return ""
-            return f"{int(newest.name[:20])}.{newest.stat(follow_symlinks=False).st_mtime_ns}"
+            return _stamp_of(listing)
     except (FileNotFoundError, NotADirectoryError):
         return ""
+
+
+def has_stamp(log: ReadOnlyPath, mark: str) -> bool:
+    """Whether `mark` is still the table's `stamp`, by the log's own folder (`refs.log_of`): for who
+    asks of thousands of tables. A folder that can't be looked into has none; `stamp` says why."""
+    try:
+        return _stamp_of(log.glob("*.json")) == mark
+    except OSError:
+        return False
+
+
+def _stamp_of(log: Iterable[os.DirEntry[str] | ReadOnlyPath]) -> str:
+    commits = (entry for entry in log if _COMMIT.fullmatch(entry.name))
+    newest = max(commits, key=lambda entry: entry.name, default=None)
+    if newest is None:
+        return ""
+    return f"{int(newest.name[:20])}.{newest.stat(follow_symlinks=False).st_mtime_ns}"
 
 
 def info(folder: ScopedPath, version: int) -> tuple[dict[str, Any], str] | None:
@@ -166,6 +179,30 @@ def emptied(folder: ScopedPath, version: int, since: int | None = None) -> int |
     # a listing may tell the size a file had before it was closed: the file itself has the word
     sure = (v for v in empty if not (log / found[v]).stat().st_size)
     return max(sure, default=None)
+
+
+def made_of_gone(folder: ScopedPath, versions: Iterable[int]) -> set[int]:
+    """Those of `versions` that `gone` finds an entry missing of, by one look at the log."""
+    names = [path.name for path in (folder / DELTA_LOG).iterdir()]
+    entries = {int(name[1]) for name in map(_COMMIT.fullmatch, names) if name}
+    whole = {int(name[1]) for name in map(_CHECKPOINT.fullmatch, names) if name}
+    asked, found, is_whole = set(versions), set(), True
+    for version in range(max(asked, default=-1) + 1):
+        is_whole = version in whole or (is_whole and version in entries)
+        if version in asked and not is_whole:
+            found.add(version)
+    return found
+
+
+def files_changed(entry: ReadOnlyPath) -> tuple[set[str], set[str]]:
+    """The data files that a log entry adds and those that it lets go, by their paths in it."""
+    changed: dict[str, set[str]] = {"add": set(), "remove": set()}
+    with entry.open("rb") as lines:
+        for line in lines:
+            for kind in changed:
+                if f'"{kind}"'.encode() in line and (action := json.loads(line).get(kind)):
+                    changed[kind].add(str(action["path"]))
+    return changed["add"], changed["remove"]
 
 
 def _checkpoint(names: Iterable[str], version: int) -> int:
