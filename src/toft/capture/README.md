@@ -54,8 +54,8 @@ console's box or `toft capture "text"` with one.
 | `NO_WINDOW` | There is no screen, or this Python has no Tk (on Debian: `apt install python3-tk`) |
 | `SHORTCUT_NOT_FOUND` | toft made none for this `TOFT_HOME`, or you moved it |
 
-The key works a moment after the shortcut is made. When toft or your `TOFT_HOME` moved to another folder,
-run `toft capture --shortcut` again.
+If the key does nothing after the shortcut was made, sign out of Windows and in again: that is when it reads
+them all. When toft or your `TOFT_HOME` moved to another folder, run `toft capture --shortcut` again.
 
 ## How it is built
 
