@@ -886,6 +886,7 @@ address for good, stop the console and delete `console.json`.
   has cells in JupyterLab here that are not saved. When another tab or browser has it open, toft can't
   tell whether something there is not saved: the first press says so, and the second takes it all the
   same. toft doesn't see what is not saved in VS Code, or in a notebook that is open without a kernel.
+  When the connection drops while it is made, the form asks again and goes on to the notebook.
   `Esc` keeps what you typed. **Copy as command** (`Alt`+`G`) has `toft pipeline new` with the same.
 - **A pipeline's page** draws the steps of a revision as a diagram, as the last run left them: the rows
   of each step, how long it took, and the rules that rows broke. Pick another run above it, or a step in

@@ -14,11 +14,13 @@ from toft.artifacts import MODULE as ARTIFACTS
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.paths import same_name_key
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.testing import act_before
 
 from .conftest import err, ok
 
+NAME = "orders.ipynb"
 CELLS = [
     {"text": "# orders\nReads and writes."},
     {"code": "name = \"Đơn hàng '1'\\n\"\nprint(name)"},
@@ -164,9 +166,11 @@ def test_one_that_is_open_in_jupyterlab_goes_only_when_it_is_said_again(maker, s
     """What is typed there and not saved is known to its page alone, and is lost with the file."""
     ok(maker.dispatch("maker.ask", path="orders.ipynb"))
     ok(maker.dispatch("notebook.start"))
-    lab.pages = {"q3/orders.ipynb": 1, "Orders.ipynb": 1}  # as the system calls the same file
+    same = [n for n in ("Orders.ipynb", "orders.ipynb") if same_name_key(n) == same_name_key(NAME)]
+    lab.pages = {same[0]: 1}  # as JupyterLab may call it, where the system takes both for one file
     error = err(maker.dispatch("notebook.trash", notebook="orders.ipynb"), "NOTEBOOK_OPEN")
-    assert "may not be saved" in error.message
+    # a page writes the first letter large, which would be another name
+    assert error.message == "JupyterLab has orders.ipynb open, where cells of it may not be saved"
     assert (scope / "orders.ipynb").exists()
     ok(maker.dispatch("notebook.trash", notebook="orders.ipynb", while_open=True))
     assert not (scope / "orders.ipynb").exists()
@@ -180,7 +184,7 @@ def test_the_pages_that_are_known_to_have_it_saved_do_not_keep_it(
 ):
     ok(maker.dispatch("maker.ask", path="orders.ipynb"))
     ok(maker.dispatch("notebook.start"))
-    lab.pages = {"orders.ipynb": pages}
+    lab.pages = {"orders.ipynb": pages, "q3/orders.ipynb": 1}  # that one is another notebook
     result = maker.dispatch("notebook.trash", notebook="orders.ipynb", saved_in=saved_in)
     assert result.ok is goes
     assert (scope / "orders.ipynb").exists() is not goes

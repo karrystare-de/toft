@@ -44,12 +44,14 @@ export class DraftServer {
     // `added`: false of a file that the Library had already, which saves no word of what was typed with it
     const { started, ended, status = '', added } = (said ?? {}) as { started?: string; ended?: boolean; status?: string; added?: boolean }
     const [, called, id] = /\/(?:commands\/([^/]+)\/start|started\/([^/]+))$/.exec(path) ?? []
-    if (draft && !called && !(said instanceof Response) && added !== false) this.saved(SAVES[path.split('/').at(-1) ?? ''] ?? '', draft)
-    if (draft && called && started) {
-      const at = draft.of ? `${called}:${draft.of}` : called
+    const its = SAVES[path.split('/').at(-1) ?? ''] ?? ''
+    if (draft && !called && !started && !(said instanceof Response) && added !== false) this.saved(its, draft)
+    if (draft && started) {
+      const save = called ?? its // a page's own route starts one too
+      const at = draft.of ? `${save}:${draft.of}` : save
       const [row, isMine] = [this.row(at), draft.writer === this.row(at).writer]
       if (isMine ? (draft.number ?? 0) > row.number : !row.texts || draft.base === row.edit) this.put(at, draft.texts ?? null, draft)
-      this.#calls.set(started, () => { this.saved(called, draft) })
+      this.#calls.set(started, () => { this.saved(save, draft) })
     }
     if (!id || !ended || !['success', 'partial'].includes(status)) return
     this.#calls.get(id)?.()

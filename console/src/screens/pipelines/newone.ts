@@ -1,7 +1,11 @@
 // The form of a new pipeline: what is known of its answers (`pipeline.new_look`), asked for once
-// they have rested, and whether the page is to open it, which is in the page's memory alone.
+// they have rested; having it made; and whether the page is to open it, which is in the page's
+// memory alone.
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { type Failure, failureOf, get, inLevel, type Issue } from '../../api'
+import { type Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
+import { isNotRun, pauseAfter } from '../../sending'
+import type { Begun, Started } from '../search/form'
+import { followAt } from '../search/started'
 
 export const ANSWERS = ['name', 'query', 'profile', 'scope', 'file', 'table'] as const
 export type Param = typeof ANSWERS[number]
@@ -32,6 +36,22 @@ export interface Look {
 export interface Made { name: string; notebook: string; table: string }
 
 const RESTED = 300 // ms
+const TRIES = 3 // of a request whose answer does not come
+
+/** Have it made, and give how that ended. The same `once` finds what an earlier request came to, so one whose
+ * answer was lost is sent again. `away` is told why nothing is heard for now, and null once it is. */
+export async function makeIt(level: string, body: Given & { once: string; draft: object }, away: (why: Failure | null) => void): Promise<Started> {
+  let started = ''
+  for (let tries = 1; !started; tries += 1) {
+    try {
+      started = (await post<Begun>(inLevel(level, 'pipelines', 'new'), body)).started ?? ''
+    } catch (error) {
+      if (tries === TRIES || !isNotRun(failureOf(error))) throw error
+      await new Promise((later) => setTimeout(later, pauseAfter(tries)))
+    }
+  }
+  return followAt<Started>(inLevel(level, 'started', started), started, ({ ended }) => ended, { told: away })
+}
 
 /** What is known of the answers `given` in a form that `reads` a query or a file; with `whole`, what
  * is missing in them too. */

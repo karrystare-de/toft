@@ -28,8 +28,9 @@ from toft.console.screens.base import (
     limit_of,
     reached,
 )
+from toft.console.screens.commands import begun, once_of
 from toft.console.screens.commands import started as how_it_goes
-from toft.console.screens.drafts import DRAFT, saved
+from toft.console.screens.drafts import DRAFT, saves
 from toft.console.screens.uses import uses
 from toft.console.screens.verdicts import COLUMNS, rows_shown, verdicts_shown
 from toft.core.errors import ErrorCategory, HandlerError
@@ -97,10 +98,11 @@ def _command(asked: Asked, given: Mapping[str, str], source: tuple[str, str]) ->
 
 
 def new(asked: Action) -> Report:
-    """Make its notebook, and drop the draft of the form that asked for it."""
+    """Start making its notebook, which drops the draft of the form that asked for it. The page
+    follows that, and one whose answer was lost asks again with the same `once`: it is told of the
+    notebook that was made, and not that its name is taken."""
     given = {name: text for name in ANSWERS if (text := asked.given.get(name))}
-    made = saved(asked, NEW, from_cli=False, **given)
-    return {name: made[name] for name in ("name", "notebook", "table")}
+    return begun(started=asked.start(NEW, given, once_of(asked), saves=saves(asked, NEW)).id)
 
 
 # -- one pipeline ----------------------------------------------------------------------------------
@@ -313,7 +315,7 @@ ROUTES: Sequence[Route] = (
     Route("GET", "pipelines", pipelines, apart=True),
     Route("GET", "pipelines/count", count, apart=True),
     Route("GET", "pipelines/new", look, takes=(*ANSWERS, "reads", "whole"), apart=True),
-    Route("POST", "pipelines/new", new, takes=(*ANSWERS, DRAFT)),
+    Route("POST", "pipelines/new", new, takes=(*ANSWERS, DRAFT, "once")),
     Route("GET", "pipelines/uses", uses, takes=("table", "query"), apart=True),
     # apart: a call that the level makes, such as a run's own cancel, holds nothing back
     Route("GET", "pipelines/answer/{started_id}", answer, apart=True),

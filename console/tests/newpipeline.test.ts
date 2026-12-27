@@ -17,11 +17,14 @@ const known = ({ query }: Asked) => {
   if (query.file) return LOOKS.file
   return query.query ? { ...LOOKS.query, follows: `sales.${query.name ?? 'orders'}` } : LOOKS.nothing
 }
-const MADE = { name: 'orders_month', notebook: 'orders_month.ipynb', table: 'sales.orders_month' }
+/** How making it ended, with a run that `back` takes back. */
+const made = (back?: () => unknown) => ({ ...REAL.pipelines.made, ...undoneBy(back, { operation: 'pipeline.new' }) })
+/** The same when it made none. */
+const none = (code: string, message: string, hint: string) => ({ ...REAL.pipelines.taken, errors: [{ code, message, hint, field: null }] })
 const answers = (more: Answers = {}): Answers => ({
   [`${AT}/pipelines`]: { pipelines: [], more: 0 }, [`${AT}/pipelines/new`]: known,
   [`${AT}/commands/pipeline.new/names`]: ({ query }: Asked) => ({ names: (NAMES[query.field ?? ''] ?? []).filter((one) => one.startsWith(query.typed ?? '')), more: false }),
-  [`POST ${AT}/pipelines/new`]: () => ({ ...MADE, ...undoneBy() }),
+  [`POST ${AT}/pipelines/new`]: { started: 'NEW' }, [`${AT}/started/NEW`]: made(),
   ...more,
 })
 async function show(more: Answers = {}, drafts?: DraftServer): Promise<ShownPage> {
@@ -46,10 +49,11 @@ async function fill(page: ShownPage): Promise<void> {
 const said = (page: ShownPage, param: string) => (page.all(`#${CSS.escape(field(page, param).getAttribute('aria-describedby') ?? '')}`)[0]?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const box = (page: ShownPage) => page.the('dialog', '').textContent?.replace(/\s+/g, ' ') ?? ''
 const sent = (page: ShownPage) => page.of('/pipelines/new', 'POST').map(({ body }) => {
-  const { draft, ...given } = body as Record<string, unknown>
-  expect(draft).toBeTruthy()
+  const { draft, once, ...given } = body as Record<string, unknown>
+  expect([!!draft, !!once]).toEqual([true, true])
   return given
 })
+const keys = (page: ShownPage) => page.of('/pipelines/new', 'POST').map(({ body }) => (body as { once: string }).once)
 const sentDraft = (page: ShownPage) => (page.of('/pipelines/new', 'POST').at(-1)?.body as { draft: Parameters<DraftServer['saved']>[1] }).draft
 const looked = (page: ShownPage) => page.of('/pipelines/new').at(-1)?.query
 const noticed = (page: ShownPage) => page.all('.notice').map((one) => one.textContent).join()
@@ -68,6 +72,11 @@ describe('the form', () => {
   it('offers none of Personal’s in a tenant, which would be refused', async () => {
     const page = await show()
     expect([...field(page, 'query').list?.options ?? []].map((one) => one.value)).toEqual(['orders', 'orders_by_day'])
+  })
+  it('asks for no names of the pipeline’s own name, which is a new one', async () => {
+    const page = await show()
+    await type(page, 'name', 'orders_month')
+    expect(page.of('/names').map(({ query }) => query.field)).not.toContain('name')
   })
   it('offers what there is, and says what is known of each answer', async () => {
     const page = await show()
@@ -173,6 +182,44 @@ describe('making it', () => {
     expect(noticed(page)).toContain('Made notebooks/orders_month.ipynb. No pipeline is saved, and nothing ran.')
     expect(page.drafts.texts('pipeline.new')).toBeNull()
   })
+  it('sends the table that was typed, and not the one that follows the name', async () => {
+    const page = await show()
+    await type(page, 'table', 'sales.by_region')
+    await fill(page)
+    await page.press('Ctrl+Enter')
+    await later(500)
+    expect(sent(page)).toEqual([{ name: 'orders_month', query: 'orders', profile: 'erp', table: 'sales.by_region' }])
+  })
+  it('sends a file with its scope, and nothing that was typed for a query', async () => {
+    const page = await show()
+    await fill(page)
+    await page.press('Alt+F')
+    await type(page, 'scope', 'raw')
+    await type(page, 'file', '2026/rates.csv')
+    await page.press('Ctrl+Enter')
+    await later(500)
+    expect(sent(page)).toEqual([{ name: 'orders_month', scope: 'raw', file: '2026/rates.csv', table: LOOKS.file.follows ?? 'sales.by_region' }])
+  })
+  it('sends each answer as the command shows it: without the blanks around it', async () => {
+    const page = await show()
+    await type(page, 'name', ' orders_month ')
+    await type(page, 'query', 'orders ')
+    await type(page, 'profile', ' erp')
+    await type(page, 'table', 'sales.blank_one ')
+    expect(field(page, 'table').value).toBe('sales.blank_one ') // while it is written in, as any field
+    await page.press('Ctrl+Enter')
+    await later(500)
+    expect(sent(page)).toEqual([{ name: 'orders_month', query: 'orders', profile: 'erp', table: 'sales.blank_one' }])
+    expect(looked(page)).toMatchObject({ name: 'orders_month', query: 'orders', profile: 'erp', table: 'sales.blank_one' }) // what the command is of
+  })
+  it('needs a table when nothing but blanks stands there', async () => {
+    const page = await show()
+    await fill(page)
+    await type(page, 'table', '  ')
+    await page.press('Ctrl+Enter')
+    await later(400)
+    expect([sent(page), said(page, 'table').includes('it needs a table to write to')]).toEqual([[], true])
+  })
   it('makes nothing while an answer is missing or wrong, and goes to the first of them', async () => {
     const page = await show()
     await page.press('Ctrl+Enter')
@@ -196,7 +243,7 @@ describe('making it', () => {
     let taken = false
     const page = await show({
       [`${AT}/pipelines/new`]: (asked: Asked) => (taken ? { ...LOOKS.query, problems: [{ ...LOOKS.wrong.problems[0], code: 'FILE_EXISTS' }] } : known(asked)),
-      [`POST ${AT}/pipelines/new`]: () => { taken = true; return refused(409, 'FILE_EXISTS', 'notebooks/orders_month.ipynb is there already', 'Take another name.') },
+      [`${AT}/started/NEW`]: () => { taken = true; return REAL.pipelines.taken },
     })
     await fill(page)
     await page.press('Ctrl+Enter')
@@ -206,14 +253,95 @@ describe('making it', () => {
     expect(location.pathname).toBe('/l/acme/pipelines')
     await later(2500)
     expect(page.drafts.texts('pipeline.new')).toMatchObject({ name: 'orders_month' })
+    taken = false
+    page.answers[`${AT}/started/NEW`] = made()
+    await page.press('Ctrl+Enter')
+    await later(500)
+    expect(new Set(keys(page)).size).toBe(2) // that one ended: this is another
+  })
+  it('asks again with the same key when its answer was lost, and goes on to what that made', async () => {
+    let lost = 1
+    const page = await show({ [`POST ${AT}/pipelines/new`]: () => {
+      if ((lost -= 1) >= 0) throw new TypeError('Failed to fetch')
+      return { started: 'NEW' }
+    } })
+    await fill(page)
+    await page.press('Ctrl+Enter')
+    await later(2000)
+    expect(location.pathname).toBe('/l/acme/notebooks')
+    expect([keys(page).length, new Set(keys(page)).size]).toEqual([2, 1])
+    expect(noticed(page)).toContain('Undo')
+  })
+  it('finds it too when it is pressed again, and does not say that its own name is taken', async () => {
+    let [isAway, isMade] = [true, false]
+    const page = await show({
+      [`${AT}/pipelines/new`]: (asked: Asked) => (isMade ? { ...LOOKS.query, problems: [{ ...LOOKS.wrong.problems[0], code: 'FILE_EXISTS' }] } : known(asked)),
+      [`POST ${AT}/pipelines/new`]: () => { if (isAway) throw new TypeError('Failed to fetch'); return { started: 'NEW' } },
+    })
+    await fill(page)
+    await page.press('Ctrl+Enter')
+    await later(6000)
+    expect(page.the('dialog > .error', '').textContent).toContain('the console does not answer')
+    ;[isAway, isMade] = [false, true]
+    await page.press('Ctrl+Enter')
+    await later(500)
+    expect(location.pathname).toBe('/l/acme/notebooks')
+    expect(new Set(keys(page)).size).toBe(1)
+  })
+  it('is another request after one that ended without a notebook, whatever ended it', async () => {
+    const page = await show({ [`${AT}/started/NEW`]: none('CATALOG_BUSY', 'something else writes in storage.sqlite', 'Try again.') })
+    await fill(page)
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    expect(page.the('dialog > .error', '').textContent).toContain('something else writes')
+    page.answers[`${AT}/started/NEW`] = made()
+    await page.press('Ctrl+Enter')
+    await later(500)
+    expect(new Set(keys(page)).size).toBe(2)
+    expect(location.pathname).toBe('/l/acme/notebooks')
+  })
+  it('is another request once an answer is changed', async () => {
+    const page = await show({ [`POST ${AT}/pipelines/new`]: () => { throw new TypeError('Failed to fetch') } })
+    await fill(page)
+    await page.press('Ctrl+Enter')
+    await later(6000)
+    page.answers[`POST ${AT}/pipelines/new`] = { started: 'NEW' }
+    await type(page, 'name', 'orders_week')
+    await page.press('Ctrl+Enter')
+    await later(500)
+    expect(new Set(keys(page)).size).toBe(2)
+    expect(sent(page).at(-1)).toMatchObject({ name: 'orders_week', table: 'sales.orders_week' })
+  })
+  it('goes on when the connection drops while it is made', async () => {
+    let lost = 1
+    const page = await show({ [`${AT}/started/NEW`]: () => { if ((lost -= 1) >= 0) throw new TypeError('Failed to fetch'); return made() } })
+    await fill(page)
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    expect(page.the('dialog > .error', '').textContent).toContain('the console does not answer')
+    await later(6000)
+    expect(location.pathname).toBe('/l/acme/notebooks')
+  })
+  it('leaves its reader where they are when they went on before it was made', async () => {
+    let end: (said: unknown) => void = () => undefined
+    const page = await show({ [`${AT}/started/NEW`]: () => new Promise((done) => { end = done }) })
+    await fill(page)
+    await page.press('Ctrl+Enter')
+    await later(300)
+    await page.press('Escape')
+    end(made())
+    await later(500)
+    expect(location.pathname).toBe('/l/acme/pipelines')
+    expect(noticed(page)).toContain('Made notebooks/orders_month.ipynb')
   })
   it('knows by its draft that one was made whose answer was lost, and goes on to it', async () => {
     let lose = () => undefined as unknown
-    const page = await show({ [`POST ${AT}/pipelines/new`]: () => lose() })
+    const page = await show({ [`${AT}/started/NEW`]: () => lose() })
     await fill(page)
     await later(2500)
     expect(page.drafts.texts('pipeline.new')).toMatchObject({ name: 'orders_month' })
-    lose = () => { page.drafts.saved('pipeline.new', sentDraft(page)); throw new TypeError('Failed to fetch') }
+    // the console was started again meanwhile, and knows none of its calls
+    lose = () => { page.drafts.saved('pipeline.new', sentDraft(page)); return refused(404, 'STARTED_NOT_FOUND', 'the console knows no such call', 'Look in Runs.') }
     await page.press('Ctrl+Enter')
     await later(3000)
     expect(location.pathname).toBe('/l/acme/notebooks')
@@ -224,17 +352,21 @@ describe('making it', () => {
     await fill(page)
     await later(2500)
     await page.press('Ctrl+Enter')
-    await later(3000)
+    await later(6000)
     expect(location.pathname).toBe('/l/acme/pipelines')
     expect(page.the('dialog > .error', '').textContent).toContain('the console does not answer')
     expect(field(page, 'name').value).toBe('orders_month')
   })
   it('says what is wrong with none of the fields under them', async () => {
-    const page = await show({ [`POST ${AT}/pipelines/new`]: () => refused(500, 'STORAGE_FULL', 'the disk is full', 'Make room.') })
+    const page = await show({ [`${AT}/started/NEW`]: none('STORAGE_FULL', 'the disk is full', 'Make room.') })
     await fill(page)
     await page.press('Ctrl+Enter')
-    await later(200)
+    await later(500)
     expect(page.the('dialog > .error', '').textContent).toContain('the disk is full')
+    page.answers[`POST ${AT}/pipelines/new`] = refused(409, 'TOO_MANY_STARTED', '8 calls started here still run', 'Start it again when one has ended.')
+    await page.press('Ctrl+Enter')
+    await later(500)
+    expect(page.the('dialog > .error', '').textContent).toContain('8 calls started here still run')
   })
 })
 
@@ -274,7 +406,7 @@ describe('what was typed', () => {
 describe('its notebook in JupyterLab', () => {
   const BOOK = 'orders_month.ipynb'
   /** JupyterLab of acme, with its notebook open there. */
-  async function made(unsaved: string[] = [], more: Answers = {}) {
+  async function inLab(unsaved: string[] = [], more: Answers = {}) {
     const { running } = REAL.notebooks
     const page = await show({ [`${AT}/notebooks`]: running, [`${AT}/notebooks/beside`]: { session: null, jobs: [], others: [] }, ...more })
     await fill(page)
@@ -292,18 +424,18 @@ describe('its notebook in JupyterLab', () => {
   const undos = (page: ShownPage) => page.of('/undo', 'POST').map(({ body }) => body)
   /** The console that made it: it lists that, and takes it back as `back` says. */
   const making = (back: () => unknown) => {
-    const { runs_made } = undoneBy(back, { operation: 'pipeline.new' })
-    return { [`POST ${AT}/pipelines/new`]: () => ({ ...MADE, runs_made }), [`${AT}/changes`]: () => ({ changes: runs_made }) }
+    const its = made(back)
+    return { [`${AT}/started/NEW`]: its, [`${AT}/changes`]: { changes: its.runs_made } }
   }
   it('is opened there, and closed again with Undo', async () => {
-    const { page, told } = await made([], making(() => ({ notebook: BOOK })))
+    const { page, told } = await inLab([], making(() => ({ notebook: BOOK })))
     expect(told()).toEqual([{ toft: 'console', open: BOOK }])
     await undo(page)
     expect(undos(page)).toEqual([{ lab: { open: [BOOK, 'a.ipynb'], unsaved: [] } }])
     expect(told().at(-1)).toEqual({ toft: 'console', close: BOOK })
   })
   it('stays with something written in it that is not saved, however often Undo is pressed', async () => {
-    const { page, told } = await made([BOOK], making(() => refused(409, 'NOTEBOOK_UNSAVED', 'it has changes in JupyterLab that are not saved, so it stays', 'Save it there.')))
+    const { page, told } = await inLab([BOOK], making(() => refused(409, 'NOTEBOOK_UNSAVED', 'it has changes in JupyterLab that are not saved, so it stays', 'Save it there.')))
     await undo(page)
     expect(noticed(page)).toContain('has changes in JupyterLab that are not saved, so it stays')
     await undo(page)
@@ -312,8 +444,8 @@ describe('its notebook in JupyterLab', () => {
     expect(location.pathname).toBe('/l/acme/notebooks')
   })
   it('stays when another page has it open, until Undo is pressed again', async () => {
-    const back = vi.fn<() => unknown>(() => refused(409, 'NOTEBOOK_OPEN', 'orders_month.ipynb is open in JupyterLab, where cells of it may not be saved', 'Look there first.'))
-    const { page, told } = await made([], making(back))
+    const back = vi.fn<() => unknown>(() => refused(409, 'NOTEBOOK_OPEN', 'JupyterLab has orders_month.ipynb open, where cells of it may not be saved', 'Look there first.'))
+    const { page, told } = await inLab([], making(back))
     await undo(page)
     expect(noticed(page)).toMatch(/may not be saved\. Look there first\. Ctrl\+Z again undoes it all the same\./)
     expect(told().some((said) => 'close' in said)).toBe(false)
@@ -324,7 +456,7 @@ describe('its notebook in JupyterLab', () => {
     expect(told().at(-1)).toEqual({ toft: 'console', close: BOOK })
   })
   it('is known to be open by a page that did not make it, too', async () => {
-    const { page, told } = await made()
+    const { page, told } = await inLab()
     const at = new Date(Date.now() + 1000).toISOString()
     page.answers[`${AT}/changes`] = { changes: [{ run_id: 'OLD', operation: 'pipeline.new', about: 'a.ipynb', at, undoable: true }] }
     page.answers[`POST ${AT}/changes/OLD/undo`] = { notebook: 'a.ipynb' }

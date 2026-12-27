@@ -587,7 +587,7 @@ class Trash(_Notebook):
             its = same_name_key(name)
             if sum(n for path, n in pages.items() if same_name_key(path) == its) > saved_in:
                 raise _maybe_open(
-                    f"{name} is open in JupyterLab, where cells of it may not be saved",
+                    f"JupyterLab has {name} open, where cells of it may not be saved",
                     "Look there first, in each tab: what is not saved would be lost.",
                 )
 

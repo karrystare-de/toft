@@ -1470,6 +1470,16 @@ def pipelines_of() -> dict[str, Any]:
             begun = browser.post(start, body).json()["started"]
             return until(lambda: now if (now := get(f"/answer/{begun}"))["ended"] else None)
 
+        def made(once: str) -> Any:
+            """How making the notebook of a new one went."""
+            typed = {"name": "orders_month", "query": "orders", "profile": "erp"}
+            sent = {**typed, "table": "sales.orders_month", "once": once}
+            begun = browser.post(f"{at}/new", sent).json()["started"]
+            path = f"/api/levels/quarry/started/{begun}"
+            went = until(lambda: now if (now := browser.get(path).json())["ended"] else None)
+            went["report"].pop("path", None)  # where this test stands
+            return went
+
         dry = {
             "well": ran("by_region", dry_run=True, rows="2", vars=["since=2026-12-01"]),
             "failed": ran("nightly", dry_run=True),
@@ -1504,6 +1514,8 @@ def pipelines_of() -> dict[str, Any]:
                 ),
                 "missing": get("/new?whole=yes"),
             },
+            "made": made("a"),
+            "taken": made("b"),
         }
 
 

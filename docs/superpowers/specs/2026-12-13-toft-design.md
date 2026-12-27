@@ -9329,6 +9329,11 @@ table, a dry run, and the save. The source is a saved query with a profile, or a
   so far, and what is known of them. The form asks it as one types.
 - **The table follows the name** until it is changed: in the first lake that may hold what the source
   gives, the least strict first *(call)*. A lake that may not is refused here, as its dry run would be.
+- **One press makes one notebook**, also when the connection drops meanwhile. The form sends a key with its
+  answers (`once`) and follows the call that they start. When an answer is lost it sends the same request
+  again, by itself and when it is pressed again, and that finds the notebook it made: its name is not
+  taken by somebody else then. After the console was started again the draft says whether it was made.
+- **What the command shows is what is sent**: no answer keeps the blanks around it.
 - **The fields are searched, not listed** *(call)*: a level may have 500 queries, and a scope 5,000 files.
 - **Then the Notebooks screen has it in front**, and starts JupyterLab when none runs. Without JupyterLab the
   screen says so, and that the notebook is made.

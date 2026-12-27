@@ -4,7 +4,7 @@
 // (`drafts.ts`), so Esc loses nothing; what is wrong with it is told as it is typed, at its field.
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Failure, failureOf, inLevel, type Issue, post } from '../../api'
+import { type Failure, failureOf, type Issue } from '../../api'
 import { useOneAtATime } from '../../changes'
 import DraftLine from '../../components/DraftLine.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -18,11 +18,11 @@ import { changed, tell, tellFailure } from '../../notices'
 import { isNotRun } from '../../sending'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
-import type { Told } from '../../undos'
 import { many } from '../lakes/words'
 import { show } from '../notebooks/frames'
 import AnswerField from './AnswerField.vue'
-import { ANSWERS, FROM, type Given, type Made, openNext, type Param, type Problem, type Source, useLook } from './newone'
+import { failureIn } from '../search/started'
+import { ANSWERS, FROM, type Given, type Made, makeIt, openNext, type Param, type Problem, type Source, useLook } from './newone'
 
 const props = defineProps<{ level: string; draft: Draft }>()
 const emit = defineEmits<{ cancel: []; made: [made: Made] }>()
@@ -55,9 +55,9 @@ const isEmptied = ref(false)
 function set(param: Param, text: string): void {
   refused.value = null
   if (param === 'name') isEmptied.value = false
-  if (param === 'table') isEmptied.value = !text
+  if (param === 'table') isEmptied.value = !text.trim()
   // none is one that follows, so an empty one is not kept
-  write(Object.fromEntries(Object.entries({ ...texts.value, [param]: text }).filter(([one, its]) => its || one !== 'table')))
+  write(Object.fromEntries(Object.entries({ ...texts.value, [param]: text }).filter(([one, its]) => its.trim() || one !== 'table')))
 }
 
 // -- what is known of it -------------------------------------------------------------------------
@@ -65,6 +65,8 @@ const isSent = ref(false)
 const given = (): Given => Object.fromEntries(ANSWERS.flatMap((param) => (typed(param).trim() ? [[param, typed(param).trim()]] : [])))
 const { look, unread, isOf, said } = useLook(() => props.level, given, () => source.value, () => isSent.value)
 const table = computed(() => typed('table') || (isEmptied.value ? '' : said.value?.follows ?? ''))
+/** What is sent, which is what the command shows: no answer has blanks around it. */
+const asks = (): Given => ({ ...given(), table: table.value.trim() })
 const NO_TABLE = computed<Problem>(() => ({
   param: 'table', code: 'VALUE_REQUIRED', message: 'it needs a table to write to', hint: 'A lake and a table, such as sales.orders_month.',
   use: said.value?.follows ? [said.value.follows] : [],
@@ -81,7 +83,7 @@ const tableSays = computed(() => {
   if (!now || !table.value || !isOf('table') || !isOf('name') || now.there === null) return null
   if (!now.there) return { is: 'new', text: 'New: its first run makes it, with the columns of the rows.' }
   const by = now.written_by.length ? `, written by ${now.written_by.join(', ')}` : ''
-  return { is: 'there', text: `${table.value} is there already${now.rows === null ? '' : `: ${many(now.rows, 'row')}`}${by}. The notebook adds rows to it: change mode in its cell if you want another way.` }
+  return { is: 'there', text: `${table.value.trim()} is there already${now.rows === null ? '' : `: ${many(now.rows, 'row')}`}${by}. The notebook adds rows to it: change mode in its cell if you want another way.` }
 })
 
 /** The names there are, by the param that takes them: null until they are known. */
@@ -96,6 +98,10 @@ const { alone, making } = useOneAtATime()
 const refused = shallowRef<Issue | null>(null)
 let left = false
 onBeforeUnmount(() => { left = true })
+/** The answers that were sent and nobody said what came of, and the key that they were sent with: the
+ * same ones find it by that. */
+let unsure: { of: string; once: string } | null = null
+const isUnsure = () => unsure?.of === JSON.stringify([props.level, asks()])
 
 async function toWrong(): Promise<void> {
   await nextTick()
@@ -105,19 +111,26 @@ const make = () => alone(async () => {
   const { level, draft } = props
   refused.value = null
   isSent.value = true
-  try {
-    const now = await look()
-    if (now.problems.length || isEmptied.value) return await toWrong()
-  } catch (error) {
-    refused.value = failureOf(error)
-    return
+  if (!isUnsure()) { // else the name may be taken by the one that these made
+    try {
+      const now = await look()
+      if (now.problems.length || isEmptied.value) return await toWrong()
+    } catch (error) {
+      refused.value = failureOf(error)
+      return
+    }
+    unsure = { of: JSON.stringify([level, asks()]), once: crypto.randomUUID() }
   }
-  const [keeper, sent, saves, asked] = [draft.keeper, draft.text, draft.saves(), { ...given(), table: table.value }]
-  if (!keeper || !sent || !saves) return
+  const [keeper, sent, saves, once] = [draft.keeper, draft.text, draft.saves(), unsure?.once]
+  if (!keeper || !sent || !saves || !once) return
   try {
-    const made = await post<Made & Told & { warnings?: Issue[] }>(inLevel(level, 'pipelines', 'new'), { ...asked, draft: saves.draft })
+    const said = await makeIt(level, { ...asks(), once, draft: saves.draft }, (why) => { refused.value = why })
+    unsure = null
+    const failure = failureIn(said)
+    if (failure) throw failure
+    const made = said.report as unknown as Made
     void saves.over(true)
-    const undo = savedUndo(keeper, sent, made, () => undefined)
+    const undo = savedUndo(keeper, sent, said, () => undefined)
     show(level, made.notebook)
     changed(saidOf(made.notebook), { ...undo, back: async (step) => {
       const more = await undo.back(step)
@@ -126,7 +139,7 @@ const make = () => alone(async () => {
         await router.push(pageIn(level, 'pipelines'))
       }
       return more
-    } }, { warnings: made.warnings })
+    } }, { warnings: said.warnings })
     if (!left) emit('made', made)
   } catch (error) {
     await notMade(failureOf(error), saves)
@@ -135,12 +148,14 @@ const make = () => alone(async () => {
 const saidOf = (notebook: string) => `Made notebooks/${notebook}. No pipeline is saved, and nothing ran.`
 /** It was refused; or its answer alone was lost, and the draft says that it was made. */
 async function notMade(why: Failure, saves: NonNullable<ReturnType<Draft['saves']>>): Promise<void> {
-  if (await saves.over(isNotRun(why) ? null : false)) {
+  const isForgotten = why.code === 'STARTED_NOT_FOUND' // the console was started again: its key says nothing now
+  if (isForgotten || !isNotRun(why)) unsure = null
+  if (await saves.over(isForgotten || isNotRun(why) ? null : false)) {
     const name = String(saves.draft.texts.name).trim()
     const notebook = `${name}.ipynb`
     show(props.level, notebook)
     tell(saidOf(notebook))
-    if (!left) emit('made', { name, notebook, table: table.value })
+    if (!left) emit('made', { name, notebook, table: table.value.trim() })
     return
   }
   if (left) return tellFailure({ ...why, message: `No notebook was made: ${why.message}` })

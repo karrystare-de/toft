@@ -433,6 +433,8 @@ interface Real {
     ran: PipelineAnswer
     refused: PipelineAnswer
     forgotten: { error: Issue }
+    made: Started & { report: { name: string; notebook: string; table: string } }
+    taken: Started
     new: Record<keyof typeof answers.pipelines.new, Omit<LookAtNew, 'problems'> & { problems: (Issue & { param: string; use: string[] })[] } & Warned>
   }
   starts: {

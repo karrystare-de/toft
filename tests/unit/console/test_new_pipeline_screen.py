@@ -15,7 +15,7 @@ from toft.core.tenant import toft_home
 from toft.session import TenantCommands
 from toft.testing import add_profile, inline_session, ok
 
-from .conftest import Browser
+from .conftest import Browser, until
 
 ACME = "/api/levels/acme/"
 NEW = f"{ACME}pipelines/new"
@@ -91,9 +91,9 @@ def test_what_is_wrong_is_said_at_its_field_and_what_is_missing_once_it_is_sent(
     assert "--scope <scope> --file <file>" in said["command"]
 
 
-def typed_as(page: Browser, name: str) -> dict[str, Any]:
+def typed_as(page: Browser, name: str, number: int = 1) -> dict[str, Any]:
     """The draft of the form, as its page has it saved."""
-    writing = {"writer": "w1", "base": None, "number": 1}
+    writing = {"writer": "w1", "base": None, "number": number}
     texts = {"texts": {"name": name}, "was": {}}
     path = f"{ACME}drafts/pipeline.new/draft"
     assert page.post(path, {**writing, **texts}).status == 200
@@ -104,35 +104,57 @@ def draft(page: Browser) -> Any:
     return page.get(f"{ACME}drafts/pipeline.new/typed").json()["typed"]["texts"]
 
 
+def make(page: Browser, once: str = "a", **more: Any) -> dict[str, Any]:
+    """Send the form, follow what that starts, and give how it ended."""
+    reply = page.post(NEW, {**TYPED, "once": once, **more})
+    assert reply.status == 200, reply.json()
+    at = f"{ACME}started/{reply.json()['started']}"
+    return until(lambda: said if (said := page.get(at).json())["ended"] else None)
+
+
 def test_it_makes_one_notebook_and_drops_the_draft(made):
     kept = typed_as(made, "orders_month")
     assert draft(made) == {"name": "orders_month"}
-    reply = made.post(NEW, {**TYPED, "draft": kept})
-    assert reply.status == 200, reply.json()
-    said = reply.json()
-    assert (said["name"], said["notebook"]) == ("orders_month", "orders_month.ipynb")
+    said = make(made, draft=kept)
+    assert (said["status"], said["errors"]) == ("success", [])
+    assert said["report"].items() >= {
+        "name": "orders_month", "notebook": "orders_month.ipynb", "table": "sales.orders_month",
+    }.items()  # fmt: skip
+    assert [w["code"] for w in said["warnings"]] == ["PRODUCTION"]
     assert [p.name for p in notebooks().iterdir()] == ["orders_month.ipynb"]
     assert draft(made) is None
     assert made.get(f"{ACME}pipelines").json()["pipelines"] == []
-    again = made.post(NEW, TYPED)
-    assert (again.status, again.json()["error"]["code"]) == (409, "FILE_EXISTS")
+    again = make(made, "b", draft=typed_as(made, "orders_month", 5))
+    assert [e["code"] for e in again["errors"]] == ["FILE_EXISTS"]
+    assert draft(made) == {"name": "orders_month"}  # what was typed for one that was not made stays
 
 
-def undo(page: Browser, reply: Any) -> Any:
-    (run,) = reply.json()["runs_made"]
+def test_the_same_request_again_finds_what_it_made(made):
+    """A connection that drops loses the answer, and not the notebook: the name is not taken by
+    somebody else then."""
+    kept = typed_as(made, "orders_month")
+    first, again = make(made, draft=kept), make(made, draft=kept)
+    assert again == first and again["runs_made"]
+    assert runs(made).count("pipeline.new") == 1
+    reply = made.post(NEW, TYPED)
+    assert (reply.status, reply.json()["error"]["code"]) == (400, "INVALID_REQUEST")  # no `once`
+
+
+def undo(page: Browser, said: dict[str, Any]) -> Any:
+    (run,) = said["runs_made"]
     assert run["undoable"] is True
     return page.post(f"{ACME}changes/{run['run_id']}/undo", {})
 
 
 def test_undo_puts_it_into_the_trash(made):
-    back = undo(made, made.post(NEW, TYPED))
+    back = undo(made, make(made))
     assert back.status == 200, back.json()
     assert not (notebooks() / "orders_month.ipynb").exists()
-    assert made.post(NEW, TYPED).status == 200  # its name is free again
+    assert make(made, "b")["status"] == "success"  # its name is free again
 
 
 def test_undo_leaves_one_that_was_changed_since(made):
-    reply = made.post(NEW, TYPED)
+    reply = make(made)
     path = notebooks() / "orders_month.ipynb"
     book = json.loads(path.read_text(encoding="utf-8"))
     path.write_text(json.dumps(book | {"more": 1}), encoding="utf-8")
@@ -144,7 +166,7 @@ def test_undo_leaves_one_that_was_changed_since(made):
 def test_undo_leaves_one_that_is_open_with_cells_that_are_not_saved(made, notebook_machine):
     """The page that asks says what it knows of its own JupyterLab, and JupyterLab how many pages
     have it open: another page is asked by nobody, so that takes a second press."""
-    ((run,), path) = made.post(NEW, TYPED).json()["runs_made"], notebooks() / "orders_month.ipynb"
+    ((run,), path) = make(made)["runs_made"], notebooks() / "orders_month.ipynb"
     with inline_session("acme") as s:
         ok(s.dispatch("notebook.start"))
     pages = notebook_machine.jupyter.pages
@@ -171,7 +193,7 @@ def test_undo_leaves_one_that_is_open_with_cells_that_are_not_saved(made, notebo
 
 
 def test_undo_takes_one_that_is_open_elsewhere_with_a_second_press(made, notebook_machine):
-    (run,) = made.post(NEW, TYPED).json()["runs_made"]
+    (run,) = make(made)["runs_made"]
     with inline_session("acme") as s:
         ok(s.dispatch("notebook.start"))
     notebook_machine.jupyter.pages["orders_month.ipynb"] = 1
@@ -182,7 +204,7 @@ def test_undo_takes_one_that_is_open_elsewhere_with_a_second_press(made, noteboo
 
 @pytest.mark.parametrize("lab", [7, [], {"open": "a.ipynb"}, {"open": [1], "unsaved": []}])
 def test_undo_takes_only_names_of_what_is_open(made, lab):
-    (run,) = made.post(NEW, TYPED).json()["runs_made"]
+    (run,) = make(made)["runs_made"]
     back = made.post(f"{ACME}changes/{run['run_id']}/undo", {"lab": lab})
     assert (back.status, back.json()["error"]["code"]) == (400, "INVALID_REQUEST")
     assert (notebooks() / "orders_month.ipynb").exists()
@@ -199,6 +221,5 @@ def test_personal_has_its_own_and_an_archived_tenant_none(made):
     assert " personal pipeline new " in said["command"]
     with TenantCommands() as tenants:
         tenants.dispatch("tenant.archive", name="acme").raise_for_error()
-    reply = made.post(NEW, TYPED)
-    assert (reply.status, reply.json()["error"]["code"]) == (403, "TENANT_ARCHIVED")
+    assert [e["code"] for e in make(made)["errors"]] == ["TENANT_ARCHIVED"]
     assert not notebooks().exists()
