@@ -106,7 +106,7 @@ from toft.core.params import (
     secret_values,
     texts_of,
 )
-from toft.core.personal import PERSONAL, personal_read_only
+from toft.core.personal import MISSING, PERSONAL, personal_read_only
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import OutsidePlacement, ScopedPath
 from toft.core.tenant import tenant_required, toft_home
@@ -653,7 +653,8 @@ class Dispatcher:
         """Raise if this Dispatcher's tenant refuses a call of `cls` before it runs, unless
         `cls` needs no tenant: TENANT_REQUIRED when there is none, TENANT_ARCHIVED for one
         that could change an archived tenant (any tier but S0, unless it says it never does:
-        `Handler.changes_tenant`), and PERSONAL_READ_ONLY for
+        `Handler.changes_tenant`), LEVEL_MISSING when the tenant's folder is gone (but for
+        `Handler.level_may_be_gone`), and PERSONAL_READ_ONLY for
         one that could change personal read from a tenant session, needed tenant or not. The
         planner applies it to the children and writes it plans, as a call of them would be
         refused."""
@@ -665,6 +666,8 @@ class Dispatcher:
             raise tenant_required()  # the tenant list is not read: a damaged one is not this call's
         if self.tenant.archived and cls.safety_tier != "S0" and cls.changes_tenant:
             raise tenant_archived(self.tenant.name, cls.name)
+        if not cls.level_may_be_gone:
+            self.tenant.refuse_missing()
 
     def planner_for(
         self,
@@ -868,6 +871,8 @@ class Dispatcher:
             try:
                 with shown, self._in(cls.module, frame), _caught(frame):
                     result = self._outcome(cls, request, handed_by, at_once)
+                if note is not None and cls.level_may_be_gone:
+                    note = self._began(start)  # a restore has put a history there
                 if handed_by is not None and handed_by.capture is not None:
                     handed_by.capture.add_secrets(call.secrets)
                 result, given = self._open_handed(result, HandedBy(run_id, call))
@@ -1701,7 +1706,9 @@ class Dispatcher:
             why = exc.code if isinstance(exc, HandlerError) else type(exc).__name__
             logger.warning("run history: %s failed (%s)", event, why)
             hint = (
-                "Another toft process is writing the run history; later runs are recorded "
+                exc.hint
+                if isinstance(exc, HandlerError) and exc.code == MISSING
+                else "Another toft process is writing the run history; later runs are recorded "
                 "once it is free (see them with: toft runs list)."
                 if why == "CATALOG_BUSY"
                 else "Free some disk space or fix the permissions of the tenant's catalogs "

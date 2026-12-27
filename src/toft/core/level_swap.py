@@ -10,7 +10,9 @@ built (ticket 79): the restore").
   which of them are made, the folders themselves say. `settle`, which
   `TenantContext.catalog_path` and `files_root` call, finishes or undoes it. While its restorer
   lives, a call waits, then is LEVEL_BEING_RESTORED.
-- The level as it was goes to `replaced/<name>/`, and stays."""
+- The level as it was goes to `replaced/<name>/`, and stays.
+- A level whose folder is gone gets one here, and until `swap` it has no `catalogs/`: it is as
+  missing as before (`TenantContext.missing`). `with` leaves nothing of it when it ends before."""
 
 from __future__ import annotations
 
@@ -31,7 +33,7 @@ from toft.core.catalog import close_kept
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import finishes
 from toft.core.level_copy import flush, is_full
-from toft.core.locks import try_lock, unlock, wait_for
+from toft.core.locks import drop, try_lock, unlock, wait_for
 from toft.core.paths import (
     CATALOGS,
     FILES,
@@ -325,15 +327,28 @@ def remove_folder(folder: Path) -> OSError | None:
     return refused[0] if refused else None
 
 
+def _let_go(root: Path, lock: IO[bytes], made: Sequence[Path]) -> None:
+    """End a restore: unlock the level. Of a level that was gone, whose folder (`made`) the restore
+    did not get to fill, nothing stays: it would be in the way of the one that is put back."""
+    if not made or (root / CATALOGS).exists():
+        unlock(lock)
+        return
+    drop(lock, root / RESTORE / LOCK)
+    for folder in (root / RESTORE, root / REPLACED, *reversed(made)):
+        with contextlib.suppress(OSError):  # only an empty one goes
+            folder.rmdir()
+
+
 # -- the restore -----------------------------------------------------------------------------------
 
 
 class Restore:
     """A restore of the level at `root` while it runs, in a `with` block: see the module."""
 
-    def __init__(self, root: Path, lock: IO[bytes]) -> None:
+    def __init__(self, root: Path, lock: IO[bytes], made: Sequence[Path] = ()) -> None:
         self.root = root
         self._lock = lock
+        self._made = made  # the level's folder, when it was gone, and those above it
         self._journal: Journal | None = None
         self._token: Token[str | None] | None = None
 
@@ -343,8 +358,10 @@ class Restore:
         open to every call. RESTORE_RUNNING while another process restores it."""
         settle(root)
         root = Path(os.fspath(root))
-        with contextlib.suppress(FileExistsError):
-            make_private_folder(root / RESTORE)
+        made = [folder for folder in (root.parent, root) if not folder.is_dir()]
+        for folder in (*made, root / RESTORE):
+            with contextlib.suppress(FileExistsError):
+                make_private_folder(folder)
         lock = try_lock(root / RESTORE / LOCK)
         if lock is None:
             raise HandlerError(
@@ -365,9 +382,10 @@ class Restore:
             make_private_folder(root / RESTORE / STAGE)
             make_private_folder(root / RESTORE / STAGE / CATALOGS)
         except BaseException:
-            unlock(lock)
+            remove_folder(root / RESTORE / STAGE)
+            _let_go(root, lock, made)
             raise
-        return cls(root, lock)
+        return cls(root, lock, made)
 
     @property
     def catalogs(self) -> Path:
@@ -399,7 +417,7 @@ class Restore:
         finally:
             if self._token is not None:
                 _inside.reset(self._token)
-            unlock(self._lock)
+            _let_go(self.root, self._lock, self._made)
 
     def close(self, backup: str) -> None:
         """Close the level to every call but this thread's, to restore `backup`."""

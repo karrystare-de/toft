@@ -14,6 +14,7 @@ from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.level_backup import Backup, Holds, Level, read_secrets, read_settings
 from toft.core.level_copy import UNREADABLE, Skips, carry_over
+from toft.core.personal import MISSING
 from toft.core.sizes import Progress
 from toft.dispatch import Outcome, Request
 from toft_backup.base import (
@@ -58,6 +59,7 @@ class Restore(BackupHandler):
     params_cls = RestoreParams
     safety_tier = "S2"
     needs_level_alone = True
+    level_may_be_gone = True
     history_keys = (
         "name", "replaced", "replaced_level", "catalogs", "files", "secrets", "size", "dry_run",
     )  # fmt: skip
@@ -217,12 +219,15 @@ class Restore(BackupHandler):
     def today(self, passphrase: str, skips: Skips) -> tuple[Holds, tuple[Issue, ...]]:
         """What makes the level as it is now a backup too. A catalog that can't be read is no
         reason to stop: it may be why the level is restored. Nor is a profile of it that has lost
-        its secret one to warn of: the command to set it would write over the restored one's."""
+        its secret one to warn of: the command to set it would write over the restored one's. Of a
+        level that is gone there are the settings, which the tenant list has."""
         try:
             return self.holds(passphrase, skips)[0], ()
         except HandlerError as exc:
             if exc.code not in UNREADABLE:
                 raise
+            if exc.code == MISSING:
+                return Holds(secrets=b"", skips=skips, **self.settings()), ()
         lost = Issue(
             "SECRETS_NOT_SET_ASIDE",
             "the vault's catalog can't be read, so the level as it was is kept without its secrets",

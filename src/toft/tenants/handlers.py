@@ -178,7 +178,8 @@ class Create(_TenantHandler):
 
 
 class ListTenants(_TenantHandler):
-    """List the tenants by their numbers, personal first, and mark the current one."""
+    """List the tenants by their numbers, personal first, and mark the current one. It warns of one
+    whose folder is gone."""
 
     name = "tenant.list"
     params_cls = Params
@@ -186,7 +187,8 @@ class ListTenants(_TenantHandler):
     reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
-        return Outcome(report={"tenants": service.list_tenants(toft_home())})
+        tenants = service.list_tenants(toft_home())
+        return Outcome(report={"tenants": tenants}, warnings=service.missing(toft_home(), tenants))
 
 
 class Show(_TenantHandler):
@@ -197,7 +199,8 @@ class Show(_TenantHandler):
     reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
-        return Outcome(report=service.show(toft_home(), request.params.name))
+        report = service.show(toft_home(), request.params.name)
+        return Outcome(report=report, warnings=service.missing(toft_home(), [report]))
 
 
 class Archive(_TenantHandler):

@@ -30,7 +30,7 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError, add_hint, close_names, did_you_mean
 from toft.core.ids import is_id, new_id
 from toft.core.names import free_names, same_name_key
-from toft.core.personal import OUTDATED, PERSONAL, PREFIX, own_part, personal_part
+from toft.core.personal import NOT_READ, PERSONAL, PREFIX, own_part, personal_part
 from toft.core.shell import quoted, word
 from toft.core.titles import TITLE_MAX
 from toft.dispatch import HandlerContext, NameSource
@@ -38,6 +38,7 @@ from toft.dispatch.asking import operation_named
 from toft.dispatch.fetch import LAKE_TABLE
 from toft.dispatch.given_names import GivenName
 from toft.dispatch.handler import without_child_run
+from toft.dispatch.named import refuse_unread
 from toft.tenants.making import made, refusal
 from toft.tenants.picked import Line, bare_word_for
 from toft.tenants.written import (
@@ -543,9 +544,7 @@ class Using:
 
     def _artifacts(self, **which: Any) -> list[Line]:
         found = self.context.read("artifacts.find", limit=1_000_000, **which)
-        for why in found.warnings:
-            if why.code == OUTDATED:  # personal is left out, and it is what this is about
-                raise HandlerError(ErrorCategory.UNSUPPORTED, OUTDATED, why.message, why.hint)
+        refuse_unread(found.warnings)  # personal is what this is about
         return list(found.report["artifacts"])
 
 
@@ -562,7 +561,7 @@ def original_of(context: HandlerContext, id_: str) -> dict[str, Any] | None:
     gone = link["end_type"] == "-"
     newest, why = None, None
     if gone:  # or in an artifacts catalog that can't be read: the read says so
-        why = next((_sentence(one) for one in related.warnings if one.code == OUTDATED), None)
+        why = next((_sentence(one) for one in related.warnings if one.code in NOT_READ), None)
     elif link["status"] == "active":
         try:
             newest = OF_TYPE[link["end_type"]].newest(context, link)

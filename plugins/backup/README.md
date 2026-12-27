@@ -117,7 +117,8 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   task's, an artifact's or a link's. Restore the level as it was instead. Runs that ran when the
   backup was made show as `interrupted`, the `backup create` that made it too. The rest of the
   tenant list (display names, which are archived) is no part of a level: `toft tenant create NAME` first,
-  for a tenant that is gone. An archived tenant's backups can be listed, and nothing else: back
+  for a tenant that the list has no more. One that it has, and whose folder alone is gone
+  (`LEVEL_MISSING`), is restored as it is, in a terminal. An archived tenant's backups can be listed, and nothing else: back
   a tenant up before you archive it.
 - **The keyring is one for every `TOFT_HOME` on a computer.** So a restore into another home, or over
   a vault that can't be read, may find a secret there that is newer than the backup's. A restore

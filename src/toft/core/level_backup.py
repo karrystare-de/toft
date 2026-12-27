@@ -657,7 +657,8 @@ class Level:
 
     def room_to_restore(self, backup: Backup) -> None:
         """DISK_FULL when the level's disk can't hold the backup beside the level."""
-        _refuse_no_room(self.root, backup.manifest.bytes, *ROOM)
+        there = next((at for at in (self.root, *self.root.parents) if at.is_dir()), self.root)
+        _refuse_no_room(there, backup.manifest.bytes, *ROOM)
 
     def stage(self, restore: Restore, backup: Backup, classes: Classes, report: Report) -> None:
         """Copy `backup`, which has its hashes, into the stage of `restore`, each file the one that

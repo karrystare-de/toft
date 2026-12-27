@@ -19,10 +19,10 @@ from typing import Self
 
 from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
-from toft.core.level_swap import settle
+from toft.core.level_swap import is_restoring, settle
 from toft.core.names import TENANT_NAME, validate_segment, validate_tenant_name
 from toft.core.paths import CATALOGS, FILES, TEMP, TENANTS, Area
-from toft.core.personal import PERSONAL
+from toft.core.personal import MISSING, PERSONAL
 from toft.core.scoped_paths import ReadOnlyPath
 
 HOME_VARIABLE = "TOFT_HOME"
@@ -95,9 +95,35 @@ class TenantContext:
     def catalog_path(self, module: str) -> Path:
         """Where `module` keeps its catalog: `catalogs/<module>.sqlite`. The module name
         follows the segment rule, so the path stays in the tenant's catalogs folder. A restore
-        that a kill cut short is finished or undone first (`level_swap.settle`)."""
+        that a kill cut short is finished or undone first (`level_swap.settle`). LEVEL_MISSING
+        when the folder is gone (`refuse_missing`): a read would find no catalog there, and take
+        the level for an empty one, and a write would make one."""
         settle(self.root)
+        self.refuse_missing()
         return self.root / CATALOGS / f"{validate_segment(module, 'module name')}.sqlite"
+
+    @property
+    def missing(self) -> bool:
+        """Whether the level's folder is gone, or its `catalogs` folder, which `tenant.create`
+        makes with it: what the level holds is somewhere else then. It only looks: a restore,
+        which has both elsewhere for a moment, is neither waited for nor finished."""
+        # asked again last: a restore may have ended between the two
+        return not (self._has_catalogs() or is_restoring(self.root) or self._has_catalogs())
+
+    def refuse_missing(self) -> None:
+        """LEVEL_MISSING when the level is `missing`. The Dispatcher asks before each call. A
+        restore that moves the folders just now is waited for, as `catalog_path` does."""
+        if self._has_catalogs():
+            return
+        settle(self.root)
+        if not self._has_catalogs():
+            raise level_missing(self)
+
+    def _has_catalogs(self) -> bool:
+        try:
+            return (self.root / CATALOGS).is_dir()
+        except OSError:  # it is there: who opens it says what is wrong with it
+            return True
 
     @property
     def files_root(self) -> Path:
@@ -153,6 +179,28 @@ class RuntimeTenantContext(TenantContext):
     @property
     def temp(self) -> Path:
         return self.root
+
+    @property
+    def missing(self) -> bool:
+        return False  # the call's temp folder is no level
+
+    def refuse_missing(self) -> None:
+        """Main asked before it sent the call."""
+
+
+def level_missing(level: TenantContext) -> HandlerError:
+    """LEVEL_MISSING, with where the folder goes. It names no command but those of a restore: any
+    other is refused until the folder is back."""
+    whole = not (level.root / FILES).is_dir()  # else only its catalogs were taken away
+    what = "folder" if whole else "`catalogs` folder"
+    place = level.root if whole else level.root / CATALOGS
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        MISSING,
+        f"the {what} of {level.name} is not in TOFT_HOME",
+        f"Put it back where it was: {place}. If it is lost, restore a backup: toft --tenant "
+        f"{level.name} backup list shows them.",
+    )
 
 
 def _not_in_a_runtime(message: str, hint: str) -> HandlerError:
