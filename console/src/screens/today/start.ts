@@ -6,9 +6,9 @@ import type { Start, StartAnswer, StartLine } from './shapes'
 
 /** Milliseconds until it is asked again: a line is ticked by what is there, whoever made it. */
 const EVERY = 30_000
-const WHEN_DONE = 600_000 // nothing of it shows, and a backup may be on a disk that sleeps
+const WHEN_HIDDEN = 600_000 // nothing of it shows, and a backup may be on a disk that sleeps
 export const useStart = (level: string) =>
-  usePart<'start', Start, StartAnswer>('start', inLevel(level, 'today', 'start'), 'the day: start', ({ is }) => (is && !is.shows ? WHEN_DONE : EVERY))
+  usePart<'start', Start, StartAnswer>('start', inLevel(level, 'today', 'start'), 'the day: start', ({ is }) => (is && (!is.shows || is.put_away) ? WHEN_HIDDEN : EVERY))
 /** Dismiss the card, or have it back. The level keeps that, as it keeps how its screens were left. */
 export const putAway = (level: string, is: boolean) => post<{ put_away: boolean }>(inLevel(level, 'today', 'start'), { put_away: is })
 

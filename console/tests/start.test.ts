@@ -250,6 +250,12 @@ describe('what a press on it does', () => {
     expect(away.is).toBe(false)
     expect(rows(page)).toHaveLength(4)
   })
+  it('is asked for seldom while it is put away, as nothing of it shows', async () => {
+    const page = await show({ ...SOME, start: { ...SOME.start, put_away: true } })
+    const asked = page.of('/today/start').length
+    await later(120_000)
+    expect(page.of('/today/start')).toHaveLength(asked)
+  })
   it('stays when the level could not keep that it was dismissed', async () => {
     const page = await show(SOME, { [`POST ${AT}/today/start`]: refused(409, 'CATALOG_BUSY', 'the catalog is in use', 'Try again.') })
     await page.press('Alt+W')
