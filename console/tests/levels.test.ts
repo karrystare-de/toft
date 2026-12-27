@@ -215,6 +215,19 @@ describe('the other tabs', () => {
     close()
     expect(Tabs.open).toEqual([])
   })
+  it('are told by one that was told itself before, when it sees the next change first', async () => {
+    vi.stubGlobal('BroadcastChannel', Tabs)
+    const page = await open('/l/acme/runs', having())
+    const [tab] = Tabs.open
+    const painted = (colour: string) => having(LEVELS.map((one) => (one.name === 'acme' ? { ...one, colour } : one)))['/api/start']
+    page.answers['/api/start'] = painted('slate')
+    tab?.onmessage?.()
+    await settled()
+    expect(tab?.said).toBe(0)
+    page.answers['/api/start'] = painted('wine')
+    await later(61_000)
+    expect(tab?.said).toBe(1)
+  })
   it('are told once by the one that sees it first, and not while nothing changed', async () => {
     vi.stubGlobal('BroadcastChannel', Tabs)
     const page = await open('/l/acme/runs', having())
