@@ -311,6 +311,14 @@ TENANTS = {
 }
 
 
+@pytest.fixture(autouse=True)
+def patient(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A page goes without its look when a busy machine reads that slowly, as it should. No test
+    counts on how fast this one is but those of the wait itself (`test_look.py`)."""
+    for wait in ("FIRST_S", "LATER_S"):
+        monkeypatch.setattr(f"toft.console.look.{wait}", 30)
+
+
 async def _as_the_computer() -> str:
     """The look of the pages, for a test that doesn't ask for it: the console reads the kept one in
     a session of its own, which no other test counts on."""

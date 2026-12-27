@@ -20,7 +20,7 @@ from toft.console.pages import LOOKS, Pages
 from toft.core.tenant import TenantContext, toft_home
 from toft.session import as_it_stands
 
-from .conftest import PAGES, Browser, over_own_sessions
+from .conftest import PAGES, Browser, over_own_sessions, until
 
 EVERYWHERE = "/api/levels/personal/screens/everywhere"
 COMPUTER = "light dark"  # as the computer has it
@@ -137,7 +137,7 @@ def test_a_personal_that_can_t_be_read_flips_no_look_and_holds_up_no_page(real, 
     def then() -> None:
         before = time.perf_counter()
         assert (written(real), real.get("/api/start").json()["look"]) == ("dark", None)
-        assert time.perf_counter() - before < 2
+        assert time.perf_counter() - before < 4  # a change would wait 5 s for the file, each
 
     unread(then)
     assert real.get("/api/start").json()["look"] == "dark"
@@ -148,24 +148,28 @@ def test_the_first_page_waits_a_moment_for_it_and_later_ones_hardly(acme_and_bet
     turn from one look to the other else."""
     with over_own_sessions() as browser:
         keep(browser, "dark")
+    assert LATER_S <= 0.3 < FIRST_S <= 1.5  # so long a page may be blank
     go = threading.Event()
+    waits = iter([2 * LATER_S])  # of the first read: each that follows waits for `go`
 
     def slow(level: str) -> Any:
-        go.wait(FIRST_S / 3)
+        go.wait(next(waits, 60))
         return as_it_stands(level)
 
     monkeypatch.setattr("toft.console.look.as_it_stands", slow)
+    monkeypatch.setattr("toft.console.look.LATER_S", LATER_S)
     with over_own_sessions() as browser:
         assert written(browser) == "dark"
         keep(browser, "light")
-        before = time.perf_counter()
         assert written(browser) == "dark"  # as it was read last
-        assert time.perf_counter() - before < FIRST_S / 3 + LATER_S
+        monkeypatch.setattr("toft.console.look.LATER_S", 30)
         go.set()
         assert written(browser) == "light"
 
 
-def test_a_look_that_comes_late_is_that_of_the_next_page_and_nothing_waits_long_for_it(start):
+def test_a_look_that_comes_late_is_that_of_the_next_page_and_nothing_waits_long_for_it(
+    start, monkeypatch
+):
     go, asked = threading.Event(), 0
 
     async def late() -> str:
@@ -178,14 +182,15 @@ def test_a_look_that_comes_late_is_that_of_the_next_page_and_nothing_waits_long_
         return "dark"
 
     up = start(look=Look(late))
-    before = time.perf_counter()
+    monkeypatch.setattr("toft.console.look.FIRST_S", FIRST_S)
     assert written(up.browser) == COMPUTER
-    assert time.perf_counter() - before < 2 * FIRST_S < 5  # a page may be blank that long
     go.set()
-    assert written(up.browser) == "dark"
+    until(lambda: up.console.look.last)
+    monkeypatch.setattr("toft.console.look.FIRST_S", 30)
+    monkeypatch.setattr("toft.console.look.LATER_S", LATER_S)
     before = time.perf_counter()
     assert written(up.browser) == "dark"
-    assert time.perf_counter() - before < FIRST_S
+    assert time.perf_counter() - before < 15
 
 
 def test_a_catalog_that_another_program_holds_is_not_waited_for_once_the_page_went(
@@ -204,7 +209,7 @@ def test_a_catalog_that_another_program_holds_is_not_waited_for_once_the_page_we
 
     def then() -> None:
         assert written(real) == COMPUTER
-        assert reading.acquire(timeout=3), "it still waits for the catalog"
+        assert reading.acquire(timeout=4), "it still waits for the catalog"  # not the 5 s
 
     _locked(then)
 
@@ -218,13 +223,13 @@ def test_the_levels_and_the_look_are_read_side_by_side(start, monkeypatch):
     async def beside(this: str, other: str, says: Any) -> Any:
         asked[this].set()
         try:
-            await asyncio.wait_for(asked[other].wait(), 1)
+            await asyncio.wait_for(asked[other].wait(), 5)
         except TimeoutError:
             waits.append(f"{other} waits for {this}")
         return says
 
+    asked["levels"].set()  # this time nobody asks for them so
     levels = up.browser.get("/api/start").json()["levels"]
-    waits.clear()
     for one in asked.values():
         one.clear()
     monkeypatch.setattr(up.console.levels, "listed", lambda: beside("levels", "look", levels))

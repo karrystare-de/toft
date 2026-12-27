@@ -81,6 +81,7 @@ describe('what a text becomes', () => {
     ['the class of a box as it is written', `${FLOW}\n e:::hot\n classDef hot fill:#fff3e0,stroke:#e65100,color:#b71c1c`],
     ['each box', `${FLOW}\n classDef default fill:#eee`], ['a group', `${FLOW}\n style s fill:#fee`],
     ['a line', `${FLOW}\n linkStyle 0 stroke:#000`], ['the text of a line', `${FLOW}\n linkStyle 0 color:darkred`],
+    ['the edge of a box', `${FLOW}\n style a stroke:#aa0011`],
     ['a block of messages', `${TALK}\n rect rgb(200, 220, 255)\n P->>U: in it\n end`], ['a pale one', `${TALK}\n rect rgba(200, 220, 255, .5)\n P->>U: in it\n end`],
     ['a group of who talks', 'sequenceDiagram\n box lightyellow The two\n participant A\n participant B\n end\n A->>B: x'],
     ['a table', `${PARTS}\n style C fill:#fcc`], ['a state', `${STATES}\n classDef hot fill:#fcc\n class A hot`],
