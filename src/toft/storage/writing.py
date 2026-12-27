@@ -27,16 +27,14 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import WINDOWS_NAME_RULE, name_problem
 from toft.core.params import Params
 from toft.core.paths import (
-    LONG_PATHS_HINT,
     is_within,
-    path_too_long,
     plain_spelling,
     real_path,
     same_path,
 )
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.tenant import TenantContext
-from toft.dispatch import IF_EXISTS_FIELD, IfExists, Outcome, Request
+from toft.dispatch import IF_EXISTS_FIELD, IfExists, Outcome, Request, files
 from toft.storage import temp
 from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
@@ -322,17 +320,8 @@ def undo_folders_made(made: list[ScopedPath]) -> None:
 
 
 def too_long(exc: OSError, relative: str) -> HandlerError | None:
-    """PATH_TOO_LONG when `exc` failed because a path is longer than the system allows
-    (`core.paths.path_too_long`: a deep folder while Windows' long paths are off)."""
-    named = [p for p in (exc.filename, exc.filename2) if isinstance(p, str | os.PathLike)]
-    if not (path_too_long(exc) or any(path_too_long(exc, p) for p in named)):
-        return None
-    return HandlerError(
-        ErrorCategory.RESOURCE,
-        "PATH_TOO_LONG",
-        f"{relative} can't be written: its path is longer than the system allows",
-        LONG_PATHS_HINT,
-    )
+    """PATH_TOO_LONG when `exc` failed because a path is longer than the system allows."""
+    return files.too_long(exc, f"{relative} can't be written")
 
 
 def written(

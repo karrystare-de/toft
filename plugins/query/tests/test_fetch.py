@@ -51,6 +51,23 @@ def test_an_older_revision_runs_when_it_is_asked_for(s, local):
     refused(s.dispatch("query.fetch_one", name="orders", profile=local, rev=3), "QUERY_NOT_FOUND")
 
 
+@pytest.mark.parametrize("verb", ["fetch_one", "fetch_all", "fetch_many"])
+def test_a_name_that_is_another_query_s_now_is_refused_by_the_id_of_the_one_meant(s, local, verb):
+    mine = save(s, sql="SELECT 1 AS n")["id"]
+    ok(s.dispatch("query.rename", name="orders", to="older"))
+    theirs = save(s, sql="SELECT 2 AS n")["id"]
+    call = {"name": "orders", "profile": local, "rev": 1}
+    for operation, given in (
+        (f"query.{verb}", {**call, "id": mine}),
+        ("runtimes.explain", {"operation": f"query.{verb}", "params": {**call, "id": mine}}),
+    ):
+        why = refused(s.dispatch(operation, **given), "QUERY_REPLACED")
+        assert "nothing ran" in why.message and "toft query list" in why.hint
+    assert not [op for op, _ in runs(s) if op.startswith("db.fetch")]
+    done = s.dispatch(f"query.{verb}", **call, id=theirs)
+    assert ok(done)["id"] == theirs
+
+
 def test_fetch_all_stops_at_max_rows_and_says_what_to_do_with_a_saved_query(s, local):
     save(s)
     got = s.dispatch(

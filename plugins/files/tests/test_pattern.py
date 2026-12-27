@@ -326,6 +326,7 @@ def test_a_file_whose_path_is_too_long_is_never_left_out_without_a_word(s, monke
     gone.winerror = 3
     failing_look(monkeypatch, "b.csv", gone)
     assert ok(fetch(s, "in/*.csv")).value.num_rows == 1  # deleted since the folder was listed
+    monkeypatch.setattr("toft.core.paths._takes_long_paths", lambda: False)
     monkeypatch.setattr("toft.core.paths.MAX_PATH", 10)
     e = error(fetch(s, "in/*.csv"))
     assert e.code == "PATH_TOO_LONG" and "b.csv" in e.message and "LongPathsEnabled" in e.hint

@@ -328,22 +328,32 @@ class PipelineCatalog(Catalog):
         )
 
     def every_last_good_run(self) -> dict[str, RunRow]:
-        """Each pipeline's newest run that ended well, by the pipeline's id."""
+        """Each pipeline's last run that ended well, by the pipeline's id: of those that did, the
+        one that came last, whatever this computer's clock said then. A run that a clock dated
+        years ahead would else be the last one until that day.
+
+        The one dated last is found at once. Whether any came after it, the index alone tells,
+        however many runs there are."""
         rows = self._runs(
-            "run_id IN (SELECT (SELECT run_id FROM runs WHERE pipeline_id = p.id AND status = ?"
-            " ORDER BY started_at DESC, run_id DESC LIMIT 1) FROM pipelines p)",
+            "rowid IN (WITH dated AS MATERIALIZED (SELECT p.id, (SELECT rowid FROM runs"
+            " WHERE pipeline_id = p.id AND status = ?1 ORDER BY started_at DESC, run_id DESC"
+            " LIMIT 1) AS last FROM pipelines p),"
+            " later AS MATERIALIZED (SELECT d.id, r.rowid AS came FROM dated d CROSS JOIN runs r"
+            " ON r.pipeline_id = d.id AND r.rowid > d.last)"
+            " SELECT coalesce((SELECT max(l.came) FROM later l JOIN runs r ON r.rowid = l.came"
+            " WHERE l.id = d.id AND r.status = ?1), d.last) FROM dated d)",
             ENDED_WELL,
         )
         return {row.pipeline_id: row for row in rows}
 
     def every_recent_run(self, limit: int) -> dict[str, list[LastRun]]:
-        """Each pipeline's newest runs, by the pipeline's id, the newest first and up to `limit` of
-        each; none for one that never ran."""
+        """Each pipeline's last runs, by the pipeline's id, the one that came last first and up to
+        `limit` of each; none for one that never ran."""
         rows = self.query(
             "SELECT p.id, r.run_id, r.status, r.started_at, r.finished_at FROM pipelines p"
-            " JOIN runs r ON r.run_id IN (SELECT run_id FROM runs WHERE pipeline_id = p.id"
-            " ORDER BY started_at DESC, run_id DESC LIMIT ?)"
-            " ORDER BY r.started_at DESC, r.run_id DESC",
+            " JOIN runs r ON r.rowid IN (SELECT rowid FROM runs WHERE pipeline_id = p.id"
+            " ORDER BY rowid DESC LIMIT ?)"
+            " ORDER BY r.rowid DESC",
             (limit,),
         )
         found: dict[str, list[LastRun]] = {}

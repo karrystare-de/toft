@@ -143,6 +143,7 @@ def test_the_console_reads_the_same_and_how_many_each_view_shows(s):
     views(s, action="pin", id=a)
     views(s, action="visit", id=a)
     saved = ok(s.read("artifacts.saved"))
+    assert [view.pop("valid") for view in saved["views"]] == [True]  # and it could be saved again
     assert saved == views(s)
     (view,) = ok(s.read("artifacts.saved", counted=True))["views"]
     assert view["artifacts"] == 1

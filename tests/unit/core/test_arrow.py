@@ -17,6 +17,8 @@ from toft.core.arrow import (
     inner_types,
     is_list,
     is_list_view,
+    length_text,
+    lengths_said,
     no_file_holds,
     parquet_reader,
     retyped,
@@ -187,6 +189,47 @@ def test_what_was_read_is_let_go_of():
             del batch
     assert held < 96 * MIB  # of 128: a row group's dictionary, and a batch as it is made
     assert pa.total_allocated_bytes() - before < MIB
+
+
+A_DAY, AN_HOUR, A_SECOND = 86_400 * 10**9, 3_600 * 10**9, 10**9
+
+
+@pytest.mark.parametrize(
+    ("parts", "said"),
+    [
+        ((0, 0, 0), "00:00:00"),
+        ((0, 2, 3 * AN_HOUR), "2 days 03:00:00"),
+        ((1, 2, 0), "1 month 2 days"),
+        ((1, 0, 0), "1 month"),
+        ((14, 0, 0), "1 year 2 months"),
+        ((24, 1, 1), "2 years 1 day 00:00:00.000000001"),
+        ((0, 0, 30 * AN_HOUR), "30:00:00"),  # a day may have 23 hours, so it is no "1 day 06:00:00"
+        ((0, 1, 6 * AN_HOUR), "1 day 06:00:00"),
+        ((0, 0, 3 * A_SECOND // 2), "00:00:01.5"),
+        ((0, 0, -3 * A_SECOND), "-00:00:03"),
+        ((-1, 2, 0), "-1 month 2 days"),  # each part has its own sign, as DuckDB writes them
+        ((-13, -1, -3 * AN_HOUR), "-1 year -1 month -1 day -03:00:00"),
+        ((1, -1, 0), "1 month -1 day"),
+        ((-(2**31), 2**31 - 1, -(2**63)),
+         "-178956970 years -8 months 2147483647 days -2562047:47:16.854775808"),
+    ],
+)  # fmt: skip
+def test_a_length_of_time_is_said_as_duckdb_writes_an_interval(parts, said):
+    assert length_text(*parts) == said
+
+
+def test_the_lengths_in_a_value_are_said_and_the_rest_stays_as_it_is():
+    """As Arrow gives them: an interval is a tuple of three numbers, and a list of them is not."""
+    interval, duration = pa.MonthDayNano((1, 2, 0)), dt.timedelta(days=-1, hours=-3)
+    assert lengths_said(interval) == "1 month 2 days"
+    assert lengths_said(duration) == "-1 day -03:00:00"  # Python says -2 days, 21:00:00
+    given = {"a": [interval, None], "b": {"c": duration}, "d": [1, 2, 3], "e": (1, 2, 3)}
+    assert lengths_said(given) == {
+        "a": ["1 month 2 days", None], "b": {"c": "-1 day -03:00:00"}, "d": [1, 2, 3],
+        "e": [1, 2, 3],
+    }  # fmt: skip
+    plain = object()
+    assert lengths_said(plain) is plain
 
 
 def test_no_parquet_file_is_refused_as_it_is_opened():

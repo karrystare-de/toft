@@ -669,6 +669,8 @@ describe('running it', () => {
   const going: Answer = { ...said.dry.well, ended: false, run_id: null, status: undefined, errors: [], warnings: [], steps: [], writes: [], samples: {}, verdicts: [] }
   const ANSWER = `${AT}/pipelines/answer/S1`
   const running = (more: Answers = {}): Answers => ({ [START_AT]: begun, [ANSWER]: going, [`POST ${AT}/started/S1/left`]: {}, ...more })
+  /** What run history has of the run that a form is opened for. */
+  const historyOf = (id: string, params: object): Answers => ({ [`${AT}/runs/${id}`]: { ...REAL.run.failed, run_id: id, params } })
   const fieldsOf = (page: ShownPage) => page.all('dialog .param b').map((b) => b.textContent)
 
   it('asks for its variables, says what it writes, and sends the pipeline and revision that was shown', async () => {
@@ -1151,7 +1153,7 @@ describe('running it', () => {
   it('to see the rows that broke a rule reads as many rows as the run did, and says that it may miss them', async () => {
     const id = idOf('nightly', 1)
     const broke = { ...runsOf('nightly').runs[1] as Run, steps: [{ ...went('orders'), rows: 5000 }, { ...went('copy'), rows: 9000 }, went('sane')] }
-    const more = running({ [pathOf('nightly', 'runs')]: { runs: [broke], more: false } })
+    const more = running({ ...historyOf(id, {}), [pathOf('nightly', 'runs')]: { runs: [broke], more: false } })
     const page = await show(NIGHTLY, more, `?run=${id}`)
     expect(toldOf(page)).toContain('Run history keeps no rows, so those that broke the rule are not here. Dry run to see them')
     await page.click(page.button('Dry run to see them'))
@@ -1182,6 +1184,46 @@ describe('running it', () => {
     await other.press('Escape')
     await other.press('Alt+W')
     expect(values()).toEqual(['7', ''])
+  })
+  it('to see them has the day of that run, which its date words count from', async () => {
+    const id = idOf('nightly', 1)
+    const more = (today: string | null) => running({ ...historyOf(id, { today }), [`POST ${AT}/commands/pipeline.run/start/days`]: ({ body }: Asked) => {
+      const from = (body as { params: { today?: string } }).params.today ?? '2026-12-27'
+      return { today: from, now: '2026-12-27', dates: today ? [{ name: 'orders', word: '{date}', day: from }] : [] }
+    } })
+    const page = await show(NIGHTLY, more('2026-12-20'), `?run=${id}`)
+    await page.click(page.button('Dry run to see them'))
+    await later(300)
+    expect(page.the('dialog .days-said', '').textContent?.trim()).toBe('{date} is 20 Dec. Counted from 20 Dec, the today that this call is given; it is 27 Dec now.')
+    await later(500)
+    await page.press('Ctrl+Enter')
+    expect(starts(page)).toEqual([expect.objectContaining({ dry_run: true, today: '2026-12-20' })])
+    close()
+    // one that is asked for by itself has the day it is, and so has a run whose history knows no day: it had no date word
+    const other = await show(NIGHTLY, more('2026-12-20'), `?run=${id}`)
+    await other.press('Alt+W')
+    await later(500)
+    await other.press('Ctrl+Enter')
+    close()
+    const none = await show(NIGHTLY, more(null), `?run=${id}`)
+    await none.click(none.button('Dry run to see them'))
+    await later(500)
+    await none.press('Ctrl+Enter')
+    for (const [one] of [starts(other), starts(none)]) {
+      expect(one).toMatchObject({ dry_run: true })
+      expect(one).not.toHaveProperty('today')
+    }
+  })
+  it('to see them waits for the day of that run, which history has', async () => {
+    const id = idOf('nightly', 1)
+    const page = await show(NIGHTLY, running({ [`${AT}/runs/${id}`]: refused(503, 'CATALOG_BUSY', 'x', 'y') }), `?run=${id}`)
+    await page.click(page.button('Dry run to see them'))
+    expect(page.the('dialog .error', 'CATALOG_BUSY')).toBeTruthy()
+    expect(page.all('dialog .param')).toEqual([])
+    Object.assign(page.answers, historyOf(id, { today: '2026-12-20' }))
+    await later(5500)
+    expect(page.all('dialog .error')).toEqual([])
+    expect(fieldsOf(page)).toEqual(['rows'])
   })
   it('to see them says so too when it is not known how many rows the run read', async () => {
     const id = idOf('nightly')

@@ -782,7 +782,8 @@ address for good, stop the console and delete `console.json`.
   text, a number, a date, true or false, an empty text, or null. Only what reads runs: `db` refuses
   the rest (`READ_ONLY_SQL`). A profile of the environment `prod` asks first, each time. The rows
   come 200 at a time (or 50, or 500), the next ones with `Alt`+`M`, and the page keeps the last
-  5,000. A value shows as it is, a number to its last digit, and a null apart from an empty text.
+  5,000. A value shows as it is, a number to its last digit, and a null apart from an empty text. An
+  interval is in words, as DuckDB writes it: `1 month 2 days`, `-1 day -03:00:00`.
   The arrows go through the cells, and `Enter` shows a long one whole. What else they can do is under
   **Rows on a page**, below.
 
@@ -903,7 +904,8 @@ address for good, stop the console and delete `console.json`.
   are below**, beside why it failed, goes to the step that has them. **Those rows are in this
   page only**: they are gone when you reload or close it, and run history has none. Nor has it a value
   that you gave a variable. **Dry run to see them**, beside a run whose rows broke a rule, reads
-  as many rows as that run did: a dry run reads the first 1,000 unless `rows` says more.
+  as many rows as that run did: a dry run reads the first 1,000 unless `rows` says more. It has the
+  day of that run too, which its date words count from.
 - **Notebooks** (screen 25) is the level's JupyterLab, in the page. Opening it starts one when none
   runs (`notebook.start`, a run), and shows the one that runs otherwise. Its files are the level's
   `notebooks` scope, it has no terminal, and its kernels are locked to the level: `toft.init()` needs
@@ -1009,7 +1011,9 @@ address for good, stop the console and delete `console.json`.
     changed; the notice then says which operation, in which level and when, and no name. What a terminal
     or a notebook changed is not among them: its run's page has **Undo**.
   - *One that can't be undone* (a secret, a finished load, a new version of a document) is said first: the
-    press changes nothing, names it, and says what the next press takes back.
+    press changes nothing, names it, and says what the next press takes back. So is a change that replaced
+    something which only another version of toft knows: a tenant's colour, a document's kind or title, a
+    view's filter, a preset's call, a contract. This toft can't write that again.
   - *It takes back that very thing as it was left.* When a terminal has renamed or changed it since, the
     press says so and changes nothing, and the next one goes on to the change before. A document that was
     written in since it was made or restored is never moved to the trash, nor is a new query archived
@@ -1310,7 +1314,8 @@ There are two ways to have one undone:
   which call puts back what was. The console reads it before and after the change, and once more
   right before the undo. When what the change changed is not as it left it, that is `CHANGED_SINCE`;
   with `whole=True` nothing at all of it may have changed, as for what then goes to the trash. It is kept
-  in memory, for an hour and never on disk.
+  in memory, for an hour and never on disk. Where the call would refuse what was, as a later toft wrote it,
+  `calls` gives None, and no Undo is offered: what the thing's own read says of that is in `Thing.more`.
 
 `tests/unit/console/test_backs.py` has one table of the rows, and each is tried with the thing changed
 since, and with another of its name in its place (what comes back from the trash and goes there

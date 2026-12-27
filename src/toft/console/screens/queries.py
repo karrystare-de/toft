@@ -189,7 +189,8 @@ def rename(asked: Action) -> Report:
 def rows(asked: Action) -> Report:
     """Open a cursor on the query's saved text, or on the edited one (`sql`), with a profile and a
     value for each bind; or say what is wrong with a value (`problems`), or, for a production
-    profile, what to ask first (`asks`)."""
+    profile, what to ask first (`asks`). `of` is the id of the query that the page shows: its name
+    may be another one's by now, and then nothing runs."""
     given = asked.given
     once, size = once_and_size(asked)
     name, profile = asked.path["name"], text_of(asked, "profile")
@@ -202,7 +203,7 @@ def rows(asked: Action) -> Report:
         params["sql"] = text_of(asked, "sql")
     else:
         operation = "query.fetch_many"
-        params |= {"name": name, "rev": given.get("rev")}
+        params |= {"name": name, "rev": given.get("rev"), "id": given.get("of")}
     info = next(info for info in asked.operations() if info.name == operation)
     call = weighed(asked, info, params, "reads")
     if (asks := call.asks([])) and given.get("confirmed") != asks:
@@ -297,5 +298,5 @@ ROUTES: Sequence[Route] = (
           takes=("sql", "engine", "description", "after", "of", "draft", *WRITING), body=BODY),
     Route("POST", "query/{name}/rename", rename, takes=("to",)),
     Route("POST", "query/{name}/rows", rows,
-          takes=("profile", "binds", "size", "rev", "sql", "once", "confirmed"), body=BODY),
+          takes=("profile", "binds", "size", "rev", "of", "sql", "once", "confirmed"), body=BODY),
 )  # fmt: skip

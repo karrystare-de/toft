@@ -5,6 +5,7 @@ The vault and storage here are fakes, registered through the Dispatcher like any
 
 from __future__ import annotations
 
+import errno
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from importlib import metadata
@@ -17,6 +18,7 @@ from toft.contracts import Call, ErrorCategory, Status, Ticket
 from toft.core import names
 from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.core.params import Params
+from toft.core.paths import LONG_PATHS_HINT
 from toft.dispatch import (
     Dispatcher,
     Handler,
@@ -1204,6 +1206,21 @@ def test_a_plan_hook_that_breaks_is_unexpected_error_naming_its_type_only(d, mar
         assert e.__cause__ is None and e.__suppress_context__
         assert marker not in f"{e} {e.hint} {e!r}"
     assert "run id" not in error_of(lambda: explainer(d, "brk").plan(Breaks, QueryParams())).hint
+
+
+def test_a_plan_hook_that_meets_a_path_past_the_limit_says_so(d):
+    class Looks(RuntimeOp):
+        name = "deep.looks"
+        module = "deep"
+
+        @classmethod
+        def plan(cls, params: Params, planner: Planner) -> None:
+            raise OSError(errno.ENAMETOOLONG, "File name too long", "hunter2")
+
+    d.register(ModuleSpec("deep", ModuleConfig, (Looks,)))
+    e = error_of(lambda: planner(d, "deep").plan(Looks, QueryParams()))
+    assert (e.code, e.category) == ("PATH_TOO_LONG", ErrorCategory.RESOURCE)
+    assert "deep.looks" in e.message and "hunter2" not in e.message and e.hint == LONG_PATHS_HINT
 
 
 def test_no_secret_reaches_a_plan_its_repr_its_errors_or_run_history(tenant, store, marker):

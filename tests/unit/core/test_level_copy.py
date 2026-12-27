@@ -15,6 +15,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import unquote
 
 import pytest
@@ -33,7 +34,7 @@ from toft.core.level_copy import (
     put_back,
 )
 
-from .conftest import READ, SHARE_READ, held_by_another
+from .conftest import READ, SHARE_READ, held_by_another, refused_while_mapped, still_mapped
 
 WINDOWS = sys.platform == "win32"
 NONE = Skips()
@@ -1005,37 +1006,39 @@ def test_the_catalogs_are_copied_as_they_all_were_at_one_moment(tmp_path):
     assert seen[-1] > seen[0]  # it did write
 
 
-def test_no_writer_waits_for_what_a_backup_waits_for(tmp_path):
-    """While one catalog is busy, no other one is held."""
+def test_no_writer_waits_for_what_a_backup_waits_for(tmp_path, monkeypatch):
+    """While one catalog is busy, no other one is held, but in the backup's first try. So whoever
+    writes to one needs not wait at all, however often the backup tries again."""
     folder = tmp_path / "catalogs"
     for name in ("a", "b", "z"):
         with Notes(folder / f"{name}.sqlite"):
             pass
-    free = threading.Event()
+    monkeypatch.setattr(catalog, "BUSY_TIMEOUT_MS", 120_000)  # it waits for as long as this writes
+    tries, tried, said = [], threading.Event(), []
 
-    def busy() -> None:
-        with contextlib.closing(sqlite3.connect(folder / "z.sqlite", isolation_level=None)) as con:
-            con.execute("BEGIN IMMEDIATE")
-            begun.set()
-            free.wait(30)
-            con.execute("ROLLBACK")
+    def rest(seconds: float) -> None:
+        tries.append(seconds)
+        tried.set()
+        time.sleep(seconds)
 
-    begun = threading.Event()
-    other = threading.Thread(target=busy)
-    other.start(), begun.wait(30)
-    try:
-        worst, waits = 0.0, threading.Thread(target=lambda: one_moment(folder).__enter__())
-        waits.start()
-        for _ in range(30):
-            began = time.monotonic()
-            with Notes(folder / "a.sqlite") as notes:
-                notes.execute("INSERT INTO notes (text) VALUES ('x')")
-            worst = max(worst, time.monotonic() - began)
-            time.sleep(0.01)
-    finally:
-        free.set()
-        other.join(), waits.join()
-    assert worst < 1
+    monkeypatch.setattr(level_copy, "time", SimpleNamespace(monotonic=time.monotonic, sleep=rest))
+
+    def back_up() -> None:
+        with one_moment(folder):
+            pass
+
+    backup = threading.Thread(target=back_up)
+    with contextlib.closing(sqlite3.connect(folder / "z.sqlite", autocommit=True)) as busy:
+        busy.execute("BEGIN IMMEDIATE")
+        backup.start()
+        try:
+            assert tried.wait(30)
+            while len(tries) < 6:
+                said.append(write_meanwhile(folder))
+        finally:
+            busy.execute("ROLLBACK")
+            backup.join()
+    assert said == [{"a": "written", "b": "written", "z": "SQLITE_BUSY"}] * len(said)
 
 
 def write_meanwhile(folder: Path) -> dict[str, str]:
@@ -1110,6 +1113,42 @@ def test_a_catalog_someone_holds_for_a_moment_is_settled_and_not_called_damaged(
     assert [p.name for p in path.parent.iterdir()] == ["notes.sqlite"]  # one file
     with contextlib.closing(sqlite3.connect(path)) as con:
         assert con.execute("SELECT x FROM t").fetchall() == [(7,)]
+
+
+@pytest.mark.skipif(not WINDOWS, reason="Windows empties no file that is mapped")
+@pytest.mark.parametrize("act", ["copied", "settled"])
+def test_a_catalog_of_a_process_that_is_just_dying_is_waited_for(tmp_path, act):
+    folder, copy = tmp_path / "catalogs", tmp_path / "copy"
+    copy.mkdir()
+    left_in_its_wal_file(folder / "notes.sqlite")
+    with still_mapped(folder / "notes.sqlite") as mapped:
+        threading.Timer(0.1, mapped.close).start()
+        if act == "copied":
+            copy_catalog(folder, "notes", copy)
+        else:
+            level_copy.settle_catalog(folder, "notes")
+    made = copy if act == "copied" else folder
+    with contextlib.closing(sqlite3.connect(made / "notes.sqlite")) as con:
+        assert con.execute("SELECT x FROM t").fetchall() == [(7,)]
+
+
+def test_a_catalog_that_is_refused_for_a_mapped_file_is_settled_once_it_is_not(
+    tmp_path, monkeypatch
+):
+    folder = tmp_path / "catalogs"
+    left_in_its_wal_file(folder / "notes.sqlite")
+    looks = refused_while_mapped(monkeypatch, level_copy, "_one_file", times=3)
+    made = level_copy.settle_catalog(folder, "notes")
+    assert made.sha256 == level_copy.sha256_of(folder / "notes.sqlite") and len(looks) == 3
+
+
+def test_a_catalog_that_stays_mapped_is_not_called_damaged(tmp_path, monkeypatch):
+    monkeypatch.setattr(catalog, "DENIED_S", 0.05)
+    left_in_its_wal_file(tmp_path / "catalogs/notes.sqlite")
+    refused_while_mapped(monkeypatch, level_copy, "_begin_reading")
+    with pytest.raises(HandlerError) as refused:
+        copy_catalog(tmp_path / "catalogs", "notes", tmp_path)
+    assert refused.value.code == "CATALOG_UNAVAILABLE" and "aside" not in refused.value.hint
 
 
 @pytest.mark.skipif(not WINDOWS, reason="Windows' sharing modes")

@@ -19,6 +19,7 @@ import pytest
 from toft.core import ids
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.files import NAMES_FOLD_CASE
+from toft.testing import on_each_move
 from toft_files import listing, packing
 from toft_files.configs import FilesConfig
 from toft_files.listing import PACK_HINT
@@ -803,6 +804,19 @@ def test_the_zip_is_as_strict_as_the_files_scope(s, work):
     }
 
 
+def test_a_zip_whose_path_is_too_long_is_named(s, work, monkeypatch):
+    """The part file beside it has a short name: the move into place is what is refused."""
+    put(s, "in/a.csv", SECRET)
+
+    def too_long(source, target):
+        raise OSError(errno.ENAMETOOLONG, "File name too long")
+
+    on_each_move(monkeypatch, too_long)
+    e = refused(s, pack(s, "in", "a.csv"), "PATH_TOO_LONG", work)
+    assert e.category == ErrorCategory.RESOURCE and "in.zip" in e.message
+    assert "LongPathsEnabled" in e.hint
+
+
 def test_a_full_disk_while_packing_is_disk_full(s, work, full_disk):
     put(s, "in/a.csv", SECRET)
     full_disk()
@@ -825,6 +839,7 @@ def test_a_file_whose_path_is_too_long_is_never_left_out_without_a_word(s, work,
     gone = FileNotFoundError(errno.ENOENT, "The system cannot find the path specified")
     gone.winerror = 3
     failing_look(monkeypatch, "b.csv", gone)
+    monkeypatch.setattr("toft.core.paths._takes_long_paths", lambda: False)
     monkeypatch.setattr("toft.core.paths.MAX_PATH", 10)
     never_read(monkeypatch)
     e = refused(s, pack(s, "in", "a.csv", "d"), "PATH_TOO_LONG", work)

@@ -382,7 +382,7 @@ class Grants:
             return ()
         try:
             folders = (resolved(self.temp), Path(self.temp))
-        except (OSError, ValueError):  # it is gone, or no path can say it
+        except (OSError, ValueError, RuntimeError):  # it is gone, no path can say it, a loop
             folders = (Path(self.temp),)
         return tuple(str(folder) + os.sep for folder in folders)
 
@@ -454,7 +454,7 @@ class Grants:
             return False
         try:
             root, staged = resolved(self.temp), resolved(source)
-        except (OSError, ValueError):  # a name no file can have (a NUL byte, a loop)
+        except (OSError, ValueError, RuntimeError):  # no file's name (a NUL byte), a loop of links
             return False
         return is_within(staged, root) and not same_path(staged, root)
 

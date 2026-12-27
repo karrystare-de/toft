@@ -1678,6 +1678,7 @@
         "columns": [],
         "sort": null,
         "pinned": true,
+        "valid": true,
         "artifacts": 1
       }
     ],

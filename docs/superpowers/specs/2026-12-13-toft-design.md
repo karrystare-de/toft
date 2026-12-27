@@ -1506,11 +1506,13 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   (`PATH_OUTSIDE_SCOPE`). The hint says the rule in the one wording
   (`dispatch.files.WINDOWS_NAME_RULE`, final fix round) that `check_folder`'s hint, a file
   `to_name`'s (`files.write`, `files.pack`) and `ARCHIVE_UNSAFE_NAME`'s hint give too.
-- A path longer than the system allows (`core.paths.path_too_long`: winerror 206, or 3 for
-  a path of 260 characters or more while Windows' long paths are off; `ENAMETOOLONG`) is
+- A path longer than the system allows (`core.paths.path_too_long`: winerror 206, or 3, or a
+  plain `ENOENT` of `open`, for a path of 260 characters or more while Windows' long paths are
+  off; `ENAMETOOLONG`) is
   `PATH_TOO_LONG` (RESOURCE) with `LONG_PATHS_HINT`, whether making a folder, writing the
   file or moving a staged one in fails (`write_atomic`, final fix round; before, it was
-  `UNEXPECTED_ERROR`). No folder made for it stays: `_mkdirs` undoes what it made when one
+  `UNEXPECTED_ERROR`). So is one that a call meets anywhere else: the Dispatcher says it of an
+  error that no handler expected. No folder made for it stays: `_mkdirs` undoes what it made when one
   fails. Core can't tell whether long paths are on, so a dry run says `would_write`.
 - Its report has `path`, `scope`, `rel_path`, `size`, `sha256` and `action` (`written`,
   `overwritten` or `skipped`). A skipped file reports what is on disk.
@@ -3605,8 +3607,13 @@ in `toft.dispatch` hold them *(call on the names)*.
   `in.csv_hidden`), and the job reads it through `files.staged_file(request, outside)`. The
   file's identity (device and inode), size and change time are compared before and after the
   copy, and the copy's size with the file's: any change is `SOURCE_CHANGED` (CONFLICT), so a
-  file written to while it is copied is never read torn *(ticket 21's review)*. *(PR 7a1
-  final review)* The copy is
+  file written to while it is copied is never read torn *(ticket 21's review)*. A file saved
+  twice within a step of its disk's clock has one time, so the copy begins once a later write
+  would show (`toft.core.paths.at_rest`): a file that was written a moment ago is waited for,
+  20 ms at most, or 2 s on a disk that keeps times in whole seconds (FAT, an old server), and
+  200 of them once. Reading a file, an SQLite profile's file, an open `docs edit` and a kit's
+  large input begin so too. *(mend, 27 Dec)* Rejected: to read the source again and compare, which
+  costs a 2 GB file its whole time once more. *(PR 7a1 final review)* The copy is
   the plan's last step, in the `FetchHandler.stage_source` hook the verbs plan after the
   source's `plan()` and `fetch_all`'s `to=` write, so a call that write refuses
   (`LAKE_NOT_FOUND`, `CLASSIFICATION_BLOCKED`) asks nothing and copies nothing. (Calling
@@ -5960,8 +5967,10 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
     file beside it are not read; the call's warning `DB_WRITES_NOT_READ` says so when
     either file holds anything.
   - With no lock, another program may write the file during the read. Its identity, size
-    and last change are read before and after; any change is `DB_CHANGED` (CONFLICT, "run
-    it again"), whatever the read made of it (a page read mid-write can look damaged).
+    and last change are read before and after, and SQLite's own count of its writes in the
+    file's header, which tells one whose time was put back (but in WAL mode, where SQLite does
+    not count); any change is `DB_CHANGED` (CONFLICT, "run it again"), whatever the read made
+    of it (a page read mid-write can look damaged).
   - Rejected: copying the file (and its -wal) into the call's temp scope and opening the
     copy. It would read every write, but it costs a whole copy of a file that may be large
     for a list of names, and the two files copied one after the other can disagree.
@@ -6140,7 +6149,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     text once more, as a later one: what a query of the typed name holds by now is no draft of `new`.
   - A page saves by the query's name, and says which query it is of (`of`, its id). When another one has
     the name by now, the save is `QUERY_REPLACED`: the text stays the draft of the query it was typed
-    for, and can be saved as a new one, which drops that draft (`draft`).
+    for, and can be saved as a new one, which drops that draft (`draft`). A run of the saved text says
+    it too (`id`, as a pipeline's run does), as the page looks for a new name every ten seconds alone.
   - No credential is kept, by the same test as a save's, and one in a string that is not ended yet is
     one too. The draft is the text without the lines that the credential stands on (`left_out`, and a
     warning that names them), so one that is typed slowly costs its line and no more, and what was kept
@@ -7040,6 +7050,12 @@ recorded run.
     stop pipelines that lose nothing. *Measured:* a million rows of 200 characters take 0.6 s, and
     took 0.3 s; 5.5 s when each has a number that would lose digits. In lists of ten, 3 s, and took
     0.8 s; 17 s with such numbers.
+  - **A NaN or an infinite number is no JSON** *(call, 2026-12-27)*: DuckDB's `to_json` writes `NaN` and
+    `Infinity`, which toft's own `parse_json` and other readers refuse. `to_json`, and `json_get` and
+    `parse_json` of a value that is no text, fail with `JSON_INVALID` and the number of rows, and
+    `json_valid` of such a value is false, so the same `case` guards all four. The files that toft
+    writes and its contracts refuse them too. *Rejected:* null: an expression can't warn, so a value
+    would go without a word. *Rejected:* a text, `"NaN"`: another type in the same column.
   - **Toft's own SQL raises them** with DuckDB's `error('...')`, and `Compiled.raises` lists
     what it may raise, so `sql_error` keeps those words and no others: a query a person wrote can
     raise any text, a row's value too.
@@ -7777,11 +7793,11 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
 - **What it is compared with** *(call)*: the steps of the latest revision, as a run of the name runs
   those, and the newest real run that ended with `success`. A dry run is not in the run index. When
   that run was of another revision and nothing is newer, the list says of which. The newest is the one
-  that began last by the clock, as everywhere in the run index: to go by the order in which runs came
-  in would read every run of each pipeline, or need an index and so a migration. After a clock that ran
-  ahead the list goes by that run until its time has come, as if the later ones had not been. That
-  says "newer" too long. It says "no input is newer" wrongly only of a table that was put back
-  meanwhile to just what that run had read.
+  that came in last, and so is the last run that the list shows. By the clock, which this went by at
+  first, a run from a clock that ran ahead stayed the last one until its time had come, as if the later
+  ones had not been. No migration is needed for it: the index of a pipeline's runs has the row number
+  of each, and SQLite gives a new row the next one. 200 pipelines with 1,000 runs each take 0.07 s
+  where they took 0.01 s.
 - **Not known** are a database, an address, a file, a lookup, a table whose log can't be read, a slice
   that the run was given the value of, and a step with an op, an argument or an expression that this
   toft can't read. It is said beside whatever is newer, and it wins over "no input is newer".
@@ -7877,8 +7893,8 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   puts the old time back.
 - **One moment for all catalogs** (`level_copy.one_moment`). Each catalog's write lock is taken,
   a read is begun on every one, and the locks are let go some milliseconds later; the copies are
-  made from those reads. While one is busy none is held, so no writer waits for what the backup
-  waits for. A catalog whose writer holds on past the busy timeout is read as it was before that
+  made from those reads. While one is busy none is held: from the
+  second try on it is asked for first, so no writer waits for what the backup waits for. A catalog whose writer holds on past the busy timeout is read as it was before that
   write.
 - **The order.** The secrets; a test of each catalog; the first round over the files, the long
   one; then, for each later round, the catalogs' moment **before** the round. When a round finds
@@ -8787,6 +8803,11 @@ criteria of the tickets that were still open.
     operation itself takes what it replaces (a note, a contract), it is given that too. After an undo, what
     it brought back counts as what the change before it left, so two changes of one thing go back one
     after the other.
+  - **What this toft can't write is not offered** *(2026-12-27)*: a colour, a kind, a title, a view, a
+    preset's call or a contract that only a later toft knows. Its operation would refuse it, or something
+    else would stand there and be called undone. The read of the thing says so (`artifacts.saved` with
+    `valid`, `runs.preset_show` without `asks_for`, `dataset.show` with `unreadable`), so no rule stands
+    twice. A module's own `undo` puts back what its catalog had, as it was, so there nothing is left out.
   - **An undo is no change to go back through.** `<module>.undo` is told by its name, and any other call
     that takes one back by the console's memory.
   - **An end, or tried again.** Some refusals are an end: `CHANGED_SINCE` and its kin (the thing is in the

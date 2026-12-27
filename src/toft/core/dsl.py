@@ -21,7 +21,8 @@ DuckDB rounds one of two numbers to the other's type before it compares them or 
 that runs the SQL gives ``type_of``, which asks DuckDB what a part of it is, and then no digit is
 lost: the numbers are compared as they are, and one that the type of several has not fails. A value
 that ``json_get`` takes out of a text has all its digits too, as has all that ``parse_json`` gives
-and all JSON that ``to_json`` writes, and a text that is no JSON fails in toft's words.
+and all JSON that ``to_json`` writes, and a text that is no JSON fails in toft's words, as does a
+NaN or an infinite number that would be written as JSON.
 
 Where the caller reads lookups (``lookups=True``: a pipeline's steps), ``lookup('vat_rate')`` is
 the value of the lookup of that name. The name is a text literal, so an expression says before
@@ -68,6 +69,7 @@ from toft.core.sql import (
     item_of,
     json_is_valid,
     json_key_twice,
+    json_not_finite,
     json_value,
     json_value_of_ours,
     json_whole,
@@ -76,6 +78,7 @@ from toft.core.sql import (
     list_has,
     literal,
     loses_digits,
+    may_be_not_finite,
     number_value,
 )
 
@@ -1315,14 +1318,21 @@ class _Compiler:
         valid = name == "json_valid"
         given = self.value(node, args[0])
         ours = given.type not in TEXTS  # of a struct or a number DuckDB writes the JSON itself
-        if given.type == NO_TYPE or (ours and valid):
+        as_it_is = not may_be_not_finite(given.type)  # what it writes is JSON, with each digit
+        if given.type == NO_TYPE or (as_it_is and (name == "to_json" or (ours and valid))):
             return None
         held: list[str] = []
         item = f"{self.held}_one"
         if name == "to_json":
-            return self.as_json(node, given, item) if holds_json(given.type) else None
+            return self.strict_json(node, given, item, "to_json({})")
         if ours:
-            text = self.hold(f"CAST({self.as_json(node, given, item)} AS VARCHAR)", held)
+            shown = "parse_json({})" if name == "parse_json" else "json_get({}, '$.a')"
+            made = (
+                self.as_json(node, given, item)
+                if valid
+                else self.strict_json(node, given, item, shown)
+            )
+            text = self.hold(f"CAST({made} AS VARCHAR)", held)
         else:
             text = self.once(node, given, held).sql
         if valid:
@@ -1351,6 +1361,18 @@ class _Compiler:
         value = self.once(node, given, held)
         return self.holding(held, json_written(value.sql, value.type, item))
 
+    def strict_json(self, node: ast.expr, given: Value, item: str, call: str) -> str:
+        """`as_json`, for the function that `call` shows a call of, but JSON_INVALID for a value
+        with a NaN or an infinite number, which DuckDB writes as `NaN` and `Infinity`."""
+        written = self.as_json(node, given, item)
+        if not may_be_not_finite(given.type):
+            return written
+        held: list[str] = []
+        one = self.hold(written, held)
+        error = self.error(self.not_finite(given, call))
+        found = json_not_finite(f"CAST({one} AS VARCHAR)")
+        return self.holding(held, f"CASE WHEN {found} THEN {error} ELSE {one} END")
+
     def gives_many(self, call: ast.Call, args: Sequence[str]) -> bool:
         """Whether a `json_get` gives a list of values, as DuckDB does for a path with a `*`."""
         return self.type_said(call, f"json_extract_string({', '.join(args)})").endswith("[]")
@@ -1365,6 +1387,19 @@ class _Compiler:
             f"condition `not json_valid({of})` finds these rows. NaN, Infinity and a comma "
             "after the last value are no JSON either.",
             self.count(f"NOT {json_is_valid(given.sql)}"),
+        )
+
+    def not_finite(self, given: Value, call: str) -> RaisedError:
+        """The error of a value whose JSON would be none, for the function that `call` shows a call
+        of."""
+        of, function = given.name or "x", call.partition("(")[0]
+        return RaisedError(
+            "JSON_INVALID",
+            f"{self.at}{function} makes JSON, which has no NaN and no infinite number, and a value "
+            f"{_where(given)} is one or has one",
+            f"For a null there, write case(json_valid({of}), {call.format(of)}). The "
+            f"condition `not json_valid({of})` finds these rows.",
+            self.count(json_not_finite(f"CAST(to_json({given.sql}) AS VARCHAR)")),
         )
 
     def key_twice(self, given: Value, keys: Sequence[tuple[str, str]] | None) -> RaisedError:

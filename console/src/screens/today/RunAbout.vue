@@ -37,7 +37,7 @@ const { failure } = usePoll<{ pipeline: Pipeline } | { form: Made }>({
 
 <template>
   <RunBox
-    v-if="pipeline" :level="level" :pipeline="pipeline" :rev="pipeline.latest" :dry="false" :seeks="false" :read="0" :going="going"
+    v-if="pipeline" :level="level" :pipeline="pipeline" :rev="pipeline.latest" :dry="false" :seeks="null" :read="0" :going="going"
     @started="emit('started', $event)" @cancel="emit('cancel')"
   />
   <FormBox v-else :title="title" @cancel="emit('cancel')">
