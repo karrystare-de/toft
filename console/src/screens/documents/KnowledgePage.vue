@@ -111,8 +111,8 @@ const byTitle = computed(() => filters.value.sort === 'title')
 const sortBy = (sort: string) => void pick({ sort })
 
 const making = ref(false)
-const { change, making: changing } = useDocumentChanges(() => props.level, () => Promise.all([now(), count()]))
-const restore = (line: Line) => change(line.id, ['restore'], () => ({ text: `“${line.title}” is back (docs.restore).`, back: ['delete'], left: { status: 'active' } }))
+const { changeOf, makingOf } = useDocumentChanges(() => props.level, () => Promise.all([now(), count()]))
+const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `“${line.title}” is back (docs.restore).`, back: ['delete'], left: { status: 'active' } }))
 </script>
 
 <template>
@@ -171,7 +171,7 @@ const restore = (line: Line) => change(line.id, ['restore'], () => ({ text: `“
                 <td>{{ line.links }}</td>
                 <td v-if="isTrash">
                   <span class="muted" :title="wholeMoment(line.restore_by)">{{ wholeMoment(line.restore_by).slice(0, 10) }}</span>
-                  <KeyButton v-if="!(inTenant && line.level === 'personal')" alike small :unavailable="notActive(level) ?? changing" @press="restore(line)">Restore <span class="hidden">{{ visible(line.title) }}</span></KeyButton>
+                  <KeyButton v-if="!(inTenant && line.level === 'personal')" alike small :unavailable="notActive(level) ?? makingOf(line.id)" @press="restore(line)">Restore <span class="hidden">{{ visible(line.title) }}</span></KeyButton>
                 </td>
                 <td v-else><span class="muted" :title="wholeMoment(line.updated)">{{ ago(line.updated) }}</span></td>
               </tr>

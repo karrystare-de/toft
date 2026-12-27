@@ -4,7 +4,7 @@
 // It reads the text no better than that needs. What may run is the server's to say.
 import { folded } from '../marks'
 import { BIND } from './sql'
-import { isReserved, nameIn, wordsFor } from './sqlwords'
+import { bindIn, isReserved, nameIn, wordsFor } from './sqlwords'
 import type { Statement } from './statements'
 import type { Token } from './tokens'
 
@@ -182,7 +182,6 @@ function bindsOf({ sql, engine, tokens }: Text, but: number): string[] {
   }
   return [...found]
 }
-const bindIn = (engine: string, name: string): string => (engine === 'postgres' ? `%(${name})s` : `:${name}`)
 const hasBinds = (engine: string): boolean => engine === 'oracle' || engine === 'postgres' || engine === 'sqlite'
 
 /** The names that the text has, but for the word at `but`, the engine's own words and an alias of one letter. */

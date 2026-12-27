@@ -19,7 +19,7 @@ import toft_docs
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import toft_home
-from toft.testing import inline_session
+from toft.testing import inline_session, scope_not_registered
 
 from .conftest import (
     FRIDAY,
@@ -230,6 +230,17 @@ def test_a_text_whose_file_can_not_be_moved_is_copied(s, editor, monkeypatch):
     monkeypatch.setattr(ScopedPath, "replace_from", held)
     e = refused(s.dispatch("docs.edit", doc="Extract by SCN"), "EDITOR_FAILED")
     assert left_in(e.hint) == "typed".encode("utf-16")
+
+
+@pytest.mark.parametrize("does", ["adds a word", "fails with utf-16"])
+def test_the_first_edit_tells_that_the_librarys_scope_has_no_artifact(s, editor, monkeypatch, does):
+    """What can't be kept is put there, so it is made before anything is typed."""
+    id_ = new(s)
+    editor(does)
+    told = scope_not_registered(monkeypatch)
+    done = s.dispatch("docs.edit", doc=id_)
+    assert done.ok is (does != "fails with utf-16")
+    told(done, "library")
 
 
 def test_the_doctor_shows_a_text_left_in_a_file_until_it_is_deleted(s, editor):

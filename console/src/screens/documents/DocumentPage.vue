@@ -74,7 +74,8 @@ const { isDesign, design: about } = design
 const projects = computed(() => (artifact.value ? implementing(artifact.value.links) : notLinked.value ? [] : null))
 /** Its page in a level, by its id there. */
 const pageOf = (level: string, id: string) => openIn(level, { id, type: 'document', kind: isDesign.value ? 'design' : null })
-const { change: changeArtifact, making: linking } = useChanges(() => props.level, async () => { await Promise.all([nowLinked(), now()]) })
+const changes = useChanges(() => props.level, async () => { await Promise.all([nowLinked(), now()]) })
+const { change: changeArtifact, making: linking } = changes
 
 const page = useTemplateRef('page')
 const more = useTemplateRef('more')
@@ -175,8 +176,8 @@ const size = computed(() => {
       <MadeFrom :id="document.id" :level="level" />
       <div class="row about-document">
         <KindRow :document="document" :kinds="words.kinds" :without="isDesign ? 'stage' : undefined" :fixed="fixed" :making="making" @kind="acts.setKind" @fields="acts.setFields" />
-        <TagsRow :id="document.id" :level="level" :tags="document.tags" :fixed="fixed" :change="changeArtifact" />
-        <InitiativeField v-if="isDesign" :id="document.id" :level="level" :page="artifact" :fixed="fixed" :making="linking" :change="changeArtifact" />
+        <TagsRow :id="document.id" :level="level" :tags="document.tags" :fixed="fixed" :changes="changes" />
+        <InitiativeField v-if="isDesign" :id="document.id" :level="level" :page="artifact" :fixed="fixed" :making="linking" :changes="changes" />
         <span class="muted">Created {{ wholeMoment(document.created_at).slice(0, 10) }} · {{ size }}</span>
       </div>
       <DesignBar v-if="isDesign" :level="level" :document="document" :acts="design" :fixed="fixed" :making="making" :projects="projects" :move-to="acts.moveTo" :keyless="comparesElsewhere || panel === 'versions'" @checklist="showPanel('checklist')" />
@@ -195,7 +196,7 @@ const size = computed(() => {
           <ChecklistPanel v-if="panel === 'checklist'" :acts="design" :fixed="fixed" />
           <BacklinksPanel v-else-if="panel === 'backlinks' && (artifact || !notLinked)" :level="level" :links="artifact?.links ?? null" />
           <VersionsPanel v-else-if="panel === 'versions'" :id="document.id" :level="level" :latest="Math.max(document.latest, keeper.state.latest)" :fixed="fixed" :bring-back="acts.restoreVersion" :baseline="isDesign ? design : undefined" :keyless="comparesElsewhere" />
-          <LinksPanel v-else-if="panel === 'links'" :level="level" :page="artifact" :fixed="fixed" :change="changeArtifact" />
+          <LinksPanel v-else-if="panel === 'links'" :level="level" :page="artifact" :fixed="fixed" :changes="changes" />
           <NeighboursGraph v-else-if="panel === 'graph'" :id="document.id" :level="level" :name="title" :links="artifact?.links ?? null" />
         </aside>
       </div>

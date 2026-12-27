@@ -16,7 +16,7 @@ import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, S
 import type { Deep, From } from '../src/screens/search/deeper'
 import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
-import type { BegunRows, Diff as SqlDiff, Drafted as Drafted_, LastRuns, LastText, Library, OnWhat, QueryAnswer, Remembered, Told as RowsTold, Typed } from '../src/screens/queries/shapes'
+import type { BegunRows, Diff as SqlDiff, Drafted as Drafted_, LakeNames, LastRuns, LastText, Library, OnWhat, QueryAnswer, Remembered, Told as RowsTold, Typed } from '../src/screens/queries/shapes'
 import type { Answer as JobAnswer, Fact, Lakes, Last, Link, RuleQuery, Table, Versions as TableVersions } from '../src/screens/lakes/shapes'
 import type { Beside, State as NotebooksState } from '../src/screens/notebooks/shapes'
 import type { Added, Found as LibraryFound, LibraryFile, Lines, Looked, Plan, Shown } from '../src/screens/library/shapes'
@@ -212,6 +212,7 @@ interface Real {
     change: { error: Issue }
     lakes_change: RowsTold & Warned
     ran: { texts: LastText[] } & Warned
+    names: Omit<LakeNames, 'tables'> & { tables: { lake: string; name: string; columns: string[][] }[] } & Warned // a file has lists, and no pairs
   }
   queries: {
     library: Library & Warned

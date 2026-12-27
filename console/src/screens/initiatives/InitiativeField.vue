@@ -5,7 +5,7 @@
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
-import type { useChanges } from '../../changes'
+import type { Changes } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
 import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
@@ -18,7 +18,7 @@ const props = defineProps<{
   level: string; id: string; fixed: string | null; making: string | null
   /** What its page holds of the thing: this is asked again whenever the page is. */
   page: unknown
-  change: ReturnType<typeof useChanges>['change']
+  changes: Changes
 }>()
 const its = shallowRef<In[] | null>(null)
 useKept('its initiatives', its)
@@ -43,9 +43,9 @@ watch(picking, () => { picked.value = null })
 const others = computed(() => (its.value ?? []).filter(({ id }) => id !== picked.value?.id && !id.startsWith('personal:')))
 const already = computed(() => ((its.value ?? []).some(({ id }) => id === picked.value?.id) ? 'It belongs to it already' : null))
 async function put(one: { id: string }, instead: boolean): Promise<void> {
-  if (await props.change<Linked>(['initiatives', one.id, 'link'], { things: [props.id], instead }, saidOfLink)) await close()
+  if (await props.changes.change<Linked>(['initiatives', one.id, 'link'], { things: [props.id], instead }, saidOfLink)) await close()
 }
-const takeOut = (one: In) => props.change<Linked>(['initiatives', one.id, 'unlink'], { things: [props.id] }, saidOfUnlink)
+const takeOut = (one: In) => props.changes.changeOf<Linked>(one.id, ['initiatives', one.id, 'unlink'], { things: [props.id] }, saidOfUnlink)
 followLost(its, () => box.value) // the button goes with its line
 </script>
 
@@ -54,7 +54,7 @@ followLost(its, () => box.value) // the button goes with its line
     <span class="choices-name bare">Initiative</span>
     <div v-for="one in its ?? []" :key="one.id" class="belongs">
       <RouterLink class="grow" :to="pageIn(level, 'initiatives', one.id)">{{ nameOf(one) }}</RouterLink>
-      <KeyButton v-if="!fixed && !one.id.startsWith('personal:')" alike look="bare" :label="`Take it out of ${nameOf(one)}`" :unavailable="making" @press="takeOut(one)">×</KeyButton>
+      <KeyButton v-if="!fixed && !one.id.startsWith('personal:')" alike look="bare" :label="`Take it out of ${nameOf(one)}`" :unavailable="changes.makingOf(one.id)" @press="takeOut(one)">×</KeyButton>
     </div>
     <span v-if="its && !its.length && !picking" class="muted">none</span>
     <PickOne

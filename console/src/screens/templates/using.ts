@@ -7,15 +7,15 @@ import type { Copied } from '../use/shapes'
 import { bare, type Here } from './shapes'
 
 export function useCopying(level: () => string, then: () => Promise<unknown>) {
-  const { change, making } = useChanges(level, then)
+  const { changeOf, makingOf } = useChanges(level, then)
   return {
-    making,
+    makingOf,
     /** Why no copy of it can be taken now. */
     cannot: (here: Here): string | null => notActive(level())
       ?? (here ? `${visible(labelOf(level()))} has its own already: go back to the built-in one on its page first` : null),
     use: (id: string, name: string): Promise<boolean> => {
       const into = visible(labelOf(level()))
-      return change<Copied>(['use'], { of: id }, `Copied Personal’s ${bare(name)} template into ${into} (tenant.use_here). New ones in ${into} start from the copy.`)
+      return changeOf<Copied>(id, ['use'], { of: id }, `Copied Personal’s ${bare(name)} template into ${into} (tenant.use_here). New ones in ${into} start from the copy.`)
     },
   }
 }

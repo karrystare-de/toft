@@ -1,6 +1,7 @@
 // What the server says of saved queries and of the rows they give (src/toft/console/screens/
 // queries.py and cursors.py).
 import type { Issue } from '../../api'
+import type { LakeTable } from '../../editor/names'
 
 export interface LastRun {
   run_id: string
@@ -188,5 +189,16 @@ export interface LastText {
 }
 
 export const ENGINES = ['oracle', 'postgres', 'sqlite'] as const
-/** A bind as the engine's SQL has it. */
-export const bindIn = (engine: string, name: string): string => (engine === 'postgres' ? `%(${name})s` : `:${name}`)
+
+/** The names of the lakes' tables, as a box over the lakes offers them. */
+export interface LakeNames {
+  /** What the tables are; the same as before when the page has them (`same`). */
+  mark: string
+  same?: true
+  tables?: LakeTable[]
+  /** Tables whose columns are still to be read; null while nobody knows how many there are. */
+  left: number | null
+  /** Those that can't be read, and those that have more columns than there is room for. */
+  lost: number
+  over: number
+}

@@ -400,6 +400,30 @@ def act_before(monkeypatch: Any, cls: type, method: str, act: Callable[[], Any])
     monkeypatch.setattr(cls, method, acting)
 
 
+def scope_not_registered(monkeypatch: Any) -> Callable[[ExecutionResult, str], None]:
+    """The next artifact that is registered is refused once: that of a module's own scope, when the
+    call under test is its first use. What comes back says that a result tells it, once."""
+    register = next(
+        handler
+        for module in known_modules.MODULES
+        for handler in module.handlers
+        if handler.name == "artifacts.register"
+    )
+
+    def busy() -> None:
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "it is busy", "Try again.")
+
+    act_before(monkeypatch, register, "on_handle", busy)
+
+    def told(result: ExecutionResult, scope: str) -> None:
+        said = [one for one in result.warnings if one.code == "ARTIFACT_MISSING"]
+        assert len(said) == 1, result.warnings
+        assert f"scope {scope}'s artifact" in said[0].message and "CATALOG_BUSY" in said[0].message
+        assert "toft artifacts doctor --repair" in (said[0].hint or "")
+
+    return told
+
+
 def act_as_looked_up(
     monkeypatch: Any, path: Path, act: Callable[[], Any], *, after: bool = False
 ) -> None:

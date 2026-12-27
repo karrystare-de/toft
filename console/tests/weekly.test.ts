@@ -271,18 +271,24 @@ describe('what is still open', () => {
     expect(has(page, 'owner')).toBe(false)
     expect(has(page, TASK)).toBe(true)
   })
-  it('is not decided while another change is made', async () => {
-    let answer: (done: object) => void = () => undefined
-    const page = await show({ [`POST ${AT}/tasks/status`]: () => new Promise((resolve) => { answer = resolve }) })
+  it('is not decided again while a change of it is made, and one of another row waits for that', async () => {
+    const answers: ((done: object) => void)[] = []
+    const page = await show({ [`POST ${AT}/tasks/status`]: () => new Promise((resolve) => { answers.push(resolve) }) })
     await page.click(inRowOf(page, TASK, 'Drop'))
     for (const button of ['Plan…', 'Drop']) {
-      expect(inRowOf(page, 'owner', button).getAttribute('aria-disabled')).toBe('true')
-      await page.click(inRowOf(page, 'owner', button))
+      expect(inRowOf(page, TASK, button).getAttribute('aria-disabled')).toBe('true')
+      await page.click(inRowOf(page, TASK, button))
     }
     expect(page.all('.form-box')).toEqual([])
+    expect(inRowOf(page, 'owner', 'Drop').getAttribute('aria-disabled')).toBeNull()
+    await page.click(inRowOf(page, 'owner', 'Drop'))
     expect(posted(page, 'status')).toHaveLength(1)
-    answer({ ...REAL.weekly.dropped, ...undoneBy() })
+    answers[0]?.({ ...REAL.weekly.dropped, ...undoneBy() })
+    await settled()
+    expect(posted(page, 'status').map((body) => (body as { tasks: string[] }).tasks[0])).toEqual([one(TASK).id, one('owner').id])
+    answers[1]?.({ ...REAL.weekly.dropped, ...undoneBy() })
     await later(ENOUGH)
+    expect(posted(page, 'status')).toHaveLength(2)
     expect(inRowOf(page, 'owner', 'Drop').getAttribute('aria-disabled')).toBeNull()
   })
   it('is dropped with its subtasks that are still to do, in one change', async () => {
@@ -305,6 +311,9 @@ describe('what is still open', () => {
     await page.press('Escape')
     await page.press('Delete') // a task is not deleted
     expect(posted(page, 'status')).toEqual([])
+    await page.press('Alt+L')
+    await page.press('Alt+L') // the second of two quick ones is for no other row
+    await later(300)
     await page.press('Alt+L')
     expect(posted(page, 'status')).toEqual([expect.objectContaining({ tasks: [one('owner').id] })])
     expect(has(page, TASK)).toBe(true)

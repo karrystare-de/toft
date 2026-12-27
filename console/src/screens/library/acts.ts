@@ -15,7 +15,8 @@ export const showing = (uses: readonly PlacedUse[]): PlacedUse[] => uses.filter(
 
 export function useActs({ level, file, now }: { level: () => string; file: () => LibraryFile | null; now: () => Promise<unknown> }) {
   const { change, inTurn, making: changing } = useDocumentChanges(level, now, undefined, 'library')
-  const { change: changeArtifact, making: marking } = useChanges(level, now)
+  const artifact = useChanges(level, now)
+  const { change: changeArtifact, making: marking } = artifact
   const making = computed(() => changing.value ?? marking.value)
   const id = () => file()?.id ?? ''
   const title = () => bareOf(file()?.title ?? '')
@@ -69,7 +70,7 @@ export function useActs({ level, file, now }: { level: () => string; file: () =>
       refused: (failure) => void refuse(failure, to),
     })
   }
-  return { making, taken, forgive, rename, setSource, toggleArchive, trash, restore, changeArtifact }
+  return { making, taken, forgive, rename, setSource, toggleArchive, trash, restore, artifact }
 }
 export type Acts = ReturnType<typeof useActs>
 

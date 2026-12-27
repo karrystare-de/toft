@@ -7,18 +7,8 @@ import type { LakeTable } from '../../editor/names'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { many, number } from '../lakes/words'
+import type { LakeNames } from './shapes'
 
-export interface LakeNames {
-  /** What the tables are; the same as before when the page has them (`same`). */
-  mark: string
-  same?: true
-  tables?: LakeTable[]
-  /** Tables whose columns are still to be read; null while nobody knows how many there are. */
-  left: number | null
-  /** Those that can't be read, and those that have more columns than there is room for. */
-  lost: number
-  over: number
-}
 const [SOON, LATER] = [1000, 30_000]
 
 /** Those of `level`, asked for while `isOn`: that its box is over the lakes. */

@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import json
 import re
+import threading
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -841,6 +842,88 @@ def test_a_failure_deep_down_names_the_child_run_and_where_it_failed(tenant):
     assert e.hint == (
         f"Fix the child. (child run {parent.run_id}; failed 2 levels down, in run {child.run_id})"
     )
+
+
+@dataclass(frozen=True, kw_only=True)
+class AskParams(Params):
+    of: str
+    then_fails: bool = False
+    in_a_thread: bool = False
+
+
+class Folder(Handler):
+    """Give what is asked for, and a warning beside it."""
+
+    name = "b.folder"
+    module = "b"
+    safety_tier = "S0"
+    warns_caller = True
+
+    def on_handle(self, request):
+        return Outcome(value="here", warnings=(Issue("NOT_WELL", "the folder is not well"),))
+
+
+class Loud(Folder):
+    """The same, of an operation whose warnings are its caller's to hand on."""
+
+    name = "b.loud"
+    warns_caller = False
+
+
+class Asks(Handler):
+    """Asks for a folder, and drops what is said with it."""
+
+    name = "a.asks"
+    module = "a"
+    params_cls = AskParams
+    safety_tier = "S0"
+
+    def on_handle(self, request):
+        p, got = request.params, []
+
+        def ask() -> None:
+            got.append(self.context.dispatch(p.of).value)
+
+        if p.in_a_thread:
+            thread = threading.Thread(target=ask)
+            thread.start()
+            thread.join()
+        else:
+            ask()
+        assert got == ["here"]
+        if p.then_fails:
+            raise HandlerError(ErrorCategory.CONFLICT, "BROKE", "it broke", "Mend it.")
+        return Outcome(warnings=(Issue("MINE", "of its own"),))
+
+
+class AsksOne(Handler):
+    """Calls the one that asks."""
+
+    name = "g.asks_one"
+    module = "g"
+    safety_tier = "S0"
+
+    def on_handle(self, request):
+        self.context.dispatch("a.asks", of="b.folder")
+        return Outcome()
+
+
+@pytest.mark.parametrize("more", [{}, {"in_a_thread": True}], ids=["in its thread", "in another"])
+def test_what_a_child_warns_its_caller_of_is_a_warning_of_that_call(tenant, more):
+    d = Dispatcher(tenant, {}, NullRunStore())
+    d.register(ModuleSpec("a", ModuleConfig, (Asks,)))
+    d.register(ModuleSpec("b", ModuleConfig, (Folder, Loud)))
+    d.register(ModuleSpec("g", ModuleConfig, (AsksOne,)))
+
+    def codes(operation: str, **params) -> list[str]:
+        return [one.code for one in d.dispatch(operation, **params).warnings]
+
+    assert codes("a.asks", of="b.folder", **more) == ["MINE", "NOT_WELL"]
+    assert codes("a.asks", of="b.loud", **more) == ["MINE"]  # another's stay with its caller
+    assert codes("a.asks", of="b.folder", **more) == ["MINE", "NOT_WELL"]  # once for each call
+    failed = d.dispatch("a.asks", of="b.folder", then_fails=True, **more)
+    assert err(failed).code == "BROKE" and [w.code for w in failed.warnings] == ["NOT_WELL"]
+    assert codes("g.asks_one") == []  # its caller alone: what `a.asks` warns of is its own
 
 
 def test_a_child_dispatch_that_loops_is_stopped_with_a_short_hint(tenant):

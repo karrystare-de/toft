@@ -20,7 +20,10 @@ export const butFor = <Answer>(known: readonly string[], answer: Answer): Answer
 /** What was done, in words: said before the answer comes, or made of it. */
 type Said<Answer> = string | ((answer: Answer) => string)
 type Body = object | (() => Promise<object>)
+type Asked<Answer> = [path: readonly string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void, known?: readonly string[]]
 export type Change = ReturnType<typeof useChanges>['change']
+/** What a list needs whose rows each have a change of their own. */
+export type Changes = Pick<ReturnType<typeof useChanges>, 'change' | 'changeOf' | 'makingOf'>
 
 const REST = 400 // ms: the second of two quick presses may come after the first was answered
 const MAKING = 'A change of it is being made'
@@ -28,9 +31,13 @@ const MAKING = 'A change of it is being made'
 /** One change at a time: a press while another is made, or right after it, does nothing (`making`
  * says why). It would only find that it is so already, and take the place of the first one's Undo.
  * `rests`: whether there is that moment after what came of the work. After a refusal that shows at its field
- * nothing was changed, and its reader has something to press next. */
+ * nothing was changed, and its reader has something to press next.
+ *
+ * A page whose list has a button in each row takes `aloneOf` and `makingOf` for those. Whatever it is that
+ * was pressed, it is made after what was pressed before (`inTurn`). */
 export function useOneAtATime() {
   const making = ref<string | null>(null)
+  const inTurn = useInTurn()
   let rest: number | undefined
   onBeforeUnmount(() => clearTimeout(rest))
   async function alone<T>(work: () => Promise<T>, rests: (came: T) => boolean = () => true): Promise<T | undefined> {
@@ -38,7 +45,7 @@ export function useOneAtATime() {
     making.value = MAKING
     let wait = REST
     try {
-      const came = await work()
+      const came = await inTurn(work)
       if (!rests(came)) wait = 0
       return came
     } finally {
@@ -46,7 +53,23 @@ export function useOneAtATime() {
       else making.value = null
     }
   }
-  return { alone, making }
+
+  const going = shallowReactive(new Set<string>()) // the things of which a change is being made, or just was
+  /** The same for `one` of several, as a row is: a second press on it does nothing, and one on another is
+   * another change, which waits for this one. */
+  async function aloneOf<T>(one: string, work: () => Promise<T>): Promise<T | undefined> {
+    if (going.has(one)) return undefined
+    changes()
+    going.add(one)
+    try {
+      return await inTurn(work)
+    } finally {
+      window.setTimeout(() => { going.delete(one) }, REST)
+    }
+  }
+  /** Why `one` takes no change now. */
+  const makingOf = (one: string): string | null => (going.has(one) ? MAKING : making.value)
+  return { alone, aloneOf, inTurn, making, makingOf }
 }
 
 /** What is done one after the other, in the order it was asked for, whatever became of the one before. */
@@ -80,43 +103,26 @@ export const notAdded = (line: string) => (failure: Failure): void =>
 
 /** Changes made in `level`, after each of which `then` shows what there is now. */
 export function useChanges(level: () => string, then: () => Promise<unknown>) {
-  const { alone, making } = useOneAtATime()
-  const queued = useInTurn()
+  const { alone, aloneOf, inTurn: queued, making, makingOf } = useOneAtATime()
 
   /** Do one: true when it was done. `what` says what was done, and by which operation; `refused`
    * shows why not in place of a notice. A `body` that has to be made first can do something before
    * it, and when that fails nothing is changed. `known`: warnings that were shown already. */
-  const change = async <Answer extends object>(
-    path: string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void, known: readonly string[] = [],
-  ): Promise<boolean> => await alone(() => inTurn(path, body, what, refused, known)) ?? false
+  const change = async <Answer extends object>(...asked: Asked<Answer>): Promise<boolean> => await alone(ready(asked)) ?? false
 
-  const going = shallowReactive(new Set<string>()) // the things of which a change is being made, or just was
-  /** The same for `one` of several, as a row is: a second press on it does nothing, and one on another is
-   * another change, which waits for this one. */
-  async function changeOf<Answer extends object>(one: string, ...asked: Parameters<typeof inTurn<Answer>>): Promise<boolean> {
-    if (going.has(one)) return false
-    changes()
-    going.add(one)
-    try {
-      return await inTurn<Answer>(...asked)
-    } finally {
-      window.setTimeout(() => { going.delete(one) }, REST)
-    }
-  }
-  /** Why `one` takes no change now. */
-  const makingOf = (one: string): string | null => (going.has(one) ? MAKING : making.value)
+  /** The same for `one` of several, as a row is (`aloneOf`): two presses on two are two changes. */
+  const changeOf = async <Answer extends object>(one: string, ...asked: Asked<Answer>): Promise<boolean> =>
+    await aloneOf(one, ready(asked)) ?? false
 
   /** The same after the one that is being made, and never instead of it: for what nobody does
    * twice by a slip of the hand, such as a text they typed or a card they moved. */
-  function inTurn<Answer extends object>(
-    path: string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void, known: readonly string[] = [],
-  ): Promise<boolean> {
+  const inTurn = <Answer extends object>(...asked: Asked<Answer>): Promise<boolean> => queued(ready(asked))
+
+  function ready<Answer extends object>(asked: Asked<Answer>): () => Promise<boolean> {
     const there = level() // where it was made, wherever the reader is by the time of an undo
-    return queued(() => make(there, path, body, what, refused, known))
+    return () => make(there, ...asked)
   }
-  async function make<Answer extends object>(
-    there: string, path: string[], body: Body, what: Said<Answer>, refused: ((failure: Failure) => void) | undefined, known: readonly string[],
-  ): Promise<boolean> {
+  async function make<Answer extends object>(there: string, ...[path, body, what, refused, known = []]: Asked<Answer>): Promise<boolean> {
     let said = ''
     let told: Changed = {}
     const done = await attempt(async () => {

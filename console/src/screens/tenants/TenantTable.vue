@@ -20,7 +20,7 @@ import { calledOf, isActive, wordsOf } from './tenants'
 
 /** `all`: of every group, as one of another has a colour too. `archived`: the group of those. */
 const props = defineProps<{
-  level?: string; of: string; tenants: Tenant[]; all: Tenant[]; numbers: Numbers | null; making: string | null; archived?: boolean
+  level?: string; of: string; tenants: Tenant[]; all: Tenant[]; numbers: Numbers | null; makingOf: (name: string) => string | null; archived?: boolean
 }>()
 const emit = defineEmits<{ archive: [Tenant]; back: [Tenant]; paint: [tenant: Tenant, colour: string] }>()
 const page = ({ name }: Tenant) => pageIn(props.level ?? null, 'tenants', name)
@@ -50,7 +50,7 @@ const moment = ({ name }: Tenant) => heldBy(props.numbers, name)?.last_active
           <td><KeyHint v-if="LEVELS[one.number - 1]" class="level-key" :act="LEVELS[one.number - 1]!" said /><span v-else class="muted small">none: Ctrl+K</span></td>
           <td>
             <span v-if="one.personal" class="muted small">always this one</span>
-            <ColourPick v-else-if="level" :tenant="one" :tenants="all" :unavailable="making" @pick="emit('paint', one, $event)" />
+            <ColourPick v-else-if="level" :tenant="one" :tenants="all" :unavailable="makingOf(one.name)" @pick="emit('paint', one, $event)" />
             <span v-else class="row tight"><LevelSquare :of="one" plain />{{ visible(one.colour ?? '') }}</span>
           </td>
           <td :title="wholeMoment(one.created_at)">{{ startedAt(one.created_at) }}</td>
@@ -64,10 +64,10 @@ const moment = ({ name }: Tenant) => heldBy(props.numbers, name)?.last_active
             <div class="row tight end">
               <RouterLink class="button small" :to="page(one)" :aria-label="`Settings of ${visible(calledOf(one))}`">Settings</RouterLink>
               <template v-if="level && !one.personal">
-                <KeyButton v-if="isActive(one)" alike small look="danger" :unavailable="making" @press="emit('archive', one)">
+                <KeyButton v-if="isActive(one)" alike small look="danger" :unavailable="makingOf(one.name)" @press="emit('archive', one)">
                   Archive <span class="hidden">{{ visible(calledOf(one)) }}</span>
                 </KeyButton>
-                <KeyButton v-else alike small :unavailable="making" @press="emit('back', one)">
+                <KeyButton v-else alike small :unavailable="makingOf(one.name)" @press="emit('back', one)">
                   Bring back <span class="hidden">{{ visible(calledOf(one)) }}</span>
                 </KeyButton>
               </template>

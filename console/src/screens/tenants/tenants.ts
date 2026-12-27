@@ -58,7 +58,7 @@ export const opensIt = (number: number): string => (LEVELS[number - 1] ? `Alt+${
  * what there is now. */
 export function useTenantChanges(then: () => Promise<unknown>) {
   const router = useRouter()
-  const { alone, making } = useOneAtATime()
+  const { aloneOf, makingOf } = useOneAtATime()
   const ask = (name: string, act: 'archive' | 'unarchive') => post<Changed & Told>(ofTenants(name, act))
   const make = async (tenant: Tenant, act: 'archive' | 'unarchive'): Promise<void> => {
     const [name, called] = [tenant.name, calledOf(tenant)]
@@ -81,10 +81,10 @@ export function useTenantChanges(then: () => Promise<unknown>) {
     await then()
   }
   return {
-    making,
-    archive: (tenant: Tenant) => alone(() => make(tenant, 'archive')),
-    paint: (tenant: Tenant, colour: string) => alone(() => paint(tenant, colour)),
-    bringBack: (tenant: Tenant) => alone(() => make(tenant, 'unarchive')),
+    makingOf,
+    archive: (tenant: Tenant) => aloneOf(tenant.name, () => make(tenant, 'archive')),
+    paint: (tenant: Tenant, colour: string) => aloneOf(tenant.name, () => paint(tenant, colour)),
+    bringBack: (tenant: Tenant) => aloneOf(tenant.name, () => make(tenant, 'unarchive')),
   }
 }
 

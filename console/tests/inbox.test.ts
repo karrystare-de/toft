@@ -247,6 +247,26 @@ describe('one of them', () => {
     await page.click(page.all('.captures > li')[1]?.querySelector('button') as HTMLElement)
     expect(sent(page)).toEqual([{ captures: ['B'], as_: 'task', initiative: 'I1' }])
   })
+  it('is filed once when its card is pressed too, while its row’s press is on its way', async () => {
+    const sort = `POST ${INBOX}/sort`
+    const { [sort]: answer, ...others } = server()
+    let done = () => {}
+    const page = await show({ ...others, [sort]: async (asked: Asked) => {
+      await new Promise<void>((give) => { done = give })
+      return (answer as (asked: Asked) => unknown)(asked)
+    } })
+    const useIt = page.all('.captures > li')[1]?.querySelector('button') as HTMLElement
+    useIt.focus() // as a click does
+    await page.click(useIt)
+    expect(at(page)).toBe(SOME[1]?.name)
+    await page.press('Alt+S')
+    done()
+    await settled()
+    done()
+    await rest()
+    expect(sent(page)).toEqual([{ captures: ['B'], as_: 'task', initiative: 'I1' }])
+    expect(names(page)).toHaveLength(SOME.length - 1)
+  })
 })
 
 describe('what one is called, when it is due and its tags', () => {
