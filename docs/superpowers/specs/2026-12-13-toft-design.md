@@ -8454,6 +8454,8 @@ or a notice said "was not added" of what was.
 - **When nobody can tell, the page says so.** No answer came the second time either, the console was started
   again meanwhile, or it says `ANSWER_UNKNOWN`: then no screen says that nothing was changed. It says that it
   may be done or not, and shows what is there now (`Failure.unsure`).
+- **"Nothing of it was kept" is said of a file only when no try had sent all of it.** One that is stopped after
+  that, or can't be read any more when it would be sent again, may be there, and the page says so.
 
 Rejected: a `once` of each operation, as captures and started calls have. It would outlive a restart. But the
 operations behind some hundred routes would each need a param and a place to keep it, their second call would
