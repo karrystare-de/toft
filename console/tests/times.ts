@@ -25,5 +25,9 @@ export function oddTimes(root: ParentNode & Node, exact = false): string[] {
     for (const [looks, why] of wrong) if (looks.test(text)) odd.push(`“${text.trim()}” ${why}`)
     if (FORM.test(text) && !WHOLE.test(holds.closest('[title]')?.getAttribute('title') ?? '')) odd.push(`“${text.trim()}” has no whole moment on hover`)
   }
+  // what has no text of its own to rest the mouse on: a hover, a name
+  for (const one of (root as ParentNode).querySelectorAll('[title], [aria-label]'))
+    for (const said of [one.getAttribute('title') ?? '', one.getAttribute('aria-label') ?? ''])
+      for (const [looks, why] of [[AGO, 'is no moment'], [LEFT, 'is not drawn']] as const) if (looks.test(said)) odd.push(`“${said}” ${why}`)
   return odd
 }

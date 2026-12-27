@@ -87,7 +87,7 @@ describe('a moment on a page', () => {
 
 it('what looks at the pages sees a moment that is written otherwise', () => {
   const looks = (html: string, exact?: boolean) => oddTimes(new DOMParser().parseFromString(html, 'text/html').body, exact).length
-  expect(['<p>3 min ago</p>', '<p>2026-12-24</p>', '<p title="2026-12-24 09:58:07">at 09:58:07</p>', '<p>today 09:58</p>', '<p title="Its page">24 Dec 06:30</p>'].map((one) => looks(one))).toEqual([1, 1, 1, 1, 1])
+  expect(['<p>3 min ago</p>', '<p>2026-12-24</p>', '<p title="2026-12-24 09:58:07">at 09:58:07</p>', '<p>today 09:58</p>', '<p title="Its page">24 Dec 06:30</p>', '<p title="3 h ago">a</p>', '<p aria-label="\uE000">a</p>'].map((one) => looks(one))).toEqual([1, 1, 1, 1, 1, 1, 1])
   expect(['<p title="2026-12-24 09:58:07">today <b>09:58</b></p>', '<p>09:00–10:00</p>', '<code>2026-12-24</code>', '<p>Thu 24 Dec</p>'].map((one) => looks(one))).toEqual([0, 0, 0, 0])
   expect(looks('<p title="2026-12-24 09:58:07">today 09:58:07</p>', true)).toBe(0)
 })
