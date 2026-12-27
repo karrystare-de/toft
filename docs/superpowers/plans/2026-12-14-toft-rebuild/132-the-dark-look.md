@@ -37,4 +37,6 @@ step.
   `--drawing`, `--halo` and the graph's `--kind-…`; the levels' `--tone-…` have theirs.
   `tests/contrast.test.ts` measures the light ones; `LOOKS` there takes the dark ones too. A canvas and the tab's icon take
   a value by `src/colours.ts` (`valueOf`, `lightOf`), so the graph has to be drawn again when the look
-  changes.
+  changes. `lightOf` reads the first of two colours, so `vite.config.ts` has the built page keep
+  `light-dark(…)` as it is written. A dot on a picked chip has a ring of `--on-ink`, and `opacity` stands only
+  where `tests/contrast.test.ts` lists why.

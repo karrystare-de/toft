@@ -100,6 +100,9 @@ const stringsOf = (text: string): string[] => [...bareOf(text).matchAll(/(['"`])
 /** Where such a text is an option of a command instead: `--title`. */
 const OF_COMMANDS = ['src/screens/library/command.ts', 'src/screens/schedule/command.ts', 'src/screens/schedule/ImportBox.vue', 'src/screens/pipelines/given.ts']
 
+/** The names that a rule, a page or a script gives itself: `--of: …`, `{ '--tone': … }`, `setProperty('--tone', …)`. */
+const ownOf = (text: string): string[] => [...bareOf(text).matchAll(/(?<![\w(-])(--[\w-]+)['"`]?:|setProperty\(\s*['"`](--[\w-]+)/g)].map(([, given, set]) => given ?? set ?? '')
+
 describe('the names of the colours', () => {
   const names = [...read(NAMES).matchAll(/^ {2}(--[\w-]+): /gm)].map(([, name = '']) => name)
   const sources = front.filter((name) => name !== NAMES).map((name) => [name, read(name)] as const)
@@ -111,7 +114,7 @@ describe('the names of the colours', () => {
   })
   it('are there: a name that nobody gave is no colour at all', () => {
     // a rule or a page may give one of its own, as `--tone`; one with a value for when it isn't there may be missing
-    const given = new Set([...names, ...sources.flatMap(([, text]) => [...text.matchAll(/(?<![\w(-])(--[\w-]+)['"]?(?::|,)/g)].map(([, name = '']) => name))])
+    const given = new Set([...names, ...sources.flatMap(([, text]) => ownOf(text))])
     const missing = sources.flatMap(([file, text]) => [...text.matchAll(/var\((--[\w-]+)\)/g)].filter(([, name = '']) => !given.has(name)).map(([, name]) => `${file} ${name}`))
     expect(missing).toEqual([])
     const asked = sources.filter(([file]) => /\.(ts|vue)$/.test(file) && !OF_COMMANDS.includes(file)).flatMap(([file, text]) => stringsOf(text).filter((name) => !given.has(name)).map((name) => `${file} ${name}`))
@@ -119,5 +122,6 @@ describe('the names of the colours', () => {
   })
   it('are seen as a text too, as a canvas is told of one', () => {
     expect(stringsOf("valueOf('--nobody'), { idea: '--kind-rde' }, `--of`, `--tone-${colour}`, 'a -- b', '--', '--help'")).toEqual(['--nobody', '--kind-rde', '--of', '--help'])
+    expect(ownOf(".a { --of: red } { '--tone': x } style.setProperty('--at', y); [on ? '--one' : '--two', '--three'], var(--four, red), { idea: '--five', }")).toEqual(['--of', '--tone', '--at'])
   })
 })

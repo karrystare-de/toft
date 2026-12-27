@@ -45,6 +45,9 @@ step), 65, 67.
 - 2026-12-27: a day before today keeps its time of day (`yesterday 17:52`, `24 Dec 06:30`), as the
   function of the boards `Dark`, `Keys` and `Narrow` writes it. Days without an hour (when a task is due) and
   planned hours keep their own words.
+- 2026-12-27, after the reviews: a moment of another year keeps its time of day too, until it is half a year
+  away. What goes on says how long beside it (`soFar`), an open session what it has left (`leftUntil`).
+  `tests/signs.test.ts` holds each state to its sign, its colour and its word.
 
 | Name | Light | Dark | For |
 |---|---|---|---|
