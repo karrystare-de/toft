@@ -9097,7 +9097,8 @@ once the owner has turned to something else.
   process: DuckDB is told to stop, also while it opens the tables and between two batches, and what
   it spilled goes *(call, ticket 124)*. `toft.core.interrupts.stopped_by` gives a call the event of
   its Dispatcher, and whatever waits in another thread looks at it (`stop_if_told`), but for what is
-  `unbroken`: what no Ctrl-C cuts in two, no Cancel does. It is for a session that has no other use,
+  `unbroken`: what no Ctrl-C cuts in two, no Cancel does. DuckDB is told within a twentieth of a second,
+  and ends when it looks: mostly within a second, and a join of four billion pairs took it 2 to 6. It is for a session that has no other use,
   as every later runtime call or query of it ends too, and its `close()` drops the cursors still open.
   *(Call.)* Rejected: `runs.cancel`, which ends jobs and a cursor is none; raising in the thread from outside (`PyThreadState_SetAsyncExc`), which may
   land in the middle of the record's own writes.
