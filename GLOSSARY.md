@@ -329,8 +329,8 @@ _Avoid_: recurring event, instance
 
 **Backup**:
 A copy of one level at one moment, in a folder outside TOFT_HOME: its catalogs, its scopes' files,
-its settings, and its vault's secrets encrypted with a passphrase. It is *whole* when it lacks
-nothing that could not be made again.
+its settings and its vault's secrets. Only the secrets are encrypted, with a passphrase. It is *whole*
+when it lacks nothing that could not be made again.
 _Avoid_: snapshot, archive, dump, export
 
 **Replaced level**:

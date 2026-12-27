@@ -34,6 +34,8 @@ const LISTS: [string, string, Answers, string, (page: ShownPage) => number][] = 
   ['profiles', '/l/acme/vault', { [`${AT}/vault`]: { profiles: first(VAULT.profiles, { settings: { host: SAID } }) }, [`${AT}/vault/forms`]: VAULT.forms }, 'Find a profile', rows],
   ['the library', '/l/acme/library', { [`${AT}/library`]: { ...REAL.library.list, files: first(REAL.library.list.files, { title: SAID }) } }, 'Find a file', rows],
   ['the library by a tag', '/l/acme/library', { [`${AT}/library`]: { ...REAL.library.list, files: first(REAL.library.list.files, { tags: [SAID] }) } }, 'Find a file', rows],
+  ['what Personal has, for a new tenant', '/l/acme/today', { [`${AT}/today/start`]: REAL.start_here.empty, [`${AT}/use/theirs`]: { ...REAL.start_here.theirs, theirs: first(REAL.start_here.theirs.theirs, { name: `personal:${SAID}` }) } }, 'Find one by its name', (page) =>
+    page.all('.start-theirs li').length],
   ['levels', '/global/runs', { '/api/start': { ...START, levels: [...START.levels, level('kho', 4, 'brown', { display_name: SAID })] } }, '', (page) =>
     page.all('.palette [role=option]').filter((one) => one.textContent?.includes('Go to kho')).length],
 ]
@@ -41,6 +43,7 @@ it.each(LISTS)('%s', async (_, address, answers, field, count) => {
   const page = await open(address, answers)
   await settled()
   const find = async (text: string): Promise<number> => {
+    if (field === 'Find one by its name' && !page.all('.start-theirs').length) await page.press('Alt+G')
     if (field) await page.type(field, text)
     else {
       if (!page.all('.palette').length) await page.press('Ctrl+K')

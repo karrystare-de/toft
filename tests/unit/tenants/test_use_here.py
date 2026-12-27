@@ -1178,3 +1178,57 @@ def test_a_document_s_own_fields_stay_and_are_said(s, personal):
     made = used(s, "personal:Order rules")
     assert any("own template" in one["note"] for one in made["notes"])
     assert ok(s.dispatch("docs.show", doc="Order rules")).report["own_fields"] == {}
+
+
+# -- which of the tenant's things came that way ------------------------------------------------
+
+
+def copies(s: Session, **params: Any) -> dict[str, Any]:
+    return dict(ok(s.dispatch("artifacts.copies", **params)).report)
+
+
+def test_a_level_says_which_of_its_things_are_copies_of_personal_s(s, personal):
+    assert copies(s) == {"copies": [], "total": 0}  # and it made no catalog for that
+    assert not (toft_home() / "tenants" / TENANT / "catalogs" / "artifacts.sqlite").exists()
+    orders, daily = query(personal, "orders"), pipeline(personal, "daily")
+    first, last = used(s, "personal:orders"), used(s, "personal:daily")
+    query(s, "of_its_own")
+    said = copies(s)
+    assert said["total"] == 2
+    assert said["copies"] == [
+        {"id": last["id"], "type": "pipeline", "name": "daily", "of": f"personal:{daily}"},
+        {"id": first["id"], "type": "query", "name": "orders", "of": f"personal:{orders}"},
+    ]
+    assert [one["name"] for one in copies(s, limit=1)["copies"]] == ["daily"]
+    assert copies(s, limit=1)["total"] == 2
+    assert copies(personal) == {"copies": [], "total": 0}
+
+
+def test_what_is_linked_to_personal_s_and_is_no_copy_is_none(s, personal):
+    theirs = note(personal, "Order rules")
+    note(s, "Mine", derived_from=f"personal:{theirs}")  # starts from it, with its own text
+    own = query(s, "orders")
+    ok(s.dispatch("artifacts.link", source=own, type="references", target=f"personal:{theirs}"))
+    assert copies(s)["copies"] == []
+
+
+def test_a_copy_that_was_put_away_is_none_that_is_there(s, personal):
+    query(personal, "orders")
+    note(personal, "Order rules")
+    away = used(s, "personal:orders")["id"]
+    ok(s.dispatch("artifacts.set_status", id=away, status="archived"))
+    ok(s.dispatch("docs.delete", doc=used(s, "personal:Order rules")["id"]))
+    assert copies(s) == {"copies": [], "total": 0}
+
+
+def test_copies_are_listed_when_personal_can_t_be_read(s, personal):
+    query(personal, "orders")
+    used(s, "personal:orders")
+    (toft_home() / "tenants" / "personal" / "catalogs" / "artifacts.sqlite").unlink()
+    assert [one["name"] for one in copies(s)["copies"]] == ["orders"]
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_a_limit_that_would_list_none_is_refused(s, limit):
+    refused = s.dispatch("artifacts.copies", limit=limit)
+    assert [one.code for one in refused.errors] == ["INVALID_PARAMS"] and refused.errors[0].hint

@@ -1,15 +1,15 @@
 // The tenants there are, and the two changes of one that the list and its page both make.
-import { computed, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { type Router, useRouter } from 'vue-router'
 import { LEVELS } from '../../acts'
-import { get, post } from '../../api'
+import { type Failure, failureOf, get, post } from '../../api'
 import { useOneAtATime } from '../../changes'
-import { labelOf, loadStart, pageIn, start } from '../../levels'
+import { labelOf, levelNamed, loadStart, pageIn, start } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
-import type { Changed, Coloured, Coming, Tenant } from './shapes'
+import type { Changed, Coloured, Coming, NewNames, Tenant } from './shapes'
 
 /** The address of something about the tenants, which is in no level: `ofTenants('acme', 'archive')`. */
 export const ofTenants = (...path: string[]): string => ['/api/tenants', ...path.map(encodeURIComponent)].join('/')
@@ -53,6 +53,35 @@ export const openRun = (router: Router, name: string, runId: string) =>
 
 /** What opens a level: the key of its number, to nine. */
 export const opensIt = (number: number): string => (LEVELS[number - 1] ? `Alt+${number} opens it.` : 'Ctrl+K opens it: the keys end at 9.')
+
+/** The form of a new tenant. `adding`: which one is open, by its number: 0 is none. `now` has the page and the
+ * shell see what there is. */
+export function useNewTenant(now: () => Promise<unknown>) {
+  const router = useRouter()
+  const adding = ref(0)
+  let forms = 0
+  let left = false
+  onBeforeUnmount(() => { left = true })
+  /** Make it and say so, wherever the reader is by then. Its day opens for one who waited for it at the form: it
+   * says what to do first. Gives why it was not made. */
+  async function make(given: NewNames): Promise<Failure | null> {
+    const form = adding.value
+    let made: Changed & Told
+    try {
+      made = await post<Changed & Told>(ofTenants(), given)
+    } catch (error) {
+      return failureOf(error)
+    }
+    const waited = adding.value === form
+    if (waited) adding.value = 0
+    changed(`Made ${made.name}: ${made.colour}, number ${made.number}`, takenBack(made), { hint: opensIt(made.number), act: openRun(router, made.name, made.run_id) })
+    await now()
+    // not to a level that the shell has not heard of: it would say that there is none
+    if (waited && !adding.value && !left && levelNamed(made.name)) await router.push(pageIn(made.name, 'today'))
+    return null
+  }
+  return { adding, add: () => { adding.value = forms += 1 }, make }
+}
 
 /** Archive a tenant, or bring it back, each the other's Undo, or give it another colour; `then` shows
  * what there is now. */

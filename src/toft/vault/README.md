@@ -61,10 +61,11 @@ personal has it, and the hint has the two ways to one here: add it, or bring in 
 Four more hidden reads are what the console's screen 30 is made of. Each changes nothing, leaves no
 run and asks the keyring nothing:
 
-- `overview`: every profile, the archived ones too, with its artifact, its settings, how its last test
-  went and whether that was before its last change, and its secret as one word: `set`, `not_set`,
-  `needs_none` (its platform has none), `gone` (its last test found none in the keyring) or
-  `deleted` (with an archived profile).
+- `overview`: every profile, the archived ones too, with its artifact, its settings and those that its
+  platform needs and it lacks (`lacks`), how its last test went and whether that was before its last
+  change, and its secret as one word: `set`, `not_set`, `needs_none` (its platform has none), `gone`
+  (its last test found none in the keyring) or `deleted` (with an archived profile). `tests_known` is
+  false when the run history can't be read: then no profile has a last test.
 - `named_by NAME`: the pipelines, presets and projects that name it, and would fail without it.
   Each module tells its own (`<module>.names_profile`). One that can't, and what a module keeps
   but can't read, is a `NAMES_NOT_TOLD` warning that counts it and names the first, never

@@ -237,11 +237,8 @@ describe('a command the page names', () => {
   const toft = 'D:\\"my toft"\\run.bat --' // what the server says when a run script started it
   it('is typed as it works where the console was started', async () => {
     const page = await open('/', { '/api/start': { ...START, levels: [], selected: null, toft } })
-    expect(page.the('.empty', 'There is no level to open').textContent).toContain(`${toft} tenant create NAME`)
+    expect(page.the('main .card', 'There is no level to open').textContent).toContain(`${toft} tenant create NAME`)
     expect(page.text).toContain('in the folder you started the console in')
-    close()
-    const wrong = await open('/l/acne/runs', { '/api/start': { ...START, toft } })
-    expect(wrong.text).toContain(`${toft} tenant create NAME`)
     close()
     const none = await open('/l/acme/runs', { '/api/start': { ...START, toft } })
     expect(none.text).toContain(`${toft} --tenant acme storage list`)

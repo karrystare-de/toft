@@ -4,7 +4,6 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { aboutIn } from './about'
 import EmptyState from './components/EmptyState.vue'
 import NoticeBar from './components/NoticeBar.vue'
-import TypedCommand from './components/TypedCommand.vue'
 import { useKeeping } from './asleft'
 import { keptIn } from './begins'
 import { guardDrops } from './drops'
@@ -31,6 +30,7 @@ import AsLeft from './shell/AsLeft.vue'
 import GoTo from './shell/GoTo.vue'
 import KeysHelp from './shell/KeysHelp.vue'
 import LeftOut from './shell/LeftOut.vue'
+import NoLevel from './shell/NoLevel.vue'
 import NotAnswered from './shell/NotAnswered.vue'
 import OlderPage from './shell/OlderPage.vue'
 import PageKeys from './shell/PageKeys.vue'
@@ -67,6 +67,10 @@ const level = computed(() => {
 const known = computed(
   () => inGlobal.value || !route.params.level || !!start.value?.levels.some((l) => l.name === level.value),
 )
+
+/** There is none to open yet, or the form of the first one is still open. */
+const making = ref(false)
+const none = computed(() => !!start.value && (making.value || !start.value.levels.length))
 
 // tenants come and go while the console runs
 const levels = usePoll({
@@ -117,6 +121,7 @@ function toOther(aside: boolean): void {
   if (!(aside ? side : mainRows).value?.toLast()) (aside ? side : main).value?.focus({ preventScroll: true })
 }
 followLost(folded, () => main.value)
+followLost(none, () => main.value) // the first tenant's day opened
 followLost(beside, () => ({ focus: () => toOther(false) })) // the side was closed by its own button
 function toggleBeside(): void {
   if (!beside.value) return void openBeside(placeOf(route, router))
@@ -189,7 +194,7 @@ function capture(): void {
   if (why) return tell(`${why}.`, { hint: 'Open another level, and capture it there.' })
   capturing.value = { level: to, fromGlobal: of === null, about: aboutIn(inSide() ? side.value?.pane() : main.value) }
 }
-watch(() => (known.value && start.value ? level.value ?? 'personal' : null), (of) => {
+watch(() => (known.value && start.value?.levels.length ? level.value ?? 'personal' : null), (of) => {
   if (of && !notActive(of)) void readTyped({ level: of })
 }, { immediate: true })
 provide(ELSEWHERE, (place, where) => void openPicked(place, where))
@@ -210,14 +215,15 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
       <NotAnswered />
       <LeftOut />
       <template v-if="start">
-        <PageKeys v-if="known" ref="mainRows" :here="() => !inSide()" :pane="() => main">
+        <PageKeys v-if="none || known" ref="mainRows" :here="() => !inSide()" :pane="() => main">
           <AsLeft />
+          <NoLevel v-if="none" v-model:open="making" />
           <!-- made anew for each tab, level and page, so nothing of one stays for another -->
-          <RouterView :key="`${current?.id} ${route.path}`" />
+          <RouterView v-else :key="`${current?.id} ${route.path}`" />
         </PageKeys>
         <section v-else class="page">
           <EmptyState :title="`There is no level ${visible(level ?? '')}`">
-            <span>It may have been removed. Make a tenant with <TypedCommand command="tenant create NAME" />, or open one of these:</span>
+            <span>It may have been removed. Open one of these, or make a tenant under <RouterLink :to="pageIn(start.levels[0]?.name ?? '', 'tenants')">Tenants and settings</RouterLink>:</span>
             <span class="row">
               <RouterLink v-for="one in start.levels" :key="one.name" :to="pageIn(one.name, FIRST.path)">
                 {{ visible(labelOf(one.name)) }}
@@ -227,7 +233,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
         </section>
       </template>
     </main>
-    <SidePane v-if="start && known && beside" ref="side" :key="beside.level ?? ''" :to="beside" />
+    <SidePane v-if="start && !none && known && beside" ref="side" :key="beside.level ?? ''" :to="beside" />
     </div>
   </div>
   <LabFrames v-if="labs.size" />

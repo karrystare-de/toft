@@ -292,11 +292,13 @@ of active ones that share it, as tasks may; with `alike=True` it says which thos
 has to tell which one is meant, as Today does. A tenant's text names personal's with `personal:`, and
 personal's text never a tenant's.
 
-**Many links at once.** Two more hidden operations are for a module that gathers things by their
+**Many links at once.** Three more hidden operations are for a module that gathers things by their
 links, as the work plugin's initiatives do. `artifacts.linked` gives the links of up to a whole
 list of artifacts in one read, each with what its other end is (`trashed` for one in the trash,
 `missing` for one that is gone, `run` for a run, which `runs.named` names), and with the `revision`
-that a copy was made of, on the link that Use here wrote. `artifacts.relink` makes
+that a copy was made of, on the link that Use here wrote. `artifacts.copies` gives the active copies
+that Use here made in a tenant, the one taken last first, each with its original's id (`of`), and how
+many there are: a tenant's "Start here" asks it. It reads nothing of personal's. `artifacts.relink` makes
 some links and takes others away, takes things out of the inbox or puts them back, and gives a thing
 other tags when it has those that its caller saw, all of it or none. Those links are the owner's
 (`written_by`), and `artifacts.undo` has nothing to do with them: the report holds what they replaced,

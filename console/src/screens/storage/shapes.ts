@@ -86,10 +86,14 @@ export interface Backup {
   /** Nothing of the level is missing in it. */
   whole: boolean
   left_out: number
+  /** What was put into it and is in its folder no more. */
+  gone: string | null
   /** The level as it was before a restore. */
   replaced: boolean
   /** Made in another TOFT_HOME, or on another machine. */
   elsewhere: boolean
+  /** Dated later than now. */
+  ahead: boolean
 }
 export interface Backups { backups: Backup[]; dir: string; keep_last: number }
 export interface Look { at: string; going: boolean; doctors: Doctor[] }

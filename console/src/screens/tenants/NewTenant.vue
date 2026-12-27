@@ -15,9 +15,9 @@ import { toneOf } from '../../tones'
 import type { Coming, NewNames, Tenant } from './shapes'
 import { isActive, ofTenants } from './tenants'
 
-/** `next`: what it gets, when that is known. `make` makes it, and says so; what it gives is why it was
+/** `first`: there is no other, and Personal comes with it. `next`: what it gets, when that is known. `make` makes it, and says so; what it gives is why it was
  * not made. */
-const props = defineProps<{ tenants: Tenant[]; next: Coming | null; make: (given: NewNames) => Promise<Failure | null> }>()
+const props = defineProps<{ first?: boolean; tenants: Tenant[]; next: Coming | null; make: (given: NewNames) => Promise<Failure | null> }>()
 const emit = defineEmits<{ cancel: [] }>()
 const name = ref('')
 const mark = computed(() => props.next && { name: '', ...props.next })
@@ -75,6 +75,7 @@ async function copy(): Promise<void> {
 <template>
   <FormBox title="New tenant" @cancel="emit('cancel')">
     <p class="muted">A sealed level of its own for one employer: its work, data, logins, documents and tasks.</p>
+    <p v-if="first" class="personal-note small">Your own level, Personal, is made with this first tenant.</p>
     <div class="param" :class="{ wrong: wrongName }">
       <div class="param-name"><label :for="id"><b>name</b></label><span class="muted small">required</span></div>
       <div class="param-value">

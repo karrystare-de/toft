@@ -1,5 +1,6 @@
 """Use here: a tenant's own copy of something of personal's, taken from the page that shows it
-(`tenant.use_here`), and what a copy says of the thing it was made of.
+(`tenant.use_here`), what a copy says of the thing it was made of, and what there is
+to copy.
 
 The page looks first (a dry run) and then asks for the copy, by the original's id: the name that
 is typed is the copy's. Both are recorded runs of the tenant."""
@@ -8,10 +9,14 @@ from __future__ import annotations
 
 import dataclasses
 
-from toft.console.screens.base import Action, Asked, Report, Route
+from toft.console.screens.base import MOST, Action, Asked, Report, Route
 from toft.core.errors import HandlerError
+from toft.core.search import folded_words
 
 USE = "tenant.use_here"
+# what is listed to pick from, in this order: a document is copied where it can be read first
+LISTED = ("query", "pipeline", "preset", "template")
+SHOWN = 200  # of each type
 # what the box says itself, and what its reader can do nothing with there
 _SAID = (
     "USE_NAME_TAKEN", "USED_BEFORE", "COPY_NAMES_MISSING", "COPY_NOT_PINNED", "COPY_REFUSED",
@@ -56,7 +61,31 @@ def made_from(asked: Asked) -> Report:
     return asked.read("tenant.made_from", id=asked.path["id"])
 
 
+def theirs(asked: Asked) -> Report:
+    """What of personal's a tenant can take from one list ("Pick from Personal" on its Today), each
+    with the newest copy that the tenant has of it. With `words`, what has each of them in its type
+    or name, as the page itself narrows a list that has all (`more`: this one has not)."""
+    words = folded_words(str(asked.given.get("words") or ""))
+    copies = asked.read("artifacts.copies", limit=MOST)["copies"]
+    copy = {one["of"]: {key: one[key] for key in ("id", "name")} for one in reversed(copies)}
+    rows: list[Report] = []
+    more = False
+    for type_ in LISTED:
+        name = " ".join(word for word in words if word not in type_) or None
+        found = asked.read(
+            "artifacts.find", from_cli=False,
+            type=type_, level="personal", name=name, sort="name", limit=SHOWN + 1,
+        )["artifacts"]  # fmt: skip
+        more = more or len(found) > SHOWN
+        for one in found[:SHOWN]:
+            its = {key: one[key] for key in ("id", "type", "name")}
+            rows.append({**its, "copy": copy.get(one["id"])})
+    asked.warnings = list(dict.fromkeys(asked.warnings))  # each type says why it has none
+    return {"theirs": rows, "more": more}
+
+
 ROUTES = (
+    Route("GET", "use/theirs", theirs, takes=("words",)),
     Route("POST", "use/look", look, takes=("of", "to")),
     Route("POST", "use", copy, takes=("of", "to")),
     Route("GET", "made-from/{id}", made_from),

@@ -29,6 +29,7 @@ from toft_day.log import log
 from toft_day.rest import backup, inbox, pipelines
 from toft_day.running import running
 from toft_day.schedule import schedule
+from toft_day.start import start
 from toft_day.tasks import tasks
 from toft_day.update import of_day
 
@@ -46,7 +47,7 @@ PARTS: dict[str, Callable[[Asked], Report]] = {
 }
 NAMES = ", ".join(PARTS)
 # what it has only when it is asked for by name
-NAMED: dict[str, Callable[[Asked], Report]] = {"update": of_day}
+NAMED: dict[str, Callable[[Asked], Report]] = {"update": of_day, "start": start}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -54,7 +55,8 @@ class ShowParams(Params):
     parts: list[str] = field(
         default_factory=list,
         metadata={
-            "help": f"Only these parts (default: every one): {NAMES}.",
+            "help": f"Only these parts (default: every one): {NAMES}. By their name alone also "
+            "`start`, what a new tenant still lacks, and `update`, what to tell others.",
             "positional": True,
         },
     )

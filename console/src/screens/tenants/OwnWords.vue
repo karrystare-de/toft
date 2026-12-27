@@ -68,7 +68,6 @@ async function save(words: string[], base: number): Promise<Failure | null> {
   void again()
   return null
 }
-defineExpose({ edit })
 </script>
 
 <template>

@@ -171,7 +171,7 @@ const AS_LEFT: Record<string, Record<string, string>> = {
   },
   'to begin something there, or by the name of the screen alone': {
     'screens/graph/GraphPage.vue': 'knowledge 2', 'screens/inbox/CapturePage.vue': 'inbox', 'screens/notebooks/NotebooksPage.vue': 'storage', 'screens/pipelines/NewPipeline.vue': 'pipelines',
-    'screens/tenants/TenantPage.vue': 'vault', 'screens/today/PipelinesCard.vue': 'pipelines', 'screens/today/RunningCard.vue': 'tools', 'screens/today/ScheduleCard.vue': 'schedule 2',
+    'screens/today/PipelinesCard.vue': 'pipelines', 'screens/today/RunningCard.vue': 'tools', 'screens/today/ScheduleCard.vue': 'schedule 2',
     'screens/today/TasksCard.vue': 'tasks', 'screens/tools/NoForm.vue': '?, runs', 'screens/tools/ToolsPage.vue': '?', 'shell/SearchPalette.vue': 'artifacts',
   },
   'the menu, a letter after G, Ctrl+K, another level, and what a command begins': { 'goto.ts': '? 2', 'begins.ts': '?', 'App.vue': '? 2', 'shell/LaterPage.vue': '?', 'shell/OpeningPage.vue': '?' },
