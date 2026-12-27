@@ -1,7 +1,7 @@
 // What the console says of library files (src/toft/console/screens/library.py).
 import type { Issue } from '../../api'
 import { visible } from '../../text'
-import { when } from '../../time'
+import { timed } from '../../time'
 
 /** How a file is shown: by what is in it, whatever its name says. */
 export type Kind = 'pdf' | 'image' | 'text' | 'other'
@@ -103,9 +103,9 @@ export interface Shown {
   missing: boolean
 }
 
-/** What stands in a text where a file is not there to show; '' for one that is. */
+/** What stands in a text where a file is not there to show; '' for one that is. Its moment is for `TimedWords`. */
 export function inPlaceOf({ title, status, restore_by, missing }: Pick<Shown, 'title' | 'status' | 'restore_by' | 'missing'>): string {
-  if (status === 'trashed') return `${briefly(visible(title))} is in the trash until ${when(restore_by)}.`
+  if (status === 'trashed') return `${briefly(visible(title))} is in the trash until ${timed(restore_by)}.`
   return missing ? `The file of ${briefly(visible(title))} is missing.` : ''
 }
 

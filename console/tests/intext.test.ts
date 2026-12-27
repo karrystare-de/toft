@@ -148,6 +148,7 @@ describe('what a text shows', () => {
       '“A design” is no file of the library, so nothing of it shows here. Open it',
       '“orders” is no file of the library, so nothing of it shows here. Open it',
     ])
+    expect(shownIn(page)[0]?.querySelector('time')?.title).toMatch(/^2027-01-\d\d \d\d:\d\d:\d\d$/) // the whole moment, as on any page
     expect(shownIn(page).map((one) => one.querySelector('a')?.getAttribute('href'))).toEqual([
       `/l/acme/library/${SHOWN['![[old.csv]]']?.id}`, `/l/acme/library/${SHOWN['![[grants request]]']?.id}`, undefined, '/l/acme/documents/DOC', '/l/acme/design/DES', '/l/acme/artifacts/QRY',
     ])

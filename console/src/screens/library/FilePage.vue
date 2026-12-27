@@ -10,6 +10,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { copyText } from '../../copy'
 import { followLost } from '../../focus'
@@ -213,7 +214,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
             <span>{{ shows === 1 ? 'The document that shows it has this in its place:' : `The ${counted(shows, 'document')} that show it have this in its place:` }}</span>
             <div class="in-place">
               <TypeSign :name="file.name" :kind="file.kind" />
-              <span>{{ inPlaceOf(file) }} <span class="as-link">Open it</span></span>
+              <span><TimedWords :text="inPlaceOf(file)" /> <span class="as-link">Open it</span></span>
             </div>
           </section>
           <UsesCard :level="level" :file="file" :links="artifact?.links ?? []" :keyless="file.kind === 'text' && !file.missing && !trashed" />
