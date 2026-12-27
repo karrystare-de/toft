@@ -104,7 +104,7 @@ async function tick(row: Row, { key }: Question): Promise<void> {
   if (!await make<Ticked>(row, ['review-queue', 'tick'], { doc: row.id, key }, ticked)) return
   const after = rowNamed(row.id)
   const left = after?.why === 'questions' ? after.asks.questions : []
-  // by its place when no key is that one's any more: a tick beside it, under the same line, changes that
+  // by its place when no key is that one's any more: a tick can change that where two say the same
   const next = left.find((one) => one.key === (keys[here + 1] ?? keys[here - 1])) ?? left[Math.min(here, left.length - 1)]
   if (next) goOn(list.value?.querySelector<HTMLElement>(`[data-row="${CSS.escape(row.id)}"] [data-question="${CSS.escape(next.key)}"]`))
 }

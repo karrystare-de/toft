@@ -304,6 +304,26 @@ def test_a_question_is_told_by_what_it_is_not_by_its_line(s):
     assert show(s, id_)["text"] == ASKED.replace("it?", "the entry?")
 
 
+def test_a_tick_beside_a_question_or_under_it_leaves_that_the_one_that_was_seen(s):
+    text = "## Open questions\n\n- [ ] Scope?\n  - [ ] Which lake?\n  - [ ] Which day?\n"
+    id_ = new(s, "Orders", text)
+    scope, lake, day = (one["key"] for one in review(s)["questions"])
+    for key in (lake, day, scope):
+        ok(tick(s, id_, key=key))
+    assert show(s, id_)["text"] == text.replace("[ ]", "[x]")
+    refused(tick(s, id_, key=day), "QUESTION_CHANGED")
+
+
+def test_of_two_alike_the_one_that_was_seen_is_ticked_or_none(s):
+    one = "- [ ] Who?\n  - [{}] Ana\n"
+    text = "## Open questions\n\n" + one.format("x") + one.format(" ")
+    id_ = new(s, "Orders", text)
+    first, second = (each["key"] for each in review(s)["questions"] if each["question"] == "Who?")
+    assert first != second
+    ok(tick(s, id_, key=second))
+    assert show(s, id_)["text"] == text.replace("- [ ] Who?\n  - [ ]", "- [x] Who?\n  - [ ]")
+
+
 @pytest.mark.parametrize("line", [1, 2, 4, 99, 0, -1])
 def test_a_line_that_is_no_open_question_is_refused(s, line):
     id_ = new(s, "Orders", ASKED + "- [x] When?\n")
