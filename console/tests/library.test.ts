@@ -520,6 +520,29 @@ describe('adding files', () => {
     expect(page.all('.copying')).toEqual([])
   })
 
+  it('can’t tell whether one is there that was stopped once all of it had gone, and says so of that one alone', async () => {
+    const page = await show(adding({ [`POST ${AT}/send`]: () => new Promise(() => undefined) }))
+    await drop(page, [file('a.pdf'), file('b.pdf')])
+    await later(500)
+    await page.press('Ctrl+Enter')
+    await later(500)
+    page.sent[0]?.all()
+    await page.click(page.button('Stop'))
+    await later(500)
+    await page.click(page.button('Stop'))
+    expect(notice.value).toMatchObject({
+      text: 'What was added to acme’s library is not known. Stopped: nothing of “b.pdf” was kept.', failed: true,
+      warnings: [{ message: '“a.pdf”: it was stopped once all of it had gone, so it may be there or not', hint: 'Look for it before you give it again.' }],
+    })
+    await drop(page, [file('c.pdf')])
+    await later(500)
+    await page.press('Ctrl+Enter')
+    await later(500)
+    page.sent[2]?.all()
+    await page.click(page.button('Stop'))
+    expect(notice.value).toMatchObject({ text: '“c.pdf”: it was stopped once all of it had gone, so it may be there or not', failed: true })
+  })
+
   it('goes on when another page of the console is opened', async () => {
     let done: (answer: object) => void = () => undefined
     const page = await show(adding({ [`POST ${AT}/send`]: () => new Promise((answer) => { done = answer }), [`${AT}/${SLIDES.id}`]: of('other') }))
@@ -1092,6 +1115,12 @@ describe('the page of a file', () => {
       expect(page.sent[0]?.stopped).toBe(true)
       expect(notice.value).toBeNull()
       expect(page.all('dialog')).toEqual([])
+      await page.click(page.button('Give the file'))
+      await pick(page, file('signed.pdf'))
+      await page.press('Ctrl+Enter')
+      page.sent[1]?.all()
+      await page.press('Escape')
+      expect(notice.value?.text).toMatch(/ may be given its file or not: it was stopped once all of it had gone/)
     })
   })
 })

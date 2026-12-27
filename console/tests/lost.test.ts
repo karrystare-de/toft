@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { allSent, type Failure, failureOf, forgetSent, get, inLevel, onUnsure, post } from '../src/api'
 import { forgetConsole } from '../src/recognise'
 import { type Added } from '../src/screens/library/shapes'
-import { sendFile } from '../src/screens/library/sending'
+import { sendFile, Stopped } from '../src/screens/library/sending'
 import { isNotRun } from '../src/sending'
 import { type Answers, type Came, console_, here, json, met, nobody, stranger } from './consoles'
 
@@ -163,23 +163,27 @@ it('counts a change as being sent until its second answer came', async () => {
 
 // -- a file ---------------------------------------------------------------------------------------
 
-/** A browser that sends files to whoever is `here`. */
-function sends(): void {
+/** A browser that sends files to whoever is `here`. `whole`: how many times it has sent all of it
+ * before the connection breaks, or its reader stops it. */
+function sends(whole = 9): void {
   vi.stubGlobal('XMLHttpRequest', class {
-    upload = {}
+    upload: { onload?: () => void } = {}
     status = 0
     responseText = ''
     onload?: () => void
     onerror?: () => void
+    onabort?: () => void
     #path = ''
     #headers = new Headers()
     #said = new Headers()
     open(_method: string, path: string) { [this.#path, this.#headers] = [path, new Headers()] }
     setRequestHeader(name: string, value: string) { this.#headers.set(name, value) }
     getResponseHeader(name: string) { return this.#said.get(name) }
+    abort() { this.onabort?.() }
     async send(all: Blob) {
       const came: Came = { path: this.#path, method: 'POST', cookie: true, body: await all.text(), question: this.#headers.get('Toft-Page'), once: this.#headers.get('Toft-Once') }
       here.came.push(came)
+      if (whole-- > 0) this.upload.onload?.()
       try {
         const answer = await here.at(came)
         this.#said = answer.headers
@@ -223,11 +227,53 @@ it('can’t tell whether a file is there whose answer got lost twice, or whose c
   expect(here.came.filter(isFile)).toHaveLength(3)
   expect(looked).toHaveBeenCalledTimes(2)
 })
-it('knows that a file is not there which the browser can’t read', async () => {
-  sends()
+// a file that went whole may have been stored before it was changed: that the browser can't read it any
+// more says only that it can't be sent again
+it.each([
+  [false, 'the browser could not read the file to its end, so nothing of it was kept'],
+  [true, 'the connection broke before the console said what came of this, and the file can’t be read any more to ask again'],
+])('knows that a file is not there which the browser can’t read, unless all of it had gone: %s', async (isAll, message) => {
+  sends(isAll ? 9 : 0)
   here.at = losesFiles(9)
   const moved = new Blob(['what is in it'])
   moved.slice = () => ({ arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')) }) as unknown as Blob
-  expect(await why(send(moved))).toMatchObject({ code: 'FILE_NOT_SENT', unsure: false })
+  expect(await why(send(moved))).toMatchObject({ code: 'FILE_NOT_SENT', message, unsure: isAll })
   expect(here.came.filter(isFile)).toHaveLength(1)
+  expect(looked).toHaveBeenCalledTimes(Number(isAll))
+})
+/** Stop it when it has come for the `nth` time, or before it is sent; what is said of it. */
+async function stopAt(nth: number): Promise<unknown> {
+  const one = sendFile('acme', new Blob(['what is in it']), { name: 'x.txt' })
+  let times = 0
+  const { at } = here
+  here.at = (came) => {
+    if (!isFile(came) || ++times < nth) return at(came)
+    one.stop()
+    return new Promise(() => undefined)
+  }
+  if (!nth) one.stop()
+  return one.answer.then(() => 'it was answered', (error: unknown) => (error instanceof Stopped ? 'stopped' : failureOf(error).unsure))
+}
+it.each([[9, 0, 'stopped'], [0, 1, 'stopped'], [9, 1, true], [0, 2, 'stopped'], [1, 2, true]])(
+  'knows that a file is not there that was stopped, unless a try had sent all of it: %i did, stopped at try %i', async (whole, nth, says) => {
+    sends(whole)
+    here.at = losesFiles(1)
+    expect(await stopAt(nth)).toBe(says)
+    expect(here.came.filter(isFile)).toHaveLength(nth)
+  })
+it('knows it too of one that was stopped before it was sent again', async () => {
+  for (const [whole, says] of [[0, 'stopped'], [1, true]] as const) {
+    sends(whole)
+    const one = sendFile('acme', new Blob(['what is in it']), { name: 'x.txt' })
+    const ours = console_('acme')
+    let isLost = false
+    here.at = (came) => {
+      if (isFile(came)) { isLost = true; return nobody(came) }
+      if (isLost) one.stop() // it is asked who it is, before the file goes again
+      return ours(came)
+    }
+    here.came = []
+    expect(await one.answer.catch((error: unknown) => (error instanceof Stopped ? 'stopped' : failureOf(error).unsure))).toBe(says)
+    expect(here.came.filter(isFile)).toHaveLength(1)
+  }
 })

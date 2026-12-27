@@ -13,7 +13,7 @@ const READ_WHOLE = 256 * 1024 * 1024 // a file no larger is read to see whether 
 export interface Said { name: string; title?: string; source?: string; tags?: string[]; confirm?: boolean; file?: string; text?: string; about?: string; draft?: object }
 export interface Sending<Answer = Added> { answer: Promise<Answer & Told>; stop: () => void }
 
-/** Its reader stopped it: nothing of it is kept, and nothing went wrong. */
+/** Its reader stopped it before all of it had gone: nothing of it is kept, and nothing went wrong. */
 export class Stopped extends Error {}
 
 /** Send `file`; `told` hears how many bytes of it have gone. `at`: what takes it, in the level. */
@@ -23,9 +23,11 @@ export function sendFile<Answer = Added>(level: string, file: Blob, said: Said, 
   let isStopped = false
   let key: string | undefined
   let tries = 0
+  let isWhole = false // whether one of them sent all of it: then the console may have it, whatever came after
+  const stopped = () => (isWhole ? new Failure(STOPPED_LATE) : new Stopped())
   const answer = new Promise<Answer & Told>((done, failed) => {
     const go = () => {
-      if (isStopped) return failed(new Stopped())
+      if (isStopped) return failed(stopped())
       tries += 1
       key ??= newKey()
       const { headers, check } = question()
@@ -41,14 +43,15 @@ export function sendFile<Answer = Added>(level: string, file: Blob, said: Said, 
       request.send(new Blob([head, file]))
     }
     request.upload.onprogress = ({ loaded }) => told(Math.min(file.size, Math.max(0, loaded - head.size)))
-    request.onerror = () => { again().catch((error: unknown) => failed(unsureOf(error))) }
-    request.onabort = () => failed(new Stopped())
+    request.upload.onload = () => { isWhole = true }
+    request.onerror = () => { again().catch((error: unknown) => failed(isStopped ? stopped() : unsureOf(error))) }
+    request.onabort = () => failed(stopped())
     /** It got no answer, and the browser does not say why: the file could not be read to its end, or
      * the answer alone was lost. The console says that again to the same key. */
     const again = async () => {
       lost()
       await sure(true)
-      if (!await isReadable(file)) throw new Failure(NOT_READ)
+      if (!await isReadable(file)) throw new Failure(isWhole ? NOT_READ_AGAIN : NOT_READ)
       if (!key || tries > 1) throw new Unknown(false)
       go()
     }
@@ -72,6 +75,18 @@ const NOT_READ = {
   code: 'FILE_NOT_SENT',
   message: 'the browser could not read the file to its end, so nothing of it was kept',
   hint: 'It was changed, moved or closed off meanwhile: give it again. A folder can’t be given, only the files in it.',
+}
+const NOT_READ_AGAIN = {
+  code: 'FILE_NOT_SENT',
+  message: 'the connection broke before the console said what came of this, and the file can’t be read any more to ask again',
+  hint: 'It may be there or not: look for it before you give it again.',
+  unsure: true,
+}
+const STOPPED_LATE = {
+  code: 'FILE_STOPPED',
+  message: 'it was stopped once all of it had gone, so it may be there or not',
+  hint: 'Look for it before you give it again.',
+  unsure: true,
 }
 /** Whether the browser can read it still: it gives nothing of one that was changed since. */
 const isReadable = (file: Blob): Promise<boolean> => file.slice(-1).arrayBuffer().then(() => true, () => false)

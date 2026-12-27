@@ -234,7 +234,7 @@ export function hand(what: 'paste' | 'dragover' | 'dragleave' | 'drop', target: 
 /** A file that the page sends, as `answers` has it: its `body` is the line that says what it is,
  * and its text (`bytes`). A test says how far it is (`gone`). */
 export class SentFile {
-  readonly upload: { onprogress?: (event: { loaded: number }) => void } = {}
+  readonly upload: { onprogress?: (event: { loaded: number }) => void; onload?: () => void } = {}
   onload?: () => void
   onerror?: () => void
   onabort?: () => void
@@ -253,6 +253,8 @@ export class SentFile {
   open(method: string, path: string): void { this.#to = { method, path } }
   setRequestHeader(_name: string, value: string): void { this.#type = value }
   gone(bytes: number): void { this.upload.onprogress?.({ loaded: this.#before + bytes }) }
+  /** The browser has sent all of it, and waits for the answer. */
+  all(): void { this.upload.onload?.() }
   abort(): void {
     this.stopped = true
     this.onabort?.()

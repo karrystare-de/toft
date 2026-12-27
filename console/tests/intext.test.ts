@@ -319,6 +319,14 @@ describe('a file that comes into a text', () => {
     expect(notice.value).toMatchObject({ text: 'Stopped: nothing was added, and the text is as it was.' })
     expect(page.all('.adding-line')).toEqual([])
   })
+  it('may be in the library when it was stopped once all of it had gone', async () => {
+    const page = await show(served('x', { [`POST ${LEVEL}/library/send`]: () => new Promise(() => undefined) }))
+    await give(page, 'drop', [file('a.png'), file('b.png')])
+    await later(500)
+    page.sent[0]?.all()
+    await page.click(page.button('Stop'))
+    expect(notice.value).toMatchObject({ text: 'What was added to acme’s library is not known, and the text is as it was.', failed: true, warnings: [{ message: expect.stringMatching(/^“a\.png”: it was stopped once all/) }] })
+  })
   it('pasted right after another is shown after it, and both before what is typed meanwhile', async () => {
     const answers: (() => void)[] = []
     const page = await show(served('One two.', {
