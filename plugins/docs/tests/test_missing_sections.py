@@ -4,6 +4,8 @@ not, and nothing else of it changes."""
 from __future__ import annotations
 
 import random
+import time
+from collections.abc import Callable
 from datetime import date
 
 import pytest
@@ -12,6 +14,7 @@ import toft_docs
 import toft_work
 from toft.core.markdown import outline_of
 from toft.testing import inline_session
+from toft_docs.missing import Now, gaps_in, parts_of, were_there, with_sections
 
 from .conftest import new, ok, refused, rows, show
 
@@ -136,6 +139,12 @@ def test_a_section_brings_all_that_the_template_has_in_it(s):
         "## ⚖️ Options",
         "##   Options",
         "## Óptions",
+        "## 1 Options",
+        "## 1 - Options",
+        "## (1) Options",
+        "## 1.2.3: Options",
+        "## [Options](#options)",
+        "## 3. [**Options**](https://example.org/a_(b))",
     ],
 )
 def test_a_heading_is_the_same_however_it_is_typed(s, heading):
@@ -167,6 +176,97 @@ def test_names_that_differ_by_a_sign_are_not_the_same(s):
     id_ = made(s, "## C++\n")
     add(s, id_)
     assert text_of(s, id_) == "## C#\n\n## C++\n"
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        ("Step 1. Stop", "Step 2. Stop"),
+        ("Python 3.11 setup", "Python 3.12 setup"),
+        ("Phase 1", "Phase 2"),
+        ("Day 1 - Load", "Day 2 - Load"),
+        ("30 days", "60 days"),  # told apart by nothing but their numbers
+        ("1. Load", "2. Load"),
+    ],
+)
+def test_names_that_differ_by_a_number_are_not_the_same(s, one, other):
+    template(s, f"## {one}\n\n## {other}\n")
+    id_ = made(s, f"## {one}\n")
+    assert [each["section"] for each in add(s, id_)["missing"]] == [other]
+    assert text_of(s, id_) == f"## {one}\n\n## {other}\n"
+
+
+def test_a_number_alone_is_the_name(s):
+    template(s, "## 2025\n\n## 2026\n")
+    id_ = made(s, "## 2025\n")
+    assert [each["section"] for each in add(s, id_)["missing"]] == ["2026"]
+
+
+def test_of_two_sections_with_one_name_each_can_be_asked_for(s):
+    template(s, "## Notes\n\nof Ana\n\n## Talk\n\n## Notes\n\nof Bo\n")
+    id_ = made(s, "## Talk\n")
+    listed_ = [one["section"] for one in add(s, id_, dry_run=True)["missing"]]
+    assert listed_ == ["Notes", "Notes (2)"]
+    done = add(s, id_, sections=["Notes (2)"])
+    assert [one["adds"] for one in done["missing"]] == [False, True]
+    assert text_of(s, id_) == "## Talk\n\n## Notes\n\nof Bo\n"  # called as the template has it
+
+
+# -- a section of the template that has headings of its own ----------------------------------------
+
+DRAWN = """# My system
+
+## Diagrams
+
+### Context
+
+my picture
+
+### Component
+
+other
+
+## Risks
+
+none
+"""
+OF_A_DESIGN = "## Context\n\n## Goals\n\n## Diagrams\n\n### Context\n\n### Component\n\n## Risks\n"
+
+
+def test_a_heading_that_a_section_of_the_template_has_in_it_is_no_section_there(s):
+    template(s, OF_A_DESIGN)
+    id_ = made(s, DRAWN)
+    done = add(s, id_)
+    assert listed(done) == [
+        ("Context", "before “Diagrams”", False),
+        ("Goals", "before “Diagrams”", False),
+    ]
+    new_ = "## Context\n\n## Goals\n\n"
+    assert text_of(s, id_) == DRAWN.replace("## Diagrams", f"{new_}## Diagrams")
+
+
+def test_a_section_that_stands_under_another_is_there_and_nothing_goes_between(s):
+    template(s, "## Before\n\n## Steps\n\n## Then\n\n## After\n")
+    text = "## Before\n\n### Steps\n\nx\n\n### Mine\n\n## After\n"
+    id_ = made(s, text)
+    done = add(s, id_)
+    assert listed(done) == [("Then", "after “Before”", False)]
+    assert text_of(s, id_) == text.replace("## After", "## Then\n\n## After")
+
+
+def test_none_goes_inside_the_one_that_it_comes_before(s):
+    template(s, "## First\n\n## Steps\n\n## Last\n")
+    text = "## Last\n\n### Steps\n\nx\n"
+    id_ = made(s, text)
+    assert listed(add(s, id_)) == [("First", "before “Last”", False)]
+    assert text_of(s, id_) == f"## First\n\n{text}"
+
+
+def test_one_that_was_there_only_inside_another_was_never_there(s):
+    template(s, OF_A_DESIGN)
+    id_ = made(s, DRAWN)
+    ok(s.dispatch("docs.save", doc=id_, text=DRAWN + "\nMore.\n"))
+    assert [one["was_there"] for one in add(s, id_, dry_run=True)["missing"]] == [False, False]
 
 
 def test_a_document_with_other_levels_gets_the_level_that_it_has(s):
@@ -238,6 +338,28 @@ def test_those_that_are_named_are_added_whether_they_were_there_or_not(s):
     assert [(one["section"], one["adds"]) for one in done["missing"]] == [
         ("Options", True), ("Decision", False), ("Consequences", True),
     ]  # fmt: skip
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n", "\r"])
+@pytest.mark.parametrize(
+    "heading", ["## 2. Options ##", "Options\n---", "  Our\nOptions\n===  ", "## [Options](#x)"]
+)
+def test_one_that_was_there_is_known_however_it_was_typed(s, heading, end):
+    template(s, "## Options\n\n## Our options\n")
+    id_ = made(s, f"x\n\n{heading}\n\ny\n".replace("\n", end))
+    ok(s.dispatch("docs.save", doc=id_, text="x\n"))
+    was_there = {one["section"]: one["was_there"] for one in add(s, id_, dry_run=True)["missing"]}
+    ours = heading.startswith("  Our")
+    assert was_there == {"Options": not ours, "Our options": ours}
+
+
+def test_none_named_adds_none_and_says_that(s):
+    template(s)
+    id_ = made(s, "## Context\n")
+    done = add(s, id_, sections=[])
+    assert (done["added"], done["changed"]) == (0, False)
+    assert "none was named" in done["note"] and "before" not in done["note"]
+    assert text_of(s, id_) == "## Context\n"
 
 
 @pytest.mark.parametrize("given", ["Context", "Optoins", ""])
@@ -429,3 +551,65 @@ def test_run_history_keeps_no_word_of_it(s):
     refused(s.dispatch("docs.add_sections", doc=id_, sections=["Pay of Bo"]), "SECTION_NOT_MISSING")
     kept = repr(rows("SELECT * FROM runs WHERE operation = 'docs.add_sections'", module="runs"))
     assert "Ana" not in kept and "Secret" not in kept and "Pay of" not in kept
+
+
+# -- how long it takes -----------------------------------------------------------------------------
+
+LETTERS = 1_000_000  # of a text, or of all its versions
+PROSE = ("the reload of the orders table is slow " * 60 + "\n\n") * (LETTERS // 2_342)
+
+
+def worked_s(work: Callable[[], object]) -> float:
+    """What this thread worked for it: the best of three, as the computer has others to serve."""
+    took = []
+    for _ in range(3):
+        began = time.thread_time()
+        work()
+        took.append(time.thread_time() - began)
+    return min(took)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        PROSE,
+        ("## H\n" + "word word\n" * 10_000) * 10,
+        "# a\n\nb\n\n" * 20_000 + "c\n" * 100_000,
+        "#\n" * 100_000,
+        "a" * LETTERS + "\nb\n",
+        "## " + "a" * LETTERS + "\n",
+        "## a" + "-" * LETTERS + "b\n",
+        "## " + "-" * LETTERS + "\n",
+        "## " + "1" * LETTERS + "\n",
+        "## " + "1." * (LETTERS // 2) + "x\n",
+        "## " + "[](" * (LETTERS // 3) + "\n",
+        "## " + "](a)" * (LETTERS // 4) + "\n",
+        "a\n---\n" * (LETTERS // 6),
+    ],
+    ids=lambda text: f"{text[:6]!r}",
+)
+def test_a_text_of_a_million_letters_takes_as_long_as_it_takes_to_read_it(text):
+    """What grows with the square stands still for minutes here, and every other thread with it."""
+    parts = parts_of(DECISION, str)
+
+    def ours() -> None:
+        now = Now.of(text)
+        with_sections(now, gaps_in(now, parts))
+        were_there([text], parts, range(len(parts)))
+
+    assert worked_s(ours) < 12 * worked_s(lambda: outline_of(text)) + 1
+
+
+def test_a_template_with_many_fill_ins_in_a_heading_is_as_quick():
+    parts = parts_of("## " + "{{date}} a " * 50 + "z\n", lambda text: text)
+    now = Now.of("## " + "a " * 100_000 + "\n")
+    assert worked_s(lambda: gaps_in(now, parts)) < 1
+    assert len(gaps_in(now, parts)) == 1
+
+
+def test_a_template_of_many_sections_is_as_quick():
+    parts = parts_of("".join(f"## S {n}\n\nx\n\n" for n in range(3_000)), str)
+    now = Now.of("".join(f"## S {n}\n\nx\n\n" for n in range(0, 3_000, 2)))
+    gaps = gaps_in(now, parts)
+    assert len(gaps) == 1_500 and len(gaps_in(Now.of(with_sections(now, gaps)), parts)) == 0
+    assert worked_s(lambda: with_sections(now, gaps_in(now, parts))) < 3

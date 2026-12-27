@@ -203,12 +203,14 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   - **Compared with** today's template of its kind; for a design, today's version of the one of the five
     that it was made of. A section is a `##` heading with all that stands under it there.
   - **A section is there** when any heading of the document says its name: of any level, in any case, with or
-    without accents, a number before it or signs around it (`### 2. **Risks**:`). One with a fill-in is there
-    whatever the fill-in said then.
+    without accents, a number before it or signs around it (`### 2. **Risks**:`), or as a link. A number inside
+    a name is part of it: `Step 1` is not `Step 2`. One with a fill-in is there whatever the fill-in said then.
+    A heading that the template has under one of its sections (`### Context` under `## Diagrams`) is none there.
+  - **Two sections of one name** are listed as `Notes` and `Notes (2)`: `--sections "Notes (2)"` adds the second.
   - **One that an earlier version had** was renamed or taken out. It is listed (`was_there`) and left alone,
     unless `--sections` names it.
   - **Each goes** behind the section that comes before it in the template, else before the one after it, else
-    at the end, with the level that its neighbour has. Fill-ins say the day the document was made, and the
+    at the end, with the level that its neighbour has, and never inside another section of the template. Fill-ins say the day the document was made, and the
     title and the initiative it has now.
   - **The text that is there stays as it is,** letter for letter, line ends too. It is one new version, and
     the call says how to get the one before back. A text that ends in a code block which nothing closes is

@@ -9872,13 +9872,17 @@ read or saved: each needs a press on that very thing.
 
 - **Add missing sections** compares with today's template of the document's kind; for a design, with today's
   version of the one it was made of. *(A: the version it was made of, which never lacks anything. B, taken.)*
-  A heading is the same whatever its level, case, accents, number and signs. A section that an earlier
-  version of the document had was renamed, or taken out on purpose: it is listed as that and not picked, so
-  what the owner renamed is not missing twice. *(A: list it as any other. B: say nothing of it.)*
+  A heading is the same whatever its level, case, accents, signs and the number before its words, and as a
+  link. A number inside it is part of it: "Step 1" and "Step 2" are two, as are "30 days" and "60 days" of one
+  template. What the template has under one of its sections, as "Context" under Diagrams, is no section where it
+  stands under that. Two sections of one name are listed as "Notes" and "Notes (2)", so each can be ticked. A
+  section that an earlier version of the document had was renamed, or taken out on purpose: it is listed as
+  that and not picked, so what the owner renamed is not missing twice. *(A: list it as any other. B: say nothing
+  of it.)*
 - **A section goes where the template has it,** between the sections that are there, with its whole body and
-  the level of its neighbour. The text that was there stays letter for letter. The page lists them with a
-  tick each, from the dry run, and what is put in is one version with an Undo. Fill-ins are those of the
-  document: the day it was made, its title and initiative now.
+  the level of its neighbour, and never inside another section of the template. The text that was there
+  stays letter for letter. The page lists them with a tick each, from the dry run, and what is put in is one
+  version with an Undo. Fill-ins are those of the document: the day it was made, its title and initiative now.
 - **A line of a checklist becomes a task** (`docs.make_task`) by Ctrl+Shift+. in that line, by the More menu, or by
   its number in a terminal; by nothing else. Its words are read as `toft work add` reads a line, what stands
   under it is the description, and the task is `part_of` the document and of the document's initiatives. A line in

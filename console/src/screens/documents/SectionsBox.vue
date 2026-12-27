@@ -18,7 +18,7 @@ const props = defineProps<{ level: string; title: string; acts: DocumentActs }>(
 const emit = defineEmits<{ close: [] }>()
 const found = shallowRef<MissingSections | null>(null)
 const failure = shallowRef<Failure | null>(null)
-const picked = ref<number[]>([]) // by their place: two of a template may have one name
+const picked = ref<number[]>([]) // by their place
 const { refused, refuse } = useRefused()
 async function look(): Promise<void> {
   failure.value = null
