@@ -8,7 +8,7 @@ from __future__ import annotations
 import contextlib
 import threading
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from functools import partial
 from pathlib import Path
@@ -402,9 +402,10 @@ class Mark(StorageHandler):
             )
         changes = _changes(p)
         with StorageCatalog.for_tenant(self.tenant) as cat:
-            report = scopes.mark(cat, self.tenant, p.scope, changes)
+            report, warnings = scopes.mark(cat, self.tenant, p.scope, changes)
             row = scopes.find_scope(cat, report["name"])
-        return self.synced(report, row, changes)
+        done = self.synced(report, row, changes)
+        return replace(done, warnings=(*warnings, *done.warnings))
 
 
 def _changes(p: MarkParams) -> Mapping[str, Any]:
