@@ -50,7 +50,7 @@ export function holds(text: string, words: readonly string[]): boolean {
 
 /** Where each letter of `folded(text)` begins in `text`, and its end. A letter is one with what joins it:
  * the marks after it, or the parts of a Korean syllable. */
-function placesOf(text: string): number[] {
+export function placesOf(text: string): number[] {
   const places: number[] = []
   let at = 0
   for (const letter of text.match(/[^\p{M}\u1160-\u11ff]?[\p{M}\u1160-\u11ff]*/gu) ?? []) {

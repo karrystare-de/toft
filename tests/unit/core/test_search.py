@@ -799,6 +799,20 @@ def test_what_is_marked_is_the_words_of_the_text_marks_and_all(text, words, mark
     assert snippet_of(text, words) == marked
 
 
+# What a hit shows is found again by the console in the text that opens, letter for letter
+# (`console/src/found.ts`), so both are held to one table.
+FOUND = json.loads(
+    (Path(__file__).parents[3] / "console" / "tests" / "found.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("case", FOUND, ids=lambda case: case["what"])
+def test_a_snippet_is_what_the_console_finds_the_place_by(case):
+    parts = [case["text"]] if isinstance(case["text"], str) else case["text"]
+    text = "".join(part if isinstance(part, str) else part[0] * part[1] for part in parts)
+    assert snippet_of(text, search_words(case["typed"], ""), starts=True) == case["snippet"]
+
+
 def test_a_name_is_marked_whole():
     name = "Đối soát\nđơn " + "x" * 300 + " hàng"
     whole = f"**Đối** soát đơn {'x' * 300} **hàng**"
