@@ -420,12 +420,7 @@ class Titled[T: Held, C: Catalog](Reached[T, C]):
         that have no row, by their title)."""
         title = self.words.recovered(id_)
         to = made.get(title) or self.register(title)
-        links = self.context.dispatch("artifacts.linked", ids=[id_], direction="in").report["links"]
-        self.context.dispatch(
-            "artifacts.relink",
-            drop=[link["link_id"] for link in links],
-            add=[{"source": link["id"], "type": link["type"], "target": to} for link in links],
-        )
+        move_links(self.context, id_, to)
         with self.to_write() as catalog, catalog.transaction():
             rekey(catalog, id_, to)
 
@@ -591,6 +586,17 @@ def is_over(words: Words, code: str) -> bool:
     return code.removeprefix(f"{words.code}_") in ("RENAMED", "EXISTS") or code in (
         "ARTIFACT_EXISTS", "ARTIFACT_NOT_FOUND", LINKS_CHANGED,
     )  # fmt: skip
+
+
+def move_links(context: Context, id_: str, to: str) -> None:
+    """Have the links to `id_`, whose artifact is gone, lead to `to`, all of them or none: each is
+    as it was, also whose it is, as a module takes its own away one day."""
+    links = context.dispatch("artifacts.linked", ids=[id_], direction="in").report["links"]
+    drop = [link["link_id"] for link in links]
+    if drop:
+        was = context.dispatch("artifacts.relink", look=True, drop=drop).report["dropped"]
+        again = [{**link, "target": to} for link in was]
+        context.dispatch("artifacts.relink", drop=drop, restore=again)
 
 
 def links_there(context: Context, links: Mapping[str, Any]) -> list[str]:

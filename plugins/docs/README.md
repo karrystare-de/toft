@@ -585,7 +585,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     and `gc` leaves it. Repair gives it the fields a new one has, or 30 days from now in
     the trash;
   - `DOCUMENT_UNREGISTERED`: a text's artifact is gone, and its title with it. Repair lists it
-    again as `Recovered document ID`;
+    again as `Recovered document ID`, and what linked to it links to that;
   - `DOCUMENT_TRASH_STALE`: a document in the trash is still listed as an artifact. Repair takes
     it out;
   - `DOCUMENT_TEXT_UNSAVED`: a text from `docs edit` that its document could not take is in a file.

@@ -4,7 +4,10 @@ agree again; and the same call made again does what it was asked to."""
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
+from contextlib import closing
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -13,7 +16,7 @@ from toft.dispatch.handler import HandlerContext
 from toft_docs.catalog import DocsCatalog
 from toft_docs.kinds import KINDS
 
-from .conftest import new, ok, rows, show
+from .conftest import catalog_file, new, ok, rows, show
 
 OLD, TYPED, NEW = "old text\n", "typed text\n", "new text\n"
 
@@ -224,6 +227,40 @@ def test_making_a_design_that_dies_at_any_step_is_finished_with_its_template_and
             assert n > 10  # each line of the checklist is a step
             return
     raise AssertionError("the call never ends")
+
+
+@pytest.mark.parametrize("state", ["active", "trashed"])
+def test_a_repair_that_gives_a_document_a_new_id_and_dies_at_any_step_is_ended_by_the_next(
+    s, dies_at, monkeypatch, state
+):
+    """The links to it follow, wherever it stopped: under neither id would anybody find them."""
+
+    def later() -> datetime:
+        return datetime.now(UTC) + timedelta(hours=1)  # what a kill left did not just begin
+
+    source = new(s, "Source")
+    for n in range(100):
+        id_ = prepared(s, f"Doc {n}", state)
+        ok(s.dispatch("artifacts.link", source=source, type="supports", target=id_))
+        with closing(sqlite3.connect(catalog_file(module="artifacts"))) as con, con:
+            con.execute("DELETE FROM artifacts WHERE id = ?", (id_,))
+        dies_at(n)
+        try:
+            s.dispatch("docs.doctor", repair=True)
+            break
+        except Died:
+            with monkeypatch.context() as patch:
+                patch.setattr("toft_docs.clock.now", later)
+                repaired = s.dispatch("docs.doctor", repair=True).report["repaired"]
+            assert {one["outcome"] for one in repaired} <= {"fixed"}, n
+    dies_at(None)
+    assert n > 10 and ok(s.dispatch("docs.doctor"))["found"] == 0
+    links = ok(s.dispatch("artifacts.related", id=source, direction="out"))["links"]
+    assert sorted(one["name"][:19] for one in links) == ["Recovered document "] * (n + 1)
+    status = "archived" if state == "trashed" else "active"
+    assert {one["status"] for one in links} == {status}
+    texts = [show(s, one["id"])["text"] for one in links]
+    assert texts == [TYPED] * (n + 1)
 
 
 def test_a_gc_that_dies_at_any_step_is_finished_by_the_next(s, dies_at, monkeypatch):

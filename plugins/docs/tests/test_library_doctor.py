@@ -279,10 +279,13 @@ def test_a_library_file_with_no_file_leaves_the_list(s, monkeypatch):
 
 def test_a_file_whose_artifact_is_gone_is_listed_again(s):
     paper = put(s, "paper.pdf", PDF, source="the web")
+    plan = new(s, "Plan")
+    ok(s.dispatch("artifacts.link", source=plan, type="references", target=paper["id"]))
     sql("artifacts", "DELETE FROM artifacts WHERE id = ?", paper["id"])
     assert found(s) == ["LIBRARY_FILE_UNREGISTERED"]
     mended(s)
     one = shown(s, "paper.pdf")
+    assert ok(s.dispatch("artifacts.related", id=plan))["links"][0]["id"] == one["id"]
     assert one["id"] != paper["id"] and (one["source"], one["missing"]) == ("the web", False)
     # and one in the trash stays there
     ok(s.dispatch("docs.library_delete", file=one["id"]))
