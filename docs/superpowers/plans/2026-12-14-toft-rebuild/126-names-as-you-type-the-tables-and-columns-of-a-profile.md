@@ -5,7 +5,7 @@ loaded their names.
 
 **Blocked by:** 125 Names as you type: SQL words, lake tables, the last columns
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What the screen review settled", "db (`toft-db`)", "Catalogs" (Sources, later
 phase)
