@@ -188,7 +188,7 @@ class TestOracle:
         assert "ORA-01456" in e.message
         two = f"SELECT 1 FROM dual; DELETE FROM {TABLE}"
         e = failed(session.dispatch("db.fetch_all", profile=erp, sql=two), "SQL_NOT_READ")
-        assert e.message == "line 1: `;`: only one statement runs at a time (ORA-03405)"
+        assert e.message == "line 1: DELETE: only one statement runs at a time (ORA-03405)"
         assert _count(session, erp) == len(ROWS)
         e = failed(session.dispatch("db.fetch_all", profile=erp, sql=f"SELECT {WRITES} FROM dual"),
                    "READ_ONLY_SQL")  # fmt: skip

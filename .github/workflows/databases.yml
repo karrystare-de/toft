@@ -94,28 +94,3 @@ jobs:
             echo "A test found no server: see the reasons above."
             exit 1
           fi
-
-  # For one run: which of the tests that need the real uv pass here, and how long they take.
-  try-uv:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Checkout (SHA-256 repository)
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          git init --object-format=sha256 -q .
-          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
-          git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
-            fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
-          git checkout -q --detach FETCH_HEAD
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-        with:
-          python-version: "3.12"
-          enable-cache: true
-      - run: uv sync --locked --all-packages --extra all
-      - run: uv run pytest tests/integration -m "integration and uv" -v --durations=15 -n logical

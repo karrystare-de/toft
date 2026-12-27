@@ -113,7 +113,8 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   (ORA-00904)`: the line and the word of your own text, a sentence in plain words, and the
   database's code. The error also has the place as numbers (`at`: `line`, `column` and `length`),
   which the console marks. A string, a number and a name in double quotes are marked and not said, as each
-  may be a value. The codes with a sentence:
+  may be a value. The line is said even when a bound value is the same number. A bound value that
+  stands anywhere else in the message, the word included, is `<redacted>`. The codes with a sentence:
 
   | Code | What it says | Oracle, PostgreSQL |
   |---|---|---|
@@ -128,7 +129,8 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   | `TYPES_DO_NOT_FIT` | the types of these values do not fit together | ORA-00932, 42804, 42883 |
   | `ARGUMENTS_DO_NOT_FIT` | the function takes another number of values | ORA-00909 |
 
-  Any other code is `DB_FAILED` with the code to look up. Python's SQLite gives no place, so toft
+  Two statements in one text are `SQL_NOT_READ` too (ORA-00933, ORA-03405 from Oracle 23, 42601):
+  nothing of the text runs. Any other code is `DB_FAILED` with the code to look up. Python's SQLite gives no place, so toft
   asks SQLite which place of the word it means. When no place is surely the one, as for a name
   that is wrong inside a view, the word is said and no line.
 - **Types.** Each column's type is decided before a row is read: Oracle NUMBER(p,s) and
@@ -202,4 +204,11 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   A PostgreSQL failure on this side has no code and names none: no route
   (`DB_UNREACHABLE`), SSL (`DB_SSL_FAILED`) or a Kerberos login the server asked for
   (`DB_GSSAPI_FAILED`).
+- **Integration tests** (`tests/test_integration.py`) run on a real Oracle and PostgreSQL. CI starts
+  both and runs them when this plugin or what it stands on changes
+  (`.github/workflows/databases.yml`; by hand: `gh workflow run databases.yml --ref BRANCH`). On
+  your own servers: `uv run pytest -m "integration and postgres" plugins/db` (or `oracle`), with
+  `TOFT_TEST_POSTGRES_HOST`, `_DATABASE`, `_USER`, `_PASSWORD` and `_PORT` (5432 when unset), or
+  `TOFT_TEST_ORACLE_DSN`, `_USER` and `_PASSWORD`. Give them a throwaway database and a login that
+  may make and drop tables and, on PostgreSQL, logins. A test whose server is not named skips itself.
 <!-- notes: end -->
