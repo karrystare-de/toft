@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import sqlite3
+import time
+from contextlib import closing
 from datetime import timedelta
 
 import pytest
 
-from .conftest import MONDAY, new, ok, refused, rows, runs, show
+from toft.core import catalog
+
+from .conftest import MONDAY, catalog_file, new, ok, refused, rows, runs, show
 
 
 def place(s, doc: str, line: int, letter: int = 0):
@@ -61,3 +66,15 @@ def test_personals_is_kept_by_personal_alone(s, personal):
     e = refused(place(s, f"personal:{doc}", 2), "PERSONAL_READ_ONLY")
     assert "ersonal" in f"{e.message}{e.hint}"
     assert show(personal, doc)["place"] is None
+
+
+def test_a_catalog_that_another_process_writes_is_not_waited_for(s):
+    """The page only wants to keep a place, and its next calls stand behind this one."""
+    doc = new(s)
+    with closing(sqlite3.connect(catalog_file(), autocommit=True)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        began = time.monotonic()
+        refused(place(s, doc, 3), "CATALOG_BUSY")
+        assert time.monotonic() - began < catalog.BUSY_TIMEOUT_MS / 1000 / 2
+    ok(place(s, doc, 4))
+    assert show(s, doc)["place"] == {"line": 4, "letter": 0}
