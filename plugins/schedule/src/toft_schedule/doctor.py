@@ -10,6 +10,7 @@ from itertools import chain
 
 from toft.core.errors import HandlerError
 from toft.core.personal import from_tenant
+from toft.core.titled import stopped
 from toft.core.undo_store import BegunRow
 from toft.dispatch import Outcome, Request, refuse_changes
 from toft.dispatch.doctor import Finding, of_personal, report_of
@@ -17,7 +18,6 @@ from toft_schedule import clock
 from toft_schedule.base import ScheduleHandler
 from toft_schedule.catalog import EntryRow, Left, ScheduleCatalog
 from toft_schedule.entries import REPAIR, UPGRADE, Entries, left_halfway
-from toft_schedule.halfway import stopped
 from toft_schedule.occurring import last_of
 from toft_schedule.params import DoctorParams
 from toft_schedule.times import zone_of
@@ -62,7 +62,7 @@ class Doctor(ScheduleHandler):
                          if one.zone is not None}  # fmt: skip
         rowed = {row.id for row in rows}
         without = [one for one in found if one["id"] not in rowed]
-        half = list(stopped(begun, without))
+        half = list(stopped(begun, without, clock.now()))
         for one in half:
             yield Finding(
                 "ENTRY_UNFINISHED",

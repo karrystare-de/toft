@@ -150,7 +150,8 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   days later. What it waited for and the links to it stay with the done one. A `dropped` task does
   not come back.
 - **Every change is made whole or not at all**, also when it fails or you press Ctrl-C. After a
-  kill, `toft work doctor --repair` takes back what was not made, and ends an undo.
+  kill, `toft work doctor --repair` takes back what was not made, the links of an initiative
+  too, and ends an undo. A title or a link that you asked for again since then stays.
 - **A program that shows a text before it changes it** gives what it read as `was`: `work.update` of a
   description that says something else by now is `DESCRIPTION_CHANGED`, and `work.initiative_update` of
   a goal `GOAL_CHANGED`. Nothing changes then. Without `was`, as you type it, it always goes through.

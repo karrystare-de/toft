@@ -15,29 +15,49 @@ from typing import Any
 import pytest
 
 import toft_work
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
 from toft.dispatch import HandlerContext
 from toft.session import Session
 from toft.testing import act_before, inline_session
 from toft_work.catalog import WorkCatalog
+from toft_work.halfway import Making
+from toft_work.initiatives import Initiatives
 from toft_work.tasks import Tasks
 
-from .conftest import MAKER, initiatives, link, listed, new, ok, refused, start, titles
+from .conftest import (
+    MAKER,
+    initiative,
+    initiatives,
+    link,
+    listed,
+    new,
+    ok,
+    refused,
+    start,
+    titles,
+    undoable,
+)
 
 
 def state(s: Session) -> tuple[Any, ...]:
-    """The tasks there are, with all that a person sees of each, and their artifacts."""
+    """The tasks there are, with all that a person sees of each, the initiatives with what their
+    pages list, the artifacts, what waits in the inbox, and the changes that Undo is offered for."""
     tasks = [
         (one["title"], one["status"], one["due"], one["part_of"], one["tags"], one["repeats"])
         for one in listed(s, status="all", subtasks=True)
     ]
     larger = [
-        (one["name"], one["goal"], one["status"], one["start"], one["end"], one["things"])
+        (one["name"], one["goal"], one["status"], one["start"], one["end"],
+         sorted(task["title"] for task in initiative(s, one["id"])["tasks"]))
         for one in initiatives(s)
-    ]
+    ]  # fmt: skip
     found = ok(s.dispatch("artifacts.find", status="all", wide=True))["artifacts"]
     kept = sorted((one["type"], one["name"], one["tags"], one["links"]) for one in found)
-    return sorted(tasks, key=str), sorted(larger), kept
+    waiting = ok(s.dispatch("artifacts.find", unsorted=True))["artifacts"]
+    offered = [one["operation"] for one in undoable(s)]
+    waits = sorted(one["name"] for one in waiting)
+    return sorted(tasks, key=str), sorted(larger), kept, waits, offered
 
 
 @contextmanager
@@ -154,11 +174,21 @@ def another_name(s: Session) -> tuple[str, dict[str, Any]]:
 
 
 def some_links(s: Session) -> tuple[str, dict[str, Any]]:
+    """One that is taken out of another initiative, one that waits in the inbox, and one that
+    belongs to none."""
     id_, others = start(s, "Billing"), [new(s, title) for title in ("a", "b")]
     link(s, id_, others[0])
+    waits = {"op": "work.add", "args": {"line": "c", "unsorted": True}}
+    others.append(ok(s.dispatch("maker.call", **waits))["id"])
     return "work.initiative_link", {
         "initiative": start(s, "Payroll"), "things": others, "instead": True,
     }  # fmt: skip
+
+
+def links_away(s: Session) -> tuple[str, dict[str, Any]]:
+    operation, params = some_links(s)
+    ok(s.dispatch(operation, **params))
+    return "work.initiative_unlink", {k: params[k] for k in ("initiative", "things")}
 
 
 CHANGES = {
@@ -171,6 +201,7 @@ CHANGES = {
     "an initiative": an_initiative,
     "a new name and date": another_name,
     "links": some_links,
+    "links taken away": links_away,
 }
 UNDONE = [(name, undone) for name in CHANGES for undone in (False, True)]
 
@@ -273,6 +304,91 @@ def test_after_a_kill_at_any_step_the_module_goes_on_or_takes_it_back_itself(
             assert ok(killed.dispatch("work.doctor"))["findings"] == []
 
 
+def each_kill(
+    s: Session, monkeypatch: pytest.MonkeyPatch, homes: Homes, operation: str, params: Any
+) -> Iterator[Session]:
+    """A session in each home that a kill of the call leaves, and the first in that of none."""
+    homes.keep()
+    with at_each_step(monkeypatch, homes.keep):
+        ok(s.dispatch(operation, **params))
+    s.close()
+    for home in homes.kept:
+        with session_in(monkeypatch, home) as killed:
+            yield killed
+
+
+@pytest.mark.parametrize("changed", [some_links, links_away], ids=["made", "taken away"])
+def test_after_a_kill_the_next_undo_of_links_ends_the_one_that_stopped(
+    s, monkeypatch, tmp_path, changed
+):
+    """At once, and with no repair: once the links are back, that change can't be undone again."""
+    operation, params = changed(s)
+    before, run_id = state(s), ok(s.dispatch(operation, **params))["undo"]
+    offered = []
+    for killed in each_kill(
+        s, monkeypatch, Homes(tmp_path / "kills"), "work.undo", {"run_id": run_id}
+    ):
+        offered.append(run_id in [one["run_id"] for one in undoable(killed)])
+        if offered[-1]:
+            ok(killed.dispatch("work.undo", run_id=run_id))
+        assert state(killed) == before
+        refused(killed.dispatch("work.undo", run_id=run_id), "CHANGE_NOT_FOUND")
+        assert ok(killed.dispatch("work.doctor"))["findings"] == []
+    assert offered.count(True) >= 3 and not offered[-1]
+
+
+@pytest.mark.parametrize("changed", [some_links, links_away], ids=["made", "taken away"])
+def test_after_a_kill_and_repair_the_same_call_changes_the_links_with_an_undo(
+    s, monkeypatch, tmp_path, clock, changed
+):
+    operation, params = changed(s)
+    before, homes = state(s), Homes(tmp_path / "kills")
+    for killed in each_kill(s, monkeypatch, homes, operation, params):
+        repaired(killed, clock)
+        ok(killed.dispatch(operation, **params))
+        after = state(killed)
+        assert after != before
+        ok(killed.dispatch("work.undo", run_id=undoable(killed)[0]["run_id"]))
+        assert state(killed) == before
+
+
+@pytest.mark.parametrize("changed", [a_renaming, another_name, some_links, links_away])
+def test_repair_leaves_what_the_same_call_did_again_after_the_kill(
+    s, monkeypatch, tmp_path, clock, changed
+):
+    """Its owner asked for it twice and saw it made: also where the killed call had made it."""
+    operation, params = changed(s)
+    for killed in each_kill(s, monkeypatch, Homes(tmp_path / "kills"), operation, params):
+        ok(killed.dispatch(operation, **params))
+        asked = state(killed)
+        assert repaired(killed, clock) == asked
+
+
+@pytest.mark.parametrize("instead", [False, True])
+def test_repair_takes_back_the_links_that_no_later_call_was_asked_for(
+    s, monkeypatch, tmp_path, clock, instead
+):
+    billing, payroll = start(s, "Billing"), start(s, "Payroll")
+    first, second, waiting = new(s, "Load erp"), new(s, "Load wms"), new(s, "Load crm")
+    link(s, payroll, first, second)
+    homes, given = Homes(tmp_path / "kills"), {"things": [first, second, waiting], "instead": True}
+    ends = []
+    for killed in each_kill(
+        s, monkeypatch, homes, "work.initiative_link", {"initiative": billing, **given}
+    ):
+        later = {"initiative": payroll, "things": [first], "instead": instead}
+        ok(killed.dispatch("work.initiative_link", **later))
+        repaired(killed, clock)
+        ends.append(
+            tuple(sorted(one["title"] for one in initiative(killed, ref)["tasks"])
+                  for ref in (billing, payroll))
+        )  # fmt: skip
+    # the last kill came once the first call was over: then only what was asked for again changes
+    whole = ([] if instead else ["Load erp"]) + ["Load crm", "Load wms"]
+    assert ends[:-1] == [([], ["Load erp", "Load wms"])] * (len(ends) - 1) and len(ends) >= 4
+    assert ends[-1] == (sorted(whole), ["Load erp"])
+
+
 def test_the_call_that_was_slow_makes_none_beside_the_one_that_took_its_place(
     s, monkeypatch, clock
 ):
@@ -312,3 +428,151 @@ def test_a_call_that_repair_took_for_a_killed_one_changes_nothing(s, monkeypatch
     act_before(monkeypatch, Tasks, "marks", meanwhile)
     refused(s.dispatch("work.set_status", status="done", tasks=[task]), "TASK_BUSY")
     assert state(s) == before == repaired(s, clock)
+
+
+def test_repair_spares_a_task_of_the_same_title_that_is_just_being_made(s, monkeypatch, clock):
+    """It has its artifact and no row yet, as what a kill left of the other one has."""
+
+    def pressed(*_: Any) -> None:
+        raise KeyboardInterrupt
+
+    clock.at = datetime.now(UTC) - timedelta(minutes=2)
+    with monkeypatch.context() as patch:
+        patch.setattr(Tasks, "marks", pressed)
+        patch.setattr(Making, "take_back", lambda _: None)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("work.create", title="Load erp")
+    clock.at = datetime.now(UTC) + timedelta(seconds=50)  # the killed one's artifact is as young
+
+    def meanwhile() -> None:
+        with inline_session(modules=(toft_work.MODULE,)) as other:
+            ok(other.dispatch("work.doctor", repair=True))
+
+    def titled() -> list[str]:
+        found = ok(s.dispatch("artifacts.find", type="task", status="all"))["artifacts"]
+        return [one["name"] for one in found]
+
+    act_before(monkeypatch, Tasks, "marks", meanwhile)
+    id_ = new(s, "Load erp")
+    assert titles(s) == titled()[1:] == ["Load erp"]
+    clock.at = datetime.now(UTC) + timedelta(minutes=2)  # now the other one can be told apart
+    ok(s.dispatch("work.doctor", repair=True))
+    assert titled() == ["Load erp"] and [one["id"] for one in listed(s)] == [id_]
+    assert ok(s.dispatch("work.doctor"))["findings"] == []
+
+
+def in_another_window(operation: str, **params: Any) -> Callable[[], None]:
+    def act() -> None:
+        with inline_session(modules=(toft_work.MODULE,)) as other:
+            ok(other.dispatch(operation, **params))
+
+    return act
+
+
+def test_a_title_that_another_window_gave_it_first_stays(s, monkeypatch):
+    """The same one: what was refused here is not taken back there."""
+    task, id_ = new(s, "Load erp"), start(s, "Billing")
+    given = {"task": task, "title": "Load the erp"}
+    act_before(monkeypatch, Tasks, "rename", in_another_window("work.update", **given))
+    refused(s.dispatch("work.update", **given), "TASK_RENAMED")
+    given = {"initiative": id_, "name": "Payroll"}
+    act_before(
+        monkeypatch, Initiatives, "rename", in_another_window("work.initiative_update", **given)
+    )
+    refused(s.dispatch("work.initiative_update", **given), "INITIATIVE_RENAMED")
+    assert titles(s) == ["Load the erp"]
+    assert [one["name"] for one in initiatives(s)] == ["Payroll"]
+
+
+def test_links_that_another_window_changed_first_stay(s, monkeypatch):
+    billing, payroll, task = start(s, "Billing"), start(s, "Payroll"), new(s, "Load erp")
+    link(s, payroll, task)
+    given = {"initiative": billing, "things": [task], "instead": True}
+    meanwhile = in_another_window("work.initiative_link", **given)
+    act_before(monkeypatch, Making, "relink", meanwhile)
+    refused(s.dispatch("work.initiative_link", **given), "LINK_GONE")
+    assert [len(initiative(s, ref)["tasks"]) for ref in (billing, payroll)] == [1, 0]
+
+
+def test_a_call_that_fails_takes_back_the_links_it_made_and_no_other(s, monkeypatch):
+    """Another window linked one of the two between the look and the change."""
+    id_, first, second = start(s, "Billing"), new(s, "Load erp"), new(s, "Load wms")
+
+    def fails(*_: Any, **__: Any) -> None:
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "it is locked", "Try again.")
+
+    def meanwhile() -> None:
+        in_another_window("work.initiative_link", initiative=id_, things=[first])()
+        monkeypatch.setattr("toft_work.initiative_changes.changing", fails)
+
+    act_before(monkeypatch, Making, "relink", meanwhile)
+    both = {"initiative": id_, "things": [first, second]}
+    refused(s.dispatch("work.initiative_link", **both), "CATALOG_BUSY")
+    assert [one["title"] for one in initiative(s, id_)["tasks"]] == ["Load erp"]
+
+
+def test_an_undo_of_links_that_is_refused_leaves_nothing_to_repair(s, clock):
+    id_, task = start(s, "Billing"), new(s, "Load erp")
+    made = link(s, id_, task)
+    (one,) = ok(s.dispatch("artifacts.linked", ids=[id_]))["links"]
+    ok(s.dispatch("artifacts.unlink", link_id=one["link_id"]))
+    refused(s.dispatch("work.undo", run_id=made["undo"]), "CHANGED_SINCE")
+    clock.at = datetime.now(UTC) + timedelta(minutes=2)
+    assert ok(s.dispatch("work.doctor"))["findings"] == []
+
+
+def test_an_undo_of_links_leaves_nothing_to_repair(s, clock):
+    id_, task = start(s, "Billing"), new(s, "Load erp")
+    ok(s.dispatch("work.undo", run_id=link(s, id_, task)["undo"]))
+    clock.at = datetime.now(UTC) + timedelta(minutes=2)
+    assert ok(s.dispatch("work.doctor"))["findings"] == []
+
+
+def test_repair_leaves_a_slow_call_that_ended_after_it_had_looked(s, monkeypatch, clock):
+    """It looked like a killed one; its rows are written by the time that repair comes to it."""
+    task = new(s, "Load erp")
+
+    def pressed(*_: Any, **__: Any) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(WorkCatalog, "changing", pressed)
+        patch.setattr(Making, "take_back", lambda _: None)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("work.update", task=task, title="Load the erp")
+    take_back, ended = WorkCatalog.take_back, list[bool]()
+
+    def ends_first(catalog: WorkCatalog, run_id: str) -> Any:
+        ended.append(catalog.end(run_id))
+        return take_back(catalog, run_id)
+
+    monkeypatch.setattr(WorkCatalog, "take_back", ends_first)
+    clock.at = datetime.now(UTC) + timedelta(minutes=2)
+    ok(s.dispatch("work.doctor", repair=True))
+    assert ended == [True] and titles(s) == ["Load the erp"]
+
+
+def test_a_title_given_by_a_call_that_repair_took_for_a_killed_one_goes_back(s, monkeypatch, clock):
+    task = new(s, "Load erp")
+
+    def meanwhile() -> None:
+        with inline_session(modules=(toft_work.MODULE,)) as other:
+            repaired(other, clock)
+
+    act_before(monkeypatch, Tasks, "rename", meanwhile)
+    refused(s.dispatch("work.update", task=task, title="Load the erp"), "TASK_BUSY")
+    assert titles(s) == ["Load erp"]
+
+
+def test_a_call_ends_as_made_when_another_window_was_asked_for_the_same_meanwhile(s, monkeypatch):
+    """That one found the title and the link given already."""
+    id_, task = start(s, "Billing"), new(s, "Load erp")
+    for operation, given in (
+        ("work.update", {"task": task, "title": "Load the erp"}),
+        ("work.initiative_link", {"initiative": id_, "things": [task]}),
+    ):
+        act_before(monkeypatch, WorkCatalog, "changing", in_another_window(operation, **given))
+        ok(s.dispatch(operation, **given))
+    assert titles(s) == ["Load the erp"]
+    assert [one["title"] for one in initiative(s, id_)["tasks"]] == ["Load the erp"]
+    assert ok(s.dispatch("work.doctor"))["findings"] == []

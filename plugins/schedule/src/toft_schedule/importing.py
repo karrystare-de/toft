@@ -20,6 +20,7 @@ from toft.contracts import Issue
 from toft.core.days import parse_day
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import OutsidePath
+from toft.core.titled import busy
 from toft.dispatch import Outcome, Request
 from toft_schedule import clock
 from toft_schedule.addresses import join_in
@@ -34,7 +35,7 @@ from toft_schedule.base import ScheduleChange
 from toft_schedule.catalog import EntryRow, timed
 from toft_schedule.configs import ScheduleConfig
 from toft_schedule.events import Found, LeftOut, Read, read
-from toft_schedule.halfway import Making, busy
+from toft_schedule.halfway import Making
 from toft_schedule.ics import calendars
 from toft_schedule.occurring import is_over
 from toft_schedule.params import ImportParams, ImportSentParams, invalid
@@ -190,7 +191,7 @@ class Importing(ScheduleChange):
                     for one in found]  # fmt: skip
             with its.to_write() as catalog, changing(catalog, request, making) as journal:
                 if catalog.of_events(ids):
-                    raise busy()  # the same file is imported in another window
+                    raise busy(its.words)  # the same file is imported in another window
                 for row, days in rows:
                     catalog.add(row, days)
                 journal.made = marks

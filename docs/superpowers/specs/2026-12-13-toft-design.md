@@ -594,7 +594,8 @@ toft code a module or plugin may import.
     dates of a span (`between`) and its last one (`last`) *(ticket 65)*.
   - **`toft.core.titled`:** which one a call names, by its id or its title in any case, at its own
     level or personal's, and what it is told when there is none, in each kind's own words *(after
-    ticket 65)*.
+    ticket 65)*. Also what becomes of a change that is written in two catalogs and stops in between,
+    the same for work and the schedule *(2026-12-27)*.
   - **`toft.core.undo_store`:** a catalog that keeps what its last changes replaced, for an undo, and
     which of them a kill stopped halfway. Work and the schedule are on it; docs has a store of its own
     and takes its `CHANGED_SINCE` *(after ticket 65)*.
@@ -10135,7 +10136,13 @@ starts that time again *(owner, ticket 56)*.
     `toft.core.undo_store` as the schedule's is), and the transaction that writes its rows ends
     that record. One that fails, or that Ctrl-C ends, takes itself back unless its rows are
     written by then. After a kill `work.doctor --repair` does that, and ends an undo that
-    stopped: the tasks are as before the change or as after it, never both.
+    stopped: the tasks are as before the change or as after it, never both. What belongs to an
+    initiative is links alone, with no row: those to be made and taken away are in `begun` too,
+    and the undo of them keeps its own record under the run that it takes back *(2026-12-27)*.
+    The doctor can't tell a new task from one of the same title that a kill left while the new one
+    is younger than a minute, so it leaves that to the next repair. A title or a link that a later
+    call was asked for too is no longer the stopped one's to take back, and what a step was refused
+    is someone else's.
   - **Subtasks** are tasks with a `parent`. A task with open ones may be set done: the answer says
     how many are left. One can be moved to another task or made a task of its own
     (`--parent none`); a task that has subtasks can't become one.

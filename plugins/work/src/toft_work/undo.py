@@ -25,6 +25,7 @@ from typing import Any
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 from toft.core.params import Params
+from toft.core.titled import links_there
 from toft.core.undo_store import changed_since, no_change
 from toft.dispatch import Outcome, Request
 from toft_work import clock
@@ -38,7 +39,7 @@ from toft_work.catalog import (
     TaskRow,
     WorkCatalog,
 )
-from toft_work.halfway import Making, settle
+from toft_work.halfway import Making, end_undo
 from toft_work.initiative_params import INITIATIVE
 from toft_work.params import RefusedParams, UndoParams
 from toft_work.tasks import refuse_parent
@@ -90,7 +91,7 @@ class Undo(WorkChange):
             before = catalog.change_to_undo(run_id).journal
             marks = seen_beside(self, catalog, before)
             if any(before.links.values()):  # its only change, and all of it in the other catalog
-                self.put_links_back(before.links)
+                self.put_links_back(catalog, run_id, before.links)
             read = catalog.read_changes()
             with catalog.transaction():
                 kept = catalog.change_to_undo(run_id)
@@ -99,6 +100,7 @@ class Undo(WorkChange):
                 kind = self.initiatives if catalog.rows(InitiativeRow, ids) else tasks
                 take_back(catalog, what, marks, read)
                 catalog.drop_change(run_id)
+                catalog.forget_begun(run_id)
                 titles = {id_: [now, was] for id_, (was, now) in what.titles.items()}
                 left = Left(gone=list(what.made), titles=titles, at=what.at, of=kind.TYPE)
                 if left:
@@ -107,20 +109,31 @@ class Undo(WorkChange):
         with tasks.to_write() as catalog:
             initiatives = list(catalog.rows(InitiativeRow, back))
         # someone may have renamed one just now: theirs stays, which is said
-        warnings = settle(kind, request.run_id, left) if left else ()
+        warnings = end_undo(kind, request.run_id, left) if left else ()
         warnings += tasks.tell(back, request.run_id, what.at)
         report = {"undone": kept.operation, "run_id": kept.run_id,
                   "tasks": [id_ for id_ in back if id_ not in initiatives],
                   "initiatives": initiatives, "removed": list(what.made)}  # fmt: skip
         return Outcome(report=report, warnings=warnings, artifacts=tuple(back))
 
-    def put_links_back(self, links: Mapping[str, Any]) -> None:
+    def put_links_back(self, catalog: WorkCatalog, run_id: str, links: dict[str, Any]) -> None:
+        """All of it or nothing, and said before it is done: once they are back, the change of
+        `run_id` can't be undone, so when a kill comes before it is dropped, the next try or repair
+        does that. Such a try finds them back already."""
+        left = Left(links=links, of=INITIATIVE)
+        with catalog.transaction():
+            again = catalog.take_back(run_id) is not None
+            catalog.begin(run_id, stamp(clock.now()), left, back=True)
+        added = [link["id"] for link in links["added"]]
         try:
             self.context.dispatch(
-                "artifacts.relink", drop=[link["id"] for link in links["added"]],
+                "artifacts.relink", drop=links_there(self.context, links) if again else added,
                 restore=links["dropped"], unsort=links["sorted"],
             )  # fmt: skip
         except HandlerError as exc:
+            if not again:
+                with catalog.transaction():
+                    catalog.forget_begun(run_id)
             if exc.code == "LINK_GONE":
                 raise changed_since("a link that it made is gone") from exc
             raise

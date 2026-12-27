@@ -159,6 +159,11 @@ def show(s: Session, task: str) -> dict[str, Any]:
     return ok(s.dispatch("work.show", task=task))
 
 
+def undoable(s: Session) -> list[dict[str, Any]]:
+    """The changes that Undo is offered for, the newest first."""
+    return ok(s.dispatch("work.undoable"))["changes"]
+
+
 def listed(s: Session, **params: Any) -> list[dict[str, Any]]:
     return ok(s.dispatch("work.list", **params))["tasks"]
 
@@ -173,16 +178,25 @@ def done(s: Session, *tasks: str) -> dict[str, Any]:
 
 def killed_adding(operation: str, **params: Any) -> None:
     """Run `operation` in a process of its own, killed as it writes the first new task's row."""
+    _killed("add", operation, params)
+
+
+def killed_linking(operation: str, **params: Any) -> None:
+    """Run `operation` in a process of its own, killed once its links are changed."""
+    _killed("changing", operation, params)
+
+
+def _killed(at: str, operation: str, params: dict[str, Any]) -> None:
     script = """
 import json, os, sys
 import toft_work
 from toft.testing import inline_session
 from toft_work.catalog import WorkCatalog
-WorkCatalog.add = lambda self, row: os._exit(9)
+setattr(WorkCatalog, sys.argv[3], lambda *_, **__: os._exit(9))
 with inline_session(modules=(toft_work.MODULE,)) as s:
     s.dispatch(sys.argv[1], **json.loads(sys.argv[2]))
 """
-    argv = [sys.executable, "-c", script, operation, json.dumps(params)]
+    argv = [sys.executable, "-c", script, operation, json.dumps(params), at]
     assert subprocess.run(argv, timeout=120).returncode == 9
 
 
