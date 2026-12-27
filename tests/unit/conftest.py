@@ -185,13 +185,15 @@ class FakeJupyter:
     answer (the default), exit at once writing `log` first, or never answer (`hang`). A
     start reading no config (`JUPYTER_NO_CONFIG`) makes the blank config folder jupyter_core
     makes, in its process's temporary folder. A server in `silent` gives no answer, and its
-    process goes on; one in `crashed` gives none as its process is gone."""
+    process goes on; one in `crashed` gives none as its process is gone. `pages`: in how many
+    pages each notebook is open."""
 
     starts: list[dict[str, Any]] = field(default_factory=list)
     stopped: list[int] = field(default_factory=list)
     silent: set[int] = field(default_factory=set)
     crashed: set[int] = field(default_factory=set)
     ended: list[int] = field(default_factory=list)  # those whose process was ended
+    pages: dict[str, int] = field(default_factory=dict)
     exit_code: int | None = None  # the next start exits with it instead of answering
     log: str = ""  # what the next start writes to its log
     interrupt: bool = False  # the next start's wait() is stopped by Ctrl-C
@@ -228,6 +230,11 @@ class FakeJupyter:
 
     def alive(self, server: jupyter.Server) -> bool:
         return self.started(server.pid) != "" and server.pid not in self.silent
+
+    def opened(self, server: jupyter.Server) -> dict[str, int]:
+        if server.pid in self.silent:
+            raise TimeoutError("timed out")
+        return dict(self.pages)
 
     def shutdown(self, server: jupyter.Server) -> None:
         if server.pid in self.silent:

@@ -331,8 +331,9 @@ there. PowerShell 7 (`pwsh`) and bash take the line above as it is.
 - **Where it runs.** A query is a lake read, so it runs where its call runs: from main, in main
   with no runtime (ADR 0004; main has duckdb with its `main` extra), and as a job's step, in
   the job's runtime. Each call opens one DuckDB connection of its own and closes it however
-  the call ends. `max_rows`, `fetch_one` and a cursor work as for a table. Ctrl-C stops a query
-  within a second, however long it would have run; a write's contract, `check`, `stats` and
+  the call ends. `max_rows`, `fetch_one` and a cursor work as for a table. Ctrl-C stops a query,
+  and so does Cancel in the console, mostly within a second, however long it would have run (a join
+  of billions of pairs took some seconds to end); a write's contract, `check`, `stats` and
   `reconcile` stop the same way.
 - **One SELECT.** Anything else is `READ_ONLY_SQL`: two statements in one string, a WITH that
   changes data, COPY, ATTACH, SET. DuckDB tests the statement on the call's own connection,

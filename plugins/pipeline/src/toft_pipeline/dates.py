@@ -182,6 +182,12 @@ def path_letters(path: str, day: str = IN_PATH) -> str:
     return _IN_PATH.sub(meant, path)
 
 
+def path_as_letters(path: str) -> str:
+    """The path of a file that has `{date}` in its own name, as a document writes it: with braces
+    of its own around those letters."""
+    return _BRACES.sub(r"{{\1}}", path)
+
+
 def _in_path(path: str) -> set[str]:
     """What stands in `path` for something else than itself."""
     return {found[0] for found in _IN_PATH.finditer(path) if not found[1]}
@@ -231,7 +237,7 @@ def _step_of_version_1(step: Step, changed: list[str]) -> Step:
         if args["value"] != step.made.value:
             changed.append(f"the variable `{step.made.name}`")
     if op.dated is not None and isinstance(path := args.get(op.dated), str):
-        args[op.dated] = _BRACES.sub(r"{{\1}}", path)
+        args[op.dated] = path_as_letters(path)
         if args[op.dated] != path:
             changed.append(f"the `{op.dated}` of `{step.id}`")
     return step if args == step.args else dataclasses.replace(step, args=args)

@@ -38,6 +38,7 @@ export const BEGINS: readonly Begin[] = [
   { name: 'New document', path: 'knowledge', press: add('New document'), hint: 'a form', thing: 'document doc', also: `${MAKE} write note page` },
   { name: 'New design', path: 'designs/new', hint: 'its page', thing: 'design', also: `${MAKE} draw` },
   { name: 'New query', path: 'queries', press: add('New query…'), hint: 'a form', thing: 'query', also: `${MAKE} write` },
+  { name: 'New pipeline', path: 'pipelines', press: add('New pipeline…'), hint: 'a form', thing: 'pipeline', also: `${MAKE} load etl` },
   { name: 'New initiative', path: 'initiatives', press: add('New initiative…'), hint: 'a form', thing: 'initiative', also: `${MAKE} goal` },
   { name: 'New project', path: 'projects', press: add('New project'), hint: 'a form', thing: 'project', also: `${MAKE} repository package` },
   { name: 'New scope', path: 'storage', press: add('New scope'), hint: 'a form', thing: 'scope', also: `${MAKE} folder lake` },
