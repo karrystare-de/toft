@@ -187,14 +187,33 @@ def test_a_locked_keyring_stops_nothing(filled, name, secrets, monkeypatch):
     assert works(filled, "erp")
 
 
-@pytest.mark.parametrize("gone", [False, True])
-def test_secrets_that_are_damaged_in_the_backup_stop_nothing(filled, name, gone):
-    file = place() / name / "secrets.tftvault"
-    file.write_bytes(b"nonsense")
-    if gone:
-        file.unlink()
+def test_secrets_that_are_damaged_in_the_backup_stop_nothing(filled, name):
+    (place() / name / "secrets.tftvault").write_bytes(b"nonsense")
     assert WAY in failed(restore(filled, name), "BACKUP_DAMAGED").hint
     ok(without(filled, name))
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_backup_of_which_the_secrets_alone_are_gone_is_not_restored_as_if_it_had_them(
+    filled, name, secrets, dry_run
+):
+    (place() / name / "secrets.tftvault").unlink()
+    before = snapshot()
+    error = failed(restore(filled, name, dry_run=dry_run), "BACKUP_DAMAGED")
+    assert "secrets.tftvault" in error.message
+    assert f"toft backup restore {name} {WAY}" in error.hint  # what still can be had
+    unchanged(before)
+    assert secrets.done == []
+
+
+def test_a_backup_of_which_the_secrets_alone_are_gone_is_restored_without_them(filled, name):
+    (place() / name / "secrets.tftvault").unlink()
+    (listed,) = ok(filled.dispatch("backup.list"))["backups"]
+    assert (listed["whole"], listed["gone"]) == (False, "secrets.tftvault")
+    assert ok(without(filled, name, dry_run=True))["secrets_here"] == ["crm", "erp"]
+    done = without(filled, name)
+    assert ok(done)["without_secrets"] is True and done.status is Status.SUCCESS
+    assert ok(filled.dispatch("lookups.get", name="currency"))["value"] == "VND"
 
 
 def test_no_secret_and_no_name_of_one_is_in_history(filled, name, secrets):

@@ -241,11 +241,13 @@ def test_a_backup_that_lacks_something_does_not_count_and_says_so(s, backups):
     assert line(s, "backup")["state"] == "there", whole
 
 
-def test_a_backup_that_lost_a_part_does_not_count(s, backups):
-    (backups / back_up(s) / "files.jsonl").unlink()
+@pytest.mark.parametrize("part", ["files.jsonl", "secrets.tftvault"])
+def test_a_backup_that_lost_a_part_does_not_count(s, backups, part):
+    """Nor one that lost its secrets alone: it brings back every login without its password."""
+    (backups / back_up(s) / part).unlink()
     said = line(s, "backup")
     assert said["state"] == "missing"
-    assert said["note"] == "the last one is not whole: files.jsonl is gone from its folder"
+    assert said["note"] == f"the last one is not whole: {part} is gone from its folder"
 
 
 def test_a_backup_dated_later_than_now_does_not_count(s, backups):

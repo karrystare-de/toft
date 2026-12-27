@@ -197,7 +197,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 | `LEVEL_BEING_RESTORED`, `RESTORE_RUNNING` | A restore of this level runs. Wait for it to end. |
 | `LEVEL_HALF_RESTORED` | A restore was cut short, and a program has a file of the level open: close it, then run any command. Or a failing disk took both copies of its journal: the hint says which folders to move by hand. |
 | `BACKUP_NOT_WHOLE` | The backup lacks the files it names. Restore a whole one (`toft backup list`), or this one with `--incomplete`. |
-| `BACKUP_DAMAGED` | A file of the backup is not as it was written. Nothing was restored: take another backup. |
+| `BACKUP_DAMAGED` | A file of the backup is not as it was written, or is gone. Nothing was restored: take another backup. When it is `secrets.tftvault`, `--without-secrets` restores the rest. |
 | `BACKUP_OF_ANOTHER_LEVEL` | A backup goes back only into the level it was made of. |
 | `TENANT_FOLDER_BLOCKED` | A link to a disk that is not there, or a file, is where the tenant's folder goes, one that it is in, or its `catalogs` or `files`. Connect the disk, or move the link aside, then restore again. |
 | `DISK_FULL` | A restore needs room for the backup beside the level as it is. |

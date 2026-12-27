@@ -8189,6 +8189,9 @@ whatever ends it.
     marks it as a secret, and answers with names. A keyring that refuses is asked once, as it may ask its owner
     each time, and stops nothing (`secrets_untold`). The restore itself looks last of all, with the level
     open again.
+  - *(call)* **A backup of which `secrets.tftvault` alone is gone** or damaged is restored so too: nothing else of
+    it is worse for that. Without the flag it is `BACKUP_DAMAGED`, which names the way. It is not whole all the
+    same: the doctor and Start here ask for a new one, as this one brings no login back with its password.
   - *(call)* **It is finished when it ends.** `journal.json` and `unfinished.json` say whether secrets are to come back
     (`secrets`; an older toft's say nothing, which is yes). So one that was cut short after step 4 waits for
     its settings alone, and what the next call, the doctor and a refusal name is the same command, with

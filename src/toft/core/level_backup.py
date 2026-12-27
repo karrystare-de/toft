@@ -883,6 +883,8 @@ def _read(backup: Backup, file: str, digest: str | None, most: int, what: str) -
     try:
         with open_plain(long_form(backup.folder / file)) as fh:
             data = fh.read(most + 1)
+    except FileNotFoundError:
+        raise damaged(f"{file} is gone from its folder") from None
     except OSError as exc:
         failed = damaged(f"its {what} can't be read ({type(exc).__name__})")
         raise not_read(exc, file, failed) from None
