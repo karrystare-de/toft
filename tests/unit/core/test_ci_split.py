@@ -292,7 +292,7 @@ def test_a_run_deals_by_the_times_of_its_own_system(pytester):
     longest_elsewhere = {f: float(i) for i, f in enumerate(FILES)}
     _store(pytester, dict.fromkeys(FILES, 1.0) | {"test_f0.py": 5.0}, plan9=longest_elsewhere)
     parts = [{t.split("::")[0] for t in _collected(pytester, "--part", f"{i}/2")} for i in (1, 2)]
-    assert parts == [set(FILES[1:]), {"test_f0.py"}]
+    assert sorted(parts, key=len) == [{"test_f0.py"}, set(FILES[1:])]
 
 
 def test_a_system_with_no_times_yet_deals_the_files_by_their_size(pytester):

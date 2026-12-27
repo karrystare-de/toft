@@ -218,13 +218,13 @@ QoL as a finding.**
 - A test that stands still for three minutes is ended (`faulthandler_timeout`): a parallel run says
   "worker crashed while running" with its name, and above that where each thread was. Find what it
   waited for; give waits in tests a limit of their own.
-- CI runs the unit tests in parts, each on a runner of its own: thirteen for Windows, ten
-  for macOS, seven for Linux. `--part I/N` (the root `conftest.py`) runs only the test files dealt to
-  part I of N by their stored times on that system in `tests/durations.json` (a file longer than a
-  part's share has its tests dealt one by one), so a test must not rely on another test running in the same
-  run. A new test file is dealt by its size until it has a stored time, so don't add one by
-  hand; refresh the times when the parts drift apart (README.md, "Set up, lint and test"). To
-  run one part as CI does, see Checks.
+- CI runs the unit tests in parts, each on a runner of its own: thirteen for Windows, ten for macOS,
+  seven for Linux. `--part I/N` (the root `conftest.py`) runs only the test files dealt to part I of
+  N by their stored times on that system in `tests/durations.json` (a file longer than a part's
+  share has its tests dealt one by one), so a test must not rely on another test running in the same
+  run. A new test file is dealt by its size until it has a stored time, so don't add one by hand;
+  refresh the times when the parts drift apart (README.md, "Set up, lint and test"). To run one part
+  as CI does, see Checks.
 - CI runs the console's front end in three parts, and `console/shards.ts` deals the test files to
   them: a new one by its size. A test there that opens every page of the console takes 13 to 40
   seconds, so put a new thing to look for on every page into one that opens them already
