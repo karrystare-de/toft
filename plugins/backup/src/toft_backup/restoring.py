@@ -65,8 +65,8 @@ class Restore(BackupHandler):
 
     name = "backup.restore"
     asks_first = (
-        "The backup takes the place of the level's catalogs, files, secrets and settings. The "
-        "level as it is now is kept, and toft backup list shows it as replaced."
+        "The backup takes the place of the level as it is now. That one is kept, and toft backup "
+        "list shows it as replaced."
     )
     params_cls = RestoreParams
     safety_tier = "S2"

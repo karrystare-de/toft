@@ -61,8 +61,9 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
     the report has the command for each (`set_secret`). On another computer that is all of them.
     `--dry-run` says it beforehand.
   - **The keyring** is asked only whether each entry is there, and nothing in it is written or
-    deleted. One that is locked, or that this computer has not at all, stops nothing: the report names
-    the profiles it could not tell of (`secrets_untold`).
+    deleted. A locked one stops nothing: the report names the profiles it would not tell of
+    (`secrets_untold`). On a computer that has none (`SECRET_STORE_UNUSABLE`) every login needs its secret
+    set again.
   - **The way back.** The level as it was is kept as after any restore, but without a copy of its
     secrets, as there is no passphrase to encrypt one with (`SECRETS_NOT_SET_ASIDE`). They stay in the keyring.
     So `toft backup restore` of that level needs no passphrase on this computer, and its logins work

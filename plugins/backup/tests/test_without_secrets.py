@@ -12,8 +12,11 @@ import pytest
 
 from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch import asked_first
+from toft.session import operations
 from toft.testing import MemorySecrets, add_profile
 from toft_backup import restoring
+from toft_backup.params import RestoreParams
 
 from .conftest import (
     PASSPHRASE,
@@ -221,6 +224,20 @@ def test_settings_that_could_not_be_put_back_are_all_that_it_waits_for(filled, n
 
 
 # -- it is asked for, never a fallback ------------------------------------------------------------
+
+
+def test_who_is_asked_before_it_runs_reads_what_does_not_come_back():
+    [info] = [one for one in operations() if one.name == "backup.restore"]
+
+    def question(**params) -> str:
+        return " ".join(asked_first(info, RestoreParams(**params)))
+
+    plain = question(name="n", passphrase=PASSPHRASE)
+    assert "kept" in plain and "passwords" not in plain
+    without = question(name="n", without_secrets=True)
+    assert "passwords and keys do not come back" in without
+    assert "secrets" not in without  # and nothing beside it says that they do
+    assert question(name="n", without_secrets=True, dry_run=True) == ""
 
 
 @pytest.mark.parametrize("dry_run", [True, False])
