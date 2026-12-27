@@ -15,6 +15,7 @@ import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import PurePath
 from typing import TYPE_CHECKING, Any
 
@@ -22,7 +23,7 @@ from toft.core.classification import DEFAULT_LEVEL, Classification
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import same_name_key
 from toft.core.params import Params
-from toft.core.paths import held_open
+from toft.core.paths import Seen, at_rest, held_open, seen
 from toft.core.scoped_paths import OutsidePath, ScopedPath, scope_path
 from toft.core.shell import word
 from toft.dispatch.files import (
@@ -231,17 +232,19 @@ def kept(files: Sequence[File], kit: str) -> Iterator[None]:
 def _seen(file: File) -> _Seen:
     try:
         with file.path.open("rb") as raw:
-            found = os.fstat(raw.fileno())
-            digest = None
-            if found.st_size <= SMALL:
+            look = partial(os.fstat, raw.fileno())
+            now, digest = seen(look), None
+            if now.size <= SMALL:
                 digest = hashlib.sha256(raw.read()).digest()
+            else:  # its size and time alone will tell, so not before a change shows in them
+                now = at_rest(look)
     except OSError as exc:
         raise unreadable(exc, file.label) or exc from None
-    return _Seen(_stat(found), digest)
+    return _Seen(_stat(now), digest)
 
 
-def _stat(found: os.stat_result) -> tuple[int, int, int, int]:
-    return found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns
+def _stat(now: Seen) -> tuple[int, int, int, int]:
+    return *now.which[:2], now.size, now.modified_ns
 
 
 def _refuse_changed(files: Sequence[File], before: Sequence[_Seen], kit: str) -> None:
@@ -260,7 +263,7 @@ def _refuse_changed(files: Sequence[File], before: Sequence[_Seen], kit: str) ->
 
 def _differs(file: File, was: _Seen) -> bool:
     try:
-        if _stat(os.stat(file.path)) != was.stat:
+        if _stat(seen(partial(os.stat, file.path))) != was.stat:
             return True
         return was.digest is not None and _seen(file) != was
     except HandlerError:  # held open just now, and nothing says it changed

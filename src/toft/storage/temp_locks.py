@@ -23,6 +23,7 @@ from typing import IO
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.locks import drop, try_lock, wait_for
+from toft.core.paths import LONG_PATHS_HINT, path_too_long
 from toft.core.tenant import TenantContext
 from toft.storage import temp_folders
 from toft.storage.temp_folders import LEFTOVERS_LOCK, SCOPES, SESSION, SESSIONS, check_session
@@ -216,7 +217,10 @@ def take_free(tenant: TenantContext, path: Path) -> IO[bytes] | None:
             temp_folders.made(tenant, SCOPES)
         return try_lock(path)
     except OSError as exc:
-        raise lock_failed(tenant, path, type(exc).__name__) from None
+        failed = lock_failed(tenant, path, type(exc).__name__)
+        if path_too_long(exc):
+            failed.hint = LONG_PATHS_HINT
+        raise failed from None
 
 
 def lock_failed(tenant: TenantContext, path: Path, why: str) -> HandlerError:

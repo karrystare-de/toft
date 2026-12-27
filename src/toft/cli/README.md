@@ -202,7 +202,8 @@ When stdin and stdout are a terminal and `--json` is not given, `toft` asks for 
 On Windows a terminal is a console: `< NUL` is none, though Python calls it a tty.
 
 - each required param left out. A `Literal`'s choices and the known names of a field's
-  `complete` type (`toft tenant show` lists the tenants) are numbered: type the number or
+  `complete` type (`toft tenant show` lists the tenants) are numbered, a profile with its environment
+  beside it (`2) erp (prod)`): type the number or
   the value. A wrong answer is asked again. Enter leaves it out, and the operation says
   what is missing;
 - each optional field marked `ask`; Enter leaves it out;

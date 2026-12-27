@@ -3,6 +3,7 @@ save that fails or a file changed by hand."""
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 from typing import get_args
@@ -12,7 +13,8 @@ import pytest
 import toft_query
 from toft.contracts import Status
 from toft.core.errors import HandlerError
-from toft.testing import act_before, fill_disk, inline_session
+from toft.core.paths import LONG_PATHS_HINT
+from toft.testing import act_before, fill_disk, inline_session, on_each_move
 from toft_db.platforms import PLATFORMS
 from toft_query.catalog import QueryCatalog
 from toft_query.configs import QueriesConfig
@@ -355,6 +357,20 @@ def test_a_description_artifacts_refuses_keeps_no_revision(s):
         res.errors[0].code,
     )
     assert names(s.dispatch("query.list")) == ["orders"]
+
+
+def test_a_file_whose_path_is_too_long_says_so_and_nothing_is_saved(s, monkeypatch):
+    def too_long(source, target):
+        if target.endswith(".sql"):
+            raise OSError(errno.ENAMETOOLONG, "File name too long")
+
+    with monkeypatch.context() as patched:
+        on_each_move(patched, too_long)
+        e = refused(
+            s.dispatch("query.save", name="orders", sql=ORDERS, engine="sqlite"), "PATH_TOO_LONG"
+        )
+    assert "revision 1" in e.message and e.hint.startswith(LONG_PATHS_HINT)
+    assert files() == {}
 
 
 @pytest.mark.parametrize("damage", ["changed", "longer", "gone", "folder"])

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import re
 from dataclasses import dataclass, field, replace
@@ -12,6 +13,7 @@ import pytest
 from toft.contracts import ErrorCategory, ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
 from toft.core.params import MAX_NESTING, Params
+from toft.core.paths import LONG_PATHS_HINT
 from toft.dispatch import (
     Dispatcher,
     Handler,
@@ -453,6 +455,27 @@ def test_an_unexpected_exception_names_its_type_only(tenant, store, marker):
     assert e.message == "ValueError in a.boom" and res.run_id in e.hint
     assert marker not in everything_said(res) and "oracle://" not in everything_said(res)
     assert marker not in repr(store.events) + repr(store.started_runs)
+    assert store.events[-1] == ("finished", res.run_id, Status.FAILED)
+
+
+def test_a_path_past_the_limit_is_no_bug_and_says_what_to_do(tenant, store):
+    """Whoever wrote there, and wherever: Windows refuses it while long paths are off."""
+
+    class Writes(Handler):
+        name = "deep.write"
+        module = "deep"
+        safety_tier = "S0"
+
+        def on_handle(self, request):
+            raise OSError(errno.ENAMETOOLONG, "File name too long", "hunter2")
+
+    d = make(tenant, store)
+    d.register(ModuleSpec("deep", ModuleConfig, (Writes,)))
+    res = d.dispatch("deep.write")
+    e = err(res)
+    assert (e.code, e.category) == ("PATH_TOO_LONG", ErrorCategory.RESOURCE)
+    assert e.message.startswith("deep.write ") and e.hint == LONG_PATHS_HINT
+    assert "hunter2" not in everything_said(res)
     assert store.events[-1] == ("finished", res.run_id, Status.FAILED)
 
 

@@ -17,7 +17,7 @@ from toft_files import reading
 from toft_files.sources import Input
 from toft_files.types.csv import reader as csv_reader
 
-from .files_helpers import error, fetch, ok, put, put_parquet
+from .files_helpers import error, fetch, folder, ok, put, put_parquet
 
 ROWS = 40_000
 LINES = [f"{n},some text {n}" for n in range(ROWS)]
@@ -132,6 +132,29 @@ def test_a_file_that_changes_between_its_two_reads_is_refused(s, monkeypatch):
 
     monkeypatch.setattr(csv_reader._Plan, "decide", changed)
     assert error(fetch(s, name)).code == "SOURCE_CHANGED"
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_a_file_saved_twice_within_a_step_of_its_disk_s_clock_is_refused(
+    s, meddle, monkeypatch, coarse_disk, fmt
+):
+    """Its size and its time are as they were, on a disk that keeps times in whole seconds."""
+    name = _made(s, fmt)
+    path = folder(s, "raw") / name
+    text = path.read_bytes()
+    coarse_disk.save(path, text)
+    if fmt == "csv read twice":
+        monkeypatch.setattr(csv_reader, "KEPT_BYTES", 0)
+    meddle(lambda path: coarse_disk.save(path, text), opening=2 if fmt == "csv read twice" else 1)
+    options = {"xml": {"records": "all/r"}} if fmt == "xml" else {}
+    assert error(fetch(s, name, **options)).code == "SOURCE_CHANGED"
+
+
+def test_files_that_were_saved_a_moment_ago_are_waited_for_once(s, coarse_disk):
+    for n in range(5):
+        coarse_disk.keep_time(put(s, f"{n}.csv", f"id\n{n}\n"))
+    assert ok(s.dispatch("files.fetch_all", scope="raw", name="*.csv")).value.num_rows == 5
+    assert coarse_disk.waited == [1.5]
 
 
 def test_a_read_that_stops_before_the_end_does_not_ask_about_it(s, meddle):

@@ -20,6 +20,8 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, with why it can't run if so. |
 | `pipeline.named` | main | S0 | Say what a pipeline's document names, and write it with a level's own names (hidden). |
 | `pipeline.names_profile` | main | S0 | Tell the pipelines whose latest revision connects with a vault profile. |
+| `pipeline.new` | main | S1 | Make the notebook of a new pipeline: its source, a place for steps, a rule and a table. |
+| `pipeline.new_look` | main | S0 | Say what `pipeline.new` would refuse of some answers, and what is known of them. |
 | `pipeline.overview` | main | S0 | Tell of each pipeline what a page that lists them shows. |
 | `pipeline.prepare` | main | S1 | Make the runtime a run of a pipeline needs, or bring it up to date, and run nothing. |
 | `pipeline.record_run` | main | S0 | Write in the run index that a run began, or how it ended, once. |
@@ -658,6 +660,52 @@ In a pipeline it stands between two steps, and the second takes the same rows:
   that names no such column, a value no cast takes. The message keeps back what repeats the rule's
   own text, which may hold a value: `pl.check(table, rules)` says it.
 
+**A new pipeline.** `toft pipeline new` asks for a name, a source and a table, and writes a notebook
+to make the pipeline in. So does **New pipeline** on the Pipelines screen of `toft console`, which
+then opens it. The source is a saved query with a profile, or a file of a scope:
+
+```sh
+toft pipeline new orders_month --query orders_by_day --profile erp --table sales.orders_month
+toft pipeline new rates --scope raw --file 2026/rates.csv --table sales.rates
+```
+
+The notebook is `NAME.ipynb` in the level's notebooks folder. It has a cell each for the session, the
+source, the steps, the rules with the table, a dry run and `p.save()`, with text between them, and it
+runs from the top as it is. The dry run reads the first rows and writes nothing; `p.run()` is named
+in the text alone, so **Run all writes to no table**. `pipeline new` itself saves no pipeline, starts
+nothing and reads no row.
+
+- **All that is wrong is told at once,** each at its param, before anything is written: a name that a
+  pipeline has (`PIPELINE_EXISTS`) or a notebook, in any case of its letters (`FILE_EXISTS`), a query,
+  a profile, a scope, a file or a lake that is not there, a query for another platform than the
+  profile's (`ENGINE_MISMATCH`), and a lake that may not hold what the source gives
+  (`CLASSIFICATION_BLOCKED`), which the dry run would refuse. A level without a lake is told how to
+  make one (`LAKE_NOT_FOUND`).
+- **The name** is a pipeline's and a file's, so it is none that Windows keeps for itself (`con`). It
+  is taken when a pipeline or a notebook has that very name, in any case of its letters, and never
+  when it is a part of another's: `orders` is free beside `daily_orders.ipynb`. A refusal offers one
+  that is free, `orders_2`, and none when 1,000 of them are taken.
+- **The table** may be there: the notebook adds rows to it, `mode="append"`. The first run makes one
+  that is not.
+- **A profile of an environment** opens a session of that environment: `toft.init(environment=
+  "prod")`. **That the dry run will read production is said each time:** a terminal's question shows
+  each profile's environment beside its name, `pipeline new` says it on stderr before it makes the
+  notebook, with every flag given too, its answer has a `PRODUCTION` warning, `environment` and
+  `production`, and so has the notebook's first text.
+- **A query that asks for values** gets `None` for each, in the source's cell and the dry run's, so
+  the cells run and find no rows until you give them. For the real run the text has a place for each,
+  `p.run(region=...)`; a value called as a word of Python's own goes in as `p.run(**{"from": ...})`.
+- **The rule** warns when there are no rows, and stops nothing until you take its level out.
+- **A file** is read by its name alone: CSV, Excel, JSON, JSON Lines or Parquet. One whose name does
+  not say its kind (`rates.tsv`), a pattern, or an XML file, which is read by the elements that are
+  its rows, goes into a notebook by hand; the refusal names the line.
+- **`p.save()` saves under the name.** When somebody saved a pipeline of that name after the notebook
+  was made, the cell adds a revision to that one, and the text above it says so.
+- **Personal's** queries, profiles, scopes and lakes are refused in a tenant (`PERSONAL_NOT_COPIED`):
+  take a copy first.
+- **Without JupyterLab** the notebook is made all the same, with a `NOT_INSTALLED` warning. VS Code
+  opens it: `toft notebook open --vscode`.
+
 **Building a pipeline.** There are three ways, and they make the same document:
 
 ```python
@@ -1187,9 +1235,8 @@ is newer than what its last good run read. The Pipelines list of `toft console` 
   run wrote itself do not. A run of an older toft kept none: then a table is newer when its version
   was committed after that run began, and else it is `Not known: what the last run read of
   sales.orders`. One more run settles that.
-- **The last run** is the one that began last by this computer's clock. When that clock ran ahead and
-  was put right, a run from before stays the last one until its time has come, as if the later ones
-  had not been. So an input may be called newer though a later run read it.
+- **The last run** is the one that began last, whatever this computer's clock said then: a run that
+  a wrong clock dated years ahead is the last one until the next run, and no longer.
 - **A pipeline that nobody ever ran is a draft.** It is never named after `Run first`, though it says
   that it writes an input.
 - **A table read as `sales.orders@3`** is only newer when version 3 itself is another one now.
@@ -1437,8 +1484,8 @@ function and says how variables work. No number is rounded to the type of anothe
 `case` keep each one's digits or fail with `VALUE_NOT_TAKEN`, and a comparison tells 1.2350 from 1.24
 (see [Numbers of two types](../../src/toft/core/README.md#numbers-of-two-types)). `json_get` takes a
 value out of JSON with every digit, `parse_json` reads the whole with every digit, `to_json` writes
-what is JSON already with every digit, and a text that is no JSON fails the step with the number of
-such rows, unless a `case` guards it (see
+what is JSON already with every digit, and a text that is no JSON, or a NaN or an infinite number that
+`to_json` is given, fails the step with the number of such rows, unless a `case` guards it (see
 [JSON in a text](../../src/toft/core/README.md#json-in-a-text)).
 The step `json_flatten` goes on with nulls for such a row, and counts them.
 

@@ -10,6 +10,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import zlib
 from collections.abc import Iterable, Iterator, Mapping
 from http.server import HTTPServer
@@ -19,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from toft.core import catalog
+from toft.core import catalog, paths
 
 pytest_plugins = ["pytester"]  # the suite's own setup is tested by running a suite inside it
 
@@ -108,6 +109,45 @@ def _toft_env(tmp_path, monkeypatch):
     # keyring's fail backend: a test that reaches the OS keyring by mistake fails, never
     # reading or writing the owner's real secrets (a test gives the vault a MemorySecrets)
     monkeypatch.setenv("PYTHON_KEYRING_BACKEND", FAIL_KEYRING)
+
+
+class CoarseDisk:
+    """A disk that keeps a file's time in steps of two seconds, as FAT does, under a clock that
+    stands still unless `toft.core.paths` waits (`waited`: how long, each time)."""
+
+    STEP = 2_000_000_000  # ns
+
+    def __init__(self) -> None:
+        self.now = time.time_ns() // self.STEP * self.STEP + self.STEP // 4
+        self.waited: list[float] = []
+
+    def save(self, file: Path, data: bytes) -> None:
+        """Write `data` to `file`, in its place when it is there, as another program would."""
+        with file.open("r+b" if file.exists() else "wb") as out:
+            out.write(data)
+            out.truncate()
+        self.keep_time(file)
+
+    def keep_time(self, file: Path) -> None:
+        """Give `file`, which was just written, the time that this disk has for now."""
+        os.utime(file, ns=(self.now, self.now // self.STEP * self.STEP))
+
+    def time_ns(self) -> int:
+        return self.now
+
+    def monotonic(self) -> float:
+        return self.now / 1e9
+
+    def sleep(self, seconds: float) -> None:
+        self.waited.append(seconds)
+        self.now += round(seconds * 1e9)
+
+
+@pytest.fixture
+def coarse_disk(monkeypatch) -> CoarseDisk:
+    disk = CoarseDisk()
+    monkeypatch.setattr(paths, "time", disk)
+    return disk
 
 
 @pytest.fixture(autouse=True)

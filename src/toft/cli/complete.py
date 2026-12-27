@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from toft.api import command_groups
 from toft.cli.commands import SHORT, TOP_COMMANDS, short_for, top_command
@@ -89,25 +90,37 @@ class NameFinder:
         params |= {name: known[name] for name in source.maybe if isinstance(known.get(name), str)}
         if source.typed is not None:
             params[source.typed] = typed
-        needs_tenant = self._needs_tenant.get(source.operation, True)
-        try:
-            runner = (self._in_tenant if needs_tenant else self._tenantless).get()
-            result = runner.dispatch(source.operation, **params) if runner is not None else None
-        except HandlerError:  # no tenant to list them in, say
-            return []
-        if result is None or not result.ok:
-            return []
-        records = result.report.get(source.key) or []
+        records = self._records(source.operation, params, source.key)
         wanted = source.where.items()
         return sorted(  # each once: a plugin has a row per feature
             {
                 f"{r[source.field]}{source.suffix}"
                 for r in records
-                if isinstance(r, Mapping)
-                and source.field in r
-                and all(r.get(k) == v for k, v in wanted)
+                if source.field in r and all(r.get(k) == v for k, v in wanted)
             }
         )
+
+    def _records(
+        self, operation: str, params: Mapping[str, Any], key: str
+    ) -> list[Mapping[str, Any]]:
+        """The records that a list gives, none when it fails."""
+        needs_tenant = self._needs_tenant.get(operation, True)
+        try:
+            runner = (self._in_tenant if needs_tenant else self._tenantless).get()
+            result = runner.dispatch(operation, **params) if runner is not None else None
+        except HandlerError:  # no tenant to list them in, say
+            return []
+        if result is None or not result.ok:
+            return []
+        return [one for one in result.report.get(key) or [] if isinstance(one, Mapping)]
+
+    def beside(self, kind: str | None) -> dict[str, str]:
+        """What a question says beside a name of type `kind`: of a profile its environment, as the
+        call may read production with it."""
+        if kind != "profile":
+            return {}
+        rows = self._records("vault.list", {}, "profiles")
+        return {row["name"]: row["environment"] for row in rows if row.get("environment")}
 
     def operation_of(self, f: FieldInfo, named: str) -> str | None:
         """The operation of the call that `named` (a run, a preset) kept, for the params of a
