@@ -521,6 +521,37 @@ def test_an_undo_of_links_that_is_refused_leaves_nothing_to_repair(s, clock):
     assert ok(s.dispatch("work.doctor"))["findings"] == []
 
 
+def test_an_undo_of_links_leaves_nothing_to_repair(s, clock):
+    id_, task = start(s, "Billing"), new(s, "Load erp")
+    ok(s.dispatch("work.undo", run_id=link(s, id_, task)["undo"]))
+    clock.at = datetime.now(UTC) + timedelta(minutes=2)
+    assert ok(s.dispatch("work.doctor"))["findings"] == []
+
+
+def test_repair_leaves_a_slow_call_that_ended_after_it_had_looked(s, monkeypatch, clock):
+    """It looked like a killed one; its rows are written by the time that repair comes to it."""
+    task = new(s, "Load erp")
+
+    def pressed(*_: Any, **__: Any) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(WorkCatalog, "changing", pressed)
+        patch.setattr(Making, "take_back", lambda _: None)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("work.update", task=task, title="Load the erp")
+    take_back, ended = WorkCatalog.take_back, list[bool]()
+
+    def ends_first(catalog: WorkCatalog, run_id: str) -> Any:
+        ended.append(catalog.end(run_id))
+        return take_back(catalog, run_id)
+
+    monkeypatch.setattr(WorkCatalog, "take_back", ends_first)
+    clock.at = datetime.now(UTC) + timedelta(minutes=2)
+    ok(s.dispatch("work.doctor", repair=True))
+    assert ended == [True] and titles(s) == ["Load the erp"]
+
+
 def test_a_title_given_by_a_call_that_repair_took_for_a_killed_one_goes_back(s, monkeypatch, clock):
     task = new(s, "Load erp")
 
