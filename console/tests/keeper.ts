@@ -88,10 +88,10 @@ export class NamesServer {
     }
     return { waits: () => on.length, go: () => { for (const over of on) over(); on = []; this.answers[path] = real } }
   }
-  /** End the calls that go on: well, or as `how` says of those that did nothing. */
-  end(how?: Partial<Started>): void {
+  /** End the calls that go on, or the one `only`: well, or as `how` says of those that did nothing. */
+  end(how?: Partial<Started>, only?: string): void {
     for (const [id, call] of this.calls) {
-      if (call.ended) continue
+      if (call.ended || (only && id !== only)) continue
       if (!how) call.does()
       this.calls.set(id, { ...call, ...(how ?? REAL.names.done), operation: call.operation, run_id: call.run_id })
     }
@@ -125,8 +125,8 @@ export class NamesServer {
         if (this.stops) this.cancelled()
         return {}
       }
-      if (this.fails) this.end({ ...REAL.names.cancelled, errors: [{ ...this.fails, field: null }] })
-      else if (this.ends) this.end()
+      if (this.fails) this.end({ ...REAL.names.cancelled, errors: [{ ...this.fails, field: null }] }, id)
+      else if (this.ends) this.end(undefined, id)
     }
     return { ...REAL.names.begun, started: id, yes: this.#held(name, yes) }
   }

@@ -356,6 +356,24 @@ def test_a_load_of_a_profile_that_is_gone_since_keeps_nothing(s, local, app_db, 
     assert said == ["gone", "gone"] and ok(s.dispatch("db.doctor")).warnings == ()
 
 
+@pytest.mark.parametrize("operation", ["db.load_names", "db.load_columns"])
+def test_a_vault_that_can_t_be_read_is_no_profile_that_is_gone(s, local, said, operation):
+    ok(s.dispatch("db.load_names", profile=local))
+    given = {} if operation == "db.load_names" else {"table": number_of(s, local, "orders")}
+    before = kept(s, local)
+    run = killed_mid_job(s, operation, profile=local, **given)
+    vault = TenantContext.at(toft_home(), "t").catalog_path("vault")
+    with closing(sqlite3.connect(vault)) as newer:  # a newer toft was here meanwhile
+        (version,) = newer.execute("PRAGMA user_version").fetchone()
+        newer.execute("PRAGMA user_version = 999")
+        (done,) = finish_left_jobs(s)
+        newer.execute(f"PRAGMA user_version = {version}")
+    assert done["status"] != "success" and said == []
+    (error,) = ok(s.dispatch("runs.show", run_id=run)).report["result"]["errors"]
+    assert error["code"] == "CATALOG_TOO_NEW"
+    assert kept(s, local) == before
+
+
 @pytest.mark.parametrize(
     "written",
     [
@@ -570,6 +588,20 @@ def test_nothing_is_left_of_them_in_the_log_either_while_a_page_is_open(s, local
         ok(s.dispatch("db.forget_names", profile=local))
         log = catalog_file().with_name("db.sqlite-wal")
         assert log.exists() and b"orders" not in log.read_bytes() + catalog_file().read_bytes()
+
+
+def test_nothing_is_left_of_the_old_ones_after_a_new_load_while_a_page_is_open(s, local, app_db):
+    with closing(sqlite3.connect(app_db)) as conn:
+        conn.execute("CREATE TABLE zq_gone (id INTEGER)")
+        ok(s.dispatch("db.load_names", profile=local))
+        assert "zq_gone" in [t["name"] for t in kept(s, local)["tables"]]
+        conn.execute("DROP TABLE zq_gone")
+    with closing(sqlite3.connect(catalog_file())) as page:  # so the file's log is not closed
+        assert page.execute("SELECT count(*) FROM tables").fetchall() == [(3,)]
+        ok(s.dispatch("db.load_names", profile=local))
+        log = catalog_file().with_name("db.sqlite-wal")
+        left = log.read_bytes() + catalog_file().read_bytes()
+        assert log.exists() and b"zq_gone" not in left and b"orders" in left
 
 
 def test_forgetting_what_was_never_loaded_makes_no_catalog(s, local):

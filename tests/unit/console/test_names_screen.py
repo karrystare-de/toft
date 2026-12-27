@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
@@ -229,6 +230,33 @@ def test_a_load_that_came_too_late_says_that_newer_names_are_kept(page, monkeypa
     assert ended["status"] == "success" and ended["errors"] == []
     assert [one["code"] for one in ended["warnings"]] == ["NAMES_NOT_KEPT"]
     assert told(page)["state"] == "none"
+
+
+def test_after_an_edit_a_new_load_begins_beside_the_one_that_runs(page, shop, monkeypatch):
+    """The one of before the edit reads what the profile was then: it keeps nothing."""
+    other = shop.with_name("other.db")
+    other.write_bytes(shop.read_bytes())
+    write, reads, goes_on = db_names.write_progress, threading.Event(), threading.Event()
+
+    def waits(request: Any, progress: Any) -> None:
+        write(request, progress)
+        reads.set()
+        assert goes_on.wait(30)
+
+    monkeypatch.setattr(db_names, "write_progress", waits)
+    try:
+        old = post(page, "load")
+        assert reads.wait(30) and told(page)["loading"] == old["started"]
+        with session("acme") as s:
+            s.dispatch("vault.edit", name="erp", settings={"path": str(other)}).raise_for_error()
+        assert told(page)["loading"] is None
+        new = post(page, "load")
+        assert new["started"] != old["started"] and told(page)["loading"] == new["started"]
+    finally:
+        goes_on.set()
+    assert over(page, new)["warnings"] == []
+    assert [one["code"] for one in over(page, old)["warnings"]] == ["NAMES_NOT_KEPT"]
+    assert told(page)["state"] == "kept"
 
 
 def test_columns_that_could_not_be_read_are_no_failure_of_the_day_and_a_load_is(page, shop):
