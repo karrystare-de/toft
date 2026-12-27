@@ -18,6 +18,7 @@ from toft.core.editor import find_editor, run_editor
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.interrupts import finishes
+from toft.core.paths import at_rest
 from toft.core.scoped_paths import ScopedPath
 from toft.core.terminal import is_terminal
 from toft.dispatch import Outcome, Request
@@ -69,14 +70,15 @@ class Editing:
         self.seen = self.stamp()
 
     def stamp(self) -> tuple[int, ...] | None:
-        """What changes when the file is saved; None when it can't be looked at, as while an
-        editor puts another in its place: on Windows the path of one that is being deleted leads
-        to NTFS's own folder of deleted files, so out of the scope (PATH_OUTSIDE_SCOPE)."""
+        """What changes when the file is saved, however soon after the last time (`at_rest`);
+        None when it can't be looked at, as while an editor puts another in its place: on Windows
+        the path of one that is being deleted leads to NTFS's own folder of deleted files, so out
+        of the scope (PATH_OUTSIDE_SCOPE)."""
         try:
-            now = self.file.stat()
+            now = at_rest(self.file.stat)
         except (OSError, HandlerError):
             return None
-        return now.st_ino, now.st_size, now.st_mtime_ns
+        return *now.which, now.size, now.modified_ns
 
     def read(self) -> str:
         return outside.read(self.file, self.most, was=self.given).text

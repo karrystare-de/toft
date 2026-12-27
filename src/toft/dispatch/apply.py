@@ -152,13 +152,15 @@ def _file_names(effects: Sequence[Effect]) -> list[str]:
     return [text for text in texts if isinstance(text, str)]
 
 
-def _refuse_scrubbed_file(call: Call) -> None:
+def _refuse_scrubbed_file(context: HandlerContext, call: Call) -> None:
     """VALUE_IN_FILE_NAME for a file whose name only the job knew and a secret of the call stood
-    in: the runtime took it out, and by what is left main can't tell the file from another."""
+    in: the runtime took it out, and by what is left main can't tell the file from another. What
+    is left is said to the person alone: beside `to_name`, history would say which value it was."""
     if call.operation != FOLDER_WRITE:
         return
     path, staged = str(call.params.get("path")), str(call.params.get("staged"))
     if holds_mark(path):
+        context.mark_secret(path)
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "VALUE_IN_FILE_NAME",
@@ -213,7 +215,7 @@ def _apply(
     when a session that is gone applied it."""
     call = effect.call
     try:
-        _refuse_scrubbed_file(call)
+        _refuse_scrubbed_file(context, call)
         grant = grants.use(call)
         if before is not None:
             return before

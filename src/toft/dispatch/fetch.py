@@ -858,7 +858,7 @@ class FetchAll(_Verb):
             (
                 WRITE_TO,
                 str | None,
-                field(default=None, metadata={"help": to, "complete": LAKE_TABLE}),
+                field(default=None, metadata={"help": to, "complete": LAKE_TABLE, "makes": True}),
             ),
             ("mode", WriteMode, meta("append", "How `to` is written (merge: by `keys`).")),
             ("keys", tuple[str, ...], meta((), "The key columns of a merge into `to`.")),

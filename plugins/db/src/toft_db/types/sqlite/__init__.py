@@ -27,7 +27,8 @@ import contextlib
 import os
 import sqlite3
 import stat
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -35,6 +36,7 @@ from toft.contracts import Issue
 from toft.core.catalog import read_only_uri
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import unbroken
+from toft.core.paths import Seen, at_rest, seen
 from toft.core.scoped_paths import OutsidePath
 from toft.core.shell import word
 from toft.core.sql_text import SQLITE, without_end
@@ -101,17 +103,17 @@ class _Watch:
     def __init__(self, database: OutsidePath, profile: str) -> None:
         self.path = database.os_path_to_read()
         self.profile = profile
-        self._before = _stamp(self.path)
+        self._before = _stamp(self.path, at_rest)
 
     def check(self) -> None:
         """DB_CHANGED when the file changed since the read started."""
-        if _stamp(self.path) != self._before:
+        if _stamp(self.path, seen) != self._before:
             raise _changed(self.profile)
 
     def failed(self, exc: sqlite3.Error | HandlerError) -> HandlerError:
         """What a read's failure is: DB_CHANGED when the file changed, else the error
         itself, or SQLite's turned into the call's (`_refused`)."""
-        if _stamp(self.path) != self._before:
+        if _stamp(self.path, seen) != self._before:
             return _changed(self.profile)
         return exc if isinstance(exc, HandlerError) else _refused(self.profile, exc)
 
@@ -305,13 +307,21 @@ def _changed(profile: str) -> HandlerError:
     )
 
 
-def _stamp(path: Path) -> tuple[int, int, int, int] | None:
-    """The file's identity, size and last change: another write changes one of them."""
+type _Stamp = tuple[tuple[int, int, int], int, int, bytes]
+
+
+def _stamp(path: Path, look: Callable[[Callable[[], os.stat_result]], Seen]) -> _Stamp | None:
+    """What another write changes, `look` being `at_rest` before a read and `seen` after: the
+    file's identity, size and last change; and SQLite's own count of its writes, which tells what
+    comes too soon for a disk's clock, or has the time put back. (In WAL mode SQLite does not
+    count them.)"""
     try:
-        found = os.stat(path)
+        now = look(partial(os.stat, path))
+        with path.open("rb") as file:
+            count = file.read(28)[24:]
     except OSError:
         return None
-    return found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns
+    return now.which, now.size, now.modified_ns, count
 
 
 def _size(path: Path) -> int:

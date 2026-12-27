@@ -7,13 +7,15 @@ It is S0, as a list is a read: so that it lists in an archived tenant and on per
 from a tenant, a change says so (`changes`), and the base refuses it there.
 
 The console has two of its own: `artifacts.saved` lists the same with recording off (an
-operation that may change something is never read so), and `artifacts.visit` puts an artifact
-its page opened first among the recent ones, which is no run: history holds work."""
+operation that may change something is never read so), with whether each view could be saved as it
+is (`valid`), and `artifacts.visit` puts an artifact its page opened first among the recent ones,
+which is no run: history holds work."""
 
 from __future__ import annotations
 
 import dataclasses
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -156,11 +158,7 @@ class Views(ArtifactsHandler):
 
     def save(self, cat: ArtifactCatalog, name: str, p: ViewsParams) -> Report:
         """Save view `name` (a view saved again is replaced), when find would take it."""
-        given = valid_filter(p.filter)
-        for column in p.columns:
-            refuse_unknown_column(column, LISTED)
-        if p.sort is not None:
-            refuse_unknown_column(p.sort.removeprefix("-"))
+        given = valid_view(p.filter, p.columns, p.sort)
         values = {
             "filter": json.dumps(given, ensure_ascii=False),
             "columns": json.dumps(p.columns),
@@ -186,6 +184,8 @@ class Saved(Finding, Read):
 
     def run(self, levels: Levels, p: SavedParams, r: Request) -> Report:
         report = listed(levels)
+        for view in report["views"]:
+            view["valid"] = is_valid(view)
         for view in report["views"][:VIEWS_COUNTED] if p.counted else ():
             view["artifacts"] = self.counted(levels, view["filter"])
         return report
@@ -266,6 +266,26 @@ def row_for(
         filter=values.get("filter", "{}"), columns=values.get("columns", "[]"),
         sort=values.get("sort"), created_at=at, updated_at=at,
     )  # fmt: skip
+
+
+def valid_view(given: dict[str, Any], columns: Sequence[str], sort: str | None) -> dict[str, Any]:
+    """The filter `given`, when it, the columns and the sort are those of a list `find` makes."""
+    valid = valid_filter(given)
+    for column in columns:
+        refuse_unknown_column(column, LISTED)
+    if sort is not None:
+        refuse_unknown_column(sort.removeprefix("-"))
+    return valid
+
+
+def is_valid(view: Mapping[str, Any]) -> bool:
+    """Whether a view that is kept could be saved as it is: not one with something in it that only
+    another toft knows, a later one or an older."""
+    try:
+        valid_view(view["filter"], view["columns"], view["sort"])
+    except HandlerError:
+        return False
+    return True
 
 
 def valid_filter(given: dict[str, Any]) -> dict[str, Any]:

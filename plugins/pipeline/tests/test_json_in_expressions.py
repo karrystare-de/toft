@@ -413,8 +413,6 @@ def test_parse_json_of_what_is_no_text_keeps_its_digits(lakes):
     assert taken(lakes, table, "parse_json(s)") == [f'{{"a":{LONG},"b":1.5}}', None]
     assert taken(lakes, table, "parse_json(n)") == ["5", None]
     assert taken(lakes, table, "parse_json(f)") == ["0.1", None]
-    none = pa.table({"s": [{"a": float("nan")}]})  # as `to_json` writes it, and `json_get` takes it
-    assert taken(lakes, none, "parse_json(s)") == taken(lakes, none, "to_json(s)") == ['{"a":NaN}']
     assert taken(lakes, table, "parse_json(None)") == [None, None]
 
 
@@ -524,6 +522,66 @@ def test_json_in_a_list_a_struct_or_a_map_keeps_every_digit(lakes):
     assert lost == 2 * (len(HOLDING) - 2) - 3
 
 
+# -- NaN and infinity, which JSON has not ----------------------------------------------------------
+
+NAN, INF = float("nan"), float("inf")
+NOT_FINITE = {
+    "f": [NAN, INF, -INF, 0.1, None],
+    "s": [{"a": NAN, "t": "x"}, {"a": 1.5, "t": "NaN, ,]"}, {"a": INF}, {"a": None}, None],
+    "l": [[1.5], [], [0.5, -INF], [NAN, None], None],
+    "deep": [[{"a": [NAN]}], [{"a": [1.0]}], [{"a": [INF]}], [None], None],
+    "real": pa.array([NAN, 1.5, INF, 0.5, None], pa.float32()),
+}
+WRITTEN = {
+    "f": [None, None, None, "0.1", None],
+    "s": [None, '{"a":1.5,"t":"NaN, ,]"}', None, '{"a":null,"t":null}', None],
+    "l": ["[1.5]", "[]", None, None, None],
+    "deep": [None, '[{"a":[1.0]}]', None, "[null]", None],
+    "real": [None, "1.5", None, "0.5", None],
+}
+
+
+@pytest.mark.parametrize("name", NOT_FINITE)
+def test_a_nan_and_an_infinite_number_are_no_json_wherever_it_is_written(lakes, name):
+    """What reads such a text refuses it: Python with the standard's words, `parse_json` too."""
+    table = pa.table(NOT_FINITE)
+    rows = sum(want is None for want in WRITTEN[name]) - 1
+    for expr in ("to_json({})", "parse_json({})", "json_get({}, '$')"):
+        function = expr.partition("(")[0]
+        assert refused(lakes, table, expr.format(name)) == (
+            "JSON_INVALID",
+            f"{function} makes JSON, which has no NaN and no infinite number, and a value in "
+            f"`{name}` is one or has one ({rows} of 5 rows)",
+        )
+        guarded = f"case(json_valid({name}), {expr.format(name)})"
+        assert taken(lakes, table, guarded) == WRITTEN[name]
+    valid = [want is not None for want in WRITTEN[name][:-1]]
+    assert taken(lakes, table, f"json_valid({name})") == [*valid, None]
+
+
+def test_the_hint_says_how_to_go_on_with_a_null_for_such_a_row(lakes):
+    table = pa.table(NOT_FINITE)
+    direct, ran = both_refuse(lakes, table, "map", columns={"x": "to_json(s)"})
+    assert direct.hint == ran.hint
+    assert "case(json_valid(s), to_json(s))" in direct.hint and "`not json_valid(s)`" in direct.hint
+    for call in ("parse_json(s)", "json_get(s, '$.a')"):
+        e = refusal(lambda call=call: lakes.pipeline.map(table, columns={"x": call}))
+        assert f"case(json_valid(s), {call})" in e.hint
+    e = refusal(lambda: lakes.pipeline.map(table, columns={"x": "to_json(f * 2)"}))
+    assert "a value it was given is one or has one (3 of 5 rows)" in e.message
+    # 1.0 / 0.0 made in the same expression is one too
+    told = refusal(lambda: lakes.pipeline.map(table, columns={"x": "to_json(exp(f * 1e4))"}))
+    assert told.code == "JSON_INVALID"
+
+
+def test_json_that_a_step_in_sql_made_with_a_nan_in_it_is_refused_too(lakes):
+    made = step("made", "sql", {"query": "SELECT to_json(f) AS j, [to_json(f)] AS l FROM t1"}, "t1")
+    for expr in ("to_json(j)", "to_json(l)", "parse_json(j)", "json_get(l, '$[0]')"):
+        asked = step("it", "map", {"columns": {"x": expr}}, "made")
+        e = refusal(lambda asked=asked: seen(lakes, (pa.table(NOT_FINITE),), made, asked))
+        assert e.code == "JSON_INVALID" and "(3 of 5 rows)" in e.message, expr
+
+
 # -- the guarded side -------------------------------------------------------------------------
 
 ROWS = 400_000
@@ -615,7 +673,7 @@ def test_an_expect_rule_reads_a_whole_text_in_the_same_way(sandboxed):
 
 def test_a_struct_gives_its_values_with_their_digits(lakes):
     kind = pa.struct([("a", pa.decimal128(38, 21)), ("b", pa.float64())])
-    table = pa.table({"s": pa.array([{"a": Decimal(LONG), "b": float("nan")}, None], kind)})
+    table = pa.table({"s": pa.array([{"a": Decimal(LONG), "b": 0.5}, None], kind)})
     assert taken(lakes, table, "json_get(s, '$.a')") == [LONG, None]
     assert taken(lakes, table, "json_valid(s)") == [True, None]
 

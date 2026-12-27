@@ -7,20 +7,25 @@ lists, maps, structs and dictionaries around it.
 Both read a step's file too, however many rows it has and however wide they are, and hold a few MiB
 of it at a time (`parquet_reader`).
 
+An interval or a duration is said in one form everywhere rows show (`length_text`,
+`lengths_said`).
+
 Light: pyarrow is imported when it is used."""
 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, BinaryIO
+from datetime import timedelta
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 if TYPE_CHECKING:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
 PIECE_BYTES = 16 * 2**20  # of rows in a batch; a row that is wider is one by itself
+_A_DAY = 86_400 * 10**9  # in nanoseconds
 
 
 def retyped(type_: pa.DataType, leaf: Callable[[pa.DataType], pa.DataType]) -> pa.DataType:
@@ -99,6 +104,48 @@ def inner_types(type_: pa.DataType) -> list[pa.DataType]:
     if t.is_dictionary(type_) or is_list(type_):
         return [type_.value_type]
     return []
+
+
+# -- a length of time, in words -----------------------------------------------------------------
+
+
+def length_text(months: int, days: int, nanoseconds: int) -> str:
+    """A length of time as DuckDB writes an interval: `1 month 2 days`, `2 days 03:00:00`,
+    `-1 day -00:00:01.5`. Each part has its own sign, and none is made of another's: a month has no
+    fixed number of days, and a day may have 23 hours."""
+    years, months = (_signed(n, months) for n in divmod(abs(months), 12))
+    parts = ((years, "year"), (months, "month"), (days, "day"))
+    said = [f"{n} {unit}{'s' * (abs(n) != 1)}" for n, unit in parts if n]
+    if nanoseconds or not said:
+        seconds, part = divmod(abs(nanoseconds), 10**9)
+        clock = f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+        rest = f".{part:09d}".rstrip("0") if part else ""
+        said.append(f"{'-' * (nanoseconds < 0)}{clock}{rest}")
+    return " ".join(said)
+
+
+def duration_text(nanoseconds: int) -> str:
+    """The same of a duration, whose days have 24 hours."""
+    days, rest = (_signed(n, nanoseconds) for n in divmod(abs(nanoseconds), _A_DAY))
+    return length_text(0, days, rest)
+
+
+def lengths_said(value: Any) -> Any:
+    """`value`, as Arrow gives one to Python, with each interval and duration in it as text; a
+    tuple is a list then, as it is in JSON."""
+    if isinstance(value, timedelta):
+        return duration_text(value // timedelta(microseconds=1) * 1000)
+    if isinstance(value, Mapping):
+        return {key: lengths_said(inner) for key, inner in value.items()}
+    if isinstance(value, tuple) and hasattr(value, "nanoseconds"):  # `pa.MonthDayNano`, which
+        return length_text(*value)  # only a process that has pyarrow loaded can hold
+    if isinstance(value, list | tuple):
+        return [lengths_said(inner) for inner in value]
+    return value
+
+
+def _signed(n: int, like: int) -> int:
+    return -n if like < 0 else n
 
 
 # -- a Parquet file, a few rows at a time -------------------------------------------------------

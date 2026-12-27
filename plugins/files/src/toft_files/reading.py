@@ -15,11 +15,12 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from contextlib import contextmanager
+from functools import partial
 from typing import IO, TYPE_CHECKING, Protocol
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.paths import held_open
+from toft.core.paths import at_rest, held_open, seen
 from toft.dispatch.files import TYPE_NAMES
 from toft.dispatch.readers import near_name
 from toft_files.sources import Input
@@ -226,11 +227,11 @@ def refuse_changed(item: Input, raw: IO[bytes], end: int | None = None) -> None:
     opened, or when a read from its start met its `end` elsewhere than at that size."""
     if item.may_change:
         return
-    found = os.fstat(raw.fileno())
-    now = (found.st_size, found.st_mtime_ns)
+    look = partial(os.fstat, raw.fileno())
+    now = seen(look) if item.read_as else at_rest(look)
     if not item.read_as:
         item.read_as.append(now)
-    if now != item.read_as[0] or (end is not None and end != now[0]):
+    if item.read_as[0].moved(now) or (end is not None and end != now.size):
         raise HandlerError(
             ErrorCategory.CONFLICT,
             "SOURCE_CHANGED",

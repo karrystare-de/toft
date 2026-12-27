@@ -4,6 +4,7 @@ session that made it."""
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import sqlite3
@@ -24,6 +25,7 @@ from toft.contracts import ExecutionResult, Status
 from toft.core.config import ModuleConfig
 from toft.core.ids import new_id
 from toft.core.locks import try_lock, unlock
+from toft.core.paths import LONG_PATHS_HINT
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
@@ -1052,6 +1054,15 @@ def test_a_lock_that_cannot_be_opened_is_temp_lock_failed(d, home, monkeypatch):
         "TEMP_LOCK_FAILED",
     )
     assert "PermissionError" in e.message and str(home) not in e.message
+
+
+def test_a_lock_past_the_path_limit_says_how_to_reach_it(d, home, monkeypatch):
+    def too_long(path):
+        raise OSError(errno.ENAMETOOLONG, "File name too long", str(path))
+
+    monkeypatch.setattr(temp_locks, "try_lock", too_long)
+    made = by(d, "runtimes", "storage.temp_create", purpose="p", session=d.session_id)
+    assert err(made, "TEMP_LOCK_FAILED").hint == LONG_PATHS_HINT
 
 
 def test_release_is_not_blocked_by_a_slow_lock(d, monkeypatch):

@@ -31,6 +31,7 @@ from .conftest import (
     new,
     ok,
     refused,
+    rows,
     runs,
     show,
 )  # fmt: skip
@@ -182,6 +183,25 @@ def test_each_save_in_the_editor_is_kept_as_the_draft_and_the_last_as_one_versio
     assert (show(s, id_)["text"], show(s, id_)["versions"]) == ("two", 2)
 
 
+def test_a_save_within_a_step_of_the_disk_s_clock_is_kept_as_the_draft_too(
+    s, editor, monkeypatch, coarse_disk
+):
+    """The file has the size and the time it had, on a disk that keeps times in whole seconds."""
+    drafts = []
+
+    def saves_twice(command, file, folder, meanwhile):
+        for text in (b"one", b"two"):
+            coarse_disk.save(Path(folder) / file, text)
+            meanwhile()
+            drafts.extend(rows("SELECT text FROM drafts"))
+        return 0
+
+    monkeypatch.setattr("toft_docs.editing.run_editor", saves_twice)
+    editor("looks")
+    ok(s.dispatch("docs.edit", doc=new(s)))
+    assert drafts == [("one",), ("two",)]
+
+
 def test_a_text_that_can_not_be_kept_opens_again_with_what_was_typed(s, editor, terminal, capsys):
     id_ = new(s)
     log = editor("saves utf-16")
@@ -288,17 +308,16 @@ def test_a_file_that_goes_while_toft_looks_at_it_ends_nothing(s, editor, termina
     real, looks = ScopedPath.stat, []
 
     def stat(self):
-        if self.name == "document.md":
+        if self.name == "document.md" and log.exists() and not looks:  # the editor has started
             looks.append(self.name)
-            if len(looks) == 2:  # the first is before the editor
-                raise HandlerError(ErrorCategory.PERMISSION, "PATH_OUTSIDE_SCOPE", "out", "in")
+            raise HandlerError(ErrorCategory.PERMISSION, "PATH_OUTSIDE_SCOPE", "out", "in")
         return real(self)
 
     monkeypatch.setattr(ScopedPath, "stat", stat)
     id_ = new(s)
-    editor("saves twice")
+    log = editor("saves twice")
     ok(s.dispatch("docs.edit", doc=id_))
-    assert len(looks) >= 2 and show(s, id_)["text"] == "two"
+    assert looks and show(s, id_)["text"] == "two"
 
 
 def test_a_file_that_was_not_saved_is_not_read_again_and_again(s, editor, terminal, monkeypatch):

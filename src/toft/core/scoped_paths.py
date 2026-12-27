@@ -32,6 +32,7 @@ from toft.core.paths import (
     is_within,
     long_form,
     make_private_folder,
+    path_too_long,
     plain_spelling,
     real_path,
     refuse_other_tenant,
@@ -920,8 +921,8 @@ class _Guarded:
                     if not (read_only_too and _WINDOWS and getattr(refused, "winerror", 0) == 5):
                         raise
                     _delete_read_only(held.folder / name, refused)  # the folder is held
-            except FileNotFoundError:
-                if not missing_ok:
+            except FileNotFoundError as exc:
+                if not missing_ok or path_too_long(exc):  # Windows says so of a path past its limit
                     raise
 
     @finishes  # a Ctrl-C half way would leave it under the other name

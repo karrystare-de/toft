@@ -9,6 +9,7 @@ import json
 from collections.abc import Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, overload
 
+from toft.core.arrow import lengths_said
 from toft.core.errors import ErrorCategory, HandlerError
 
 if TYPE_CHECKING:
@@ -29,11 +30,13 @@ type Columns = Mapping[str, type]
 
 
 def cell(value: Any) -> str:
-    """One value as short text: None is '-', a bool yes or no, containers compact JSON."""
+    """One value as short text: None is '-', a bool yes or no, a length of time in words
+    (`1 month 2 days`), containers compact JSON."""
     if value is None:
         return "-"
     if isinstance(value, bool):
         return "yes" if value else "no"
+    value = lengths_said(value)
     if isinstance(value, Mapping | list | tuple):
         return visible(json.dumps(value, default=str, separators=(",", ":")))
     return visible(str(value))

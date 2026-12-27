@@ -4,6 +4,7 @@ otherwise."""
 
 from __future__ import annotations
 
+import errno
 import os
 from pathlib import Path
 
@@ -47,6 +48,25 @@ def test_a_name_toft_cannot_serve_goes_with_its_folder(tmp_path, name):
 
     remove_tree(holder(tmp_path), "work")
     assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.parametrize("at", ["scandir", "unlink"])
+def test_what_lies_past_the_limit_is_not_taken_for_gone(tmp_path, monkeypatch, at):
+    """uv, which has no such limit, may write deeper than toft reaches while Windows' long paths
+    are off. Then "directory not empty" was all that was said."""
+    (tmp_path / "work/deep").mkdir(parents=True)
+    (tmp_path / "work/deep/file.txt").write_bytes(b"x")
+    real = getattr(os, at)
+
+    def past(path, *args, **kwargs):
+        if Path(path).name in ("deep", "file.txt"):
+            raise FileNotFoundError(errno.ENAMETOOLONG, "File name too long", str(path))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, at, past)
+    with pytest.raises(OSError) as refused:
+        remove_tree(holder(tmp_path), "work")
+    assert refused.value.errno == errno.ENAMETOOLONG
 
 
 @pytest.mark.parametrize("beside", ["folder", "link"])

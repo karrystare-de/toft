@@ -5,6 +5,8 @@ message is kept nowhere."""
 from __future__ import annotations
 
 import contextlib
+import subprocess
+import sys
 
 import duckdb
 import pytest
@@ -158,6 +160,27 @@ def test_a_query_that_is_too_deep_for_duckdb_is_not_called_misspelled(lakes, que
     assert e.at is None and "spelled" not in e.hint
     assert e.message.startswith("the SQL was refused: it is nested deeper than the 1,000 levels")
     assert "fewer" in e.hint
+
+
+AS_DEEP_AS_IT_GOES = """if True:
+    import duckdb
+    from toft.core.sql import sandboxed
+
+    con = sandboxed(duckdb.connect, None)
+    nots = "not " * 990 + "true"
+    ctes = ", ".join(f"c{i} AS (SELECT * FROM c{i - 1})" for i in range(1, 990))
+    for sql in (f"SELECT {nots}", f"WITH c0 AS (SELECT 1 AS a), {ctes} SELECT * FROM c989"):
+        print(con.execute(sql).fetchall())
+    con.close()
+"""
+
+
+def test_a_query_that_is_nearly_too_deep_runs_and_does_not_end_the_process():
+    """In a process of its own: where a thread has the 2 MB that Windows gives one, DuckDB ran out
+    of it some 840 levels down, before the 1,000 at which it refuses a query."""
+    python = [sys.executable, "-I", "-c", AS_DEEP_AS_IT_GOES]
+    ended = subprocess.run(python, capture_output=True, text=True, timeout=120)
+    assert (ended.returncode, ended.stdout.split()) == (0, ["[(True,)]", "[(1,)]"]), ended.stderr
 
 
 def test_what_duckdb_cannot_read_and_gives_no_place_of_is_not_called_misspelled(lakes):

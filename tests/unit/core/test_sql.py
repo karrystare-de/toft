@@ -793,6 +793,25 @@ def test_ctrl_c_as_a_connection_s_thread_starts_leaves_no_thread(monkeypatch):
         assert query_threads() == before
 
 
+@pytest.mark.parametrize(
+    ("platform", "sizes"), [("win32", [8 * 2**20, 0]), ("linux", [8 * 2**20, 0]), ("darwin", [])]
+)
+def test_a_connection_s_thread_has_8_mb_and_on_macos_the_16_that_python_gives(
+    monkeypatch, platform, sizes
+):
+    """And the threads of others start as they did."""
+    asked: list[int] = []
+
+    def stack_size(size: int = 0) -> int:
+        asked.append(size)
+        return 0
+
+    monkeypatch.setattr(threading, "stack_size", stack_size)
+    monkeypatch.setattr(sys, "platform", platform)
+    Stoppable(Answers()).close()
+    assert asked == sizes
+
+
 def test_a_connection_whose_thread_can_t_start_says_so(monkeypatch):
     """Not that it can't wait for a thread that never began."""
 

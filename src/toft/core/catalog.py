@@ -34,7 +34,7 @@ from typing import IO, Any, Protocol, Self, overload
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import unbroken
 from toft.core.locks import MAKE_TRIES, NoLocks, drop, lock_or_say, try_lock, unlock
-from toft.core.paths import while_held
+from toft.core.paths import DENIED_POLL_S, DENIED_S, while_held
 from toft.core.scoped_paths import ReadOnlyPath, move_new_file
 
 BUSY_TIMEOUT_MS = 5000
@@ -156,6 +156,25 @@ def brief_waits(ms: int) -> Iterator[None]:
         yield
     finally:
         _held.wait_ms = before
+
+
+def once_it_died[T](do: Callable[[], T]) -> T:
+    """`do()`, tried again while a process that was killed still maps a catalog's -shm file. Windows
+    frees such a process's locks before its memory, some 50 ms with a large one: whoever opens the
+    catalog next may empty the file and is refused. For up to DENIED_S (less in `brief_waits`),
+    then SQLite's error is raised, as any other is at once."""
+    limit = DENIED_S if _held.wait_ms is None else min(DENIED_S, _held.wait_ms / 1000)
+    since: float | None = None
+    while True:
+        try:
+            return do()
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode != sqlite3.SQLITE_IOERR_TRUNCATE:
+                raise
+            since = since or time.monotonic()
+            if time.monotonic() - since >= limit:
+                raise
+        time.sleep(DENIED_POLL_S)
 
 
 def close_kept() -> None:
@@ -370,13 +389,17 @@ class Catalog:
     def _connection(self) -> sqlite3.Connection:
         if self._con is not None:
             return self._con
-        con = self._attempt(self._connect, self._unavailable)
+        con = self._attempt(functools.partial(once_it_died, self._opened), self._unavailable)
+        self._con = con
+        return con
+
+    def _opened(self) -> sqlite3.Connection:
+        con = self._connect()
         try:
-            self._attempt(functools.partial(self._prepare, con), self._unavailable)
+            self._prepare(con)
         except BaseException:
             con.close()
             raise
-        self._con = con
         return con
 
     def _connect(self) -> sqlite3.Connection:
