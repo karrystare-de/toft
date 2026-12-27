@@ -1,7 +1,9 @@
 // Screen 33, Backups: the list, and making, restoring, pruning and deleting one: each shows what a
 // dry run says first, and is made in its operation's form.
 import { afterEach, describe, expect, it } from 'vitest'
+import { createApp } from 'vue'
 import type { Started } from '../src/screens/search/form'
+import RunForm from '../src/screens/search/RunForm.vue'
 import { heard, underWay, watched, watchOver } from '../src/screens/storage/backups'
 import type { Backup } from '../src/screens/storage/shapes'
 import { formOf, REAL } from './answers'
@@ -246,6 +248,7 @@ describe('restoring one', () => {
       expect(hidden(page)).toHaveLength(0)
       expect(plan(page)).toMatch(/It would put back.*no secret: no password or key.*It leaves.*this computer has: erp.*need their secret set again: crm, mail/)
       expect(plan(page)).toContain('whose secret the OS keyring tells nothing of: web')
+      expect(plan(page)).not.toContain('Seeing what it would do')
       expect(plan(page)).not.toMatch(/the secret of each profile|when it was made/)
       expect(plan(page)).toMatch(/NEEDS_SECRET.*toft vault edit crm --secret -/)
       expect(asked(page, 'backup.restore').at(-1)?.params).toEqual({ name: first.name, without_secrets: true, dry_run: true })
@@ -255,6 +258,17 @@ describe('restoring one', () => {
       await later(1000)
       expect(asked(page, 'backup.restore').at(-1)?.params).toEqual({ name: first.name, without_secrets: true })
       expect(notice(page)).toContain('Restored acme from')
+    })
+    it('tells the page above the form nothing of what is hidden', () => {
+      const told: unknown[] = []
+      const at = document.createElement('div')
+      const form = createApp(RunForm, { level: 'acme', form: formOf('backup.restore'), at: ['commands', 'backup.restore', 'start'], filled: { name: first.name }, shown: ['without_secrets'], onTyped: (now: unknown) => told.push(now) })
+      form.mount(at)
+      const field = at.querySelector('input[type=password]') as HTMLInputElement
+      field.value = 'half remembered'
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      form.unmount()
+      expect(told).toEqual([{ name: first.name }])
     })
     it('has the empty field again when the tick is taken away, and says what comes back then', async () => {
       const page = await open(AT, answers())
