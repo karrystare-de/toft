@@ -67,7 +67,8 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   - **The way back.** The level as it was is kept as after any restore, but without a copy of its
     secrets, as there is no passphrase to encrypt one with (`SECRETS_NOT_SET_ASIDE`). They stay in the keyring.
     So `toft backup restore` of that level needs no passphrase on this computer, and its logins work
-    again. `toft backup list` shows such a one with `needs_passphrase` false. Give a passphrase on the way
+    again. Both levels use the same entry: a login that you archive in the one meanwhile has no secret in the
+    other, and one whose secret you set anew has the new one. `toft backup list` shows such a one with `needs_passphrase` false. Give a passphrase on the way
     back, and the level that goes is kept with its secrets.
   - **The passphrase turns up later:** `toft backup take-secret NAME` puts back the secrets of
     all the profiles that have none, and replaces none that is there. A second restore would take
