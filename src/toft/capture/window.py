@@ -6,7 +6,13 @@ level that shows changes only when its reader picks another, and what is sent ta
 that showed then. From its first letter a thought is a draft of that level (`Toft.keep`), written
 once a second at most while one types. It leaves the box when it is sent, for the next one to be
 typed there at once, and comes back when it is refused. What its reader has to know before the
-window closes, it says first (`why_not_kept`)."""
+window closes, it says first (`_why_not_kept`).
+
+**The draft comes first**, whatever is done: before a thought is captured, and before its capture is
+undone. So whenever this process is ended, a thought is captured, or a draft, or both: and a draft
+of one that is captured is found by the word that both have (`Thought.once`), so that it is there
+once. That word is for one text only. One that may be captured as it is, and is changed then, gets
+another (`_anew`): the capture doesn't have the change."""
 
 from __future__ import annotations
 
@@ -26,6 +32,7 @@ from toft.capture.thoughts import (
     Line,
     Thought,
     Toft,
+    is_whole,
     new_id,
     why_not_kept,
 )
@@ -131,17 +138,23 @@ class View:
 @dataclass(eq=False)
 class _Item:
     """A thought, the level it goes to, and what became of it: it is in the `box`, was `sent`, is
-    `left` below the box as not captured, or is `gone`: emptied, and only its draft is there yet."""
+    `left` below the box as not captured, comes `back` once its capture is undone, or is `gone`:
+    emptied, and only its draft is there yet."""
 
     level: Level
     thought: Thought = field(default_factory=Thought)
-    state: Literal["box", "sent", "left", "gone"] = "box"
+    state: Literal["box", "sent", "left", "back", "gone"] = "box"
     kept: tuple[str, str, int] | None = None  # what the draft has: level, id and number
     is_writing: bool = False  # the draft
     whole: bool = True  # that has all of it
     unkept: Why | None = None  # why the last one was not written
-    also_in: list[str] = field(default_factory=list)  # levels that still have a draft of it
+    before: list[tuple[str, Thought]] = field(default_factory=list)  # drafts that this one follows
     refused: Why | None = None
+    is_out: bool = False  # it may be captured as it is: it was sent, or an earlier window's
+    was_taken: bool = False  # what was typed before it was captured, or discarded, elsewhere
+    confirm: bool = False  # a file that is large, all the same
+    is_unwanted: bool = False  # Ctrl+Z was pressed before it was captured
+    captured: Captured | None = None  # what of it is being undone
 
     @property
     def now(self) -> tuple[str, str, int]:
@@ -149,10 +162,13 @@ class _Item:
 
     @property
     def is_kept(self) -> bool:
-        return self.kept == self.now or not self.thought.number
+        return not self.before and (self.kept == self.now or not self.thought.number)
 
     def why_not_kept(self) -> Why | None:
-        return why_not_kept(self.thought, self.whole, self.unkept)
+        """What of it is lost when the window closes. The draft of what was typed last may not be
+        there yet, or not be tried: what it will leave out is known all the same."""
+        whole = self.whole if self.is_kept else is_whole(self.thought.text)
+        return why_not_kept(self.thought, whole, self.unkept)
 
 
 class Window:
@@ -175,7 +191,8 @@ class Window:
         self._sent_at: datetime | None = None
         self._saved: Saved | None = None
         self._told: str | None = None  # of the last one, while the next is typed
-        self._back: tuple[_Item, str] | None = None  # what Undo takes back, and by which run
+        self._unsaid: tuple[str, ...] = ()  # what to tell of one, once the next is saved too
+        self._back: tuple[_Item, Captured] | None = None  # what Undo takes back
         self._refused = archived(level, None) if level.archived else None
         self._wrong: Why | None = None
         self._line = Line()
@@ -221,7 +238,7 @@ class Window:
         mine = {one.thought.id for one in (self._box, *self._others)}
         for thought in left:
             if thought.id not in mine:
-                item = _Item(level, thought, "left")
+                item = _Item(level, thought, "left", is_out=True)
                 item.kept = item.now
                 self._others.append(item)
         self._take_up_left()
@@ -248,8 +265,9 @@ class Window:
         before, self._box = self._box, item
         if before is not item and before.state == "box":
             before.state = "gone" if before.thought.is_empty else "left"
-            self._others.insert(0, before)
-            self._keep(before)
+            if before.state == "left" or not before.is_kept or before.is_writing:
+                self._others.insert(0, before)
+                self._keep(before)
         if item in self._others:
             self._others.remove(item)
         item.state = "box"
@@ -294,11 +312,23 @@ class Window:
         self._draw()
 
     def _change(self, **now: Any) -> None:
+        self._anew(self._box)
         self._box.thought = self.thought.changed(**now)
         self._wrong = self._refused = None
         self._warned = False
         if "keep" not in self._timers:
             self._start("keep", KEEP_MS, self._keep)
+
+    @staticmethod
+    def _anew(item: _Item, *, even: bool = False) -> None:
+        """Have `item` be another thought from here on, with a word and a draft of its own, when it
+        may be captured as it is; or `even` when it is not."""
+        if not item.is_out and not even:
+            return
+        if item.is_writing or (item.kept or ("",) * 3)[:2] == item.now[:2]:
+            item.before.append((item.level.name, item.thought))
+        item.thought = replace(item.thought, id=new_id(), number=0)
+        item.is_out = False
 
     def _read(self) -> None:
         """Ask toft what the line says."""
@@ -350,12 +380,12 @@ class Window:
         elif level.name == self.level.name:
             self._refused = None
         else:
-            before, item.level = item.level.name, level
             self._refused = self._wrong = None
-            if item.thought.number:
-                # twice, as the level before counts the end of its draft as one
-                item.thought = item.thought.changed().changed()
-                item.also_in = [*(one for one in item.also_in if one != level.name), before]
+            if is_typed := item.thought.number > 0:
+                self._anew(item, even=True)
+                item.thought = item.thought.changed()
+            item.level = level
+            if is_typed:
                 self._keep()
             self._take_up_left()
         self._draw()
@@ -416,34 +446,38 @@ class Window:
 
     def rename_file(self, name: str) -> None:
         if (file := self.thought.file) is not None and name != file.name:
+            self._anew(self._box)
             self._box.thought = self.thought.changed(file=replace(file, name=name))
+            if "keep" not in self._timers:
+                self._start("keep", KEEP_MS, self._keep)
 
     # -- its draft -------------------------------------------------------------------------------
 
     def _keep(self, item: _Item | None = None) -> None:
         """Write the draft of `item` (the one in the box), in the level that it goes to; and only
-        then drop it where it was before."""
+        then drop those that it follows."""
         item = item or self._box
         if item is self._box:
             self._stop("keep")
-        if item.is_writing or item.is_kept or item.state == "sent":  # capturing it keeps it first
+        if item.is_writing or item.is_kept:
             return
         item.is_writing = True
-        now, thought, also_in = item.now, item.thought, tuple(item.also_in)
+        now, thought, before = item.now, item.thought, tuple(item.before)
 
         def work() -> Kept:
             kept = self._toft.keep(now[0], thought)
-            for level in also_in:
-                self._toft.drop(level, thought)
+            for level, old in before:
+                self._toft.drop(level, old)
             return kept
 
         def then(kept: Kept) -> None:
             item.is_writing, item.unkept, item.kept = False, None, now
-            item.also_in = [one for one in item.also_in if one not in also_in]
+            item.before = [one for one in item.before if one not in before]
             item.whole = kept.whole
-            is_open = item.state != "sent" and not item.thought.is_empty
-            if not kept.ours and is_open:  # it is another's: this is a new one
-                item.thought = replace(item.thought, id=new_id())
+            if not kept.ours and not item.thought.is_empty:
+                # the draft of before was captured or discarded elsewhere, without this change
+                self._anew(item, even=True)
+                item.thought, item.was_taken = item.thought.changed(), True
             self._was_written(item)
 
         def failed(why: Why) -> None:
@@ -454,6 +488,12 @@ class Window:
 
     def _was_written(self, item: _Item) -> None:
         """The draft of `item` was written, or was not."""
+        if item.state in ("sent", "back"):
+            if item.unkept is None and not item.is_kept:
+                self._keep(item)
+            else:  # without a draft too: what is wrong with it is said by that
+                self._go_on(item)
+            return
         if item.unkept is not None:
             why = item.why_not_kept()
             if self._hidden and why is not None and not self._lets_go:
@@ -475,7 +515,8 @@ class Window:
     # -- capture it ------------------------------------------------------------------------------
 
     def save(self, *, confirm: bool = False) -> None:
-        """Send what is typed, to the level that shows. The box is the next one's from then on."""
+        """Send what is typed, to the level that shows. The box is the next one's from then on, and
+        so is Ctrl+Z."""
         item, thought, level, now = self._box, self.thought, self.level, self._now()
         if thought.is_empty and self._sent_at and (now - self._sent_at).total_seconds() < REST_S:
             return
@@ -486,60 +527,82 @@ class Window:
         if self._wrong is not None:
             self._draw()
             return
-        self._sent_at = now
-        item.state = "sent"
+        self._sent_at, self._back = now, None
+        item.state, item.confirm, item.is_out = "sent", confirm, True
         self._others.insert(0, item)
         self._put_in(_Item(level))
         name = thought.file.name if thought.file else thought.text
         self._saved = Saved(level.ink, f"Saving to {level.label}…", shortly(name), is_done=False)
+        if item.is_kept:
+            self._go_on(item)
+        else:
+            self._keep(item)
+        self._draw()
 
-        def work() -> Captured:
-            captured = self._toft.capture(level.name, thought, confirm=confirm)
-            for one in item.also_in:
-                self._toft.drop(one, thought)
-            return captured
-
+    def _go_on(self, item: _Item) -> None:
+        """The draft of `item` is there: capture it, or undo its capture."""
+        level, thought = item.level.name, item.thought
+        if (captured := item.captured) is not None:
+            self._asks(
+                lambda: self._toft.undo(level, captured),
+                lambda _: self._was_undone(item),
+                lambda why: self._was_not_undone(item, why),
+            )
+            return
         self._asks(
-            work,
+            lambda: self._toft.capture(level, thought, confirm=item.confirm),
             lambda captured: self._was_captured(item, captured),
             lambda why: self._was_refused(item, why),
         )
-        self._draw()
 
     def _was_captured(self, item: _Item, captured: Captured) -> None:
         level, thought, report = item.level, item.thought, captured.report
         if captured.was_there:
-            self._was_there(item, visible(str(report.get("name", ""))))
+            self._was_there(item, captured)
             return
         self._others.remove(item)
-        due = report.get("due")
+        what, due = saved_what(report, thought.text), report.get("due")
+        if report.get("already"):  # in the console, or just as a window before this one ended
+            what += ". It was captured already, and is there once"
         on = _day(thought.read_on) or self._now().date()
-        self._back = None if captured.run_id is None else (item, captured.run_id)
-        self._say_saved(
-            Saved(
-                level.ink,
-                saved_to(report, level.name),
-                saved_what(report, thought.text),
-                said_of_read({"what": "day", "value": str(due)}, on) if due else None,
-                warnings=captured.warnings,
-            )
+        saved = Saved(
+            level.ink,
+            saved_to(report, level.name),
+            what,
+            said_of_read({"what": "day", "value": str(due)}, on) if due else None,
+            warnings=captured.warnings,
         )
+        back = None if captured.run_id is None else (item, captured)
+        if item.is_unwanted and back is not None:
+            self._saved = saved if self.thought.is_empty else None
+            self._take_back(*back)
+        elif self._of("sent"):  # the next one is on its way, and shows: Ctrl+Z is about that
+            self._unsaid += tuple(f"{saved.what}: {one}" for one in saved.warnings)
+            self._draw()
+        else:
+            self._back = back
+            self._say_saved(saved)
 
-    def _was_there(self, item: _Item, name: str) -> None:
-        """The Library has the file already, so nothing took the text that was typed with it."""
-        said = f"{name} is in the Library already"
+    def _was_there(self, item: _Item, captured: Captured) -> None:
+        """The Library has the file already, so nothing took the text that was typed with it. Its
+        own words say where it is."""
+        name = visible(str(captured.report.get("name", "")))
+        said = " ".join(f"{one.removesuffix('.')}." for one in captured.warnings)
+        said = said or f"{name} is in the Library already."
         if item.thought.text.strip():
+            self._anew(item)
             item.thought = item.thought.changed(file=None, picked=None)
             hint = "Capture it as a note, or empty it."
-            why = Why("LIBRARY_FILE_THERE", f"{said}, so nothing took this text", hint)
+            why = Why("LIBRARY_FILE_THERE", f"nothing took this text: {_begun(said)}", hint)
             self._was_refused(item, why)
             return
         self._others.remove(item)
-        self._back = None
-        self._say_saved(Saved(item.level.ink, "Nothing was captured", f"{said}."))
+        self._say_saved(Saved(item.level.ink, "Nothing was captured", name, warnings=(said,)))
 
     def _say_saved(self, saved: Saved) -> None:
-        self._told = f"{saved.said}{': ' if saved.what else ''}{saved.what}"
+        saved, self._unsaid = replace(saved, warnings=(*self._unsaid, *saved.warnings)), ()
+        self._told = " ".join((f"{saved.said}{': ' if saved.what else ''}{saved.what}",
+                               *saved.warnings))  # fmt: skip
         self._saved = saved if self.thought.is_empty else None  # else the next one is being typed
         self._clock()
         self._draw()
@@ -553,7 +616,7 @@ class Window:
             self._levels = tuple(
                 item.level if one.name == item.level.name else one for one in self._levels
             )
-        item.state, item.refused = "left", why
+        item.state, item.refused, item.is_unwanted = "left", why, False
         if self.thought.is_empty:
             self._saved = None
             self._put_in(item)
@@ -587,6 +650,7 @@ class Window:
         """Something is done in the window: it is the next one's."""
         self._stop("next")
         self._saved = None
+        self._held = False  # that Undo is gone, and nobody says so of a pointer that stays
 
     def _next(self) -> None:
         self._leave_saved()
@@ -600,10 +664,15 @@ class Window:
             self._clock()
 
     def undo(self) -> bool:
-        """Ctrl+Z: take back what was captured, while that shows; or a file that was pasted. False
-        when it is nothing of the window's, but of the text in the box."""
+        """Ctrl+Z: take back what was captured, while that shows, or what is on its way, as soon as
+        it is there; or a file that was pasted. False when it is nothing of the window's, but of
+        the text in the box."""
         if self._saved is not None:
-            self.take_back()
+            if sent := self._of("sent"):
+                sent[0].is_unwanted = True
+                self._draw()
+            else:
+                self.take_back()
             return True
         if self.thought.file is None or self._came not in ("picture", "file"):
             return False
@@ -612,34 +681,42 @@ class Window:
 
     def take_back(self) -> None:
         """Undo the last capture, and have what was typed for it in the box again."""
-        if self._back is None:
-            return
-        (item, run_id), self._back = self._back, None
+        if self._back is not None:
+            self._take_back(*self._back)
+
+    def _take_back(self, item: _Item, captured: Captured) -> None:
+        self._back = None
         self._stop("next")
-        self._asks(
-            lambda: self._toft.undo(item.level.name, run_id),
-            lambda _: self._was_undone(item),
-            self._was_not_undone,
-        )
+        # another capture, when it is captured again. Until the undo is done, its draft says so
+        thought = replace(item.thought, id=new_id(), number=1, undoes=captured.run_id)
+        back = _Item(item.level, thought, "back", captured=captured)
+        self._others.insert(0, back)
+        self._keep(back)
         self._draw()
 
     def _was_undone(self, item: _Item) -> None:
-        # another capture, when it is captured again
-        back = replace(item.thought, id=new_id(), number=1)
-        again = _Item(item.level, back, "left")
-        self._saved = self._told = None
-        self._others.insert(0, again)
+        item.state, item.captured = "left", None
+        item.thought = item.thought.changed(undoes=None)
+        self._leave_saved()
+        self._told = None
         if self.thought.is_empty:
-            self._put_in(again)
-        self._keep(again)
-        self._show_again(self._wrong)
-
-    def _was_not_undone(self, why: Why) -> None:
-        if self._saved is not None:
-            self._saved = replace(self._saved, wrong=why)
-        else:
-            self._wrong = why
+            self._put_in(item)
+        self._keep(item)
         self._draw()
+
+    def _was_not_undone(self, item: _Item, why: Why) -> None:
+        """It is captured still, so its text is not to be captured again."""
+        self._others.remove(item)
+        self._asks(
+            lambda: self._toft.drop(item.level.name, item.thought),
+            lambda _: self._end_if_done(),
+            lambda _: self._end_if_done(),
+        )
+        if self._saved is not None and not self._hidden:
+            self._saved = replace(self._saved, wrong=why)
+            self._draw()
+        else:
+            self._show_again(why)
 
     def toggle_stays_open(self) -> None:
         self.stays_open = not self.stays_open
@@ -663,17 +740,16 @@ class Window:
         self._hidden, self._lets_go = True, why is not None
         self._screen.hide()
         for one in (self._box, *self._others):
-            if one.state != "sent":
-                self._keep(one)
+            self._keep(one)
         self._end_if_done()
 
     def _why_not_kept(self) -> Why | None:
-        whys = (one.why_not_kept() for one in (self._box, *self._of("left")))
+        whys = (one.why_not_kept() for one in (self._box, *self._of("left"), *self._of("back")))
         return next((why for why in whys if why is not None), None)
 
     def _end_if_done(self) -> None:
         if self._hidden and not any(
-            one.state == "sent" or one.is_writing for one in (self._box, *self._others)
+            one.state in ("sent", "back") or one.is_writing for one in (self._box, *self._others)
         ):
             self._screen.end()
 
@@ -700,6 +776,8 @@ class Window:
         saved = self._saved
         if saved is not None and saved.is_done:
             saved = replace(saved, soon=self._soon(saved), can_undo=self._back is not None)
+        elif saved is not None and any(one.is_unwanted for one in self._of("sent")):
+            saved = replace(saved, soon="It is taken back as soon as it is there.")
         return View(
             level=self.level,
             to="to today’s log of" if kind == "log" else "to the Inbox of",
@@ -720,12 +798,21 @@ class Window:
             can_confirm=self._wrong is not None and self._wrong.code == "COPY_NOT_CONFIRMED",
             note=self._note(),
             others=self._of_others(),
-            told="The one before is still being saved." if self._of("sent") else self._told,
+            told=self._of_before(),
             can_undo=self._back is not None,
             stays_open=self.stays_open,
         )
 
+    def _of_before(self) -> str | None:
+        if self._of("back"):
+            return "The one before is being taken back."
+        if self._of("sent"):
+            return "The one before is still being saved."
+        return self._told
+
     def _soon(self, saved: Saved) -> str:
+        if self._of("back"):
+            return "It is being taken back…"
         if saved.warnings or saved.wrong:
             return ""
         if self.stays_open:
@@ -778,6 +865,10 @@ class Window:
             return f"Not kept yet, only in this window: {self._box.unkept.message}"
         if not self._box.whole:
             return "A line looks as if it holds a password: it is in this window only."
+        if self._box.was_taken:
+            return (
+                "What you typed before was captured or discarded in the console. This is a new one."
+            )
         return None
 
     def _of_others(self) -> str | None:
@@ -804,6 +895,11 @@ class Window:
     def _stop(self, name: str) -> None:
         if (timer := self._timers.pop(name, None)) is not None:
             self._screen.cancel(timer)
+
+
+def _begun(sentence: str) -> str:
+    """`sentence` as what follows a colon."""
+    return sentence[:1].lower() + sentence[1:].rstrip(".")
 
 
 def _as_words(text: str) -> str:

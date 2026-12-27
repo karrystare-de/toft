@@ -34,9 +34,10 @@ class Thought:
     """One thing that is typed, from its first letter until it is captured. `picked`: the kind that
     its writer chose. `keep`: the words at its line's end that he put back into the title.
 
-    It has an id of its own, by which its draft is found (`of`), in whatever level it is; and each
-    change of it a `number`. So `once` is the same word only for the same text: one that is sent
-    again is found, and one that was changed since is another capture."""
+    It has an id of its own, by which its draft is found (`of`), and each change of it a `number`.
+    `once` is the word that its capture is found by: the console says the same one when it captures
+    that draft (`console/src/screens/inbox/underway.ts`), so it is there once, whoever sends it, and
+    however often. One that is changed after it may be captured gets another id (`window.py`)."""
 
     id: str = field(default_factory=new_id)
     text: str = ""
@@ -46,6 +47,7 @@ class Thought:
     file: File | None = None
     number: int = 0
     typed_at: datetime | None = None  # when it was left, of one from an earlier window
+    undoes: str | None = None  # the run that captured it before, and is to be undone first
 
     @property
     def is_empty(self) -> bool:
@@ -59,7 +61,7 @@ class Thought:
 
     @property
     def once(self) -> str:
-        return f"window-{self.id}-{self.number}"
+        return f"window-{self.id}"
 
     def changed(self, **now: Any) -> Thought:
         return replace(self, number=self.number + 1, **now)
@@ -68,8 +70,8 @@ class Thought:
 @dataclass(frozen=True)
 class Kept:
     """What became of a draft. `whole`: all of its text is in it, and no line was left out for the
-    password that it seems to hold. `ours`: it is this window's still, and nobody else captured or
-    discarded it."""
+    password that it seems to hold. `ours`: nobody else captured or discarded what this window had
+    written before."""
 
     whole: bool = True
     ours: bool = True
@@ -120,11 +122,10 @@ class Toft(Protocol):
         ...
 
     def capture(self, level: str, thought: Thought, *, confirm: bool = False) -> Captured:
-        """Capture it, and drop its draft. It is made the draft first, so that nothing is lost when
-        this process ends here."""
+        """Capture it, and drop its draft. One that is captured already, by its word, is found."""
         ...
 
-    def undo(self, level: str, run_id: str) -> None: ...
+    def undo(self, level: str, captured: Captured) -> None: ...
 
 
 class Asks(Protocol):
@@ -134,6 +135,13 @@ class Asks(Protocol):
     def __call__[T](
         self, work: Callable[[], T], then: Callable[[T], None], failed: Callable[[Why], None]
     ) -> None: ...
+
+
+def is_whole(text: str) -> bool:
+    """Whether a draft of `text` has all of it: no line of it looks as if it holds a password."""
+    from toft.core.descriptions import without_credentials  # not while the window is to show
+
+    return without_credentials(text) == (text, ())
 
 
 def why_not_kept(thought: Thought, whole: bool, unkept: Why | None) -> Why | None:

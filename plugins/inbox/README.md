@@ -72,6 +72,9 @@ Plugin `toft-inbox` (import `toft_inbox`), module `inbox`.
 - **Sent twice, kept once.** A program that got no answer can't know whether the capture was made. Let
   it give each a word of its own (`--once`, a UUID say) and send it again: the same word finds the
   first capture (`already` in the report) and makes no second one. toft knows the last 1,000 words.
+- **A file that is in the library's trash comes back.** An undo puts a file there. Captured again it is
+  the same file, waits in the Inbox, and has the text you typed this time. When it can't come back
+  (another file has its title by now), the capture says so and leaves it there.
 - **What it is about** (`--about`) is linked with `related_to`. When that is gone, the capture is kept
   all the same, with the warning `NOT_LINKED`.
 - **Sorting** gives a capture its place and takes it out of the Inbox, one or a hundred at once:

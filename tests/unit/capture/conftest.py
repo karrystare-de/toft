@@ -95,6 +95,8 @@ class FakeToft:
     line: Line = Line()
     kept: Kept = Kept()
     report: dict[str, Any] = field(default_factory=dict)
+    warnings: tuple[str, ...] = ()
+    undone: list[tuple[str, str]] = field(default_factory=list)
 
     def _call(self, name: str, level: str) -> None:
         self.did.append((name, level))
@@ -131,10 +133,11 @@ class FakeToft:
         self.drafts.setdefault(level, {}).pop(thought.id, None)
         name = thought.file.name if thought.file else thought.text
         report = {"kind": thought.kind, "name": name, "added": True, "id": "1"} | self.report
-        return Captured(report, run_id="run1")
+        return Captured(report, "run1" if report["added"] else None, self.warnings)
 
-    def undo(self, level: str, run_id: str) -> None:
+    def undo(self, level: str, captured: Captured) -> None:
         self._call("undo", level)
+        self.undone.append((level, captured.report["name"]))
 
     def texts(self, level: str) -> list[str]:
         """What the drafts of a level say."""

@@ -5,16 +5,17 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Iterator
+from dataclasses import replace
 
 import pytest
 
-from toft.capture.thoughts import File, Thought
+from toft.capture.thoughts import File, Thought, new_id
 from toft.capture.work import Home, Worker
 from toft.core.errors import HandlerError
 from toft.core.tenant import last_worked, toft_home
 from toft.session import Session
 
-from .conftest import refused, tenant
+from .conftest import Desk, refused, tenant
 
 LOOKS_SECRET = "password=" + "Hunter2" * 3
 
@@ -55,14 +56,31 @@ def test_the_same_one_sent_again_is_there_once_and_one_that_was_changed_is_anoth
     first, again = home.capture("acme", thought), home.capture("acme", thought)
     assert first.report["id"] == again.report["id"] and again.report["already"]
     assert not again.was_there
-    home.capture("acme", thought.changed(text="Call Anna and Bo"))
+    home.capture("acme", replace(thought, id=new_id(), text="Call Anna and Bo"))
     assert sorted(name for _, name in waiting()) == ["Call Anna", "Call Anna and Bo"]
 
 
 def test_an_undo_takes_it_away_again(home):
     captured = home.capture("acme", Thought(text="Call Anna", number=1))
-    home.undo("acme", captured.run_id)
+    home.undo("acme", captured)
     assert waiting() == []
+
+
+@pytest.mark.parametrize("kind", ["note", "task"])
+def test_an_undo_of_what_is_undone_already_is_done(home, kind):
+    captured = home.capture("acme", Thought(text="Call Anna", picked=kind, number=1))
+    home.undo("acme", captured)
+    home.undo("acme", captured)
+
+
+def test_an_undo_of_what_was_changed_since_is_refused(home):
+    captured = home.capture("acme", Thought(text="Call Anna", number=1))
+    with Session("acme", record=False) as session:
+        asked = {"doc": captured.report["id"], "to": "Call Bo"}
+        session.dispatch("docs.rename", **asked).raise_for_error()
+    with pytest.raises(HandlerError) as error:
+        home.undo("acme", captured)
+    assert error.value.code == "CHANGED_SINCE"
 
 
 def test_what_is_typed_is_a_draft_that_the_console_lists_as_not_captured(home):
@@ -79,7 +97,7 @@ def test_the_next_window_finds_it_and_goes_on_from_it(home):
     (left,) = home.left("acme")
     assert (left.id, left.text, left.picked) == (thought.id, "Call Anna", "idea")
     assert left.typed_at is not None
-    on = left.changed(text="Call Anna and Bo")
+    on = left.changed(text="Call Anna and Bo")  # the window has it as another by then
     assert home.keep("acme", on).ours
     assert [one["texts"]["text"] for one in drafts()] == ["Call Anna and Bo"]
     home.keep("acme", on.changed(text=""))
@@ -96,14 +114,40 @@ def test_one_that_was_captured_just_as_its_window_ended_is_not_captured_twice(ho
     assert (waiting(), drafts()) == ([("document", "Call Anna")], [])
 
 
-def test_a_draft_goes_along_to_another_level_and_back(home):
-    thought = Thought(text="Call Anna", number=2)
+@pytest.mark.parametrize("does", ["captures", "discards"])
+def test_a_draft_that_the_console_takes_is_no_longer_the_windows(home, does):
+    thought = Thought(text="Call Anna", number=1)
+    assert home.keep("acme", thought).ours
+    assert home.keep("acme", thought.changed(text="Call Anna on")).ours
+    with Session("acme", record=False) as session:  # as `console.screens.drafts.Saves` does it
+        place = {"save": "inbox.capture", "of": f"sent:window-{thought.id}"}
+        now = session.read("artifacts.typed", **place).raise_for_error().report
+        if does == "captures":
+            given = {"text": now["texts"]["text"], "once": f"window-{thought.id}"}
+            session.dispatch("inbox.capture", **given).raise_for_error()
+        page = {"base": now["edit"], "writer": "a-page", "number": 3}
+        session.dispatch("artifacts.draft", **place, **page).raise_for_error()
+    assert not home.keep("acme", replace(thought, text="Call Anna on Monday", number=3)).ours
+
+
+def test_one_that_the_console_captured_too_is_there_once(home):
+    thought = Thought(text="Call Anna", number=1)
     home.keep("acme", thought)
-    for before, now in (("acme", "personal"), ("personal", "acme")):
-        thought = thought.changed().changed()  # as the window counts it
-        assert home.keep(now, thought).ours
-        home.drop(before, thought)
-        assert (len(drafts(now)), drafts(before)) == (1, [])
+    with Session("acme", record=False) as session:
+        once = f"window-{thought.id}"
+        session.dispatch("inbox.capture", text="Call Anna", once=once).raise_for_error()
+    assert home.capture("acme", thought).report["already"]
+    assert waiting() == [("document", "Call Anna")]
+
+
+@pytest.mark.parametrize("kind", ["note", "task"])
+def test_one_that_was_undone_in_the_console_since_is_captured_again(home, kind):
+    thought = Thought(text="Call Anna", picked=kind, number=1)
+    first = home.capture("acme", thought)
+    home.undo("acme", first)
+    again = home.capture("acme", thought)
+    assert "already" not in again.report and again.report["id"] != first.report["id"]
+    assert [name for _, name in waiting()] == ["Call Anna"]
 
 
 def test_a_line_that_seems_to_hold_a_password_is_in_no_draft(home):
@@ -144,6 +188,19 @@ def test_a_picture_and_a_file_are_in_the_library(home, tmp_path):
     assert path.exists()
     again = home.capture("acme", Thought(file=of_disk, number=1))
     assert again.was_there and again.run_id is None
+    assert "the same file is in the library already" in again.warnings[0]
+
+
+def test_a_picture_that_was_undone_is_captured_again(home):
+    picture = File("2026-12-24 14.05.png", 3, is_picture=True, data=b"png")
+    thought = Thought(text="The lock tree", file=picture, number=1)
+    home.undo("acme", home.capture("acme", thought))
+    assert waiting() == []
+    for again in (thought, replace(thought, id=new_id())):  # sent again, or put in anew
+        captured = home.capture("acme", again)
+        assert not captured.was_there and captured.warnings == ()
+        assert [name for _, name in waiting()] == ["2026-12-24 14.05.png"]
+        home.undo("acme", captured)
 
 
 def test_a_file_gets_the_name_that_it_was_given_in_the_window(home, tmp_path):
@@ -163,6 +220,57 @@ def test_a_level_that_something_was_captured_to_is_the_last_worked_in(home):
     assert last_worked(toft_home()) == ()
     home.capture("personal", Thought(text="Call Anna", number=1))
     assert last_worked(toft_home()) == ("personal",)
+
+
+# -- ended at any moment -------------------------------------------------------------------------
+
+
+def desk_of(home: Home) -> Desk:
+    """A window without a screen, for which toft works as it does for a real one."""
+    desk = Desk(home, next(one for one in home.levels() if one.name == "acme"))
+    desk.answer()
+    return desk
+
+
+def times_there(text: str) -> int:
+    """How often it was captured, and is there."""
+    with Session("acme", record=False) as session:
+        log = str(session.read("docs.daily_show").report)  # none says so
+    return [name for _, name in waiting()].count(text) + log.count(text)
+
+
+@pytest.mark.parametrize("kind", ["note", "task", "log"])
+@pytest.mark.parametrize("does", ["saves", "undoes"])
+def test_whenever_the_process_is_ended_the_thought_is_captured_or_there_to_capture(kind, does):
+    """Between any two things that toft does for the window. Captured again by the next window, it
+    is there once."""
+    tenant("create", "acme")
+    for steps in range(10):
+        text, home = f"Call Anna {steps}{kind}", Home(toft_home())
+        desk = desk_of(home)
+        desk.window.pick_kind(kind)
+        desk.type(text)
+        desk.wait(1100)  # until then it is in the window alone
+        desk.window.save()
+        if does == "undoes":
+            desk.answer()
+            assert times_there(text) == 1
+            desk.window.undo()
+        desk.answer(steps)
+        is_over = not desk.asked
+        home.close()  # and nothing after it: the process is gone
+
+        home = Home(toft_home())
+        again = desk_of(home)
+        if again.screen.text:
+            assert again.screen.text == text
+            again.window.save()
+            again.answer()
+        assert (times_there(text), drafts()) == (1, [])
+        home.close()
+        if is_over:
+            return
+    pytest.fail("the window never came to an end")
 
 
 # -- the thread ----------------------------------------------------------------------------------

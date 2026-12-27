@@ -5,7 +5,8 @@ takes a second or two, in which the window shows and is typed in already.
 **It saves by the console's own operation**, `inbox.capture`, and keeps what is typed as the draft
 of that operation, as a page's capture on its way is kept (`sent:` and the thought's own word,
 `toft.console.screens.inbox`). So the console lists one that was never captured, whatever became of
-this window."""
+this window. Whoever captures it says the same word for it (`Thought.once`), so it is there
+once."""
 
 from __future__ import annotations
 
@@ -13,12 +14,13 @@ import contextlib
 import queue
 import threading
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from toft.capture.levels import Level, levels_of, why
-from toft.capture.thoughts import Captured, Kept, Line, Thought, Toft
+from toft.capture.thoughts import Captured, Kept, Line, Thought, Toft, new_id
 from toft.capture.words import Kind, Why
 from toft.core.errors import HandlerError
 from toft.core.tenant import read_tenants, tenant_not_found, worked_in
@@ -37,6 +39,8 @@ class Home:
     def __init__(self, home: Path) -> None:
         self._home = home
         self._sessions: dict[str, Session] = {}
+        # how often the draft of a thought was changed when it was looked at last, by whomever
+        self._edits: dict[tuple[str, str], int] = {}
 
     def levels(self) -> list[Level]:
         return levels_of(self._home)
@@ -52,13 +56,16 @@ class Home:
             picked = None if thought.kind == "file" else thought.picked
             given = {"kind": picked, "keep": list(thought.keep), "read_on": thought.read_on}
             texts = {"text": thought.text} | {name: said for name, said in given.items() if said}
+        before = self._edits.get((level, thought.id))
         try:
             report = self._draft(level, thought, thought.number, texts)
         except HandlerError as exc:
             if exc.code != "DRAFT_STALE":
                 raise
             return Kept(ours=False)
-        return Kept(whole=report["left_out"] is None, ours=report["kept"])
+        # whoever captures or discards it changes its draft, and leaves the place free
+        ours = report["kept"] and (before is None or report["edit"] <= before + 1)
+        return Kept(whole=report["left_out"] is None, ours=ours)
 
     def drop(self, level: str, thought: Thought) -> None:
         # what stays there, in a level that was archived meanwhile say, is found again as left
@@ -76,21 +83,22 @@ class Home:
     def _thought(self, level: str, draft: dict[str, Any]) -> Thought:
         texts = draft["texts"]
         now = self._read(level, "artifacts.typed", save=CAPTURE, of=draft["of"])
+        id_ = draft["of"].removeprefix(OURS)
+        self._edits[level, id_] = now["edit"]
         return Thought(
-            id=draft["of"].removeprefix(OURS),
+            id=id_,
             text=texts["text"],
             picked=texts.get("kind"),
             keep=tuple(texts.get("keep", ())),
             read_on=texts.get("read_on"),
-            # the same one: so a text that was captured just as its window ended is found again
             number=now["number"] or 1,
             typed_at=datetime.fromisoformat(draft["typed_at"]).astimezone().replace(tzinfo=None),
+            undoes=now["run_id"],
         )
 
     def capture(self, level: str, thought: Thought, *, confirm: bool = False) -> Captured:
-        # a text that is too long for a draft may be captured all the same: that says what is wrong
-        with contextlib.suppress(HandlerError):
-            self.keep(level, thought)
+        if thought.undoes is not None:  # its window ended as it undid that, or before
+            self._undo_first(level, thought.undoes)
         file, text = thought.file, thought.text.strip()
         given: dict[str, Any] = {"once": thought.once}
         if file is None:
@@ -109,13 +117,43 @@ class Home:
         captured = Captured(
             report, report.get("undo"), tuple(warning.message for warning in done.warnings)
         )
+        if report.get("already") and self._is_gone(level, captured):
+            # it was captured in the console, and undone there: here it is asked for again
+            self.drop(level, thought)
+            return self.capture(level, replace(thought, id=new_id()), confirm=confirm)
         if not captured.was_there:
             self.drop(level, thought)
             worked_in(self._home, level)
         return captured
 
-    def undo(self, level: str, run_id: str) -> None:
+    def undo(self, level: str, captured: Captured) -> None:
+        try:
+            self._undo(level, str(captured.run_id))
+        except HandlerError:
+            if not self._is_gone(level, captured):  # it is what was asked for, whoever did it
+                raise
+
+    def _undo(self, level: str, run_id: str) -> None:
         self._session(level).dispatch("inbox.undo", run_id=run_id).raise_for_error()
+
+    def _undo_first(self, level: str, run_id: str) -> None:
+        """Undo a capture whose undo this home may have seen begun, and not done."""
+        try:
+            self._undo(level, run_id)
+        except HandlerError as exc:  # it was done, or the capture was changed since: that stays
+            if exc.code not in ("CHANGE_NOT_FOUND", "CHANGED_SINCE"):
+                raise
+
+    def _is_gone(self, level: str, captured: Captured) -> bool:
+        """Whether a capture is not there any more, or in the trash. A day's log is there whichever
+        of its lines are."""
+        if captured.report.get("kind") == "log":
+            return False
+        try:
+            found = self._read(level, "artifacts.get", id=captured.report["id"])
+        except HandlerError as exc:
+            return exc.code == "ARTIFACT_NOT_FOUND"
+        return found["archived_because"] == "gone"
 
     def close(self) -> None:
         for session in self._sessions.values():
@@ -127,10 +165,14 @@ class Home:
     ) -> dict[str, Any]:
         of = f"{OURS}{thought.id}"
         writing = {"writer": of.removeprefix("sent:"), "number": number}
+        if texts is not None:
+            writing["run_id"] = thought.undoes
         done = self._session(level).dispatch(
             "artifacts.draft", save=CAPTURE, of=of, texts=texts, **writing
         )
-        return done.raise_for_error().report
+        report = done.raise_for_error().report
+        self._edits[level, thought.id] = report["edit"]
+        return report
 
     def _read(self, level: str, operation: str, **params: Any) -> dict[str, Any]:
         return self._session(level).read(operation, **params).raise_for_error().report

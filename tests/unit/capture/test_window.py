@@ -22,6 +22,19 @@ from .conftest import (
 PICTURE = File("2026-12-24 14.05.png", 2048, is_picture=True, data=b"png")
 
 
+def saved(desk: Desk, text: str) -> None:
+    desk.type(text)
+    desk.window.save()
+    desk.answer()
+
+
+def until_captured(desk: Desk, many: int) -> None:
+    """The window knows of so many, and the rest is on its way."""
+    while len(desk.toft.captured) < many:
+        assert desk.asked
+        desk.answer(1)
+
+
 # -- capture -------------------------------------------------------------------------------------
 
 
@@ -84,6 +97,123 @@ def test_undo_takes_it_back_and_the_text_is_in_the_box_again(desk):
     desk.answer()
     first, second = (one.once for _, one in desk.toft.captured)
     assert first != second
+
+
+def test_its_text_is_a_draft_before_it_is_undone(desk):
+    saved(desk, "Call Anna")
+    desk.toft.did.clear()
+    desk.window.undo()
+    desk.answer(1)
+    assert desk.toft.did == [("keep", "acme")] and desk.toft.texts("acme") == ["Call Anna"]
+    assert desk.view.saved.soon == "It is being taken back…"
+    desk.answer(1)
+    assert desk.toft.did[-1] == ("undo", "acme")
+
+
+@pytest.mark.parametrize("answered", [0, 1, 2, 3])
+def test_esc_after_ctrl_z_loses_nothing_however_far_that_is(desk, answered):
+    saved(desk, "Call Anna")
+    desk.window.undo()
+    desk.answer(answered)
+    desk.window.close()
+    assert not desk.screen.visible
+    desk.answer()
+    assert desk.screen.ended and not desk.screen.visible
+    assert ("undo", "acme") in desk.toft.did
+    again = Desk(desk.toft)
+    again.answer()
+    assert again.screen.text == "Call Anna" and again.window.thought.undoes is None
+
+
+def test_esc_after_ctrl_z_says_first_what_no_draft_can_have(desk):
+    desk.window.take([PICTURE])
+    desk.window.save()
+    desk.answer()
+    desk.window.undo()
+    desk.window.close()  # it is in this window alone, and not in its box yet
+    assert desk.screen.visible and "the picture is not kept" in desk.view.wrong.message
+    desk.answer()
+    assert desk.view.file == PICTURE
+
+
+def test_an_undo_that_is_refused_after_esc_comes_back_to_say_so(desk):
+    saved(desk, "Call Anna")
+    desk.toft.refuses["undo"] = refused("CHANGED_SINCE", "it was changed since")
+    desk.window.undo()
+    desk.window.close()
+    desk.answer()
+    assert (desk.screen.visible, desk.view.wrong.message) == (True, "it was changed since")
+    assert desk.toft.texts("acme") == []  # it is captured still
+    desk.window.close()
+    desk.answer()
+    assert desk.screen.ended
+
+
+def test_ctrl_z_while_one_is_saved_is_about_that_one(desk):
+    desk.window.toggle_stays_open()
+    saved(desk, "One")
+    desk.wait(2000)
+    desk.type("Two")
+    desk.window.save()
+    assert desk.window.undo() and desk.window.undo()
+    assert desk.view.saved.said == "Saving to acme…"
+    assert desk.view.saved.soon == "It is taken back as soon as it is there."
+    desk.answer()
+    assert (desk.screen.text, desk.view.saved) == ("Two", None)
+    assert desk.toft.undone == [("acme", "Two")]
+
+
+def test_ctrl_z_is_never_about_one_that_does_not_show(desk):
+    for text in ("One", "Two"):
+        desk.type(text)
+        desk.window.save()
+    until_captured(desk, 1)
+    assert (desk.view.saved.said, desk.view.can_undo) == ("Saving to acme…", False)
+    desk.window.undo()
+    desk.answer()
+    assert desk.toft.undone == [("acme", "Two")]
+
+
+def test_one_that_is_refused_is_not_taken_back_when_it_is_captured_later(desk):
+    desk.toft.refuses["capture"] = refused("TITLE_TAKEN")
+    desk.type("One")
+    desk.window.save()
+    desk.window.undo()
+    desk.answer()
+    assert (desk.screen.text, desk.view.wrong.code) == ("One", "TITLE_TAKEN")
+    del desk.toft.refuses["capture"]
+    desk.window.save()
+    desk.answer()
+    assert desk.view.saved.said == "Saved to acme’s Inbox" and not desk.toft.undone
+
+
+def test_one_that_was_captured_already_says_so_and_has_no_undo_here(desk):
+    desk.toft.report = {"already": True, "added": False}
+    saved(desk, "One")
+    assert desk.view.saved.what == "Note: One. It was captured already, and is there once"
+    assert not desk.view.saved.can_undo
+
+
+def test_what_is_typed_while_one_is_taken_back_stays(desk):
+    saved(desk, "One")
+    desk.window.undo()
+    desk.type("Two")
+    assert desk.view.told == "The one before is being taken back."
+    desk.answer()
+    assert (desk.screen.text, desk.view.others) == ("Two", "Not captured: “One”")
+
+
+def test_what_toft_says_of_one_is_said_when_the_next_is_on_its_way_already(desk):
+    desk.toft.warnings = ("another has that title",)
+    desk.type("One")
+    desk.window.save()
+    desk.type("Two")
+    desk.window.save()
+    until_captured(desk, 1)
+    desk.toft.warnings = ()
+    desk.wait(10_000)
+    assert desk.screen.visible  # until it is read
+    assert desk.view.saved.warnings == ("Note: One: another has that title",)
 
 
 def test_an_undo_that_fails_says_why_and_the_window_stays(desk):
@@ -169,11 +299,14 @@ def test_a_large_file_is_captured_once_its_reader_says_so(desk):
 
 def test_a_file_that_the_library_has_captures_nothing_and_its_text_stays(desk):
     desk.toft.report = {"added": False}
+    desk.toft.warnings = ("it is in the library's trash", "another has its title")
     desk.window.take([PICTURE])
     desk.window.save()
     desk.answer()
     assert desk.view.saved.said == "Nothing was captured" and not desk.view.saved.can_undo
-    desk.wait(500)
+    assert desk.view.saved.warnings == ("it is in the library's trash. another has its title.",)
+    desk.wait(60_000)
+    assert desk.screen.visible  # until it is read
     desk.window.take([PICTURE])
     desk.type("The lock tree")
     desk.window.save()
@@ -374,6 +507,17 @@ def test_a_draft_is_tried_again_by_itself(desk):
     assert desk.toft.texts("acme") == ["Call Anna"] and desk.view.note is None
 
 
+@pytest.mark.parametrize("wait", [0, 500])
+def test_esc_before_the_draft_is_written_says_what_it_will_leave_out(desk, wait):
+    desk.type(f"Call Anna\npassword={'Hunter2' * 3}\nabout the lock")
+    desk.wait(wait)
+    desk.window.close()
+    assert desk.screen.visible and desk.view.wrong.code == "SECRET_IN_TEXT"
+    desk.window.close()
+    desk.answer()
+    assert desk.screen.ended
+
+
 @pytest.mark.parametrize("why", ["password", "picture"])
 def test_esc_says_first_what_is_not_kept(desk, why):
     if why == "password":
@@ -405,8 +549,54 @@ def test_a_draft_that_somebody_else_took_is_written_as_one_of_its_own(desk):
     desk.wait(1100)
     desk.toft.kept = Kept()
     assert desk.window.thought.id != before
+    assert "This is a new one" in desk.view.note
     desk.wait(1100)
-    assert desk.toft.drafts["acme"][desk.window.thought.id].text == "Call Anna"
+    assert list(desk.toft.drafts["acme"]) == [desk.window.thought.id]  # and that one's is gone
+
+
+def test_one_taken_elsewhere_as_it_is_sent_is_captured_with_what_was_typed_since(desk):
+    desk.type("Call Anna")
+    desk.wait(1100)
+    taken = desk.window.thought.once  # the console captures it
+    desk.toft.kept = Kept(ours=False)
+    desk.type("Call Anna and Bo")
+    desk.window.save()
+    desk.answer(1)
+    desk.toft.kept = Kept()
+    desk.answer()
+    ((_, captured),) = desk.toft.captured
+    assert captured.text == "Call Anna and Bo" and captured.once != taken
+    assert desk.toft.texts("acme") == []
+
+
+@pytest.mark.parametrize("change", ["", " and Bo"])
+def test_one_from_an_earlier_window_is_the_same_until_it_is_changed(toft, change):
+    left = Thought(id="a", text="Call Anna", number=3)
+    toft.drafts["acme"] = {"a": left}
+    desk = Desk(toft)
+    desk.answer()
+    desk.type(f"Call Anna{change}")
+    desk.window.save()
+    desk.answer()
+    ((_, captured),) = toft.captured
+    assert (captured.once == left.once) is not change
+    assert toft.texts("acme") == []
+
+
+def test_one_that_was_refused_is_another_once_it_is_changed(desk):
+    desk.toft.refuses["capture"] = refused("CATALOG_BUSY")  # it may be captured all the same
+    desk.type("Call Anna")
+    desk.window.save()
+    desk.answer()
+    first = desk.window.thought.once
+    desk.window.save()
+    desk.answer()
+    assert desk.window.thought.once == first
+    del desk.toft.refuses["capture"]
+    desk.type("Call Bo")
+    desk.window.save()
+    desk.answer()
+    assert desk.toft.captured[-1][1].once != first and desk.toft.texts("acme") == []
 
 
 def test_the_window_waits_for_what_is_sent_and_comes_back_when_it_is_refused(desk):
