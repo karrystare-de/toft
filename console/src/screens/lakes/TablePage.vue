@@ -2,7 +2,7 @@
 // One table of a lake: whether its rows can be used, its note, its columns, its contract, its
 // history and its rows. Personal's is read-only in a tenant, and has its jobs in Personal.
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -20,6 +20,7 @@ import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import MakeTask from '../inbox/MakeTask.vue'
 import { useVisit } from '../artifacts/visit'
+import { carry } from '../queries/carried'
 import ColumnsTab from './ColumnsTab.vue'
 import ContractTab from './ContractTab.vue'
 import { useLast } from './facts'
@@ -28,7 +29,8 @@ import { endOf, useJob } from './jobs'
 import NoteBox from './NoteBox.vue'
 import OtherNote from './OtherNote.vue'
 import RowsTab from './RowsTab.vue'
-import type { Table } from './shapes'
+import type { SameTable, Table } from './shapes'
+import { inSql, whyNoSql } from './statement'
 import TableSide from './TableSide.vue'
 import { labelOf as wordOf, trustOf } from './trust'
 import TrustCard from './TrustCard.vue'
@@ -43,10 +45,13 @@ const fixed = computed(() =>
 
 const page = shallowRef<Table | null>(null)
 useKept('table', page)
-const { failure, now } = usePoll<Table | { same: true }>({
+const { failure, now } = usePoll<Table | SameTable>({
   // with its mark, a table that is as it was is not read again: a long log takes long to read
   ask: (signal) => get(inLevel(props.level, 'lakes', 'table', props.name), { mark: page.value?.mark }, signal),
-  got: (answer) => { if (!('same' in answer)) page.value = answer },
+  got(answer) {
+    if (!('same' in answer)) page.value = answer
+    else if (page.value && `${answer.archived_lakes}` !== `${page.value.archived_lakes}`) page.value = { ...page.value, archived_lakes: answer.archived_lakes }
+  },
   every: () => 10_000,
   own: 'failure',
 })
@@ -123,6 +128,9 @@ async function copyName(): Promise<void> {
   const [text, what] = theirs.value ? [readInTenant(bare(props.name)), 'the call'] : [props.name, 'the name']
   if (await attempt(() => copyText(text, what))) tell(`Copied ${visible(text)}.`)
 }
+const router = useRouter()
+const noSql = computed(() => (theirs.value ? `A statement here reads the lakes of ${levelName.value}, and none of Personal’s: open the table in Personal` : table.value && whyNoSql(table.value)))
+const queryIt = () => carry(router, props.level, { sql: `select * from ${inSql(props.name)}`, from: props.name, runs: false })
 const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), computed(() => bare(props.name).split('.').slice(1).join('.'))]
 </script>
 
@@ -156,6 +164,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
           <NoteBox :level="level" :table="table" :fixed="fixed" :then="noted" />
           <OtherNote :id="table.delta_id" :level="level" :name="name" />
         </div>
+        <KeyButton act="queryIt" :aria-label="theirs ? undefined : 'Query it in SQL'" :unavailable="noSql" @press="queryIt">Query it</KeyButton>
         <KeyButton act="copyCall" @press="copyName">{{ theirs ? 'Copy the call that reads it' : 'Copy name' }}</KeyButton>
         <MakeTask v-if="artifactId" :level="level" :about="{ id: artifactId, what: 'table', name }" />
       </div>

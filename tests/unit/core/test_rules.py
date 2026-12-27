@@ -28,6 +28,8 @@ from toft.core.rules import (
     json_safe,
     load_rules,
     parse_rules_toml,
+    refuse_not_finite,
+    statement,
     verdict,
 )
 
@@ -425,6 +427,85 @@ def _run(rules, con=None, **kw):
     return evaluate(con, "v", load_rules(rules), NOW, **kw), con
 
 
+def _statement(rule, con=None, **kw):
+    con = con or FakeConnection()
+    (loaded,) = load_rules([rule])
+    kw = {"rows": 'sales."people@3"', "others": {}, "views": {}} | kw
+    return statement(con, 2, loaded, NOW, **kw), con
+
+
+def test_the_statement_of_a_rule_has_its_values_and_the_table_and_is_only_read():
+    rule = {"type": "accepted_values", "column": "country", "values": ["O'Neil", "VN"]}
+    sql, con = _statement(rule)
+    assert 'sales."people@3"' in sql and "'O''Neil'" in sql and "?" not in sql
+    assert con.sqls == ['DESCRIBE SELECT * FROM sales."people@3"', f"DESCRIBE {sql}"]
+    assert all(params == () for _, params in con.calls)
+    to = {"type": "relationship", "column": "country", "to": "ref.codes", "to_column": "code"}
+    assert 'FROM ref."codes"' in _statement(to, others={"ref.codes": 'ref."codes"'})[0]
+
+
+@pytest.mark.parametrize("rule", [ALL_TEN[7], ALL_TEN[8]], ids=["row_count", "columns"])
+def test_a_rule_about_the_table_as_a_whole_has_no_statement(rule):
+    sql, con = _statement(rule)
+    assert sql is None and con.calls == []
+
+
+def test_an_sql_rule_stands_whole_over_a_with_for_what_it_names():
+    own = "SELECT * FROM Data JOIN ref_codes USING (id)"
+    read = [{"type": "BASE_TABLE", "table_name": name} for name in ("Data", "ref_codes")]
+    # one with a schema is another table
+    read.append({"type": "BASE_TABLE", "table_name": "other", "schema_name": "main"})
+    tree = {"error": False, "statements": [{"node": {"type": "SELECT_NODE", "from_table": read}}]}
+    con = FakeConnection()
+    of_con, con.execute = (
+        con.execute,
+        lambda sql, params=(): (
+            FakeCursor([(json.dumps(tree),)], ["json"])
+            if sql == "SELECT json_serialize_sql(?)"
+            else of_con(sql, params)
+        ),
+    )
+    views = {"ref_codes": "SELECT * FROM ref.codes", "other": "SELECT * FROM ref.other"}
+    sql, _ = _statement({"type": "sql", "sql": own}, con, views=views)
+    assert sql == (
+        'WITH data AS (SELECT * FROM sales."people@3"), ref_codes AS (SELECT * FROM ref.codes)\n'
+        f"SELECT * FROM (\n{own}\n)"
+    )
+
+
+def test_a_line_end_that_a_text_box_changes_is_kept_only_where_it_says_nothing():
+    sql, _ = _statement({"type": "sql", "sql": "SELECT *\r\nFROM data\rWHERE id > 1"})
+    assert "SELECT *\nFROM data\nWHERE id > 1" in sql and "\r" not in sql
+    for where in (f"country = '{SENTINEL}\r\n'", f'"{SENTINEL}\r" > 1'):  # a text, or a name
+        with pytest.raises(RuleNotRun) as exc:
+            _statement({"type": "sql", "sql": f"SELECT * FROM data WHERE {where}"})
+        assert exc.value.code == "INVALID_RULES"
+        assert SENTINEL not in f"{exc.value.message}{exc.value.hint}"
+    # a value of the rule's own is written so that no box changes it
+    rule = {"type": "accepted_values", "column": "country", "values": ["a\r\nb"]}
+    assert "E'a\\r\nb'" in _statement(rule)[0]
+
+
+def test_a_statement_that_duckdb_can_not_read_names_the_rule_and_no_value():
+    con = FakeConnection(
+        fail=("DESCRIBE SELECT * FROM (", BinderException(f"Binder Error: {SENTINEL}"))
+    )
+    with pytest.raises(RuleNotRun) as exc:
+        _statement({"type": "sql", "sql": f"SELECT * FROM data WHERE id = '{SENTINEL}'"}, con)
+    assert exc.value.message.startswith("rule 2 (sql): ") and exc.value.rule_is_wrong
+    assert SENTINEL not in f"{exc.value.message}{exc.value.hint}"
+
+
+def test_a_rule_that_holds_more_than_one_select_has_no_statement():
+    """Its text is put between brackets: one that closes them would bring its own statement."""
+    con = FakeConnection(types=("SELECT", "DROP", "SELECT"))
+    own = "SELECT 1); DROP TABLE orders; SELECT * FROM (SELECT 1"
+    with pytest.raises(RuleNotRun) as exc:
+        _statement({"type": "sql", "sql": own}, con)
+    assert exc.value.code == "INVALID_RULES" and "holds 3 statements" in exc.value.message
+    assert not any("DROP" in sql for sql in con.sqls)
+
+
 def test_verdict_shape_and_labels():
     con = FakeConnection(count=2, rows=[(1,), (2,)])
     verdicts, _ = _run(
@@ -759,3 +840,21 @@ def test_a_range_bound_that_is_no_finite_number_is_refused_naming_the_rule(bound
     assert exc.value.code == "INVALID_RULES"
     assert exc.value.message.startswith("rule 2 (range): ") and bound in exc.value.message
     assert "nan" not in exc.value.message.lower() and "inf" not in exc.value.message.lower()
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_a_new_accepted_value_to_keep_that_is_no_finite_number_is_refused(value):
+    """JSON has none, so no job could be given a contract that holds one. A rule that is used at
+    once may, and one that was kept before."""
+    rules = [
+        {"type": "not_null", "column": "a"},
+        {"type": "accepted_values", "column": "a", "values": [1.5, value]},
+    ]
+    assert load_rules(rules) == load_rules(rules, stored=True)
+    with pytest.raises(HandlerError) as exc:
+        refuse_not_finite(rules)
+    assert exc.value.code == "INVALID_RULES"
+    assert exc.value.message.startswith("rule 2 (accepted_values): ")
+    assert "nan" not in exc.value.message.lower() and "inf" not in exc.value.message.lower()
+    assert "values = [1, 2, 'NaN', 'Infinity', '-Infinity']" in (exc.value.hint or "")
+    refuse_not_finite([*rules[:1], {**rules[1], "values": [1.5, "NaN", "Infinity"]}])

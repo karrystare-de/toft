@@ -60,7 +60,7 @@ const said = computed((): [head: string, text: string] => {
   const at = write.value ? startedAt(write.value.started_at) : ''
   switch (trust.value) {
     case 'writing': return ['It is being written now.', `${write.value ? `A write began ${at} ${visible(madeBy(write.value))}. ` : ''}Until it ends you read version ${table.version}. ${wrote.value}`]
-    case 'refused': return [`The last write was refused, ${at}.`, `Its rows broke the contract. ${asBefore.value}`]
+    case 'refused': return [`The last write was refused, ${at}.`, `The rows as it would have left them break the contract. ${asBefore.value}`]
     case 'failed': return [`The last write failed, ${at}.`, asBefore.value]
     case 'broken': return ['Its rows break the contract.', `A check of version ${table.version} found it, ${startedAt(tested.value?.at)}. A check changes nothing: the rows are still there. ${wrote.value}`]
     case 'untested': return ['Not every rule of its contract was tested.', `It could not run on the table: ${brokenBy(false)}. A column that it names may be missing. ${when.value}`]

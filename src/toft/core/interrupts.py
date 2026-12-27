@@ -50,11 +50,15 @@ holds any more; and, once the work has put a hook of its own in place of `_ignor
 comes while that hook runs, or that it does not tell the hook it found.
 
 Python's own `threading` knows none of this. Where the main thread waits for another one, it does
-so with an `UnbrokenEvent`, and it starts one with `start_thread`."""
+so with an `UnbrokenEvent`, and it starts one with `start_thread`.
+
+A signal reaches the main thread alone. What another thread does is told to stop by an event
+(`stopped_by`), for which whatever waits there looks itself (`stop_if_told`)."""
 
 from __future__ import annotations
 
 import _thread
+import contextlib
 import functools
 import itertools
 import operator
@@ -63,6 +67,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
+from contextvars import ContextVar
 from inspect import CO_ASYNC_GENERATOR, CO_COROUTINE, CO_GENERATOR
 from types import CodeType, FrameType
 from typing import Any, NamedTuple, cast
@@ -173,6 +178,30 @@ def start_thread(thread: threading.Thread) -> None:
 def pressed_again() -> bool:
     """Whether a press waits by now for what this code does: a person who wants it over sooner."""
     return bool(_waiting)
+
+
+_told: ContextVar[threading.Event | None] = ContextVar("toft-told-to-stop", default=None)
+
+
+@contextlib.contextmanager
+def stopped_by(told: threading.Event) -> Iterator[None]:
+    """Run the block so that `told`, once another thread sets it, ends what waits in it as a Ctrl-C
+    would, where that looks for it (`stop_if_told`)."""
+    before = _told.set(told)
+    try:
+        yield
+    finally:
+        _told.reset(before)
+
+
+def stop_if_told() -> None:
+    """Raise KeyboardInterrupt once this block's `stopped_by` was set: not in what is `unbroken`,
+    which no Ctrl-C stops either."""
+    told = _told.get()
+    if told is None or not told.is_set():
+        return
+    if not any(at.f_code is _whole.__code__ for at in _stack(sys._getframe())):
+        raise KeyboardInterrupt
 
 
 def say_committed(stop: BaseException, **what: Any) -> None:

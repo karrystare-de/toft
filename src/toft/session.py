@@ -816,10 +816,10 @@ class Session(_Facades):
             self._ended(used)
 
     def interrupt(self) -> None:
-        """End, from another thread, what this session waits for in a runtime, as Ctrl-C does
-        in a terminal (`Dispatcher.interrupt`): a cursor's batch, its opening or its close. For
-        good, so only for a session that is used for one thing and then closed (`close`, which
-        drops the cursors still open)."""
+        """End, from another thread, what this session waits for in a runtime, or in a query over
+        the lakes, as Ctrl-C does in a terminal (`Dispatcher.interrupt`): a cursor's batch, its
+        opening or its close. For good, so only for a session that is used for one thing and then
+        closed (`close`, which drops the cursors still open)."""
         for dispatcher in (self._own, self._reader):
             if dispatcher is not None:
                 dispatcher.interrupt()

@@ -4866,6 +4866,7 @@
         "idle_s": 480.0,
         "error": null,
         "run_id": "01K00000000000000000000070",
+        "read": null,
         "batches": 1,
         "rows": 50,
         "batch": {
@@ -4924,6 +4925,7 @@
         "idle_s": 480.0,
         "error": null,
         "run_id": "01K00000000000000000000070",
+        "read": null,
         "batches": 2,
         "rows": 60,
         "batch": {
@@ -4988,6 +4990,7 @@
           }
         },
         "run_id": "01K00000000000000000000071",
+        "read": null,
         "batches": 0,
         "rows": 0,
         "batch": null,
@@ -5876,6 +5879,7 @@
           "handed_by": null,
           "contract_id": "01K00000000000000000000090",
           "broken": "1:1",
+          "mode": "append",
           "refused": true
         },
         "01K00000000000000000000077/orders": {
@@ -5889,6 +5893,7 @@
           "handed_by": null,
           "contract_id": "01K00000000000000000000089",
           "broken": null,
+          "mode": "append",
           "refused": false
         },
         "01K00000000000000000000077/odd": {
@@ -5902,6 +5907,7 @@
           "handed_by": null,
           "contract_id": null,
           "broken": null,
+          "mode": "append",
           "refused": false
         },
         "01K00000000000000000000077/loose": {
@@ -5915,6 +5921,7 @@
           "handed_by": null,
           "contract_id": null,
           "broken": null,
+          "mode": "append",
           "refused": false
         },
         "01K00000000000000000000077/checked": {
@@ -5928,6 +5935,7 @@
           "handed_by": null,
           "contract_id": null,
           "broken": null,
+          "mode": "append",
           "refused": false
         },
         "01K00000000000000000000077/returns": {
@@ -5941,6 +5949,7 @@
           "handed_by": null,
           "contract_id": null,
           "broken": null,
+          "mode": "append",
           "refused": false
         }
       },
@@ -6008,6 +6017,7 @@
               "type": "unique",
               "name": "one row an order",
               "level": "error",
+              "to": null,
               "holds": "id: no value twice"
             },
             {
@@ -6015,6 +6025,7 @@
               "type": "accepted_values",
               "name": null,
               "level": "error",
+              "to": null,
               "holds": "status is one of open"
             },
             {
@@ -6022,6 +6033,7 @@
               "type": "row_count",
               "name": null,
               "level": "warn",
+              "to": null,
               "holds": "at most 2 rows"
             }
           ],
@@ -6030,6 +6042,7 @@
         "mark": "1.2.3",
         "classification": "confidential",
         "more_columns": 0,
+        "archived_lakes": [],
         "warnings": []
       },
       "sales.customers": {
@@ -6074,6 +6087,7 @@
               "type": "unique",
               "name": "one row an order",
               "level": "error",
+              "to": null,
               "holds": "id: no value twice"
             }
           ],
@@ -6082,6 +6096,7 @@
         "mark": "1.2.3",
         "classification": "confidential",
         "more_columns": 0,
+        "archived_lakes": [],
         "warnings": []
       },
       "sales.loose": {
@@ -6120,6 +6135,7 @@
         "mark": "1.2.3",
         "classification": "confidential",
         "more_columns": 0,
+        "archived_lakes": [],
         "warnings": []
       },
       "sales.odd": {
@@ -6158,6 +6174,7 @@
         "mark": "1.2.3",
         "classification": "confidential",
         "more_columns": 0,
+        "archived_lakes": [],
         "warnings": []
       },
       "sales.orders": {
@@ -6202,6 +6219,7 @@
               "type": "unique",
               "name": "one row an order",
               "level": "error",
+              "to": null,
               "holds": "id: no value twice"
             }
           ],
@@ -6210,6 +6228,7 @@
         "mark": "1.2.3",
         "classification": "confidential",
         "more_columns": 0,
+        "archived_lakes": [],
         "warnings": []
       },
       "sales.returns": {
@@ -6254,6 +6273,7 @@
               "type": "unique",
               "name": "one row an order",
               "level": "error",
+              "to": null,
               "holds": "id: no value twice"
             }
           ],
@@ -6262,6 +6282,7 @@
         "mark": "1.2.3",
         "classification": "confidential",
         "more_columns": 0,
+        "archived_lakes": [],
         "warnings": []
       },
       "personal:mine.budget": {
@@ -6300,6 +6321,7 @@
         "mark": "1.2.3",
         "classification": "internal",
         "more_columns": 0,
+        "archived_lakes": [],
         "warnings": []
       }
     },
@@ -6311,6 +6333,7 @@
           "operation": "WRITE",
           "rows": 1,
           "run_id": "01K00000000000000000000092",
+          "readable": true,
           "maker": {
             "run_id": "01K00000000000000000000092",
             "operation": "dataset.write",
@@ -6322,6 +6345,12 @@
         }
       ],
       "more": true,
+      "warnings": []
+    },
+    "rule_query": {
+      "sql": "SELECT * FROM \"sales\".\"checked@0\" WHERE \"status\" NOT IN ('open')",
+      "version": 0,
+      "others": [],
       "warnings": []
     },
     "links": {
@@ -6730,7 +6759,7 @@
           "kind": "text",
           "required": false,
           "default": null,
-          "help": "One SELECT over every active lake's tables, each a view \"alias\".\"table\" (e.g. SELECT * FROM sales.orders); it reads no file, extension or database, and timestamps come back in UTC. The result is as strict as the strictest active lake. Not with table. Run history keeps it, with any token, password or connection string in it hidden.",
+          "help": "One SELECT over every active lake's tables, each a view \"alias\".\"table\" (e.g. SELECT * FROM sales.orders); an older version is named in quotes, as in sales.\"orders@3\". It reads no file, extension or database, and timestamps come back in UTC. The result is as strict as the strictest active lake. Not with table. Run history keeps it, with any token, password or connection string in it hidden.",
           "choices": [],
           "secret": false,
           "confirm": false,
@@ -19216,6 +19245,7 @@
         "hint": "Pass exactly one SELECT statement (a WITH ... SELECT is one): no ;-joined statements, and nothing that changes, sets, loads or attaches anything. A lake table changes by a write: dataset.write puts rows in it (toft dataset write --help)."
       },
       "run_id": "01K00000000000000000000310",
+      "read": null,
       "batches": 0,
       "rows": 0,
       "batch": null,
