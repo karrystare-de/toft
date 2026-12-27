@@ -949,9 +949,9 @@ A value that begins in main's words and ends in the job's is taken out whole. In
 value stands in is kept in no history or log, not in part either: `orders_<redacted>.csv` beside a
 `to_name` of `orders_{date}.csv` would say which value it was. That holds for each run of the call
 (the plan's `storage.path`, the write) and for what a refusal says (`FILE_EXISTS`), and for the
-folder too (`mark_names`). What the call returns has the names, in its `files` and its errors. One
-name stays in part: a name only the job knew, in what the job itself says of it, which reaches
-main scrubbed as all it sends.
+folder too (`mark_names`), and for what is left of a name in `VALUE_IN_FILE_NAME`. What the call returns has
+the names, in its `files` and its errors. One name stays in part: a name only the job knew, in what
+the job itself says of it, which reaches main scrubbed as all it sends.
 
 Back in main, `apply_result(context, ticket, result)` takes the envelope against the ticket
 main planned, and trusts nothing else:
