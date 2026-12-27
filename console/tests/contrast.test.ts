@@ -3,8 +3,10 @@
 // both looks, as `colours.css` has them.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it } from 'vitest'
 import { type App, createApp, h } from 'vue'
+import { openEditor } from '../src/editor/editor'
 import editorLook from '../src/editor/look.ts?raw'
 import sqlLook from '../src/editor/sql.ts?raw'
 import css from '../src/style.css?raw'
@@ -156,6 +158,52 @@ describe('the names of the colours', () => {
     const ring = rules.find(({ of }) => of === '.button.chip:is([aria-pressed=true], [aria-current=true]) .dot')?.gives.outline
     expect(poor(look, states.map((one) => [one, ring ?? '--ink'] as const), 3)).toEqual([])
     expect(poor(look, ring ? [[ring, '--ink']] : [], 3)).toEqual([])
+  })
+  it('stand apart from what they are on, in the dark about as far as in the light: a ground, an edge, a line that came, a word that was found', () => {
+    /** On what one is seen that is not on a card. */
+    const ON: Record<string, string> = { '--paper': '--ground', '--side': '--ground', '--hover-side': '--side', '--log-found': '--log', '--found-now': '--found', '--line-hover': '--line-strong' }
+    const APART: Record<string, string> = { '--log': 'dark in both, and darker than a card that is dark too' }
+    const names = [...new Set([...given('background'), ...given('border'), ...NAMES.filter((name) => /^--line|-line$/.test(name))])]
+      .filter((name) => valueIn('dark', name).startsWith('#') && !/^--on-|-paper$/.test(name)) // a mark on a dark ground; a paper of its own, which its edge tells (`--bad-line`)
+    expect(names).toEqual(expect.arrayContaining(['--picked', '--tint', '--added', '--removed', '--found', '--same', '--line', '--line-soft', '--line-strong', '--inset', '--hover']))
+    const far = (look: Look, name: string) => between(valueIn(look, name), valueIn(look, ON[name] ?? '--paper')) - 1
+    const near = names.filter((name) => far('light', name) < 0.04 || far('dark', name) < Math.min(0.6 * far('light', name), 0.5))
+    expect(near).toEqual(Object.keys(APART))
+    expect(far('dark', '--log')).toBeGreaterThan(0.15)
+  })
+  it.each(LOOKS)('dim the page under a dialog, and have a sheen of the card’s own colour round a name, in the %s look', (look) => {
+    const clear = (name: string) => {
+      const [, red, green, blue, much] = /^rgb\((\d+) (\d+) (\d+) \/ (\.\d+)\)$/.exec(valueIn(look, name)) ?? []
+      return { colour: `#${[red, green, blue].map((one) => Number(one).toString(16).padStart(2, '0')).join('')}`, much: Number(much) }
+    }
+    const [veil, halo, ground, paper] = [clear('--veil'), clear('--halo'), valueIn(look, '--ground'), valueIn(look, '--paper')]
+    expect(between(paper, faded(veil.colour, ground, veil.much))).toBeGreaterThan(between(paper, ground) + 0.05)
+    expect(brightness(faded(veil.colour, ground, veil.much))).toBeLessThan(brightness(ground) * 0.75)
+    expect([between(paper, halo.colour) < 1.05, halo.much > 0.8]).toEqual([true, true])
+  })
+  it.each(['markdown', 'sql'] as const)('stand over each colour that CodeMirror has by itself, which are for a light page: in an editor for %s', (language) => {
+    /** What it colours that no editor here has, and why. */
+    const APART: Record<string, string> = {
+      '.cm-selectionBackground': 'the browser draws what is picked', '.cm-cursor': 'and the cursor, where a letter goes', '.cm-panels-bottom': 'the panel to find is at the top',
+      '.cm-tooltip-section': 'one tip at a time', '.cm-tooltip-arrow': 'and without an arrow', '.cm-placeholder': 'none has a hint', '.cm-highlightSpace': 'none shows its spaces',
+      '.cm-highlightTab': 'nor its tabs', '.cm-trailingSpace': 'nor those at an end',
+    }
+    const box = document.body.appendChild(document.createElement('div'))
+    const editor = openEditor({ box, text: 'a', name: 'Text', language, readOnly: false, typed: () => undefined, untaken: () => undefined, follow: () => undefined })
+    const view = EditorView.findFromDOM(box.shadowRoot?.querySelector('.cm-content') as HTMLElement)
+    // once more on the page, which has its sheets as a text
+    const plain = new EditorView({ parent: document.body, extensions: view?.state.facet(EditorView.styleModule).map((one) => EditorView.styleModule.of(one)) })
+    const all = [...document.querySelectorAll('style')].map(({ textContent }) => textContent).join('\n')
+    const [, base = '', light = '', ...own] = [...view?.dom.classList ?? []]
+    const parts = [...all.matchAll(/^(\.\S.*?) \{(.*)\}$/gm)].flatMap(([, of = '', body = '']) => of.split(', ').flatMap((one) =>
+      [...body.matchAll(/([\w-]+): ([^;]*);/g)].map(([, what = '', said = '']) => ({ in: one.split(/[ .]/)[1] ?? '', of: one.replace(/^\.[^ .]+/, '').trim(), what, said }))))
+    plain.destroy()
+    editor.close()
+    const has = (where: string, what: string) => parts.some((one) => own.includes(one.in) && `${what}-`.startsWith(`${one.what}-`) && [where, `.cm-panels${where}`].includes(one.of))
+    const theirs = parts.filter((one) => [base, light].includes(one.in) && /#[\da-f]{3}|\b(rgba?\(|black|white|red|silver)/.test(one.said))
+    expect(theirs.length).toBeGreaterThan(20)
+    const bare = theirs.filter(({ of, what }) => !has(of, what) && !Object.keys(APART).some((one) => of.includes(one)))
+    expect(bare.map(({ of, what, said }) => `${of} { ${what}: ${said} }`)).toEqual([])
   })
   it('what is drawn stands on a ground of its own where the computer sets the colours (forced colours): a picture, a diagram, a graph', () => {
     // the computer's ground may be black, and a picture that is drawn on nothing would be gone on it

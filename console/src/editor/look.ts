@@ -145,6 +145,7 @@ export const look = EditorView.theme({
   '.cm-textfield': { height: '28px', margin: '0 !important', padding: '0 8px', border: '1px solid var(--line-strong)', borderRadius: '6px', backgroundColor: 'var(--paper)', font: 'inherit' },
   '.cm-textfield::placeholder': { color: 'var(--muted)', opacity: '1' },
   '.cm-button': { height: '28px', margin: '0 !important', padding: '0 10px', border: '1px solid var(--line-strong)', borderRadius: '6px', backgroundImage: 'none', backgroundColor: 'var(--paper)', color: 'var(--ink)', font: 'inherit', cursor: 'pointer' },
+  '.cm-button:active': { backgroundImage: 'none', backgroundColor: 'var(--inset)' },
   '.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: '4px', margin: '0 !important', fontSize: 'inherit !important' },
   '.cm-search button[name=close]': { width: '24px', height: '24px', top: '8px !important', right: '6px !important', fontSize: '16px' },
   ':is(button, input):focus-visible': { outline: '2px solid var(--accent)', outlineOffset: '1px' },
