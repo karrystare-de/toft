@@ -459,6 +459,11 @@ class Handler(ABC):
     # on for a main that was killed: the first one stays. A report with `tell_again` true asks for
     # that, as a part of it could not be written now
     ends_with: ClassVar[str | None] = None
+    # True: what it warns of is a warning of the call whose handler dispatched it too, whatever that
+    # one does with the result, and also when it then fails. For what is asked for its value alone,
+    # so that nobody has to hand its warnings on: a folder of `storage.path`, whose first use makes
+    # a scope
+    warns_caller: ClassVar[bool] = False
     # False only for the tenant commands, which run on a Dispatcher without a tenant
     needs_tenant: ClassVar[bool] = True
     # False: it changes another level and never the tenant it runs in (promote), so an archived

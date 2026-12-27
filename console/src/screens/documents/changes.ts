@@ -1,7 +1,7 @@
 // The changes a page makes of documents and of library files: each a run of its own, one at a time,
 // with a notice and its Undo.
 import { type Failure, inLevel, post } from '../../api'
-import { butFor, useInTurn, useOneAtATime } from '../../changes'
+import { butFor, useOneAtATime } from '../../changes'
 import { attempt, changed, tell } from '../../notices'
 import { takenBack, type Told, type Undo } from '../../undos'
 import { flushed } from './keeper'
@@ -30,18 +30,16 @@ interface How {
   known?: readonly string[]
 }
 type Within = <T>(make: () => Promise<T>) => Promise<T>
+type Asked<T> = [id: string, step: Step, said: (answer: T) => Said, how?: How]
 
 /** `then` shows what there is after each change; `rewriting` has those in it that rewrite. `of`:
  * library files, in place of documents. */
 export function useDocumentChanges(level: () => string, then: () => Promise<unknown>, rewriting: Within = (make) => make(), of: 'documents' | 'library' = 'documents') {
-  const { alone, making } = useOneAtATime()
-  const queued = useInTurn()
-  /** Do one of `id`, after the one that is being made; `said` tells what was done, from its answer.
-   * True when it was done. */
-  function inTurn<T>(id: string, [what, given]: Step, said: (answer: T) => Said, { first, rewrites, refused, known = [] }: How = {}): Promise<boolean> {
+  const { alone, aloneOf, inTurn: queued, making, makingOf } = useOneAtATime()
+  function ready<T>([id, [what, given], said, { first, rewrites, refused, known = [] } = {}]: Asked<T>): () => Promise<boolean> {
     const there = level() // where it was made, wherever the reader is by the time of an undo
     const within: Within = rewrites ? rewriting : (make) => make()
-    return queued(() => within(async () => {
+    return () => within(async () => {
       let answer: (T & Told) | undefined
       const done = await attempt(async () => {
         await first?.()
@@ -56,10 +54,15 @@ export function useDocumentChanges(level: () => string, then: () => Promise<unkn
       // one that was refused at its field changed nothing: its reader may go on while the page looks again
       if (done || !refused) await looked
       return done
-    }))
+    })
   }
+  /** Do one of `id`, after the one that is being made; `said` tells what was done, from its answer.
+   * True when it was done. */
+  const inTurn = <T>(...asked: Asked<T>): Promise<boolean> => queued(ready(asked))
   /** The same, but a press while one is made is none (`making` says why). */
-  const change = async <T>(...asked: Parameters<typeof inTurn<T>>): Promise<boolean> =>
-    await alone(() => inTurn<T>(...asked), (done) => done || !asked[3]?.refused) ?? false
-  return { change, inTurn, making }
+  const change = async <T>(...asked: Asked<T>): Promise<boolean> =>
+    await alone(ready(asked), (done) => done || !asked[3]?.refused) ?? false
+  /** The same in a list, where only a second press on the same `id` is none (`makingOf`). */
+  const changeOf = async <T>(...asked: Asked<T>): Promise<boolean> => await aloneOf(asked[0], ready(asked)) ?? false
+  return { change, changeOf, inTurn, making, makingOf }
 }

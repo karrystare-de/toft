@@ -272,6 +272,28 @@ describe('a change', () => {
     expect(did(page)).toEqual([[`links/${mine?.link_id}/unlink`, {}]])
     expect(document.activeElement).toBe(card(page, 'Links')) // its button went with it
   })
+  it.each(['link', 'tag'])('takes no focus from its reader, who is at the next one by then: a %s', async (what) => {
+    const [mine] = linked.links.filter((link) => link.name === 'raw')
+    const now = { links: ['first', 'second'].map((name) => ({ ...mine, name, link_id: name })), tags: ['first', 'second'] }
+    let done = () => {}
+    const slowly = () => new Promise((give) => { done = () => {
+      now[what === 'link' ? 'links' : 'tags'].splice(0, 1)
+      give({ ...REAL.changed })
+    } })
+    const page = await show({
+      [AT]: () => ({ ...linked, links: now.links, artifact: { ...linked.artifact, tags: now.tags } }),
+      [`POST ${LEVEL}/links/first/unlink`]: slowly, [`POST ${AT}/untag`]: slowly,
+    })
+    const crossOf = (name: string) => (what === 'link' ? page.the('.link button', name) : page.button(`Remove the tag ${name}`))
+    crossOf('first').focus()
+    await page.click(crossOf('first'))
+    const next = crossOf('second')
+    next.focus()
+    done()
+    await settled()
+    expect(page.all(what === 'link' ? '.link' : 'main .tag').map((one) => one.textContent).join()).not.toContain('first')
+    expect(document.activeElement).toBe(next)
+  })
   const press: [string, string, (page: Page) => Promise<void>][] = [
     ['Delete', 'status', async () => undefined],
     ['Enter', 'tag', async (page) => {

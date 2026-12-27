@@ -38,7 +38,7 @@ const { failure, now } = usePoll<Listed>({
 })
 const { forms } = useForms(level)
 useClipboard(level)
-const { test, asking, unask, copy, keep, making } = useActs(level, now)
+const { test, asking, unask, copy, keep, makingOf } = useActs(level, now)
 const live = computed(() => all.value.filter(isLive))
 /** Why nothing here can be changed: the tenant is archived, say. */
 const fixed = computed(() => notActive(props.level))
@@ -103,7 +103,7 @@ async function kept({ name: called }: Changed): Promise<void> {
           <h2>{{ visible(group.name) }}</h2>
           <span class="muted small">{{ visible(group.text) }}</span>
         </div>
-        <ProfileTable :level="level()" :group="group" :fixed="fixed" :making="making" @test="test" @copy="copy" @give="form = { was: $event, secret: true }" @again="form = { like: $event }" />
+        <ProfileTable :level="level()" :group="group" :fixed="fixed" :making-of="makingOf" @test="test" @copy="copy" @give="form = { was: $event, secret: true }" @again="form = { like: $event }" />
       </section>
       <EmptyState v-if="!rows.length" :title="none">
         <span v-if="!filtered && !fixed">Add one, or look among the archived ones.</span>

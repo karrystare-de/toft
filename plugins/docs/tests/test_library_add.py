@@ -14,7 +14,7 @@ from toft.contracts import Status
 from toft.core.scoped_paths import OutsidePath
 from toft.storage import copying
 from toft.storage.configs import StorageConfig
-from toft.testing import inline_session
+from toft.testing import inline_session, scope_not_registered
 from toft_docs import clock, library_incoming
 
 from .conftest import MODULES, new, ok, refused, rows, runs
@@ -32,6 +32,15 @@ def pdf(tmp_path) -> Path:
 
 def artifact(s, id_):
     return ok(s.dispatch("artifacts.get", id=id_))
+
+
+def test_the_first_file_tells_that_the_librarys_scope_has_no_artifact(s, pdf, monkeypatch):
+    told = scope_not_registered(monkeypatch)
+    done = s.dispatch("docs.library_add", file=str(pdf))
+    assert done.ok and stored() == [PDF]
+    told(done, "library")
+    pdf.write_bytes(SLIDES)
+    add(s, pdf, title="slides")  # which tells nothing: its folder is there by now
 
 
 def test_a_file_becomes_a_library_file_and_stays_where_it_is(s, pdf):

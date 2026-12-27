@@ -15,7 +15,7 @@ import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { useSortedList } from '../../list'
-import { attempt, changed, partly, tellFailure } from '../../notices'
+import { attempt, changed, partly, tellFailure, tellNotDone } from '../../notices'
 import { goOn } from '../../rows'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
@@ -75,7 +75,7 @@ async function again(): Promise<void> {
   touch()
   await now()
 }
-const { alone, making } = useOneAtATime()
+const { alone, aloneOf, making, makingOf } = useOneAtATime()
 const table = useTemplateRef('table')
 const heading = useTemplateRef('heading')
 /** The focus goes on to the Restore of the entry `at` this place, or of one before it. */
@@ -95,23 +95,29 @@ async function restore(entry: TrashEntry, as?: string): Promise<void> {
   const { back } = entry
   if (!back) return
   const other = as === partsOf(entry.name)[1] ? undefined : as // what had its name may have gone since
-  await alone(async () => {
+  const was = asked.value
+  await aloneOf(entry.trash_id, async () => {
     const at = placeOf(entry)
     const why = await returned(back, entry.trash_id, other)
     if (why?.code === GONE) tellFailure(why)
-    else if (why) return refuse(entry, why)
-    asked.value = null
+    else if (why) return refuse(entry, why, was)
+    answered(was)
     await again()
     await focusOn(at)
   })
 }
+/** Two rows may have been pressed: what `was` asked then is answered, and what the other one asks since is not. */
+function answered(was: typeof asked.value): void {
+  if (asked.value === was) asked.value = null
+}
 /** Its scope goes back first, and then the focus to the entry: it can be restored now. */
 async function restoreScope({ entry, help }: { entry: TrashEntry; help: Help }): Promise<void> {
-  await alone(async () => {
+  const was = asked.value
+  await aloneOf(help.scope_trash_id ?? '', async () => {
     const why = await returned('storage.restore', help.scope_trash_id ?? '')
     if (why) tellFailure(why)
     if (why && why.code !== GONE) return
-    asked.value = null
+    answered(was)
     await again()
     await focusOn(placeOf(entry))
   })
@@ -136,7 +142,8 @@ function open({ scope, path, table }: Back): unknown {
   const [folder] = partsOf(path ?? '')
   return router.push({ path: pageIn(level, 'storage', 'scopes', scope), query: folder ? { dir: folder.slice(0, -1) } : {} })
 }
-async function refuse(entry: TrashEntry, why: Failure): Promise<void> {
+async function refuse(entry: TrashEntry, why: Failure, was: typeof asked.value): Promise<void> {
+  if (asked.value !== was) return tellNotDone(why, visible(entry.name), 'restored') // the other row asks already
   let help = NO_HELP
   try {
     help = await get<Help>(inLevel(level, 'storage', 'trash', entry.trash_id, 'place'))
@@ -215,13 +222,13 @@ async function emptyIt(much: 'past' | 'all'): Promise<void> {
                 <td>
                   <div v-if="!entry.back" class="muted small" title="It belongs to a module, and only that module brings it back.">a module’s own</div>
                   <div v-else-if="!shut" class="row ends">
-                    <KeyButton alike small :unavailable="making" @press="restore(entry)">Restore<span class="hidden">{{ ` ${visible(entry.name)}` }}</span></KeyButton>
+                    <KeyButton alike small :unavailable="makingOf(entry.trash_id)" @press="restore(entry)">Restore<span class="hidden">{{ ` ${visible(entry.name)}` }}</span></KeyButton>
                   </div>
                 </td>
               </tr>
               <tr v-if="asked?.entry.trash_id === entry.trash_id" class="trash-refused">
                 <td colspan="6">
-                  <NotBack :why="asked.why" :help="asked.help" :waits="making" @as="(as) => restore(entry, as)" @first="restoreScope(asked)" @leave="leave" />
+                  <NotBack :why="asked.why" :help="asked.help" :waits="makingOf(entry.trash_id) ?? makingOf(asked.help.scope_trash_id ?? '')" @as="(as) => restore(entry, as)" @first="restoreScope(asked)" @leave="leave" />
                 </td>
               </tr>
             </template>

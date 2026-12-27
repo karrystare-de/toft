@@ -94,7 +94,8 @@ address for good, stop the console and delete `console.json`.
     it, in any order and number: `new tasks`, `tasks new`, `add a document`, `to do`, `notes`; an operation's own
     name, such as `docs.new`, stays the operation. Each opens the page and the form that its button opens (a note:
     quick capture), and nothing is made or run before you say so there. `Esc` in that form brings you back to
-    where you pressed `Ctrl`+`K`. In an archived level it says once, over them, why they can't be.
+    where you pressed `Ctrl`+`K`. What you typed for a new task, entry, query, pipeline or initiative stays as its
+    draft: a notice says so there, and which page has it. In an archived level it says once, over them, why they can't be.
   - *On this page* has what the page you are on can do, or the side that has the focus: its buttons, and its keys
     that no button shows, as F1 lists them, by their words (`versions`, `copy link`, `to the filter`). One that is called just what you type comes before the
     operations of that word. `Enter` presses one. What ends or replaces something,
@@ -1063,6 +1064,8 @@ address for good, stop the console and delete `console.json`.
     a reload too, and what this tab changed anywhere. In another level, and in Global, only what this tab
     changed; the notice then says which operation, in which level and when, and no name. What a terminal
     or a notebook changed is not among them: its run's page has **Undo**.
+  - *Two rows pressed quickly*, two **Restore** in the trash say, are two changes: the second waits for the
+    first, and each has its Undo. The same row pressed twice is one.
   - *One that can't be undone* (a secret, a finished load, a new version of a document) is said first: the
     press changes nothing, names it, and says what the next press takes back. So is a change that replaced
     something which only another version of toft knows: a tenant's colour, a document's kind or title, a

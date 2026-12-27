@@ -20,10 +20,11 @@ const router = useRouter()
 const { tenants, next, now, failure } = useTenants()
 const { numbers } = useNumbers(() => null)
 const { active, archived, mine, line } = useGroups(() => tenants.value)
-const { archive, bringBack, paint, making } = useTenantChanges(now)
+const { archive, bringBack, paint, makingOf } = useTenantChanges(now)
 
 const asking = shallowRef<Tenant | null>(null)
-function archiveIt(tenant: Tenant): void {
+function archiveIt(tenant: Tenant | null): void {
+  if (!tenant) return // a second press on a box that has its answer
   asking.value = null
   void archive(tenant)
 }
@@ -70,17 +71,17 @@ async function make(given: NewNames): Promise<Failure | null> {
     <template v-if="tenants">
       <section class="group" aria-label="Active">
         <div class="row tight"><h2>Active</h2><span class="muted small">Open for work</span></div>
-        <TenantTable v-if="active.length" :level="level" of="Tenant" :tenants="active" :all="tenants" :numbers="numbers" :making="making" @archive="asking = $event" @paint="paint" />
+        <TenantTable v-if="active.length" :level="level" of="Tenant" :tenants="active" :all="tenants" :numbers="numbers" :making-of="makingOf" @archive="asking = $event" @paint="paint" />
         <p v-else class="none">No active tenant. Make one, or bring back one that is archived.</p>
       </section>
       <section class="group" aria-label="Archived">
         <div class="row tight"><h2>Archived</h2><span class="muted small">Finished: everything can be read, nothing can be changed</span></div>
-        <TenantTable v-if="archived.length" archived :level="level" of="Tenant" :tenants="archived" :all="tenants" :numbers="numbers" :making="making" @back="bringBack" @paint="paint" />
+        <TenantTable v-if="archived.length" archived :level="level" of="Tenant" :tenants="archived" :all="tenants" :numbers="numbers" :making-of="makingOf" @back="bringBack" @paint="paint" />
         <p v-else class="none">Nothing archived. When the work for a tenant is done, archive it: it stays readable, and can be brought back.</p>
       </section>
       <section v-if="mine.length" class="group" aria-label="Your own level">
         <div class="row tight"><h2>Your own level</h2><span class="muted small">Never archived</span></div>
-        <TenantTable :level="level" of="Level" :tenants="mine" :all="tenants" :numbers="numbers" :making="making" />
+        <TenantTable :level="level" of="Level" :tenants="mine" :all="tenants" :numbers="numbers" :making-of="makingOf" />
       </section>
       <section class="card" aria-label="The global schedule">
         <div class="row">

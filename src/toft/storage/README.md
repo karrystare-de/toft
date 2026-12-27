@@ -576,7 +576,7 @@ Each `folder`, `project` and `lake` scope is an artifact (`scope`, `project`, `l
 the scope's own id, so `toft artifacts find`, tags, links and `@last` reach it
 (`src/toft/artifacts/README.md`). Storage keeps it in step through the artifacts module
 (`registration.py`): `create` registers it, a module's own scope is registered on its first
-write, `rename` and `move` rename it, `mark` sets its classification and its description
+write (when that fails the write goes on, and the call it is for warns `ARTIFACT_MISSING`), `rename` and `move` rename it, `mark` sets its classification and its description
 (the purpose), and trashing the whole scope archives it (because it is `gone`: doctor makes
 it active again if the scope comes back). `storage list` shows each scope's `id` and its
 `artifact_type` (none for toft's own scopes: a runtime, a store, temp, which storage never
