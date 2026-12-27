@@ -159,8 +159,16 @@ describe('another tab', () => {
 
 it('is dark for what can’t take a colour’s name, by what is picked, else by the computer as it changes', async () => {
   const computer = window.matchMedia('(prefers-color-scheme: dark)')
+  const { device } = (window as unknown as { happyDOM: { settings: { device: { prefersColorScheme: string } } } }).happyDOM.settings
+  /** As the computer turns, which the page is told of here with its window's next size. */
+  const turn = (to: string) => { device.prefersColorScheme = to; window.dispatchEvent(new Event('resize')) }
   const page = await open('/l/acme/runs')
   expect([computer.matches, isDark.value]).toEqual([false, false])
+  turn('dark')
+  expect([computer.matches, isDark.value]).toEqual([true, true])
+  await press(page, 'Light')
+  expect(isDark.value).toBe(false)
+  turn('light')
   await press(page, 'Dark')
   expect(isDark.value).toBe(true)
   await press(page, 'Light')

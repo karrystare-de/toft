@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Drawn, Picture } from '../src/diagrams/draw'
 import { inOurWords, render } from '../src/diagrams/render'
 import type { Editor } from '../src/editor/editor'
+import type { Start } from '../src/levels'
 import './selection'
 
 const picture = async (text: string): Promise<Picture & { svg: string }> => {
@@ -371,16 +372,17 @@ describe('in a text', () => {
   })
   it('each has the colours of the other look as soon as the page does, and none is drawn anew for it', async () => {
     const place = document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'color-scheme', content: 'light' }))
-    const { pick } = await import('../src/look')
-    pick('light')
+    const { withLook } = await import('../src/look')
+    const turn = (to: string) => withLook(() => Promise.resolve({ look: to } as Start))() // as the server says it
+    await turn('light')
     const view = opened(`${fence(some(1))}\n\n${fence(some(2))}\n`)
     await drawnIn(view, 2)
     const srcs = () => [...view.contentDOM.querySelectorAll<HTMLImageElement>('.cm-diagram img')].map(({ src }) => src)
     const of = (what: 'src' | 'dark') => [some(1), some(2)].map((text) => (drawing.drawnBefore(text) as Picture)[what])
     expect(srcs()).toEqual(of('src'))
-    pick('dark')
+    await turn('dark')
     await vi.waitFor(() => { expect(srcs()).toEqual(of('dark')) })
-    pick('light')
+    await turn('light')
     await vi.waitFor(() => { expect(srcs()).toEqual(of('src')) })
     expect([last().asked.length, typed]).toEqual([2, 0])
     place.remove()
