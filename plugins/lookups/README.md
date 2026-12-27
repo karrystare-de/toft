@@ -105,7 +105,7 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
 - **Doctor.** `toft lookups doctor` (and `toft doctor`, which runs it) finds the search index
   out of step with the lookups (`SEARCH_INDEX_STALE`: missing, a trigger gone, damaged, or
   other text than the rows) and, from a tenant, personal's catalog outdated
-  (`CATALOG_OUTDATED`). `toft lookups doctor --repair` makes the index again from the
+  (`CATALOG_OUTDATED`) or gone with its folder (`LEVEL_MISSING`). `toft lookups doctor --repair` makes the index again from the
   lookups, which are whole; it is refused in an archived tenant and on personal read from a
   tenant.
 - **In a job.** A runtime operation reads a lookup only through its ticket: its plan asks for

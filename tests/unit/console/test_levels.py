@@ -400,6 +400,37 @@ def test_counting_a_levels_runs_opens_no_session_of_it(real, monkeypatch, gone_s
     assert [s["current"] for s in listed] == [True], token
 
 
+def test_a_level_whose_folder_is_gone_says_so_until_it_is_back(real, tmp_path):
+    folder, away = TenantContext.at(toft_home(), "acme").root, tmp_path / "away"
+    folder.rename(away)
+    # through its session, and through a reader beside it
+    for path in ("runs", "tasks/counts", "runs/counts", "runs"):
+        reply = real.get(f"/api/levels/acme/{path}")
+        assert reply.error["code"] == "LEVEL_MISSING", path
+        assert str(folder) in reply.error["hint"]
+    assert [level["name"] for level in real.get("/api/start").json()["levels"]] == [
+        "personal", "acme", "beta"
+    ]  # fmt: skip
+    assert not folder.exists()
+    away.rename(folder)
+    assert real.get(runs("acme")).status == 200
+
+
+def test_global_names_the_level_whose_folder_is_gone_and_tells_the_others(real, tmp_path):
+    folder = TenantContext.at(toft_home(), "acme").root
+    folder.rename(tmp_path / "away")
+    gone = {"level": "acme", "module": None, "code": "LEVEL_MISSING"}
+    told = real.get("/api/global").json()
+    tasks = {level["name"]: level["tasks"] for level in told["levels"]}
+    assert tasks == {"personal": 0, "acme": None, "beta": 0}  # not known, never 0
+    assert told["unread"] == [gone]
+    assert str(folder) not in str(told["warnings"]) and "acme" in str(told["warnings"])
+    assert real.get("/api/global/week").json()["unread"] == [gone]
+    sizes = real.get("/api/global/levels/acme")
+    assert sizes.status == 200 and sizes.json()["unread"] == [gone]
+    assert not folder.exists()
+
+
 def test_a_level_with_a_session_is_counted_through_it(start):
     readers = []
 

@@ -349,6 +349,7 @@ class Level:
         # where it really is, as `place` is: each file that is opened is held to its own path, so
         # that no link in the level is followed, and TOFT_HOME may itself lie behind one
         self.root = Path(real_path(root))
+        self._named = root  # which a link may lead away from
         self.place = place
         self.origin = _origin(self.root)
 
@@ -655,9 +656,27 @@ class Level:
         """The backup whose restore ended before its secrets and settings were back, if one did."""
         return unfinished(self.root)
 
+    def refuse_blocked(self) -> None:
+        """TENANT_FOLDER_BLOCKED when what stands where a folder of the level goes, or one that it
+        is in, is none. A link to a disk that is not there is the owner's: the level would be made
+        at the place it leads to, and hidden there once the disk is back."""
+        for folder in (self._named / CATALOGS, self._named / FILES):
+            for at in (folder, *folder.parents):
+                if at.is_dir():
+                    break
+                if os.path.lexists(at):
+                    raise HandlerError(
+                        ErrorCategory.CONFLICT,
+                        "TENANT_FOLDER_BLOCKED",
+                        f"a link that leads nowhere, or a file, is where the folder {at.name} goes",
+                        f"Connect the disk that it leads to. If that is lost, move {at} aside, "
+                        "then restore again.",
+                    )
+
     def room_to_restore(self, backup: Backup) -> None:
         """DISK_FULL when the level's disk can't hold the backup beside the level."""
-        _refuse_no_room(self.root, backup.manifest.bytes, *ROOM)
+        there = next((at for at in (self.root, *self.root.parents) if at.is_dir()), self.root)
+        _refuse_no_room(there, backup.manifest.bytes, *ROOM)
 
     def stage(self, restore: Restore, backup: Backup, classes: Classes, report: Report) -> None:
         """Copy `backup`, which has its hashes, into the stage of `restore`, each file the one that
