@@ -55,7 +55,7 @@ function listed(offers: readonly Offer[], at: number, more: Pick<List, 'from' | 
 function listAt(state: EditorState, asked: boolean): List | null {
   const { main, ranges } = state.selection
   const { engine, statements, tokens } = state.field(read)
-  if (state.readOnly || ranges.length > 1 || !main.empty || !statements) return null
+  if (ranges.length > 1 || !main.empty || !statements) return null
   const found = namesAt({ sql: state.doc.toString(), engine, tokens, statements }, main.head, state.field(known), asked)
   return found && listed(found.offers, asked ? 0 : -1, { from: found.from, to: found.to, asked }, found.says)
 }
@@ -102,7 +102,7 @@ const names = StateField.define<Now>({
         now = { shut: -1, list: listAt(state, true) ?? { from: head, to: head, offers: [], rows: [], at: -1, asked: true, foot } }
       }
     }
-    return now
+    return state.readOnly && now.list ? { ...now, list: null } : now
   },
   provide: (field) => [
     showTooltip.from(field, ({ list }) => (list ? tooltip(list) : null)),

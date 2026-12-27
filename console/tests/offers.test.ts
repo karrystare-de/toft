@@ -250,14 +250,23 @@ describe('its keys', () => {
     const view = box('select ¦')
     await typeIn(view, 'co')
     expect([pressIn(view, 'Escape'), list(view), now(view)]).toEqual([true, null, 'select co¦'])
-    await typeIn(view, 'unt')
-    expect(list(view)).toBeNull()
+    for (const letter of 'unt') {
+      await typeIn(view, letter)
+      expect(list(view)).toBeNull()
+    }
     expect(pressIn(view, 'Escape')).toBe(false) // the form’s, or the page’s
     pressIn(view, 'Ctrl+Space')
     expect(offered(view)[0]).toBe('count')
     pressIn(view, 'Escape')
     await typeIn(view, ' fr')
     expect(offered(view)[0]).toBe('from')
+  })
+  it('a text that turns read-only closes it, and has its keys again', async () => {
+    const view = box('select 1 ¦')
+    await typeIn(view, 'fr')
+    pressIn(view, 'ArrowDown')
+    editorNow()?.fix(true)
+    expect([list(view), pressIn(view, 'Tab'), now(view)]).toEqual([null, false, 'select 1 fr¦'])
   })
   it('Backspace makes it wider again, and closes it at a letter or none', async () => {
     const view = box('select 1 ¦')
