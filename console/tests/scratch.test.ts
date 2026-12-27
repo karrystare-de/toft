@@ -993,12 +993,13 @@ describe('the names that the box offers', () => {
     expect(await isOffered()).toBe(true)
   })
   it('are the last result’s still after a run that was refused, which is when a name is looked for', async () => {
-    const server = new Server({ sql: 'select id from orders', run: { ...ON_LAKES, profile: 'erp' } })
-    const page = await show(server)
+    const nope = { ...QUERIES.rows.failed, error: { code: 'NO_SUCH_COLUMN', message: 'line 1: nope: there is no such column', hint: 'See its columns.' } }
+    let answer: unknown = QUERIES.rows.opened
+    const page = await show(new Server({ sql: 'select id from orders', run: { ...ON_LAKES, profile: 'erp' }, more: { [`${AT}/cursors/C`]: () => answer } }))
     await run(page)
-    server.answers[`POST ${AT}/scratch/rows`] = () => refused(422, 'NO_SUCH_COLUMN', 'there is no column nope', 'Look at its name.')
+    answer = nope
     await run(page)
-    expect([runs(page).length, page.text]).toEqual([2, expect.stringContaining('here is no column nope')])
+    expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain('nope')
     expect(line(page)).toBe('SQL words, and the names in the text, and the columns of the last result')
     expect((await offeredAfter(page, ' not')).map(([name]) => name)).toContain('note')
   })
