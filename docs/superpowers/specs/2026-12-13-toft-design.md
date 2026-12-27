@@ -9070,8 +9070,12 @@ once the owner has turned to something else.
   is a session that keeps no record, so nothing of the archived tenant changes by it.
 - **Cancel** stops a batch that is on its way, the first one too, as Ctrl-C in a terminal does:
   `Session.interrupt()` makes the wait for the worker end in another thread, the worker is
-  killed, and the run is recorded as cancelled. It is for a session that has no other use, as
-  every later runtime call of it ends too, and its `close()` drops the cursors still open.
+  killed, and the run is recorded as cancelled. A query over the lakes runs in the console's own
+  process: DuckDB is told to stop, also while it opens the tables and between two batches, and what
+  it spilled goes *(call, ticket 124)*. `toft.core.interrupts.stopped_by` gives a call the event of
+  its Dispatcher, and whatever waits in another thread looks at it (`stop_if_told`), but for what is
+  `unbroken`: what no Ctrl-C cuts in two, no Cancel does. It is for a session that has no other use,
+  as every later runtime call or query of it ends too, and its `close()` drops the cursors still open.
   *(Call.)* Rejected: `runs.cancel`, which ends jobs and a cursor is none; raising in the thread from outside (`PyThreadState_SetAsyncExc`), which may
   land in the middle of the record's own writes.
 - **A close has 30 seconds.** A worker that does not answer it (a server that hangs, a process that

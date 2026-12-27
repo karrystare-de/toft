@@ -722,8 +722,10 @@ def test_spill_in_temp_scope(lakes, little_memory, monkeypatch, tmp_path):
     assert {p.name for p in temp_root.iterdir()} == before  # the call's scope is gone
 
 
-def test_ctrl_c_leaves_nothing_of_what_a_query_spilled(lakes, little_memory):
-    """It comes once the sort has spilled, long before its hundred million rows are sorted."""
+@pytest.mark.parametrize("told", [False, True])
+def test_a_stopped_query_leaves_nothing_of_what_it_spilled(lakes, little_memory, told):
+    """By Ctrl-C, or as its session is told to stop: once the sort has spilled, long before its
+    hundred million rows are sorted."""
     scopes = TenantContext.at(toft_home(), "t").temp / "scopes"
     there: list[Path] = []
 
@@ -732,7 +734,7 @@ def test_ctrl_c_leaves_nothing_of_what_a_query_spilled(lakes, little_memory):
         while not there and time.monotonic() < until:
             time.sleep(0.02)
             there.extend(_spilled())
-        _thread.interrupt_main()
+        lakes.interrupt() if told else _thread.interrupt_main()
 
     query = (
         'SELECT o.id, md5(i::VARCHAR) AS h FROM sales."orders@0" o, range(100000000) t(i) '
@@ -745,7 +747,9 @@ def test_ctrl_c_leaves_nothing_of_what_a_query_spilled(lakes, little_memory):
     pressing.join()
     assert there and all(path.is_relative_to(scopes) for path in there)
     assert not _spilled() and list(scopes.iterdir()) == []
-    assert ok(sql(lakes, "SELECT count(*) AS n FROM sales.orders")).value["n"].to_pylist() == [2]
+    if not told:  # that is for good, and only for a session that is then closed
+        got = ok(sql(lakes, "SELECT count(*) AS n FROM sales.orders"))
+        assert got.value["n"].to_pylist() == [2]
 
 
 def test_without_duckdb_the_call_says_how_to_install_it(lakes, monkeypatch):

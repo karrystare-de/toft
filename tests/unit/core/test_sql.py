@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import stopped_by
 from toft.core.sql import (
     RaisedError,
     Stoppable,
@@ -627,6 +628,26 @@ def test_ctrl_c_stops_a_query_however_often_it_is_pressed(presses, apart):
             stoppable.execute("SELECT 1")
         assert not con.running  # nothing is left at work, whatever comes next
     assert con.closed and not query_threads()  # its own has ended, not only been told to
+
+
+def test_a_query_is_over_before_a_call_that_is_told_to_stop_ends():
+    """From another thread, as a page's Cancel comes: no signal reaches the one that waits."""
+    con, told, ended = Long(stubborn=6), threading.Event(), []
+
+    def call() -> None:
+        with stopped_by(told), contextlib.closing(Stoppable(con)) as stoppable:
+            try:
+                stoppable.execute("SELECT 1")
+            except KeyboardInterrupt:
+                ended.append(con.running)
+
+    asks = threading.Thread(target=call, daemon=True)
+    asks.start()
+    while not con.running:
+        assert asks.is_alive()
+    told.set()
+    asks.join(30)
+    assert ended == [False] and con.closed and not query_threads()
 
 
 PRESSED_AT_EVERY_STEP = """

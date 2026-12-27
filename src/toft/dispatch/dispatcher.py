@@ -96,7 +96,7 @@ from toft.core.catalog import held_catalog
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
-from toft.core.interrupts import finishes, interruptible, unbroken
+from toft.core.interrupts import finishes, interruptible, stopped_by, unbroken
 from toft.core.params import (
     Params,
     bind_outside_paths,
@@ -487,7 +487,7 @@ class Dispatcher:
         # a cursor main holds, from its opening call until its run keeps it (`_keep_if_open`)
         self._opening: dict[str, HeldCursor] = {}
         self._closed = False
-        # set once `interrupt` was called: the executor's waits look at it
+        # set once `interrupt` was called: the executor's waits look at it, and a query's in main
         self.interrupted = threading.Event()
         self._ticket_capture: Capture | None = None  # in a runtime: its secrets (see below)
         # by run, the temp scope a call in main made for itself, while it has it (`own_temp`):
@@ -964,7 +964,8 @@ class Dispatcher:
         with self._lock:
             self._calls.setdefault(module, []).append(frame)
         try:
-            yield
+            with stopped_by(self.interrupted):
+                yield
         finally:
             with self._lock:
                 self._calls[module].remove(frame)
@@ -1919,12 +1920,14 @@ class Dispatcher:
         self._cursors.release(cursor_id, reason)
 
     def interrupt(self) -> None:
-        """End, from any thread, the runtime call or cursor step that waits in another one, as
-        a Ctrl-C ends one in the main thread: its worker is stopped, its run is cancelled, and
-        KeyboardInterrupt is raised where it waits. No signal reaches a thread, and `runs.cancel`
-        ends jobs only. For good: each later runtime call and step ends so too, so it can't come
-        too early; what runs in main goes on. The cursors still open then are dropped as this
-        Dispatcher closes them, and nothing is raised for it: nobody pressed Ctrl-C there."""
+        """End, from any thread, the runtime call, the cursor step or the DuckDB query in main
+        (`toft.core.sql.Stoppable`) that waits in another one, as a Ctrl-C ends one in the main
+        thread: its worker or its query is stopped, its run is cancelled, and KeyboardInterrupt is
+        raised where it waits. No signal reaches a thread, and `runs.cancel` ends jobs only. For
+        good: each later runtime call, step and query ends so too, so it can't come too early.
+        Whatever else runs in main goes on to its next query or its end: a table read with no SQL,
+        a commit, what is `unbroken`. The cursors still open then are dropped as this Dispatcher
+        closes them, and nothing is raised for it: nobody pressed Ctrl-C there."""
         self.interrupted.set()
 
     def _refuse_interrupted(self) -> None:
