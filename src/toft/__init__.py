@@ -10,14 +10,13 @@ from __future__ import annotations
 import importlib
 import sys
 import types
-from importlib.metadata import version
 from typing import TYPE_CHECKING, Any, NoReturn
 
 if TYPE_CHECKING:
     from toft.core.config import ModuleConfig
     from toft.session import Session, SessionInfo
 
-__version__ = version("toft")
+    __version__: str
 
 __all__ = ["__version__", "current", "init", "use"]
 
@@ -51,6 +50,17 @@ def _keep_platform_from_wmi() -> None:
 # CPython mended it for 3.13 and later alone (gh-134313): this goes when toft leaves 3.12
 if sys.platform == "win32" and sys.version_info < (3, 13):
     _keep_platform_from_wmi()
+
+
+def __getattr__(name: str) -> str:
+    """`toft.__version__`, read when it is first asked for: that imports a fifth of a second's
+    worth, and the capture window has to be there in less than one."""
+    if name != "__version__":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from importlib.metadata import version
+
+    globals()[name] = version("toft")
+    return globals()[name]
 
 
 def _session() -> types.ModuleType:

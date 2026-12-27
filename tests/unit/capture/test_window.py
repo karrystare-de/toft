@@ -213,6 +213,17 @@ def test_the_draft_is_in_the_new_level_before_it_goes_from_the_one_before(desk):
     ]
 
 
+def test_one_captured_while_its_draft_is_still_written_leaves_no_draft(desk):
+    desk.type("Call Anna")
+    desk.window.pick_number(1)
+    desk.window.pick_number(2)  # before the draft in the first is written
+    desk.window.save()
+    desk.answer()
+    desk.wait(1200)
+    assert [level for level, _ in desk.toft.captured] == ["acme"]
+    assert (desk.toft.texts("acme"), desk.toft.texts("personal")) == ([], [])
+
+
 def test_an_archived_level_is_refused_and_the_level_stays_as_it_was(desk):
     desk.type("Call Anna")
     desk.window.pick_number(4)

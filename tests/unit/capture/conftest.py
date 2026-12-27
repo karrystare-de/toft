@@ -15,11 +15,20 @@ from toft.capture.levels import INKS, Level, why
 from toft.capture.thoughts import Captured, Kept, Line, Thought
 from toft.capture.window import View, Window
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.session import TenantCommands
 
 PERSONAL = Level("personal", 1, INKS["personal"])
 ACME = Level("acme", 2, INKS["blue"])
 NORTHWIND = Level("northwind", 3, INKS["brown"])
 OLDCO = Level("oldco", 4, INKS["teal"], archived=True)
+
+
+def tenant(operation: str, name: str) -> None:
+    commands = TenantCommands()
+    try:
+        commands.dispatch(f"tenant.{operation}", name=name).raise_for_error()
+    finally:
+        commands.close()
 
 
 def refused(code: str, message: str = "it is refused") -> HandlerError:
@@ -147,6 +156,7 @@ class Desk:
             now=lambda: self.screen.now,
         )
         self.screen.window = self.window
+        self.window.begin()
 
     @property
     def view(self) -> View:

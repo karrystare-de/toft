@@ -186,8 +186,11 @@ class Window:
         self._held = False  # its reader is at Undo
         self._hidden = False
         self._timers: dict[str, object] = {}
-        self._look_for_left()
+
+    def begin(self) -> None:
+        """Draw it, and look for what was left."""
         self._draw()
+        self._look_for_left()
 
     @property
     def level(self) -> Level:
@@ -423,7 +426,7 @@ class Window:
         item = item or self._box
         if item is self._box:
             self._stop("keep")
-        if item.is_writing or item.is_kept:
+        if item.is_writing or item.is_kept or item.state == "sent":  # capturing it keeps it first
             return
         item.is_writing = True
         now, thought, also_in = item.now, item.thought, tuple(item.also_in)
@@ -438,7 +441,8 @@ class Window:
             item.is_writing, item.unkept, item.kept = False, None, now
             item.also_in = [one for one in item.also_in if one not in also_in]
             item.whole = kept.whole
-            if not kept.ours and not item.thought.is_empty:  # it is another's: this is a new one
+            is_open = item.state != "sent" and not item.thought.is_empty
+            if not kept.ours and is_open:  # it is another's: this is a new one
                 item.thought = replace(item.thought, id=new_id())
             self._was_written(item)
 
