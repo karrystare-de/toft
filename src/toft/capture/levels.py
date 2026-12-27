@@ -20,8 +20,8 @@ from toft.core.tenant import (
     tenant_not_found,
 )
 
-# each level's colour in the console's light look (`console/src/colours.css`), by a tenant's `colour`.
-# The window is light, whatever the system is: `test_words.py` holds the two together.
+# each level's colour in the console's light look (`console/src/colours.css`), by a tenant's
+# `colour`. The window is light, whatever the system is: `test_words.py` holds the two together.
 INKS = {
     "blue": "#175cf7", "brown": "#7a4200", "teal": "#0d4f47", "pink": "#b0108f",
     "olive": "#786900", "wine": "#520716", "navy": "#161b48", "slate": "#54586a",

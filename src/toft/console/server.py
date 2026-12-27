@@ -208,7 +208,7 @@ class Console:
         unkept: Callable[[str, str, Issue], None] = _nothing,
         at: Address | None = None,  # where it answers, else on a port the system picks
         answered: Answered | None = None,
-        worked: Callable[[str], None] = _nothing,  # a level that its owner works in
+        worked: Callable[[str], bool] = lambda level: True,  # notes one that its owner works in
     ) -> None:
         self.pages, self.selected, self.limits, self.routes = pages, selected, limits, routes
         self.at = at or Address(listen())
@@ -742,9 +742,14 @@ class _Handler(RequestHandler):
             if self.request.method != "GET":
                 raise WRONG_METHOD
             return await self._start()
+        if self.request.path == API + "worked":
+            if self.request.method != "POST":
+                raise WRONG_METHOD
+            given = self._fields()
+            return {"noted": await asyncio.to_thread(self.console.worked.says, given)}
         level, route, named = self._route()
         try:
-            said = await self._level(level, route, named)
+            return await self._level(level, route, named)
         except (Exception, asyncio.CancelledError) as exc:
             if (
                 level is not None
@@ -754,11 +759,6 @@ class _Handler(RequestHandler):
                 self._changes.set()
                 return {"kept": "later", "warnings": []}
             raise
-        page = self.request.headers.get(ASKS, "").partition(".")[0]
-        if level is not None and page:
-            opens = route.opens and not route.apart  # a search of every level is apart
-            self.console.worked.asked(page, level, opens=opens)
-        return said
 
     def _route(self) -> tuple[str | None, Route, dict[str, str]]:
         """The level the request names (none: it is about the tenants themselves), the route that

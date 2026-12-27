@@ -16,6 +16,7 @@ from toft.capture import shortcut
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import last_worked, toft_home
 
+cli_main = sys.modules["toft.cli.main"]  # the package has the function of that name
 EVERY = modules.MODULES  # the tests beside these run without the plugins
 
 
@@ -159,7 +160,14 @@ def test_a_command_at_a_terminal_notes_its_level_and_a_script_does_not(run, acme
     assert last_worked(toft_home()) == ()
 
 
-def test_a_command_that_somebody_types_notes_its_level(run, acme, tty):
+def test_a_command_in_a_console_that_nobody_sees_notes_no_level(run, acme, tty, monkeypatch):
+    monkeypatch.setattr(cli_main, "is_seen", lambda: False)
+    assert run("--tenant", "acme", "sessions", "list")[0] == 0
+    assert last_worked(toft_home()) == ()
+
+
+def test_a_command_that_somebody_types_notes_its_level(run, acme, tty, monkeypatch):
+    monkeypatch.setattr(cli_main, "is_seen", lambda: True)
     assert run("--tenant", "acme", "sessions", "list", "--json")[0] == 0  # what a script reads
     assert last_worked(toft_home()) == ()
     assert run("--tenant", "acme", "sessions", "list")[0] == 0

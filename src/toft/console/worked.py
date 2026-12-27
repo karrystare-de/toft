@@ -1,45 +1,45 @@
-"""Which level the owner works in, as the pages of the console show it (`Worked`): what starts with
-no level at all begins there (`toft.core.tenant.worked_in`, `toft capture --window`).
+"""Which level the owner works in, as the pages of the console say it (`Worked`): what starts with
+no level at all begins in the last one (`toft.core.tenant.worked_in`, `toft capture --window`).
 
-A page of a level asks for things of it, and while it is seen, its top bar asks every five seconds
-what runs there. So a level is worked in when a page comes to it, and when a page that said nothing
-for a while asks again: somebody went to its tab. A page that is only left open says nothing new,
-nor does Global, which asks every level for its counts (`Route.opens`)."""
+A page says it by itself (`POST /api/worked`, `console/src/worked.ts`) as its owner does something
+there: opens a page of a level, comes back to its tab or window, or changes something. What else a
+page asks for tells nothing: one that is only left open asks as often as one that is read."""
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from typing import Any
 
-SILENT_S = 20.0  # a page that nobody sees asks nothing; one that is seen rests 15 at most
-PAGES_MAX = 100  # that are remembered
-
-
-@dataclass
-class _Page:
-    level: str | None
-    asked_at: float
+from toft.console.screens.fields import invalid
+from toft.core.names import TENANT_NAME
 
 
 class Worked:
-    """Told of each request that names a level, it gives those that were worked in to `note`."""
+    """Gives the levels that pages say to `note`, which says whether it noted one. Two pages may say
+    theirs at the same moment, and one that is held up may come after a later one: the one whose
+    owner did something last stays."""
 
-    def __init__(
-        self, note: Callable[[str], None], now: Callable[[], float] = time.monotonic
-    ) -> None:
+    def __init__(self, note: Callable[[str], bool], now: Callable[[], float] = time.time) -> None:
         self._note, self._now = note, now
-        self._pages: dict[str, _Page] = {}  # by the page's own number, the last that asked last
+        self._asked, self._writes = threading.Lock(), threading.Lock()
+        self._last = 0.0  # when somebody did something, of all that was said
 
-    def asked(self, page: str, level: str, *, opens: bool) -> None:
-        """`page` was answered of `level`; `opens` when that needs the level's own session, as
-        nothing that Global asks does."""
-        now = self._now()
-        was = self._pages.pop(page, None) or _Page(None, now)
-        comes = opens and level != was.level
-        is_back = level == was.level and now - was.asked_at > SILENT_S
-        self._pages[page] = _Page(level if opens else was.level, now)
-        if len(self._pages) > PAGES_MAX:
-            del self._pages[next(iter(self._pages))]
-        if comes or is_back:
-            self._note(level)
+    def says(self, given: dict[str, Any]) -> bool:
+        """Note what a page says: the `level`, and `at`, when that was, in ms of the computer's
+        clock. False when it could not be written: the page says it again with what is done next.
+        It may wait for a moment."""
+        level, at = given.get("level"), given.get("at")
+        if not isinstance(level, str) or TENANT_NAME.fullmatch(level) is None:
+            raise invalid("`level` is no name of a level", "Reload the page.")
+        if type(at) is not int:
+            raise invalid("`at` is a time in milliseconds", "Reload the page.")
+        with self._asked:
+            now = self._now()
+            did = min(at / 1000, now)
+            if did < self._last <= now:  # not after `now`: the clock was set back since
+                return True
+            self._last = did
+        with self._writes:
+            return did < self._last or self._note(level)

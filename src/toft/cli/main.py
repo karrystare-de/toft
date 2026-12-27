@@ -66,6 +66,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import given_again
 from toft.core.params import FieldInfo, describe, list_type, pairs_type, parse, parse_part
 from toft.core.tenant import toft_home, worked_in
+from toft.core.terminal import is_seen
 from toft.dispatch import (
     OperationInfo,
     Returns,
@@ -540,7 +541,7 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
         result = runner.dispatch(info.name, from_cli=True, **raw)
         if ask and finder is not None and (again := asked_after(result, raw, fields, finder)):
             result = runner.dispatch(info.name, from_cli=True, **again)
-        if ask and isinstance(runner, Session):  # somebody is at the terminal, no script
+        if ask and isinstance(runner, Session) and is_seen():  # somebody typed it
             worked_in(toft_home(), runner.context.name)
         if not info.needs_tenant and (ignored := _flags_ignored(args)) is not None:
             result = _with_warning(result, ignored)
