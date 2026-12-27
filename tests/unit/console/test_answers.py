@@ -949,6 +949,10 @@ def scratch_of(folder: Path) -> dict[str, Any]:
     with session("yard") as s:
         for name, where in (("erp", "dev"), ("erp-prod", "prod")):
             add_profile(s, name, "sqlite", settings={"path": str(path)}, environment=where)
+        s.dispatch("storage.create", scope="yard", kind="lake").raise_for_error()
+        rows_of = pa.table({"id": [1], "moved_at": [datetime(2026, 12, 1, tzinfo=UTC)]})
+        lake = toft_home() / "tenants" / "yard" / "files" / "yard"
+        write_deltalake(str(lake / "moves"), rows_of)
     with over_own_sessions(session, open_in=session) as browser:
         browser.console.yeses = Yeses(lambda: 0.0, lambda: 0.0)
 
@@ -989,6 +993,7 @@ def scratch_of(folder: Path) -> dict[str, Any]:
             "change": rows("select 1;\ndelete from orders", "erp-prod"),
             "lakes_change": closed(rows("delete from sales.orders", None)),
             "ran": get("scratch/ran"),
+            "names": get("scratch/names") | {"mark": "MARK"},
         }
         return json.loads(json.dumps(said).replace(yes, "YES"))
 

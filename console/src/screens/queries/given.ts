@@ -5,7 +5,7 @@
 import { reactive } from 'vue'
 import { type Failure, failureOf, inLevel, post } from '../../api'
 import { useInTurn } from '../../changes'
-import { type BindKind, KINDS, type Typed } from './binds'
+import { type BindKind, isGiven, KINDS, type Typed } from './binds'
 import { SCRATCH } from './keeper'
 import type { Remembered } from './shapes'
 
@@ -50,6 +50,9 @@ export function fieldsFor(level: string, id: string, names: string[]): void {
     given.values[name] ??= { kind, value: kind === 'yes_no' ? 'true' : '' }
   }
 }
+
+/** The binds that a value was typed for. The others may be a name that was half typed as the console read it. */
+export const namesGiven = ({ values }: Given): string[] => Object.keys(values).filter((name) => values[name] && isGiven(values[name]))
 
 /** Keep with the query what its runs are given now, but for the values; `binds` are those that its
  * text names now. A date stays one while its bind is out of the text, or not read yet. */

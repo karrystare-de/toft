@@ -80,6 +80,9 @@ export const look = EditorView.theme({
   '.cm-menu [role=option]:hover': { backgroundColor: 'var(--soft)' },
   '.cm-menu [aria-selected=true]': { backgroundColor: '#e8edfb', color: 'var(--accent-dark)' },
   '.cm-menu code': { color: 'var(--muted)', font: '12px/1.6 var(--mono)' },
+  '.cm-tooltip.cm-names': { zIndex: '61', maxWidth: 'min(560px, calc(100vw - 32px))' }, // over a notice, which stands at the end of the window for a while
+  '.cm-names [role=option]': { overflowWrap: 'anywhere' },
+  '.cm-names code': { flex: 'none', maxWidth: '50%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   '.cm-line.cm-row': { display: 'table-row', position: 'relative', left: '10px' },
   '.cm-cell': { display: 'table-cell', padding: '3px 8px 3px 4px', borderRight: '1px solid var(--line)', borderBottom: '1px solid var(--line)', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', fontSize: '13px' },
   '.cm-cell:first-child': { borderLeft: '1px solid var(--line)' },

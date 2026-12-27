@@ -195,6 +195,11 @@ class Columns:
                 room -= table.over
                 mine.tables[table.name] = replace(table, mark="")
 
+    def tables(self, level: str) -> list[Table]:
+        """What is known of each table of `level`, in the order of their names."""
+        mine = self._levels.get(level)
+        return sorted(mine.tables.values() if mine else (), key=lambda table: table.name)
+
     def forget(self, level: str) -> None:
         """Something is about to replace what is in `level`."""
         with self._lock:

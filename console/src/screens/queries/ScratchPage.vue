@@ -14,6 +14,7 @@ import KeptBox from '../../components/KeptBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
+import type { Known } from '../../editor/names'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
@@ -25,8 +26,10 @@ import { changedSince, inPage } from '../../undos'
 import BindFields from './BindFields.vue'
 import type { Sent as Bind } from './binds'
 import { type Carried, carriedTo } from './carried'
-import { type Given, givenOf, holdValues, LAKES, remember, SIZES } from './given'
+import { type Given, givenOf, holdValues, LAKES, namesGiven, remember, SIZES } from './given'
 import { SCRATCH, scratchOf } from './keeper'
+import { useLakeNames } from './lakenames'
+import { useLastColumns } from './lastcolumns'
 import LastTexts from './LastTexts.vue'
 import OnWhat from './OnWhat.vue'
 import { onlyOf, place, put } from './puts'
@@ -262,6 +265,17 @@ watch(() => shown.value?.error, (error) => { if (error) void look() }) // the pr
 function toRows(): void {
   if (!results.value?.toRows()) tell('No rows to go to yet')
 }
+
+// -- the names that the box offers ------------------------------------------------------------
+
+const lakes = useLakeNames(level, () => onLakes.value)
+const last = useLastColumns(() => shown.value, () => running.value?.on, () => on.value)
+const names = computed<Known>(() => ({ tables: onLakes.value ? lakes.tables.value : [], binds: given.value ? namesGiven(given.value) : [], last: last.value }))
+const offers = computed(() => {
+  const its = onLakes.value ? lakes.says.value : undefined
+  if (!last.value.length) return its
+  return `${its ?? 'SQL words, and the names in the text'}, and the columns of the last result`
+})
 /** The operation that changes what a refused statement would: a lake's table has one. */
 const changesIt = computed(() => (shown.value?.error?.code === 'READ_ONLY_SQL' && running.value?.on === LAKES ? 'dataset.write' : null))
 
@@ -393,7 +407,7 @@ onBeforeUnmount(() => {
         </span>
         <KeyButton v-if="openUntil" act="askAgain" small @press="askAgain">Ask again from now on</KeyButton>
       </div>
-      <SqlEditor ref="sqlBox" v-model="text" label="SQL of the Scratch page" :engine="engine" runs @chooses="hearsBox" @to-rows="toRows" />
+      <SqlEditor ref="sqlBox" v-model="text" label="SQL of the Scratch page" :engine="engine" runs :known="names" :says="offers" @chooses="hearsBox" @to-rows="toRows" />
       <p v-if="fixed" class="small"><b>What you type is kept nowhere:</b> {{ fixed }}. It is on this page until you leave it, and can run.</p>
       <div v-if="binds.length" class="stack scratch-values">
         <b class="small">Values of {{ called }}</b>
