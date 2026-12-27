@@ -597,7 +597,11 @@ class Stoppable[C: Running]:
 def _start_deep(thread: threading.Thread) -> None:
     """Start `thread` with room for a query of the 1,000 levels at which DuckDB refuses one: each
     `+` of a row of them is a level. In the 2 MB that Windows gives a thread it ran out some 840
-    down, which ends the process and no error can tell of. Its own threads need no more."""
+    down, which ends the process and no error can tell of. Its own threads need no more. Windows
+    counts the 8 MB to the process at once, but takes RAM only for what a query goes down."""
+    if sys.platform == "darwin":  # Python gives each thread 16 MB there
+        start_thread(thread)
+        return
     with _STARTING:  # the size is the whole process's: one that starts beside it may get it too
         before = threading.stack_size(_STACK)
         try:
