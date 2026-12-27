@@ -1,18 +1,19 @@
 <script setup lang="ts">
 // An artifact's links, both ways, with their types; add one, and remove one that was not written
 // by a module.
-import { computed, shallowRef, useTemplateRef } from 'vue'
+import { computed, nextTick, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import { visible } from '../../text'
 import { endOf } from './address'
 import LinkForm from './LinkForm.vue'
 import type { Artifact, Link } from './shapes'
-import type { Change } from '../../changes'
+import type { Changes } from '../../changes'
+import { focusIfLost } from '../../focus'
 
 const props = defineProps<{
   level: string; artifact: Pick<Artifact, 'id' | 'name'>; links: Link[]; types: string[]; fixed: string | null
-  change: Change
+  changes: Changes
 }>()
 const out = computed(() => props.links.filter((link) => link.direction === '->'))
 const into = computed(() => props.links.filter((link) => link.direction === '<-'))
@@ -32,15 +33,13 @@ function mine(link: Link): boolean {
 /** Whether one is being added: the page's Add link says so. */
 const adding = defineModel<boolean>('adding', { required: true })
 const box = useTemplateRef('box')
-const gone = shallowRef(false)
 async function add(type: string, target: { id: string; name: string }): Promise<void> {
-  if (await props.change(['artifacts', props.artifact.id, 'link'], { type, target: target.id }, `Linked ${props.artifact.name} ${type} ${target.name} (artifacts.link).`)) adding.value = false
+  if (await props.changes.change(['artifacts', props.artifact.id, 'link'], { type, target: target.id }, `Linked ${props.artifact.name} ${type} ${target.name} (artifacts.link).`)) adding.value = false
 }
 async function remove(link: Link): Promise<void> {
-  gone.value = true
-  await props.change(['links', link.link_id, 'unlink'], {}, `Removed the link ${link.type} ${nameOf(link)} (artifacts.unlink).`)
-  gone.value = false
-  box.value?.focus() // the button is gone with its link
+  await props.changes.changeOf(link.link_id, ['links', link.link_id, 'unlink'], {}, `Removed the link ${link.type} ${nameOf(link)} (artifacts.unlink).`)
+  await nextTick()
+  focusIfLost(box.value) // the button is gone with its link
 }
 </script>
 
@@ -64,7 +63,7 @@ async function remove(link: Link): Promise<void> {
             <span v-else-if="link.status === 'unread'" class="muted small">its level could not be read</span>
           </span>
           <span class="muted small">by {{ link.written_by === 'owner' ? 'you' : visible(link.written_by) }}</span>
-          <KeyButton v-if="mine(link)" alike small :unavailable="gone ? 'It is being removed' : null" @press="remove(link)">
+          <KeyButton v-if="mine(link)" alike small :unavailable="changes.makingOf(link.link_id)" @press="remove(link)">
             Remove <span class="hidden">{{ visible(link.type) }} {{ visible(nameOf(link)) }}</span>
           </KeyButton>
         </div>

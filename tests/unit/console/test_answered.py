@@ -16,6 +16,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from toft.console import server
 from toft.console.answered import KEPT_S, Answered, Said
 from toft.console.levels import APART_OF_ONE
 from toft.console.screens.base import Action
@@ -177,6 +178,40 @@ def test_one_that_did_not_begin_as_its_page_left_is_done_when_it_comes_again(sta
     assert len(looks) == APART_OF_ONE
     reply = up.browser.post(target, body, toft_once=key)
     assert reply.status == 200 and reply.json()["known"] is True
+
+
+def test_one_whose_page_is_gone_as_it_was_just_read_does_not_begin_either(start, monkeypatch):
+    """Nothing tells of a connection that ends between a request's last byte and its answer."""
+    may_end, looks, read = threading.Event(), [], threading.Event()
+
+    def look(session, **_):
+        looks.append(session)
+        assert may_end.wait(START_S)
+        return {"known": True}
+
+    up = start(open_reader=lambda level: FakeSession(level, {"docs.library_look": look}))
+    target, body = "/api/levels/acme/library/look", {"path": "D:/rates.pdf"}
+    with ThreadPoolExecutor(APART_OF_ONE) as pool:
+        first = [pool.submit(up.browser.post, target, body) for _ in range(APART_OF_ONE)]
+        until(lambda: len(looks) == APART_OF_ONE)
+        came = server._Handler.data_received
+
+        def left_then(self, chunk):
+            came(self, chunk)
+            self.request.connection.stream.close()
+            read.set()
+
+        with monkeypatch.context() as patched:
+            patched.setattr(server._Handler, "data_received", left_then)
+            key = key_of(up.browser)
+            leave = left_alone(up.browser, target, json.dumps(body).encode(), toft_once=key)
+            assert read.wait(START_S)
+        leave()
+        until(lambda: len(up.console.answering) == APART_OF_ONE)
+        may_end.set()
+        assert [one.result(START_S).status for one in first] == [200] * APART_OF_ONE
+    assert len(looks) == APART_OF_ONE
+    assert up.browser.post(target, body, toft_once=key).status == 200
 
 
 # -- a key that is not of this request ------------------------------------------------------------

@@ -2,7 +2,7 @@
 // Where a file came from, its tags, and what it is.
 import { computed, onBeforeUnmount, useTemplateRef } from 'vue'
 import KeyHint from '../../components/KeyHint.vue'
-import type { Change } from '../../changes'
+import type { Changes } from '../../changes'
 import { useKey } from '../../keys'
 import { labelOf, pageIn, withQuery } from '../../levels'
 import { visible } from '../../text'
@@ -12,7 +12,7 @@ import TagsRow from '../artifacts/TagsRow.vue'
 import { useLeft } from './acts'
 import { dayAt, type LibraryFile } from './shapes'
 
-const props = defineProps<{ level: string; file: LibraryFile; fixed: string | null; picture: string | null; change: Change; keep: (source: string) => Promise<boolean> }>()
+const props = defineProps<{ level: string; file: LibraryFile; fixed: string | null; picture: string | null; changes: Changes; keep: (source: string) => Promise<boolean> }>()
 const { text, dirty, leave, drop } = useLeft(() => props.file.source ?? '', (source) => props.keep(source))
 const box = useTemplateRef('box')
 useKey(() => (props.fixed ? undefined : 'source'), () => { box.value?.focus(); box.value?.select() }, { does: () => 'To its source' })
@@ -46,7 +46,7 @@ const facts = computed((): [string, string, string?][] => [
       </template>
       <span v-else :class="{ muted: !file.source }">{{ visible(file.source ?? 'none') }}</span>
     </div>
-    <TagsRow :id="file.id" :level="level" :tags="file.tags" :fixed="fixed" :change="change" :of="(tag) => withQuery(pageIn(level, 'library'), { tags: tag })" />
+    <TagsRow :id="file.id" :level="level" :tags="file.tags" :fixed="fixed" :changes="changes" :of="(tag) => withQuery(pageIn(level, 'library'), { tags: tag })" />
     <dl class="file-facts">
       <template v-for="[name, value, tip] in facts" :key="name"><dt>{{ name }}</dt><dd :title="tip">{{ value }}</dd></template>
     </dl>

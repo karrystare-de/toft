@@ -1479,7 +1479,9 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   - if the second step fails, the handler undoes the first when that is a single local undo
     (delete the new row and folder);
   - otherwise the run records the gap as a warning `ARTIFACT_MISSING`, and `artifacts.doctor`
-    re-registers it;
+    re-registers it. A module's own scope is made by the first call that writes there, which asks
+    `storage.path` for a folder and no more: the warning is that call's too, without its handler
+    handing it on (`Handler.warns_caller`);
   - what is kept under its artifact's id (a saved query, a pipeline) registers the artifact
     first, and never takes it back: another save may have just found it *(ticket 107)*. A failed
     first save leaves it with no revision, and the next save of the name completes it.

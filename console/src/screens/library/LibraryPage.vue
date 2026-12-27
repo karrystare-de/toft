@@ -91,11 +91,11 @@ const sortBy = (column: Column) => void pick({ sort: sorted(sort.value, column) 
 const isPersonals = (line: Line) => inTenant.value && line.level === 'personal'
 const from = (line: Line) => visible((line.source ?? '').replace(/^https?:\/\//, ''))
 
-const { change, making } = useDocumentChanges(() => props.level, now, undefined, 'library')
+const { changeOf, makingOf } = useDocumentChanges(() => props.level, now, undefined, 'library')
 const heading = useTemplateRef('heading')
 const open = (id: string) => router.push(pageIn(props.level, 'library', id))
 async function restore(line: Line): Promise<void> {
-  await change(line.id, ['restore'], () => ({ text: `${briefly(line.title)} is back (docs.library_restore).`, back: ['delete'], left: { status: 'active' } }), {
+  await changeOf(line.id, ['restore'], () => ({ text: `${briefly(line.title)} is back (docs.library_restore).`, back: ['delete'], left: { status: 'active' } }), {
     // another has its title by now, say: its page brings it back under another
     refused: (failure) => tellFailure(failure, { label: 'Open it', run: () => open(line.id) }),
   })
@@ -192,7 +192,7 @@ async function begun(): Promise<void> {
                 </td>
                 <td v-if="line.status === 'trashed'">
                   <span :title="wholeMoment(line.restore_by)">{{ goneOn(line.restore_by) }}</span>
-                  <KeyButton v-if="!isPersonals(line)" alike small :unavailable="shut ?? making" @press="restore(line)">Restore<span class="hidden">{{ ` ${visible(line.title)}` }}</span></KeyButton>
+                  <KeyButton v-if="!isPersonals(line)" alike small :unavailable="shut ?? makingOf(line.id)" @press="restore(line)">Restore<span class="hidden">{{ ` ${visible(line.title)}` }}</span></KeyButton>
                 </td>
                 <td v-else><span :title="wholeMoment(line.added_at)">{{ dayAt(line.added_at) }}</span></td>
               </tr>

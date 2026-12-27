@@ -81,18 +81,21 @@ const go = (name: keyof typeof cards) => {
 }
 
 // -- what is decided: each is one change, with one Undo ---------------------------------------------
-const { change, making } = useChanges(() => level, () => ask('open', 'done'))
+const { change, changeOf, making, makingOf } = useChanges(() => level, () => ask('open', 'done'))
+/** One by itself is a row of its own: another row may be pressed meanwhile. */
+const those = <Answer extends object>([one, ...others]: string[], ...asked: Parameters<typeof change<Answer>>) =>
+  (one && !others.length ? changeOf<Answer>(one, ...asked) : change<Answer>(...asked))
 const together = (seen: Seen) => ({ tasks: Object.keys(seen), seen })
 const plan = (tasks: OpenTask[], day: string, refused?: (failure: Failure) => void) =>
-  change<DueSet>(['tasks', 'due'], { due: day, ...together(Object.fromEntries(tasks.map(({ id, edit }) => [id, edit]))) }, (answer) => saidOfMany(answer, today.value), refused)
+  those<DueSet>(tasks.map(({ id }) => id), ['tasks', 'due'], { due: day, ...together(Object.fromEntries(tasks.map(({ id, edit }) => [id, edit]))) }, (answer) => saidOfMany(answer, today.value), refused)
 /** A task goes with its subtasks that are still to do: without them, each would stand here alone. */
 const drop = (tasks: OpenTask[]) => {
   const all = tasks.flatMap(({ id, edit, steps }) => [{ id, edit }, ...steps])
-  return change<StatusSet>(['tasks', 'status'], { status: 'dropped', ...together(Object.fromEntries(all.map(({ id, edit }) => [id, edit]))) }, (answer) => saidOfMany(answer, today.value))
+  return those<StatusSet>(tasks.map(({ id }) => id), ['tasks', 'status'], { status: 'dropped', ...together(Object.fromEntries(all.map(({ id, edit }) => [id, edit]))) }, (answer) => saidOfMany(answer, today.value))
 }
 const file = (one: Capture, day: string, refused?: (failure: Failure) => void) =>
-  change<Sorted>(['inbox', 'sort'], { captures: [one.id], as_: 'task', due: day }, (answer) => filed(answer, null), refused)
-const remove = (one: Capture) => change<Sorted>(['inbox', 'delete'], { captures: [one.id] }, deleted)
+  changeOf<Sorted>(one.id, ['inbox', 'sort'], { captures: [one.id], as_: 'task', due: day }, (answer) => filed(answer, null), refused)
+const remove = (one: Capture) => changeOf<Sorted>(one.id, ['inbox', 'delete'], { captures: [one.id] }, deleted)
 
 // -- its finish -------------------------------------------------------------------------------------
 /** Why it can't be finished, while this page knows of something that is left. Else the server says it. */
@@ -133,7 +136,7 @@ followLost(() => !!finished.value, () => (cards.finished.value ?? notes.value)?.
     <div class="week-parts">
       <div class="week-main">
         <FinishedCard v-if="of && finished" ref="finished" :level="level" :week="of.week" :finished="finished" :goes-on="!of.over" :fixed="stopped" />
-        <OpenCard v-else ref="open" :level="level" :part="parts.open" :today="today" :making="making" :plan="plan" :file="file" @drop="drop" @remove="remove" />
+        <OpenCard v-else ref="open" :level="level" :part="parts.open" :today="today" :making="making" :making-of="makingOf" :plan="plan" :file="file" @drop="drop" @remove="remove" />
         <DoneCard ref="done" :level="level" :part="parts.done" :today="today" />
       </div>
       <div class="week-side">

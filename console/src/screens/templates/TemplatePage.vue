@@ -97,7 +97,7 @@ async function reset(): Promise<void> {
 
 // -- personal's, in a tenant ------------------------------------------------------------------
 
-const { use, cannot, making: copying } = useCopying(() => props.level, () => working.reload())
+const { use, cannot, makingOf } = useCopying(() => props.level, () => working.reload())
 async function useHere(): Promise<void> {
   const one = page.value
   if (one?.id && await use(one.id, one.name)) await router.push(pageIn(props.level, 'templates', bare(one.name)))
@@ -115,7 +115,7 @@ async function useHere(): Promise<void> {
     <template v-if="page">
       <div v-if="working.isTheirs" class="personal-note">
         <span class="grow"><b>Personal · read-only in {{ here }}.</b> Its sections and fields change in Personal. Use here copies it into {{ here }}, where you can change the copy.<template v-if="page.here"> {{ here }} has {{ page.here.is_copy ? 'a copy of it' : 'its own' }} already: <RouterLink :to="pageIn(level, 'templates', bare(page.name))">open that one</RouterLink>.</template></span>
-        <KeyButton act="useHere" look="main" :unavailable="cannot(page.here) ?? copying" @press="useHere">Use here</KeyButton>
+        <KeyButton act="useHere" look="main" :unavailable="cannot(page.here) ?? makingOf(page.id ?? '')" @press="useHere">Use here</KeyButton>
       </div>
       <div class="row top">
         <div class="grow">

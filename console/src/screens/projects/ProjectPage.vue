@@ -57,7 +57,8 @@ const { now: askArtifact } = usePoll<ArtifactPage | null>({
   every: () => 30_000,
   key: () => page.value?.id,
 })
-const { change, making } = useChanges(() => props.level, askArtifact)
+const changes = useChanges(() => props.level, askArtifact)
+const { making } = changes
 
 /** How often something ended that may have written in it: the files that show are asked for again. */
 const fresh = ref(0)
@@ -117,7 +118,7 @@ const told = (call: Call) => toldOf(call)
         <aside class="stack">
           <SecretsCard :scope="page.scope" :secrets="page.secrets" :unavailable="notActive(level) ?? calls.busy('storage.approve_secrets')" @approve="approve" />
           <section class="card" aria-label="What it belongs to">
-            <InitiativeField :id="page.id" :level="level" :fixed="notActive(level)" :making="making" :page="artifact" :change="change" />
+            <InitiativeField :id="page.id" :level="level" :fixed="notActive(level)" :making="making" :page="artifact" :changes="changes" />
             <LinksCard v-if="artifact" :level="level" :page="artifact" />
           </section>
         </aside>

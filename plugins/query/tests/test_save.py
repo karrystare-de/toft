@@ -14,7 +14,13 @@ import toft_query
 from toft.contracts import Status
 from toft.core.errors import HandlerError
 from toft.core.paths import LONG_PATHS_HINT
-from toft.testing import act_before, fill_disk, inline_session, on_each_move
+from toft.testing import (
+    act_before,
+    fill_disk,
+    inline_session,
+    on_each_move,
+    scope_not_registered,
+)
 from toft_db.platforms import PLATFORMS
 from toft_query.catalog import QueryCatalog
 from toft_query.configs import QueriesConfig
@@ -45,6 +51,14 @@ def test_the_module_keeps_a_scope_and_artifacts_and_runs_in_main():
 
 def test_a_query_is_written_for_a_platform_db_runs_sql_on():
     assert set(get_args(Engine)) == set(PLATFORMS)
+
+
+def test_the_first_save_tells_that_the_folders_scope_has_no_artifact(s, monkeypatch):
+    told = scope_not_registered(monkeypatch)
+    done = s.dispatch("query.save", name="orders", sql=ORDERS, engine="sqlite")
+    assert done.ok and [*files().values()] == [ORDERS.encode()]
+    told(done, "query")
+    save(s, "other")  # which tells nothing: its folder is there by now
 
 
 def test_a_first_save_makes_the_query_its_artifact_and_its_file(s):

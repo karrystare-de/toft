@@ -32,7 +32,7 @@ import UnsortedLine from '../inbox/UnsortedLine.vue'
 import { InitiativeField } from '../initiatives/load'
 import DuePill from './DuePill.vue'
 import SubtasksCard from './SubtasksCard.vue'
-import { type Added, closedDay, fixedAt, isClosed, isPersonals, kindOf, saidOfAdded, saidOfStatus, saidOfUpdate, type Status, type StatusSet, titleOf, type Typed, type Updated, type Whole } from './tasks'
+import { type Added, closedDay, fixedAt, isClosed, isPersonals, kindOf, saidOfAdded, saidOfStatus, saidOfUpdate, type Status, type StatusSet, type Sub, titleOf, type Typed, type Updated, type Whole } from './tasks'
 import TaskPill from './TaskPill.vue'
 import TaskSide from './TaskSide.vue'
 
@@ -63,10 +63,11 @@ const bare = computed(() => task.value?.id.replace(/^personal:/, '') ?? '')
 /** Why nothing of it can be changed here. */
 const fixed = computed(() => (task.value ? fixedAt(props.level, task.value) : null))
 
-const { change, inTurn, making } = useChanges(() => props.level, now)
-const setStatus = (id: string, to: Status) =>
-  change(['tasks', 'status'], { status: to, tasks: [id] }, (answer: StatusSet) => saidOfStatus(answer, today.value))
-const set = (to: Status) => setStatus(task.value?.id ?? '', to)
+const changes = useChanges(() => props.level, now)
+const { change, changeOf, inTurn, making } = changes
+const statusOf = (id: string, to: Status) => [['tasks', 'status'], { status: to, tasks: [id] }, (answer: StatusSet) => saidOfStatus(answer, today.value)] as const
+const set = (to: Status) => change(...statusOf(task.value?.id ?? '', to))
+const toggle = (sub: Sub) => changeOf(sub.id, ...statusOf(sub.id, isClosed(sub) ? 'open' : 'done'))
 const over = computed(() => !!task.value && isClosed(task.value))
 const finish = () => set(over.value ? 'open' : 'done')
 /** What was typed waits its turn, and says itself why it was refused; of two presses, the second
@@ -175,9 +176,9 @@ const facts = computed(() => {
               <p v-else class="muted">{{ fixed ? 'Nothing is written about it.' : 'Nothing written yet. A line on when it is done saves you working it out again.' }}</p>
             </template>
           </section>
-          <SubtasksCard :level="level" :task="task" :today="today" :fixed="fixed" :toggle="(sub) => setStatus(sub.id, isClosed(sub) ? 'open' : 'done')" :add="addSubtask" />
+          <SubtasksCard :level="level" :task="task" :today="today" :fixed="fixed" :toggle="toggle" :add="addSubtask" />
           <LinksCard
-            :adding="adding" :level="level" :artifact="{ id: task.id, name: title }" :links="task.links" :types="words.links" :fixed="fixed" :change="change"
+            :adding="adding" :level="level" :artifact="{ id: task.id, name: title }" :links="task.links" :types="words.links" :fixed="fixed" :changes="changes"
             @update:adding="$event ? (adding = true) : close('add')"
           />
           <GraphCard :id="task.id" :level="level" :name="title" :links="task.links" />
@@ -185,7 +186,7 @@ const facts = computed(() => {
         </div>
         <div class="stack">
           <TaskSide :task="task" :today="today" :fixed="fixed" :making="making" :set="set" :update="update">
-            <InitiativeField :id="task.id" :level="level" :page="task" :fixed="fixed" :making="making" :change="change" />
+            <InitiativeField :id="task.id" :level="level" :page="task" :fixed="fixed" :making="making" :changes="changes" />
           </TaskSide>
           <section class="card" aria-label="Details">
             <h2>Details</h2>
@@ -196,7 +197,7 @@ const facts = computed(() => {
               </template>
               <template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd :class="{ mono: fact === 'Id' }">{{ value }}</dd></template>
             </dl>
-            <TagsRow :id="task.id" :level="level" :tags="task.tags" :fixed="fixed" :change="change" />
+            <TagsRow :id="task.id" :level="level" :tags="task.tags" :fixed="fixed" :changes="changes" />
             <RouterLink v-if="!fixed" class="small" :to="pageIn(level, 'artifacts', task.id)">Archive it, in Artifacts</RouterLink>
           </section>
         </div>

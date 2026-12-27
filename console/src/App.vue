@@ -6,6 +6,7 @@ import EmptyState from './components/EmptyState.vue'
 import NoticeBar from './components/NoticeBar.vue'
 import TypedCommand from './components/TypedCommand.vue'
 import { useKeeping } from './asleft'
+import { keptIn } from './begins'
 import { guardDrops } from './drops'
 import { followFocus, followLost } from './focus'
 import { goingOn, useFollowing } from './following'
@@ -133,11 +134,16 @@ async function showKeys(): Promise<void> {
   await nextTick()
   help.value?.toggle()
 }
-/** Leads back to where the reader is now, on this side: from the page that is opened next, not from one after it. */
-function wayBack(aside: boolean): () => void {
+/** Leads back to where the reader is now, on this side: from the page that is opened next, not from one after
+ * it. False when it did not. */
+function wayBack(aside: boolean): () => boolean {
   const step = (): number => (aside ? side.value?.steps() : window.history.state?.position) ?? 0
   const from = step()
-  return () => { if (step() === from + 1) (aside ? side.value : router)?.back() }
+  return () => {
+    const isNext = step() === from + 1
+    if (isNext) (aside ? side.value : router)?.back()
+    return isNext
+  }
 }
 /** Open what was picked: where the reader is, in a new tab, or beside. The focus goes with it. `press`: the
  * button to press there, which is no way to go when the page here has it. */
@@ -146,8 +152,12 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside', press?
   meant() // Enter in the list picked it
   if (press) await nextTick() // the box is gone, and the page has the focus again
   if (press && where === 'here' && pressNow(press)) return
-  const back = where === 'here' ? wayBack(fromSide) : () => undefined // who asked for a page beside, or a tab, has it
-  const isThere = press && pressSoon(press, (isLast) => onceLeft(isLast, back))
+  const back = where === 'here' ? wayBack(fromSide) : () => false // who asked for a page beside, or a tab, has it
+  const { params, meta } = router.resolve(place)
+  const isThere = press && pressSoon(press, (isLast) => onceLeft(isLast, () => {
+    const kept = back() && keptIn(press, String(params.level), String(meta.title))
+    if (kept) tell(kept.text, { hint: kept.hint })
+  }))
   try {
     if (where === 'beside' || (where === 'here' && fromSide)) return await openBeside(place)
     if (where === 'tab') await openTab(router, place)

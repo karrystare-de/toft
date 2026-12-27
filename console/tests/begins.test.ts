@@ -2,6 +2,7 @@
 // makes anything by the Enter that picked it, and what was typed is in no address.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BEGINS } from '../src/begins'
+import { hide } from '../src/notices'
 import { SAMPLES } from './addresses'
 import { REAL } from './answers'
 import { saysOf } from './buttons'
@@ -247,7 +248,7 @@ describe('a form that was opened from another page', () => {
     await arrive()
     expect([at(), window.history.state?.position]).toEqual(['/l/acme/runs', other.from])
   })
-  it('and nothing leads back from a form that its reader opened there by hand, as the first did not come', async () => {
+  it.each(['its key', 'a click'])('and nothing leads back from a form that its reader opened there by hand, with %s, as the first did not come', async (how) => {
     let form: unknown = refused(500, 'LEVEL_BUSY', 'the level is busy', 'Try again.')
     const page = await box('/l/acme/runs', { ...FORMS, ...SAMPLES.runs?.answers, ...SAMPLES.tasks?.answers, [`${LEVEL}/commands/work.create`]: () => form })
     await look(page, 'new task')
@@ -255,12 +256,141 @@ describe('a form that was opened from another page', () => {
     await arrive()
     expect([at(), page.all('main dialog').length]).toEqual(['/l/acme/tasks', 0])
     form = FORMS[`${LEVEL}/commands/work.create`]
-    await page.press('Alt+N')
+    if (how === 'a click') await page.click(page.button('New task…'))
+    else await page.press('Alt+N')
     await arrive()
     expect(page.all('main dialog')).toHaveLength(1)
     await page.press('Escape')
     await arrive()
     expect([at(), page.all('main dialog').length]).toEqual(['/l/acme/tasks', 0])
+  })
+  /** The page that says of each what was typed for it. A form with a draft on the server that isn't here fails. */
+  const HAS_DRAFT: Record<string, string> = { 'New task': 'Tasks', 'New entry': 'Schedule', 'New query': 'Saved queries', 'New pipeline': 'Pipelines', 'New initiative': 'Initiatives' }
+  const KEPT = { [`POST ${LEVEL}/queries/new/draft`]: { of: 'new', kept: true, draft: true, edit: 1, typed_at: null } }
+  const typeIn = async (text: string) => {
+    const one = field()
+    if (!one.matches('input, textarea')) return
+    one.value = text
+    one.dispatchEvent(new Event('input', { bubbles: true }))
+    await settled()
+  }
+  it.each(FORMED)('%s: who is led back after they typed is told that it is kept, and where, when it is', async (name, path) => {
+    const { page, from } = await begun(name, path, KEPT)
+    await typeIn('hunter2')
+    await later(15_000)
+    const drafts = page.asked.filter((one) => one.method !== 'GET' && /\/drafts\/|\/queries\/new\/draft$/.test(one.path))
+    expect(drafts.length > 0).toBe(name in HAS_DRAFT)
+    await page.press('Escape')
+    await arrive()
+    expect([at(), window.history.state?.position]).toEqual(['/l/acme/runs', from])
+    if (!(name in HAS_DRAFT)) return expect(page.all('.notice')).toEqual([])
+    const [told] = said([page.the('.notice', '')])
+    expect(told).toContain(`What you typed for a ${name.toLowerCase()} is kept, and not saved. “${name}” on the ${HAS_DRAFT[name]} page has it.`)
+    expect(told).not.toContain('hunter2')
+  })
+  it('tells it at once, and after a click on Close too; but not on its own page, nor of nothing', async () => {
+    const { page, from } = await begun('New entry', 'schedule')
+    await typeIn('DBA team')
+    await page.click(page.the('dialog.form-box', '').querySelector('[aria-keyshortcuts=Escape]') as HTMLElement)
+    await arrive()
+    expect([at(), window.history.state?.position]).toEqual(['/l/acme/runs', from])
+    expect(page.the('.notice', '').textContent).toContain('What you typed for a new entry is kept')
+    await page.press('Ctrl+K')
+    await look(page, 'new entry')
+    await page.press('Enter')
+    await arrive()
+    expect(field().value).toBe('DBA team') // it has it, as it said
+    await typeIn('')
+    hide()
+    await page.press('Escape')
+    await arrive()
+    expect([at(), page.all('.notice')]).toEqual(['/l/acme/runs', []])
+    close()
+    const there = await box('/l/acme/schedule', { ...FORMS, ...SAMPLES.schedule?.answers })
+    await look(there, 'new entry')
+    await there.press('Enter')
+    await arrive()
+    await typeIn('DBA team')
+    await there.press('Escape')
+    await arrive()
+    expect([at(), there.all('.notice')]).toEqual(['/l/acme/schedule', []])
+    expect(there.the('.draft-line', '').textContent).toContain('What you typed for a new entry is not saved')
+  })
+  it('leads back and tells it from the entry’s Close too while its picker is open, where Esc is the picker’s', async () => {
+    const { page, from } = await begun('New entry', 'schedule')
+    await typeIn('DBA team')
+    await page.click(page.the('dialog.form-box button', 'Link something…'))
+    await page.press('Escape')
+    await arrive()
+    expect([at(), page.all('dialog.form-box').length]).toEqual(['/l/acme/schedule', 1]) // the picker's
+    await page.click(page.the('dialog.form-box button', 'Link something…'))
+    const button = page.the('dialog.form-box .entry-last button', 'Close')
+    expect(button.getAttribute('aria-keyshortcuts')).toBe(null)
+    await page.click(button)
+    await arrive()
+    expect([at(), window.history.state?.position]).toEqual(['/l/acme/runs', from])
+    expect(page.the('.notice', '').textContent).toContain('What you typed for a new entry is kept')
+  })
+  it.each(['Ctrl+Enter', 'a click'])('stays on its page when it was made there, with %s', async (how) => {
+    const { page } = await begun('New entry', 'schedule')
+    await typeIn('DBA team')
+    if (how === 'a click') await page.click(page.the('dialog.form-box button', 'Add it'))
+    else await page.press(how)
+    await arrive()
+    expect(page.of('/schedule/create', 'POST')).toHaveLength(1)
+    expect([at(), page.all('dialog').length]).toEqual(['/l/acme/schedule', 0])
+    expect(page.the('.notice', '').textContent).not.toContain('What you typed')
+  })
+  it('says nothing to who went back by themselves', async () => {
+    const { page, from } = await begun('New entry', 'schedule')
+    await typeIn('DBA team')
+    await page.press('F1')
+    await page.press('Escape') // the keys only: the form is still there, and Esc is what was pressed last
+    await arrive()
+    window.history.back()
+    await arrive()
+    expect([at(), window.history.state?.position]).toEqual(['/l/acme/runs', from])
+    expect(page.all('.notice')).toEqual([])
+  })
+  it('names the page beside, not the one that it was opened next to', async () => {
+    const page = await box('/l/acme/runs', { ...FORMS, ...SAMPLES.runs?.answers, ...SAMPLES.knowledge?.answers, ...SAMPLES.schedule?.answers })
+    await look(page, 'new document')
+    await page.press('Alt+Enter')
+    await arrive()
+    await page.press('Escape')
+    await arrive()
+    await page.press('Ctrl+K')
+    await look(page, 'new entry')
+    await page.press('Enter')
+    await arrive()
+    await typeIn('DBA team')
+    await page.press('Escape')
+    await arrive()
+    expect([at(), page.all('.beside-page').length]).toEqual(['/l/acme/runs', 1])
+    expect(page.the('.notice', '').textContent).toContain('on the Schedule page has it')
+  })
+  it('says nothing in a tab of its own and beside, where its page says it', async () => {
+    for (const keys of ['Ctrl+Enter', 'Alt+Enter']) {
+      const page = await box('/l/acme/runs', { ...FORMS, ...SAMPLES.runs?.answers, ...SAMPLES.schedule?.answers })
+      await look(page, 'new entry')
+      await page.press(keys)
+      await arrive()
+      await typeIn('DBA team')
+      await page.press('Escape')
+      await arrive()
+      expect([page.all('dialog').length, page.all('.notice').length]).toEqual([0, 0])
+      expect(page.the('.draft-line', '').textContent).toContain('What you typed for a new entry is not saved')
+      close()
+    }
+  })
+  it('says nothing of one that is not kept: the page says that itself, wherever its reader is', async () => {
+    const { page } = await begun('New query', 'queries', { [`POST ${LEVEL}/queries/new/draft`]: refused(500, 'DISK_FULL', 'the disk is full', 'Make room.') })
+    await typeIn('orders')
+    await later(15_000)
+    await page.press('Escape')
+    await arrive()
+    expect([at(), page.all('.notice')]).toEqual(['/l/acme/runs', []])
+    expect(page.text).toContain('what you typed for a new query is not kept: the disk is full')
   })
   it('leads back after a refusal too, and stays where it is when that page was the one', async () => {
     const { page } = await begun('New document', 'knowledge', { [`POST ${LEVEL}/documents/new`]: refused(500, 'DISK_FULL', 'the disk is full', 'Make room.') })
