@@ -256,6 +256,50 @@ def test_an_entry_that_was_changed_in_between_is_not_written_over(s, monkeypatch
     assert ok(s.dispatch("schedule.doctor"))["findings"] == []
 
 
+@pytest.mark.parametrize(
+    ("given", "step", "code", "left"),
+    [
+        ({"title": "Grants"}, (Entries, "rename"), "ENTRY_RENAMED", ("Grants", ["Dinner"])),
+        ({"about": ["Talk"]}, (Making, "relink"), "LINK_GONE", ("Review", ["Talk"])),
+        (
+            {"title": "Grants", "about": ["Talk"]},
+            (Entries, "rename"),
+            "ENTRY_RENAMED",
+            ("Grants", ["Talk"]),
+        ),
+    ],
+    ids=["title", "links", "both, refused at the first"],
+)
+def test_what_another_window_changed_first_stays(s, monkeypatch, given, step, code, left):
+    """The same change: what was refused here is not taken back there."""
+    new(s, "Talk"), new(s, "Dinner")
+    id_ = new(s, "Review", about=["Dinner"])
+
+    def meanwhile() -> None:
+        with inline_session(modules=MODULES) as other:
+            update(other, id_, **given)
+
+    act_before(monkeypatch, *step, meanwhile)
+    refused(s.dispatch("schedule.update", entry=id_, **given), code)
+    now = show(s, id_)
+    assert (now["title"], [one["name"] for one in now["links"]]) == left
+
+
+def test_repair_leaves_what_the_same_call_did_again_after_the_kill(s, monkeypatch, tmp_path, clock):
+    """Its owner asked for it twice and saw it made: also where the killed call had made it."""
+    operation, params = a_renaming(s)
+    homes = Homes(tmp_path / "kills")
+    homes.keep()
+    with at_each_step(monkeypatch, homes.keep):
+        ok(s.dispatch(operation, **params))
+    s.close()
+    for home in homes.kept:
+        with session_in(monkeypatch, home) as killed:
+            ok(killed.dispatch(operation, **params))
+            asked = state(killed)
+            assert repaired(killed, clock) == asked
+
+
 def killed(s: Session, monkeypatch: pytest.MonkeyPatch, title: str) -> None:
     """What a kill leaves of a create: its artifact and its record, and no row."""
 

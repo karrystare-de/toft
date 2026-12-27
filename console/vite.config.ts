@@ -58,5 +58,10 @@ export default defineConfig({
     license: { fileName: LICENCES },
   },
   // a test gets the text of a stylesheet that it asks for (`?raw`), and an empty one of any other
-  test: { environment: 'happy-dom', include: ['tests/**/*.test.ts'], setupFiles: ['tests/setup.ts'], restoreMocks: true, css: { include: /\.css\?raw$/ }, sequence: { sequencer: ByTime } },
+  test: {
+    environment: 'happy-dom', include: ['tests/**/*.test.ts'], setupFiles: ['tests/setup.ts'], restoreMocks: true, css: { include: /\.css\?raw$/ }, sequence: { sequencer: ByTime },
+    // Only for a test that hangs. It goes by the computer's own clock, not the page's: the usual 5 s are over
+    // for a test that opens every screen while the computer has much else to do.
+    testTimeout: 60_000,
+  },
 })

@@ -427,7 +427,7 @@ describe('what is still open', () => {
     expect(posted(page, 'status')).toEqual([]) // at most 500, and which would that be
     await page.click(page.the('[aria-label="Several at once"] button', 'Tomorrow'))
     expect(givenTo(page).map(({ size }) => size)).toEqual([500, 500])
-  }, 30_000)
+  })
   it('is left as it is where it changed meanwhile, and that is said', async () => {
     const page = await show({ [`POST ${AT}/tasks/status`]: { ...REAL.weekly.dropped, changed: 0, left: 1, tasks: [], undo: undefined, runs_made: undefined, warnings: [{ code: 'CHANGED_SINCE', message: `${TASK} changed since it was shown`, hint: 'Look again.' }] } })
     await page.click(inRowOf(page, TASK, 'Drop'))

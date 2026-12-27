@@ -1160,6 +1160,21 @@ describe('the last backup', () => {
   })
 })
 
+describe('a task that is moved to tomorrow', () => {
+  it('says so on its own button while that is on its way, and the others can be moved', async () => {
+    let say: ((answer: unknown) => void) | undefined
+    const [one, other] = [nth(day.tasks.tasks.due), nth(day.tasks.tasks.due, 1)]
+    const page = await show({ [`POST ${AT}/tasks/${one.id}/update`]: () => new Promise((then) => { say = then }) })
+    const buttons = [one, other].map(({ id }) => nth(page.all(`[data-row="${id}"] button`).filter((each) => each.textContent?.includes('Tomorrow'))))
+    const taken = () => buttons.map((each) => each.getAttribute('aria-disabled'))
+    await page.click(nth(buttons))
+    expect(taken()).toEqual(['true', null])
+    say?.(refused(409, 'X', 'It was not moved', 'Look.'))
+    await later(1000)
+    expect(taken()).toEqual([null, null])
+  })
+})
+
 describe('Personal’s tasks in a tenant', () => {
   it('stand with the others, and are read-only', async () => {
     const one = nth(day.tasks.tasks.due)

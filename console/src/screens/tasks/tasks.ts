@@ -157,9 +157,10 @@ export const chase = (task: Pick<Task, 'status' | 'due' | 'waiting_for'>, today:
 
 const DUES: Record<string, Kind[]> = { late: ['late'], today: ['today'], week: ['today', 'week'], none: ['none'] }
 export const DUE_NAMES: [string, string][] = [['', 'All'], ['late', 'Late'], ['today', 'Today'], ['week', 'This week'], ['none', 'No date']]
-/** Whether a filter by due day takes it. Without one, a subtask shows on its task's page alone. */
+/** Whether a filter by due day takes it. Without one, a subtask shows on its task's page alone. One that is
+ * to chase today is not due today: Next and `work.counts` say so too. */
 export const isDue = (task: Task, due: string, today: string): boolean =>
-  (due ? (DUES[due] ?? []).includes(kindOf(task, today)) : !task.parent_id)
+  (due ? (DUES[due] ?? []).includes(kindOf(task, today)) && !(due === 'today' && task.status === 'waiting') : !task.parent_id)
 
 /** What is to do first: the late, then by day, those of no day last; then what was closed, the last first. */
 export function inOrder(a: Task, b: Task): number {

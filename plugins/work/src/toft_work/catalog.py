@@ -205,19 +205,21 @@ class Left:
     """What there is to do with artifacts for a change whose rows are not written, or are taken
     back (`toft_work.halfway`): the titles of what it was making, the artifacts that go, and per
     task or initiative the title it may have now and the one it is to have, with when its artifact
-    was last changed before and after the title that is taken back (`at`); and the type of all
-    these, as one change is of tasks or of initiatives. `change`: the run another module named it
-    by (`work.create_for`, `work.undo_for`)."""
+    was last changed before and after the title that is taken back (`at`); the links to take away
+    and to make again, and what goes back into the inbox (`links`); and the type of all these, as
+    one change is of tasks or of initiatives. `change`: the run another module named it by
+    (`work.create_for`, `work.undo_for`)."""
 
     making: list[str] = field(default_factory=list)
     gone: list[str] = field(default_factory=list)
     titles: dict[str, list[str]] = field(default_factory=dict)
     at: dict[str, list[str]] = field(default_factory=dict)
+    links: dict[str, list[Any]] = field(default_factory=dict)
     of: str = "task"
     change: str = ""
 
     def __bool__(self) -> bool:
-        return bool(self.making or self.gone or self.titles)
+        return bool(self.making or self.gone or self.titles or self.links)
 
 
 def _named(columns: Iterable[str]) -> str:

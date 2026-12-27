@@ -33,7 +33,7 @@ import re
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from hashlib import blake2b
 from itertools import islice
@@ -56,13 +56,15 @@ _HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@$", re.M)
 class Unticked:
     """A line that is not ticked: its number in the text, from 1 up, what it says, and the number
     of the one it stands under, when that is one of them too. It is in the text `times`. `key`
-    tells it from every other, also once lines before it have come or gone."""
+    tells it from every other, also once lines before it have come or gone; and `seen`, which one
+    of `lines_under` has, also once another one is ticked, beside it or under it."""
 
     line: int
     text: str
     under: int | None
     times: int = 1
     key: str = field(default="", compare=False)
+    seen: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True)
@@ -510,7 +512,13 @@ def lines_under(text: str, section: str, but: str = "") -> Under:
             _, _, more = read.chunk(read.boxed[one.line - 1], ()).partition("\n")
             says = "\n".join(_outdent(line, _INSIDE) for line in more.split("\n")).strip("\n")
             found.append((one, says))
-    return Under(found, sum(line.ticked and within[at] for at, line in read.boxed.items()))
+    keys = [read.key(read.boxed[one.line - 1]) for one, _ in found]
+    alike = Counter(keys)  # two that differ in nothing but what is ticked under them have their own
+    seen = [
+        (replace(one, seen=key if alike[key] == 1 else one.key), says)
+        for (one, says), key in zip(found, keys, strict=True)
+    ]
+    return Under(seen, sum(line.ticked and within[at] for at, line in read.boxed.items()))
 
 
 @dataclass(frozen=True)

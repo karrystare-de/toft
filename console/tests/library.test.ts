@@ -868,9 +868,24 @@ describe('the page of a file', () => {
     expect(page.the('[role=alert]', message)).toBeTruthy()
     await page.click(page.button('Use “whiteboard (2).png”'))
     expect(page.all('.rename .error')).toEqual([])
-    await later(500)
-    await page.press('Enter')
+    await page.press('Enter') // at once: nothing was changed, so there is nothing to wait for
     expect(bodies(page, '/rename').at(-1)).toEqual({ to: 'whiteboard (2).png' })
+    await page.press('F2')
+    await page.fill('Title', 'other.png')
+    await page.press('Enter') // that one was made: a second press right after it is none
+    expect(bodies(page, '/rename')).toHaveLength(2)
+  })
+
+  it('takes another title while the page still looks what there is after a refusal', async () => {
+    const { code, message, hint } = said.taken.error
+    const page = await view(PDF, { [post(PDF, 'rename')]: ({ body }: Asked) => ((body as { to: string }).to === 'taken.png' ? refused(400, code, message, hint ?? '') : said.renamed), ...planning(() => ({ free: null })) })
+    page.answers[`${AT}/${PDF.id}`] = () => new Promise(() => undefined) // a console that takes its time
+    await page.press('F2')
+    for (const title of ['taken.png', 'free.png']) {
+      await page.fill('Title', title)
+      await page.press('Enter')
+    }
+    expect(bodies(page, '/rename')).toEqual([{ to: 'taken.png' }, { to: 'free.png' }])
   })
 
   it('takes a title that documents show another file by when its reader means that, and offers no Undo then', async () => {
@@ -884,7 +899,6 @@ describe('the page of a file', () => {
     expect(notice.value).toBeNull()
     expect(page.the('[role=alert]', '2 documents show another library file by that title')).toBeTruthy()
     expect(page.button('Use “old (2).csv”')).toBeTruthy()
-    await later(500)
     await page.click(page.button('Have them show this one'))
     expect(bodies(page, '/rename')).toEqual([{ to: 'old.csv' }, { to: 'old.csv', take_over: true }])
     expect(notice.value).toMatchObject({ text: expect.stringContaining('is called “old.csv” now') })
@@ -932,7 +946,6 @@ describe('the page of a file', () => {
     await page.press('Alt+W')
     expect(page.the('[role=alert]', 'another library file has that title')).toBeTruthy()
     await page.click(page.button('Use “old (2).csv”'))
-    await later(500)
     await page.press('Enter')
     expect(bodies(page, '/restore')).toEqual([{}, { as_: 'old (2).csv' }])
     expect(notice.value?.text).toBe('“old (2).csv” is back (docs.library_restore).')
@@ -954,7 +967,6 @@ describe('the page of a file', () => {
     await page.press('Alt+W')
     expect(page.the('[role=alert]', '2 documents show another library file by that title')).toBeTruthy()
     expect(page.button('Use “old (2).csv”')).toBeTruthy()
-    await later(500)
     await page.click(page.button('Have them show this one'))
     expect(bodies(page, '/restore')).toEqual([{}, { as_: old.title, take_over: true }])
     expect(notice.value?.text).toBe('“old.csv” is back (docs.library_restore).')

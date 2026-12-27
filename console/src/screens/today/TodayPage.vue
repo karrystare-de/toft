@@ -76,7 +76,7 @@ const line = computed(() => {
 
 // -- a tick, and a day later ------------------------------------------------------------------------
 
-const { change, inTurn: done, making } = useChanges(() => level, () => ask('tasks', 'log'))
+const { changeOf, inTurn: done, makingOf } = useChanges(() => level, () => ask('tasks', 'log'))
 const { isGoing: ticking, once } = useTicks()
 const fixed = (task: Task) => fixedAt(level, task)
 type Refused = (failure: Failure) => void
@@ -106,7 +106,7 @@ async function finishLater(task: Task, refused: Refused): Promise<void> {
 }
 const later = (task: Task) => {
   const asked = { due: plus(today.value, 1) }
-  return change<Updated>(['tasks', task.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value))
+  return changeOf<Updated>(task.id, ['tasks', task.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value))
 }
 
 // -- the daily log ------------------------------------------------------------------------------------
@@ -173,7 +173,7 @@ const backup = computed(() => !parts.backup.is || !!parts.backup.failure || part
     <UpdateBox v-if="telling" :path="inLevel(level, 'today', 'update')" @close="telling = false" />
     <div class="day-parts">
       <div class="day-main">
-        <TasksCard :level="level" :part="parts.tasks" :today="today" :fixed="fixed" :ticking="ticking" :making="making" @done="finish($event, parts.log.failure ? null : parts.log.is)" @later="later" @run="({ type, name }, task) => { about = { type, name, task } }" />
+        <TasksCard :level="level" :part="parts.tasks" :today="today" :fixed="fixed" :ticking="ticking" :making="makingOf" @done="finish($event, parts.log.failure ? null : parts.log.is)" @later="later" @run="({ type, name }, task) => { about = { type, name, task } }" />
         <LogCard ref="logCard" :level="level" :part="parts.log" :today="today" :ticking="ticking" :making="starting" :add="addLine" :tick="tick" @open="openLog" />
       </div>
       <div class="day-runs">

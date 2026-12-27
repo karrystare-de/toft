@@ -315,6 +315,23 @@ describe('what nobody looked at', () => {
     await page.press(' ')
     expect(sent(page, '/still-right')[1]).toEqual({ thing: 'T' })
   })
+  it('the buttons of one that is being put in order say so, and no other’s', async () => {
+    let say: ((answer: unknown) => void) | undefined
+    const page = await show({ ...server(), 'POST /api/levels/acme/artifacts/S/status': () => new Promise((then) => { say = then }) })
+    const taken = () => page.all('.to-review [data-row] button').filter((one) => one.getAttribute('aria-disabled') === 'true').map((one) => one.closest<HTMLElement>('[data-row]')?.dataset.row)
+    expect(taken()).toEqual([])
+    await page.click(page.button('Archive Old S'))
+    expect(taken()).toEqual(['S', 'S']) // Still right too
+    say?.(refused(409, 'X', 'It was not archived', 'Look.'))
+    await later(1000)
+    expect(taken()).toEqual([])
+  })
+  it('two that are pressed on are two, however quick', async () => {
+    const page = await show()
+    await go(page, 'Old S')
+    for (const keys of [' ', 'ArrowDown', ' ']) await page.press(keys)
+    expect(sent(page, '/still-right')).toEqual([{ thing: 'S' }, { thing: 'T' }])
+  })
 })
 
 describe('archiving', () => {

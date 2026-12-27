@@ -17,7 +17,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.titled import EVERY, HeldRow, Titled, Words
 from toft.dispatch import HandlerContext, Where
 from toft_schedule import clock
-from toft_schedule.catalog import DayRow, EntryRow, ScheduleCatalog
+from toft_schedule.catalog import DayRow, EntryRow, Left, ScheduleCatalog
 from toft_schedule.occurring import is_over, rule_of
 from toft_schedule.params import ENTRY
 
@@ -167,14 +167,23 @@ class Entries(Titled[Entry, ScheduleCatalog]):
             self.context.dispatch("artifacts.touch", ids=[id_], takes_back=back)
         return [before, after]
 
-    def unregister(self, ids: Iterable[str]) -> list[Issue]:
-        """Remove the artifacts of those that have no row (any more); why that can't be."""
+    def put_back(self, left: Left) -> None:
+        """Bring back what was removed, or remove it again, where it is as the change left it."""
+        about = self.about(left.stages)
+        for id_, (has, back) in left.stages.items():
+            if id_ in about and about[id_]["status"] == has:
+                self.set_stage(id_, back, left.at.get(id_))
+
+    def unregister(self, ids: Iterable[str]) -> list[HandlerError]:
+        """Remove the artifacts of those that have no row (any more), all at once; why that can't
+        be."""
         if not (gone := list(ids)):
             return []
         done = self.context.dispatch("artifacts.remove_all", check=False, ids=gone)
         return [
-            Issue(e.code, f"{len(gone)} taken away still have their titles: {e.message}",
-                  f"Take those away too: {REPAIR}", e.category)
+            HandlerError(e.category or ErrorCategory.CONFLICT, e.code,
+                         f"{len(gone)} taken away still have their titles: {e.message}",
+                         f"Take those away too: {REPAIR}")
             for e in done.errors
         ]  # fmt: skip
 

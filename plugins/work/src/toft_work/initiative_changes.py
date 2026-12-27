@@ -149,11 +149,12 @@ class Update(WorkChange):
         found = its.to_change(p.initiative, self.name)
         if name == found.title:
             name = None
-        making, at = Making(its, request.run_id), None
+        titled = [] if p.name is None else [found.id]
+        making, at = Making(its, request.run_id, titled), None
         try:
             if name is not None:  # the artifact's; put back if the rest can't be changed
                 making.begin(renaming={found.id: [name, found.title]})
-                at = its.rename(found.id, name, found.title)
+                at = making.rename(found.id, name, found.title)
             with its.to_write() as catalog, changing(catalog, request, making) as journal:
                 row = catalog.initiative(found.id)
                 if row is None:  # undone just now
@@ -337,22 +338,34 @@ class _Things(WorkChange):
         request: Request[Any],
         found: Initiative,
         lines: list[Report],
-        links: dict[str, Any] | None,
+        *,
+        alone: bool = False,
+        **asked: list[Any],
     ) -> Outcome:
-        """The report, with what `artifacts.relink` did (None: a dry run) kept for undo."""
+        """The report, once `artifacts.relink` did what it is `asked`, but in a dry run. `alone`:
+        the things belong to no other initiative from now on."""
         changed = sum(line["changes"] for line in lines)
         report = {
             "id": found.id,
             "name": found.title,
             "changed": changed,
             "unchanged": len(lines) - changed,
-            "dry_run": links is None,
+            "dry_run": request.params.dry_run,
             "things": lines,
         }
-        if links is not None:
+        if not request.params.dry_run:
             its = self.initiatives
-            with its.to_write() as catalog, changing(catalog, request) as journal:
-                journal.links = {k: links[k] for k in ("added", "dropped", "sorted")}
+            linked = [{line["id"]} if alone else {line["id"], found.id} for line in lines]
+            making = Making(its, request.run_id, linked=linked)
+            try:
+                if links := making.to_relink(**asked):
+                    making.begin(linking=links)
+                    making.relink(**asked)
+                with its.to_write() as catalog, changing(catalog, request, making) as journal:
+                    journal.links = making.links
+            except BaseException:
+                making.take_back()
+                raise
             report |= undo_id(journal, request)
         return Outcome(report=report, artifacts=(found.id,))
 
@@ -385,15 +398,15 @@ class Link(_Things):
             changes = id_ not in has or bool(left) or id_ in waiting
             lines.append(thing | {"changes": changes, "note": "; ".join(notes) or None})
         self.initiatives.unsaid(*(one.name for each in others.values() for one in each))
-        links = None
-        if not p.dry_run:
-            links = self.context.dispatch(
-                "artifacts.relink",
-                add=[link_of(found.id, id_) for id_ in things if id_ not in has],
-                drop=[one.link_id for each in others.values() for one in each],
-                sort=list(waiting),
-            ).report
-        return self.said(request, found, lines, links)
+        return self.said(
+            request,
+            found,
+            lines,
+            alone=p.instead,
+            add=[link_of(found.id, id_) for id_ in things if id_ not in has],
+            drop=[one.link_id for each in others.values() for one in each],
+            sort=list(waiting),
+        )
 
     def in_inbox(self, things: Collection[str]) -> set[str]:
         """Which of the things wait in the inbox: the level's own, as only those can be sorted."""
@@ -414,7 +427,6 @@ class Unlink(_Things):
     params_cls = UnlinkParams
 
     def on_handle(self, request: Request[UnlinkParams]) -> Outcome:
-        p = request.params
         found, things = self.begin(request)
         gathered, _ = gather(self.context, [found.id])
         has = {thing.id: thing.link_id for thing in gathered[found.id].things}
@@ -423,11 +435,7 @@ class Unlink(_Things):
             | {"changes": id_ in has, "note": None if id_ in has else "it does not belong to it"}
             for id_, thing in things.items()
         ]
-        links = None
-        if not p.dry_run:
-            drop = [has[id_] for id_ in things if id_ in has]
-            links = self.context.dispatch("artifacts.relink", drop=drop).report
-        return self.said(request, found, lines, links)
+        return self.said(request, found, lines, drop=[has[id_] for id_ in things if id_ in has])
 
 
 HANDLERS = (Create, Update, SetStatus, Link, Unlink)

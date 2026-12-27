@@ -1,7 +1,8 @@
 // The changes a page makes: each a run of its own, with a notice whose Undo takes back that change
 // alone (the `undo` of the module that made it), and one at a time.
-import { onBeforeUnmount, ref, shallowRef } from 'vue'
+import { onBeforeUnmount, ref, shallowReactive, shallowRef } from 'vue'
 import { type Failure, inLevel, post, warningsIn } from './api'
+import { changes } from './moment'
 import { attempt, changed, partly, tell, tellNotDone } from './notices'
 import { visible } from './text'
 import { takenBack, type Told } from './undos'
@@ -22,20 +23,27 @@ type Body = object | (() => Promise<object>)
 export type Change = ReturnType<typeof useChanges>['change']
 
 const REST = 400 // ms: the second of two quick presses may come after the first was answered
+const MAKING = 'A change of it is being made'
 
 /** One change at a time: a press while another is made, or right after it, does nothing (`making`
- * says why). It would only find that it is so already, and take the place of the first one's Undo. */
+ * says why). It would only find that it is so already, and take the place of the first one's Undo.
+ * `rests`: whether there is that moment after what came of the work. After a refusal that shows at its field
+ * nothing was changed, and its reader has something to press next. */
 export function useOneAtATime() {
   const making = ref<string | null>(null)
   let rest: number | undefined
   onBeforeUnmount(() => clearTimeout(rest))
-  async function alone<T>(work: () => Promise<T>): Promise<T | undefined> {
+  async function alone<T>(work: () => Promise<T>, rests: (came: T) => boolean = () => true): Promise<T | undefined> {
     if (making.value) return undefined
-    making.value = 'A change of it is being made'
+    making.value = MAKING
+    let wait = REST
     try {
-      return await work()
+      const came = await work()
+      if (!rests(came)) wait = 0
+      return came
     } finally {
-      rest = window.setTimeout(() => { making.value = null }, REST)
+      if (wait) rest = window.setTimeout(() => { making.value = null }, wait)
+      else making.value = null
     }
   }
   return { alone, making }
@@ -82,6 +90,22 @@ export function useChanges(level: () => string, then: () => Promise<unknown>) {
     path: string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void, known: readonly string[] = [],
   ): Promise<boolean> => await alone(() => inTurn(path, body, what, refused, known)) ?? false
 
+  const going = shallowReactive(new Set<string>()) // the things of which a change is being made, or just was
+  /** The same for `one` of several, as a row is: a second press on it does nothing, and one on another is
+   * another change, which waits for this one. */
+  async function changeOf<Answer extends object>(one: string, ...asked: Parameters<typeof inTurn<Answer>>): Promise<boolean> {
+    if (going.has(one)) return false
+    changes()
+    going.add(one)
+    try {
+      return await inTurn<Answer>(...asked)
+    } finally {
+      window.setTimeout(() => { going.delete(one) }, REST)
+    }
+  }
+  /** Why `one` takes no change now. */
+  const makingOf = (one: string): string | null => (going.has(one) ? MAKING : making.value)
+
   /** The same after the one that is being made, and never instead of it: for what nobody does
    * twice by a slip of the hand, such as a text they typed or a card they moved. */
   function inTurn<Answer extends object>(
@@ -111,5 +135,5 @@ export function useChanges(level: () => string, then: () => Promise<unknown>) {
     await then()
     return done
   }
-  return { change, inTurn, making }
+  return { change, changeOf, inTurn, making, makingOf }
 }

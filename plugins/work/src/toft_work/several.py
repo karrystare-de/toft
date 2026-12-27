@@ -26,11 +26,11 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.days import parse_day
 from toft.core.errors import ErrorCategory
+from toft.core.titled import busy
 from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkChange
 from toft_work.catalog import TaskRow, WorkCatalog
-from toft_work.halfway import busy
 from toft_work.params import AT_ONCE, CLEARED, DueParams, PriorityParams, StatusParams, invalid
 from toft_work.repeating import moved_to, rule_of
 from toft_work.tasks import GONE, LeftAlone, Task, gone
