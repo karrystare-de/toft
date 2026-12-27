@@ -150,7 +150,7 @@ function refused(one: Sent, why: Failure): void {
   if (isBack) refusals.set(box, why)
   else Object.assign(one, { state: 'refused', why })
   if (isBack ? capturing.value && boxOf(capturing.value) === box : isShown(one)) return
-  tellFailure({ ...why, message: `Not captured to ${inboxOf(one.level)}: ${why.message}` }, { label: 'Open it again', run: () => { capturing.value = one.from } })
+  tellFailure({ ...why, message: `${why.unsure ? 'Maybe not' : 'Not'} captured to ${inboxOf(one.level)}: ${why.message}` }, { label: 'Open it again', run: () => { capturing.value = one.from } })
 }
 /** Whether something is typed or put in the box that it came from. */
 export const isTaken = (from: Capturing): boolean => !!draftOf(placeOf(from)).state.text || taken.has(boxOf(from))

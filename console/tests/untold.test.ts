@@ -39,14 +39,20 @@ describe('a notice', () => {
     await settled()
     expect(said()).toBe('A project may be started from “T” or not: why')
   })
-  /** The few that may say it by themselves: nothing is changed there, or a lost answer is asked for until
-   * it comes, and this is said of what the console refused. */
-  const OF_THEIR_OWN = ['components/DataGrid.vue', 'notices.ts', 'screens/documents/SaveLine.vue', 'screens/inbox/underway.ts']
+  /** The few that may say it by themselves: nothing is changed there, a lost answer is asked for until it
+   * comes, and this is said of what the console refused, or they have other words for one that is lost. */
+  const OF_THEIR_OWN = [
+    'components/DataGrid.vue', 'notices.ts', 'screens/documents/SaveLine.vue', 'screens/inbox/underway.ts', 'screens/queries/RenameQuery.vue',
+  ]
   it('of a failure says nowhere by itself that it was not done', () => {
     const src = join(__dirname, '../src')
     const names = readdirSync(src, { recursive: true, encoding: 'utf-8' }).filter((name) => /\.(ts|vue)$/.test(name))
-    const words = /`[^`]*\b(?:not|no|nothing|still)\b[^`]*: \$\{[\w.?]*\.message\}/i
-    expect(names.filter((name) => words.test(readFileSync(join(src, name), 'utf-8'))).map((name) => name.replaceAll('\\', '/')).sort()).toEqual(OF_THEIR_OWN)
+    const words = [ // in a text of the script, and in a template
+      /`[^`]*\b(?:not|no|nothing|still)\b[^`]*: \$\{(?:[\w.?]*\.)?message\}/i,
+      /\b(?:not|no|nothing|still)\b[^{}"`]*:(?:<\/b>)? <SaidWords :text="(?:[\w.?]*\.)?message"/i,
+    ]
+    const says = (name: string) => words.some((one) => one.test(readFileSync(join(src, name), 'utf-8')))
+    expect(names.filter(says).map((name) => name.replaceAll('\\', '/')).sort()).toEqual(OF_THEIR_OWN)
   })
 })
 

@@ -105,6 +105,6 @@ async function run(): Promise<void> {
       <template v-if="edited">The text runs as it is, saved or not, and Runs and jobs keeps it with the run: put values in binds, which are not kept.</template>
       <template v-else>Only what reads runs: the database refuses the rest.</template>
     </p>
-    <p v-if="given.failure" class="problem small">This is not kept with the query: <SaidWords :text="given.failure.message" />. <SaidWords :text="given.failure.hint ?? ''" /></p>
+    <p v-if="given.failure" class="problem small">{{ given.failure.unsure ? 'This may be kept with the query or not' : 'This is not kept with the query' }}: <SaidWords :text="given.failure.message" />. <SaidWords :text="given.failure.hint ?? ''" /></p>
   </section>
 </template>

@@ -258,6 +258,16 @@ describe('a file that comes into a text', () => {
     await undoNow('acme')
     expect([textIn(page), page.of('/undo', 'POST').length]).toEqual(['', 1])
   })
+  it('that is in the trash stays there with why, or may be back when the answer got lost', async () => {
+    const there = { id: 'OLD', title: 'old.csv', status: 'trashed', missing: false, embed: '![[old.csv]]' }
+    const its = `POST ${LEVEL}/library/OLD/restore`
+    const page = await show(served('x', { [its]: refused(409, 'CATALOG_BUSY', 'why', 'how') }, () => ({ there })))
+    await give(page, 'drop', [file('old.csv')])
+    expect(notice.value).toMatchObject({ text: 'Nothing was added to acme’s library, and the text is as it was.', warnings: [{ code: 'CATALOG_BUSY', message: '“old.csv” is in the trash, and could not be restored: why', hint: 'how' }] })
+    page.answers[its] = () => { throw new TypeError('Failed to fetch') }
+    await give(page, 'drop', [file('old.csv')])
+    expect(notice.value).toMatchObject({ text: 'What was added to acme’s library is not known, and the text is as it was.', warnings: [{ message: expect.stringMatching(/^“old\.csv” was in the trash, and may be restored or not: the connection broke/) }] })
+  })
   it('that one of the library is missing goes back to it', async () => {
     const there = { id: 'LOST', title: 'Grants', status: 'active', missing: true, embed: '![[Grants]]' }
     const page = await show(served('', { [`POST ${LEVEL}/library/send`]: { ...said.added, id: 'LOST', title: 'Grants', added: false, embed: '![[Grants]]' } }, () => ({ there })))

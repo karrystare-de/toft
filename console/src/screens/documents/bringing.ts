@@ -148,8 +148,9 @@ export function useBringing(level: string, id: string, fixed: () => string | nul
       const { runs_made } = await post<Told>(inLevel(level, 'library', id, 'restore'), {})
       return { id, title, embed, came: 'restored', runs_made }
     } catch (error) {
-      const { code, message, hint } = failureOf(error)
-      issues.push({ code, message: `${briefly(title)} is in the trash, and could not be restored: ${message}`, hint })
+      const failure = failureOf(error)
+      const is = failure.unsure ? 'was in the trash, and may be restored or not' : 'is in the trash, and could not be restored'
+      issues.push({ ...failure, message: `${briefly(title)} ${is}: ${failure.message}` })
       return null
     }
   }

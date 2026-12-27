@@ -1121,6 +1121,9 @@ it('a date offers today and yesterday, on the reader’s own calendar', async ()
 it('what a run is given that can’t be kept is said, and the run goes on', async () => {
   const { page } = await runs(said.rows.opened, { [`POST ${AT}${REMEMBER}`]: refused(503, 'LEVEL_BUSY', 'the level is busy', 'Wait.') })
   expect(page.the('section[aria-label="Run it"]', '').textContent).toContain('This is not kept with the query: the level is busy')
+  page.answers[`POST ${AT}${REMEMBER}`] = () => { throw new TypeError('Failed to fetch') }
+  await page.click(page.button('Run'))
+  expect(page.the('section[aria-label="Run it"]', '').textContent).toContain('This may be kept with the query or not: the connection broke')
   expect(cells(page)).toHaveLength(3)
 })
 it('a null, an empty text and a cut text each show as what they are', async () => {
