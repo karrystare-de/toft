@@ -5,7 +5,7 @@ level's lake tables with their columns, and the columns of the last result.
 
 **Blocked by:** 124 SQL over lake tables in the console
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What the screen review settled", "The console"
 
