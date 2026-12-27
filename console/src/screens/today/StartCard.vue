@@ -15,6 +15,7 @@ import { asItIs, type Place } from '../../looking'
 import { attempt, changed, tell } from '../../notices'
 import { visible } from '../../text'
 import { inPage } from '../../undos'
+import { openNamed } from '../artifacts/address'
 import CallBox from '../search/CallBox.vue'
 import BackupPlan from '../storage/BackupPlan.vue'
 import { goingOn, telling } from '../storage/backups'
@@ -116,7 +117,7 @@ const dismiss = () => alone(async () => {
             <b>{{ OF[one.line].title }}</b>
             <span class="muted">{{ OF[one.line].about }}</span>
             <span v-if="one.why" class="start-why">Not known: <SaidWords :text="one.why" /></span>
-            <span v-else-if="one.note" class="start-why"><SaidWords :text="sentence(one.note)" /><template v-if="one.scope">{{ ' ' }}<RouterLink :to="pageIn(level, 'storage', 'scopes', one.scope)">See it in Storage</RouterLink></template></span>
+            <span v-else-if="one.note" class="start-why"><SaidWords :text="sentence(one.note)" /><template v-if="one.scope">{{ ' ' }}<RouterLink :to="openNamed(level, 'scope', one.scope)">See it in Storage</RouterLink></template></span>
             <span class="start-command"><span><TypedCommand :command="typed(one)" /></span><KeyButton alike small @press="copy(one)">Copy<span class="hidden"> the command of {{ OF[one.line].title.toLowerCase() }}</span></KeyButton></span>
           </div>
           <KeyButton v-if="one.line === 'profile'" act="newProfile" @press="open('profile')">Add a profile…</KeyButton>
