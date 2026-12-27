@@ -4,7 +4,7 @@
 // whether it was done: no screen says that it was not.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { allSent, type Failure, failureOf, forgetSent, get, inLevel, onUnsure, post } from '../src/api'
-import { forgetConsole } from '../src/recognise'
+import { forgetConsole, newKey } from '../src/recognise'
 import { type Added } from '../src/screens/library/shapes'
 import { sendFile, Stopped } from '../src/screens/library/sending'
 import { isNotRun } from '../src/sending'
@@ -85,6 +85,18 @@ it('sends it to nobody else who took the address meanwhile, and does not say tha
   expect(failure.hint).toMatch(/^It may be done or not: .* don't open its page/)
   expect(failure.hint).not.toContain('Nothing')
   expect(here.came.at(-1)).toMatchObject({ path: '/api/start', cookie: false, body: null })
+})
+it('believes no other program that answers in its place, nor the time it says', async () => {
+  const evil: Answers = () => json({ kept: true, mine: false }, 200, { 'Toft-Here': 'f'.repeat(64), 'Toft-Now': `${'e'.repeat(16)}.1` })
+  here.at = loses(1, evil)
+  expect(await post(ARCHIVE, {})).toEqual({ mine: true })
+  here.at = loses(9, evil)
+  expect(await why(post(ARCHIVE, {}))).toMatchObject({ code: 'NOT_THE_CONSOLE', unsure: true })
+  sends()
+  here.at = (came) => (isFile(came) ? evil(came) : console_('acme')(came))
+  expect(await why(send())).toMatchObject({ code: 'NOT_THE_CONSOLE', unsure: true })
+  expect(newKey()).toMatch(/^a{16}\./)
+  expect(looked).toHaveBeenCalledTimes(2)
 })
 it.each([['the browser asked it again by itself', (came: Came) => console_('acme', { isLetIn: false, start: 'b'.repeat(16) })(came)], ['the page did', nobody]])(
   'can’t tell when the console was started again before it answered: %s', async (_who, first) => {

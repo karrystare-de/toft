@@ -8,7 +8,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { labelOf, pageIn } from '../../levels'
-import { changed, tellFailure, tellNotDone } from '../../notices'
+import { changed, tellNotDone } from '../../notices'
 import { visible } from '../../text'
 import { takenBack } from '../../undos'
 import type { Form, Problem, Started, Values } from '../search/form'
@@ -87,7 +87,7 @@ async function started(id: string): Promise<void> {
     errors.value = [failureOf(error)]
   }
   going.value = false
-  if (!now) return gone ? tellFailure(errors.value[0] as Issue) : undefined
+  if (!now) return gone ? tellNotDone(errors.value[0] as Issue, 'The project', 'made') : undefined
   const why = failureIn(now)
   if (why) errors.value = now.errors?.length ? now.errors : [why]
   if (why) return gone ? tellNotDone(why, 'The project', 'made', 'No project was made') : undefined

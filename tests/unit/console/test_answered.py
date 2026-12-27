@@ -17,6 +17,7 @@ from unittest.mock import Mock
 import pytest
 
 from toft.console.answered import KEPT_S, Answered, Said
+from toft.console.levels import APART_OF_ONE
 from toft.console.screens.base import Action
 from toft.console.transfers import SENT
 from toft.core.errors import ErrorCategory, HandlerError
@@ -26,6 +27,7 @@ from .conftest import (
     DOCUMENT,
     START_S,
     Browser,
+    FakeSession,
     Reply,
     failed,
     kept_under,
@@ -151,6 +153,32 @@ def test_a_bug_is_said_again_too(start):
     assert len(up.session("acme").dispatched) == 1
 
 
+def test_one_that_did_not_begin_as_its_page_left_is_done_when_it_comes_again(start):
+    """Its connection broke while it waited for its turn: the browser sends it once more."""
+    may_end, looks, known = threading.Event(), [], {"known": True}
+
+    def look(session, **_):
+        looks.append(session)
+        assert may_end.wait(START_S)
+        return known
+
+    up = start(open_reader=lambda level: FakeSession(level, {"docs.library_look": look}))
+    target, body = "/api/levels/acme/library/look", {"path": "D:/rates.pdf"}
+    with ThreadPoolExecutor(APART_OF_ONE) as pool:
+        first = [pool.submit(up.browser.post, target, body) for _ in range(APART_OF_ONE)]
+        until(lambda: len(looks) == APART_OF_ONE)
+        key = key_of(up.browser)
+        leave = left_alone(up.browser, target, json.dumps(body).encode(), toft_once=key)
+        until(lambda: len(up.console.answering) == APART_OF_ONE + 1)
+        leave()
+        until(lambda: len(up.console.answering) == APART_OF_ONE)
+        may_end.set()
+        assert [one.result(START_S).status for one in first] == [200] * APART_OF_ONE
+    assert len(looks) == APART_OF_ONE
+    reply = up.browser.post(target, body, toft_once=key)
+    assert reply.status == 200 and reply.json()["known"] is True
+
+
 # -- a key that is not of this request ------------------------------------------------------------
 
 
@@ -158,6 +186,7 @@ def test_a_bug_is_said_again_too(start):
     ("target", "body"),
     [
         (STATUS, {"status": "active"}),
+        (STATUS, {"status": "restored"}),  # as long as the first
         ("/api/levels/acme/artifacts/D2/status", ARCHIVED),
         ("/api/levels/beta/artifacts/D1/status", ARCHIVED),
         ("/api/levels/acme/artifacts/D1/tag", {"tags": ["x"]}),
@@ -187,7 +216,8 @@ def test_a_browser_that_is_not_let_in_gets_no_answer_of_another(start):
     up = start({ARCHIVE: {"title": "of the first"}})
     key = key_of(up.browser)
     assert up.browser.post(STATUS, ARCHIVED, toft_once=key).status == 200
-    reply = Browser(up.console, "x=y").post(STATUS, ARCHIVED, toft_once=key)
+    # it is refused by its headers, and the connection ends: a text sent after them may break it
+    reply = Browser(up.console, "x=y").ask("POST", STATUS, toft_once=key)
     assert reply.status == 403 and reply.error["code"] == "NO_TOKEN"
 
 
@@ -283,8 +313,9 @@ def test_a_file_that_arrives_twice_is_added_once(real):
     sent = [real.ask("POST", SEND, file_body(), content_type=SENT, toft_once=key) for _ in range(2)]
     assert sent[0].status == 200 and sent[0].json()["added"] is True
     assert bare(sent[1]) == bare(sent[0])
-    other = real.ask("POST", SEND, file_body("other.pdf"), content_type=SENT, toft_once=key)
-    assert other.status == 409 and other.error["code"] == "KEY_USED"
+    for body in (file_body("other.pdf"), file_body(file=FILE + b"and more")):
+        other = real.ask("POST", SEND, body, content_type=SENT, toft_once=key)
+        assert other.status == 409 and other.error["code"] == "KEY_USED"
 
 
 def test_a_file_that_came_by_half_is_taken_when_it_comes_again(real):
@@ -417,6 +448,24 @@ def test_one_that_gives_up_waiting_takes_the_answer_from_nobody():
         may_end.set()
         assert gives_up.cancelled() and times == [b"long"]
         assert (await first).body == (await waits).body == b"at last"
+
+    asyncio.run(main())
+
+
+def test_those_that_wait_for_one_that_ends_without_an_answer_are_let_go():
+    async def main() -> None:
+        answered = Answered()
+
+        async def long() -> Said:
+            await asyncio.Event().wait()
+            raise AssertionError
+
+        key = key_in(answered)
+        first, waits = (asyncio.create_task(answered.once(key, b"a", long)) for _ in range(2))
+        await asyncio.sleep(0)
+        first.cancel()  # the console stops
+        await asyncio.wait([waits], timeout=1)
+        assert waits.cancelled() and answered.held == 0
 
     asyncio.run(main())
 

@@ -735,6 +735,8 @@ describe('a save that takes long', () => {
     await page.press('Escape')
     await sent
     expect(notice.value).toMatchObject({ failed: true, text: expect.stringMatching(/^Maybe not captured to acme’s Inbox yet/) as string })
+    await page.press(KEY)
+    expect(going(page)).toEqual([expect.stringMatching(/^Maybe not captured yet: “One”/)])
     await later(1500)
     expect([words(page).length, new Set(onces(page)).size, notice.value?.text]).toEqual([2, 1, 'Captured to acme’s Inbox, as a note: One'])
   })
