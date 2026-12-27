@@ -51,10 +51,13 @@ export function pick(one: Look): void {
   keep(LOOK_AT[0], LOOK_AT[1], { [LOOK_AT[2]]: one })
 }
 
+const NO_PERSONAL = { code: 'LEVEL_NOT_FOUND', message: 'there is no Personal yet, which would keep it', hint: 'Pick it again once there is one.' }
 let isAlone = false // its reader was told so: once is enough
 onKept(LOOK_AT[0], LOOK_AT[1], (names, failure) => {
   if (!names.includes(LOOK_AT[2])) return
-  if (failure && !isAlone) tellNotDone(failure, 'The look', 'kept', 'This look is for this page alone, as it could not be kept')
+  if (failure && !isAlone) {
+    tellNotDone(failure.code === NO_PERSONAL.code ? NO_PERSONAL : failure, 'The look', 'kept', 'This look is for this page alone, as it could not be kept')
+  }
   isAlone = !!failure
 })
 

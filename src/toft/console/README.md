@@ -84,6 +84,8 @@ address for good, stop the console and delete `console.json`.
   - *JupyterLab goes with the console* only here, and only until you pick a theme in it yourself (Settings, Theme):
     then it has that one, here and in a browser of its own. toft writes nothing into its settings. To have it follow
     again, pick **Synchronize with System Settings** there.
+  - *When it can't be kept*, as another program has Personal's catalog, say, or there is no Personal yet, the page
+    turns all the same and says so once: another page, or this one loaded again, has the look from before.
   - *After an update of toft* the look is your computer's until you open Personal once.
   - *The colours that your system gives* (Windows' contrast themes) go before both.
   - While `TOFT_TENANT` holds the console to a tenant, it has the look that is kept, and a pick counts in the open

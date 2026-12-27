@@ -123,16 +123,16 @@ describe('what the server says of it, as it is asked now and again', () => {
     expect(look()).toBe('light') // and the next one counts again
   })
   it('is older too than one that was kept while it was asked, though that was picked before', async () => {
-    let [answer, kept]: ((said: object) => void)[] = []
-    const page = await open('/l/acme/runs', { ...saying(''), [`POST ${KEPT}`]: () => new Promise<object>((done) => { kept = done }) })
-    page.answers['/api/start'] = () => new Promise<object>((done) => { answer = done })
+    const says: Record<string, (said: object) => void> = {}
+    const page = await open('/l/acme/runs', { ...saying(''), [`POST ${KEPT}`]: () => new Promise<object>((done) => { says.kept = done }) })
+    page.answers['/api/start'] = () => new Promise<object>((done) => { says.start = done })
     await later(29_000)
     await press(page, 'Dark')
     await later(2000) // it is on its way as the question goes out
-    expect([typeof answer, typeof kept]).toEqual(['function', 'function'])
-    kept?.({})
+    expect(Object.keys(says)).toEqual(['kept', 'start'])
+    says.kept?.({})
     await settled()
-    answer?.({ ...START, look: '' })
+    says.start?.({ ...START, look: '' })
     await settled()
     expect(look()).toBe('dark')
   })
@@ -150,7 +150,7 @@ describe('one that can’t be kept', () => {
   it.each([
     ['another program has Personal’s catalog', '/l/acme/runs', refused(500, 'CATALOG_BUSY', 'personal is locked', 'Wait.'), 'personal is locked'],
     ['the console is held to a tenant', '/l/acme/runs', refused(403, 'TENANT_LOCKED', 'this process is held to acme', 'Unset TOFT_TENANT.'), 'this process is held to acme'],
-    ['a new home has no Personal', '/', refused(404, 'TENANT_NOT_FOUND', 'there is no personal', 'Make one.'), 'there is no personal'],
+    ['a new home has no Personal', '/', refused(404, 'LEVEL_NOT_FOUND', 'no level has that name', 'Pick personal or a tenant in the switcher'), 'there is no Personal yet, which would keep it Pick it again once there is one.'],
   ])('turns the page and says once that it is for that alone: %s', async (_, address, refusal, why) => {
     const page = await open(address, { ...saying(''), [`POST ${KEPT}`]: refusal })
     await press(page, 'Dark')
