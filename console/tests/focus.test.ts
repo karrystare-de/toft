@@ -1,5 +1,7 @@
 // Where the focus is after what had it is gone: a keyboard goes on from there.
 import { afterEach, expect, it } from 'vitest'
+import { createApp, h, nextTick, ref } from 'vue'
+import FormBox from '../src/components/FormBox.vue'
 import { artifactOf, REAL } from './answers'
 import { type Answers, close, focused, open } from './page'
 
@@ -61,6 +63,40 @@ it('goes to the page after a notice when what had it before is gone', async () =
   undo.focus()
   await page.click(undo)
   expect(document.activeElement?.id).toBe('main')
+})
+
+it.each([['Ctrl+K', 'dialog.palette', 'main'], ['F1', 'dialog.key-sheet', 'main'], ['Ctrl+Shift+Space', 'dialog.form-box', '']])('goes to the page, or to the button of %s, as what that opened with nothing focused is closed', async (keys, box, has) => {
+  const page = await open('/l/acme/artifacts', ANSWERS)
+  expect(document.activeElement).toBe(document.body)
+  await page.press(keys)
+  expect(page.the(box, '').contains(document.activeElement)).toBe(true)
+  await page.press('Escape')
+  expect(page.all('dialog')).toEqual([])
+  expect(document.activeElement?.id).toBe(has)
+  if (!has) expect(focused()).toContain('Capture')
+})
+
+it('goes to the page as a box closes and what opened it is gone', async () => {
+  const [shown, by] = [ref(false), ref<'here' | 'gone'>('here')]
+  const host = document.body.appendChild(document.createElement('div'))
+  const app = createApp({
+    setup: () => () => h('main', { id: 'main', tabindex: -1 }, [
+      by.value === 'gone' ? null : h('button', { id: 'by' }, 'Open'), shown.value ? h(FormBox, { title: 'A box' }, () => h('input')) : null,
+    ]),
+  })
+  app.mount(host)
+  for (const [then, has] of [['here', 'by'], ['gone', 'main']] as const) {
+    by.value = 'here'
+    await nextTick()
+    document.getElementById('by')?.focus()
+    shown.value = true
+    await nextTick()
+    ;[shown.value, by.value] = [false, then]
+    for (let i = 0; i < 6; i += 1) await nextTick()
+    expect(document.activeElement?.id, then).toBe(has)
+  }
+  app.unmount()
+  host.remove()
 })
 
 it('stays where it is when a key takes the change back', async () => {

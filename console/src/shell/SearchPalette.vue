@@ -15,6 +15,7 @@ import KeyHint from '../components/KeyHint.vue'
 import MarkedText from '../components/MarkedText.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
 import WarningList from '../components/WarningList.vue'
+import { giveBack } from '../focus'
 import { levelsLike, openLevel, screensLike, type Way } from '../goto'
 import { type PageAct, pageActs, shownKeys, useKey, useOwnKeys, usePartKeys, type Wanted } from '../keys'
 import { labelOf, pageIn, start } from '../levels'
@@ -67,7 +68,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   closeBox(box.value)
-  if (!picked && before instanceof HTMLElement && before.isConnected) before.focus()
+  if (!picked) giveBack(before)
 })
 
 const typed = ref('')

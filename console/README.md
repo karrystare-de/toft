@@ -343,7 +343,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
     that a row stops under it.
   - `tests/lists.test.ts` walks every list, and has a line for each. It also opens every page, and fails
     where a thing that the page lists has no row, be it a card or in a table.
-- **What opens gives the focus back** to what opened it when it closes, as `ConfirmBox` does;
+- **What opens gives the focus back** to what opened it when it closes, as `ConfirmBox` does (`giveBack` in
+  `src/focus.ts`: to the page, when nothing had it as its key was pressed);
   `focused()` in a test says which button has it. The focus is never nowhere: a page that a link opened
   has it, Back puts it on that link again (`followFocus`), and a button that goes with what it removed
   gives it to what is beside it (`followLost`, also when another page or a terminal removed it). In a
