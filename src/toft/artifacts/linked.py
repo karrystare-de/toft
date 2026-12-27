@@ -68,7 +68,8 @@ class CopiesParams(Params):
 
 class Copies(Read):
     """The active artifacts of a tenant that are its copies of personal's (`tenant.use_here`), the
-    last one that was taken first (modules only). Personal is not read for it."""
+    last one that was taken first, each with the id of its original (modules only). Personal is
+    not read for it."""
 
     name = "artifacts.copies"
     params_cls = CopiesParams
@@ -79,15 +80,17 @@ class Copies(Read):
         check_limit(p.limit)
         if levels.own is None:
             return {"copies": [], "total": 0}
-        taken = dict.fromkeys(  # each once, however often it was linked
-            link.source_id
-            for link in reversed(levels.own.links_away_of("derived_from"))
-            if is_original({"id": link.target, "revision": link.revision})
-        )
-        ends = levels.own.ends(taken)
-        there = (ends.get(id_) for id_ in taken)
+        originals: dict[str, str] = {}  # by copy, each once, however often it was linked
+        for link in reversed(levels.own.links_away_of("derived_from")):
+            if is_original({"id": link.target, "revision": link.revision}):
+                originals.setdefault(link.source_id, link.target)
+        ends = levels.own.ends(originals)
+        there = (ends.get(id_) for id_ in originals)
         found = [one for one in there if one is not None and one["status"] == "active"]
-        copies = [{key: one[key] for key in ("id", "type", "name")} for one in found[: p.limit]]
+        copies = [
+            {**{key: one[key] for key in ("id", "type", "name")}, "of": originals[str(one["id"])]}
+            for one in found[: p.limit]
+        ]
         return {"copies": copies, "total": len(found)}
 
 

@@ -121,6 +121,27 @@ export type Name = keyof Parts
  * `not_whole`: something of it could not be read, as a warning says, so there may be more. */
 export type Answer<N extends Name> = { day: string; week: number; at: string; not_here?: string[]; not_whole?: string[] } & { [name in N]?: Parts[N] }
 
+/** One of the first things of a tenant. `command`: what makes it in a terminal, whole. */
+export interface StartLine {
+  line: 'profile' | 'lake' | 'personal' | 'backup'
+  /** `not_known`: neither there nor missing, and `why`. */
+  state: 'there' | 'missing' | 'not_known'
+  command: string
+  /** The first of what there is, of `total`; `type`: the first one's, of what came from Personal. */
+  names: string[]
+  type: string | null
+  total: number
+  /** What else to say of it, or why what there is does not count. */
+  note: string | null
+  /** A backup's. */
+  at: string | null
+  size: string | null
+  why: string | null
+}
+/** "Start here": no part of a day either, but asked for by itself. `shows`: whether there is a use for it. */
+export interface Start { shows: boolean; there: number; total: number; lines: StartLine[]; hint?: string }
+export type StartAnswer = Answer<never> & { start?: Start }
+
 /** What a tick of a line came to. */
 export interface Ticked { task: string | null; next_due: string | null; subtasks_open: number; already: boolean }
 /** What Global says of a level: null for what is not known. */

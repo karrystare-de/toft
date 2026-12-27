@@ -1,0 +1,17 @@
+// What "Start here" is made of, on Today and on the tenant's own page: the day's part `start`
+// (`plugins/day`, start.py), which only an active tenant has.
+import { inLevel } from '../../api'
+import { usePart } from './parts'
+import type { Start, StartAnswer, StartLine } from './shapes'
+
+/** Milliseconds until it is asked again: a line is ticked by what is there, whoever made it. */
+const EVERY = 30_000
+const WHEN_DONE = 600_000 // nothing of it shows, and a backup may be on a disk that sleeps
+export const useStart = (level: string) =>
+  usePart<'start', Start, StartAnswer>('start', inLevel(level, 'today', 'start'), 'the day: start', ({ is }) => (is && !is.shows ? WHEN_DONE : EVERY))
+
+/** What there is of a line, in words: the names it says, how many more, and what is said of them. */
+export const thereOf = ({ names, total, note }: StartLine): string =>
+  [names.join(', ') + (total > names.length ? ` and ${(total - names.length).toLocaleString('en')} more` : ''), note].filter(Boolean).join(', ')
+/** A sentence of it, which the server says as part of one. */
+export const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? '' : '.'}`

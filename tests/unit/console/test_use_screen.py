@@ -49,6 +49,29 @@ def copy(browser: Any, id_: str, **more: Any) -> Any:
     return browser.post(f"{ACME}/use", {"of": f"personal:{id_}", **more})
 
 
+def test_a_tenant_is_told_what_it_can_pick_from_personal_and_what_it_has_of_that(browser, theirs):
+    here = lambda: said(browser.get(f"{ACME}/use/theirs"))  # noqa: E731
+    orders, fetch = (
+        {"id": f"personal:{theirs[name]}", "type": type_, "name": f"personal:{name}", "copy": None}
+        for name, type_ in (("orders", "query"), ("fetch", "preset"))
+    )
+    assert (here()["theirs"], here()["more"]) == ([orders, fetch], False)  # and no document
+    for name in ("mine", "again"):
+        made = said(copy(browser, theirs["orders"], to=name))
+    before = runs("acme")
+    assert here()["theirs"] == [orders | {"copy": {"id": made["id"], "name": "again"}}, fetch]
+    assert runs("acme") == before  # looking is no run
+
+
+def test_only_so_many_of_each_type_are_listed_and_it_says_so(browser, theirs, monkeypatch):
+    monkeypatch.setattr("toft.console.screens.use.SHOWN", 1)
+    with inline_session("personal") as s:
+        ok(s.dispatch("query.save", name="rates", sql="SELECT 1", engine="sqlite"))
+    listed = said(browser.get(f"{ACME}/use/theirs"))
+    assert [one["name"] for one in listed["theirs"]] == ["personal:orders", "personal:fetch"]
+    assert listed["more"] is True
+
+
 def test_a_look_says_what_a_copy_would_be_and_makes_none(browser, theirs):
     shown = look(browser, theirs["fetch"])
     assert (shown["type"], shown["name"], shown["taken"]) == ("preset", "fetch", False)

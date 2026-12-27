@@ -46,10 +46,11 @@ class State(StrEnum):
 @dataclass(frozen=True, kw_only=True)
 class Found:
     """What there is of a line: the first `NAMED` names, or a backup's moment and size; none when
-    `total` is 0. `note`: what to say of it."""
+    `total` is 0. `type`: the first one's, where they are of several. `note`: what to say of it."""
 
     total: int
     names: tuple[str, ...] = ()
+    type: str | None = None
     note: str | None = None
     at: str | None = None
     size: str | None = None
@@ -106,7 +107,8 @@ def _has_no_table(read: Read) -> bool:
 def _personal(read: Read) -> Found:
     copies = read("artifacts.copies", limit=NAMED)
     names = tuple(str(one["name"]) for one in copies["copies"])
-    return Found(total=int(copies["total"]), names=names)
+    type_ = next((str(one["type"]) for one in copies["copies"]), None)
+    return Found(total=int(copies["total"]), names=names, type=type_)
 
 
 def _backup(read: Read) -> Found:
@@ -206,6 +208,7 @@ def _told(asked: Asked, name: str, line: Line, tenant: str) -> Report:
         return said | {"what": _sentence(why) if why else found.said or None}
     return said | {
         "names": list(found.names),
+        "type": found.type,
         "total": found.total,
         "note": found.note,
         "at": found.at,

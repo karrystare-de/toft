@@ -121,6 +121,7 @@ def test_what_came_from_personal_is_told_by_its_copies(s, personal):
     copy = ok(s.dispatch("tenant.use_here", name="personal:holidays"))
     said = line(s, "personal")
     assert (said["state"], said["names"], said["total"]) == ("there", ["holidays"], 1)
+    assert said["type"] == "query"  # which screen has it
     ok(s.dispatch("artifacts.set_status", id=copy["id"], status="archived"))
     assert line(s, "personal")["state"] == "missing"
 

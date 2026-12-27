@@ -87,6 +87,7 @@ export const ALONE = {
   due: 'Alt+U', finish: 'Alt+K',
   intoNext: 'Alt+F', tomorrow: 'Alt+O', giveDay: 'Alt+G', // to what is late or due today, and there
   drop: 'Alt+L', // in the weekly review: a task that nobody will do
+  newProfile: 'Alt+P', newLake: 'Alt+L', fromPersonal: 'Alt+G', // the first things of a new tenant
   copyUpdate: 'Alt+B', // of the day or a week: lines for others, in a box that asks which
   // the schedule: of the entry that has the focus, else of the next one
   join: 'Alt+C', intoNotes: 'Alt+E', importFile: 'Alt+S',

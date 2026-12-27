@@ -49,7 +49,9 @@ from toft.testing import (
     add_profile,
     inline_session,
     make_tenants,
+    ok,
 )
+from toft.vault import portable
 from toft.vault.configs import VaultConfig
 from toft_day.show import PARTS
 
@@ -2111,6 +2113,41 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
     return moment(said)
 
 
+def start_of(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """What is said of the first things of a tenant ("Start here"): of a new one, of one that has
+    all but its backup, and once that is there; and what it can pick from personal."""
+    at = "/api/levels/mill"
+
+    def start() -> Any:
+        return browser.get(f"{at}/today/start").json()
+
+    with monkeypatch.context() as patch:
+        noon = datetime(2026, 12, 22, 12).astimezone(UTC)
+        patch.setattr("toft_day.clock.now", lambda: noon)
+        patch.delenv("TOFT_BACKUP_DIR")  # a folder that nobody chose is made with the first backup
+        patch.setattr("toft_backup.configs.DEFAULT_DIR", str(tmp_path))
+        patch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick key
+        with TenantCommands() as commands:
+            commands.dispatch("tenant.create", name="mill").raise_for_error()
+        said = {"empty": start()}
+        with inline_session("personal") as mine:
+            for name in ("calendar_year", "holidays", "public_days"):
+                ok(mine.dispatch("query.save", name=name, sql="SELECT 1", engine="sqlite"))
+        with inline_session("mill", vault=VaultConfig(secret_store=MemorySecrets())) as s:
+            settings = {"host": "db", "service_name": "erp"}
+            add_profile(s, "erp", "oracle", environment="dev", settings=settings)
+            ok(s.dispatch("storage.create", scope="sales", kind="lake"))
+            for name in ("holidays", "public_days", "calendar_year"):
+                ok(s.dispatch("tenant.use_here", name=f"personal:{name}"))
+            said["some"] = start()
+            ok(s.dispatch("backup.create", passphrase="a passphrase"))
+            said["all"] = start()
+        for line in said["all"]["start"]["lines"]:  # what a catalog takes differs by SQLite
+            line["size"] = line["size"] and "214.0 MiB"
+        said["theirs"] = browser.get(f"{at}/use/theirs").json()
+    return said
+
+
 def week_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """What is said of a week, that of Tuesday 22 December 2026, in a tenant of its own: before
     there is anything, and with something of each kind; of the week before it; what planning and
@@ -2395,6 +2432,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "review": review_of(),
                 "today": today_of(browser, start_job, monkeypatch),
                 "weekly": week_of(browser, monkeypatch),
+                "start_here": start_of(browser, tmp_path / "mill", monkeypatch),
             }
         )
 

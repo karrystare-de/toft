@@ -28144,5 +28144,285 @@
       "id": "01K00000000000000000000427",
       "hint": "Its document was deleted for good. The week stays finished."
     }
+  },
+  "start_here": {
+    "empty": {
+      "day": "2026-12-22",
+      "week": 52,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "start": {
+        "shows": true,
+        "there": 0,
+        "total": 4,
+        "lines": [
+          {
+            "line": "profile",
+            "state": "missing",
+            "command": "toft --tenant mill vault add NAME --platform oracle --tag dev",
+            "names": [],
+            "type": null,
+            "total": 0,
+            "note": null,
+            "at": null,
+            "size": null,
+            "why": null
+          },
+          {
+            "line": "lake",
+            "state": "missing",
+            "command": "toft --tenant mill storage create sales --kind lake",
+            "names": [],
+            "type": null,
+            "total": 0,
+            "note": null,
+            "at": null,
+            "size": null,
+            "why": null
+          },
+          {
+            "line": "personal",
+            "state": "missing",
+            "command": "toft --tenant mill use personal:NAME",
+            "names": [],
+            "type": null,
+            "total": 0,
+            "note": null,
+            "at": null,
+            "size": null,
+            "why": null
+          },
+          {
+            "line": "backup",
+            "state": "missing",
+            "command": "toft --tenant mill backup create",
+            "names": [],
+            "type": null,
+            "total": 0,
+            "note": null,
+            "at": null,
+            "size": null,
+            "why": null
+          }
+        ]
+      },
+      "warnings": []
+    },
+    "some": {
+      "day": "2026-12-22",
+      "week": 52,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "start": {
+        "shows": true,
+        "there": 3,
+        "total": 4,
+        "lines": [
+          {
+            "line": "profile",
+            "state": "there",
+            "command": "toft --tenant mill vault add NAME --platform oracle --tag dev",
+            "names": [
+              "erp (oracle, dev, no secret yet)"
+            ],
+            "type": null,
+            "total": 1,
+            "note": null,
+            "at": null,
+            "size": null,
+            "why": null
+          },
+          {
+            "line": "lake",
+            "state": "there",
+            "command": "toft --tenant mill storage create sales --kind lake",
+            "names": [
+              "sales"
+            ],
+            "type": null,
+            "total": 1,
+            "note": "no tables yet",
+            "at": null,
+            "size": null,
+            "why": null
+          },
+          {
+            "line": "personal",
+            "state": "there",
+            "command": "toft --tenant mill use personal:NAME",
+            "names": [
+              "calendar_year",
+              "public_days"
+            ],
+            "type": "query",
+            "total": 3,
+            "note": null,
+            "at": null,
+            "size": null,
+            "why": null
+          },
+          {
+            "line": "backup",
+            "state": "missing",
+            "command": "toft --tenant mill backup create",
+            "names": [],
+            "type": null,
+            "total": 0,
+            "note": null,
+            "at": null,
+            "size": null,
+            "why": null
+          }
+        ]
+      },
+      "warnings": []
+    },
+    "all": {
+      "day": "2026-12-22",
+      "week": 52,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "start": {
+        "shows": false,
+        "there": 4,
+        "total": 4,
+        "lines": [
+          {
+            "line": "profile",
+            "state": "there",
+            "command": "toft --tenant mill vault add NAME --platform oracle --tag dev",
+            "names": [
+              "erp (oracle, dev, no secret yet)"
+            ],
+            "type": null,
+            "total": 1,
+            "note": null,
+            "at": null,
+            "size": null,
+            "why": null
+          },
+          {
+            "line": "lake",
+            "state": "there",
+            "command": "toft --tenant mill storage create sales --kind lake",
+            "names": [
+              "sales"
+            ],
+            "type": null,
+            "total": 1,
+            "note": "no tables yet",
+            "at": null,
+            "size": null,
+            "why": null
+          },
+          {
+            "line": "personal",
+            "state": "there",
+            "command": "toft --tenant mill use personal:NAME",
+            "names": [
+              "calendar_year",
+              "public_days"
+            ],
+            "type": "query",
+            "total": 3,
+            "note": null,
+            "at": null,
+            "size": null,
+            "why": null
+          },
+          {
+            "line": "backup",
+            "state": "there",
+            "command": "toft --tenant mill backup create",
+            "names": [],
+            "type": null,
+            "total": 1,
+            "note": null,
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "size": "214.0 MiB",
+            "why": null
+          }
+        ]
+      },
+      "warnings": []
+    },
+    "theirs": {
+      "theirs": [
+        {
+          "id": "personal:01K00000000000000000000428",
+          "type": "query",
+          "name": "personal:calendar_year",
+          "copy": {
+            "id": "01K00000000000000000000433",
+            "name": "calendar_year"
+          }
+        },
+        {
+          "id": "personal:01K00000000000000000000065",
+          "type": "query",
+          "name": "personal:days",
+          "copy": null
+        },
+        {
+          "id": "personal:01K00000000000000000000429",
+          "type": "query",
+          "name": "personal:holidays",
+          "copy": {
+            "id": "01K00000000000000000000431",
+            "name": "holidays"
+          }
+        },
+        {
+          "id": "personal:01K00000000000000000000430",
+          "type": "query",
+          "name": "personal:public_days",
+          "copy": {
+            "id": "01K00000000000000000000432",
+            "name": "public_days"
+          }
+        },
+        {
+          "id": "personal:01K00000000000000000000280",
+          "type": "query",
+          "name": "personal:rates",
+          "copy": null
+        },
+        {
+          "id": "personal:01K00000000000000000000209",
+          "type": "pipeline",
+          "name": "personal:year",
+          "copy": null
+        },
+        {
+          "id": "personal:01K00000000000000000000282",
+          "type": "preset",
+          "name": "personal:days",
+          "copy": null
+        },
+        {
+          "id": "personal:01K00000000000000000000281",
+          "type": "preset",
+          "name": "personal:fetch-rates",
+          "copy": null
+        },
+        {
+          "id": "personal:01K00000000000000000000036",
+          "type": "preset",
+          "name": "personal:folders",
+          "copy": null
+        },
+        {
+          "id": "personal:01K00000000000000000000355",
+          "type": "template",
+          "name": "personal:decision template",
+          "copy": null
+        },
+        {
+          "id": "personal:01K00000000000000000000356",
+          "type": "template",
+          "name": "personal:runbook template",
+          "copy": null
+        }
+      ],
+      "more": false,
+      "warnings": []
+    }
   }
 }

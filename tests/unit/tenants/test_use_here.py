@@ -1190,15 +1190,15 @@ def copies(s: Session, **params: Any) -> dict[str, Any]:
 def test_a_level_says_which_of_its_things_are_copies_of_personal_s(s, personal):
     assert copies(s) == {"copies": [], "total": 0}  # and it made no catalog for that
     assert not (toft_home() / "tenants" / TENANT / "catalogs" / "artifacts.sqlite").exists()
-    query(personal, "orders")
-    pipeline(personal, "daily")
+    orders, daily = query(personal, "orders"), pipeline(personal, "daily")
     first, last = used(s, "personal:orders"), used(s, "personal:daily")
     query(s, "of_its_own")
     said = copies(s)
     assert said["total"] == 2
-    assert [(one["id"], one["type"], one["name"]) for one in said["copies"]] == [
-        (last["id"], "pipeline", "daily"), (first["id"], "query", "orders"),
-    ]  # fmt: skip
+    assert said["copies"] == [
+        {"id": last["id"], "type": "pipeline", "name": "daily", "of": f"personal:{daily}"},
+        {"id": first["id"], "type": "query", "name": "orders", "of": f"personal:{orders}"},
+    ]
     assert [one["name"] for one in copies(s, limit=1)["copies"]] == ["daily"]
     assert copies(s, limit=1)["total"] == 2
     assert copies(personal) == {"copies": [], "total": 0}

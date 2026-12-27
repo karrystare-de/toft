@@ -1,5 +1,6 @@
 """Use here: a tenant's own copy of something of personal's, taken from the page that shows it
-(`tenant.use_here`), and what a copy says of the thing it was made of.
+(`tenant.use_here`), what a copy says of the thing it was made of, and what there is
+to copy.
 
 The page looks first (a dry run) and then asks for the copy, by the original's id: the name that
 is typed is the copy's. Both are recorded runs of the tenant."""
@@ -8,10 +9,13 @@ from __future__ import annotations
 
 import dataclasses
 
-from toft.console.screens.base import Action, Asked, Report, Route
+from toft.console.screens.base import MOST, Action, Asked, Report, Route
 from toft.core.errors import HandlerError
 
 USE = "tenant.use_here"
+# what is listed to pick from, in this order: a document is copied where it can be read first
+LISTED = ("query", "pipeline", "preset", "template")
+SHOWN = 200  # of each type
 # what the box says itself, and what its reader can do nothing with there
 _SAID = (
     "USE_NAME_TAKEN", "USED_BEFORE", "COPY_NAMES_MISSING", "COPY_NOT_PINNED", "COPY_REFUSED",
@@ -56,7 +60,26 @@ def made_from(asked: Asked) -> Report:
     return asked.read("tenant.made_from", id=asked.path["id"])
 
 
+def theirs(asked: Asked) -> Report:
+    """What of personal's a tenant can take from one list ("Pick from Personal" on its Today), each
+    with the newest copy that the tenant has of it."""
+    copies = asked.read("artifacts.copies", limit=MOST)["copies"]
+    copy = {one["of"]: {key: one[key] for key in ("id", "name")} for one in reversed(copies)}
+    rows: list[Report] = []
+    more = False
+    for type_ in LISTED:
+        found = asked.read(
+            "artifacts.find", type=type_, level="personal", sort="name", limit=SHOWN + 1
+        )["artifacts"]
+        more = more or len(found) > SHOWN
+        for one in found[:SHOWN]:
+            its = {key: one[key] for key in ("id", "type", "name")}
+            rows.append({**its, "copy": copy.get(one["id"])})
+    return {"theirs": rows, "more": more}
+
+
 ROUTES = (
+    Route("GET", "use/theirs", theirs),
     Route("POST", "use/look", look, takes=("of", "to")),
     Route("POST", "use", copy, takes=("of", "to")),
     Route("GET", "made-from/{id}", made_from),
