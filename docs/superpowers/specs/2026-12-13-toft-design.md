@@ -2212,7 +2212,9 @@ plugin's light part, and goes through the normal gates.
     errors, the warnings and the outcome are scrubbed before the envelope is built: no part of
     the envelope holds it, and main scrubs again *(ticket 18 review)*. The names a run goes by
     are never scrubbed, whatever letters they hold: a result's own fields, what an operation
-    says are names in its result (`result_names`), and the names of an operation's own params.
+    says are names in its result (`result_names`), and the names of an operation's own params. Nor
+    are an issue's own fields, and the line with which its message begins (see "A refused statement
+    says the line and the word") *(call, the mend `servers`)*.
     What stands in an effect's params is scrubbed, and main takes those it planned from its own
     ticket, by the grant the effect names *(call, ticket 103 review)*. Main's own words in a
     file's `path` and `staged` stay too (see "Child calls inside a runtime");
@@ -6102,6 +6104,15 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
     view, a name without the letters a to z) is no place: the word is said and no line.
   - **The word** is said only when it is a plain name or a sign of the text, or a bind: a string, a
     number and a name in double quotes may be a value, and are marked and not said.
+  - **The line is toft's own number** *(call, the mend `servers`)*. The scrubber took the 3 of
+    `line 3: ...` for a bound value that was 3. The message says the number that `at.line` has in
+    the open beside it, so hiding it hid nothing, and `line <redacted>` beside `at.line` told that a
+    value was 3. Whoever scrubs an issue (`toft.dispatch.scrubbing`: a job's answer, run history, a
+    call made again) tells the scrubber where that number stands, only when the message begins with
+    `line N` and N is the issue's own line. A value found there and no further is let be; one that
+    is more than the number goes whole, and so does each other place of the value. Rejected: a
+    field of the contract that says which letters of a message are toft's own. It would trust
+    whoever writes the message, and needs a new version of the schema.
   - **The sentences** (`toft.core.sql_text`, one `Fault` each) are for the commonest codes, by a
     table in each engine. A text with more `(` than `)` says so, whatever the code. Any other code
     says what it said before, with the line.
@@ -11071,6 +11082,10 @@ was built (Task 21b)").
   covers the core packages. Integration tests live in `tests/integration/`, marked
   `integration` plus the engine marker. A plugin's tests live in `plugins/<name>/tests/`. The
   end-to-end tests live in `tests/e2e/`, marked `e2e`.
+- **The db plugin's integration tests** run on a real Oracle and PostgreSQL in a workflow of their
+  own (`.github/workflows/databases.yml`), when the plugin or what it stands on changes, or by hand.
+  A test that finds no server skips itself, and the workflow fails on one that did. It is no required
+  check: its path filter would leave the check pending on every other change.
 - **Unit tests need no network, no database and no driver:** they inject fake adapters or fake
   drivers and use a temporary `TOFT_HOME` (the root `conftest.py` gives every test one).
 - **Plugins.** A plugin's unit tests run in-process through an **inline executor**: the same

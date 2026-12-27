@@ -157,7 +157,13 @@ from toft.dispatch.handoff import HandedBy, HandOff, handed_on, refuse_hand_off,
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
 from toft.dispatch.planner import Ending, Planner, call_of, local_now, secrets_of
 from toft.dispatch.runlog import Capture, RunLog, capturing, followed
-from toft.dispatch.scrubbing import Scrub, scrubbed_json, scrubbed_params, scrubbed_result
+from toft.dispatch.scrubbing import (
+    Scrub,
+    scrubbed_issue,
+    scrubbed_json,
+    scrubbed_params,
+    scrubbed_result,
+)
 from toft.dispatch.tally import TallyHandler, Told
 from toft.dispatch.values import answered_path
 from toft.dispatch.wire import to_json
@@ -2465,8 +2471,8 @@ def _for_history(
     return dataclasses.replace(
         result,
         report=report,
-        warnings=tuple(_redacted(w, scrub) for w in result.warnings),
-        errors=tuple(_redacted(e, scrub) for e in result.errors),
+        warnings=tuple(scrubbed_issue(w, scrub) for w in result.warnings),
+        errors=tuple(scrubbed_issue(e, scrub) for e in result.errors),
         value=None,
     )
 
@@ -2559,11 +2565,6 @@ def _short(value: Any) -> bool:
     if value is None or isinstance(value, bool | int | float):
         return True
     return isinstance(value, str) and len(value) <= HISTORY_TEXT_MAX
-
-
-def _redacted(issue: Issue, scrub: Scrub) -> Issue:
-    hint = scrub(issue.hint) if issue.hint is not None else None
-    return dataclasses.replace(issue, message=scrub(issue.message), hint=hint)
 
 
 def _shut_down(handler: Handler) -> list[Issue]:

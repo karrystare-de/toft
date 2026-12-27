@@ -1,0 +1,96 @@
+name: Databases
+
+# The db plugin on a real Oracle and a real PostgreSQL (plugins/db/tests/test_integration.py):
+# what a server answers, no fake can tell. Both are throwaway containers of this run. Runs when the
+# db plugin or what it stands on changes, or by hand (Actions -> Databases). It is no required
+# check: a path filter would leave one pending on every other change.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &paths
+      - "plugins/db/**"
+      - "src/toft/dispatch/**"
+      - "src/toft/worker/**"
+      - "src/toft/runtimes/**"
+      - "src/toft/vault/**"
+      # what a refused statement says, and what is taken out of it
+      - "src/toft/core/sql_text.py"
+      - "src/toft/core/redact.py"
+      - "uv.lock"
+      - ".github/workflows/databases.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: databases-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  db:
+    name: db on Oracle and PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Each image by its digest: Oracle gives other codes from one release to the next. The
+    # passwords are throwaway ones, for these containers only.
+    services:
+      postgres:
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+        env:
+          POSTGRES_PASSWORD: throwaway
+          POSTGRES_DB: toft_it
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+      oracle:
+        image: gvenzl/oracle-free:23-slim-faststart@sha256:cebd977833411a42170777d8e9ccf616a028a2bb137ae96498354ab6c7510268
+        env:
+          ORACLE_PASSWORD: throwaway
+          APP_USER: toft_it
+          APP_USER_PASSWORD: throwaway
+        ports: ["1521:1521"]
+        options: >-
+          --health-cmd healthcheck.sh --health-interval 5s --health-timeout 5s
+          --health-retries 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The repository uses the SHA-256 object format, which actions/checkout cannot fetch (it
+      # initializes a SHA-1 repository). Check out with git directly.
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install the locked dependencies
+        run: uv sync --locked --all-packages --extra all
+      # A test without its server skips itself, and a run of skipped tests passes: here it fails.
+      - name: The db plugin on both servers
+        env:
+          TOFT_TEST_POSTGRES_HOST: localhost
+          TOFT_TEST_POSTGRES_DATABASE: toft_it
+          TOFT_TEST_POSTGRES_USER: postgres
+          TOFT_TEST_POSTGRES_PASSWORD: throwaway
+          TOFT_TEST_ORACLE_DSN: localhost:1521/FREEPDB1
+          TOFT_TEST_ORACLE_USER: toft_it
+          TOFT_TEST_ORACLE_PASSWORD: throwaway
+        run: |
+          uv run pytest plugins/db -m "integration and (oracle or postgres)" -v \
+            | tee "$RUNNER_TEMP/ran.txt"
+          if grep -q " SKIPPED" "$RUNNER_TEMP/ran.txt"; then
+            echo "A test found no server: see the reasons above."
+            exit 1
+          fi
