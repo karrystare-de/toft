@@ -318,6 +318,12 @@ def _validate_accepted(who: str, rule: Mapping[str, Any]) -> None:
             f"{who}: values must be a non-empty list of text or numbers",
             "Write values = ['open', 'paid']; null is not an accepted value.",
         )
+    if any(isinstance(v, float) and not math.isfinite(v) for v in values):
+        raise _invalid(  # JSON has none: a contract with one could be kept, and not read back
+            f"{who}: values holds one that is not a finite number",
+            "Leave it out. To let NaN and the infinities through, write an sql rule instead: "
+            "sql = 'SELECT * FROM data WHERE isfinite(COLUMN) AND COLUMN NOT IN (1, 2)'.",
+        )
 
 
 def _validate_range(who: str, rule: Mapping[str, Any]) -> None:

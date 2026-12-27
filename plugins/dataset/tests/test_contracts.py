@@ -5,6 +5,7 @@ what show says of it, and that an alias change, a drop and a restore keep it wit
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 import pytest
@@ -312,6 +313,8 @@ def test_a_note_and_a_contract_survive_an_alias_change_and_a_scope_rename(t):
         SENTINEL + "[{not json",
         json.dumps({"rules": [{"type": SENTINEL}]}),
         json.dumps({"rules": []}),
+        # an older toft kept one, and then no write and no check of the table went
+        json.dumps({"rules": [{"type": "accepted_values", "column": "id", "values": [math.nan]}]}),
         json.dumps(UNIQUE),
         "null",
     ],

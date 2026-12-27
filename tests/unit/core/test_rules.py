@@ -759,3 +759,19 @@ def test_a_range_bound_that_is_no_finite_number_is_refused_naming_the_rule(bound
     assert exc.value.code == "INVALID_RULES"
     assert exc.value.message.startswith("rule 2 (range): ") and bound in exc.value.message
     assert "nan" not in exc.value.message.lower() and "inf" not in exc.value.message.lower()
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_an_accepted_value_that_is_no_finite_number_is_refused_naming_the_rule(value):
+    """JSON has none, so a contract that held one could be kept and then neither read back for a
+    write nor for a check."""
+    rules = [
+        {"type": "not_null", "column": "a"},
+        {"type": "accepted_values", "column": "a", "values": [1.5, value]},
+    ]
+    with pytest.raises(HandlerError) as exc:
+        load_rules(rules)
+    assert exc.value.code == "INVALID_RULES"
+    assert exc.value.message.startswith("rule 2 (accepted_values): ")
+    assert "nan" not in exc.value.message.lower() and "inf" not in exc.value.message.lower()
+    assert "isfinite(COLUMN)" in (exc.value.hint or "")
