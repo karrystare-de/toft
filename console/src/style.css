@@ -1156,8 +1156,10 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
   .documents { min-width: 540px; }
   .documents :is(th, td) { padding-inline: 7px; }
   .documents .col-title { width: 30%; }
-  .documents .col-kind { width: 15%; } /* “reference”, in one piece */
+  .documents .col-kind { width: 15%; } /* “reference” and “Links” in one piece */
   .documents .col-state { width: 17%; }
+  .documents .col-tags { width: 13%; }
+  .documents .col-links { width: 9%; }
 }
 
 /* initiatives */
