@@ -101,8 +101,26 @@ const by = shallowRef<{ text: string; isThere: boolean } | null>()
 useKept('found', by)
 const asked = by.value === undefined ? soughtIn(stepOf(router), props.keeper.id) : null
 function goToFound({ text, snippet }: Sought): void {
-  if (editor) by.value = { text, isThere: editor.light(text, snippet) }
+  if (!editor) return
+  by.value = { text, isThere: editor.light(text, snippet) }
+  staysInSight()
 }
+/** What still comes over the text (the bar, a design's sections) pushes it down: for a moment the page
+ * goes along, until its reader goes on or takes hold of the page. */
+let coming: ResizeObserver | undefined
+function staysInSight(): void {
+  const [page, at] = [box.value?.closest('.page'), editor?.place().cursor]
+  coming?.disconnect()
+  if (!page) return
+  const until = performance.now() + 2000
+  const its = coming = new ResizeObserver(() => {
+    if (performance.now() > until || editor?.place().cursor !== at) its.disconnect()
+    else editor?.inSight()
+  })
+  its.observe(page)
+  for (const hold of ['wheel', 'pointerdown']) window.addEventListener(hold, () => { its.disconnect() }, { once: true, passive: true })
+}
+onBeforeUnmount(() => coming?.disconnect())
 onBeforeUnmount(router.afterEach(async (to, from, failed) => {
   if (failed || to.path !== from.path) return
   await nextTick() // the step it is at now has its own (`useKept`)

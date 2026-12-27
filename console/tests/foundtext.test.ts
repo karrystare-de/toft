@@ -75,6 +75,45 @@ describe('from the Search page', () => {
     expect(seen().split('\n').filter((one) => /orders|seven/i.test(one))).toEqual([])
     expect(keptByBrowser()).not.toMatch(/orders|seven/i)
   })
+  it('stays in sight while the rest of the page comes, until its reader goes on or takes hold of the page', async () => {
+    type Seen = { say: () => void; of: Element[] }
+    const all: Seen[] = []
+    class Sizes implements Seen {
+      of: Element[] = []
+      say: () => void
+      constructor(say: () => void) {
+        this.say = say
+        all.push(this)
+      }
+      observe(one: Element) { this.of.push(one) }
+      disconnect() { this.of = [] }
+    }
+    const grows = () => { for (const { say, of } of all) if (of.some((one) => one.matches('.page'))) say() }
+    const shown = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { if (this.matches('.editor')) went += 1 })
+    let went = 0
+    const goes = () => { went = 0; grows(); return went }
+    const openIt = async () => {
+      close() // which takes what stands in for the browser away
+      vi.stubGlobal('ResizeObserver', Sizes)
+      const page = await search()
+      await page.click(page.link('Retention'))
+      await ready(page)
+      return page
+    }
+    let page = await openIt()
+    expect([goes(), goes()]).toEqual([1, 1])
+    await page.press('F3')
+    expect([goes(), goes()]).toEqual([0, 0]) // the reader went on
+    for (const hold of ['wheel', 'pointerdown']) {
+      page = await openIt()
+      page.all('.editor')[0]?.dispatchEvent(new Event(hold, { bubbles: true, composed: true }))
+      expect(goes(), hold).toBe(0)
+    }
+    await openIt()
+    await later(2001)
+    expect(goes()).toBe(0) // and never for long
+    shown.mockRestore()
+  })
   it('goes on with F3 from anywhere on the page, and Esc puts them out', async () => {
     const page = await search()
     await page.click(page.link('Retention'))
@@ -194,6 +233,18 @@ describe('Ctrl+F', () => {
     page.button('Versions').focus()
     expect(await taken(page, 'Ctrl+F')).toBe(true)
     expect(field()).toBe('search')
+  })
+  it('throws nothing in a browser, which gives a field the focus as its text is picked', async () => {
+    vi.spyOn(HTMLInputElement.prototype, 'select').mockImplementation(function (this: HTMLInputElement) { this.focus() })
+    const failed = vi.fn()
+    window.addEventListener('error', failed)
+    const page = await open(HERE, served())
+    await ready(page)
+    page.button('Versions').focus()
+    await page.press('Ctrl+F')
+    window.removeEventListener('error', failed)
+    expect([field(), failed.mock.calls.length]).toEqual(['search', 0])
+    vi.restoreAllMocks()
   })
   it('puts out what a search lit', async () => {
     const page = await search()

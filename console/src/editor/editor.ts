@@ -81,6 +81,8 @@ export interface Editor {
   light: (typed: string, snippet: string | null) => boolean
   /** To the next of them, or the one before. */
   stepLit: (by: 1 | -1) => void
+  /** Scroll the page to the text, once something over it came or went. */
+  inSight: () => void
   putOut: () => void
   /** Open its own find, or go to its field. */
   find: () => void
@@ -301,9 +303,11 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
     },
     light: (typed, snippet) => light(view, typed, snippet),
     stepLit: (by) => { stepLit(by)(view) },
+    inSight: () => { inSight(view) },
     putOut: () => { putOut(view) },
     find() {
       inSight(view)
+      view.focus() // first: what comes with the focus writes to the text, which it can't while the panel opens
       openSearchPanel(view)
       view.dom.querySelector<HTMLElement>('[main-field]')?.focus() // not every browser gives it what is selected
     },

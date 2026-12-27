@@ -531,10 +531,9 @@ address for good, stop the console and delete `console.json`.
   in a tenant. Filter by kind, stage, level, status, tag or part of the title, and sort by either
   heading. Two letters or more are looked for in the texts too: under the documents whose title has them stand
   those whose text has them, each with its line, and none stands in both. `↓` walks through both, and `Enter`
-  opens a text at that line, with every place of the words lit until `Esc` (`F3` goes to the next one, `Shift`+`F3`
-  back). A draft is found once it is a version, and what is in the trash by its title alone. **New document** (`Alt`+`N`) makes one from its kind's template and opens it, for an
-  initiative of the level if you pick one. **In the
-  trash** shows until when each can be restored. The console deletes for good what is over its 30
+  opens a text at that line. A draft is found once it is a version, and what is in the trash by its title alone.
+  **New document** (`Alt`+`N`) makes one from its kind's template and opens it, for an initiative of the level if
+  you pick one. **In the trash** shows until when each can be restored. The console deletes for good what is over its 30
   days (`toft docs gc`) each time it starts, in personal and every tenant that is not archived. A
   level where that fails stops nothing: the terminal says so, and so does its trash.
 - **Templates** (screen 14, `G` then `M`) lists what a new document of each kind starts with, and whether that
@@ -596,6 +595,13 @@ address for good, stop the console and delete `console.json`.
   letter as you typed it. Two versions that are compared show as plain Markdown. So do, in
   the text, a `[word]` with no address, a heading that has a line of `===` under it, HTML and front
   matter. A picture of another computer is not loaded, and its line says so.
+- **Finding in a document.** One that a search found by a line of its text opens at that line: from
+  **Search and commands**, from `Ctrl`+`K` and from the Knowledge home. Every place of the words is lit, in any case
+  and with or without their marks, and the bar over the text says how many there are. **Next match** (`F3`) and
+  **Previous match** (`Shift`+`F3`) go around them, from anywhere on the page; `Esc` puts them out, and typing does
+  not. A search finds the last version: when the line was changed since, the text stands at its start and the bar
+  says so. The words are in no address, so another tab or a reload opens the document as always. `Ctrl`+`F` is the
+  text's own find, from wherever the focus is: it finds letter for letter, and replaces.
 - **What toft puts in a text** is only what one of these keys asks for, and one `Ctrl`+`Z` takes it out:
   - `Enter` in a line of a list, a checklist or a quote starts the next one with the same signs: the next
     number, an open box. On an empty line of it, it ends the list, one level at a time. The numbers below
