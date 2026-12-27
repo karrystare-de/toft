@@ -95,7 +95,7 @@ export function beginsLike(words: readonly string[], level: string | null): Begi
   const isLike = (one: Begin) => names(one) || asked.every((word) => has(`${folded(one.name)} ${one.thing} ${one.also}`, word))
   const looks = LOOKING.filter(isLike).map((one): Beginning => ({
     name: one.name, hint: one.look === now.value ? `${one.hint} · on now` : one.hint, why: null, begin: () => pick(one.look),
-    isCalled: folded(one.name).startsWith(typed), isNamed: names(one),
+    isCalled: folded(one.name).startsWith(typed), isNamed: names(one) || ['look', 'theme'].includes(single(typed)),
   }))
   return BEGINS.filter((one) => level !== null || one.isAnywhere || one === NOTE)
     .filter(isLike)

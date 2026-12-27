@@ -72,6 +72,13 @@ describe('Ctrl+K', () => {
     await ask(page, 'look')
     expect(doIt(page).map((line) => line.replace(/^.*?(for all levels)/, '$1'))).toEqual(['for all levels · on now', 'for all levels', 'for all levels'])
   })
+  it.each(['look', 'theme', 'dark'])('has them before the operations that only have the word: %s', async (typed) => {
+    const page = await open('/l/acme/runs', { '/api/levels/acme/commands': { operations: ['look', 'theme', 'dark'].map((word) => ({ name: `demo.${word}_up`, help: `The ${word} of it.`, tier: 'S1', in: 'main' })) } })
+    await ask(page, typed)
+    const groups = page.all('.palette .palette-group').map((one) => one.textContent)
+    expect(groups).toEqual(expect.arrayContaining(['Do it', 'Operations']))
+    expect(groups.indexOf('Do it')).toBeLessThan(groups.indexOf('Operations'))
+  })
   it('changes it by Enter, also while the menu is folded, and the page has the focus again', async () => {
     const page = await open('/l/acme/runs')
     await page.press('Ctrl+\\')
