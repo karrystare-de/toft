@@ -563,6 +563,7 @@ aside.activity { width: 240px; }
 .menu > :focus-visible { outline-offset: -2px; }
 .menu > .button.danger { color: var(--bad); }
 .menu > a:hover { background: var(--hover); }
+.menu.of-document { width: 285px; }
 .menu > hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line-soft); }
 .unkept { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--bad-line); border-radius: 8px; background: var(--bad-paper); }
 .draft-line { padding: 8px 14px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--paper); overflow-wrap: anywhere; }
@@ -1125,6 +1126,40 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
 .file-facts dt { color: var(--muted); }
 .file-facts dd { margin: 0; overflow-wrap: anywhere; }
 .embed { padding: 6px 8px; border-radius: 6px; background: var(--ground); }
+
+/* a document on paper */
+.printed { display: none; }
+@media print {
+  :root:has(> body > .printed), body:has(> .printed) { height: auto; overflow: visible; background: none; }
+  :root:has(> body > .printed) { color-scheme: light; } /* paper is light, whatever look the page has */
+  body:has(> .printed) > :not(.printed) { display: none !important; }
+  .printed { display: block; page: document; color: var(--ink); font-size: 11pt; line-height: 1.5; overflow-wrap: anywhere; }
+  .printed > :first-child { margin-top: 0; }
+  .printed :is(h1, h2, h3, h4, h5, h6) { margin: 1.3em 0 .4em; font-size: 12pt; line-height: 1.25; letter-spacing: 0; break-after: avoid; break-inside: avoid; }
+  .printed h1 { font-size: 18pt; }
+  .printed h2 { font-size: 14pt; }
+  .printed-about { padding-bottom: 6pt; border-bottom: 1px solid var(--line-strong); color: var(--muted); font-size: 9pt; }
+  .printed :is(p, ul, ol, blockquote, pre, table, figure) { margin: 0 0 .7em; orphans: 3; widows: 3; }
+  .printed :is(li > ul, li > ol, li > p, blockquote > :last-child, figure > pre) { margin-bottom: .2em; }
+  .printed :is(ul, ol) { padding-left: 1.7em; }
+  .printed .is-task { list-style: none; }
+  .printed .todo-box { display: inline-block; width: 1.4em; margin-left: -1.4em; }
+  .printed blockquote { padding-left: 10pt; border-left: 2pt solid var(--line-strong); }
+  .printed blockquote.callout { padding: 6pt 10pt; border: 1px solid var(--line-strong); border-left-width: 3pt; }
+  .printed :is(code, pre) { font-family: var(--mono); font-size: 9pt; }
+  .printed pre { padding: 6pt 8pt; border: 1px solid var(--line-strong); border-radius: 3pt; white-space: pre-wrap; tab-size: 4; }
+  .printed .as-typed { white-space: pre-wrap; }
+  .printed table { width: 100%; border: 0; border-collapse: collapse; border-radius: 0; background: none; overflow: visible; font-size: 9.5pt; }
+  .printed thead { display: table-header-group; }
+  .printed tr { break-inside: avoid; }
+  .printed :is(thead, tbody) tr > * { padding: 3pt 5pt; border: 1px solid var(--line-strong); background: none; color: var(--ink); font-size: inherit; vertical-align: top; }
+  .printed .is-right { text-align: right; }
+  .printed .is-center { text-align: center; }
+  .printed :is(img, canvas) { max-width: 100%; max-height: 230mm; height: auto; break-inside: avoid; }
+  .printed .address { color: var(--muted); font-size: 8.5pt; }
+  .printed hr { border: 0; border-top: 1px solid var(--line-strong); }
+}
+@page document { margin: 18mm 16mm; @bottom-right { content: counter(page) ' / ' counter(pages); color: var(--muted); font: 8pt Inter, system-ui, sans-serif; } }
 
 /* a file on its way into the library, on any page */
 .copying progress { width: 100%; height: 8px; accent-color: var(--accent); }

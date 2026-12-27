@@ -1,8 +1,9 @@
 """What toft itself changes in a document's text while somebody may be typing in it: the names of a
 rename (`toft_docs.renaming`), and the lines carried over into a daily log (`toft_docs.carrying`),
 an entry of it (`toft_docs.entries`) or a tick in it (`toft_docs.day_lines`), or out of it again; an
-open question that was ticked in the Review queue (`toft_docs.reviewing`); and a title in plain
-words that was made a link (`toft_docs.unlinked`).
+open question that was ticked in the Review queue (`toft_docs.reviewing`); the link behind a line
+that became a task (`toft_docs.line_tasks`); and a title in plain words that was made a link
+(`toft_docs.unlinked`).
 
 None is a stranger's text, so nobody is asked about it: a text that was made before one gets the
 same change as it is written (`toft_docs.writing`)."""
@@ -17,11 +18,14 @@ from toft_docs.catalog import CarriedRow, DocsCatalog
 from toft_docs.checklist import (
     Taken,
     are_lines,
+    is_behind,
     is_entry,
     is_tick,
+    put_behind,
     put_entry,
     put_missing,
     take_entry_out,
+    take_from_behind,
     take_out,
     tick_all_too,
     tick_too,
@@ -34,11 +38,13 @@ from toft_docs.templates_catalog import TickRow
 
 @dataclass(frozen=True)
 class Change:
-    """One change toft made in a text, by the `edit` that did it, and how to make it in another."""
+    """One change toft made in a text, by the `edit` that did it, and how to make it in another.
+    `link`: the one that it put behind a line, which another text may have no such line for."""
 
     edit: int
     to: Callable[[str], str]
     renames: bool
+    link: str | None = None
 
 
 def changes_since(cat: DocsCatalog, id_: str, base: int) -> list[Change]:
@@ -53,11 +59,13 @@ def changes_since(cat: DocsCatalog, id_: str, base: int) -> list[Change]:
     for row in carried:
         # one that was taken back since then, and its undo, are nothing to a text from before both
         of = None if {row.run_id, row.undoes} & undone else row
+        added = "" if of is None or of.undoes is not None else added_by(cat, of)
         made.append(
             Change(
-                row.edit, lambda text, of=of: text if of is None else _again(cat, of, text), False
+                row.edit, lambda text, of=of: text if of is None else _again(cat, of, text), False,
+                link=added.strip() if is_behind(added) else None,
             )
-        )
+        )  # fmt: skip
     ticked = cat.ticks_since(id_, base)
     undone = _undone(ticked)
     for tick in ticked:
@@ -93,14 +101,18 @@ def put_since(cat: DocsCatalog, id_: str, edit: int) -> list[str]:
 
 
 def _again(cat: DocsCatalog, row: CarriedRow, text: str) -> str:
-    """Another text with the lines of `row` put in too, its line ticked, or its link made; or that
-    taken back."""
+    """Another text with the lines of `row` put in too, its line ticked, its link put behind the
+    line or made of the words; or that taken back."""
     if row.undoes is not None:
         return taken_out(cat, row, text).text
     if is_tick(added := added_by(cat, row)):
         return tick_too(text, with_lines(cat, row), row.at)
     if is_link(added):
         return link_too(text, with_lines(cat, row), row.at, row.length)
+    if is_behind(added):
+        was = with_lines(cat, row)
+        put = put_behind(text, was[: row.at] + was[row.at + row.length :], row.at, added)
+        return text if put is None else put.text
     if is_entry(added):  # a text from before it can't have it
         return put_entry(text, entry_of(added)).text
     return put_missing(text, added)
@@ -128,7 +140,7 @@ def taken_out(cat: DocsCatalog, row: CarriedRow, text: str) -> Taken:
         return untick(text, was, row.at, since_then)
     if is_link(added):
         return unlink(text, was, row.at, row.length, since_then)
-    out = take_entry_out if is_entry(added) else take_out
+    out = take_from_behind if is_behind(added) else take_entry_out if is_entry(added) else take_out
     return out(text, was, row.at, row.length, since_then)
 
 

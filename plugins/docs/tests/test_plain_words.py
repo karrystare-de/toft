@@ -316,6 +316,27 @@ def test_two_links_of_one_line_are_taken_out_in_either_order():
     assert unlink(f"orders and {LINK}.", both, at, len(LINK)).text == "orders and orders."
 
 
+@pytest.mark.parametrize("typed", [" and [[Lines]]", " [[task:Ask|task]]", "]]"])
+def test_what_was_typed_behind_the_link_may_end_as_it_does(typed):
+    """It stands there once, so nothing else can be it, whatever the two have in common."""
+    after = f"- [ ] See {LINK}"
+    out = unlink(f"{after}{typed}\n", f"{after}\n", after.index(LINK), len(LINK))
+    assert (out.text, out.gone) == (f"- [ ] See orders{typed}\n", 1)
+
+
+@pytest.mark.parametrize(
+    ("was", "now"),
+    [
+        ("- count %, all", f"- lose m {LINK}. "),  # written anew, and it begins at the same letter
+        ("- count %, all", f"- ask Bo of {LINK}, too"),
+        ("%, late", f"late, {LINK}"),  # it moved in its line
+    ],
+)
+def test_the_one_link_of_a_line_that_was_written_anew_stays(was, now):
+    out = unlink(now, was.replace("%", LINK), was.index("%"), len(LINK))
+    assert (out.text, out.gone, out.is_sure) == (now, 0, False)
+
+
 def test_so_are_those_of_a_title_of_more_words():
     link = "[[Orders extract|orders extract]]"
     both = f"{link} and {link}."

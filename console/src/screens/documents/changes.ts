@@ -26,6 +26,10 @@ interface How {
   rewrites?: boolean
   /** Shows why it was not done, in place of a notice. */
   refused?: (failure: Failure) => void
+  /** Called as it is about to be taken back, by whatever its reader pressed. */
+  undoing?: () => void
+  /** Called with what its Undo said. */
+  undone?: (answer: { edit?: number }) => void
   /** Warnings that were shown before it was asked for. */
   known?: readonly string[]
 }
@@ -36,7 +40,7 @@ type Asked<T> = [id: string, step: Step, said: (answer: T) => Said, how?: How]
  * library files, in place of documents. */
 export function useDocumentChanges(level: () => string, then: () => Promise<unknown>, rewriting: Within = (make) => make(), of: 'documents' | 'library' = 'documents') {
   const { alone, aloneOf, inTurn: queued, making, makingOf } = useOneAtATime()
-  function ready<T>([id, [what, given], said, { first, rewrites, refused, known = [] } = {}]: Asked<T>): () => Promise<boolean> {
+  function ready<T>([id, [what, given], said, { first, rewrites, refused, undoing, undone, known = [] } = {}]: Asked<T>): () => Promise<boolean> {
     const there = level() // where it was made, wherever the reader is by the time of an undo
     const within: Within = rewrites ? rewriting : (make) => make()
     return () => within(async () => {
@@ -48,7 +52,16 @@ export function useDocumentChanges(level: () => string, then: () => Promise<unkn
       if (done && answer) {
         const { text, same } = said(answer)
         if (same) tell(text)
-        else changed(text, takenBack(answer, undefined, (undo) => within(() => undo().finally(then))))
+        else {
+          changed(text, takenBack(answer, undefined, async (undo) => {
+            undoing?.()
+            return await within(async () => {
+              const back = await undo().finally(then) as { edit?: number; note?: string }
+              undone?.(back)
+              return back.note // what stays, and why
+            })
+          }))
+        }
       }
       const looked = then()
       // one that was refused at its field changed nothing: its reader may go on while the page looks again

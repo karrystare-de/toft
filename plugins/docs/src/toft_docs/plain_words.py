@@ -27,20 +27,18 @@ from __future__ import annotations
 import re
 import unicodedata
 from bisect import bisect_right
-from collections.abc import Callable, Iterable, Iterator, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass
 
 from toft.core.markdown import Outline, outline_of
 from toft.core.mentions import SHOWS, Mention, escaped, mentions_in
-from toft.core.personal import PREFIX
 from toft.core.search import folded
 from toft.core.search.words import places
 from toft_docs.checklist import Taken
-from toft_docs.params import DOCUMENT
+from toft_docs.other_links import begins, is_one_more, moved, others, words_of
 
 type Place = tuple[int, int]
 
-LEADS = ("", f"{DOCUMENT}:")  # what may have to stand before a title, for the link to lead there
 _BLANKS = r"[^\S\r\n]+"
 _BEFORE = re.compile(r"[/\\@#$%&=~!\[]|(?<=[^\W_])[_.:-]")  # with this before it, it is a part
 # or this behind it: a `(` or `[` would make a Markdown link of a link there
@@ -66,7 +64,6 @@ _LINE = re.compile(r"[^\r\n]*")
 _ENDS = re.compile(r"\r\n|\r|\n")
 _LINK = re.compile(r"\[\[[^\[\]]*\]\]")  # one that is simple enough
 _BAR = re.compile(r"\\.|\|", re.S)  # or what a backslash takes its meaning from
-_SLASHED = re.compile(r"\\([\[\]\\])")
 
 
 def is_looked_for(title: str) -> bool:
@@ -180,16 +177,6 @@ def link_of(lead: str, title: str, words: str, *, in_row: bool) -> str | None:
     return None
 
 
-def words_of(link: str) -> str:
-    """The words that stood where the link was put (`link_of`)."""
-    name, *words = re.split(r"\\?\|", link[2:-2], maxsplit=1)
-    if words:
-        return _SLASHED.sub(r"\1", words[0])
-    for lead in (PREFIX, *LEADS[1:]):
-        name = name.removeprefix(lead)
-    return _SLASHED.sub(r"\1", name)
-
-
 @dataclass(frozen=True)
 class Linked:
     text: str
@@ -242,7 +229,7 @@ def unlink(
     start = same_place(after, text, at, at + len(link))
     if start is not None:
         done = f"{text[:start]}{words}{text[start + len(link) :]}"
-        if _is_one_more(done, text, start, len(link) - len(words)):
+        if is_one_more(done, text, start, len(link) - len(words)):
             return Taken(done, 1, 0)
     return Taken(text, 0, 1, is_sure=link not in text)
 
@@ -264,40 +251,16 @@ def is_in_its_place(text: str, start: int, end: int, link: str) -> bool:
     """Whether the text, with `link` in the place of the one from `start` to `end`, has that there
     and every other link as it was."""
     now = f"{text[:start]}{link}{text[end:]}"
-    without = [one for one in mentions_in(text) if _begins(one) != start]
+    without = [one for one in mentions_in(text) if begins(one) != start]
     grew = len(link) - (end - start)
-    return _others(now, start) == _moved(without, start, grew)
+    return others(now, start) == moved(without, start, grew)
 
 
 def _put(text: str, start: int, end: int, link: str) -> str | None:
     """The text with `link` in the place of these words, unless another link of it is lost or
     changed by that."""
     done = f"{text[:start]}{link}{text[end:]}"
-    return done if _is_one_more(text, done, start, len(link) - (end - start)) else None
-
-
-def _is_one_more(text: str, linked: str, start: int, grew: int) -> bool:
-    """Whether `linked` has every link of `text`, each where and as it was, and one more, at
-    `start`: the text is longer by `grew` from there on."""
-    return _others(linked, start) == _moved(mentions_in(text), start, grew)
-
-
-def _others(text: str, start: int) -> list[Mention] | None:
-    """The links of a text besides the one at `start`; None when none is there."""
-    links = list(mentions_in(text))
-    others = [one for one in links if not (_begins(one) == start and one.sure)]
-    return others if len(others) == len(links) - 1 else None
-
-
-def _begins(one: Mention) -> int:
-    return one.start - (3 if one.shows else 2)
-
-
-def _moved(links: Iterable[Mention], start: int, grew: int) -> list[Mention]:
-    return [
-        replace(one, start=one.start + grew, end=one.end + grew) if one.start > start else one
-        for one in links
-    ]
+    return done if is_one_more(text, done, start, len(link) - (end - start)) else None
 
 
 # -- the same place in another text ----------------------------------------------------------------
@@ -305,13 +268,16 @@ def _moved(links: Iterable[Mention], start: int, grew: int) -> list[Mention]:
 
 def same_place(was: str, now: str, start: int, end: int) -> int | None:
     """Where in `now` that is which `was` has from `start` to `end`, on one line; None when that
-    isn't known."""
+    isn't known. `checklist._line_now` answers the same of a whole checklist line, and follows one
+    that was ticked, or typed on in while other lines were changed: here it's the letters that
+    count, and words that moved in their line are a guess."""
     lines, others = _Lines(was), _Lines(now)
     n = bisect_right(lines.starts, start) - 1
     line, inside = lines.texts[n], start - lines.starts[n]
-    if lines.texts.count(line) == 1 == others.texts.count(line):
+    many, left = lines.texts.count(line), others.texts.count(line)
+    if many == 1 == left:
         return others.starts[others.texts.index(line)] + inside
-    same = _beside_the_change(lines.texts, others.texts, n, n + 1, lines.texts.count(line))
+    same = _beside_the_change(lines.texts, others.texts, n, n + 1, many, left)
     if same is not None:
         return others.starts[same] + inside
     # what that line is by now, when all the others are there as they were
@@ -322,8 +288,9 @@ def same_place(was: str, now: str, start: int, end: int) -> int | None:
         return None
     first = others.starts[n]
     typed = now[first : others.starts[last] + len(others.texts[last])]
-    many = line.count(was[start:end])
-    same = _beside_the_change(line, typed, inside, inside + end - start, many)
+    words = was[start:end]
+    many, left = _times(words, line), _times(words, typed)
+    same = _beside_the_change(line, typed, inside, inside + end - start, many, left)
     return None if same is None else first + same
 
 
@@ -333,13 +300,18 @@ class _Lines:
         self.starts = [0, *(one.end() for one in _ENDS.finditer(text))]
 
 
+def _times(words: str, line: str) -> int:
+    """How often a line says these, also where one begins within another ("a a" in "a a a")."""
+    return len(re.findall(f"(?={re.escape(words)})", line))
+
+
 def _beside_the_change[T: (str, list[str])](
-    was: T, now: T, start: int, end: int, many: int
+    was: T, now: T, start: int, end: int, many: int, left: int
 ) -> int | None:
-    """Where in `now` that is which `was` has from `start` to `end`, and `many` times in all: a line
-    of these lines, or words of this line. It is before or behind all that differs, or None; and
-    where there are more of it, one thing alone was changed (`_is_one`), and it is not where that
-    could be."""
+    """Where in `now` that is which `was` has from `start` to `end`: a line of these lines, or words
+    of this line. `was` has it `many` times in all, and `now` has `left`. It is before or behind all
+    that differs, or None; and where there are more of it, one thing alone was changed (`_is_one`),
+    and it is not where that could be."""
     before, behind = _same(was, now), _same(was[::-1], now[::-1])
     gone, came = was[before : len(was) - behind], now[before : len(now) - behind]
     if many > 1 and gone and came and not _is_one(gone, came):
@@ -348,6 +320,7 @@ def _beside_the_change[T: (str, list[str])](
     for is_same, to in ((end <= before, start), (start >= len(was) - behind, start + moved)):
         here = min(start, to)  # in the shorter one, where the change could be anywhere between
         could_be = moved != 0 and here < before and here + end - start > short - behind
+        could_be = could_be and not many == 1 == left
         if is_same and not could_be:
             return to
     return None

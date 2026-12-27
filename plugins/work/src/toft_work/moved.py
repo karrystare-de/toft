@@ -85,6 +85,7 @@ _CHANGED = ("changed", "changed")
 _SAID = {
     "work.add": _ADDED,
     "work.create": _ADDED,
+    "work.create_for": _ADDED,
     "dataset.write": _WRITTEN,
     "dataset.register": _WRITTEN,  # by a job, whose own write could not name it
     "docs.new": _MADE,

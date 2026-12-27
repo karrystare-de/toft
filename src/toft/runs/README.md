@@ -166,6 +166,7 @@ operation's. In Python, a param of the call with the name of one of these goes i
 - **It is an artifact** of the type `preset`: `artifacts find --type preset` and Ctrl+K have it, tags
   and links work on it, Tab completes its name, and `@last` is the last one. To take one away, archive
   it: `toft artifacts set_status ID archived` (`preset_show` gives the id); its name is free then.
+  A document shows one as a card with `![[preset:NAME]]`, from which its form opens (the docs README).
 - **A name is used once** in a level. `--if-exists overwrite` replaces the call, and toft keeps no copy
   of the old one. A terminal and Python do it without asking, as the flag says it already; the
   console asks first. A save that is refused replaces nothing.

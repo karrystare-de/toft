@@ -49,6 +49,7 @@ NEEDS_NO_QUESTION = {
     "day.undo": PUT_BACK,
     "day.week_finish": "it is refused while anything is left to decide, and day.undo takes it back "
     "for an hour",
+    "docs.add_sections": "it changes no letter of what is there, and every version is kept",
     "docs.archive": PUT_BACK,
     "docs.daily": MAKES,
     "docs.daily_carry": "docs.undo takes the lines out again, and the last log keeps them",
@@ -67,6 +68,7 @@ NEEDS_NO_QUESTION = {
     "docs.library_rename": PUT_BACK,
     "docs.library_restore": PUT_BACK,
     "docs.library_set_source": PUT_BACK,
+    "docs.make_task": "it is asked for one line, and docs.undo takes the task back for an hour",
     "docs.name_version": "it changes a name alone, and says which one the version had",
     "docs.new": MAKES,
     "docs.rename": PUT_BACK,

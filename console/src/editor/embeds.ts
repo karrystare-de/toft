@@ -9,7 +9,11 @@ export interface Drawn {
   /** Two with the same one look the same: the one that is there stays. */
   same: string
   make: () => HTMLElement
+  /** What it is where other words stand on its line, for one that is another thing alone on a line. */
+  between?: () => HTMLElement
 }
+/** What may stand before a link that is alone on its line: the signs of a list and a quote. */
+const SIGNS = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)*$/
 /** What is known of the links of a text, each as it is written. */
 export type Known = ReadonlyMap<string, Drawn>
 
@@ -21,16 +25,18 @@ const known = StateField.define<Known>({
 
 class Widget extends WidgetType {
   readonly drawn: Drawn
-  constructor(drawn: Drawn) {
+  readonly alone: boolean
+  constructor(drawn: Drawn, alone: boolean) {
     super()
     this.drawn = drawn
+    this.alone = alone || !drawn.between
   }
-  override eq({ drawn }: Widget): boolean { return drawn.same === this.drawn.same }
+  override eq({ drawn, alone }: Widget): boolean { return drawn.same === this.drawn.same && alone === this.alone }
   override toDOM(view: EditorView): HTMLElement {
     // the space around it is in it: the editor doesn't see a margin, and its line numbers would be off
     const element = document.createElement('span')
     element.className = 'cm-shows'
-    element.append(this.drawn.make())
+    element.append(!this.alone && this.drawn.between ? this.drawn.between() : this.drawn.make())
     // a picture has its height once it is there
     for (const what of ['load', 'error']) element.addEventListener(what, () => view.requestMeasure(), true)
     return element
@@ -50,11 +56,14 @@ export function embeds(sees: (links: string[]) => void): Extension {
       const { doc } = view.state
       const now = view.state.field(known)
       const links = new Set<string>()
-      const widgets = seenIn(view).flatMap(({ from, link, shows }) => {
+      const widgets = seenIn(view).flatMap(({ from, to, link, shows }) => {
         if (!shows) return []
         links.add(link)
         const drawn = now.get(link)
-        return drawn ? [Decoration.widget({ widget: new Widget(drawn), side: 1 }).range(doc.lineAt(from).to)] : []
+        if (!drawn) return []
+        const line = doc.lineAt(from)
+        const alone = SIGNS.test(line.text.slice(0, from - line.from)) && !line.text.slice(to - line.from).trim()
+        return [Decoration.widget({ widget: new Widget(drawn, alone), side: 1 }).range(line.to)]
       })
       this.shown = Decoration.set(widgets, true)
       const said = [...links]

@@ -32,12 +32,13 @@ import { knows, offers } from './offers'
 import { peeking, type Peeks, unpeek } from './peek'
 import { picked, words } from './picked'
 import { preview } from './preview'
+import { type Pictures, type Read, readingOf } from './reading'
 import { sectionAt } from './sections'
 import { sheets } from './sheets'
 import { sql, writtenFor } from './sql'
 import { type Spot, spotAt, type Start, startOf } from './starts'
 import { standing, swap } from './stands'
-import { tick } from './ticks'
+import { type MakesTask, makeTask, tick, type Todo, todoAt } from './ticks'
 import { untaken } from './untaken'
 
 /** Where the reader was in a text: the cursor, and the first line in sight. */
@@ -59,6 +60,10 @@ export interface Editor {
   arrive: () => void
   /** Where the cursor is, as the server keeps it. */
   spot: () => Spot
+  /** The line of a checklist, still to do, that the cursor is in; null when it is in none. */
+  todo: () => Todo | null
+  /** All of the text as it is read on paper, with what the page draws in it. */
+  reading: (by: Pictures) => Read
   /** What it leaves out for this text, as the page says it; null when nothing. */
   leftOut: () => string | null
   place: () => Place
@@ -122,6 +127,11 @@ export interface Opening {
   takes?: Takes
   /** Asks for files for a place in it, as the `/` menu offers. */
   asks?: Asks
+  /** Makes a task of the line of a checklist that the cursor is in, when its key is pressed. */
+  tasks?: MakesTask
+  /** Asked first as Ctrl+Z is pressed: true when the page takes back what it did last with this text, so that
+   * nothing that was typed before that goes. */
+  back?: () => boolean
   /** Copies a block of code; hears null when the cursor is in none. Without it none has a button. */
   copies?: Copies
   /** Asked first as Alt with an arrow up (-1) or down is pressed: true when the page moved more than the
@@ -151,9 +161,10 @@ const marks = new Compartment()
 const helpers = keymap.of([{ key: 'Enter', run: goOn, shift: insertNewline }, { key: 'Mod-.', run: tick }, { key: 'Mod-b', run: bold }, { key: 'Mod-i', run: italic }])
 /** Shows the Markdown formatted and helps with it, or not: from the change on that makes a paragraph too
  * long, not after. `asks` and `copies`: what the page does for it. */
-const colours = (doc: Text, { asks, copies }: Pick<Opening, 'asks' | 'copies'>): Extension => {
+const colours = (doc: Text, { asks, copies, tasks }: Pick<Opening, 'asks' | 'copies' | 'tasks'>): Extension => {
   const marksFor = (without: string | null) => (without === null ? [
     marked(), preview(copies), slash(!!asks), helpers, tabs, sheets, copies ? keymap.of([{ key: 'Mod-Shift-h', run: copyBlock(copies) }]) : [],
+    tasks ? keymap.of([{ key: 'Mod-Shift-.', run: makeTask(tasks) }]) : [],
   ] : [])
   return [leftOut, marks.of(marksFor(tooLong(doc))), EditorState.transactionExtender.of(({ changes, newDoc, startState }) => {
     let much = false
@@ -193,7 +204,7 @@ const tabDoes = (language: string, isFixed: boolean): string => {
   return isFixed ? 'Tab leaves the text' : 'Ctrl+Space offers names. Tab takes the marked one, else it leaves the text'
 }
 
-export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, start, moved, typed, untaken: missed, follow, naming, peeks, sees, takes, asks, copies, moves }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, start, moved, typed, untaken: missed, follow, naming, peeks, sees, takes, asks, copies, tasks, back, moves }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -209,8 +220,8 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       doc,
       selection: { anchor: cursor },
       extensions: [
-        exact(ends), history(), standing, language === 'sql' ? [words, sql(engine), sqlBox(!!chooses), offers, held] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], naming ? linkNames(naming) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
-        takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keys, look,
+        exact(ends), history(), standing, language === 'sql' ? [words, sql(engine), sqlBox(!!chooses), offers, held] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], naming ? linkNames(naming) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies, tasks }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
+        takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keymap.of(back ? [{ key: 'Mod-z', run: back }, { mac: 'Ctrl-z', run: back }] : []), keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
         EditorView.contentAttributes.of({ 'aria-label': name }), EditorView.contentAttributes.compute([EditorState.readOnly], ({ readOnly: isFixed }) => ({ 'aria-description': tabDoes(language, isFixed) })),
@@ -249,6 +260,8 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
     focus: () => { view.focus() },
     arrive: () => { arrive(view) },
     spot: () => spotAt(view.state.doc, view.state.selection.main.head),
+    todo: () => todoAt(view.state),
+    reading: (by) => readingOf(view, by, !!view.state.field(leftOut, false)),
     leftOut: () => view.state.field(leftOut, false) ?? null,
     place: () => ({
       cursor: view.state.selection.main.head,

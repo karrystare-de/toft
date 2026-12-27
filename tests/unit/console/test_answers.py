@@ -533,7 +533,11 @@ def documents(browser: Browser) -> dict[str, Any]:
         return browser.post(f"{at}/{path}", body).json()
 
     with Session("personal", opened_by="script") as mine:
-        mine.dispatch("docs.new", title="Slowly changing", kind="concept").raise_for_error()
+        whole = "## What it is\n\n## How it works\n"
+        slowly = mine.dispatch("docs.new", title="Slowly changing", kind="concept", text=whole)
+        less = {"doc": slowly.report["id"], "text": "## What it is\n"}
+        mine.dispatch("docs.save", **less).raise_for_error()
+    sections = f"/api/levels/personal/documents/{slowly.report['id']}/add_sections"
     made = post("new", title="Keep <b>orders</b>", kind="decision", tags=["orders"])
     doc = made["id"]
     saved = post(f"{doc}/save", text="# Keep\n\nFor five years.\n", name="first")
@@ -568,6 +572,9 @@ def documents(browser: Browser) -> dict[str, Any]:
         "backlinks": post(f"{doc}/backlinks", sources=[naming["id"]]),
         "linkable": post(f"{naming['id']}/linkable", text="keep"),
         "named": post(f"{doc}/name_version", of_version=1, name="as sent"),
+        "missing": browser.post(sections, {"dry_run": True}).json(),
+        "sections_added": browser.post(sections, {}).json(),
+        "none_missing": browser.post(sections, {"dry_run": True, "sections": None}).json(),
     }
     renamed = post(f"{doc}/rename", to="Keep orders")
     writing = {"base": naming["edit"], "writer": "w", "number": 1}
@@ -780,6 +787,30 @@ def library_of(browser: Browser, folder: Path) -> dict[str, Any]:
     }
     said["looked"] |= dict.fromkeys(("path", "source"), "/home/me/dba answers.pdf")
     return said
+
+
+def in_a_text(browser: Browser) -> dict[str, Any]:
+    """What a text shows of the presets that it names, by its links, and the task that a line of
+    its checklist became."""
+    call = {"operation": "storage.list", "params": {"kind": "folder"}}
+    with Session("personal", opened_by="script") as mine:
+        mine.dispatch("runs.preset_save", name="nightly", **call).raise_for_error()
+    with Session("acme", opened_by="script") as s:
+        for name in ("nightly", "count-folders", "old-count"):
+            s.dispatch("runs.preset_save", name=name, **call).raise_for_error()
+        s.dispatch("runs.preset_run", name="nightly").raise_for_error()
+        (old,) = s.read("artifacts.find", name="old-count", exact=True).report["artifacts"]
+        s.dispatch("artifacts.set_status", id=old["id"], status="archived").raise_for_error()
+    links = ["![[preset:nightly]]", "![[preset:count-folders]]", "![[personal:preset:nightly]]"]
+    links += ["![[personal:folders]]", "![[preset:old-count]]", "![[preset:nobody]]"]
+    at = "/api/levels/acme/documents"
+    line = "- [ ] Count the folders fri"
+    text = "\n".join([line, *links])
+    its = f"{at}/{browser.post(f'{at}/new', {'title': 'Every night', 'text': text}).json()['id']}"
+    return {
+        "shown": browser.post(f"{its}/shown", {"links": links}).json(),
+        "task_made": browser.post(f"{its}/make_task", {"line": 1, "says": line}).json(),
+    }
 
 
 def storage_of(browser: Browser) -> dict[str, Any]:
@@ -2483,6 +2514,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "review": review_of(),
                 "today": today_of(browser, start_job, monkeypatch),
                 "weekly": week_of(browser, monkeypatch),
+                "in_text": in_a_text(browser),
                 "start_here": start_of(browser, tmp_path / "mill", monkeypatch),
             }
         )

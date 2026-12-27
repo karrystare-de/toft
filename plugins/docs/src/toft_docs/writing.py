@@ -73,16 +73,38 @@ class Text:
 class Written:
     """What a write did: whether the document has the text now, its row after it, and the text
     when it is another than the one given (toft changed something in it: `changes_since`), with
-    whether that is only the name of what was `renamed`."""
+    whether that is only the name of what was `renamed`; and the links that toft put behind lines
+    of the document meanwhile, and that the text is without: nobody can tell which line of it each
+    belongs to (`unplaced`)."""
 
     kept: bool
     row: DocumentRow
     text: str | None = None
     renamed: bool = False
+    unplaced: tuple[str, ...] = ()
 
-    def report(self) -> dict[str, str | bool]:
+    def report(self) -> dict[str, Any]:
         """What a page or a program that sent a text is told of it."""
-        return {} if self.text is None else {"text": self.text, "renamed": self.renamed}
+        said = {} if self.text is None else {"text": self.text, "renamed": self.renamed}
+        return said | ({"unplaced": list(self.unplaced)} if self.unplaced else {})
+
+    @property
+    def warnings(self) -> tuple[Issue, ...]:
+        """What was not done, without a word of the text: run history keeps a warning."""
+        if not self.unplaced:
+            return ()
+        many = len(self.unplaced)
+        its = "a line became a task" if many == 1 else f"{many} lines became tasks"
+        what = "its link is not in it" if many == 1 else "their links are not in it"
+        return (
+            Issue(
+                "LINE_NOT_KNOWN",
+                f"{its} since the text was made, and nobody can tell which it is in the text, so "
+                f"{what}",
+                "The report's `unplaced` has what to type behind the line. toft docs undo with "
+                "the run that made the task takes that back.",
+            ),
+        )
 
 
 @dataclass(frozen=True)
@@ -188,7 +210,7 @@ class CaughtUp:
 
     def __init__(self, cat: DocsCatalog, id_: str, new: Text) -> None:
         self._cat, self._id, self._new = cat, id_, new
-        self._made: tuple[int, Text, bool] | None = None
+        self._made: tuple[int, Text, bool, tuple[str, ...]] | None = None
 
     def is_known(self, row: DocumentRow) -> bool:
         new = self._new
@@ -196,19 +218,22 @@ class CaughtUp:
             return True  # nothing is to be done in it
         return self._made is not None and self._made[0] == row.edit
 
-    def at(self, row: DocumentRow) -> tuple[Text, bool]:
-        """The text to write in the document `row`, and whether only names were changed in it."""
-        new, only_names = self._new, True
+    def at(self, row: DocumentRow) -> tuple[Text, bool, tuple[str, ...]]:
+        """The text to write in the document `row`, whether only names were changed in it, and
+        what is `Written.unplaced`."""
+        new, only_names, unplaced = self._new, True, list[str]()
         if new.base is None or new.base >= row.edit or is_late(new, row):
-            return new, True
+            return new, True, ()
         if self._made is None or self._made[0] != row.edit:
             since = changes_since(self._cat, self._id, new.base)
             if follows(new, row) or new.base + len(since) == row.edit:  # nothing else happened
                 for change in since:
                     changed = change.to(new.text)
                     only_names = only_names and (change.renames or changed == new.text)
+                    if change.link is not None and change.link not in changed:
+                        unplaced.append(change.link)
                     new = replace(new, text=changed, base=row.edit)
-            self._made = (row.edit, new, only_names)
+            self._made = (row.edit, new, only_names, tuple(unplaced))
         return self._made[1:]
 
 
@@ -219,7 +244,7 @@ def write(cat: DocsCatalog, id_: str, new: Text, caught_up: CaughtUp | None = No
     mine = follows(new, row)
     if is_late(new, row):
         return Written(new.text == now.text, row)
-    new, only_names = (caught_up or CaughtUp(cat, id_, new)).at(row)
+    new, only_names, unplaced = (caught_up or CaughtUp(cat, id_, new)).at(row)
     same = new.text == now.text
     if not (same or new.unconditional or goes_over(new, row)):
         raise HandlerError(
@@ -239,7 +264,7 @@ def write(cat: DocsCatalog, id_: str, new: Text, caught_up: CaughtUp | None = No
             cat.put_draft(id_, new.text, stamp(clock.now()))
         cat.written(id_, row.edit + 1, new.writer, new.number)
     text = new.text if new.text != given else None
-    return Written(True, found(cat, id_), text, text is not None and only_names)
+    return Written(True, found(cat, id_), text, text is not None and only_names, unplaced)
 
 
 def draft(cat: DocsCatalog, id_: str, new: Text) -> Written:

@@ -48,6 +48,7 @@ import MoreMenu from './MoreMenu.vue'
 import { useDocument } from './open'
 import SaveLine from './SaveLine.vue'
 import SaveVersion from './SaveVersion.vue'
+import SectionsBox from './SectionsBox.vue'
 import TrashNote from './TrashNote.vue'
 import UnkeptBox from './UnkeptBox.vue'
 import { useUnlinked } from './unlinked'
@@ -60,7 +61,7 @@ const name = computed(() => visible(labelOf(props.level)))
 const first = wasMadeNow(props.id)
 const heading = openedAt(props.id)
 const { words, document, keeper, elsewhere, failure, now, title, gone, personal, trashed, fixed, letGo } =
-  useDocument({ level: props.level, id: props.id, isMine: () => acts.isRewriting() })
+  useDocument({ level: props.level, id: props.id, isMine: () => acts.isRewriting(), hasCarried: (edit) => acts.hasPut(edit) })
 useTitle(() => document.value && title.value)
 
 const acts = useActs({ level: () => props.level, document, keeper, now })
@@ -92,6 +93,7 @@ watch(trashed, async () => {
   ;(trashNote.value ?? more.value)?.focus()
 })
 
+const addingSections = ref(false)
 const renaming = ref(false)
 function renamed(): void {
   renaming.value = false
@@ -178,9 +180,10 @@ const size = computed(() => {
           <SaveLine v-if="keeper" :keeper="keeper" :document="document" :read-only="!!fixed" :elsewhere="elsewhere" />
           <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
           <ProjectButton v-if="isDesign && !trashed" :level="level" :acts="design" :projects="projects" :fixed="fixed" :change="changeArtifact" :making="linking" :keyless="!keeper || ['failing', 'apart'].includes(keeper.state.phase)" @links="showPanel('links')" />
-          <MoreMenu v-if="!trashed" ref="more" :level="level" :document="document" :fixed="fixed" :making="making" @rename="renaming = true" @copy="copyLink" @archive="acts.toggleArchive" @trash="acts.trash" />
+          <MoreMenu v-if="!trashed" ref="more" :level="level" :document="document" :fixed="fixed" :making="making" :todo="() => editorBox?.todo() ?? null" @rename="renaming = true" @sections="addingSections = true" @task="acts.makeTask" @print="editorBox?.print()" @copy="copyLink" @archive="acts.toggleArchive" @trash="acts.trash" />
         </div>
       </div>
+      <SectionsBox v-if="addingSections" :level="level" :title="title" :acts="acts" @close="addingSections = false" />
       <UnsortedLine v-if="artifact?.artifact.unsorted && !personal && !trashed" :level="level" :of="artifact.artifact" :fixed="fixed" :change="changeArtifact" />
       <MadeFrom :id="document.id" :level="level" />
       <div class="row about-document">
@@ -196,7 +199,7 @@ const size = computed(() => {
       <UnkeptBox v-else-if="keeper.state.phase === 'failing'" :keeper="keeper" :title="title" :kind="document?.kind ?? 'note'" :besides="design.asNew()" @dropped="letGo" />
       <div v-if="!gone || keeper.state.phase !== 'kept'" class="document" :class="{ 'is-design': isDesign }">
         <DesignSections v-if="isDesign && document && !gone" :level="level" :acts="design" :keeper="keeper" @go="editorBox?.goTo($event)" />
-        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :heading="heading" :kept="document?.place" @follow="follow" />
+        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :heading="heading" :document="document" :kept="document?.place" :back="acts.undoTask" @follow="follow" @task="acts.makeTask" />
         <aside v-if="document && !gone" class="document-panel" :aria-label="isDesign ? 'Checklist, backlinks, unlinked mentions, versions, links and graph' : 'Backlinks, unlinked mentions, versions, links and graph'">
           <div class="segments">
             <KeyButton v-for="one in panels" :key="one.name" v-bind="one.name === 'links' && panel === 'links' ? { alike: true as const } : { act: one.act }" look="segment" :current="panel === one.name" @press="picked = one.name">{{ one.label }} <span v-if="one.count !== undefined" class="count">{{ one.count }}</span></KeyButton>

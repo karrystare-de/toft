@@ -10,6 +10,7 @@ import type { Known } from '../../editor/embeds'
 import type { Put, Spot } from '../../editor/files'
 import { openWhenLoaded } from '../../editor/load'
 import type { Spot as Cursor } from '../../editor/starts'
+import { NO_TODO, type Todo } from '../../editor/ticks'
 import { useKey, usePartKeys } from '../../keys'
 import { INTO_TEXT, isTextAwaited, meant, noText, sinceLetter, toText } from '../../letters'
 import { lazily } from '../../lazy'
@@ -23,6 +24,8 @@ import type { Keeper } from './keeper'
 import { lookingFor } from './looking'
 import { namingFor } from './naming'
 import { placeKept, usePlace } from './places'
+import { nothingSeen, usePrinting } from './printing'
+import type { Document } from './shapes'
 
 const props = defineProps<{
   keeper: Keeper
@@ -33,11 +36,15 @@ const props = defineProps<{
   /** Whether it was just made: the cursor goes into it from wherever it is. */
   first: boolean
   heading?: string | null
+  /** What it is, for the paper that it is printed on. */
+  document?: Document | null
   /** Where its cursor was last, as the server says it; and whether it is today's log. */
   kept?: Cursor | null
   log?: boolean
+  /** Ctrl+Z in the text, before the text has it: `Opening.back`. */
+  back?: () => boolean
 }>()
-const emit = defineEmits<{ follow: [target: string | null] }>()
+const emit = defineEmits<{ follow: [target: string | null]; task: [todo: Todo] }>()
 const box = useTemplateRef('box')
 const failure = shallowRef<Failure | null>(null)
 const leftOut = ref<string | null>(null)
@@ -68,6 +75,10 @@ async function copies(code: string | null): Promise<void> {
   if (await attempt(() => copyText(code, 'the code'))) tell('Copied the code.')
 }
 
+function tasks(todo: Todo | null): void {
+  if (todo) emit('task', todo)
+  else tell(NO_TODO)
+}
 /** Whether a look at a link shows, which has the Esc of the text; with the focus elsewhere it is the page's. */
 const peeks = ref(false)
 useKey(() => (peeks.value ? 'cancel' : undefined), () => editor?.unpeek(), { does: () => 'Close the preview', spare: true, aside: true })
@@ -92,7 +103,7 @@ onMounted(async () => {
       sees: (links) => { sight.value = links },
       takes: (brought, spot, how) => { given.value = [...given.value, { ...brought, spot, how }] },
       asks(spot) { askedFor = spot; picker.value?.click() },
-      copies,
+      copies, tasks, back: () => props.back?.() ?? false,
     })
   } catch (error) {
     failure.value = failureOf(error)
@@ -143,6 +154,15 @@ function goTo(heading: string): void {
   tell('The document has no section of that name any more.', { hint: 'Its text says what it is called now, or that it is gone.' })
 }
 useKey(() => 'intoText', focus, { does: () => (box.value === document.activeElement ? '' : 'Into the text') })
+const seen = nothingSeen()
+const { print } = usePrinting({
+  keeper: () => props.keeper, title: () => props.title, document: () => props.document, seen,
+  read: (by) => editor?.reading(by) ?? null,
+  isMeant() { // that of the page beside while the focus is there, else the page's own
+    const there = document.activeElement?.closest('.beside-page')?.querySelector('.editor')
+    return there ? there === box.value : !box.value?.closest('.beside-page')
+  },
+})
 usePartKeys({
   name: 'In the text', at: () => (open.value ? box.value : null), later: 'Alt+E goes into the text. F1 there shows its keys.',
   lines: () => [
@@ -150,7 +170,7 @@ usePartKeys({
     ...(props.readOnly ? [] : [
       ['Go on with a list, a checklist or a quote; on an empty line of it, end it', 'Enter'], ['A new line, and nothing more', 'Shift+Enter'],
       ['Put in a heading, a table, a checklist, code, a diagram, a callout, a file or a link by its name ([[ does that too): at the start of a line, and behind words with ↓', '/'],
-      ['Tick the line, or take the tick off', 'Ctrl+.'], ['Bold, and not', 'Ctrl+B'], ['Italics, and not', 'Ctrl+I'],
+      ['Tick the line, or take the tick off', 'Ctrl+.'], ['Make a task of a checklist’s line; Ctrl+Z right after it takes that back', 'Ctrl+Shift+.'], ['Bold, and not', 'Ctrl+B'], ['Italics, and not', 'Ctrl+I'],
       ['Move the line', 'Alt+ArrowUp | Alt+ArrowDown'], ['Copy the line', 'Shift+Alt+ArrowUp | Shift+Alt+ArrowDown'], ['Take the line out', 'Ctrl+Shift+K'],
       ['Line in, line out', 'Ctrl+] | Ctrl+['], ['Pick the next same word', 'Ctrl+D'], ['Undo what was typed', 'Ctrl+Z'], ['Type it again', 'Ctrl+Y'],
     ] as const),
@@ -162,7 +182,7 @@ usePartKeys({
 /** Put `to` where `was` stands, at `spot`; null when it doesn't any more. */
 const swap = (spot: Cursor, was: string, to: string): Put | null => editor?.swap(spot, was, to) ?? null
 const goToSpot = (spot: Cursor): void => editor?.goToSpot(spot)
-defineExpose({ focus, goTo, goToSpot, swap })
+defineExpose({ focus, goTo, goToSpot, swap, todo: () => editor?.todo() ?? null, print })
 </script>
 
 <template>
@@ -171,7 +191,7 @@ defineExpose({ focus, goTo, goToSpot, swap })
     <p v-else-if="!open" class="muted">Opening the text…</p>
     <div v-show="open" ref="box" class="editor" />
     <input ref="picker" type="file" multiple hidden tabindex="-1" aria-label="Files for the text" autocomplete="one-time-code" form="nowhere" @change="picked">
-    <InText v-if="open" :id="keeper.id" :level="keeper.level" :fixed="readOnly ? fixed ?? 'It is read-only here' : null" :sight="sight" :given="given" :draw="(known: Known) => editor?.draw(known)" @took="given = []" />
+    <InText v-if="open" :id="keeper.id" :level="keeper.level" :fixed="readOnly ? fixed ?? 'It is read-only here' : null" :sight="sight" :given="given" :draw="(known: Known) => editor?.draw(known)" :seen="seen" @took="given = []" />
     <p v-if="waiting.length" class="muted" role="status">{{ waiting.length === 1 ? '1 file waits' : `${waiting.length} files wait` }} for that, and then the text shows {{ waiting.length === 1 ? 'it' : 'them' }}.</p>
     <p v-if="open" class="muted small editor-foot">
       <template v-if="leftOut">{{ leftOut }} </template>
