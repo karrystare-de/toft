@@ -132,7 +132,9 @@ the case (`Orders.ipynb`) renames its artifact. Hidden folders (`.ipynb_checkpoi
 `.vscode`) are left out, and so is a name toft can't serve, with a warning: a link out of the
 folder (`PATH_OUTSIDE_SCOPE`), or a name storage refuses, such as one written in decomposed
 Unicode (`INVALID_NAME`: rename it). A step that fails is a warning, and the next `start`,
-`stop` or `open` tries again. In an archived tenant `stop` leaves the artifacts as they are.
+`stop` or `open` tries again. In an archived tenant `stop` leaves the artifacts as they are. The
+folder's own scope is made at its first use: when that one could not be registered, the call says so
+(`ARTIFACT_MISSING`), and `toft artifacts doctor --repair` mends it.
 
 **A notebook that toft writes** (`toft pipeline new`) is in the format JupyterLab writes itself, with
 the kernel it starts, no outputs and an id for each cell, so opening and saving it changes nothing in
