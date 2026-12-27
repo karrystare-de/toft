@@ -180,9 +180,9 @@ const cannot = computed(() => {
   return notActive(props.level)
 })
 const form = ref<'run' | 'dry' | null>(null)
-/** Whether the form was opened to see the rows that broke a rule of the run that shows. */
-const seeks = ref(false)
-function openForm(which: 'run' | 'dry', toSee = false): void {
+/** The run whose rows broke a rule, when the form was opened to see them. */
+const seeks = ref<string | null>(null)
+function openForm(which: 'run' | 'dry', toSee: string | null = null): void {
   seeks.value = toSee
   form.value = which
 }
@@ -260,7 +260,7 @@ const openRun = () => run.value && router.push(pageIn(runsIn.value, 'runs', run.
         </EmptyState>
         <StepsTab
           v-else-if="drawn && settled" :level="level" :pipeline="page" :runs="runs" :older="!!listed?.more" :to-runs="withQuery(here, { tab: 'runs', ...shownNow })" :run="run" :told="told" :answer="answer" :issue="failedWith"
-          :failed="failedIn" :step="step" :can-run="!cannot" :logs="!personal" @show="showRun" @pick="pickStep" @open="openRun" @dry="openForm('dry', true)"
+          :failed="failedIn" :step="step" :can-run="!cannot" :logs="!personal" @show="showRun" @pick="pickStep" @open="openRun" @dry="openForm('dry', run?.run_id)"
         />
         <p v-else-if="!failure" class="muted" role="status">{{ settled && wanted ? `Asking for rev ${visible(wanted)}…` : 'Asking for its runs…' }}</p>
       </template>

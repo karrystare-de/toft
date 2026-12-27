@@ -892,7 +892,8 @@ address for good, stop the console and delete `console.json`.
   are below**, beside why it failed, goes to the step that has them. **Those rows are in this
   page only**: they are gone when you reload or close it, and run history has none. Nor has it a value
   that you gave a variable. **Dry run to see them**, beside a run whose rows broke a rule, reads
-  as many rows as that run did: a dry run reads the first 1,000 unless `rows` says more.
+  as many rows as that run did: a dry run reads the first 1,000 unless `rows` says more. It has the
+  day of that run too, which its date words count from.
 - **Notebooks** (screen 25) is the level's JupyterLab, in the page. Opening it starts one when none
   runs (`notebook.start`, a run), and shows the one that runs otherwise. Its files are the level's
   `notebooks` scope, it has no terminal, and its kernels are locked to the level: `toft.init()` needs
