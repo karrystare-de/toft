@@ -17,7 +17,13 @@ from collections.abc import Sequence
 from urllib.parse import unquote, unquote_plus
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.redact import BAR, SEPARATOR, Scrubber, is_secret_name
+from toft.core.redact import (
+    BAR,
+    SEPARATOR,
+    Scrubber,
+    is_secret_name,
+    unmistakable_credentials,
+)
 
 DESCRIPTION_MAX = 2000
 TAG_MAX = 100
@@ -107,6 +113,20 @@ def looks_secret(text: str) -> bool:
             if secret_shaped(named["value"]):
                 return True
     return False
+
+
+def without_credentials(text: str) -> tuple[str | None, tuple[int, ...]]:
+    """What a draft keeps of `text`, and which of its lines, from 1, it leaves out as a credential
+    stands on them: a private key has several. It keeps None of a text that holds one without them
+    too, or that has nothing else."""
+    each = text.split("\n")
+    out = {n for n, line in enumerate(each, 1) if looks_secret(line)}
+    for start, end in unmistakable_credentials(text):
+        out.update(range(text.count("\n", 0, start) + 1, text.count("\n", 0, end) + 2))
+    rest = "\n".join(line for n, line in enumerate(each, 1) if n not in out)
+    if looks_secret(rest) or (out and not rest.strip()):
+        return None, ()
+    return rest, tuple(sorted(out))
 
 
 def secret_shaped(value: str) -> bool:

@@ -174,7 +174,26 @@ class Capturing(Reading):
             "id": said["id"], "name": said["title"], "kind": "file", "bytes": said["bytes"],
             "added": said["added"],
         }  # fmt: skip
-        return Made(report, list(done.warnings))
+        made = Made(report, list(done.warnings))
+        if not said["added"] and said["status"] == "trashed":
+            self.bring_back(record, made, p.title, text)
+        return made
+
+    def bring_back(self, record: Record, made: Made, title: str | None, text: str | None) -> None:
+        """Take a file that is in the library's trash out of it, to wait in the Inbox as a new one
+        does: an undo put it there, or its reader did before they thought of it again. One that
+        can't come back stays there, and the capture says why."""
+        asked = {"file": made.id, "as_": title}
+        try:
+            back = record.do(None, "docs.library_restore", asked, did="made", type=FILE)
+        except HandlerError as exc:
+            made.warnings.append(Issue(exc.code, exc.message, exc.hint, exc.category))
+            return
+        made.report |= {"name": back.report["title"], "added": True}
+        made.warnings = list(back.warnings)
+        self.context.dispatch("artifacts.relink", unsort=[made.id])
+        if text:
+            self.context.dispatch("artifacts.describe", id=made.id, text=text)
 
 
 class Capture(Capturing):

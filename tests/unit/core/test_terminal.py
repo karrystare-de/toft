@@ -8,10 +8,12 @@ import io
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
-from toft.core.terminal import hidden_lines, is_terminal
+from toft.core import terminal
+from toft.core.terminal import hidden_lines, is_seen, is_terminal
 
 
 def test_a_stream_with_no_handle_is_a_terminal_when_it_says_so(monkeypatch):
@@ -68,3 +70,45 @@ def test_every_line_of_a_paste_is_read_and_none_is_shown():
         child.wait()
         os.close(ours)
     assert b"read [6, 7, 8, 0]" in said and b"MARK" not in said
+
+
+# -- whether somebody sees the terminal -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("window", "on_a_screen", "seen"),
+    [
+        (("ConsoleWindowClass", True), True, True),  # the console of old
+        (("ConsoleWindowClass", True), False, False),  # of a service, or a task of nobody's
+        (("ConsoleWindowClass", False), True, False),  # started hidden
+        (("PseudoConsoleWindow", False), True, True),  # behind Windows Terminal, VS Code or SSH
+        (("PseudoConsoleWindow", False), False, True),  # SSH's server is a service
+        (("", False), True, False),  # started without a window
+    ],
+)
+def test_a_console_that_nobody_sees_is_told_from_a_terminal(monkeypatch, window, on_a_screen, seen):
+    monkeypatch.setattr(terminal, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(terminal, "_console_window", lambda: window)
+    monkeypatch.setattr(terminal, "_is_on_a_screen", lambda: on_a_screen)
+    assert is_seen() is seen
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' consoles")
+def test_a_command_that_windows_starts_without_a_window_is_seen_by_nobody(tmp_path):
+    said = tmp_path / "said"
+    code = (
+        "import pathlib, sys\n"
+        "from toft.core.terminal import interactive, is_seen\n"
+        "pathlib.Path(sys.argv[1]).write_text(f'{interactive()} {is_seen()}')"
+    )
+    subprocess.run(
+        [sys.executable, "-c", code, str(said)],
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        check=True,
+    )
+    assert said.read_text() == "True False"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="not Windows' consoles")
+def test_elsewhere_a_terminal_is_somebodys():
+    assert is_seen()  # what runs by itself has none
