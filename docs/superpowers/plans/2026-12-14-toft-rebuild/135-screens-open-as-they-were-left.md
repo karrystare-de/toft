@@ -36,3 +36,7 @@ the next day too, and changing the level goes to where the owner was in it.
   what each screen keeps is in one table, `console/src/keeps.ts`: a new screen needs its line there,
   or its reason for keeping nothing in the table below it, or `console/tests/keeps.test.ts` fails. The catalog of a level gets a table with this
   (`screens`, migration 9), so an older toft can't open it any more.
+- 2026-12-27: the screens of tickets 59 to 61, 65, 66 and 96 have their lines. The Inbox and the Review
+  queue keep their filter; the schedule keeps week or month, and never which one; Global keeps how its
+  trends are looked at. Today, Templates and the weekly review have no filter and keep nothing. A choice
+  that a screen has no more, as `due` in Tasks had `overdue`, is left out and said.
