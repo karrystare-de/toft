@@ -35,7 +35,15 @@ from toft.core.interrupts import finishes, interruptible
 from toft.core.scoped_paths import ReadOnlyPath
 from toft.testing import ctrl_c_at, held_open, on_each_move
 
-from .conftest import DELETE, READ, SHARE_ALL, SHARE_READ, held_by_another, still_mapped
+from .conftest import (
+    DELETE,
+    READ,
+    SHARE_ALL,
+    SHARE_READ,
+    held_by_another,
+    refused_while_mapped,
+    still_mapped,
+)
 
 MARKER = "s3cr3t-marker-7f9c"
 
@@ -837,22 +845,23 @@ def test_a_catalog_of_a_process_that_is_just_dying_opens_once_it_is_gone(path, r
             assert cat.query("SELECT v FROM a") == []
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows empties no file that is mapped")
-def test_a_catalog_that_stays_mapped_is_refused_as_ever(path, monkeypatch):
-    monkeypatch.setattr(catalog_module, "DENIED_S", 0.05)
-    with Probe(path):
-        pass
-    with still_mapped(path):
-        with pytest.raises(HandlerError) as caught:
-            Probe(path).open()
-        assert caught.value.code == "CATALOG_UNAVAILABLE"
-        assert "SQLITE_IOERR_TRUNCATE" in caught.value.message
-        monkeypatch.setattr(catalog_module, "DENIED_S", 60)
-        with catalog_module.brief_waits(0), pytest.raises(HandlerError) as caught:
-            Probe(path).open()  # for one that waits for nothing, at once
-        assert caught.value.code == "CATALOG_UNAVAILABLE"
+def test_an_open_that_is_refused_for_a_mapped_file_is_tried_again(path, monkeypatch):
+    looks = refused_while_mapped(monkeypatch, Probe, "_prepare", times=3)
     with Probe(path) as cat:
-        assert cat.query("SELECT v FROM a") == []
+        assert cat.query("SELECT v FROM a") == [] and len(looks) == 3
+
+
+def test_a_catalog_that_stays_mapped_is_refused_as_ever(path, monkeypatch):
+    looks = refused_while_mapped(monkeypatch, Probe, "_prepare")
+    monkeypatch.setattr(catalog_module, "DENIED_S", 0.05)
+    with pytest.raises(HandlerError) as caught:
+        Probe(path).open()
+    assert caught.value.code == "CATALOG_UNAVAILABLE" and len(looks) > 1
+    monkeypatch.setattr(catalog_module, "DENIED_S", 60)
+    looks.clear()
+    with catalog_module.brief_waits(0), pytest.raises(HandlerError) as caught:
+        Probe(path).open()  # for one that waits for nothing, at once
+    assert caught.value.code == "CATALOG_UNAVAILABLE" and len(looks) == 1
 
 
 @contextmanager

@@ -33,7 +33,7 @@ from toft.core.level_copy import (
     put_back,
 )
 
-from .conftest import READ, SHARE_READ, held_by_another, still_mapped
+from .conftest import READ, SHARE_READ, held_by_another, refused_while_mapped, still_mapped
 
 WINDOWS = sys.platform == "win32"
 NONE = Skips()
@@ -1129,11 +1129,21 @@ def test_a_catalog_of_a_process_that_is_just_dying_is_waited_for(tmp_path, act):
         assert con.execute("SELECT x FROM t").fetchall() == [(7,)]
 
 
-@pytest.mark.skipif(not WINDOWS, reason="Windows empties no file that is mapped")
+def test_a_catalog_that_is_refused_for_a_mapped_file_is_settled_once_it_is_not(
+    tmp_path, monkeypatch
+):
+    folder = tmp_path / "catalogs"
+    left_in_its_wal_file(folder / "notes.sqlite")
+    looks = refused_while_mapped(monkeypatch, level_copy, "_one_file", times=3)
+    made = level_copy.settle_catalog(folder, "notes")
+    assert made.sha256 == level_copy.sha256_of(folder / "notes.sqlite") and len(looks) == 3
+
+
 def test_a_catalog_that_stays_mapped_is_not_called_damaged(tmp_path, monkeypatch):
     monkeypatch.setattr(catalog, "DENIED_S", 0.05)
     left_in_its_wal_file(tmp_path / "catalogs/notes.sqlite")
-    with still_mapped(tmp_path / "catalogs/notes.sqlite"), pytest.raises(HandlerError) as refused:
+    refused_while_mapped(monkeypatch, level_copy, "_begin_reading")
+    with pytest.raises(HandlerError) as refused:
         copy_catalog(tmp_path / "catalogs", "notes", tmp_path)
     assert refused.value.code == "CATALOG_UNAVAILABLE" and "aside" not in refused.value.hint
 
