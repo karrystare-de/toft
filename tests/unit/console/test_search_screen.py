@@ -407,7 +407,8 @@ def test_an_alias_before_a_column_is_no_word_that_is_looked_for(start, typed):
     "typed",
     ["customer_id = 1", "customer_id=1", "where o.customer_id = 1 and o.id > 2.5",
      "customer_id = 'orders of 2026'", "customer_id in (1, 2)", "o.customer_id = x.id",
-     "customer_id = :old_customer", "customer_id is not null", "customer_id ="],
+     "customer_id = :old_customer", "customer_id is not null", "customer_id =",
+     '"CUSTOMER_ID" = 1', 'O."Cüstomer_Id" = 1'],
 )  # fmt: skip
 def test_a_condition_that_was_copied_out_of_sql_finds_the_tables_by_its_names(start, typed):
     said = told(start(LAKE), "columns", f"text={quote(typed)}&part=true")

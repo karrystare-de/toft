@@ -12,6 +12,7 @@ import pytest
 from toft.core.scoped_paths import ScopedPath
 from toft.testing import folder_link, ok
 from toft_dataset import facts as facts_module
+from toft_dataset.types.delta import commits
 
 from .conftest import LINK_KINDS, lake_folder, orders, write
 
@@ -47,6 +48,22 @@ def test_a_table_whose_log_is_as_its_mark_says_is_not_opened(t, monkeypatch):
         patch.setattr(facts_module.delta_engine(), "open_table", opened)
         (same,) = columns(t, marks=(before["mark"],))["tables"]
     assert same == {"table": "sales.orders", "mark": before["mark"], "same": True}
+
+
+def test_a_log_that_changes_during_the_quick_look_is_looked_at_as_any_other(t, monkeypatch):
+    """A clean-up may take a commit away between the listing and the look at it."""
+    mark = of(t)["mark"]
+    real, gone = commits._stamp_of, [FileNotFoundError("a commit")]
+
+    def stamp_of(log: Any) -> str:
+        if gone:
+            raise gone.pop()
+        return real(log)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(commits, "_stamp_of", stamp_of)
+        (same,) = columns(t, marks=(mark,))["tables"]
+    assert not gone and same == {"table": "sales.orders", "mark": mark, "same": True}
 
 
 def test_a_look_at_tables_that_nobody_wrote_resolves_the_lakes_folder_once(t, monkeypatch):

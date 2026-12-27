@@ -581,6 +581,7 @@ def test_the_console_splits_the_same_texts_in_the_same_way():
         ("y = {y} and z = &z", ["y", "z"]),
         ("created::date = 1_000 and code = 0xFF and n = 1.x", ["created", "code", "n"]),
         ("date = 1 and type = 2", ["date", "type"]),  # what may be a column's name is one
+        ('"order" = 1 and [Group] = 2 or null = 3', ["order", "group"]),  # so is any in quotes
         ("1 = 1", []),
         ("=", []),
     ],
