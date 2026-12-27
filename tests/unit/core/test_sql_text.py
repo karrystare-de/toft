@@ -605,6 +605,11 @@ def test_a_condition_that_is_not_closed_is_read_too_and_a_long_one_in_no_time(qu
     assert condition_names(f"key = {quote}{MARKER}") is not None
     began = time.perf_counter()
     condition_names(f"key = {quote * 100_000}")
+    assert time.perf_counter() - began < 5
+
+
+def test_long_words_that_compare_nothing_are_read_in_no_time():
+    began = time.perf_counter()
     assert condition_names("like is " * 50_000) is None
     assert time.perf_counter() - began < 5
 

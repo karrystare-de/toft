@@ -570,7 +570,11 @@ class SqlName(NamedTuple):
 
 def names_of(sql: str, platform: str) -> list[SqlName]:
     """The names and the words of `sql`, in their order: none in a string or a comment."""
-    tokens, found, i = _tokens(sql, platform), [], 0
+    return _names_in(sql, _tokens(sql, platform))
+
+
+def _names_in(sql: str, tokens: list[SqlToken]) -> list[SqlName]:
+    found, i = [], 0
     while i < len(tokens):
         path = _path(tokens, i)
         i += max(len(path), 1)
@@ -586,8 +590,9 @@ def condition_names(text: str) -> list[SqlName] | None:
     """The names that a condition asks about, as it is copied out of a query of any platform
     (`o.customer_id = 1 and region is null`); None when `text` is no condition. A value is none of
     them, in quotes, a number or a bind; nor is a function or a word of SQL."""
-    names = names_of(text, SQLITE)  # which takes each kind of quotes
-    has_sign = any(token.kind == "other" and token.text in "=<>" for token in _tokens(text, SQLITE))
+    tokens = _tokens(text, SQLITE)  # which takes each kind of quotes
+    names = _names_in(text, tokens)
+    has_sign = any(token.kind == "other" and token.text in "=<>" for token in tokens)
     if not has_sign and not any(_compares(text, names, i) for i in range(len(names))):
         return None
     return [
