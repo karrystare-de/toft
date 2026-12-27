@@ -12,7 +12,9 @@ with a number after it when another document has it. What is refused is what tho
 the owner's words: a password in a title, a level that is archived. Then nothing is made.
 
 **The same capture can be sent again**: a page that got no answer can't know whether it was made. It
-gives each a word of its own (`once`), and the same word finds the first (`Capturing.before`)."""
+gives each a word of its own (`once`), and the same word finds the first (`Capturing.before`), also
+one that was ended before it wrote down what it made. What that one may have had no time for is done
+again: the link to what it is about."""
 
 from __future__ import annotations
 
@@ -25,9 +27,10 @@ from toft.contracts import Issue
 from toft.core.descriptions import refuse_secret
 from toft.core.errors import HandlerError
 from toft.dispatch import Outcome, Request
-from toft_inbox.base import DOCUMENT, FILE, RUN, InboxHandler, InboxRead, Record, Report
-from toft_inbox.catalog import InboxCatalog
+from toft_inbox.base import DOCUMENT, FILE, InboxHandler, InboxRead, Record, Report
+from toft_inbox.catalog import ChangeRow, InboxCatalog, Step
 from toft_inbox.params import CaptureFileParams, CaptureParams, DetailsParams, ReadParams, invalid
+from toft_inbox.stopped import settled
 from toft_inbox.words import Titled, is_address, lone_address, titled, without_scheme
 
 NOTHING = "there is nothing to capture"
@@ -36,11 +39,9 @@ SAY = 'Say it in double quotes: toft capture "Call Anna about the lock"'
 
 @dataclass
 class Made:
-    """What a capture became: what the report says of it, what to tell, and the step that undoes it
-    (None: nothing new was made)."""
+    """What a capture became: what the report says of it, and what to tell."""
 
     report: Report
-    step: Report | None
     warnings: list[Issue] = field(default_factory=list)
 
     @property
@@ -99,28 +100,44 @@ class Capturing(Reading):
     safety_tier = "S1"
     history_keys = ("id", "kind", "day", "at", "added", "already")
 
-    def before(self, p: DetailsParams, called: str) -> Outcome | None:
+    def before(self, request: Request[Any], kind: str, called: str) -> Outcome | None:
         """The capture that a call with the same `once` made: this one is that call, sent again by
         a program that got no answer. It is `called` this when it is gone by now."""
+        p: DetailsParams = request.params
         if p.once is None or (its := InboxCatalog.existing(self.tenant)) is None:
             return None
         with its as catalog:
             made = catalog.made_by(p.once)
+            stopped = None if made else catalog.stopped(p.once)
+        if stopped is not None and (made := self.made_of(stopped, kind)) is not None:
+            self.remember(p.once, made)
         if made is None:
             return None
         found = self.context.read("artifacts.find", ids=[made["id"]], level="all").report
         name = next((one["name"] for one in found["artifacts"]), called)
-        report = {**made, "name": name, "already": True, "level": self.tenant.name}
-        return Outcome(report=report, artifacts=(made["id"],))
+        report = {**made, "name": name, "already": True}
+        return self.finish(Record(self.context, request), Made(report))
 
-    def finish(self, request: Request[Any], made: Made, about: str | None) -> Outcome:
-        record, report = Record(self.context, request), made.report
-        if (word := request.params.once) is not None:
-            told = {name: report[name] for name in ("id", *self.history_keys) if name in report}
-            with InboxCatalog.for_tenant(self.tenant) as catalog:
-                catalog.remember(word, told)
-        if made.step is not None:
-            record.did(made.id, **made.step)
+    def made_of(self, stopped: ChangeRow, kind: str) -> Report | None:
+        """What a call that was ended had made; None when it had made nothing."""
+        first: Step | None = stopped.did[0]
+        if first.get("doing"):
+            first = settled(self.context, stopped.run_id, stopped.did[:1])
+        if first is None:
+            return None
+        made = {name: first[name] for name in ("id", "day", "at") if name in first}
+        return made | {"kind": kind} | ({"added": True} if kind == "file" else {})
+
+    def remember(self, word: str, made: Report) -> None:
+        told = {name: made[name] for name in ("id", *self.history_keys) if name in made}
+        with InboxCatalog.for_tenant(self.tenant) as catalog:
+            catalog.remember(word, told)
+
+    def finish(self, record: Record, made: Made) -> Outcome:
+        p, report = record.request.params, made.report
+        about = None if report["kind"] == "log" else p.about
+        if p.once is not None and "already" not in report:
+            self.remember(p.once, report)
         if about:
             made.warnings += self.relate(record, made, about)
         if record.steps:
@@ -133,41 +150,31 @@ class Capturing(Reading):
         """Link it to what it is about. It is captured already, so what fails is a warning."""
         try:
             target = self.target(about)
-            linked = self.context.dispatch(
-                "artifacts.relink",
-                add=[{"source": made.id, "type": "related_to", "target": target}],
-            ).report
+            add = [{"source": made.id, "type": "related_to", "target": target}]
+            # what goes to the trash keeps its links; a task that is none any more must have none
+            if record.steps and record.steps[0]["did"] == "made":
+                self.context.dispatch("artifacts.relink", add=add)
+            else:
+                record.file(made.id, add=add)
         except HandlerError as exc:
             why = f"it is captured, but not linked to what it is about: {exc.message}"
             hint = f"Link it: toft artifacts link {made.id} related_to TARGET"
             return [Issue("NOT_LINKED", why, hint, exc.category)]
         made.report["about"] = target
-        # what goes to the trash keeps its links; a task that is none any more must have none
-        kept = made.step is not None and made.step["did"] == "made"
-        if linked["added"] and not kept:
-            record.did(made.id, did="filed", added=[one["id"] for one in linked["added"]])
         return []
 
-    def target(self, about: str) -> str:
-        """What a link is made to: a run by its whole id, which only run history has."""
-        if not about.startswith(RUN):
-            return about
-        run = self.context.read("runs.show", run_id=about.removeprefix(RUN)).report
-        return RUN + str(run["run_id"])
-
-    def file(self, operation: str, p: DetailsParams, text: str | None, **given: Any) -> Made:
-        value = given.pop("value", None)
-        done = self.context.dispatch(
-            operation, value=value, title=p.title, description=text or None, confirm=p.confirm,
-            unsorted=True, **given,
-        )  # fmt: skip
+    def file(
+        self, record: Record, operation: str, text: str | None, value: Any = None, **given: Any
+    ) -> Made:
+        p = record.request.params
+        asked = {"title": p.title, "description": text or None, "confirm": p.confirm, **given}
+        done = record.do(None, operation, asked | {"unsorted": True}, value, did="made", type=FILE)
         said = done.report
         report = {
             "id": said["id"], "name": said["title"], "kind": "file", "bytes": said["bytes"],
             "added": said["added"],
         }  # fmt: skip
-        step = {"did": "made", "type": FILE, "id": said["id"]} if said["added"] else None
-        return Made(report, step, list(done.warnings))
+        return Made(report, list(done.warnings))
 
 
 class Capture(Capturing):
@@ -184,27 +191,32 @@ class Capture(Capturing):
         text = p.text or ""
         self.unsaid(text, p.title)
         kind = p.kind or self.kind_of(p, text)
+        record = Record(self.context, request, once=p.once)
         if (p.file is not None) != (kind == "file"):
             raise invalid(
                 "a file is captured with --file, and with no other --kind",
                 "Pass its path: toft capture --file notes.pdf",
             )
         if p.file is not None:
-            if (before := self.before(p, p.title or PurePath(p.file.given).name)) is not None:
+            name = p.title or PurePath(p.file.given).name
+            if (before := self.before(request, kind, name)) is not None:
                 return before
-            made = self.file("docs.library_add", p, text.strip(), file=p.file)
-            return self.finish(request, made, p.about)
+            made = self.file(record, "docs.library_add", text.strip(), file=p.file)
+            return self.finish(record, made)
         says = titled(text)
         if says is None:
             raise invalid(NOTHING, SAY)
-        if (before := self.before(p, says.title)) is not None:
+        if (before := self.before(request, kind, says.title)) is not None:
             return before
         if kind == "log":
             if p.about:
                 raise invalid("a line of the log is linked to nothing", "Leave `about` out.")
-            return self.finish(request, self.log(text), None)
-        made = self.task(p, says) if kind == "task" else self.document(p, kind, says, text)
-        return self.finish(request, made, p.about)
+            made = self.log(record, text)
+        elif kind == "task":
+            made = self.task(record, p, says)
+        else:
+            made = self.document(record, p, kind, says, text)
+        return self.finish(record, made)
 
     @staticmethod
     def kind_of(p: CaptureParams, text: str) -> str:
@@ -212,41 +224,43 @@ class Capture(Capturing):
             return "file"
         return "note" if lone_address(text) is None else "link"
 
-    def task(self, p: CaptureParams, says: Titled) -> Made:
-        done = self.context.dispatch(
-            "work.add", line=says.title, keep=p.keep, read_on=p.read_on,
-            description=says.rest or None, unsorted=True,
-        )  # fmt: skip
+    def task(self, record: Record, p: CaptureParams, says: Titled) -> Made:
+        asked = {
+            "line": says.title, "keep": p.keep, "read_on": p.read_on,
+            "description": says.rest or None, "unsorted": True,
+        }  # fmt: skip
+        done = record.do(None, "work.add", asked, did="task")
         said = done.report
         report = {
             "id": said["id"], "name": said["title"], "kind": "task", "due": said["due"],
             "priority": said["priority"], "tags": said["tags"],
         }  # fmt: skip
-        step = {"did": "task", "id": said["id"], "run": done.run_id}
-        return Made(report, step, list(done.warnings))
+        return Made(report, list(done.warnings))
 
-    def document(self, p: CaptureParams, kind: str, says: Titled, text: str) -> Made:
+    def document(
+        self, record: Record, p: CaptureParams, kind: str, says: Titled, text: str
+    ) -> Made:
         """A note or an idea: its line is its title, but for the tags at its end. A link keeps its
         address in the text as it was typed; nothing is fetched from there."""
         line = self.line(kind, says, p.keep)
         rest = text.strip() if kind == "link" else says.rest
-        done = self.context.dispatch(
-            "docs.new", title=line["title"], text=rest, tags=line["tags"] or None,
-            kind="reference" if kind == "link" else kind, unsorted=True, numbered=True,
-        )  # fmt: skip
+        asked = {
+            "title": line["title"], "text": rest, "tags": line["tags"] or None,
+            "kind": "reference" if kind == "link" else kind, "unsorted": True, "numbered": True,
+        }  # fmt: skip
+        done = record.do(None, "docs.new", asked, did="made", type=DOCUMENT)
         said = done.report
         report = {"id": said["id"], "name": said["title"], "kind": kind, "tags": line["tags"]}
-        step = {"did": "made", "type": DOCUMENT, "id": said["id"]}
-        return Made(report, step, list(done.warnings))
+        return Made(report, list(done.warnings))
 
-    def log(self, text: str) -> Made:
-        done = self.context.dispatch("docs.daily_line", text=text)
+    def log(self, record: Record, text: str) -> Made:
+        done = record.do(None, "docs.daily_line", {"text": text}, did="log")
         said = done.report
         report = {
             "id": said["id"], "name": said["title"], "kind": "log", "day": said["day"],
             "at": said["at"],
         }  # fmt: skip
-        return Made(report, {"did": "log", "run": done.run_id}, list(done.warnings))
+        return Made(report, list(done.warnings))
 
 
 class CaptureFile(Capturing):
@@ -261,12 +275,12 @@ class CaptureFile(Capturing):
         p = request.params
         text = (p.text or "").strip()
         self.unsaid(text, p.title, p.name)
-        if (before := self.before(p, p.title or p.name)) is not None:
+        if (before := self.before(request, "file", p.title or p.name)) is not None:
             return before
-        made = self.file(
-            "docs.library_put", p, text, name=p.name, bytes=p.bytes, value=request.value
-        )
-        return self.finish(request, made, p.about)
+        record = Record(self.context, request, once=p.once)
+        given = {"name": p.name, "bytes": p.bytes}
+        made = self.file(record, "docs.library_put", text, request.value, **given)
+        return self.finish(record, made)
 
 
 HANDLERS = (Capture, CaptureFile, ReadText)
