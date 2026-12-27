@@ -16,7 +16,7 @@ const WORDS = `
   then timestamp to trunc true unbounded union using values when where window with
 `.trim().split(/\s+/)
 const IS_WORD = new Set(WORDS)
-const BIND = /%\([A-Za-z_]\w*\)s|(?<!:):[A-Za-z_][\w$#]*/y
+export const BIND = /%\([A-Za-z_]\w*\)s|(?<!:):[A-Za-z_][\w$#]*/y
 const NUMBER = /\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y
 /** A longer text is not coloured, and no statement of it is marked: all of it is read again at each
  * letter. */
