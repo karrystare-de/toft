@@ -195,8 +195,9 @@ export interface LakeNames {
   /** What the tables are; the same as before when the page has them (`same`). */
   mark: string
   same?: true
+  /** By their names alone while some are `left`. */
   tables?: LakeTable[]
-  /** Tables whose columns are still to be read; null while nobody knows how many there are. */
+  /** Tables whose columns are still to be read; null while nobody knows which there are. */
   left: number | null
   /** Those that can't be read, and those that have more columns than there is room for. */
   lost: number

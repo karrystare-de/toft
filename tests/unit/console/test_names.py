@@ -9,6 +9,7 @@ from typing import Any
 import deltalake
 import pyarrow as pa
 
+from toft.console.columns import Known
 from toft.core.tenant import toft_home
 from toft.session import Session
 
@@ -85,15 +86,47 @@ def test_what_the_page_has_already_is_not_sent_again(start, monkeypatch):
     assert said["tables"][1]["columns"] == [["id", "string"]]
 
 
-def test_while_they_are_read_it_says_how_many_are_left_and_has_the_names_already(start):
-    lakes = Lakes()
+def test_while_they_are_read_it_has_the_names_once_and_the_columns_once_at_the_end(start):
+    lakes = Lakes(COLUMNS | {"sales.returns": [["id", "int64"]]})
     lakes.at_once = 1
     up = start(lakes)
-    first, second, third = names(up), names(up), names(up)
-    assert [said["left"] for said in (first, second, third)] == [2, 1, 0]
-    assert [one["name"] for one in first["tables"]] == ["customers", "orders"]
-    assert [len(one["columns"]) for one in first["tables"]] == [0, 2]
-    assert [len(one["columns"]) for one in third["tables"]] == [2, 2]
+    first = names(up)
+    assert first["left"] == 3
+    assert [one["name"] for one in first["tables"]] == ["customers", "orders", "returns"]
+    assert [one["columns"] for one in first["tables"]] == [[], [], []]
+    second = names(up, first["mark"])
+    assert (second["left"], second["same"], "tables" in second) == (2, True, False)
+    assert names(up, first["mark"])["left"] == 1
+    last = names(up, first["mark"])
+    assert (last["left"], "same" in last) == (0, False)
+    assert [len(one["columns"]) for one in last["tables"]] == [2, 2, 1]
+
+
+def test_a_look_that_finds_nothing_new_sends_nothing_however_many_parts_it_has(start, monkeypatch):
+    monkeypatch.setattr("toft.console.columns.AGAIN_S", 0)
+    monkeypatch.setattr("toft.console.columns.SHARE", 0)
+    lakes = Lakes()
+    up = start(lakes)
+    mark = names(up)["mark"]
+    lakes.at_once = 1
+    said = [names(up, mark) for _ in range(6)]
+    assert [one["left"] for one in said] == [2, 1, 0] * 2
+    assert all(one["same"] and one["mark"] == mark for one in said)
+    lakes.columns["sales.orders"], lakes.marks["sales.orders"] = [["id", "string"]], "2"
+    said = [names(up, mark) for _ in range(3)]
+    assert said[-1]["tables"][1]["columns"] == [["id", "string"]]
+
+
+def test_while_another_page_has_them_listed_nothing_is_said_of_them(start, monkeypatch):
+    known = Known(left=None)
+    monkeypatch.setattr("toft.console.columns.Columns.look", lambda *_: known)
+    said = names(start(Lakes()))
+    assert (said["left"], "tables" in said, "same" in said) == (None, False, False)
+
+
+def test_an_archived_lake_hides_no_other_that_begins_as_it_does(start):
+    columns = {"old.orders": [["a", "int64"]], "old_eu.orders": [["b", "int64"]]}
+    assert [one["lake"] for one in names(start(Lakes(columns)))["tables"]] == ["old_eu"]
 
 
 def test_a_table_that_can_not_be_read_or_has_no_room_is_named_without_columns(start, monkeypatch):

@@ -26,9 +26,10 @@ import { changedSince, inPage } from '../../undos'
 import BindFields from './BindFields.vue'
 import type { Sent as Bind } from './binds'
 import { type Carried, carriedTo } from './carried'
-import { type Given, givenOf, holdValues, LAKES, remember, SIZES } from './given'
+import { type Given, givenOf, holdValues, LAKES, namesGiven, remember, SIZES } from './given'
 import { SCRATCH, scratchOf } from './keeper'
 import { useLakeNames } from './lakenames'
+import { useLastColumns } from './lastcolumns'
 import LastTexts from './LastTexts.vue'
 import OnWhat from './OnWhat.vue'
 import { onlyOf, place, put } from './puts'
@@ -268,12 +269,8 @@ function toRows(): void {
 // -- the names that the box offers ------------------------------------------------------------
 
 const lakes = useLakeNames(level, () => onLakes.value)
-/** The columns of the rows that show, while the box is on what they came from: another database has others. */
-const last = computed(() => (running.value?.on === on.value ? shown.value?.columns ?? [] : []))
-const names = computed<Known>(() => ({
-  tables: onLakes.value ? lakes.tables.value : [], binds: [...new Set([...binds.value, ...Object.keys(given.value?.values ?? {})])],
-  last: last.value.map(({ name, type }) => [name, type]),
-}))
+const last = useLastColumns(() => shown.value, () => running.value?.on, () => on.value)
+const names = computed<Known>(() => ({ tables: onLakes.value ? lakes.tables.value : [], binds: given.value ? namesGiven(given.value) : [], last: last.value }))
 const offers = computed(() => {
   const its = onLakes.value ? lakes.says.value : undefined
   if (!last.value.length) return its

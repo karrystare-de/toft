@@ -99,9 +99,12 @@ def binds(asked: Asked) -> Report:
 def names(asked: Asked) -> Report:
     """The tables that a statement over the lakes can name, each with its columns, for the box to
     offer while somebody types: all in one answer, so that no letter asks for anything. Only that
-    they are the `same` when they have the `mark` that the page knows. A table that is not looked
-    into yet (`left` of them), can't be (`lost`), or has too many columns to keep (`over`) has none
-    here."""
+    they are the `same` when they have the `mark` that the page knows.
+
+    While some are still to be read (`left`) the tables come by their names alone, once, and all
+    columns when the last one is read: sent again after each look, 2,000 tables were 107 MB for 2.6.
+    Nothing is said of them while nobody knows which there are (`left` is None). A table that can't
+    be read (`lost`), or has too many columns to keep (`over`), has none here."""
     known = look_at_lakes(asked, asked.level, asked.read)
     listed = asked.read("storage.list", kind="lake", status="archived")["scopes"]
     archived = {str(row["alias"]) for row in listed}
@@ -110,21 +113,24 @@ def names(asked: Asked) -> Report:
         for table in asked.columns.tables(asked.level)
         if table.name.partition(".")[0] not in archived
     ]
-    mark = f"{hash(tuple((one.name, one.columns, one.lost, one.over) for one in tables)):x}"
     said = {
-        "mark": mark,
         "left": known.left,
         "lost": sum(one.lost for one in tables),
         "over": sum(one.over > 0 for one in tables),
     }
-    if mark == asked.given.get("mark"):
-        return {**said, "same": True}
-    return {**said, "tables": [_named(table) for table in tables]}
+    if known.left is None:
+        return {**said, "mark": ""}
+    marks = [f"{hash(tuple((one.name, one.columns, one.lost, one.over) for one in tables)):x}"]
+    if known.left:  # a look at what may be new has parts too, and most often it finds nothing
+        marks.append(f"{hash(tuple(one.name for one in tables)):x}")
+    if (mark := asked.given.get("mark")) in marks:
+        return {**said, "mark": mark, "same": True}
+    return {**said, "mark": marks[-1], "tables": [_named(one, known.left == 0) for one in tables]}
 
 
-def _named(table: Table) -> Report:
+def _named(table: Table, has_columns: bool) -> Report:
     lake, _, name = table.name.partition(".")
-    return {"lake": lake, "name": name, "columns": table.columns}
+    return {"lake": lake, "name": name, "columns": table.columns if has_columns else ()}
 
 
 # -- a run -----------------------------------------------------------------------------------------

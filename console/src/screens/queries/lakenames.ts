@@ -18,7 +18,10 @@ export function useLakeNames(level: string, isOn: () => boolean) {
   const isReading = () => told.value?.left !== 0
   function take(answer: LakeNames): void {
     told.value = answer
-    if (answer.tables) tables.value = answer.tables
+    if (!answer.tables) return
+    // while they are read the names come alone: what the page knows of a table stays until all are read
+    const known = answer.left ? new Map(tables.value.map((table) => [`${table.lake}.${table.name}`, table])) : null
+    tables.value = answer.tables.map((table) => known?.get(`${table.lake}.${table.name}`) ?? table)
   }
   const { failure } = usePoll<LakeNames | null>({
     async ask(signal) {
@@ -41,7 +44,10 @@ export function useLakeNames(level: string, isOn: () => boolean) {
   const says = computed(() => {
     const { length } = tables.value
     const { left = null, lost = 0, over = 0 } = told.value ?? {}
-    if (failure.value) return `${length ? `Names of ${many(length, 'lake table')}, and what` : 'What'} is new in the lakes can’t be read now: ${visible(failure.value.message)}`
+    if (failure.value) {
+      const { message, hint } = failure.value
+      return visible(`${length ? `Names of ${many(length, 'lake table')}, and what` : 'What'} is new in the lakes can’t be read now: ${message}${hint ? `. ${hint}` : ''}`)
+    }
     if (left === null) return 'Reading the names of the lake tables…'
     if (left) return `Reading names: ${number(Math.max(length - left, 0))} of ${number(length)}`
     if (!length) return 'There is no lake table yet: SQL words, and the names in the text'

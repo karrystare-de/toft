@@ -43,6 +43,7 @@ describe('a dot', () => {
     ['the first of a UNION', 'select o.¦ from sales.orders o union all select o.name from sales.customers o'], ['the second of one', 'select o.name from sales.customers o union all select o.¦ from sales.orders o'],
     ['in a function', 'select sum(o.¦) from sales.orders o'], ['behind one with FROM in it', 'select extract(year from o.ordered_at), o.¦ from sales.orders o'], ['in the statement of the cursor', 'select o.name from sales.customers o; select o.¦ from sales.orders o; select 1'],
     ['in a WITH’s own text', 'with a as (select o.¦ from sales.orders o) select * from a'], ['behind IS DISTINCT FROM', 'select 1 from sales.orders o where o.amount is distinct from o.¦'], ['with comments between', 'select o.¦ from /* the */ sales.orders -- all\n o'],
+    ['a sub-select in the first of a UNION', 'select (select o.¦) from sales.orders o union select 1 from sales.customers o'], ['a sub-select in FROM, of a table before it', 'select 1 from sales.orders o, (select o.¦) x'],
     ['a LATERAL', 'select o.¦ from lateral sales.orders o'], ['in ORDER BY', 'select 1 from sales.orders o order by o.¦ desc'],
   ])('%s offers its columns', (_what, marked) => { expect(names(marked)).toEqual(COLUMNS) })
   it('narrows them by what is typed behind it, with each one’s type', () => {
@@ -50,14 +51,15 @@ describe('a dot', () => {
     expect(names('select o.id¦ from sales.orders o')).toEqual(['order_id', 'customer_id'])
   })
   it.each([
-    ['a lake', 'select * from sales.¦', ['customers', 'orders']], ['a lake whose name an alias has too', 'select * from sales.orders sales, sales.¦', ['customers', 'orders']], ['a lake in quotes', 'select * from "my-lake".¦', ['2026']],
-    ['a lake, narrowed', 'select * from sales.ord¦', ['orders']], ['a lake after JOIN', 'select * from sales.orders o join sales.¦', ['customers', 'orders']], ['a lake in capitals', 'select * from SALES.¦', ['customers', 'orders']],
+    ['a lake', 'select * from sales.¦', ['customers', 'orders']], ['a lake whose name an alias has too', 'select * from sales.orders sales, sales.¦', ['orders', 'customers']], ['a lake in quotes', 'select * from "my-lake".¦', ['2026']],
+    ['a lake, narrowed', 'select * from sales.ord¦', ['orders']], ['a lake after JOIN', 'select * from sales.orders o join sales.¦', ['orders', 'customers']], ['a lake in capitals', 'select * from SALES.¦', ['customers', 'orders']],
     ['before WHERE on the next line', 'select * from sales.¦\nwhere 1 = 1', ['customers', 'orders']],
   ])('after %s offers its tables', (_what, marked, tables) => { expect(names(marked)).toEqual(tables) })
   it.each([
     ['a WITH of the text', 'with o as (select 1 as a) select o.¦ from o'], ['a WITH that is called as a lake', 'with sales as (select 1 as a) select sales.¦ from sales'], ['a sub-select', 'select o.¦ from (select 1 as a) o'],
     ['a table that is not known', 'select o.¦ from sales.gone o'], ['an alias of nothing', 'select x.¦ from sales.orders o'], ['a function’s rows', 'select r.¦ from range(10) r'], ['an alias with columns of its own', 'select o.¦ from sales.orders o(a, b)'],
-    ['a number', 'select 1.¦'], ['a bracket', 'select (a).¦'], ['a lake, a table and a column', 'select sales.orders.amount.¦ from sales.orders'],
+    ['a table behind the sub-select in FROM', 'select 1 from (select o.¦ from range(5)) x, sales.orders o'], ['a table behind the ON', 'select 1 from sales.customers c join range(5) r on o.¦ join sales.orders o on true'],
+    ['a table of the statement in the text of its WITH', 'with a as (select 1 from range(5) where o.¦) select 1 from sales.orders o'], ['a number', 'select 1.¦'], ['a bracket', 'select (a).¦'], ['a lake, a table and a column', 'select sales.orders.amount.¦ from sales.orders'],
   ])('after %s offers nothing, as it is not known', (_what, marked) => { expect(names(marked)).toBeNull() })
   it('after an older version offers what the table has today, and says so', () => {
     const found = at('select o.¦ from sales."orders@3" o')
@@ -69,16 +71,36 @@ describe('a dot', () => {
 
 describe('without a dot', () => {
   it('after FROM and JOIN come the tables, then the names of the text', () => {
-    for (const marked of ['select * from ¦', 'select * from sales.orders o join ¦', 'select * from sales.orders o, ¦', 'select 1 where 1 in (select 1 from ¦)']) {
-      expect(some(marked, {}, 3), marked).toEqual(['sales.customers', 'sales.orders', 'my-lake.2026'])
-    }
+    for (const marked of ['select * from ¦', 'select 1 where 1 in (select 1 from ¦)']) expect(some(marked, {}, 3), marked).toEqual(['sales.customers', 'sales.orders', 'my-lake.2026'])
+    for (const marked of ['select * from sales.orders o join ¦', 'select * from sales.orders o, ¦']) expect(some(marked, {}, 3), marked).toEqual(['sales.orders', 'sales.customers', 'my-lake.2026'])
     expect(names('with recent as (select 1) select * from re¦')?.[0]).toBe('recent')
     expect(names('select * from ord¦')).toEqual(['sales.orders', 'order by', 'order by all'])
   })
   it('elsewhere the columns of the statement’s tables come first, the nearest table’s before the others’', () => {
     expect(some('select ¦ from sales.orders o', {}, 5)).toEqual(['order_id', 'customer_id', 'amount', 'ordered_at', 'sales'])
-    expect(some('select 1 from sales.orders o where exists (select 1 from sales.customers c where ¦)', {}, 5)).toEqual(['customer_id', 'name', 'Tên khách', 'order', 'order_id'])
+    expect(some('select 1 from sales.orders o where exists (select 1 from sales.customers c where ¦)', {}, 5)).toEqual(['c.customer_id', 'name', 'Tên khách', 'order', 'order_id'])
     expect(some('select cu¦ from sales.orders o', {}, 2)).toEqual(['customer_id', 'current row'])
+  })
+  it('a column that two of its tables have is offered with each table’s name before it', () => {
+    const both = 'from sales.orders o join sales.customers on true'
+    expect(names(`select cust¦ ${both}`)?.slice(0, 2)).toEqual(['o.customer_id', 'customers.customer_id'])
+    expect(taken(`select CUST¦ ${both}`, 'customers.customer_id')).toBe(`select customers.customer_id¦ ${both}`)
+    expect(names(`select 1 ${both} where cu¦`)?.slice(0, 2)).toEqual(['o.customer_id', 'customers.customer_id'])
+    expect(names('select cust¦ from sales.orders "My o", sales.orders')?.slice(0, 2)).toEqual(['"My o".customer_id', 'orders.customer_id'])
+    const crm = { ...LAKES, tables: [...LAKES.tables, { lake: 'crm', name: 'orders', columns: [['order_id', 'BIGINT']] as const }] }
+    expect(names('select order_i¦ from sales.orders, crm.orders', { known: crm })).toEqual(['sales.orders.order_id', 'crm.orders.order_id'])
+    const using = at('select 1 from sales.orders o join sales.customers c using (¦)')?.offers.filter(({ kind }) => !/word|function|text|table/.test(kind))
+    expect(using?.map(({ text }) => text)).toEqual(['customer_id']) // what the two of them have, without a name before it
+  })
+  it('behind DISTINCT are columns, but for IS DISTINCT FROM', () => {
+    expect(some('select distinct ¦ from sales.orders')).toEqual(['order_id', 'customer_id', 'amount', 'ordered_at'])
+    expect(some('select 1 from sales.orders where amount is not distinct from ¦')).toEqual(['order_id', 'customer_id', 'amount', 'ordered_at'])
+  })
+  it('the tables that the text names already come before the others', () => {
+    const known = { ...LAKES, tables: ['crm', 'group', 'sales'].map((lake) => ({ lake, name: 'orders', columns: [] })) }
+    expect(some('select * from ord¦', { known }, 3)).toEqual(['crm.orders', 'group.orders', 'sales.orders'])
+    expect(some('select 1 from sales.orders;\nselect * from ord¦', { known }, 3)).toEqual(['sales.orders', 'crm.orders', 'group.orders'])
+    expect(some('select 1 from "group"."orders";\nselect * from ord¦', { known }, 3)).toEqual(['group.orders', 'crm.orders', 'sales.orders'])
   })
   it('at the start of a statement there are the words alone', () => {
     expect(names('se¦')).toEqual(['select'])
@@ -101,6 +123,41 @@ describe('without a dot', () => {
   it('a word of SQL is found by the start of its words, and by nothing inside them', () => {
     expect(names('select 1 from t where jo¦', { engine: 'sqlite', known: PROFILE })).toEqual(['join', 'left join', 'inner join', 'right join', 'full join', 'cross join'])
     expect(names('select 1 from t where nt¦', { engine: 'sqlite', known: PROFILE })).toEqual(['ntile'])
+  })
+})
+
+describe('words that go together', () => {
+  it.each(['', ...Object.keys(WORDS)])('are offered on, and none is written twice: %s', (engine) => {
+    const { words } = wordsFor(engine)
+    for (const phrase of words.filter((word) => word.includes(' '))) {
+      for (const said of [phrase, phrase.toUpperCase()]) {
+        for (let end = 1; end <= phrase.length; end += 1) {
+          const before = 'select 1 from t o '
+          const now = `${before}${said.slice(0, end)}`
+          for (const asked of [true, false]) {
+            const found = at(`${now}¦`, { engine, known: PROFILE, asked })
+            for (const { text } of found?.offers ?? []) {
+              const written = `${now.slice(0, found?.from)}${text}`.slice(before.length).toLowerCase()
+              expect(written, now).not.toMatch(/\b(\w+) \1\b/)
+              if (end === phrase.length && text.includes(' ')) expect(words, now).toContain(written)
+            }
+          }
+        }
+        expect(names(`select 1 from t o ${said}¦`, { engine, known: PROFILE, asked: false }), said).toBeNull()
+      }
+    }
+  })
+  it('go on behind those that stand there, over a line end too', () => {
+    expect(names('select 1 from t order b¦')?.slice(0, 2)).toEqual(['by', 'by all'])
+    expect(names('SELECT 1 FROM t ORDER\nBY¦')).toEqual(['BY', 'BY ALL'])
+    expect(names('select 1 from t o left jo¦')).toEqual(['join'])
+    expect(names('select 1 from t where a is not nu¦')?.slice(0, 1)).toEqual(['null'])
+    expect(names('select 1 from t o left /* one */ jo¦')).toEqual(['join'])
+    expect(names('select o.left jo¦ from t o')).toEqual(['join', 'left join', 'inner join', 'right join', 'full join', 'cross join', 'asof join'])
+  })
+  it('and no name is offered that stands right before', () => {
+    expect(names('select amount amou¦ from sales.orders')).toBeNull()
+    expect(names('select case when a then case when b then 1 end en¦ from t')).toEqual(['end']) // of two CASEs
   })
 })
 
@@ -138,6 +195,12 @@ describe('nothing is offered', () => {
     expect(names(marked, { asked: false })).toBeNull()
     expect(names(marked)).not.toBeNull()
   })
+  it('for a word of its engine that is typed out, unless a name begins so', () => {
+    for (const word of ['as', 'by', 'on', 'in', 'is', 'group', 'order', 'left', 'max', 'date']) expect(names(`select 1 from t where ${word}¦`, { asked: false, known: PROFILE }), word).toBeNull()
+    expect(names('select 1 from sales.orders where or¦', { asked: false })).toEqual(['or', 'order_id', 'ordered_at', 'orders', 'order by', 'order by all', 'sales.orders'])
+    expect(names('select 1 from t where in¦')).not.toBeNull()
+    expect(names('select 1 from t where max¦')).toEqual(['max'])
+  })
   it('for a word that nothing holds', () => { expect(names('select xyzzy¦')).toBeNull() })
   it('of another engine', () => {
     const has = (engine: string, word: string) => names(`select 1 from t where ${word.slice(0, 3)}¦`, { engine, known: PROFILE })?.includes(word) ?? false
@@ -159,6 +222,13 @@ describe('the values that are named', () => {
     expect(names('select 1 from t where day >= :day and shop = :¦', { engine: 'oracle', known })).toEqual([':day', ':since', ':region'])
     expect(names('select 1 from t where day >= :day and shop = :¦', { engine: 'sqlite', known, asked: false })).toEqual([':day', ':since', ':region'])
     expect(taken('select 1 from t where a = :r¦', ':region', { engine: 'oracle', known })).toBe('select 1 from t where a = :region¦')
+  })
+  it('but never the one that is being typed', () => {
+    expect(names('select 1 from t where a = :day and b = :da¦', { engine: 'oracle' })).toEqual([':day'])
+    expect(names('select 1 from t where a = :day and b = :day¦', { engine: 'sqlite', asked: false })).toBeNull()
+    expect(names('select 1 from t where b = :da¦', { engine: 'sqlite' })).toBeNull()
+    expect(names('select 1 from t where a = %(day)s and b = %(da¦)s', { engine: 'postgres' })).toEqual(['%(day)s'])
+    expect(names('select 1 from t where b = :da¦', { engine: 'oracle', known: { ...PROFILE, binds: ['da', 'day'] } })).toEqual([':day'])
   })
   it('and without one with it, but for a value', () => {
     expect(at('select 1 from t where a = reg¦', { engine: 'oracle', known })?.offers[0]).toEqual({ name: ':region', text: ':region', kind: 'value' })

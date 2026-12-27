@@ -2167,6 +2167,15 @@ describe('the names that the box offers', () => {
     expect(offered(editor)).toEqual([':region (value)'])
     expect(page.of('/scratch/names')).toEqual([])
   })
+  it('are the last result’s while the profile is picked that it came from', async () => {
+    const { page } = await runs(said.rows.opened)
+    const [first = '', second = ''] = [...field(page, 'Profile').querySelectorAll('option')].map(({ value }) => value)
+    expect([line(page)[0]?.includes('last result'), !!second]).toEqual([true, true])
+    await page.fill('Profile', second)
+    expect(line(page)).toEqual(['SQL words, and the names in the text'])
+    await page.fill('Profile', first)
+    expect(line(page)[0]).toContain('last result')
+  })
   it('are none where it is only read', async () => {
     const page = await open('/l/acme/queries/personal%3Adays', { [`${AT}/query/personal%3Adays`]: said.query['personal:days'] })
     await editorOf(page)
