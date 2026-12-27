@@ -9502,8 +9502,8 @@ of the Scratch page and of a query's page, for the profile that is picked there.
   they were, and not each number on the way.
 - **The focus goes on.** When "Forget them" goes with the names, the button that loads them has it.
 - **Each first dot is a run in Runs** *(accepted)*, `db.load_columns`, as it asks a server something. Runs have no
-  mark for what a page asks by itself, and this adds none. One that failed is none of
-  Today's failures nor of the week's, as the list in the box has said it. A load that failed is.
+  mark for what a page asks by itself, and this adds none. One that failed is none of Today's failures nor of
+  the week's, as the list in the box has said it. A load that failed is.
 - **The first dot behind a table reads its columns.** The list opens at once and says "Reading the columns of
   orders…", and has them as they come. A dot tries once: after a failure the list says why, and Ctrl+Space
   there tries again. Nothing else reads columns: not a name that is typed, not a table in a FROM. So where one of

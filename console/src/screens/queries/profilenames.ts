@@ -161,7 +161,7 @@ export function useProfileNames(level: string, of: () => Of | undefined, yeses: 
   }
   /** `said`: its reader said yes to the question about it. */
   async function load(said = false, its = of()): Promise<void> {
-    if (!its || begins.has(its.name) || loads.has(its.name)) return
+    if (!its) return
     begins.add(its.name)
     failed.delete(its.name)
     question.value = null
@@ -197,6 +197,7 @@ export function useProfileNames(level: string, of: () => Of | undefined, yeses: 
       const { forgotten } = await post<{ forgotten: number }>(at(name, 'forget'))
       newest.set(name, (looks += 1)) // what a look says that began before this is over
       all.set(name, NONE)
+      read.value = ''
       tell(`Forgot the names of ${tablesOf(forgotten)} of ${visible(name)}`)
     })
     void look()

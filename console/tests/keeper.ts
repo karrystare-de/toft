@@ -73,13 +73,17 @@ export class NamesServer {
   reads(tables: number): void {
     for (const [id, call] of this.calls) if (!call.ended) this.calls.set(id, { ...call, report: { tables }, cut: {} })
   }
-  /** What it says to `path` from now on is on its way until it is let go (`go`): what it was as it was asked. */
-  holds(path: string): { waits: () => number; go: () => void } {
+  /** What it says to `path` from now on is on its way until it is let go (`go`): what it was as it was asked.
+   * `most`: that of so many, and the ones after them are answered at once. */
+  holds(path: string, most = Infinity): { waits: () => number; go: () => void } {
     const real = this.answers[path] as (asked: Asked) => unknown
     let on: (() => void)[] = []
     this.answers[path] = async (asked: Asked) => {
       const said = JSON.parse(JSON.stringify(real(asked))) as unknown
-      await new Promise<void>((over) => { on.push(over) })
+      await new Promise<void>((over) => {
+        on.push(over)
+        if (on.length >= most) this.answers[path] = real
+      })
       return said
     }
     return { waits: () => on.length, go: () => { for (const over of on) over(); on = []; this.answers[path] = real } }

@@ -27,7 +27,7 @@ from toft.storage import MODULE as STORAGE
 from toft.testing import add_profile
 from toft.vault import portable
 from toft_day import show as day
-from toft_db.catalog import Named, NamesCatalog, Whose
+from toft_db.catalog import Load, Named, NamesCatalog, Whose
 from toft_db.names import points_at
 
 from .conftest import job_starter, watched
@@ -319,9 +319,10 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         s.dispatch("query.remember", of=query, profile="app", size=50).raise_for_error()
         s.dispatch("storage.create", scope="work/fx", kind="project").raise_for_error()
         app = add_profile(s, "app", "sqlite", settings={"path": str(folder / "app.db")})
+        whose, orders = Whose(app["id"], points_at(app)), Named("main", True, "orders", "table")
+        names = Load(whose, "2026-12-28T09:00:00.000+00:00", None, False, 0, [[orders]])
         with NamesCatalog.for_tenant(s.context) as cat:  # as a job of db.load_names does
-            cat.keep(Whose(app["id"], points_at(app)), "2026-12-28T09:00:00.000+00:00", False,
-                     [[Named("main", True, "orders", "table")]])  # fmt: skip
+            assert cat.keep(names, whose) is None
         for table in ("raw.a", "raw.b"):
             read = {"op": "lake", "args": {"table": table}}
             pipeline = {"schema_version": 1, "name": "daily", "steps": [read]}
