@@ -143,6 +143,8 @@ class FakeSession:
     @functools.cached_property
     def _real(self) -> Dispatcher:
         tenant = TenantContext.at(toft_home(), self.level) if self.level else None
+        for folder in tenant.folders.values() if tenant is not None else ():
+            folder.mkdir(parents=True, exist_ok=True)  # else each call is LEVEL_MISSING
         real = Dispatcher(tenant, {}, NullRunStore())
         for spec in _operations():
             real.register(spec)

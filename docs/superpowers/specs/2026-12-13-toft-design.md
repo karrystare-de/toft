@@ -463,6 +463,25 @@ TOFT_HOME/
 - A keyring entry is service `toft/<tenant>`, user the profile's id (see "Settled when it
   was built (Task 17a)").
 - Git holds fresh source only. State lives under `TOFT_HOME`, never in the repository.
+- **A level whose folder is gone is missing, never empty.** The tenant list has it, and its folder was
+  moved, or is on a disk that is not there. Every call in it is `LEVEL_MISSING`, with where the folder
+  goes, in a terminal, a script, a notebook and the console; nothing makes the folder anew but
+  `tenant.create` and a restore. So no list says 0 for work that lies elsewhere, and no new folder is in
+  the way of the one that is put back.
+  - *(call)* **A `catalogs/` folder that is gone alone is `LEVEL_MISSING` too.** `tenant.create` makes it
+    with the tenant, so a level without one has lost it, and all that it knows. The other way was to take
+    it for a level that has no catalog yet: a silent 0 again. A new tenant has the folder, and nothing in
+    it. One catalog file that is gone alone still counts as never made: nothing says whether it was
+    there. `files/` that is gone is told by its scopes (`SCOPE_FOLDER_MISSING`), and `temp/` is made again.
+  - *(call)* It is refused twice. The Dispatcher asks before each call, children and planned ones too
+    (`Tenant.refuse_missing`), so also one that opens no catalog is refused. `TenantContext.catalog_path`
+    asks for what goes past it: run history, and personal read from a tenant.
+  - Still allowed are `backup.list`, `backup.restore` and the two operations the restore asks
+    (`Handler.level_may_be_gone`), and the tenant commands, which run in no level. `tenant.list` and
+    `tenant.show` warn of a level that is missing, and leave no run there. `toft doctor` runs its doctors,
+    and says it once.
+  - From a tenant, a missing personal is left out of a list with that warning, as an outdated one is. A
+    call that names one of personal's things is refused.
 
 ### The repository *(call)*
 
@@ -1052,8 +1071,8 @@ How it is built *(call, ticket 96)*:
   or that can't be looked into whole. The numbers of a catalog that an older toft wrote are not known
   until that level is opened once. What another program has locked is waited for half a second a level
   and not known then; the page asks for it again soon.
-- **What helps goes by the reason**, and never opens a level that isn't there: that would begin an empty
-  one in its place.
+- **What helps goes by the reason.** For a level that isn't there it names no command of that level, as
+  each is refused (`LEVEL_MISSING`).
 - **Screen 34 draws them**: the sizes, the lakes' growth and the hours of a month, a table with a column
   for each level, the week, and bars of the last nine weeks or fifteen days, one scale for all levels,
   with their numbers under them. A part that is on its way, or can't be read, says so in its own place,
@@ -8042,10 +8061,18 @@ whatever ends it.
 - **No catalog is forgotten.** `tests/unit/test_module_catalogs.py` reads every catalog's tables
   and columns, and fails for one that has rows about the trash, temp scopes, sessions, jobs,
   processes, runs or undos and no `carry_over`.
+- **A level that is missing** (`LEVEL_MISSING`) is restored from a terminal, as no session opens there.
+  The restore makes the level's folder for its stage and its journal, and no `catalogs/` before the
+  swap. So one that is killed leaves the level as missing as it was, and one that fails takes the folder
+  away again, also with what a killed one left in it. There are no secrets to set aside. What is set aside are the settings, from the tenant
+  list, and `files/` when `catalogs/` alone was gone. No history is there as it begins, so its run is
+  written once it is back. Where a link to a disk that is not there stands in the place of the folder,
+  of one that it is in, or of `catalogs/` or `files/`, the restore is `TENANT_FOLDER_BLOCKED`: it would
+  make the level where the link leads, and the disk would hide it once it is back.
 - **The restore's own run** began in the history it replaces, so `carry_over` hands over the
   running runs of this very process (by its pid and its start: a pid is used again), and the
-  restore ends in the new history. When today's history can't be read, that one run is in
-  neither.
+  restore ends in the new history. When today's history can't be read, that one run is written into
+  the new one as the restore ends.
 - **Nothing is deleted.** The level as it was is a backup like another: `toft backup list`
   shows it (`replaced`), `toft backup restore NAME` brings it back, and only `toft backup
   delete NAME` removes it; `prune` never counts or deletes it. So what was made since the

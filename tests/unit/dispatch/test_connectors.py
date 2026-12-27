@@ -68,7 +68,9 @@ MAIL = ModuleSpec(
 
 
 def dispatcher() -> Dispatcher:
-    d = Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore())
+    acme = TenantContext.at(toft_home(), "acme")
+    (acme.root / "catalogs").mkdir(parents=True, exist_ok=True)
+    d = Dispatcher(acme, {}, NullRunStore())
     for spec in (DB, MAIL):
         d.register(spec)
     return d

@@ -35,6 +35,9 @@ class Acme:
     archived: bool = False
     read_only: bool = False
 
+    def refuse_missing(self) -> None:
+        """It has no folder that could be gone."""
+
 
 class RecordingStore:
     """A run store that keeps what it is told; `fail=True` makes `started` raise. It keeps
