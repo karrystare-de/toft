@@ -308,7 +308,7 @@ describe('its theme, which goes with the look of the console until its owner pic
   async function jupyter(owner: Settings = {}, { alone = false, isDark = false, starts = true } = {}) {
     const turned: (() => void)[] = [], written: Settings[] = []
     const looks = { matches: isDark, addEventListener: (type: string, run: () => void) => { if (type === 'change') turned.push(run) } }
-    let kept = owner, slow = Promise.resolve(), its: Settings = {}, first: Settings | undefined
+    let kept = owner, slow = Promise.resolve(), its: Settings = {}, first: Settings | undefined, styles = 0
     const server = vi.fn(async (asked: Request) => {
       if (asked.method === 'GET') return Response.json(asked.url.includes('themes') ? of(kept) : { settings: [other, of(kept), other] })
       const { raw: text } = await asked.json() as { raw: string }
@@ -322,7 +322,10 @@ describe('its theme, which goes with the look of the console until its owner pic
     const load = ({ raw: text, schema }: Its) => {
       its = read(text)
       first ??= Object.fromEntries(Object.entries(schema.properties).map(([name, one]) => [name, one.default]))
-      lab.document.body.dataset.jpThemeName = { ...first, ...its }.theme as string
+      const { theme } = { ...first, ...its }
+      const shows = () => { lab.document.body.dataset.jpThemeName = theme as string } // once its styles are there
+      if (styles) setTimeout(shows, styles)
+      else shows()
     }
     async function save(all: Settings): Promise<void> {
       its = all
@@ -349,7 +352,7 @@ describe('its theme, which goes with the look of the console until its owner pic
     if (starts) await start()
     const turn = (to: 'dark' | 'light') => { looks.matches = to === 'dark'; for (const run of turned) run() }
     const quiet = () => vi.advanceTimersByTimeAsync(5000)
-    return { ...lab, shown, written, server, set, save, onItsPage, execute, start, turn, quiet, pick: (theme: string) => execute('apputils:change-theme', { theme }), slowly: (ms: number) => { slow = new Promise((done) => { setTimeout(done, ms) }) } }
+    return { ...lab, shown, written, server, set, save, onItsPage, execute, start, turn, quiet, pick: (theme: string) => execute('apputils:change-theme', { theme }), loadsFor: (ms: number) => { styles = ms }, slowly: (ms: number) => { slow = new Promise((done) => { setTimeout(done, ms) }) } }
   }
 
   it.each([['in the console', false], ['in a tab of its own', true]])('%s it is the one of the look from its first moment and after each turn, and none is written: nobody picked it', async (_, alone) => {
@@ -427,6 +430,27 @@ describe('its theme, which goes with the look of the console until its owner pic
     void lab.set({ overrides })
     await lab.quiet()
     expect([lab.shown(), lab.written]).toEqual([LIGHT, [{ overrides }]])
+  })
+  it('it is the one of the look too when that turns back while JupyterLab loads the other one’s styles, and shows the old one still', async () => {
+    const lab = await jupyter({}, { isDark: true })
+    lab.loadsFor(300)
+    lab.turn('light')
+    await vi.advanceTimersByTimeAsync(100)
+    lab.turn('dark')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(lab.shown()).toBe(LIGHT)
+    await lab.quiet()
+    expect([lab.shown(), lab.written]).toEqual([DARK, []])
+  })
+  it('one that JupyterLab still comes to as the look is turned back, and another part of it reads that, is no pick', async () => {
+    const lab = await jupyter({}, { isDark: false })
+    lab.slowly(400)
+    lab.turn('dark')
+    await vi.advanceTimersByTimeAsync(100)
+    lab.turn('light')
+    await lab.page.fetch(new Request(ALL))
+    await lab.quiet()
+    expect([lab.shown(), lab.written]).toEqual([LIGHT, []])
   })
   it('a text of its owner’s own that is no plain JSON is written as it is', async () => {
     const lab = await jupyter({}, { isDark: true })

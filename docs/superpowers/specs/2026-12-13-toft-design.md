@@ -9145,13 +9145,13 @@ criteria of the tickets that were still open.
     `dark` and `theme` find too. One pick is for every level: Personal keeps it, beside whether the menu is
     folded, so a backup has it and a browser's storage has not. It needs no operation and is no run. One that
     can't be kept counts in the page where it was picked, which says so, once.
-  - **The server writes it into the page** (`<meta name="color-scheme">`), as a browser paints a page's ground before
-    any script or style of it came. It reads Personal for each page it serves, for 0.3 s at most, and for 1.5 s
-    after its start: that first page is blank for some 0.8 s longer than it would be, and has its content no
-    later. Past that a page has the look that was read last, and takes the kept one with its first question. Other tabs have a pick at
-    once, another console of the same home within half a minute. Personal is read as it stands: after an
-    update of toft only who opens Personal brings its catalog up to date, and a console that started since
-    has the computer's look until then.
+  - **The server writes it into the page** (`<meta name="color-scheme">`), as a browser paints a page's ground
+    before any script or style of it came. It reads Personal for each page it serves, for 0.3 s at most, and for
+    1.5 s after its start: that first page is blank for some 0.8 s longer than it would be, and has its content
+    no later. Past that a page has the look that was read last, and takes the kept one with its first question.
+    Other tabs have a pick at once, another console of the same home within half a minute. Personal is read as
+    it stands: after an update of toft only who opens Personal brings its catalog up to date, and a console that
+    started since has the computer's look until then.
   - **Every colour has its two values at its name** (`light-dark()`), so no rule of the page speaks of a look. The
     system's own colours (`forced-colors`) go before both. Only what paints by itself is told: the graph's
     canvas is painted again where it stands, and a diagram is drawn in both looks, so that neither a change

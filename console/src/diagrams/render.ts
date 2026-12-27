@@ -58,7 +58,7 @@ const PICTURE = /<image\b[^>]*>/g
 /** The colours that a drawing says: its theme's, each once and by its name, and one that stands on a thing itself.
  * That of the marks at a line's end is white in both themes, and is no one's choice. */
 const COLOUR = /(?:var\(--mermaid-(?!font|\w*Width,|erMarkerFill,)\w+,|\b(?:fill|stroke|color)=")(?!var\(|color\(|none|transparent)[^")]+/g
-const coloursIn = (drawn: string): string[] => drawn.replace(/>[^<]+/g, '>').match(COLOUR) ?? []
+const coloursIn = (drawn: string): string[] => drawn.match(COLOUR) ?? []
 /** Whether its text brings colours of its own, by a theme, a class, a style or a block: these are the same in both
  * looks. They were chosen for a light ground, with what Mermaid put beside them there. So it is left as it is, a
  * picture like others: in the dark the half that is Mermaid's would turn, and its words be gone on the other half. */

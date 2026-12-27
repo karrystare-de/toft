@@ -73,7 +73,8 @@
   }
 
   /** As the look turns, JupyterLab is made to take its theme. It reads its settings again then, and shows what it
-   * is told. It asks no sooner than 100 ms after it asked before, so one look more finds what it missed. */
+   * is told, once that one's styles are there. A turn back meanwhile finds the old one, and nothing to do: so it
+   * is looked at once more, a while after. */
   const AGAIN = 1000 // ms
   async function follow(tries = 3) {
     const { commands, restored, serviceManager } = window.jupyterapp
