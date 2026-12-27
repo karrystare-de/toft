@@ -482,13 +482,14 @@ describe('a new tenant', () => {
     await pressOn(page, 'main button', 'New tenant')
     return { page, world }
   }
-  it('is made with the names as typed, and its page says what to do first', async () => {
+  it('is made with the names as typed, and its day opens, which says what to do first', async () => {
     const { page, world } = await form({
       'POST /api/tenants': ({ body }: Asked) => {
         const made = tenant('gamma', { display_name: (body as { display_name: string }).display_name })
         world.tenants = [...world.tenants, made]
         return { ...made, already: false, run_id: 'RUN-MADE' }
       },
+      '/api/levels/gamma/today/start': REAL.start_here.empty,
     })
     expect(document.activeElement).toBe(page.all('dialog input')[0])
     await page.press('Ctrl+Enter')
@@ -497,12 +498,12 @@ describe('a new tenant', () => {
     await page.fill('display_name', 'none')
     await page.press('Ctrl+Enter')
     expect(page.of('/api/tenants', 'POST')[0]?.body).toEqual({ name: 'gamma', display_name: 'none' })
-    expect(window.location.pathname).toBe('/l/personal/tenants/gamma')
+    expect(window.location.pathname).toBe('/l/gamma/today')
     expect(page.text).toContain('Made gamma: pink, number 5')
     expect(page.the('.notice', '').textContent).toContain('Alt+5 opens it.')
     expect(page.the('header button', 'gamma')).toBeTruthy()
-    expect(page.the('section', 'What to do first').textContent).toContain('Three things to do first')
-    expect(page.link('Add the words in gamma').getAttribute('href')).toBe('/l/gamma/tenants/gamma')
+    expect(page.the('.start-card', '').textContent).toContain('What makes gamma ready for work.')
+    expect(document.activeElement).toBe(page.all('main')[0])
     await page.press('Alt+D')
     expect(window.location.pathname).toBe('/l/gamma/runs/RUN-MADE')
   })
@@ -581,6 +582,13 @@ describe('a new tenant', () => {
     expect(page.the('.notice', '').textContent).toContain('Made delta: pink')
     expect((page.all('dialog input')[0] as HTMLInputElement).value).toBe('epsilon')
     expect(window.location.pathname).toBe('/l/personal/tenants')
+  })
+  it('that the page has not heard of yet opens nothing: there would be no such level', async () => {
+    const { page } = await form({ 'POST /api/tenants': { ...tenant('gamma'), already: false, run_id: 'RUN-MADE' } })
+    await page.fill('name', 'gamma')
+    await page.press('Ctrl+Enter') // the list of levels stays as it was
+    expect(window.location.pathname).toBe('/l/personal/tenants')
+    expect(page.the('.notice', '').textContent).toContain('Made gamma: pink, number 5')
   })
   it('does not pull the reader back who left while the list was read again', async () => {
     const { page } = await form({ 'POST /api/tenants': { ...tenant('gamma'), already: false, run_id: 'RUN-MADE' } })
@@ -662,9 +670,9 @@ describe('the word list', () => {
     expect(world.settings.promote_words).toEqual([SECRET, 'ORA7'])
     expect(page.all('ul.words li').map((one) => one.textContent)).toEqual([SECRET, 'ORA7'])
   })
-  it('says of a save what the page did not, and has the page count the words at once', async () => {
+  it('says of a save what the page did not', async () => {
     const { answers, world } = server([])
-    const page = await open('/l/acme/tenants/acme?new=yes', answers)
+    const page = await open('/l/acme/tenants/acme', answers)
     const save = answers[`POST ${WORDS}/words`] as (asked: Asked) => object
     page.answers[`POST ${WORDS}/words`] = (asked: Asked) => ({
       ...save(asked),
@@ -673,7 +681,6 @@ describe('the word list', () => {
         { code: 'RUN_NOT_RECORDED', message: 'its run history was not saved', hint: 'Free some disk space.' },
       ],
     })
-    expect(page.the('section', 'What to do first')).toBeTruthy()
     await page.press('Alt+E')
     await page.fill(FIELD, 'x1')
     await page.press('Ctrl+Enter')
@@ -681,7 +688,6 @@ describe('the word list', () => {
     const notice = page.the('.notice', '').textContent
     expect(notice).toContain('its run history was not saved')
     expect(notice).not.toContain('under 3 characters')
-    expect(page.all('section[aria-label="What to do first"]')).toEqual([])
   })
   it('is saved once by two quick presses, and its own change is not said to be another’s', async () => {
     const { answers, world } = server()

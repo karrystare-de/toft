@@ -2,7 +2,7 @@
 // One tenant, or personal: its dates, what it holds, its promote word list, and what Global shows
 // of it. The words show in its own level; in another one, and in Global, only how many there are.
 import { computed, ref, useTemplateRef } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { LEVELS } from '../../acts'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -19,10 +19,10 @@ import { holds, lastActive } from '../global/words'
 import ArchiveBox from './ArchiveBox.vue'
 import ColourPick from './ColourPick.vue'
 import OwnWords from './OwnWords.vue'
+import StartAgain from './StartAgain.vue'
 import { calledOf, counted, isActive, useTenantChanges, useTenants } from './tenants'
 
 const props = defineProps<{ level?: string; name: string }>()
-const route = useRoute()
 const { tenants, now, read, failure } = useTenants()
 const tenant = computed(() => tenants.value?.find((one) => one.name === props.name) ?? null)
 const { numbers } = useNumbers(() => [props.name], { one: true })
@@ -33,11 +33,8 @@ const own = computed(() => props.level === props.name)
 const shown = computed(() => visible(props.name))
 const said = computed(() => {
   if (tenant.value?.personal) return 'What you keep from job to job.'
-  if (!active.value) return 'Finished: everything in it can be read, nothing in it can be changed.'
-  return isNew.value ? 'Open for work, with nothing in it yet.' : 'Open for work.'
+  return active.value ? 'Open for work.' : 'Finished: everything in it can be read, nothing in it can be changed.'
 })
-/** It was made just now, and has no words yet: say what to do first. */
-const isNew = computed(() => 'new' in route.query && active.value && !tenant.value?.word_count)
 
 const { archive, bringBack, paint, makingOf } = useTenantChanges(now)
 /** The key that opens it. */
@@ -46,7 +43,6 @@ const asking = ref(false)
 const archiveButton = useTemplateRef('archiveButton')
 // what an archived tenant has no button for may have had it
 followLost(tenants, () => archiveButton.value)
-const words = useTemplateRef('words')
 </script>
 
 <template>
@@ -74,24 +70,6 @@ const words = useTemplateRef('words')
         </KeyButton>
       </div>
       <ArchiveBox v-if="asking" :tenant="tenant" @keep="asking = false" @act="asking = false; archive(tenant)" />
-      <section v-if="isNew" class="card" aria-label="What to do first">
-        <span><b>{{ visible(calledOf(tenant)) }} is made, and empty.</b> Three things to do first:</span>
-        <ol class="steps">
-          <li><div class="row">
-            <span class="grow"><b>Add a profile</b> <span class="muted">Where its first system is, and who logs in.</span></span>
-            <RouterLink class="button small" :to="pageIn(name, 'vault')">Open the vault</RouterLink>
-          </div></li>
-          <li><div class="row">
-            <span class="grow"><b>Give it a word list</b> <span class="muted">So that promote knows what is theirs, from the first day.</span></span>
-            <KeyButton v-if="own" alike small @press="words?.edit()">Add the words</KeyButton>
-            <RouterLink v-else class="button small wraps" :to="pageIn(name, 'tenants', name)">Add the words in {{ shown }}</RouterLink>
-          </div></li>
-          <li><div class="row">
-            <span class="grow"><b>Start a notebook</b> <span class="muted">The first call makes what it needs.</span></span>
-            <RouterLink class="button small" :to="pageIn(name, 'notebooks')">Open Notebooks</RouterLink>
-          </div></li>
-        </ol>
-      </section>
       <div class="cards">
         <section v-if="tenant.personal" class="card double" aria-label="Your own level">
           <h2>Your own level</h2>
@@ -102,7 +80,7 @@ const words = useTemplateRef('words')
           </p>
         </section>
         <section v-else class="card double" aria-label="Promote word list">
-          <OwnWords v-if="own" ref="words" :tenant="tenant" @changed="read" />
+          <OwnWords v-if="own" :tenant="tenant" @changed="read" />
           <template v-else>
             <div class="row"><h2>Promote word list</h2><span class="muted small">{{ counted(tenant.word_count, 'word') }}</span></div>
             <p v-if="tenant.word_count">The words themselves show only in {{ shown }}: no other level may read them.</p>
@@ -133,6 +111,7 @@ const words = useTemplateRef('words')
               <dt>Kept in</dt><dd><code>tenants/{{ shown }}</code></dd>
             </dl>
           </section>
+          <StartAgain v-if="active && !tenant.personal" :name="name" :fixed="!level" />
           <section class="card" aria-label="The global schedule">
             <h2>In the global schedule</h2>
             <p v-if="tenant.personal">Personal’s entries show there in full: it is your own level.</p>

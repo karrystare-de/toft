@@ -22,10 +22,70 @@ RUN = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
 
 @pytest.mark.parametrize("part", [*PARTS, *NAMED])
 def test_each_part_is_read_by_itself_with_recording_off(start, part):
-    up = start({"day.show": {"day": "2026-12-21", part: {}}})
+    up = start({"day.show": {"day": "2026-12-21", part: {}}, "artifacts.screen": {"kept": {}}})
     assert up.browser.get(ACME + f"today/{part}").json()["day"] == "2026-12-21"
     asked = [call for call in up.calls if call[1] == "day.show"]
     assert asked == [("read", "day.show", {"parts": [part], "wide": True})]
+
+
+START = {
+    "shows": True, "there": 1, "total": 4,
+    "lines": [{"line": "profile", "state": "there", "names": ["erp (oracle, dev)"]},
+              {"line": "backup", "state": "not_known", "names": []}],
+}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("kept", "is_away"),
+    [
+        ({"kept": {}}, False),
+        ({"kept": {"start": "away"}}, True),
+        # what can't be read hides nothing
+        (failed("artifacts.screen", "CATALOG_BUSY", ErrorCategory.CONFLICT), False),
+    ],
+)
+def test_the_first_things_of_a_tenant_say_whether_they_were_dismissed(start, kept, is_away):
+    up = start({"day.show": {"day": "2026-12-21", "start": START}, "artifacts.screen": kept})
+    said = up.browser.get(ACME + "today/start").json()
+    assert said["start"] == START | {"put_away": is_away}
+    assert said["warnings"] == []
+
+
+def test_a_tenant_s_page_is_told_how_much_is_there_and_never_what(start):
+    """It stands in every level, and in Global."""
+    busy = Issue(code="CATALOG_BUSY", message="the catalog of the lake sales is busy")
+    said = result("day.show", {"start": START}, warnings=(busy,))
+    up = start({"day.show": said, "artifacts.screen": {"kept": {"start": "away"}}})
+    said = up.browser.get(ACME + "today/start/counts")
+    assert said.json() == {"shows": True, "there": 1, "total": 4, "put_away": True, "not_known": 1,
+                           "warnings": []}  # fmt: skip
+    assert "erp" not in said.text and "sales" not in said.text
+
+
+def test_a_toft_without_the_card_says_nothing_of_it(start):
+    up = start({"day.show": {"not_here": ["start"]}})
+    assert "start" not in up.browser.get(ACME + "today/start").json()
+    assert up.browser.get(ACME + "today/start/counts").json() == {"warnings": []}
+
+
+def test_the_card_goes_when_it_is_dismissed_and_comes_back_and_neither_is_a_run(real):
+    before, path = history(), ACME + "today/start"
+    assert real.get(path).json()["start"]["put_away"] is False
+    assert real.post(path, {"put_away": True}).json()["put_away"] is True
+    assert real.get(path).json()["start"]["put_away"] is True
+    assert real.get(path + "/counts").json()["put_away"] is True
+    # beside what else the level keeps of its screens
+    assert real.get(ACME + "screens/menu").json()["kept"] == {}
+    assert real.post(path, {"put_away": False}).json()["put_away"] is False
+    assert real.get(path).json()["start"]["put_away"] is False
+    assert history() == before
+
+
+@pytest.mark.parametrize("body", [{}, {"put_away": "yes"}, {"put_away": None}, {"put_away": 1}])
+def test_a_dismissal_says_plainly_what_it_wants(start, body):
+    up = start()
+    assert up.browser.post(ACME + "today/start", body).status == 400
+    assert up.calls == []
 
 
 def test_a_part_that_waits_holds_up_no_other_part_and_no_other_call(start):

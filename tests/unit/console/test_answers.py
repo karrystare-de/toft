@@ -2115,7 +2115,8 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
 
 def start_of(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """What is said of the first things of a tenant ("Start here"): of a new one, of one that has
-    all but its backup, and once that is there; and what it can pick from personal."""
+    all but its backup, and once that is there; how much of it once it is dismissed; and what it can
+    pick from personal."""
     at = "/api/levels/mill"
 
     def start() -> Any:
@@ -2136,15 +2137,19 @@ def start_of(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         with inline_session("mill", vault=VaultConfig(secret_store=MemorySecrets())) as s:
             settings = {"host": "db", "service_name": "erp"}
             add_profile(s, "erp", "oracle", environment="dev", settings=settings)
-            ok(s.dispatch("storage.create", scope="sales", kind="lake"))
+            lake = ok(s.dispatch("storage.create", scope="sales", kind="lake"))
             for name in ("holidays", "public_days", "calendar_year"):
                 ok(s.dispatch("tenant.use_here", name=f"personal:{name}"))
             said["some"] = start()
+            said["dismissed"] = browser.post(f"{at}/today/start", {"put_away": True}).json()
+            said["counts"] = browser.get(f"{at}/today/start/counts").json()
+            browser.post(f"{at}/today/start", {"put_away": False})
             ok(s.dispatch("backup.create", passphrase="a passphrase"))
             said["all"] = start()
         for line in said["all"]["start"]["lines"]:  # what a catalog takes differs by SQLite
             line["size"] = line["size"] and "214.0 MiB"
         said["theirs"] = browser.get(f"{at}/use/theirs").json()
+        said["lake"] = {key: lake.report[key] for key in ("name", "kind")}
     return said
 
 

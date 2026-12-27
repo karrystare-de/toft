@@ -7,12 +7,15 @@ import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
+import { useOneAtATime } from '../../changes'
 import { copyText } from '../../copy'
+import { giveBack } from '../../focus'
 import { labelOf, pageIn, start as console_ } from '../../levels'
 import { asItIs, type Place } from '../../looking'
-import { attempt, tell } from '../../notices'
+import { attempt, changed, tell } from '../../notices'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
+import { inPage } from '../../undos'
 import CallBox from '../search/CallBox.vue'
 import BackupPlan from '../storage/BackupPlan.vue'
 import { goingOn, telling } from '../storage/backups'
@@ -21,7 +24,7 @@ import { AddProfile } from '../vault/load'
 import BringBox from './BringBox.vue'
 import PartCard from './PartCard.vue'
 import type { StartLine } from './shapes'
-import { sentence, thereOf, useStart } from './start'
+import { putAway, sentence, thereOf, useStart } from './start'
 
 const props = defineProps<{ level: string }>()
 const { level } = props // the page is made anew for each
@@ -30,7 +33,7 @@ const emit = defineEmits<{ made: [] }>()
 const name = computed(() => visible(labelOf(level)))
 const part = useStart(level)
 /** Also while nobody can tell what is there: then it says why, and ticks nothing. */
-const shows = computed(() => (part.is ? part.is.shows : !!part.failure))
+const shows = computed(() => (part.is ? part.is.shows && !part.is.put_away : !!part.failure))
 
 const OF: Record<StartLine['line'], { title: string; about: string }> = {
   profile: { title: 'A profile', about: 'How toft logs in to a source, such as a database. Its password goes to the keyring of this computer.' },
@@ -82,11 +85,22 @@ const backingUp = computed(() => goingOn(level, name.value))
 // -- once it has no use any more ----------------------------------------------------------------------
 
 const done = ref(false)
-watch(shows, (now, was) => { done.value = was && !now && part.is?.there === part.is?.total })
+watch(shows, (now, was) => {
+  done.value = was && !now && part.is?.there === part.is?.total
+  if (!now) giveBack(null) // the page has the focus that a button of it had
+})
+const { alone, making: dismissing } = useOneAtATime()
+const dismiss = () => alone(async () => {
+  if (!await attempt(() => putAway(level, true))) return
+  const back = () => putAway(level, false).finally(part.now)
+  changed('Start here is put away.', inPage(level, back), { hint: `The page of ${name.value} under Tenants shows it again.` })
+  await part.now()
+})
 </script>
 
 <template>
   <PartCard v-if="shows" class="start-card" :part="part" title="Start here" rows="start" says>
+    <template v-if="part.is" #head><KeyButton act="dismiss" :unavailable="dismissing" @press="dismiss">Dismiss</KeyButton></template>
     <template v-if="part.is">
       <p class="muted">What makes {{ name }} ready for work. {{ part.is.there ? `${part.is.there} of ${part.is.total} done` : 'In any order. Each is ticked when it is there.' }}</p>
       <div v-for="one in part.is.lines" :key="one.line" class="start-line" :class="{ 'is-done': one.state === 'there' }" :data-row="one.line">
@@ -115,7 +129,7 @@ watch(shows, (now, was) => { done.value = was && !now && part.is?.there === part
   <AddProfile v-if="box === 'profile'" :level="level" @cancel="box = null" @kept="kept" />
   <CallBox
     v-if="box === 'lake'" :level="level" operation="storage.create" :title="`Make a lake in ${name}`" does="Make it" :filled="{ kind: 'lake' }" fixed :then="called"
-    :said="({ scope }) => `Made the lake ${visible(String(scope))} (storage.create).`" @done="box = null"
+    :said="({ name: lake }) => `Made the lake ${visible(String(lake))} (storage.create).`" @done="box = null"
   />
   <BringBox v-if="box === 'personal'" :level="level" @made="made" @close="box = null" />
   <CallBox

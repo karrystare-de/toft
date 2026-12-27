@@ -139,7 +139,10 @@ export interface StartLine {
   why: string | null
 }
 /** "Start here": no part of a day either, but asked for by itself. `shows`: whether there is a use for it. */
-export interface Start { shows: boolean; there: number; total: number; lines: StartLine[]; hint?: string }
+export interface Start { shows: boolean; there: number; total: number; lines: StartLine[]; /** It was dismissed. */ put_away: boolean; hint?: string }
+/** How much of it is there, for the tenant's page, which other levels show too; empty in a toft that has no such
+ * card. `not_known`: how many lines nobody can tell of now. */
+export type StartCounts = Partial<Pick<Start, 'shows' | 'there' | 'total' | 'put_away'> & { not_known: number }>
 export type StartAnswer = Answer<never> & { start?: Start }
 
 /** What a tick of a line came to. */

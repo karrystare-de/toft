@@ -56,7 +56,7 @@ async function made(): Promise<void> {
     </template>
     <p v-else-if="found">Personal has no query, pipeline, preset or template yet. What you make there, every tenant can use.</p>
     <p v-else-if="!failure" class="muted" role="status">Asking what Personal has…</p>
-    <p class="muted small">A document has Use here on its own page.</p>
+    <p class="muted small">A document has Use here on its own page. If you want none of them, dismiss the card when the rest is done.</p>
     <div class="row ends"><KeyButton act="cancel" @press="emit('close')">Close</KeyButton></div>
   </FormBox>
 </template>

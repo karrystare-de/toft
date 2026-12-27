@@ -4,20 +4,66 @@ failed and was not seen, and what else needs a look (`day.show`).
 Each part is asked for by itself, and answered beside the level's session (`Route.apart`): a slow
 one, or one whose catalog another program holds, is waited for alone. One that can't be read says so
 in its own place and never looks empty. Looking makes nothing and is no run; a tick in the plan,
-"Seen" and a line for the log are one run each, with one undo."""
+"Seen" and a line for the log are one run each, with one undo.
+
+**Whether "Start here" was dismissed** the level keeps as it keeps how its screens were left
+(`artifacts.keep_screen`), and so do its backups: it is about the page and no work of the level's,
+so it is no run either. While that can't be read, the card shows."""
 
 from __future__ import annotations
 
+from toft.console.screens.asleft import WAIT_MS
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.fields import invalid
 from toft.contracts import Issue
+from toft.core.catalog import brief_waits
 from toft.core.errors import HandlerError
 
 TICK = ("line", "day", "key", "closes")
+SCREEN, CARD, AWAY = "today", "start", "away"  # what is kept of "Start here" once it is dismissed
 
 
 def part(asked: Asked) -> Report:
     return asked.read("day.show", parts=[asked.path["part"]], wide=True)
+
+
+def start(asked: Asked) -> Report:
+    """The card "Start here" of a tenant, and whether it was dismissed (`put_away`)."""
+    said = asked.read("day.show", parts=[CARD], wide=True)
+    if CARD in said:
+        said[CARD] = {**said[CARD], "put_away": _is_away(asked)}
+    return said
+
+
+def _is_away(asked: Asked) -> bool:
+    try:
+        with brief_waits(WAIT_MS):
+            kept = asked.read("artifacts.screen", from_cli=False, screen=SCREEN)["kept"]
+    except HandlerError:
+        return False
+    return kept.get(CARD) == AWAY
+
+
+def start_counts(asked: Asked) -> Report:
+    """How much of it is there, and never what: a tenant's page stands in other levels too."""
+    said = start(asked)
+    card = said.get(CARD)
+    if card is None:
+        return {}
+    asked.warnings = []  # each may name something of the level; `not_known` counts them
+    unknown = sum(line["state"] == "not_known" for line in card["lines"])
+    return {**{key: card[key] for key in ("shows", "there", "total", "put_away")},
+            "not_known": unknown}  # fmt: skip
+
+
+def put_away(asked: Action) -> Report:
+    """Dismiss it, or have it back."""
+    is_away = asked.given.get("put_away")
+    if not isinstance(is_away, bool):
+        raise invalid("put_away is true or false", "Reload the page.")
+    changed = {CARD: AWAY if is_away else ""}
+    said = asked.do("artifacts.keep_screen", from_cli=False, screen=SCREEN, changed=changed)
+    return {"put_away": said["kept"].get(CARD) == AWAY}
 
 
 def counts(asked: Asked) -> Report:
@@ -72,6 +118,9 @@ def line(asked: Action) -> Report:
 
 ROUTES = (
     Route("GET", "today/counts", counts, opens=False),
+    Route("GET", "today/start", start, apart=True),
+    Route("GET", "today/start/counts", start_counts, opens=False),
+    Route("POST", "today/start", put_away, takes=("put_away",)),
     Route("GET", "today/{part}", part, apart=True),
     Route("POST", "today/visit", visit, takes=("at",)),
     Route("POST", "today/seen", seen, takes=("runs",)),

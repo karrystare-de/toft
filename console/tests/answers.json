@@ -28203,7 +28203,8 @@
             "size": null,
             "why": null
           }
-        ]
+        ],
+        "put_away": false
       },
       "warnings": []
     },
@@ -28271,8 +28272,21 @@
             "size": null,
             "why": null
           }
-        ]
+        ],
+        "put_away": false
       },
+      "warnings": []
+    },
+    "dismissed": {
+      "put_away": true,
+      "warnings": []
+    },
+    "counts": {
+      "shows": true,
+      "there": 3,
+      "total": 4,
+      "put_away": true,
+      "not_known": 0,
       "warnings": []
     },
     "all": {
@@ -28339,7 +28353,8 @@
             "size": "214.0 MiB",
             "why": null
           }
-        ]
+        ],
+        "put_away": false
       },
       "warnings": []
     },
@@ -28423,6 +28438,10 @@
       ],
       "more": false,
       "warnings": []
+    },
+    "lake": {
+      "name": "sales",
+      "kind": "lake"
     }
   }
 }

@@ -158,7 +158,7 @@ describe('what a press on it does', () => {
     const page = await show(() => now, {
       [`${AT}/commands/storage.create`]: formOf('storage.create'),
       [`POST ${AT}/commands/storage.create/start`]: { problems: [], asks: [], started: 'X' },
-      [`${AT}/started/X`]: () => { now = but(EMPTY, 'lake', { state: 'there', names: ['sales'], total: 1, note: 'no tables yet' }); return { operation: 'storage.create', ended: true, run_id: 'R', warnings: [], errors: [], status: 'success', report: { scope: 'sales' } } },
+      [`${AT}/started/X`]: () => { now = but(EMPTY, 'lake', { state: 'there', names: ['sales'], total: 1, note: 'no tables yet' }); return { operation: 'storage.create', ended: true, run_id: 'R', warnings: [], errors: [], status: 'success', report: REAL.start_here.lake } },
     })
     await page.press('Alt+L')
     expect(words(box(page, 'Make a lake in acme'))).not.toContain('kind')
@@ -233,6 +233,33 @@ describe('what a press on it does', () => {
     expect(words(box(torn, 'Pick from Personal'))).toContain('it can’t be read')
     expect(words(box(torn, 'Pick from Personal'))).not.toContain('has no query')
   })
+  it('goes when it is dismissed, which the level keeps, and Undo has it back', async () => {
+    const away = { is: false }
+    const page = await show(() => ({ ...SOME, start: { ...SOME.start, put_away: away.is } }), {
+      [`POST ${AT}/today/start`]: ({ body }: Asked) => { away.is = (body as { put_away: boolean }).put_away; return { put_away: away.is } },
+    })
+    const button = page.the('.start-card button', 'Dismiss')
+    button.focus()
+    await page.press('Alt+W')
+    expect(page.of('/today/start', 'POST').map(({ body }) => body)).toEqual([{ put_away: true }])
+    expect(cards(page)).toEqual([])
+    expect(page.text).not.toContain('That was the last of the four') // it was not
+    expect(document.activeElement).toBe(page.all('main')[0])
+    expect(words(page.the('.notice', ''))).toContain('Start here is put away. The page of acme under Tenants shows it again.')
+    await page.press('Ctrl+Z')
+    expect(away.is).toBe(false)
+    expect(rows(page)).toHaveLength(4)
+  })
+  it('stays when the level could not keep that it was dismissed', async () => {
+    const page = await show(SOME, { [`POST ${AT}/today/start`]: refused(409, 'CATALOG_BUSY', 'the catalog is in use', 'Try again.') })
+    await page.press('Alt+W')
+    expect(rows(page)).toHaveLength(4)
+    expect(words(page.the('.notice', ''))).toContain('the catalog is in use')
+  })
+  it('has nothing to dismiss while nobody can tell what is there', async () => {
+    const page = await show(refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.'))
+    expect(page.all('.start-card button').map(words).filter((one) => one.startsWith('Dismiss'))).toEqual([])
+  })
   it('goes once the last of the four is there, says so, and leaves the focus to the page', async () => {
     let now = but(ALL, 'lake', { state: 'missing', names: [], total: 0, note: null })
     now.start.shows = true
@@ -244,5 +271,64 @@ describe('what a press on it does', () => {
     const line = page.the('main [role=status]', 'That was the last of the four')
     expect(words(line)).toContain('acme is ready for work')
     expect(document.activeElement).toBe(page.all('main')[0])
+  })
+})
+
+describe('the page of a tenant', () => {
+  const COUNTS = `${AT}/today/start/counts`
+  const its = (page: ShownPage) => page.all('section[aria-label="Start here"]')[0]
+  const tenant = async (counts: object, at = '/l/acme/tenants/acme', more: Answers = {}) => {
+    const page = await open(at, { '/api/tenants': ofAcme(REAL.tenants), [COUNTS]: counts, ...more })
+    await settled()
+    return page
+  }
+  it('says that it was put away and how much is there, and shows it again on Today', async () => {
+    for (const at of ['/l/acme/tenants/acme', '/l/personal/tenants/acme']) {
+      const away = { is: true }
+      const page = await tenant(() => ({ ...REAL.start_here.counts, put_away: away.is }), at, {
+        [`${AT}/today/start`]: () => ({ ...SOME, start: { ...SOME.start, put_away: away.is } }),
+        [`POST ${AT}/today/start`]: ({ body }: Asked) => { away.is = (body as { put_away: boolean }).put_away; return { put_away: away.is } },
+      })
+      expect(words(its(page))).toContain('You put this card away. 3 of 4 done.')
+      await page.press('Alt+S')
+      await settled()
+      expect(away.is).toBe(false)
+      expect(location.pathname).toBe(TODAY)
+      expect(rows(page)).toHaveLength(4)
+      expect(words(page.the('.notice', ''))).toContain('Start here shows again.')
+      await page.click(page.the('.notice button', 'Undo'))
+      expect([away.is, cards(page)]).toEqual([true, []])
+      close()
+    }
+  })
+  it('says that it stands on Today, or why there is nothing to show, and nothing to press', async () => {
+    const shown = await tenant({ ...REAL.start_here.counts, put_away: false, there: 2, not_known: 1 })
+    expect(words(its(shown))).toContain('It stands on Today. 2 of 4 done, and one can’t be told now.')
+    expect(its(shown)?.querySelector('a')?.getAttribute('href')).toBe(TODAY)
+    expect(its(shown)?.querySelectorAll('button')).toHaveLength(0)
+    close()
+    for (const put_away of [true, false]) {
+      const full = await tenant({ shows: false, there: 4, total: 4, put_away, not_known: 0 })
+      expect(words(its(full))).toBe('Start hereAll 4 are there, so there is nothing to show.')
+      close()
+    }
+  })
+  it('changes nothing from Global, and says nothing of Personal, of an archived tenant or in a toft without the card', async () => {
+    const all = await tenant(REAL.start_here.counts, '/global/tenants/acme')
+    expect(words(its(all))).toContain('You put this card away. 3 of 4 done.')
+    expect(its(all)?.querySelectorAll('button, a')).toHaveLength(0)
+    close()
+    expect(its(await tenant({}))).toBeUndefined()
+    close()
+    expect(its(await tenant(REAL.start_here.counts, '/l/personal/tenants/personal'))).toBeUndefined()
+    close()
+    const old = { ...REAL.tenants, tenants: REAL.tenants.tenants.map((one) => (one.name === 'acme' ? { ...one, status: 'archived', archived_at: '2026-12-01T00:00:00+00:00' } : one)) }
+    const archived = await tenant(REAL.start_here.counts, '/l/acme/tenants/acme', { '/api/tenants': old })
+    expect([its(archived), archived.of('/today/start/counts')]).toEqual([undefined, []])
+  })
+  it('says why it can’t be told', async () => {
+    const page = await tenant(refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.'))
+    expect(words(its(page))).toContain('its catalog can’t be read')
+    expect(words(its(page))).not.toContain('nothing to show')
   })
 })

@@ -1,6 +1,6 @@
 // What "Start here" is made of, on Today and on the tenant's own page: the day's part `start`
 // (`plugins/day`, start.py), which only an active tenant has.
-import { inLevel } from '../../api'
+import { inLevel, post } from '../../api'
 import { usePart } from './parts'
 import type { Start, StartAnswer, StartLine } from './shapes'
 
@@ -9,6 +9,8 @@ const EVERY = 30_000
 const WHEN_DONE = 600_000 // nothing of it shows, and a backup may be on a disk that sleeps
 export const useStart = (level: string) =>
   usePart<'start', Start, StartAnswer>('start', inLevel(level, 'today', 'start'), 'the day: start', ({ is }) => (is && !is.shows ? WHEN_DONE : EVERY))
+/** Dismiss the card, or have it back. The level keeps that, as it keeps how its screens were left. */
+export const putAway = (level: string, is: boolean) => post<{ put_away: boolean }>(inLevel(level, 'today', 'start'), { put_away: is })
 
 /** What there is of a line, in words: the names it says, how many more, and what is said of them. */
 export const thereOf = ({ names, total, note }: StartLine): string =>
