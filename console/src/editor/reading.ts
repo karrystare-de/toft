@@ -23,6 +23,7 @@ const DIAGRAM = 'mermaid'
 
 /** A part of the text that is one thing, whatever Markdown makes of the signs in it. */
 interface Apart { from: number; to: number; make: () => Node | null }
+/** `apart`: in the order of the text, as each block looks for its own among thousands. */
 interface Reading { state: EditorState; by: Pictures; apart: Apart[] }
 
 /** All that `view` has, as it is read; as it was typed when it is not to be read as Markdown. */
@@ -123,7 +124,8 @@ function quote(on: Reading, node: SyntaxNode): HTMLElement {
     element.className = 'callout'
     element.append(make('b', '', CALLOUTS[kind] ?? ''))
     // its name is said, and is no word of what stands under it
-    on.apart.push({ from: first.from + first.text.indexOf('['), to: first.to, make: () => null })
+    const from = first.from + first.text.indexOf('[')
+    on.apart.splice(firstFrom(on.apart, from), 0, { from, to: first.to, make: () => null })
   }
   for (const part of childrenOf(node)) block(on, part, element)
   return element
@@ -135,12 +137,13 @@ function table(on: Reading, node: SyntaxNode): HTMLElement {
     const line = doc.line(first + at)
     return { line, cells: cellsOf(line.text, starts[at]) }
   })
-  const width = Math.max(...rows.map(({ cells }) => cells.length))
+  const width = rows.reduce((most, { cells }) => Math.max(most, cells.length), 0)
+  const its = new Map([...childrenOf(node)].map((part) => [doc.lineAt(part.from).number, part]))
   const row = (cell: 'th' | 'td') => ({ line, cells }: (typeof rows)[number]) => make('tr', '', ...Array.from({ length: width }, (_, at) => {
     const side = sides[at]
     const element = make(cell, side === 'right' || side === 'center' ? `is-${side}` : '')
-    const its = cells[at]
-    if (its) inline(on, node, line.from + its.from, line.from + its.to, element)
+    const words = cells[at]
+    if (words) inline(on, its.get(line.number) ?? node, line.from + words.from, line.from + words.to, element)
     return element
   }))
   return make('table', '', make('thead', '', ...rows.slice(0, 1).map(row('th'))), make('tbody', '', ...rows.slice(1).map(row('td'))))
@@ -152,10 +155,24 @@ function table(on: Reading, node: SyntaxNode): HTMLElement {
 const SIGNS = new Set(['HeaderMark', 'EmphasisMark', 'StrikethroughMark', 'CodeMark', 'QuoteMark', 'TaskMarker', 'TableDelimiter', 'Comment'])
 const LOOKS: Record<string, 'em' | 'strong' | 'del'> = { Emphasis: 'em', StrongEmphasis: 'strong', Strikethrough: 'del' }
 
+/** The place of the first that begins at `from` or behind it. */
+function firstFrom(all: readonly Apart[], from: number): number {
+  let [low, high] = [0, all.length]
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if ((all[middle]?.from ?? from) < from) low = middle + 1
+    else high = middle
+  }
+  return low
+}
 /** The words from `from` to `to`, which `node` has or a part of it does. */
 function inline(on: Reading, node: SyntaxNode, from: number, to: number, into: Node): void {
   const { state } = on
-  const apart = on.apart.filter((one) => one.from >= from && one.to <= to)
+  const apart: Apart[] = []
+  for (let at = firstFrom(on.apart, from); (on.apart[at]?.from ?? to) < to; at += 1) {
+    const one = on.apart[at]
+    if (one && one.to <= to) apart.push(one)
+  }
   const nodes: SyntaxNode[] = []
   const gather = (of: SyntaxNode) => {
     for (const one of childrenOf(of)) {

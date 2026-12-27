@@ -108,7 +108,7 @@ def shown(asked: Action) -> Report:
         lines = {line["id"]: line for line in asked.read("runs.presets")["presets"]}
         own = {line["name"] for line in lines.values()}
         for one in presets:
-            line = lines.get(one["id"]) if one["status"] == "active" else None
+            line = lines.get(one["id"])  # one that is put away is in no list
             one["preset"] = line and _card(line, own)
     return said
 

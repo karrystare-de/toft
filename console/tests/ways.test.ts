@@ -50,6 +50,8 @@ const SOURCES: [file: string, way: Way, times: number, why: string][] = [
   ['othertabs.ts', 'BroadcastChannel', 1, 'to any tab at this address, a stranger’s too: it says nothing, and one that hears it asks `/api/start` with `get`'],
   ['screens/documents/embedded.ts', 'createElement', 1, 'a picture in a text: `onceSure` before it has an address'],
   ['screens/documents/embedded.ts', '.src', 1, 'that picture'],
+  ['screens/documents/printing.ts', 'createElement', 1, 'a picture on paper: `onceSure` before it has an address, or a diagram, whose `data:` address has all of it'],
+  ['screens/documents/printing.ts', 'src:', 1, 'that picture of the library'],
 ]
 /** What proves the console in the file of such a way. */
 const PROOFS: Record<string, RegExp> = {
@@ -59,6 +61,7 @@ const PROOFS: Record<string, RegExp> = {
   'screens/library/PreviewCard.vue': /at: picture, came \} = useProven\([^]*<img v-if="picture" :src="picture"/,
   'screens/library/FilePage.vue': /await beSure\(\)\s+const link = document\.createElement\('a'\)/,
   'screens/documents/embedded.ts': /onceSure\(\)\.then\(\(\) => \{ picture\.src = /,
+  'screens/documents/printing.ts': /await onceSure\(\)\s+await pictureIn\(place, \{ alt: name, src: /,
 }
 /** An `import(` loads the console's own code. These ask for a proof first, and there is no other. */
 const LOADS = [/fromConsole\(\(\) => import\('[^']+'\)\)/g, /lazily\(async \(\) => \(await (?:import\('[^']+'\)|pages\(\))\)/g]
@@ -94,7 +97,7 @@ const BUILT: [part: RegExp, way: Way, times: number, why: string][] = [
   [/^index-.*js$/, 'import(', 20, '`lazily` and `fromConsole`, each with the parts and styles it needs, which come with it'],
   [/^index-.*js$/, 'BroadcastChannel', 1, '`othertabs.ts`'],
   [/^index-.*js$/, 'XMLHttpRequest', 1, '`library/sending.ts`, which quick capture is ready with'],
-  [/^editor-.*js$/, 'new Worker', 1, '`diagrams/draw.ts`'],
+  [/^index-.*js$/, 'new Worker', 1, '`diagrams/draw.ts`, for the text and for the paper'],
   [/^editor-.*js$/, 'import(', 8, '`fromConsole`, each a language of `editor/code.ts`'],
   [/^draw-.*js$/, 'new Image', 1, 'Cytoscape draws a picture in a node, when its style names one: ours names none'],
 ]
