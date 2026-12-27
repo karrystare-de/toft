@@ -7,19 +7,9 @@ permissions:
   contents: read
 jobs:
   look:
-    name: look (${{ matrix.what }})
-    runs-on: ${{ matrix.os }}
+    name: look
+    runs-on: macos-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {os: ubuntu-latest, what: "1/4"}
-          - {os: ubuntu-latest, what: "2/4"}
-          - {os: ubuntu-latest, what: "3/4"}
-          - {os: ubuntu-latest, what: "4/4"}
-          - {os: ubuntu-latest, what: profile linux}
-          - {os: macos-latest, what: profile macos}
     defaults:
       run:
         shell: bash
@@ -39,19 +29,20 @@ jobs:
           python-version: "3.12"
           enable-cache: true
       - run: uv sync --locked --all-packages --extra all
-      - name: Fakes that nothing called
-        if: contains(matrix.what, '/')
-        env:
-          PART: ${{ matrix.what }}
-          PYTHONPATH: .github/try
-          NEVER_CALLED: ${{ runner.temp }}/never
+      - name: The runner's own disk and one in memory
         run: |
-          uv run pytest -p never_called -m "not integration and not e2e" -n logical --dist worksteal --part "$PART" -q | tail -5
-          echo "::group::said"; cat "$NEVER_CALLED".gw* | sed 's/^/said /'; echo "::endgroup::"
-      - name: Times
-        if: contains(matrix.what, 'profile')
-        run: |
-          F="plugins/work/tests/test_halfway.py plugins/inbox/tests/test_halfway.py"
-          uv run pytest $F -n logical --dist worksteal --durations=12 -q | tail -20
-          uv run python -m cProfile -o "$RUNNER_TEMP/p" -m pytest $F -q -k "kill_at_any_step_repair and (a_line or done or links) or ctrl_c_at_any_step" --durations=8 | tail -14
-          uv run python .github/try/show_profile.py "$RUNNER_TEMP/p" | cut -c1-170
+          sysctl -n hw.memsize hw.ncpu; mount | head -5; echo "TMPDIR $TMPDIR"
+          time ( dev=$(hdiutil attach -nomount ram://6291456 | tr -d ' \t'); diskutil eraseDisk APFS quick "$dev" >/dev/null )
+          ls -ld /Volumes/quick; mkdir /Volumes/quick/tmp
+          own=$TMPDIR; quick=/Volumes/quick/tmp
+          for round in 1 2; do
+            TMPDIR=$own uv run python .github/try/try_disk.py
+            TMPDIR=$quick uv run python .github/try/try_disk.py
+          done
+          F="plugins/work/tests/test_halfway.py plugins/inbox/tests/test_halfway.py tests/unit/core/test_catalog.py tests/unit/console/test_backs.py"
+          for round in 1 2; do
+            for at in "$own" "$quick"; do
+              echo "== $at"; TMPDIR=$at uv run pytest $F -n logical --dist worksteal -q | tail -4
+              du -sh "$at" 2>/dev/null | tail -1; rm -rf "$at"/pytest-of-*
+            done
+          done
