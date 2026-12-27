@@ -7758,11 +7758,11 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
 - **What it is compared with** *(call)*: the steps of the latest revision, as a run of the name runs
   those, and the newest real run that ended with `success`. A dry run is not in the run index. When
   that run was of another revision and nothing is newer, the list says of which. The newest is the one
-  that began last by the clock, as everywhere in the run index: to go by the order in which runs came
-  in would read every run of each pipeline, or need an index and so a migration. After a clock that ran
-  ahead the list goes by that run until its time has come, as if the later ones had not been. That
-  says "newer" too long. It says "no input is newer" wrongly only of a table that was put back
-  meanwhile to just what that run had read.
+  that came in last, and so is the last run that the list shows. By the clock, which this went by at
+  first, a run from a clock that ran ahead stayed the last one until its time had come, as if the later
+  ones had not been. No migration is needed for it: the index of a pipeline's runs has the row number
+  of each, and SQLite gives a new row the next one. 200 pipelines with 1,000 runs each take 0.07 s
+  where they took 0.01 s.
 - **Not known** are a database, an address, a file, a lookup, a table whose log can't be read, a slice
   that the run was given the value of, and a step with an op, an argument or an expression that this
   toft can't read. It is said beside whatever is newer, and it wins over "no input is newer".

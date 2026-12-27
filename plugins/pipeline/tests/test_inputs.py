@@ -285,6 +285,27 @@ def test_a_good_run_of_another_revision_says_of_which(lakes):
     assert words(lakes) == "Its last good run was of revision 1"
 
 
+@pytest.mark.parametrize("ahead", [timedelta(days=3000), timedelta(minutes=-1)])
+def test_a_run_that_a_clock_dated_after_the_later_ones_is_not_the_last(lakes, ahead):
+    """This computer's clock ran ahead and was put right. Nor is it once its time has come."""
+    ok(run(lakes, LAKE, write()))
+    put(lakes)
+    ok(lakes.dispatch("pipeline.run", name="p"))
+    later, wrong = past(lakes)
+    edit("UPDATE runs SET started_at = ? WHERE run_id = ?",
+         stamp(datetime.now(UTC) + ahead), wrong["run_id"])  # fmt: skip
+    edit("UPDATE runs SET started_at = '2020-01-01T00:00:00.000Z' WHERE run_id = ?",
+         later["run_id"])  # fmt: skip
+    assert (of(lakes)["state"], of(lakes)["last_good_at"][:4]) == ("none_newer", "2020")
+    put(lakes)
+    assert newer(lakes) == ["sales.orders"]
+    edit("UPDATE runs SET status = 'failed' WHERE run_id = ?", later["run_id"])
+    assert of(lakes)["last_good_at"][:4] != "2020"
+    line = overview(lakes)["p"]
+    assert (line["last"]["run_id"], line["last"]["status"]) == (later["run_id"], "failed")
+    assert [one["run_id"] for one in line["before"]] == [wrong["run_id"]]
+
+
 def test_every_read_of_another_revision_s_run_counts(lakes):
     """Which of them the new steps stand for, nobody can tell."""
     put(lakes)

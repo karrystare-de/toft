@@ -1187,9 +1187,8 @@ is newer than what its last good run read. The Pipelines list of `toft console` 
   run wrote itself do not. A run of an older toft kept none: then a table is newer when its version
   was committed after that run began, and else it is `Not known: what the last run read of
   sales.orders`. One more run settles that.
-- **The last run** is the one that began last by this computer's clock. When that clock ran ahead and
-  was put right, a run from before stays the last one until its time has come, as if the later ones
-  had not been. So an input may be called newer though a later run read it.
+- **The last run** is the one that began last, whatever this computer's clock said then: a run that
+  a wrong clock dated years ahead is the last one until the next run, and no longer.
 - **A pipeline that nobody ever ran is a draft.** It is never named after `Run first`, though it says
   that it writes an input.
 - **A table read as `sales.orders@3`** is only newer when version 3 itself is another one now.
