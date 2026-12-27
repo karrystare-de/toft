@@ -133,6 +133,7 @@ class Drawn:
         self._fixed = scale is not None  # else it is the screen's own
         self.scale = scale or windows.scale_at(root.winfo_id()) or 1.0
         self.window: Window | None = None
+        self.is_over = False
         self.fonts = {
             name: font.Font(root, family=_family(root, mono), weight=weight)
             for name, (_, weight, mono) in _FONTS.items()
@@ -315,6 +316,7 @@ class Drawn:
             self.root.geometry(f"+{self.root.winfo_x()}+{top}")
 
     def end(self) -> None:
+        self.is_over = True
         self.root.quit()
 
     def after(self, ms: int, work: Callable[[], None]) -> object:
@@ -479,6 +481,15 @@ class Drawn:
             )
         self._flow(frame, items)
 
+    def _draw_asked(self, frame: tk.Frame, said: tuple[str, Level]) -> None:
+        words, level = said
+        key = f"Alt {level.number}" if level.number < 10 else ""
+        take = self._button(
+            frame, f"Take it to {visible(level.label)}", lambda: self._window.pick_level(level),
+            key=key,
+        )  # fmt: skip
+        self._line(frame, words, take)
+
     def _draw_refused(self, frame: tk.Frame, why: Why) -> None:
         self._error(frame, why)
 
@@ -634,8 +645,8 @@ class Drawn:
 
 # what each row is drawn from: None when it isn't there. While something was saved, that alone shows
 _ROWS = (
-    "level", "levels", "refused", "kinds", "file", "box", "left", "took", "read", "stays", "title",
-    "wrong", "note", "others", "told", "end", "saved",
+    "level", "levels", "asked", "refused", "kinds", "file", "box", "left", "took", "read", "stays",
+    "title", "wrong", "note", "others", "told", "end", "saved",
 )  # fmt: skip
 
 
@@ -646,6 +657,7 @@ def _typing(part: Callable[[View], object]) -> Callable[[View], object]:
 _PARTS: dict[str, Callable[[View], object]] = {
     "level": _typing(lambda v: (v.to, v.level)),
     "levels": _typing(lambda v: (v.levels, v.level.name)),
+    "asked": _typing(lambda v: v.asked),
     "refused": _typing(lambda v: v.refused),
     "kinds": _typing(lambda v: (v.kind, v.file is not None)),
     # its name is typed there, so that alone draws nothing anew

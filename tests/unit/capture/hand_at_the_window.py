@@ -1,9 +1,10 @@
 """The real window with a hand at it: `python hand_at_the_window.py CASE [SCALE]`, run by
-`apart.run_apart` on a desktop of its own. The keys are Windows' own messages, as a keyboard's are.
-What it sees it prints, one line of JSON at the end.
+`apart.run_apart` on a desktop of its own: on any other it ends before it shows anything. The keys
+are Windows' own messages, as a keyboard's are. What it sees it prints, one line of JSON at the end.
 
 **No case may paste or copy**: the clipboard of a desktop is that of the user (`clipboard_apart.py`
-is for that), so Tk's own is taken away here."""
+is for that). So both ways to it are taken away here, toft's and Tk's own (`_no_clipboard`): a case
+that comes to one is ended."""
 
 from __future__ import annotations
 
@@ -19,9 +20,14 @@ from collections.abc import Callable, Iterator
 from ctypes import wintypes as w
 from typing import Any
 
+from apart import is_apart
+
 from toft.capture import clipboard, drawn, start
+from toft.capture.one import WAKE
 from toft.capture.thoughts import File
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
+from toft.session import Session
 
 KEYS = {"enter": 0x0D, "esc": 0x1B, "back": 0x08, "tab": 0x09, "space": 0x20}
 CTRL, ALT = 0x11, 0x12
@@ -32,11 +38,15 @@ type Until = Callable[[], object]
 
 
 def _never(*_: Any, **__: Any) -> Any:
-    raise AssertionError("the clipboard is the user's")
+    print("the clipboard is the user's", flush=True)
+    os._exit(4)
 
 
-clipboard.read = tk.Misc.clipboard_get = tk.Misc.clipboard_append = _never  # type: ignore
-tk.Misc.clipboard_clear = _never  # type: ignore
+def _no_clipboard(root: tk.Tk) -> None:
+    """Tk's Ctrl+C, Ctrl+X and Ctrl+V are bindings that call these two commands of Tcl's."""
+    clipboard.read = _never  # type: ignore[assignment]
+    root.tk.createcommand("clipboard", _never)
+    root.tk.createcommand("selection", _never)
 
 
 class Hand:
@@ -125,6 +135,12 @@ class Hand:
         return cut
 
 
+def comes_to_the_clipboard(hand: Hand) -> Iterator[Until]:
+    """By a word that Tk's own has not: that would say so, and touch nothing."""
+    yield lambda: True
+    hand.root.tk.call(sys.argv[3], "no-such-word")
+
+
 def types_and_saves(hand: Hand) -> Iterator[Until]:
     """Vietnamese as UniKey types it, another level, capture, Undo, and Esc."""
     hand.type("Hỏi Anna về tie")
@@ -210,6 +226,65 @@ def pressed_again(hand: Hand) -> Iterator[Until]:
     hand.press("esc")
 
 
+def asked_for_another_level(hand: Hand) -> Iterator[Until]:
+    """A second one started for a level: it goes there while nothing is typed; else it says so."""
+
+    def second(level: str) -> subprocess.Popen[bytes]:
+        command = [sys.executable, "-m", "toft.capture", "--tenant", level]
+        return subprocess.Popen(command, stdin=subprocess.DEVNULL)
+
+    yield lambda: hand.words()[1] != "Personal"
+    first = second("personal")
+    yield lambda: first.poll() is not None and hand.words()[1] == "Personal"
+    hand.type("One")
+    yield lambda: hand.box == "One"
+    then = second("acme")
+    yield lambda: then.poll() is not None and hand.says("You asked for acme since")
+    hand.saw |= {"level": hand.words()[1], "button": hand.says("Take it to acme Alt 2")}
+    hand.press("alt+2")
+    yield lambda: hand.words()[1] == "acme" and not hand.says("You asked for acme")
+    hand.press("esc")
+
+
+def closed_as_it_is_drawn(hand: Hand) -> Iterator[Until]:
+    """Before Tk's own loop: `main` presses Esc then."""
+    yield lambda: False
+
+
+def pressed_as_it_ends(hand: Hand) -> Iterator[Until]:
+    """Its key comes after Esc, and before the answer after which it would end."""
+    hand.type("One")
+    yield lambda: hand.box == "One"
+    began = hand.screen.appeared
+
+    def at_once() -> None:
+        hand.screen.window.close()
+        with Session("acme", record=False) as session:
+            while not session.read("artifacts.drafts", save="inbox.capture").report["drafts"]:
+                time.sleep(0.05)  # else the one who writes it never gets its turn
+        (toft_home() / WAKE).write_bytes(b"{}")
+
+    hand.root.after(0, at_once)
+    yield lambda: hand.screen.appeared > began and hand.is_there()
+    hand.saw["box"] = hand.box
+    hand.press("esc")
+
+
+def other_keys(hand: Hand) -> Iterator[Until]:
+    """AltGr is Ctrl and Alt: with it a letter is typed. And Emacs' keys, which Tk has in a box."""
+    hand.type("One")
+    yield lambda: hand.box == "One"
+    hand.press("ctrl+alt+l")  # ł in Poland
+    hand.press("ctrl+alt+1")
+    hand.saw["with AltGr"] = [hand.screen.window.thought.picked, hand.words()[1]]
+    hand.root.tk.call(hand.screen._box, "mark", "set", "insert", "1.0")
+    hand.press("ctrl+k")
+    hand.press("ctrl+d")
+    hand.saw["box"] = hand.box
+    yield lambda: not hand.root.attributes("-topmost")  # it has the front, and is over nothing else
+    hand.press("esc")
+
+
 def says_its_own_error(hand: Hand) -> Iterator[Until]:
     def breaks() -> None:
         raise KeyError("what was typed")
@@ -219,6 +294,16 @@ def says_its_own_error(hand: Hand) -> Iterator[Until]:
     hand.root.after(0, breaks)
     yield lambda: hand.says("toft failed: KeyError")
     hand.saw["words"] = hand.words()
+
+    def refuses() -> None:
+        raise HandlerError(ErrorCategory.RESOURCE, "DISK_FULL", "the disk is full", "Free some.")
+
+    # an answer that fails is not the last one that is looked for
+    hand.screen.window._asks(lambda: None, lambda _: refuses(), None)
+    yield lambda: hand.says("DISK_FULL") and hand.says("How to fix: Free some.")
+    hand.press("ctrl+enter")
+    yield lambda: hand.says("Saved to acme’s Inbox")
+    hand.type("Two")
     hand.press("esc")
 
 
@@ -295,26 +380,32 @@ def shows_all(hand: Hand) -> Iterator[Until]:
 
 
 def main(case: str, scale: float | None) -> None:
-    hands: list[Hand] = []
+    does, hands = globals()[case], []
     steps: Iterator[Until] | None = None
+
+    def in_vain() -> None:
+        hand, frame = hands[0], getattr(steps, "gi_frame", None)
+        at = f"at line {frame.f_lineno}" if frame else "for its end"
+        print("waited in vain", at, "of", case, hand.root.geometry(), hand.screen.scale)
+        print("it says:", hand.words(), repr(hand.box), flush=True)
+        os._exit(3)
 
     def step(until: Until | None = None, by: float = 0.0) -> None:
         hand = hands[0]
         if until is not None and not until():
             if time.monotonic() > by:
-                frame = getattr(steps, "gi_frame", None)
-                at = f"at line {frame.f_lineno}" if frame else "at its start"
-                print("waited in vain", at, "of", case, hand.root.geometry(), hand.screen.scale)
-                print("it says:", hand.words(), repr(hand.box), flush=True)
-                os._exit(3)
+                in_vain()
             # Tk draws when nothing else is due: a look every 10 ms alone keeps a slow computer
             # from ever doing it
             hand.root.after_idle(hand.root.after, 10, step, until, by)
         elif (until := next(steps, None)) is not None:
             hand.root.after(1, step, until, time.monotonic() + STEP_S)
+        else:
+            hand.root.after(int(2 * STEP_S * 1000), in_vain)
 
     class Held(drawn.Drawn):
         def __init__(self, root: tk.Tk) -> None:
+            _no_clipboard(root)
             super().__init__(root, scale)
             self.appeared = 0
 
@@ -324,7 +415,9 @@ def main(case: str, scale: float | None) -> None:
             self.appeared += 1
             if steps is None:
                 hands.append(Hand(self))
-                steps = globals()[case](hands[0])
+                steps = does(hands[0])
+                if does is closed_as_it_is_drawn:
+                    self.root.after(0, self.window.close)
                 self.root.after(1, step, hands[0].is_there, time.monotonic() + STEP_S)
 
     drawn.Drawn = Held  # type: ignore[misc]
@@ -333,4 +426,5 @@ def main(case: str, scale: float | None) -> None:
 
 
 if __name__ == "__main__":
+    assert is_apart(), "this desktop is the user's"
     main(sys.argv[1], float(sys.argv[2]) if len(sys.argv) > 2 else None)

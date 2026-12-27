@@ -77,10 +77,3 @@ def let_to_front(process: int) -> None:
     """Let another process take the front, which this one may as its key was just pressed."""
     if IS_WINDOWS:
         _user32().AllowSetForegroundWindow(process)
-
-
-def say(title: str, text: str) -> None:
-    """Say something where there is no terminal and no window of Tk's: in the system's own box."""
-    if IS_WINDOWS:
-        icon_and_front = 0x10 | 0x10000  # MB_ICONERROR | MB_SETFOREGROUND
-        ctypes.WinDLL("user32").MessageBoxW(None, text, title, icon_and_front)

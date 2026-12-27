@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from importlib import import_module
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ from toft.capture import shortcut
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import last_worked, toft_home
 
-cli_main = sys.modules["toft.cli.main"]  # the package has the function of that name
+cli_main = import_module("toft.cli.main")  # the package has the function of that name
 EVERY = modules.MODULES  # the tests beside these run without the plugins
 
 

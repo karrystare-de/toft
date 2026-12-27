@@ -623,6 +623,68 @@ def test_with_nothing_in_it_it_begins_where_a_new_one_would(desk):
     assert desk.view.level == NORTHWIND
 
 
+def test_the_level_that_a_second_start_names_is_where_it_goes(desk):
+    desk.window.pressed_again(NORTHWIND, desk.toft.levels(), is_asked=True)
+    assert (desk.view.level, desk.view.asked) == (NORTHWIND, None)
+    desk.type("Call Anna")
+    desk.window.save()
+    desk.window.pressed_again(ACME, desk.toft.levels(), is_asked=True)  # while that is saved
+    assert desk.view.level == ACME
+    desk.answer()
+    assert [level for level, _ in desk.toft.captured] == ["northwind"]
+    assert (desk.view.level, desk.view.saved) == (ACME, None)
+    assert desk.view.told == "Saved to northwind’s Inbox: Note: Call Anna" and desk.view.can_undo
+    desk.wait(60_000)
+    assert desk.screen.visible  # its reader pressed the key to type the next one
+    saved(desk, "Call Bo")
+    assert desk.view.saved.said == "Saved to acme’s Inbox"
+
+
+def test_a_text_that_is_typed_stays_where_it_is_and_the_window_says_so(desk):
+    desk.type("Call Anna")
+    desk.window.pressed_again(NORTHWIND, desk.toft.levels(), is_asked=True)
+    said = "This still goes to acme. You asked for northwind since."
+    assert (desk.view.level, desk.view.asked) == (ACME, (said, NORTHWIND))
+    desk.type("Call Anna on Monday")
+    assert desk.view.asked is not None
+    desk.window.pick_number(3)
+    assert (desk.view.level, desk.view.asked) == (NORTHWIND, None)
+    desk.window.save()
+    desk.answer()
+    assert [level for level, _ in desk.toft.captured] == ["northwind"]
+
+
+@pytest.mark.parametrize("does", ["captured", "its own level is picked", "asked for again"])
+def test_that_is_said_until_it_is_settled(desk, does):
+    desk.type("Call Anna")
+    desk.window.pressed_again(NORTHWIND, desk.toft.levels(), is_asked=True)
+    if does == "captured":
+        desk.window.save()
+        desk.type("The next one")
+    elif does == "its own level is picked":
+        desk.window.pick_number(2)
+    else:
+        desk.window.pressed_again(ACME, desk.toft.levels(), is_asked=True)
+    assert (desk.view.level, desk.view.asked) == (ACME, None)
+
+
+@pytest.mark.parametrize("text", ["", "Call Anna"])
+def test_an_archived_level_that_a_second_start_names_is_refused(desk, text):
+    desk.type(text)
+    desk.window.pressed_again(OLDCO, desk.toft.levels(), is_asked=True)
+    assert desk.view.refused.code == "TENANT_ARCHIVED"
+    assert desk.view.level == (ACME if text else OLDCO)  # as a window that begins there
+
+
+def test_what_was_typed_and_emptied_leaves_no_draft_where_it_was(desk):
+    desk.type("Call Anna")
+    desk.wait(1100)
+    desk.type("")
+    desk.window.pressed_again(NORTHWIND, desk.toft.levels())
+    desk.wait(1100)
+    assert (desk.view.level, desk.toft.texts("acme")) == (NORTHWIND, [])
+
+
 def test_a_press_while_it_finishes_out_of_sight_shows_it_again(desk):
     desk.type("Call Anna")
     desk.window.close()

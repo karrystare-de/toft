@@ -117,6 +117,7 @@ class View:
     kind: Kind
     hint: str
     saved: Saved | None = None  # in place of all that follows
+    asked: tuple[str, Level] | None = None  # a level that a second start named, and what it says
     refused: Why | None = None  # a level that was picked
     file: File | None = None
     file_says: str = ""
@@ -194,6 +195,8 @@ class Window:
         self._unsaid: tuple[str, ...] = ()  # what to tell of one, once the next is saved too
         self._back: tuple[_Item, Captured] | None = None  # what Undo takes back
         self._refused = archived(level, None) if level.archived else None
+        self._asked: Level | None = None  # the level that a second start was to begin in
+        self._is_for_next = False  # its key was pressed since the last one was sent
         self._wrong: Why | None = None
         self._line = Line()
         self._came: Came | None = None
@@ -274,6 +277,7 @@ class Window:
         self._line, self._came = Line(), None
         self._warned = False
         self._refused, self._wrong, item.refused = None, item.refused, None
+        self._asked = None
         self._screen.write(item.thought.text)
         self._read()
         if not item.is_kept:
@@ -374,6 +378,7 @@ class Window:
         """Save to `level` from now on. What is typed goes along; nothing goes to one that is
         archived, and the level that showed stays."""
         self._leave_saved()
+        self._asked = None
         item = self._box
         if level.archived:
             self._refused = archived(level, None if self.level.archived else self.level)
@@ -527,7 +532,7 @@ class Window:
         if self._wrong is not None:
             self._draw()
             return
-        self._sent_at, self._back = now, None
+        self._sent_at, self._back, self._is_for_next = now, None, False
         item.state, item.confirm, item.is_out = "sent", confirm, True
         self._others.insert(0, item)
         self._put_in(_Item(level))
@@ -603,7 +608,8 @@ class Window:
         saved, self._unsaid = replace(saved, warnings=(*self._unsaid, *saved.warnings)), ()
         self._told = " ".join((f"{saved.said}{': ' if saved.what else ''}{saved.what}",
                                *saved.warnings))  # fmt: skip
-        self._saved = saved if self.thought.is_empty else None  # else the next one is being typed
+        # large, and then it closes: but for one who is at the next one by now
+        self._saved = saved if self.thought.is_empty and not self._is_for_next else None
         self._clock()
         self._draw()
         self._end_if_done()
@@ -753,15 +759,26 @@ class Window:
         ):
             self._screen.end()
 
-    def pressed_again(self, level: Level, levels: Sequence[Level]) -> None:
+    def pressed_again(
+        self, level: Level, levels: Sequence[Level], *, is_asked: bool = False
+    ) -> None:
         """Its key was pressed while it is open: it comes to the front, ready to type. With nothing
-        in it, it begins in `level`, as a new one would."""
+        in it, it begins in `level`, as a new one would. What is typed stays, and where it goes:
+        when `is_asked`, as that start named the level, the window says so."""
         self._levels = tuple(levels)
         self._leave_saved()
         self._hidden = self._lets_go = self._warned = False
-        if self.thought.is_empty and not self._of("sent"):
-            self._box.level = level
+        self._is_for_next = True
+        if self.thought.is_empty and (is_asked or not self._of("sent")):
+            if level.name == self.level.name:
+                self._box.level = level
+            else:
+                self._put_in(_Item(level))
             self._refused = archived(level, None) if level.archived else None
+        elif is_asked and level.archived:
+            self._refused = archived(level, None if self.level.archived else self.level)
+        elif is_asked:
+            self._asked = level
         self._screen.appear()
         self._take_up_left()
         self._draw()
@@ -785,6 +802,7 @@ class Window:
             kind=kind,
             hint=OF_KIND[kind].hint,
             saved=saved,
+            asked=self._of_asked(),
             refused=self._refused,
             file=thought.file,
             file_says=_file_says(thought.file),
@@ -809,6 +827,12 @@ class Window:
         if self._of("sent"):
             return "The one before is still being saved."
         return self._told
+
+    def _of_asked(self) -> tuple[str, Level] | None:
+        asked, now = self._asked, self.level
+        if asked is None or asked.name == now.name or self.thought.is_empty:
+            return None
+        return f"This still goes to {now.label}. You asked for {asked.label} since.", asked
 
     def _soon(self, saved: Saved) -> str:
         if self._of("back"):

@@ -245,6 +245,8 @@ class Worker:
 
     def stop(self, wait_s: float) -> None:
         """Do what was asked so far, close the sessions, and end; wait for that a while."""
+        if self._thread.ident is None:  # it never started
+            return
         self._asked.put(None)
         self._thread.join(wait_s)
 

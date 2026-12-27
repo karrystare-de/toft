@@ -1,9 +1,12 @@
 """Runs a Python script on Windows where nobody sees it: on a desktop of its own, which gets no key
-of the one who works at this computer and takes none of his. Windows are drawn there as anywhere.
+of the one who works at this computer and takes none of theirs. Windows are drawn there as anywhere.
 
 With `own_clipboard` it is a window station of its own too: that has a clipboard of its own, but no
 window can show there. **Whatever touches the clipboard runs so**: on a desktop alone it is the
-user's."""
+user's.
+
+A script that shows or takes anything asks `is_apart` first: so it does nothing when somebody runs
+it by itself."""
 
 from __future__ import annotations
 
@@ -15,6 +18,7 @@ import tempfile
 from pathlib import Path
 
 ALL_OF_STATION, ALL_OF_DESKTOP = 0x000F037F, 0x000F01FF
+DESKTOP = "toft-test-"  # and the process that made it
 NO_CONSOLE, OWN_OUTPUT = 0x08000000, 0x100  # CREATE_NO_WINDOW, STARTF_USESTDHANDLES
 
 
@@ -32,6 +36,21 @@ def run_apart(
     assert ran.returncode in (0, 1), ran.stderr
     code, _, wrote = ran.stdout.partition("\n")
     return (None if code == "None" else int(code)), wrote
+
+
+def is_apart() -> bool:
+    """Whether this process is on a desktop that a test made: not on the user's, where Windows has
+    `Default`."""
+    from ctypes import wintypes as w
+
+    user32, name = ctypes.WinDLL("user32"), ctypes.create_unicode_buffer(256)
+    user32.GetThreadDesktop.argtypes, user32.GetThreadDesktop.restype = [w.DWORD], w.HANDLE
+    user32.GetUserObjectInformationW.argtypes = [
+        w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD, w.LPVOID,
+    ]  # fmt: skip
+    desktop = user32.GetThreadDesktop(ctypes.WinDLL("kernel32").GetCurrentThreadId())
+    user32.GetUserObjectInformationW(desktop, 2, name, ctypes.sizeof(name), None)
+    return name.value.startswith(DESKTOP)
 
 
 def _main(where: str, seconds: float, command: list[str]) -> None:
@@ -72,7 +91,7 @@ def _main(where: str, seconds: float, command: list[str]) -> None:
         must(user32.SetProcessWindowStation(station))
     name = ctypes.create_unicode_buffer(256)
     must(user32.GetUserObjectInformationW(station, 2, name, ctypes.sizeof(name), None))
-    desktop = f"toft-test-{os.getpid()}"
+    desktop = f"{DESKTOP}{os.getpid()}"
     must(user32.CreateDesktopW(desktop, None, None, 0, ALL_OF_DESKTOP, None))
 
     import msvcrt

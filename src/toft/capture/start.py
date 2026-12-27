@@ -5,16 +5,19 @@ from __future__ import annotations
 
 import contextlib
 import os
-import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from toft.capture import one, windows
 from toft.capture.levels import first_level, levels_of, why
 from toft.capture.window import Window
 from toft.capture.work import Home, Worker, bug
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.tenant import HOME_VARIABLE, toft_home
+
+if TYPE_CHECKING:
+    from toft.capture.drawn import Drawn
 
 SOON_MS, IDLE_MS = 10, 150  # between two looks at what is done: while something is, and else
 END_S = 10.0  # for toft to close its catalogs
@@ -26,12 +29,28 @@ def no_window(why: str) -> HandlerError:
     return HandlerError(ErrorCategory.UNSUPPORTED, "NO_WINDOW", why, HINT)
 
 
+def run_for(home: str | None, asked: str | None = None) -> bool:
+    """`run`, as a shortcut asks for it, which names its home. One that is gone was moved: with no
+    level in it, it would be taken for a new one."""
+    if home is not None:
+        if not Path(home).is_dir():
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "TOFT_HOME_NOT_FOUND",
+                "the folder that this shortcut keeps your captures in is not there",
+                "If it is on a drive, connect that. If you moved it, make the shortcut again: toft "
+                "capture --shortcut",
+            )
+        os.environ[HOME_VARIABLE] = home
+    return run(toft_home(), asked)
+
+
 def run(home: Path, asked: str | None = None) -> bool:
     """Show the window of `home`, and return once it is closed (True); at once when one is open
-    already, which comes to the front (False). Raises HandlerError when there is no level, or no
-    screen."""
+    already, which comes to the front (False), and goes to the level that was `asked` for. Raises
+    HandlerError when there is no level, or no screen."""
     first_level(home, levels_of(home), asked)  # a wrong one is said where it was typed
-    alone = one.take(home)
+    alone = one.take(home, asked)
     if alone is None:
         return False
     try:
@@ -55,11 +74,12 @@ def _show(home: Path, asked: str | None, alone: one.One) -> None:
         raise no_window("there is no screen here to show a window on") from exc
     toft = Home(home)
     worker = Worker(toft, close=toft.close)
-    looks = _Looks(root, lambda: _look(worker, alone, lambda: window.pressed_again(*fresh())))
+    looks = _Looks(root, lambda: _look(worker, alone, again))
 
-    def fresh() -> tuple[Any, Any]:
+    def again(press: one.Press) -> None:
         levels = levels_of(home)
-        return first_level(home, levels), levels
+        there = next((level for level in levels if level.name == press.level), None)
+        window.pressed_again(there or first_level(home, levels), levels, is_asked=bool(there))
 
     def asks(*given: Any) -> None:
         worker.ask(*given)
@@ -75,17 +95,20 @@ def _show(home: Path, asked: str | None, alone: one.One) -> None:
         root.report_callback_exception = lambda _, exc, __: _failed(window, exc)
         screen.appear()
         root.update()
-        worker.start()
-        looks.soon()
-        _run_until_closed(root, window)
+        if not screen.is_over:  # it was closed as it was drawn, and nothing was typed
+            worker.start()
+            looks.soon()
+        _run_until_closed(screen, window)
     finally:
         with contextlib.suppress(tk.TclError):
             root.destroy()
+        alone.end()  # all is kept by now: the next one needn't wait for the catalogs to close
         worker.stop(END_S)
 
 
-def _run_until_closed(root: Any, window: Window) -> None:
-    while True:
+def _run_until_closed(screen: Drawn, window: Window) -> None:
+    root = screen.root
+    while not screen.is_over:  # Tk forgets that it was told so before it began
         try:
             root.mainloop()
             return
@@ -93,12 +116,13 @@ def _run_until_closed(root: Any, window: Window) -> None:
             root.after(0, window.close)
 
 
-def _look(worker: Worker, alone: one.One, again: Callable[[], None]) -> bool:
-    """Tell the window what is new; whether more is on its way."""
+def _look(worker: Worker, alone: one.One, again: Callable[[one.Press], None]) -> bool:
+    """Tell the window what is new; whether more is on its way. Another press comes first: the
+    answers may end the window, which that press was told is in front."""
     is_busy = worker.is_busy
+    if (press := alone.pressed_again()) is not None:
+        again(press)
     worker.answers()
-    if alone.pressed_again():
-        again()
     return is_busy
 
 
@@ -133,32 +157,3 @@ def _failed(window: Window, exc: BaseException) -> None:
         window.cant_take(why(exc))
     else:
         window.cant_take(bug(exc))
-
-
-def main(argv: list[str]) -> int:
-    """`python -m toft.capture [--home HOME] [--tenant NAME]`, which the shortcut starts with no
-    terminal: what is wrong is said in a box of the system's then."""
-    has_terminal = sys.stderr is not None
-    for name in ("stdout", "stderr"):
-        if getattr(sys, name) is None:  # pythonw has none
-            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115
-    import argparse
-
-    parser = argparse.ArgumentParser(prog="python -m toft.capture", description=__doc__)
-    parser.add_argument("--home", help="the TOFT_HOME to capture to")
-    parser.add_argument("--tenant", help="the level to begin in")
-    given = parser.parse_args(argv)
-    if given.home:
-        os.environ["TOFT_HOME"] = given.home
-    from toft.core.tenant import toft_home
-
-    try:
-        run(toft_home(), given.tenant)
-    except HandlerError as exc:
-        said = f"{exc.code}: {exc.message}\n{exc.hint or ''}".strip()
-        if has_terminal:
-            print(said, file=sys.stderr)
-        else:
-            windows.say("toft: Quick capture", said)
-        return 1
-    return 0
