@@ -186,6 +186,13 @@ describe('Read these rows', () => {
     expect(runs(page).map(({ sql }) => onlyOf(sql, 'duckdb'))).toEqual([OLDER])
     expect(notice.value?.hint).not.toContain('did not run')
   })
+  it('says over the rows which version of each table they are of', async () => {
+    const read = 'sales.orders@3 (the newest then), sales.orders@2'
+    const page = await show(server(null, { more: { [`${AT}/cursors/C`]: { ...QUERIES.rows.opened, read } } }), '?tab=history')
+    await page.click(page.all('.versions button')[0] as HTMLElement)
+    await later(300)
+    expect(page.the('section[aria-label=Rows] .row', 'from').textContent).toMatch(/ read \d\d:\d\d:\d\d: sales\.orders@3 \(the newest then\), sales\.orders@2/)
+  })
   it('shows them in an archived tenant, whose box is always empty', async () => {
     const archived = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
     const page = await show(server(null, { more: { '/api/start': archived } }), '?tab=history')
@@ -256,6 +263,20 @@ describe('Query them', () => {
     await page.click(page.button('Query them'))
     expect(page.the('.error', 'CONTRACT_REPLACED').textContent).toContain('Check it again.')
     expect(window.location.pathname).toContain('/lakes/')
+  })
+  it('asks for the contract at once when it is another by now, so that no old rule stands there', async () => {
+    let now: Table = CHECKED
+    const at = pathOf(CHECKED.table)
+    const page = await contract(ran('2:2'), CHECKED, {
+      [at]: () => now, [`${at}/rule`]: refused(409, 'CONTRACT_REPLACED', 'the contract is another by now', 'Look at its rules.'),
+    })
+    const another: Rule = { place: 1, type: 'not_null', name: null, level: 'error', holds: 'ship_to is never null', to: null }
+    now = { ...CHECKED, contract: { ...CHECKED.contract, checked_as: 'another', rules: [another] } }
+    await page.click(page.button('Query them'))
+    await settled()
+    expect(page.all('.rules tbody tr').map((row) => row.textContent)).toEqual([expect.stringContaining('ship_to')])
+    expect(offered(page)).toEqual([false])
+    expect(page.the('.error', 'CONTRACT_REPLACED').textContent).toContain('Look at its rules.')
   })
   it('takes nobody away who went elsewhere while it was written', async () => {
     let answer: (said: unknown) => void = () => undefined

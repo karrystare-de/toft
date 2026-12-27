@@ -16,6 +16,7 @@ import duckdb
 import pytest
 
 from toft.core.errors import ErrorCategory
+from toft.dispatch import HISTORY_TEXT_MAX
 from toft_dataset.types.delta import tables
 
 from .conftest import error, lake_folder, ok, orders, with_ids, write
@@ -62,6 +63,42 @@ def test_the_report_says_which_versions_were_read(lakes):
     assert ok(sql(lakes, "SELECT 1")).report["versions"] == newest
     written = ok(sql(lakes, 'SELECT 1 FROM "SALES"."Orders@01"')).report["versions"]
     assert written == newest | {"sales.orders@1": 1}
+
+
+def test_the_report_and_the_run_say_what_the_statement_read(lakes):
+    """`sales.orders` is another version tomorrow, and the statement doesn't say which it was."""
+
+    def run_of(res) -> dict:
+        return dict(ok(lakes.dispatch("runs.show", run_id=res.run_id)).report["result"]["report"])
+
+    query = 'SELECT id FROM Sales."orders@01" EXCEPT SELECT id FROM sales.ORDERS'
+    res = ok(sql(lakes, query))
+    assert res.report["read"] == "sales.orders@2 (the newest then), sales.orders@1"
+    assert run_of(res) == {"read": res.report["read"]}
+    for query, read in (
+        ("SELECT 1", None),
+        ("WITH orders AS (SELECT 1 AS id) SELECT * FROM orders", None),
+        ("SELECT 1 FROM crm.customer, crm.customer c", "crm.customer@0 (the newest then)"),
+        ('FROM sales."orders@2"', "sales.orders@2"),
+    ):
+        assert ok(sql(lakes, query)).report.get("read") == read, query
+
+
+def test_an_open_cursor_says_what_it_reads(lakes):
+    opened = ok(lakes.dispatch("dataset.fetch_many", sql="SELECT id FROM sales.orders", size=1))
+    assert opened.report["done"] is False
+    assert opened.report["read"] == "sales.orders@2 (the newest then)"
+    ok(write(lakes, "sales.orders", with_ids(1), mode="overwrite"))
+    assert ok(lakes.close_cursor(opened.run_id)).report["read"] == opened.report["read"]
+
+
+def test_what_was_read_is_never_too_long_for_a_run_s_history(lakes):
+    names = [f"sales.a_table_with_a_long_name_{n}" for n in range(12)]
+    for name in names:
+        ok(write(lakes, name, with_ids(1)))
+    read = ok(sql(lakes, f"SELECT 1 FROM {', '.join(names)}")).report["read"]
+    assert len(read) <= HISTORY_TEXT_MAX
+    assert read.startswith(f"{names[0]}@0 (the newest then), ") and read.endswith("and 9 more")
 
 
 def test_what_two_versions_differ_in(lakes):

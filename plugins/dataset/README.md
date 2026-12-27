@@ -320,6 +320,9 @@ In `cmd` the quotes inside are written `\"`: `--sql "select * from sales.\"order
   newest is never read in its place. `sales.orders@3` without the quotes, as `fetch-all` takes a
   table, is no SQL: it is refused, and the hint has the name to write. The report's `versions`
   has the version beside the newest ones: `{"sales.orders": 9, "sales.orders@3": 3}`.
+- **What it read is kept.** `read` in the report, also while a cursor is open, and on the run's page
+  names the tables of the statement with their versions, as `sales.orders` is another version
+  tomorrow: `sales.orders@9 (the newest then), sales.orders@3`.
 - **One look for one query.** A table's newest version is looked up once, however often the query
   reads it, and a write meanwhile changes nothing in its rows.
 

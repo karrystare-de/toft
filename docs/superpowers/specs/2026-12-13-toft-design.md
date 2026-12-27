@@ -4943,8 +4943,10 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
   sandbox runs DuckDB's built-in functions only; an unknown column points to
   `toft dataset show`. A sandbox refusal is `SQL_SANDBOX_REFUSED`
   (PERMISSION); anything but one `SELECT` is `READ_ONLY_SQL`.
-- **The report** is `versions`: each view's `alias.table` and the version it read. The rows
-  stream from DuckDB's Arrow reader in batches of the module's `fetch_size`; `max_rows`,
+- **The report** is `versions`: each view's `alias.table` and the version it read. `read` is a short
+  text of those the statement names, `sales.orders@2 (the newest then), sales.orders@1`: a level may
+  have a thousand tables, and run history keeps short texts only. An open cursor has the report as
+  well (`FetchHandler.reports_at_once`). The rows stream from DuckDB's Arrow reader in batches of the module's `fetch_size`; `max_rows`,
   `fetch_one` and a cursor work as for a table.
 - **A result may show the call's temp path.** `current_setting('temp_directory')` and
   `duckdb_settings()` are ordinary SELECTs, so a query can return the call's spill folder

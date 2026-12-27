@@ -1005,7 +1005,7 @@ it('an edit is compared with the latest text before it is saved, with no run', a
 // -- its rows -----------------------------------------------------------------------------------
 
 const CURSOR = `${AT}/cursors/C`
-const told = (state: string, more: Partial<Told> = {}): Told => ({ state, how: null, idle_s: 480, error: null, run_id: null, batches: 0, rows: 0, batch: null, ...more })
+const told = (state: string, more: Partial<Told> = {}): Told => ({ state, how: null, idle_s: 480, error: null, run_id: null, read: null, batches: 0, rows: 0, batch: null, ...more })
 /** A cursor on the server: what it says next is `now`. */
 function served(first: Told | Told[]) {
   const answers = Array.isArray(first) ? first : [first]

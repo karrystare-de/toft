@@ -209,6 +209,7 @@ def test_join_across_two_lakes(lakes):
     assert dict(out.report) == {
         "versions": {"crm.customer": 0, "sales.orders": 0},
         "strictest_lake": "crm",
+        "read": "crm.customer@0 (the newest then), sales.orders@0 (the newest then)",
     }
     assert out.classification == "confidential"
     quoted = ok(sql(lakes, 'SELECT count(*) AS n FROM "crm"."customer"')).value

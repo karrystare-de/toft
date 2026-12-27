@@ -153,6 +153,7 @@ const query = (rule: Rule) => aloneHere(async () => {
     if (!left) await carry(router, level, { sql: finds(table, rule, said), from: table, runs: false })
   } catch (error) {
     refuse(failureOf(error), `The statement for rule ${rule.place} was not written`)
+    emit('changed') // the table, its lake or its contract is another than what shows here
   }
 })
 const samples = computed(() => (verdicts.value ?? []).filter(({ passed, sample }) => !passed && sample.rows.length))

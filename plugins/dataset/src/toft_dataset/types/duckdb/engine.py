@@ -418,7 +418,8 @@ class Query:
     its latest version, on a sandboxed connection of its own that spills into `spill`; and over
     each older version that it names, a view "<alias>"."<table>@<N>". The version is a part of
     the name, so no statement can name one and read another. `versions` (each view's table
-    version) and `skipped` (TABLE_SKIPPED warnings) fill in as it opens."""
+    version), `read` (those the statement names) and `skipped` (TABLE_SKIPPED warnings) fill in
+    as it opens."""
 
     def __init__(
         self, sql: str, lakes: Sequence[VisibleLake], *, spill: ScopedPath, size: int
@@ -429,6 +430,8 @@ class Query:
         self.size = size
         # "alias.table", or "alias.table@N" where the statement names N: the version its view reads
         self.versions: dict[str, int] = {}
+        # those of `versions` that the statement names: a level may have a thousand tables
+        self.read: tuple[str, ...] = ()
         self.skipped: list[Issue] = []
         self._made: dict[str, tables.Whole] = {}  # what each view is registered as: its table
 
@@ -513,8 +516,7 @@ class Query:
         made: list[TableRef] = []
         found: list[Located] = []
         older: dict[str, Located] = {}
-        # a query is parsed once more only when it may name a version
-        read_by_name = tables_read(con, self.sql) if "@" in self.sql else []
+        read_by_name = tables_read(con, self.sql)
         for lake in self.lakes:
             names, skipped = scan(lake.root)
             found += [lake.table(name) for name in names]
@@ -533,6 +535,9 @@ class Query:
                 self.skipped.append(_skipped(table.ref, exc))
                 continue
             made.append(table.ref)
+        named = {f"{schema}.{name}".casefold() for schema, name in read_by_name}
+        named |= {f"{x.ref.name}@{x.ref.version}" for x in older.values()}  # written `orders@01`
+        self.read = tuple(name for name in sorted(self.versions) if name in named)
         return sorted(made, key=lambda ref: (ref.alias, ref.table))
 
     def _older(
