@@ -5,7 +5,7 @@ broken.
 
 **Blocked by:** 58 The editor's full QoL
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The editor" (Linking), "Artifacts (module `artifacts`)"
 
