@@ -75,8 +75,9 @@ export interface Ran {
 }
 /** `broken`: the rules that did not hold, as run history keeps them. */
 export interface Check extends Ran { broken: string | null }
-/** A write that the contract `contract_id` refused is told from one that failed another way. */
-export interface Write extends Check { refused: boolean; contract_id: string | null }
+/** A write that the contract `contract_id` refused is told from one that failed another way. `mode`:
+ * `append`, `merge` or `overwrite`; null for one that ended before that was kept. */
+export interface Write extends Check { refused: boolean; contract_id: string | null; mode: string | null }
 /** The last write of each table that was meant, by the table's id, or `named` by the name it was
  * asked with when it kept no id; and the last check of each contract at a version. */
 export interface Last { writes: Record<string, Write>; named: Record<string, Write>; checks: Record<string, Check> }

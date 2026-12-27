@@ -284,7 +284,7 @@ def test_the_last_write_of_a_table_is_told_by_the_tables_id_and_else_by_its_name
             checked = ran("C1@4.a", "R9", "RULE_FAILED", broken="2:6")
             return {"latest": [checked], "by_param": [], "since": None}
         assert params == {"key": "table_id", "param": "table", "dry_runs": False,
-                          "tell": ["contract_id", "broken"]}  # fmt: skip
+                          "tell": ["contract_id", "broken", "mode"]}  # fmt: skip
         return {
             "latest": [
                 ran("L/a", "R1", contract_id=None, broken=None),
@@ -766,7 +766,7 @@ def test_a_refused_write_is_known_though_the_lake_has_another_alias_since(page):
         ok(s.dispatch("storage.mark", scope="work/sales", alias="shop"))
     said = shown(page, "shop.orders")
     write = page.get(ACME + "lakes/last").json()["writes"][said["table_id"]]
-    assert (write["refused"], write["broken"]) == (True, "1:3")
+    assert (write["refused"], write["broken"], write["mode"]) == (True, "1:3", "append")
     assert write["contract_id"] == said["contract"]["id"]
 
 

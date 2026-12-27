@@ -5875,6 +5875,7 @@
           "handed_by": null,
           "contract_id": "01K00000000000000000000090",
           "broken": "1:1",
+          "mode": "append",
           "refused": true
         },
         "01K00000000000000000000077/orders": {
@@ -5888,6 +5889,7 @@
           "handed_by": null,
           "contract_id": "01K00000000000000000000089",
           "broken": null,
+          "mode": "append",
           "refused": false
         },
         "01K00000000000000000000077/odd": {
@@ -5901,6 +5903,7 @@
           "handed_by": null,
           "contract_id": null,
           "broken": null,
+          "mode": "append",
           "refused": false
         },
         "01K00000000000000000000077/loose": {
@@ -5914,6 +5917,7 @@
           "handed_by": null,
           "contract_id": null,
           "broken": null,
+          "mode": "append",
           "refused": false
         },
         "01K00000000000000000000077/checked": {
@@ -5927,6 +5931,7 @@
           "handed_by": null,
           "contract_id": null,
           "broken": null,
+          "mode": "append",
           "refused": false
         },
         "01K00000000000000000000077/returns": {
@@ -5940,6 +5945,7 @@
           "handed_by": null,
           "contract_id": null,
           "broken": null,
+          "mode": "append",
           "refused": false
         }
       },

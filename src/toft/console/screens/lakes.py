@@ -150,13 +150,14 @@ def facts(asked: Action) -> Report:
 
 def last(asked: Asked) -> Report:
     """How the last write that was meant went, by the table's id, and the last check of each
-    contract at a version of its table (`checked_as`). A write that kept no id is `named` by the
-    table it was asked for: it runs still, it failed before its rows were tested, or an older
-    toft made it. All are of the level's own history: personal's writes are in personal's, which
-    a tenant does not read."""
+    contract at a version of its table (`checked_as`). The `mode` of a write says whose rows its
+    test counted: its own alone where it was to replace the table. A write that kept no id is
+    `named` by the table it was asked for: it runs still, it failed before its rows were tested,
+    or an older toft made it. All are of the level's own history: personal's writes are in
+    personal's, which a tenant does not read."""
     wrote = asked.read(
         "runs.latest", operations=["dataset.write"], key="table_id", param="table",
-        dry_runs=False, tell=["contract_id", "broken"],
+        dry_runs=False, tell=["contract_id", "broken", "mode"],
     )  # fmt: skip
     checked = asked.read(
         "runs.latest", operations=["dataset.check"], key="checked_as", tell=["broken"]

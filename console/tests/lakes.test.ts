@@ -52,7 +52,7 @@ const rowsOf = (page: ShownPage, table: string) => page.all(`table[aria-label="$
 /** A write that the contract refused, after every version that the answers have. */
 const write = (more: Partial<Write> = {}): Write => ({
   run_id: 'W', operation: 'dataset.write', status: 'failed', started_at: '2030-12-22T14:30:00.000+00:00', finished_at: '2030-12-22T14:30:09.000+00:00',
-  opened_by: 'notebook', parent_operation: null, refused: true, contract_id: null, broken: '1:2', ...more,
+  opened_by: 'notebook', parent_operation: null, refused: true, contract_id: null, mode: 'append', broken: '1:2', ...more,
 })
 const lastOf = ({ table_id: id }: Table, one: Write): Last => ({ writes: { [id]: one }, named: {}, checks: {} })
 const NEVER: Last = { writes: {}, named: {}, checks: {} }
@@ -805,7 +805,8 @@ describe('the contract', () => {
     const last = (contract_id: string | null) => ({ [`${AT}/lakes/last`]: lastOf(ORDERS, write({ contract_id, broken: '1:7' })), [`${AT}/runs/W`]: said.broken.refused })
     let page = await show(ORDERS, last(ORDERS.contract.id ?? ''), '?tab=contract')
     expect(textOf(page.the('section', 'Trust'))).toContain('How to fix: Nothing was written. Check the table as it is now: toft dataset check sales.customers.') // and nothing of a report
-    expect([page.all('table[aria-label=Rules] th').map(textOf).at(-1), rowsOf(page, 'Rules')[0]]).toEqual(['The refused write', expect.stringMatching(/error7 violations$/)])
+    expect([page.all('table[aria-label=Rules] th').map(textOf).at(-1), rowsOf(page, 'Rules')[0]]).toEqual([`The write of version ${ORDERS.version}`, expect.stringMatching(/error7 violationskept$/)])
+    expect(page.all('table[aria-label=Rules] th').map(textOf).at(-2)).toBe('The refused write')
     close()
     page = await show(ORDERS, last('of other rules'), '?tab=contract')
     expect([page.all('table[aria-label=Rules] th').map(textOf).at(-1), rowsOf(page, 'Rules')[0]]).toEqual(['The last write', expect.stringMatching(/errorkept$/)])

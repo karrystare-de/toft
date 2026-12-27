@@ -9304,10 +9304,15 @@ kept with it, never a value.
     (`CONTRACT_REPLACED`). A `relationship` rule reads its other table as that is when the statement runs,
     as a check does, and the comment says so.
   - **None where it would find something else:** `row_count` and `columns` are about the table as a whole;
-    a rule that could not run counted nothing; the rows of a refused write are in no table, and the page
-    says so; a `sql` rule that has its rows by a name only a check gives them (`main.data`), or a text with
+    a rule that could not run counted nothing; a `sql` rule that has its rows by a name only a check gives them (`main.data`), or a text with
     a line end that the box would change, is `RULE_NOT_A_QUERY`. DuckDB reads each statement, over
     the views that a query has and no other, before the page gets it. Personal's table has none in a tenant.
+  - **After a refused write the page tells two counts apart.** That write was tested as it would have left
+    the table: an append or a merge with the rows that are there, which may break a contract that was set
+    after them, and a write that replaces the table by its own alone. So the count of the refused write
+    stands in a column of its own, beside what the last test of the newest version found, which has "Query
+    them" and is there after a reload too. Where nobody tested that version, the page says that a check
+    tells which of the rows are in the table, and only of the others that they were kept nowhere.
   - **It holds the rule's values,** which messages and run history leave out *(call)*. The page shows the
     rule beside it, and nothing runs by itself; a statement that its reader runs is kept in history as
     any other that they typed. A contract with what is a credential beyond doubt can't be set.

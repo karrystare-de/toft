@@ -882,9 +882,11 @@ address for good, stop the console and delete `console.json`.
   checked, whatever is written meanwhile; it does not run it. An `sql` rule that looks at the clock
   (`current_date`) finds what breaks it at the moment you run it. The statement has the rule's values in it,
   and once you run it run history keeps it, as any SQL you type. A rule about the table as a whole
-  (`row_count`, `columns`) has none, and neither have the rows of a refused write, which are in no
-  table. A table of personal's has none of these in a tenant, where a statement reads the tenant's own
-  lakes: open it in Personal.
+  (`row_count`, `columns`) has none. **The refused write** has a column of its own there: it counts the
+  rows as that write would have left them, for an append the table's own too. The column beside it says
+  how many of those are in the table, once a write or a check tested it, and has the button. A table of
+  personal's has none of these in a tenant, where a statement reads the tenant's own lakes: open it in
+  Personal.
 - **Pipelines** (screen 22) lists the level's pipelines, and personal's beside them, read-only in a
   tenant: the latest revision, how the last run went and the ones before it, and the tables each writes.
   What failed is first, and the newest of those stands above the list with why. The filter

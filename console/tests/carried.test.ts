@@ -266,13 +266,42 @@ describe('Query them', () => {
     await later(500)
     expect(window.location.pathname).toBe('/l/acme/tasks')
   })
-  it('is not for the rows of a refused write, which are in no table, nor for personal’s in a tenant', async () => {
-    const write = { ...Object.values(LAKES.last.writes)[0], status: 'failed', refused: true, contract_id: CHECKED.contract.id, broken: '2:2', started_at: '2031-01-01T00:00:00Z', finished_at: '2031-01-01T00:00:01Z', run_id: 'W' }
-    const page = await contract({ ...LAKES.last, checks: {}, writes: { [CHECKED.table_id]: write } })
-    expect(offered(page)).toEqual([false, false, false])
-    expect(page.the('.rules', 'The refused write').textContent).toContain('2 violations')
-    expect(page.text).toContain('The rows that broke a rule are in no table')
-    close()
+  describe('after a refused write', () => {
+    const refusedOne = (mode: string | null, checks: object = {}) => contract({
+      ...LAKES.last, checks,
+      writes: { [CHECKED.table_id]: { ...Object.values(LAKES.last.writes)[0], status: 'failed', refused: true, mode, contract_id: CHECKED.contract.id, broken: '2:17', started_at: '2031-01-01T00:00:00Z', finished_at: '2031-01-01T00:00:01Z', run_id: 'W' } },
+    })
+    const cells = (page: ShownPage) => page.all('.rules tbody tr').map((row) => [...row.querySelectorAll('td')].slice(4).map((cell) => cell.textContent?.replace(/Enter$/, '')))
+    const heads = (page: ShownPage) => page.all('.rules th').slice(4).map((head) => head.textContent)
+    it.each(['append', 'merge', null])('that was to be an %s, says of its count that rows of the table are in it, and offers the check that tells them', async (mode) => {
+      const page = await refusedOne(mode)
+      expect(heads(page)).toEqual(['The refused write', 'Last check'])
+      expect(cells(page)).toEqual([['kept', 'not checked yet'], ['17 violations', 'not checked yet'], ['kept', 'not checked yet']])
+      expect(page.text).toContain('The refused write was tested with the rows of version 0, as it would have left the table.')
+      expect(page.text).toContain('Which of the rows that broke a rule are in the table, nobody has checked: “Check now” says it. The others were kept nowhere: what wrote them has them.')
+      expect(page.text).not.toContain('in no table')
+    })
+    it('has those of the table after a check, also when the page starts anew', async () => {
+      const page = await refusedOne('append', ran('2:15').checks) // the check is older or newer than that write: it is of these rows
+      expect(heads(page)).toEqual(['The refused write', 'Last check'])
+      expect(cells(page)).toEqual([['kept', 'kept'], ['17 violations', '15 violationsQuery them'], ['kept', 'kept']])
+      expect(page.text).toContain('Those of version 0 that break a rule are counted beside it, and “Query them” finds them. The others were kept nowhere')
+      expect(page.text).toMatch(/Checked .* at version 0\. The rows that break a rule show here only right after a check\./)
+      await page.click(page.button('Query them'))
+      expect(await textIn(page)).toContain(LAKES.rule_query.sql)
+    })
+    it('says so where the check found none in the table: all of them are that write’s own', async () => {
+      const page = await refusedOne('append', ran('').checks)
+      expect(offered(page)).toEqual([false, false, false])
+      expect(page.text).toContain('Version 0 itself keeps every rule, so the rows that broke one are those that it brought. They were kept nowhere')
+    })
+    it('that was to replace the table, has its rows in no table', async () => {
+      const page = await refusedOne('overwrite', ran('2:15').checks)
+      expect(cells(page)[1]).toEqual(['17 violations', '15 violationsQuery them'])
+      expect(page.text).toContain('The refused write was to replace the table, so it was tested by its own rows alone. They are in no table, as nothing of it was kept: what wrote them has them.')
+    })
+  })
+  it('is not for personal’s in a tenant', async () => {
     expect(offered(await contract(ran('2:2'), { ...CHECKED, table: `personal:${CHECKED.table}`, level: 'personal' }))).toEqual([false, false, false])
   })
   it('says what its rows are where they are none of the table’s, and which table it reads as that is now', () => {
