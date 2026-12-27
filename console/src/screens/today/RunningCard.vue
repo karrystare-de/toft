@@ -5,11 +5,11 @@ import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusDot from '../../components/StatusDot.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { useKey } from '../../keys'
 import { pageIn, withQuery } from '../../levels'
 import { inRow } from '../../rows'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
 import { cancelRun } from '../runs/cancel'
 import CancelBox from '../runs/CancelBox.vue'
 import { usuallyTakes } from '../runs/usual'
@@ -51,7 +51,7 @@ useKey(() => 'stop', stop.press, stop)
       <div class="row tight">
         <StatusDot status="running" />
         <RouterLink class="grow plain strong" :to="pageIn(level, 'runs', run.run_id)">{{ called(run) }}</RouterLink>
-        <span class="muted small" :title="wholeMoment(run.started_at)">began {{ ago(run.started_at) }}</span>
+        <span class="muted small">began <TimeOf :at="run.started_at" /></span>
         <KeyButton v-if="run.can_cancel" in-row="stop" small :unavailable="cancelling === run.run_id ? 'It is being cancelled' : null" @press="asked = run.run_id">Cancel…<span class="hidden">: {{ called(run) }}</span></KeyButton>
       </div>
       <p v-if="said(run)" class="muted small">{{ said(run) }}</p>

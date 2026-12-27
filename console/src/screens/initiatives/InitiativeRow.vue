@@ -3,14 +3,13 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import LevelDot from '../../components/LevelDot.vue'
-import { near } from '../../days'
+import TimeOf from '../../components/TimeOf.vue'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
-import { midnight, wholeMoment } from '../../time'
 import { openIn } from '../artifacts/address'
 import DuePill from '../tasks/DuePill.vue'
 import { isPersonals, titleOf } from '../tasks/tasks'
-import { days, isEnded, type Line, movedWhen, nameOf, NAMES, tally } from './initiatives'
+import { days, isEnded, type Line, nameOf, NAMES, quietFor, tally } from './initiatives'
 
 const props = defineProps<{
   level: string; one: Line; today: string
@@ -25,7 +24,6 @@ const next = computed(() => {
   return title !== null && id !== null && status !== null ? { id, title, status, due } : null
 })
 const waits = computed(() => next.value?.status === 'waiting')
-const closed = computed(() => (props.one.closed_at ? near(midnight(new Date(props.one.closed_at)), props.today).replace(/^[a-z]/, (first) => first.toUpperCase()) : ''))
 </script>
 
 <template>
@@ -40,12 +38,12 @@ const closed = computed(() => (props.one.closed_at ? near(midnight(new Date(prop
     <div class="moved">
       <div class="choices-name bare">{{ ended ? NAMES[one.status] : 'Moved last' }}</div>
       <template v-if="ended">
-        <div class="when">{{ closed }}</div>
+        <div class="when"><TimeOf :at="one.closed_at" /></div>
         <div v-if="one.start" class="muted small">{{ days({ start: one.start, end: null }, today).replace(/,.*/, '') }}</div>
       </template>
       <template v-else>
-        <div class="when" :class="{ quiet: one.quiet }" :title="wholeMoment(one.moved_at)">{{ movedWhen(one) }}</div>
-        <div class="muted small">{{ visible(one.moved) }}</div>
+        <div class="when"><TimeOf :at="one.moved_at" /></div>
+        <div class="muted small"><template v-if="one.quiet"><b class="quiet">{{ quietFor(one) }}</b>: </template>{{ visible(one.moved) }}</div>
       </template>
     </div>
     <div class="next-of">

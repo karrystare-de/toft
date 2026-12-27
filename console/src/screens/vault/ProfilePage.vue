@@ -10,11 +10,13 @@ import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimeOf from '../../components/TimeOf.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
+import { timed } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { openNamed } from '../artifacts/address'
@@ -70,11 +72,11 @@ const head = computed((): { said: string; more: string } => {
   if (verdict.value?.look === 'running') return { said: 'Testing the connection.', more: 'It logs in and runs one trivial call.' }
   if (!last) return { said: 'Never tested.', more: 'A test logs in, runs one trivial call and reads no row.' }
   if (one.value?.changed) return { said: 'Changed since its last test.', more: 'Test it to see that it still answers.' }
-  const when = startedAt(last.started_at)
-  if (last.status !== 'success') return { said: 'It failed its last test.', more: `Tested ${when}.` }
+  const at = timed(last.started_at)
+  if (last.status !== 'success') return { said: 'It failed its last test.', more: `Tested ${at}.` }
   const took = last.finished_at ? (Date.parse(last.finished_at) - Date.parse(last.started_at)) / 1000 : null
   return {
-    said: `It answered ${when}.`,
+    said: `It answered ${at}.`,
     more: [
       { set: 'The login worked.', needs_none: 'It opened.' }[one.value?.secret as string],
       took === null ? undefined : `It took ${took < 10 ? took.toFixed(1) : Math.round(took)} s.`,
@@ -133,7 +135,7 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
       <p v-if="prod" class="vault-bar"><b>PRODUCTION</b> {{ one.archived_at || fixed ? `It was ${levelName}’s live system.` : `This is ${levelName}’s live system. Only a session opened in prod can use it.` }}</p>
       <div v-if="one.archived_at" class="vault-note">
         <span class="grow">
-          <b :title="wholeMoment(one.archived_at)">Archived {{ startedAt(one.archived_at) }}.</b> No call can use it, and its secret was deleted from the OS keyring.
+          <b>Archived <TimeOf :at="one.archived_at" />.</b> No call can use it, and its secret was deleted from the OS keyring.
           An archived profile can’t be brought back; its name is free, so you can add it again.
         </span>
         <KeyButton v-if="!fixed" act="add" :unavailable="cannotForm" @press="form = { like: one }">Add it again</KeyButton>
@@ -157,7 +159,7 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
       <section v-if="!one.archived_at && verdict" class="card vault-verdict" :class="`told-${verdict.look}`" aria-label="Its last test">
         <div class="row">
           <span class="pill" :class="`is-${verdict.look}`">{{ verdict.pill }}</span>
-          <span class="grow" role="status"><b>{{ head.said }}</b> {{ head.more }}</span>
+          <span class="grow" role="status"><b><TimedWords :text="head.said" /></b> <TimedWords :text="head.more" /></span>
           <KeyButton v-if="one.last_test" act="openRun" small @press="openRun">Open the run</KeyButton>
           <KeyButton v-if="!fixed" act="check" small look="main" :unavailable="testing ? 'It is being tested' : null" @press="test(one)">
             {{ testing ? 'Testing…' : prod ? 'Test in production…' : one.last_test ? 'Test again' : 'Test it' }}
@@ -198,14 +200,14 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
             <div class="card-head"><h2>Latest runs</h2></div>
             <ul v-if="page.runs.length" class="vault-list">
               <li v-for="run in page.runs" :key="run.run_id">
-                <span class="grow"><RouterLink class="mono" :to="pageIn(level(), 'runs', run.run_id)">{{ run.operation }}</RouterLink><span class="muted small under" :title="wholeMoment(run.started_at)">{{ startedAt(run.started_at) }}</span></span>
+                <span class="grow"><RouterLink class="mono" :to="pageIn(level(), 'runs', run.run_id)">{{ run.operation }}</RouterLink><TimeOf class="muted small under" :at="run.started_at" /></span>
                 <StatusPill :status="run.status" />
               </li>
             </ul>
             <p v-else class="card-foot muted small">None kept.</p>
           </section>
           <p class="muted small">
-            Added {{ startedAt(one.created_at) }}.<template v-if="one.updated_at !== one.created_at && !one.archived_at"> Changed {{ startedAt(one.updated_at) }}.</template>
+            Added <TimeOf :at="one.created_at" />.<template v-if="one.updated_at !== one.created_at && !one.archived_at"> Changed <TimeOf :at="one.updated_at" />.</template>
             Reading this page records no run.
           </p>
         </div>

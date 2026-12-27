@@ -1,5 +1,5 @@
 // How the numbers of a level are said.
-import { startedAt } from '../../time'
+import { when } from '../../time'
 import { heldBy, isUnread } from './numbers'
 import type { Held, Kind, Numbers } from './shapes'
 
@@ -18,7 +18,7 @@ const many = (n: number, one: string, more: string): string => `${number(n)} ${n
 export function lastActive(numbers: Numbers | null, name: string): string {
   const level = heldBy(numbers, name)
   if (!numbers || !level) return COMING
-  if (level.last_active) return startedAt(level.last_active)
+  if (level.last_active) return when(level.last_active)
   return isUnread(numbers.unread, name, 'runs') ? 'not known' : 'not yet'
 }
 

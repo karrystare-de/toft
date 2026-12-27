@@ -1,5 +1,5 @@
 // How the pages of the projects say what they show.
-import { ago } from '../../time'
+import { timed } from '../../time'
 import type { Call } from '../calls/calls'
 import { many, number } from '../lakes/words'
 import type { Git, GitLine, Place, Went } from './shapes'
@@ -31,7 +31,7 @@ export function gitOf({ branch, doing, changed, unseen }: Pick<GitLine | Git, 'b
 }
 export const outdatedOf = (packages: readonly unknown[]): string => (packages.length ? `${number(packages.length)} outdated` : 'none outdated')
 /** `2 outdated, asked 3 h ago`. */
-export const askedOf = (outdated: { asked_at: string; packages: readonly unknown[] }): string => `${outdatedOf(outdated.packages)}, asked ${ago(outdated.asked_at)}`
+export const askedOf = (outdated: { asked_at: string; packages: readonly unknown[] }): string => `${outdatedOf(outdated.packages)}, asked ${timed(outdated.asked_at)}`
 
 /** The words that are typed for a command, as a shell takes them: quotes keep a space in a word.
  * Null when a quote is not closed. */

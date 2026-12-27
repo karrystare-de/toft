@@ -50,7 +50,7 @@ address for good, stop the console and delete `console.json`.
 
 - **Levels.** The switcher has personal, every tenant, and Global. The page's address names the
   level (`/l/acme/runs`), and everything a page asks is asked of that level's session. A personal
-  artifact seen from a tenant says `personal, read-only`. Global shows counts, never a tenant's
+  artifact seen from a tenant says **Personal**, with a lock. Global shows counts, never a tenant's
   runs.
   - *Which one you are in* shows in its colour: on the square with its number, on its name, on the line
     under the header, and on the browser tab's icon, which is the tenant's first letter. The name
@@ -65,6 +65,9 @@ address for good, stop the console and delete `console.json`.
     screen you are on. The key of the level you are in goes to the screen's list.
   - *Archived tenants* stand under **More**, with the day they were archived. Their keys and Ctrl+K
     open them too, and the one you are in stands in the row.
+- **Times.** A moment is written one way on every page: `today 09:58`, `yesterday 17:52`, `24 Dec 06:30`,
+  and `24 Dec 2025` of another year. Rest the mouse on it for the whole of it, with its seconds. They stand
+  on the page of a run alone. The clock is your computer's.
 - **Ctrl+K**, on every page, opens any artifact, screen or other level by part of its name, any
   document by the words of its text, and any operation. What a name matches comes first; of the
   eight it shows, at least four are for texts that match, each with the words around them. When one
@@ -927,7 +930,7 @@ address for good, stop the console and delete `console.json`.
   tenant: the latest revision, how the last run went and the ones before it, and the tables each writes.
   What failed is first, and the newest of those stands above the list with why. The filter
   (`Alt`+`Q`) finds part of a name, a description, a table or a saved query. **Inputs** says what is
-  newer than the last good run read, as `Inputs newer: sales.orders, 09:02`, and **Inputs newer**
+  newer than the last good run read, as `Inputs newer: sales.orders, today 09:02`, and **Inputs newer**
   shows those alone. toft can't tell it of a database, an address or a file: the list says so, and the
   filter says how many it leaves out ([pipeline](../../../plugins/pipeline/README.md) has every case).
   Nothing is started.

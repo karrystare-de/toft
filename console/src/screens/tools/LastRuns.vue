@@ -7,12 +7,13 @@ import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusDot from '../../components/StatusDot.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
 import { labelOf, pageIn } from '../../levels'
 import { filteredBy } from '../../looking'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
+import { wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { cannotRerun, useRerun } from '../runs/again'
 import RerunRun from '../runs/RerunRun.vue'
@@ -39,7 +40,7 @@ followLost(runs, () => box.value?.querySelector('a')) // a newer one took its pl
     <h2>Its last runs</h2>
     <ul v-if="runs?.length" class="recent">
       <li v-for="run in runs" :key="run.run_id">
-        <span class="named"><StatusDot :status="run.status" /><RouterLink :to="pageIn(level, 'runs', run.run_id)" :title="wholeMoment(run.started_at)">{{ startedAt(run.started_at) }}</RouterLink></span>
+        <span class="named"><StatusDot :status="run.status" /><RouterLink :to="pageIn(level, 'runs', run.run_id)"><TimeOf :at="run.started_at" /></RouterLink></span>
         <span v-if="run.about" class="muted small">{{ visible(run.about) }}</span>
         <KeyButton
           alike look="link" small :label="`Change and run again: ${wholeMoment(run.started_at)}${run.about ? `, ${visible(run.about)}` : ''}`"

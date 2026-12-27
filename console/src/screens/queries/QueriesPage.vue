@@ -13,6 +13,7 @@ import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import MarkedText from '../../components/MarkedText.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { changeSaid } from '../../diff'
 import { useFilters } from '../../filters'
@@ -22,7 +23,6 @@ import { MOST, useSortedList } from '../../list'
 import { piecesOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import TagsCell from '../artifacts/TagsCell.vue'
 import { NEW, SCRATCH, typedNew, typedOf } from './keeper'
@@ -140,7 +140,7 @@ const unlisted = computed(() => (library.value?.drafts ?? []).filter(({ of, stat
               <template v-if="line.rev !== null">
                 <div class="row tight">
                   <span :title="changeSaid(line.added, line.removed) || undefined">rev {{ line.rev }}</span>
-                  <span class="muted small" :title="wholeMoment(line.updated)">{{ startedAt(line.updated) }}</span>
+                  <TimeOf class="muted small" :at="line.updated" />
                 </div>
                 <code v-if="line.changed" class="clamped">{{ line.added ? '+' : '−' }} {{ visible(line.changed) }}</code>
               </template>

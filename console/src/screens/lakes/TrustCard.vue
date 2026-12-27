@@ -8,11 +8,12 @@ import { besidesReport } from '../../brokenrows'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import { ACTS } from '../../acts'
+import TimedWords from '../../components/TimedWords.vue'
 import { ariaKeys, useKey } from '../../keys'
 import { pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { startedAt } from '../../time'
+import { timed } from '../../time'
 import { madeBy } from '../runs/filters'
 import type { Run } from '../runs/shapes'
 import type { Table } from './shapes'
@@ -44,7 +45,7 @@ function named(went: Went[]): string {
 }
 const brokenBy = (runs: boolean) => named((tested.value?.broken ?? []).filter(({ violations }) => (violations !== null) === runs))
 const when = computed(() => (tested.value?.by === 'check'
-  ? `Checked ${startedAt(tested.value.at)} at version ${props.table.version}. ${wrote.value}` : `The write tested them. ${wrote.value}`))
+  ? `Checked ${timed(tested.value.at)} at version ${props.table.version}. ${wrote.value}` : `The write tested them. ${wrote.value}`))
 /** What a test of these rows says no more once something else changed: other tables, or the time. */
 const asOf = computed(() => {
   const { others, fresh_for_s: fresh } = props.table.contract
@@ -52,21 +53,21 @@ const asOf = computed(() => {
     ...(others?.length ? [`it looks into ${others.map(visible).join(', ')}, which may have changed since`] : []),
     ...(fresh == null ? [] : ['it says how old the newest rows may be']),
   ]
-  return why.length ? ` That is as of ${startedAt(tested.value?.at)}: ${why.join(', and ')}.` : ''
+  return why.length ? ` That is as of ${timed(tested.value?.at)}: ${why.join(', and ')}.` : ''
 })
 
 const said = computed((): [head: string, text: string] => {
   const { table } = props
-  const at = write.value ? startedAt(write.value.started_at) : ''
+  const at = write.value ? timed(write.value.started_at) : ''
   switch (trust.value) {
     case 'writing': return ['It is being written now.', `${write.value ? `A write began ${at} ${visible(madeBy(write.value))}. ` : ''}Until it ends you read version ${table.version}. ${wrote.value}`]
     case 'refused': return [`The last write was refused, ${at}.`, `The rows as it would have left them break the contract. ${asBefore.value}`]
     case 'failed': return [`The last write failed, ${at}.`, asBefore.value]
-    case 'broken': return ['Its rows break the contract.', `A check of version ${table.version} found it, ${startedAt(tested.value?.at)}. A check changes nothing: the rows are still there. ${wrote.value}`]
+    case 'broken': return ['Its rows break the contract.', `A check of version ${table.version} found it, ${timed(tested.value?.at)}. A check changes nothing: the rows are still there. ${wrote.value}`]
     case 'untested': return ['Not every rule of its contract was tested.', `It could not run on the table: ${brokenBy(false)}. A column that it names may be missing. ${when.value}`]
     case 'warned': return ['Its contract is kept, with warnings.', `Its rows break ${brokenBy(true)}. A warn rule lets them through. ${when.value}${asOf.value}`]
     case 'stale': return ['Its rows may be too old for its contract.', `It says how old the newest of them may be, and that time has passed since they were ${tested.value?.by === 'check' ? 'checked' : 'written'}. A check says how they are now. ${when.value}`]
-    case 'outside': return ['The last version was written outside toft.', `No run made version ${table.version}, so toft can say when it was written (${startedAt(table.at)}) and not from what. ${table.contract.count ? `Whether its rows keep the ${rules.value} of its contract, nobody has checked.` : 'It has no contract.'}`]
+    case 'outside': return ['The last version was written outside toft.', `No run made version ${table.version}, so toft can say when it was written (${timed(table.at)}) and not from what. ${table.contract.count ? `Whether its rows keep the ${rules.value} of its contract, nobody has checked.` : 'It has no contract.'}`]
     case 'unchecked': return ['Nobody has tested its rows by its contract.', `The contract is newer than they are, or an older toft wrote them. Setting a contract opens no table, so nobody knows yet whether these ${table.rows === null ? 'rows' : many(table.rows, 'row')} keep it. ${wrote.value}`]
     case 'unreadable': return ['Its contract can’t be read.', `So nobody can say what its rows keep. ${wrote.value}`]
     case 'none': return [wrote.value, `It has no contract: a write is tested against its columns and types, and nothing else.${theirs.value ? ` ${NOT_HERE}` : ''}`]
@@ -107,7 +108,7 @@ usePoll({
   <section class="card trust-card" :class="lookOf(trust)" aria-label="Trust">
     <div class="row">
       <TrustPill :trust="trust" />
-      <span class="grow"><b>{{ said[0] }}</b> {{ said[1] }}</span>
+      <span class="grow"><b><TimedWords :text="said[0]" /></b> <TimedWords :text="said[1]" /></span>
       <RouterLink v-if="address" class="button small" :to="address" :aria-keyshortcuts="has ? ariaKeys(ACTS.openRun) : undefined">Open the run<KeyHint v-if="has" act="openRun" /></RouterLink>
       <slot />
     </div>

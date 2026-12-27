@@ -468,7 +468,7 @@ describe('nothing found', () => {
         if (isBox) await page.fill('Search and commands', 'orders')
         await later(1500)
         const { textContent } = page.the(isBox ? '.palette' : 'main', '')
-        if (says) expect(textContent).toMatch(/The tables are known as of \d\d:59:50: one that was written since is not found yet/)
+        if (says) expect(textContent).toMatch(/The tables are known as of today \d\d:59: one that was written since is not found yet/)
         else expect(textContent).not.toContain('The tables are known')
         close()
       }

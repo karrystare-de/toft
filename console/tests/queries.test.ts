@@ -465,7 +465,7 @@ it('a page that is opened anew has the text back, marked as not saved, with when
   const page = await edit({ ...drafts.answers, [ONE]: said.typed.query })
   expect(await sqlIn(page)).toBe(said.typed.some.typed.sql)
   expect(page.the('h1', '').parentElement?.textContent).toContain('edited, not saved')
-  expect(page.the('section[aria-label=SQL] [title^="2026-12-22"]', '').textContent).toMatch(/^\d\d:00:00$/)
+  expect(page.the('section[aria-label=SQL] [title^="2026-12-22"]', '').textContent).toMatch(/^today \d\d:00$/)
   expect([field(page, 'Showing').value, asks()]).toEqual(['edited', false])
   await write(page, 'SELECT 1')
   await later(2000)

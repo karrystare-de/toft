@@ -128,8 +128,9 @@ A part has five minutes, and should stay well under 200 seconds on a slow runner
 | `src/marks.ts` | Finding words, by the one rule of toft (`toft.core.search` has the server's half): `wordsOf(typed)`, `holds(text, words)` for a filter, and `marked(text, words)`, the text in pieces with what was found, for `MarkedText`. `folded` gives a text without case or marks. Never compare what a person typed with `toLowerCase()`: `đ` would hide. |
 | `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A value that no filter in the address changes is given with `always`, or going back after a change of filters loses it. A list's rows are kept by `useList`. |
 | `src/title.ts` | `useTitle`: the page's name, once it is known, for the browser's title and its tab. |
-| `src/counts.ts`, `src/time.ts` | What `runs.counts` says, and a filter's choices with how many each leaves; moments and today, in the reader's own time. |
-| `src/days.ts` | A day (`2026-12-24`) without a time: how near it is in words, its week, and the days after it. `dayOfMoment`: the day of a moment, in the reader's own time. |
+| `src/counts.ts` | What `runs.counts` says, and a filter's choices with how many each leaves. |
+| `src/time.ts` | A moment, in the reader's own time: `when` writes it for all pages, `wholeMoment` is what its hover says, `midnight` is today, and `lasted` is a length (`1 min 20 s`). A page shows one with `TimeOf`: see "A moment has one form" below. |
+| `src/days.ts` | A day (`2026-12-24`) without a time, as a task is due on one: how near it is in words, its week, and the days after it. |
 | `src/changes.ts` | `useChanges`: a page's changes, one at a time, each with its Undo. `change` does nothing while one is made, so that a second press is none; `changeOf` does so for one thing of several, as a row is, and has two presses on two things be two (a button in each row takes it, with `makingOf` of its row, and its list gets a line in `tests/two-rows.test.ts`); `inTurn` waits for it, for what was typed or set down. What the notice says may come from the answer, and `refused` shows a refusal where it belongs, such as on its field. A page that says more than that of a change takes `attempt` and `changed` (`src/notices.ts`), and `useOneAtATime` (with `aloneOf` for a row) or `useInTurn`: a second press that means something else, such as another stage, is taken after the first, and shows at once. |
 | `src/copy.ts` | `copyText`: put a text on the clipboard, or say why the browser did not. |
 | `src/notices.ts` | `attempt` a change, then say it was `changed`, with `takenBack` of its answer (see **Undo** below), and with what the reader may want next (`act`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. `heard`: what another tab did to what shows here, with an Undo that goes with its notice. |
@@ -286,6 +287,14 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   else is said by a word, or by a sign of its own shape (`ShapeIcon`), and nothing by its colour alone. Whose a
   row is says `LevelDot`: Personal's has a lock and its name in a tenant, or with `said` the lock alone, where the
   words beside it have the name (`personal:orders`). `SavedSign` says whether what was typed is kept.
+- **A moment has one form**: `today 09:58`, `yesterday 17:52`, `tomorrow 08:00`, `24 Dec 06:30`, and `24 Dec 2025`
+  of another year, with the whole of it on hover, seconds too. `<TimeOf :at="run.started_at" />` shows one.
+  Within a sentence that a function makes, put it there with `timed(at)` and show the sentence with
+  `<TimedWords :text="said" />`, so that each has its own hover. Only a run's page shows seconds (`exact`).
+  "3 min ago" is no form of it: it gets wrong while it is looked at, and two of them are hard to compare. Not
+  meant are a day without a time (`days.ts`), a length, and a time that was planned, as in the schedule.
+  `tests/times.test.ts` and `tests/everykey.test.ts` look at every page, and say which text is not so. At midnight
+  `followDay` has all of them written again.
 - **A button is a `KeyButton`**, and shows its key. It names its act, never a key: `act="rename"` has
   F2 from `src/acts.ts`, the one place where keys stand, so one act has one key on every screen. A
   button in every row is `alike` and has none, or `in-row="tomorrow"`: the key of that act presses the

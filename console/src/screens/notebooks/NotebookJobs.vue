@@ -5,12 +5,12 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef }
 import { RouterLink } from 'vue-router'
 import { get, inLevel, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
 import { labelOf, pageIn } from '../../levels'
 import { attempt, changed } from '../../notices'
 import { usePoll } from '../../poll'
 import { fileName, visible } from '../../text'
-import { startedAt, until, wholeMoment } from '../../time'
 import { takenBack, type Told } from '../../undos'
 import { openedBy } from '../runs/filters'
 import FinishBox from '../runs/FinishBox.vue'
@@ -70,8 +70,8 @@ defineExpose({ focus })
           <dt>Session</dt><dd class="mono">{{ visible(session.token.length > 10 ? `…${session.token.slice(-6)}` : session.token) }}</dd>
           <dt>Tenant</dt><dd>{{ visible(session.tenant ?? '–') }}</dd>
           <dt>Environment</dt><dd>{{ visible(session.environment ?? '–') }}</dd>
-          <dt>Last call</dt><dd :title="wholeMoment(session.last_call_at)">{{ startedAt(session.last_call_at) }}</dd>
-          <dt>Expires</dt><dd :title="wholeMoment(session.expires_at)">{{ session.expired ? 'expired' : until(session.expires_at) }}</dd>
+          <dt>Last call</dt><dd><TimeOf :at="session.last_call_at" /></dd>
+          <dt>Expires</dt><dd><template v-if="session.expired">expired </template><TimeOf :at="session.expires_at" /></dd>
         </dl>
         <JobCard v-for="job in jobs" :key="job.run_id" :level="level" :job="job" :now="now" :keyed="job === running[0]" @changed="ask" />
         <p v-if="beside?.more" class="muted small">These are its {{ jobs.length }} newest. The others are in Runs and jobs.</p>

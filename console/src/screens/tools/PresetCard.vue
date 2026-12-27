@@ -4,8 +4,8 @@
 import { RouterLink } from 'vue-router'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusDot from '../../components/StatusDot.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import { openNamed } from '../artifacts/address'
 import type { PresetLine } from '../runs/shapes'
 import UseHere from '../use/UseHere.vue'
@@ -26,7 +26,7 @@ const emit = defineEmits<{ saved: [] }>()
     <span v-if="one.description" class="clamped">{{ visible(one.description) }}</span>
     <span class="muted small"><template v-if="named && one.operation"><span class="mono">{{ visible(one.operation) }}</span> · </template>{{ visible(givenEachTime(one)) }}</span>
     <div class="row apart">
-      <span v-if="one.last_run" class="muted small" :title="wholeMoment(one.last_run_at)"><StatusDot :status="one.last_status ?? ''" /> last run {{ startedAt(one.last_run_at) }}</span>
+      <span v-if="one.last_run" class="muted small"><StatusDot :status="one.last_status ?? ''" /> last run <TimeOf :at="one.last_run_at" /></span>
       <span v-else class="muted small">{{ isPersonals(one) ? 'runs once it is copied' : 'never run here' }}</span>
       <UseHere v-if="isPersonals(one)" :level="level" :of="{ ...one, type: 'preset', kind: null, status: 'active' }" many @made="emit('saved')" />
       <RouterLink v-else class="button small" :to="openNamed(level, 'preset', one.name)">{{ !one.asks_for ? 'See why' : runsAsItIs(one) ? 'Run…' : 'Fill in…' }}<span class="hidden">: {{ visible(one.name) }}</span></RouterLink>

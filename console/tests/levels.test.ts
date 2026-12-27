@@ -84,7 +84,7 @@ describe('More', () => {
     const page = await shown()
     const [box] = list(page)
     expect(box?.getAttribute('aria-label')).toBe('Archived tenants')
-    expect([...box?.querySelectorAll('button') ?? []].map((one) => one.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['4cobalt since 28 AugAlt4', '5dune since 3 Nov 2025Alt5'])
+    expect([...box?.querySelectorAll('button') ?? []].map((one) => one.textContent?.replace(/\s+/g, ' ').trim())).toEqual([expect.stringMatching(/^4cobalt since 28 Aug \d\d:\d\dAlt4$/), '5dune since 3 Nov 2025Alt5'])
     expect(box?.textContent).toContain('Each keeps its number')
     await page.click(page.the('.pop-list button', 'dune'))
     expect(at()).toBe('/l/dune/runs')

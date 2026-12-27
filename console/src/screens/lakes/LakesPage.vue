@@ -11,6 +11,8 @@ import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
+import TimeOf from '../../components/TimeOf.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
@@ -18,7 +20,7 @@ import { labelOf, notActive, pageIn } from '../../levels'
 import { holds, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
+import { timed } from '../../time'
 import { useKept } from '../../visits'
 import { useFacts, useLast } from './facts'
 import type { Fact, Lake, Lakes } from './shapes'
@@ -98,11 +100,11 @@ function under({ fact, at }: Line): string {
   }
   return fact.note ? visible(firstOf(fact.note)) : 'No note yet.'
 }
-/** `4 rules · checked 14:30:05`: what its contract is, and what the word beside it goes by. */
+/** `4 rules · checked today 14:30`: what its contract is, and what the word beside it goes by. */
 function goesBy({ fact, judged }: Line): string {
   const rules = many(fact?.contract.count ?? 0, 'rule')
   if (!judged?.tested) return rules
-  return `${rules} · ${judged.tested.by === 'check' ? `checked ${startedAt(judged.tested.at)}` : 'tested as written'}`
+  return `${rules} · ${judged.tested.by === 'check' ? `checked ${timed(judged.tested.at)}` : 'tested as written'}`
 }
 </script>
 
@@ -149,11 +151,11 @@ function goesBy({ fact, judged }: Line): string {
                 </td>
                 <td>
                   <TrustPill v-if="line.judged" :trust="line.judged.trust" /><span v-else class="muted">…</span>
-                  <div v-if="line.fact?.contract.count" class="muted small" :title="line.judged?.tested ? wholeMoment(line.judged.tested.at) : undefined">{{ goesBy(line) }}</div>
+                  <div v-if="line.fact?.contract.count" class="muted small"><TimedWords :text="goesBy(line)" /></div>
                 </td>
                 <td>
                   <template v-if="line.fact && !line.fact.problem">
-                    <span :title="wholeMoment(line.fact.at)">{{ startedAt(line.fact.at) }}</span>
+                    <TimeOf :at="line.fact.at" />
                     <div class="muted small">{{ writer(line.fact, line.judged?.lastWrite) }}</div>
                   </template>
                   <span v-else class="muted">–</span>

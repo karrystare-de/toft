@@ -9,12 +9,12 @@ import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import CallBox from '../search/CallBox.vue'
 import { useLook } from './doctor'
@@ -93,7 +93,7 @@ const making = ref(false)
             <td><ScopeTags :scope="scope" only="classification" /></td>
             <td>{{ theirs ? 'Personal' : visible(ownerOf(scope)) }}</td>
             <td><ScopeSize :size="scope" /></td>
-            <td class="muted" :title="wholeMoment(scope.updated_at)">{{ ago(scope.updated_at) }}</td>
+            <td class="muted"><TimeOf :at="scope.updated_at" /></td>
           </tr>
         </tbody>
       </table>

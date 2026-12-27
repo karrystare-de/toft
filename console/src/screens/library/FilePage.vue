@@ -10,6 +10,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { copyText } from '../../copy'
 import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
@@ -17,7 +18,6 @@ import { asItIs } from '../../looking'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import LinksCard from '../artifacts/LinksCard.vue'
@@ -36,7 +36,7 @@ import MendForm from './MendForm.vue'
 import MissingCard from './MissingCard.vue'
 import PreviewCard from './PreviewCard.vue'
 import RenameFile from './RenameFile.vue'
-import { bareOf, counted, goneOn, inPlaceOf, type LibraryFile } from './shapes'
+import { bareOf, counted, inPlaceOf, type LibraryFile } from './shapes'
 import TypeSign from './TypeSign.vue'
 import UsesCard from './UsesCard.vue'
 
@@ -166,7 +166,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
       </div>
       <div v-if="trashed" class="warnings stack trash-note">
         <div class="row">
-          <span class="grow"><b>In the trash.</b> It goes for good on <span :title="wholeMoment(file.restore_by)">{{ goneOn(file.restore_by) }}</span>.</span>
+          <span class="grow"><b>In the trash.</b> It is kept until <TimeOf :at="file.restore_by" />, and then goes for good.</span>
           <KeyButton v-if="!wasNaming && !theirs" ref="restoreButton" act="restore" look="main" :unavailable="notActive(level) ?? making" @press="acts.restore()">Restore</KeyButton>
         </div>
         <RenameFile v-if="wasNaming" :begin="title" does="Restore as this" :making="making" :taken="taken" @save="acts.restore" @anyway="acts.restore($event, true)" @typed="acts.forgive" @cancel="keepAway" />

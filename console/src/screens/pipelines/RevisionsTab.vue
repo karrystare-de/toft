@@ -6,11 +6,11 @@ import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
 import { pageIn, withQuery } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { many, number } from '../lakes/words'
 import type { Change, Diff, Revisions } from './shapes'
@@ -80,7 +80,7 @@ const whatOf = ({ what, before: was, after }: Change) =>
         <tbody>
           <tr v-for="one in listed" :key="one.rev">
             <td><KeyButton alike look="head" :label="`What rev ${one.rev} changed`" @press="emit('compare', String(before(one.rev) ?? one.rev), String(one.rev))">rev {{ one.rev }}</KeyButton></td>
-            <td><span :title="wholeMoment(one.saved_at)">{{ startedAt(one.saved_at) }}</span><div v-if="one.problem" class="went-failed small">can’t be run by this toft</div></td>
+            <td><TimeOf :at="one.saved_at" /><div v-if="one.problem" class="went-failed small">can’t be run by this toft</div></td>
             <td class="amount"><RouterLink :to="withQuery(pageIn(level, 'pipelines', name), { rev: one.rev })" :aria-label="`Draw rev ${one.rev}`">{{ one.steps === null ? 'draw' : number(one.steps) }}</RouterLink></td>
           </tr>
         </tbody>

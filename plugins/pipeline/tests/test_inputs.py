@@ -120,7 +120,7 @@ def test_nothing_is_newer_right_after_a_run_and_something_once_it_is_written(lak
     assert (told["state"], told["last_good_at"]) == ("newer", kept["started_at"])
     assert told["newer"] == [{"table": "sales.orders", "at": when["at"]}]
     clock = datetime.fromisoformat(when["at"]).astimezone().strftime("%H:%M")
-    assert words(lakes) == f"Inputs newer: sales.orders, {clock}"
+    assert words(lakes) == f"Inputs newer: sales.orders, today {clock}"
     ok(lakes.dispatch("pipeline.run", name="p"))
     assert (of(lakes)["state"], newer(lakes)) == ("none_newer", [])
 

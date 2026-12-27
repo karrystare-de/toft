@@ -4,8 +4,9 @@
 // list has a name of its rows (`rows`), as every list has.
 import { computed, inject, useTemplateRef } from 'vue'
 import ErrorBox from '../../components/ErrorBox.vue'
+import TimeOf from '../../components/TimeOf.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import WarningList from '../../components/WarningList.vue'
-import { startedAt, wholeMoment } from '../../time'
 import { DAY, type PartOf } from './parts'
 
 const props = defineProps<{
@@ -24,13 +25,13 @@ const old = computed(() => !!props.part.is && (!!props.part.failure || props.par
   <section ref="box" class="card day-card" :tabindex="rows ? -1 : undefined" :aria-label="title" :data-rows="rows">
     <div class="row tight">
       <h2 class="grow">{{ title }}</h2>
-      <span v-if="count && part.is" class="muted small">{{ count }}</span>
+      <span v-if="count && part.is" class="muted small"><TimedWords :text="count" /></span>
       <slot name="head" />
     </div>
     <p v-if="same" class="muted small">{{ part.is ? 'Not asked again' : 'Not known' }}, for the same reason as the {{ day?.words[same] }}.</p>
     <ErrorBox v-else-if="part.failure" :issue="part.failure" />
     <WarningList :warnings="day?.warningsOf(part.name) ?? part.warnings" />
-    <p v-if="old" class="day-old small" :title="wholeMoment(part.at)">As it was at {{ startedAt(part.at) }}.</p>
+    <p v-if="old" class="day-old small">As it was <TimeOf :at="part.at" />.</p>
     <p v-if="part.is && !part.whole" class="day-old small">Not all of it could be read: there may be more.</p>
     <slot v-if="part.is" />
     <p v-else-if="part.notHere" class="muted small">This toft has nothing that knows of it.</p>

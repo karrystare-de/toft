@@ -214,7 +214,7 @@ describe('Read these rows', () => {
     const page = await show(server(null, { more: { [`${AT}/cursors/C`]: { ...QUERIES.rows.opened, read } } }), '?tab=history')
     await page.click(page.all('.versions button')[0] as HTMLElement)
     await later(300)
-    expect(page.the('section[aria-label=Rows] .row', 'from').textContent).toMatch(/ read \d\d:\d\d:\d\d: sales\.orders@3 \(the newest then\), sales\.orders@2/)
+    expect(page.the('section[aria-label=Rows] .row', 'from').textContent).toMatch(/ read today \d\d:\d\d: sales\.orders@3 \(the newest then\), sales\.orders@2/)
   })
   it('shows them in an archived tenant, whose box is always empty', async () => {
     const archived = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }

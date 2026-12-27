@@ -165,7 +165,7 @@ describe('a part that has no answer', () => {
     await later(30_000)
     expect(headline(page)).not.toMatch(/ late/) // that count is not of now
     expect(rows(page, TASKS)).toHaveLength(4)
-    expect(said(page, TASKS)).toContain('As it was at')
+    expect(said(page, TASKS)).toMatch(/As it was (today|yesterday) \d\d:\d\d\./)
     expect(card(page, TASKS).querySelectorAll('.error')).toHaveLength(1)
   })
   it('is not known in the headline either, whatever it said before', async () => {
@@ -302,7 +302,7 @@ describe('the day', () => {
     await page.press('Alt+ArrowLeft')
     expect(rows(page, TASKS)).toHaveLength(4)
     await later(1500)
-    expect(said(page, TASKS)).toContain('As it was at')
+    expect(said(page, TASKS)).toMatch(/As it was (today|yesterday) \d\d:\d\d\./)
     expect(headline(page)).toContain('asking…')
     expect(page.of('/today/visit', 'POST')).toHaveLength(1) // nobody saw what there is now
   })
@@ -330,12 +330,12 @@ describe('the day', () => {
     page.answers[`${AT}/today/tasks`] = never
     await later(58_000)
     expect(headline(page)).toContain('nothing late, failed or running')
-    expect(said(page, TASKS)).not.toContain('As it was at')
+    expect(said(page, TASKS)).not.toMatch(/As it was (today|yesterday) \d\d:\d\d\./)
     await later(3000)
     expect(headline(page)).toContain('asking…')
     expect(headline(page)).not.toContain('nothing')
-    expect(said(page, TASKS)).toContain('As it was at')
-    expect(said(page, 'Recent failures')).not.toContain('As it was at')
+    expect(said(page, TASKS)).toMatch(/As it was (today|yesterday) \d\d:\d\d\./)
+    expect(said(page, 'Recent failures')).not.toMatch(/As it was (today|yesterday) \d\d:\d\d\./)
   })
   it('that a hidden page shows is of before until the answer is there, and a quick one says none of it', async () => {
     day = copy(EMPTY)
@@ -344,7 +344,7 @@ describe('the day', () => {
     await later(3_600_000)
     hide(false)
     await later(100)
-    expect(page.text).not.toContain('As it was at')
+    expect(page.text).not.toMatch(/As it was (today|yesterday) \d\d:\d\d\./)
     expect(headline(page)).toContain('nothing late, failed or running')
     hide(true)
     await later(3_600_000)
@@ -352,21 +352,21 @@ describe('the day', () => {
     page.answers[`${AT}/today/tasks`] = () => new Promise((done) => { answer = () => done(day.tasks) })
     hide(false)
     await later(900)
-    expect(page.text).not.toContain('As it was at')
+    expect(page.text).not.toMatch(/As it was (today|yesterday) \d\d:\d\d\./)
     await later(200)
     expect(headline(page)).toContain('asking…')
     expect(headline(page)).not.toContain('nothing')
-    expect(said(page, TASKS)).toContain('As it was at')
+    expect(said(page, TASKS)).toMatch(/As it was (today|yesterday) \d\d:\d\d\./)
     answer()
     await settled()
     expect(headline(page)).toContain('nothing late, failed or running')
-    expect(said(page, TASKS)).not.toContain('As it was at')
+    expect(said(page, TASKS)).not.toMatch(/As it was (today|yesterday) \d\d:\d\d\./)
   })
   it('of a server that takes its time is of now, however long that is between two answers', async () => {
     const page = await show({ [`${AT}/today/running`]: () => new Promise((done) => setTimeout(() => done(day.running), 2000)) })
     for (let second = 0; second < 60; second++) {
       await later(1000)
-      if (second > 2) expect(said(page, 'Running jobs')).not.toContain('As it was at')
+      if (second > 2) expect(said(page, 'Running jobs')).not.toMatch(/As it was (today|yesterday) \d\d:\d\d\./)
     }
     expect(page.of('/today/running').length).toBeGreaterThan(2)
   })
@@ -882,8 +882,8 @@ describe('what failed', () => {
   })
   it('goes back to the last visit, says since when, and one that ran well since stays', async () => {
     const page = await show()
-    expect(said(page, 'Recent failures')).toContain('since your visit of 14 Dec')
-    expect(rows(page, 'Recent failures')[1]).toContain('Ran well since, at')
+    expect(said(page, 'Recent failures')).toMatch(/since your visit, 14 Dec \d\d:\d\d/)
+    expect(rows(page, 'Recent failures')[1]).toMatch(/Ran well since, \w/)
     expect(rows(page, 'Recent failures')).toHaveLength(3)
   })
   it('goes by “Seen” only for those that stood there, and never for one that came meanwhile', async () => {
@@ -991,7 +991,7 @@ describe('a task about something that runs', () => {
   it('says how that ran last', async () => {
     const page = await show()
     expect(rowOf(page, ABOUT).textContent).toContain('preset')
-    expect(rowOf(page, ABOUT).textContent).toContain('succeeded 1 h ago')
+    expect(rowOf(page, ABOUT).textContent).toMatch(/succeeded today \d\d:\d\d/)
     expect(rowOf(page, 'ledger').textContent).toContain('it never ran here')
   })
   it('says so when that is not known, and never that it did not run', async () => {
@@ -1139,7 +1139,7 @@ describe('the pipelines whose inputs are newer', () => {
     day.pipelines.pipelines = { behind: [behind, { ...behind, id: 'P2', name: 'torn', problem: 'its document can’t be read', after: [] }], total: 4, not_known: 0 }
     const page = await show({ [`${AT}/pipelines/pipeline/nightly`]: REAL.pipelines.one.nightly })
     const [first, torn] = rows(page, 'Pipelines to run again')
-    expect(first).toContain('Newer: sales.orders (2 h ago). Run load first: it writes what this one reads.')
+    expect(first).toMatch(/Newer: sales\.orders \(today \d\d:\d\d\)\. Run load first: it writes what this one reads\./)
     expect(torn).toContain('its document can’t be read')
     await page.click(page.button('Run…: pipeline nightly'))
     expect(page.the('.form-box', 'Run nightly')).toBeTruthy()

@@ -4,10 +4,11 @@ import { computed, shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import StatusDot from '../../components/StatusDot.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
+import { wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import type { RunPage, RunRow } from '../runs/shapes'
 import type { Tool } from './tools'
@@ -33,7 +34,7 @@ const lately = computed(() => {
   <div v-if="lately.length" class="row lately" data-rows="lately">
     <span class="muted small">Used lately</span>
     <RouterLink v-for="run in lately" :key="run.operation" class="button chip" :data-row="run.operation" :to="pageIn(level, 'commands', run.operation)" :title="wholeMoment(run.started_at)">
-      <StatusDot :status="run.status" /><span class="mono">{{ visible(run.operation) }}</span><span class="muted">{{ startedAt(run.started_at) }}</span>
+      <StatusDot :status="run.status" /><span class="mono">{{ visible(run.operation) }}</span><TimeOf class="muted" :at="run.started_at" />
     </RouterLink>
   </div>
 </template>

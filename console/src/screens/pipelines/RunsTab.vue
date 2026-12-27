@@ -4,9 +4,9 @@ import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { pageIn } from '../../levels'
 import { fileName, visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import { openedBy } from '../runs/filters'
 import type { Run } from './shapes'
 import { isRunning, resultOf, tookOf } from './words'
@@ -33,7 +33,7 @@ const from = ({ opened_by: opener, notebook }: Run) =>
             <tr v-for="run in runs" :key="run.run_id">
               <td><StatusPill :status="run.status" /><div v-if="run.dry_run" class="muted small">dry run</div></td>
               <td>
-                <KeyButton alike look="head" @press="emit('show', run.run_id)"><span :title="wholeMoment(run.started_at)">{{ startedAt(run.started_at) }}</span></KeyButton>
+                <KeyButton alike look="head" @press="emit('show', run.run_id)"><TimeOf :at="run.started_at" /></KeyButton>
                 <div class="muted small">{{ visible(from(run)) }}</div>
               </td>
               <td>{{ isRunning(run) ? 'running' : visible(tookOf(run)) || '–' }}</td>

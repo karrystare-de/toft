@@ -4,9 +4,9 @@
 import { computed, ref, shallowRef } from 'vue'
 import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
 import type { DesignActs } from '../designs/design'
 import CompareBox from './CompareBox.vue'
 import type { Version, Versions } from './shapes'
@@ -51,7 +51,7 @@ async function restore(): Promise<void> {
       <input type="checkbox" :checked="picked.includes(one.version)" :aria-label="`Version ${one.version}`" @change="toggle(one.version)">
       <span>
         <b>v{{ one.version }}</b>{{ ' ' }}<span v-if="one.name">{{ visible(one.name) }}</span>{{ ' ' }}
-        <span class="muted small" :title="wholeMoment(one.saved_at)">{{ ago(one.saved_at) }} · {{ one.version === 1 ? 'the first' : `+${one.added} −${one.removed}` }}</span>
+        <span class="muted small"><TimeOf :at="one.saved_at" /> · {{ one.version === 1 ? 'the first' : `+${one.added} −${one.removed}` }}</span>
       </span>
     </label>
     <div v-if="props.baseline?.design.value && (!fixed || one.version === marked)" class="row version-mark">

@@ -16,13 +16,13 @@ import KeysWhile from '../../components/KeysWhile.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { useFilters } from '../../filters'
 import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { attempt, changed, heard, notice, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import type { Writing } from '../../typed'
 import { inPage, takenBack, type Told } from '../../undos'
@@ -396,7 +396,7 @@ async function copyEdited(): Promise<void> {
                 <template v-else-if="editing">Edited from rev {{ draft?.rev }}, not saved{{ fixed ? ', and read-only here' : '' }}. <KeptLine v-if="keeper" :state="keeper.state">A saved revision has this text.</KeptLine></template>
                 <template v-else-if="fixed">Read-only here.</template>
                 <template v-else-if="draft">There is an edited text too: pick it to go on with it. <KeptLine v-if="keeper" :state="keeper.state">A saved revision has this text.</KeptLine></template>
-                <template v-else-if="isLatest">Saved <span :title="wholeMoment(query.saved_at)">{{ startedAt(query.saved_at) }}</span>. Click the text to edit it.</template>
+                <template v-else-if="isLatest">Saved <TimeOf :at="query.saved_at" />. Click the text to edit it.</template>
                 <template v-else>Not the latest text. Edit it, or make it the latest again as it is.</template>
               </span>
               <KeyButton v-if="editing" act="discard" :unavailable="fixed" @press="discard">Discard the edit</KeyButton>

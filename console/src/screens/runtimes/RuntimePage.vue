@@ -9,11 +9,12 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import WarningList from '../../components/WarningList.vue'
 import { notActive, pageIn, withQuery } from '../../levels'
 import { usePoll } from '../../poll'
 import { inWords, visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
+import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { openNamed } from '../artifacts/address'
@@ -169,7 +170,7 @@ const NAMES: Record<string, string> = { ready: '', building: 'is-building', brok
                   <tr v-for="run in page.recent_runs" :key="run.run_id">
                     <td><RouterLink class="mono" :to="pageIn(level, 'runs', run.run_id)">{{ visible(run.operation) }}</RouterLink></td>
                     <td><StatusPill :status="run.status" /></td>
-                    <td :title="wholeMoment(run.started)">{{ startedAt(run.started) }}</td>
+                    <td><TimeOf :at="run.started" /></td>
                   </tr>
                 </tbody>
               </table>

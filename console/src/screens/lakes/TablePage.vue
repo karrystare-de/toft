@@ -15,7 +15,7 @@ import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
+import { when, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import MakeTask from '../inbox/MakeTask.vue'
@@ -118,7 +118,7 @@ const tiles = computed((): [string, string, string, string?][] => {
   const refuses = of.contract.rules?.filter(({ level }) => level === 'error').length ?? 0
   return [
     ['Rows', of.rows === null ? '–' : number(of.rows), of.rows === null ? 'the log does not say' : `at version ${of.version}`],
-    ['Last written', startedAt(of.at), writer(of, judged.value?.lastWrite) || `as version ${of.version}`, wholeMoment(of.at)],
+    ['Last written', when(of.at), writer(of, judged.value?.lastWrite) || `as version ${of.version}`, wholeMoment(of.at)],
     ['Size', humanSize(of.bytes), many(of.files, 'file')],
     ['Contract', of.contract.unreadable ? 'can’t be read' : of.contract.count ? many(of.contract.count, 'rule') : 'none',
       of.contract.unreadable ? 'set it again' : of.contract.count ? `${number(refuses)} refuse${refuses === 1 ? 's' : ''} a write` : 'nothing is promised'],

@@ -1,44 +1,80 @@
+// Moments and lengths of time, in the reader's own time zone. Days without an hour are in `days.ts`.
+import { ref } from 'vue'
+
 const NONE = '–'
 const two = (n: number) => String(n).padStart(2, '0')
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-function read(iso: string | null | undefined): Date | null {
-  const at = iso ? new Date(iso) : null
+/** A moment as the server writes one, or as the page's own clock has it. */
+export type Moment = string | number | Date | null | undefined
+function read(moment: Moment): Date | null {
+  const at = moment || moment === 0 ? new Date(moment) : null
   return at && !Number.isNaN(at.getTime()) ? at : null
 }
 
-/** A moment in the owner's own time: the time for one of today, else its day. */
-export function startedAt(iso: string | null | undefined, now = new Date()): string {
-  const at = read(iso)
-  if (!at) return NONE
-  const day = `${at.getDate()} ${MONTHS[at.getMonth()]}`
-  if (at.getFullYear() !== now.getFullYear()) return `${day} ${at.getFullYear()}`
-  const time = `${two(at.getHours())}:${two(at.getMinutes())}`
-  return at.toDateString() === now.toDateString() ? `${time}:${two(at.getSeconds())}` : `${day} ${time}`
+const DAY = 86_400_000 // ms
+const NEAR: Record<number, string> = { [-1]: 'yesterday', 0: 'today', 1: 'tomorrow' }
+/** The day of a moment, to count days with: one is 23 or 25 hours long where the clocks change. */
+const dayNumber = (at: Date) => Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) / DAY
+
+/** The time of day of a moment, in the reader's own time: `09:58`. */
+export function clockOf(moment: Moment): string {
+  const at = read(moment)
+  return at ? `${two(at.getHours())}:${two(at.getMinutes())}` : NONE
 }
 
-/** How long ago `iso` was, in its largest unit: `3 min ago`, `5 days ago`. */
-export function ago(iso: string | null | undefined, now = new Date()): string {
-  const at = read(iso)
+/** The one form of a moment, in the reader's own time: `today 09:58`, `yesterday 17:52`,
+ * `24 Dec 06:30`, `24 Dec 2025`. `exact`, as a run's page has it, says the seconds, and of any year.
+ * A page shows it by `TimeOf`, which has the whole moment on hover. */
+export function when(moment: Moment, now?: Date, exact = false): string {
+  const at = read(moment)
   if (!at) return NONE
-  const min = Math.floor((now.getTime() - at.getTime()) / 60_000)
-  if (min < 1) return 'just now'
-  if (min < 60) return `${min} min ago`
-  const hours = Math.floor(min / 60)
-  if (hours < 24) return `${hours} h ago`
-  const days = Math.floor(hours / 24)
-  if (days < 60) return `${days} day${days === 1 ? '' : 's'} ago`
-  return days < 730 ? `${Math.floor(days / 30)} months ago` : `${Math.floor(days / 365)} years ago`
+  const today = now ?? here()
+  const word = NEAR[dayNumber(at) - dayNumber(today)]
+  const isOther = !word && at.getFullYear() !== today.getFullYear()
+  const day = word ?? `${at.getDate()} ${MONTHS[at.getMonth()]}${isOther ? ` ${at.getFullYear()}` : ''}`
+  if (exact) return `${day} ${clockOf(at)}:${two(at.getSeconds())}`
+  return isOther ? day : `${day} ${clockOf(at)}`
 }
+
+const [OPENS, ENDS] = ['\uE000', '\uE001'] // of no alphabet
+const PUT = new RegExp(`${OPENS}([\\dTZ:.+-]+)${ENDS}`)
+/** A moment for a sentence that `TimedWords` shows, so that each has its whole moment on hover. */
+export function timed(moment: Moment): string {
+  const at = read(moment)
+  return at ? `${OPENS}${at.toISOString()}${ENDS}` : NONE
+}
+/** Such a sentence in parts: words, a moment, words, a moment … */
+export const momentsIn = (text: string): string[] => text.split(PUT)
+/** Such a sentence as a text, where nothing can be shown on hover. */
+export const plainly = (text: string, now?: Date): string => momentsIn(text).map((part, at) => (at % 2 ? when(part, now) : part)).join('')
 
 const dayOf = (at: Date) => `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`
 
-/** The start of today here, as an operation's `since` takes it. */
-export const midnight = (now = new Date()): string => dayOf(now)
+const turned = ref(dayOf(new Date()))
+/** Now, for what a page writes of the day it is: when the day turns, that is written again. */
+function here(): Date {
+  void turned.value
+  return new Date()
+}
+/** Looks whether a new day began, as a page may stay open over midnight. Returns what ends it. */
+export function followDay(): () => void {
+  const look = () => { turned.value = dayOf(new Date()) }
+  look()
+  const clock = window.setInterval(look, 10_000)
+  document.addEventListener('visibilitychange', look) // the clocks of a page in the background are slow
+  return () => {
+    window.clearInterval(clock)
+    document.removeEventListener('visibilitychange', look)
+  }
+}
 
-/** The whole moment, for a title. */
-export function wholeMoment(iso: string | null | undefined): string {
-  const at = read(iso)
+/** Today here, as `2026-12-24`; as an operation's `since` takes it, its start. */
+export const midnight = (now?: Date): string => dayOf(now ?? here())
+
+/** The whole moment, for a title: `2026-12-24 09:58:07`. */
+export function wholeMoment(moment: Moment): string {
+  const at = read(moment)
   if (!at) return NONE
   return `${dayOf(at)} ${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`
 }
@@ -57,12 +93,4 @@ export function lasted(from: string, to: string | number | null): string {
   const s = Math.max(0, Math.floor((ended.getTime() - began.getTime()) / 1000)) // two clocks may differ
   if (s < 60) return `${s}s`
   return s < 3600 ? `${Math.floor(s / 60)}m${two(s % 60)}s` : `${Math.floor(s / 3600)}h${two(Math.floor((s % 3600) / 60))}m`
-}
-
-/** How long until `iso`. */
-export function until(iso: string | null | undefined, now = new Date()): string {
-  const at = read(iso)
-  if (!at) return NONE
-  const m = Math.max(0, Math.floor((at.getTime() - now.getTime()) / 60_000))
-  return m < 60 ? `in ${m}m` : `in ${Math.floor(m / 60)}h ${two(m % 60)}m`
 }

@@ -1,8 +1,7 @@
 // What the console says of library files (src/toft/console/screens/library.py).
 import type { Issue } from '../../api'
-import { near, shortDay } from '../../days'
 import { visible } from '../../text'
-import { midnight, wholeMoment } from '../../time'
+import { when } from '../../time'
 
 /** How a file is shown: by what is in it, whatever its name says. */
 export type Kind = 'pdf' | 'image' | 'text' | 'other'
@@ -106,7 +105,7 @@ export interface Shown {
 
 /** What stands in a text where a file is not there to show; '' for one that is. */
 export function inPlaceOf({ title, status, restore_by, missing }: Pick<Shown, 'title' | 'status' | 'restore_by' | 'missing'>): string {
-  if (status === 'trashed') return `${briefly(visible(title))} is in the trash until ${goneOn(restore_by)}.`
+  if (status === 'trashed') return `${briefly(visible(title))} is in the trash until ${when(restore_by)}.`
   return missing ? `The file of ${briefly(visible(title))} is missing.` : ''
 }
 
@@ -119,12 +118,3 @@ export const briefly = (title: string): string => {
 }
 export const counted = (count: number, what: string): string => `${count.toLocaleString('en-US')} ${what}${count === 1 ? '' : 's'}`
 
-/** The day of a moment, and of one today its time: `Today 09:12`, `Thu 24 Dec`. */
-export function dayAt(iso: string | null, now = midnight()): string {
-  if (!iso) return '–'
-  const moment = wholeMoment(iso)
-  const day = near(moment.slice(0, 10), now)
-  return `${day.charAt(0).toUpperCase()}${day.slice(1)}${day === 'today' ? ` ${moment.slice(11, 16)}` : ''}`
-}
-/** The day one in the trash goes for good. */
-export const goneOn = (iso: string | null): string => (iso ? shortDay(wholeMoment(iso).slice(0, 10), midnight()) : '–')

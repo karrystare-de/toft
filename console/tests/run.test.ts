@@ -40,7 +40,7 @@ describe('a run’s page', () => {
     const [mine, personal] = page.all('[data-artifact]').map((a) => a.textContent)
     expect(mine).toContain('sales.orders')
     expect(mine).not.toContain('read-only')
-    expect(personal).toMatch(/daily.*personal, read-only/s)
+    expect(personal).toMatch(/daily.*Personal read-only here/s)
     expect(shownLog(page)).toContain('reading orders.csv')
     expect(document.title).toBe('dataset.load · acme · toft')
   })
@@ -76,7 +76,7 @@ describe('a run’s page', () => {
     })
     await page.click(page.button('Undo'))
     expect(page.of('/changes/R/undo', 'POST')).toHaveLength(1)
-    expect(page.the('.notice', '').textContent).toMatch(/Undone: artifacts\.tag of raw, at \d\d:00:07\./)
+    expect(page.the('.notice', '').textContent).toMatch(/Undone: artifacts\.tag of raw, today \d\d:00\./)
     expect(page.all('main button').map((one) => one.textContent)).not.toContainEqual(expect.stringContaining('Undo'))
   })
   it('is taken back once, however often its key is pressed meanwhile', async () => {

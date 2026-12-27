@@ -14,6 +14,7 @@ import LevelDot from '../../components/LevelDot.vue'
 import MarkedText from '../../components/MarkedText.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import WarningList from '../../components/WarningList.vue'
 import { choicesFrom } from '../../counts'
 import { useFilters } from '../../filters'
@@ -23,7 +24,7 @@ import { labelOf, pageIn } from '../../levels'
 import { marked, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
+import { when, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { tagsOf } from '../artifacts/filters'
 import type { Hits } from '../artifacts/shapes'
@@ -215,7 +216,7 @@ const said = computed(() => {
           <p v-else-if="leftOut" class="muted small">{{ leftOut }}</p>
           <template v-for="section in sections" :key="section.key">
             <div class="row">
-              <h2 class="grow">{{ section.name }}<span v-if="section.besides" class="muted small"> {{ section.besides }}</span></h2>
+              <h2 class="grow">{{ section.name }}<span v-if="section.besides" class="muted small"> <TimedWords :text="section.besides" /></span></h2>
               <ChoiceRow v-if="section.from === 'names'" v-model="sort" name="Sort" act="sort" :choices="SORTS" chips />
             </div>
             <article v-for="{ hit, key, to, far, under } in section.rows" :key="key" :data-row="key" class="card result" :class="{ stale: waiting }">
@@ -226,7 +227,7 @@ const said = computed(() => {
                 <span v-if="hit.status !== 'active'" class="pill" :class="`is-${hit.status}`">{{ visible(hit.status) }}</span>
                 <span v-if="far" class="muted small">{{ far }}</span>
                 <span class="result-where muted small" :title="hit.updated_at ? wholeMoment(hit.updated_at) : undefined">
-                  <LevelDot :personal="hit.read_only || props.level === 'personal'" said />{{ levelName(hit.level) }}{{ hit.updated_at ? ` · ${ago(hit.updated_at)}` : '' }}
+                  <LevelDot :personal="hit.read_only || props.level === 'personal'" said />{{ levelName(hit.level) }}{{ hit.updated_at ? ` · ${when(hit.updated_at)}` : '' }}
                 </span>
               </div>
               <div v-if="under.length" class="snippet"><MarkedText :pieces="under" /></div>
@@ -237,7 +238,7 @@ const said = computed(() => {
             <span>{{ filtered && everything.length ? 'Clear them to see what matches without.' : 'Try part of a name, a tag, a word of a document or of a query’s SQL, or another level.' }}</span>
             <span v-if="close.length">Called nearly so: <template v-for="(near, at) in close" :key="near.id">{{ at ? ', ' : '' }}<RouterLink :to="placeOfHit(props.level, near)">{{ visible(near.name) }}</RouterLink></template></span>
           </EmptyState>
-          <p v-if="asOf" class="muted small">{{ asOf }}</p>
+          <p v-if="asOf" class="muted small"><TimedWords :text="asOf" /></p>
           <p v-if="isMore && !waiting" class="muted" data-rest>The best {{ shown }} are shown: another word, or a filter, narrows them.</p>
         </template>
         <EmptyState v-else title="Search what this level keeps">

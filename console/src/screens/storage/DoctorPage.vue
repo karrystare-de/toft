@@ -6,12 +6,12 @@ import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import SaidWords from '../../components/SaidWords.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { focusIfLost } from '../../focus'
 import { labelOf } from '../../levels'
 import { visible } from '../../text'
-import { ago, wholeMoment } from '../../time'
 import CallBox from '../search/CallBox.vue'
 import { useLook } from './doctor'
 import { findingsOf, goesOn, howMany, moduleOf, notesOf } from './look'
@@ -98,7 +98,7 @@ const left = computed(() => picked.value.reduce((sum, { more }) => sum + more, 0
       <p>
         <template v-if="look.going">Doctor is looking at {{ name }}: what it finds shows as each doctor ends.{{ found ? ' What it found before shows until then.' : '' }}</template>
         <template v-else>
-          Doctor looked <span :title="wholeMoment(look.at)">{{ ago(look.at) }}</span> and found {{ found || 'nothing' }}{{ found ? ', each with how to fix it' : '' }}.
+          Doctor looked <TimeOf :at="look.at" /> and found {{ found || 'nothing' }}{{ found ? ', each with how to fix it' : '' }}.
           <template v-if="slow">What still runs shows when it ends.</template>
         </template>
         <span class="muted"> <TypedCommand :command="`--tenant ${level} doctor`" /> finds the same.</span>

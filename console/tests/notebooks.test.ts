@@ -165,7 +165,7 @@ describe('opening it', () => {
     const page = await go()
     expect(starts(page, 'notebook.start')).toEqual([])
     expect(frames(page)).toHaveLength(1)
-    expect(page.text).toMatch(/JupyterLab for acme · running since \d\d:12/)
+    expect(page.text).toMatch(/JupyterLab for acme · running since today \d\d:12/)
   })
   it('starts none that was stopped, however often it is opened, until the reader says so', async () => {
     const { answers } = levels({ more: { [`${at()}/notebooks`]: STOPPED } })

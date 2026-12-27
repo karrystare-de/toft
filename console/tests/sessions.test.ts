@@ -35,7 +35,7 @@ describe('the open sessions', () => {
     })
     const [first, second] = page.all('tbody tr').map((r) => r.textContent ?? '')
     expect(page.the('tbody span', 'load.ipynb').title).toBe('/home/me/work/load.ipynb')
-    for (const part of ['01AAA', 'load.ipynb', 'acme', 'prod', 'dataset.load', 'in 11h 00m']) expect(first).toContain(part)
+    for (const part of ['01AAA', 'load.ipynb', 'acme', 'prod', 'dataset.load', 'tomorrow 0']) expect(first).toContain(part)
     expect(second).toContain('a script')
     expect(second).toContain('expired')
     expect(second).toContain('none running')

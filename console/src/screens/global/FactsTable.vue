@@ -1,15 +1,11 @@
 <script setup lang="ts">
 // What each level holds now, a column for each.
-import { computed } from 'vue'
-import { monthDay } from '../../days'
-import { wholeMoment } from '../../time'
+import { when, wholeMoment } from '../../time'
 import LevelName from './LevelName.vue'
 import type { Held, Kind, Numbers } from './shapes'
-import { dayOf } from './trends'
 import { COMING, lastActive, number, sizeOf } from './words'
 
 const props = defineProps<{ numbers: Numbers }>()
-const today = computed(() => dayOf(props.numbers.at))
 interface Fact { name: string; of: (one: Held) => string; title?: (one: Held) => string | undefined }
 
 const NOT_KNOWN = 'not known'
@@ -17,10 +13,9 @@ const count = (kind: Kind) => (one: Held) => {
   const n = one[kind]
   return n === null ? NOT_KNOWN : number(n)
 }
-const day = (iso: string) => monthDay(dayOf(iso), today.value)
 const FACTS: Fact[] = [
-  { name: 'Status', of: (one) => (one.archived_at ? `archived ${day(one.archived_at)}` : one.status), title: (one) => (one.archived_at ? wholeMoment(one.archived_at) : undefined) },
-  { name: 'Created', of: (one) => day(one.created_at), title: (one) => wholeMoment(one.created_at) },
+  { name: 'Status', of: (one) => (one.archived_at ? `archived ${when(one.archived_at)}` : one.status), title: (one) => (one.archived_at ? wholeMoment(one.archived_at) : undefined) },
+  { name: 'Created', of: (one) => when(one.created_at), title: (one) => wholeMoment(one.created_at) },
   { name: 'Last active', of: (one) => lastActive(props.numbers, one.name), title: (one) => (one.last_active ? wholeMoment(one.last_active) : undefined) },
   { name: 'Storage used', of: stored },
   { name: 'Documents', of: count('documents') },

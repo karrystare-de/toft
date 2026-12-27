@@ -6,13 +6,14 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId,
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import TimeOf from '../../components/TimeOf.vue'
 import { useKey, usePartKeys } from '../../keys'
 import { pageIn } from '../../levels'
 import { tell } from '../../notices'
 import { toRow } from '../../rows'
 import { visible } from '../../text'
 import DuePill from './DuePill.vue'
-import { closedDay, dueWords, inInitiatives, inOrder, isClosed, isLately, isPersonals, lower, NAMES, partOf, type Status, STATUSES, type Task, titleOf } from './tasks'
+import { dueWords, inInitiatives, inOrder, isClosed, isLately, isPersonals, lower, NAMES, partOf, type Status, STATUSES, type Task, titleOf } from './tasks'
 
 const props = defineProps<{
   level: string; tasks: Task[]; today: string
@@ -213,7 +214,7 @@ const line = computed(() => {
           >
             <span class="row tight top"><span class="grow strong">{{ titleOf(task) }}</span><span v-if="task.unsorted" class="pill is-quiet">unsorted</span></span>
             <span v-if="isPersonals(task)" class="row"><LevelDot personal /></span>
-            <span v-if="ended(task)" class="muted small">{{ lower(task.status) }} {{ closedDay(task, today) }}</span>
+            <span v-if="ended(task)" class="muted small">{{ lower(task.status) }} <TimeOf :at="task.closed_at" /></span>
             <template v-else>
               <span v-if="task.waiting_for && where(task) === 'waiting'" class="waits small">for {{ visible(task.waiting_for) }}</span>
               <span v-if="task.due || task.priority !== 'normal' || task.repeats || task.subtasks" class="row tight small muted">

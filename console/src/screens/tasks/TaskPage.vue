@@ -11,6 +11,8 @@ import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import TextForm from '../../components/TextForm.vue'
+import TimeOf from '../../components/TimeOf.vue'
+import TimedWords from '../../components/TimedWords.vue'
 import TypedForGone from '../../components/TypedForGone.vue'
 import { near } from '../../days'
 import { focusIfLost } from '../../focus'
@@ -19,7 +21,7 @@ import { labelOf, pageIn } from '../../levels'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { midnight, wholeMoment } from '../../time'
+import { midnight, timed } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import LinksCard from '../artifacts/LinksCard.vue'
@@ -32,7 +34,7 @@ import UnsortedLine from '../inbox/UnsortedLine.vue'
 import { InitiativeField } from '../initiatives/load'
 import DuePill from './DuePill.vue'
 import SubtasksCard from './SubtasksCard.vue'
-import { type Added, closedDay, fixedAt, isClosed, isPersonals, kindOf, saidOfAdded, saidOfStatus, saidOfUpdate, type Status, type StatusSet, type Sub, titleOf, type Typed, type Updated, type Whole } from './tasks'
+import { type Added, fixedAt, isClosed, isPersonals, kindOf, saidOfAdded, saidOfStatus, saidOfUpdate, type Status, type StatusSet, type Sub, titleOf, type Typed, type Updated, type Whole } from './tasks'
 import TaskPill from './TaskPill.vue'
 import TaskSide from './TaskSide.vue'
 
@@ -107,7 +109,7 @@ const facts = computed(() => {
   if (!of) return []
   return ([
     ['Level', personal.value ? 'Personal' : labelOf(props.level)],
-    ['Made', wholeMoment(of.created_at)], ['Changed', wholeMoment(of.updated_at)], ['Id', of.id],
+    ['Made', timed(of.created_at)], ['Changed', timed(of.updated_at)], ['Id', of.id],
   ] as const).map(([fact, value]) => [fact, visible(value)] as const)
 })
 </script>
@@ -140,7 +142,7 @@ const facts = computed(() => {
       </div>
       <div v-if="task.next" class="done-note">
         <span class="grow">
-          <b>{{ task.status === 'done' ? `Done ${closedDay(task, today)}.` : 'It was done once.' }}</b> It repeats{{ task.repeats ? ` ${task.repeats}` : '' }}, so the next one is made already{{ task.next.due ? `: due ${near(task.next.due, today)}` : '' }}.
+          <b><template v-if="task.status === 'done'">Done <TimeOf :at="task.closed_at" />.</template><template v-else>It was done once.</template></b> It repeats{{ task.repeats ? ` ${task.repeats}` : '' }}, so the next one is made already{{ task.next.due ? `: due ${near(task.next.due, today)}` : '' }}.
         </span>
         <RouterLink class="button" :to="pageIn(level, 'tasks', task.next.id)">Open the next one</RouterLink>
       </div>
@@ -195,7 +197,7 @@ const facts = computed(() => {
                 <dt>The one before</dt>
                 <dd><RouterLink :to="pageIn(level, 'tasks', task.previous.id)">{{ task.previous.due ? `due ${near(task.previous.due, today)}` : titleOf(task.previous) }}</RouterLink></dd>
               </template>
-              <template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd :class="{ mono: fact === 'Id' }">{{ value }}</dd></template>
+              <template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd :class="{ mono: fact === 'Id' }"><TimedWords :text="value" /></dd></template>
             </dl>
             <TagsRow :id="task.id" :level="level" :tags="task.tags" :fixed="fixed" :changes="changes" />
             <RouterLink v-if="!fixed" class="small" :to="pageIn(level, 'artifacts', task.id)">Archive it, in Artifacts</RouterLink>

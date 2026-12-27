@@ -417,12 +417,13 @@ _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
 
 
 def _clock(at: str | None, now: datetime) -> str:
-    """A moment as the console shows it: `09:02` for one of today, `4 Mar 09:02` for one of this
-    year, and else `4 Mar 2025`."""
+    """A moment as the console shows it (`when`, console/src/time.ts): `today 09:02`, `yesterday
+    17:52`, `4 Mar 09:02` for one of this year, and else `4 Mar 2025`."""
     if at is None:
         return "at a time not known"
     then, today = datetime.fromisoformat(at).astimezone(), now.astimezone()
-    if then.date() == today.date():
-        return f"{then:%H:%M}"
+    near = {0: "today", -1: "yesterday", 1: "tomorrow"}.get((then.date() - today.date()).days)
+    if near:
+        return f"{near} {then:%H:%M}"
     day = f"{then.day} {_MONTHS[then.month - 1]}"
     return f"{day} {then:%H:%M}" if then.year == today.year else f"{day} {then.year}"

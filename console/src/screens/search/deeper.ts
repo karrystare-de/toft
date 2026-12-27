@@ -6,7 +6,7 @@ import { computed, onBeforeUnmount, ref, type ShallowRef, shallowRef, watch } fr
 import { type Failure, failureOf, get, inLevel, type Issue, type Query, warningsOf } from '../../api'
 import { bare, marked, type Piece, piecesOf } from '../../marks'
 import { usePoll } from '../../poll'
-import { midnight, startedAt } from '../../time'
+import { midnight, timed } from '../../time'
 import { isToldBy, openIn, openNamed } from '../artifacts/address'
 import type { Hit } from '../artifacts/shapes'
 import { dueText, isClosed, lower, many, type Status } from '../tasks/tasks'
@@ -218,13 +218,13 @@ const NEW = 3000 // ms: what is known of the tables since less than that is as g
 /** As of when the tables are known, where no head of theirs says it (`besidesOf`): one that was written since is
  * not found, and is no table that isn't there. */
 export function tablesAsOf({ at }: Told): string {
-  return at && Date.now() - Date.parse(at) > NEW ? `The tables are known as of ${startedAt(at)}: one that was written since is not found yet. Look again in a moment.` : ''
+  return at && Date.now() - Date.parse(at) > NEW ? `The tables are known as of ${timed(at)}: one that was written since is not found yet. Look again in a moment.` : ''
 }
 /** What is to be said beside its head of what is known of the `columns`: how old it is, and what it is without. */
 export function besidesOf({ from, isMore }: Standing, { left, lost, at }: Told): string {
   if (from !== 'columns' || isMore) return ''
   return [
-    at ? `as of ${startedAt(at)}` : '',
+    at ? `as of ${timed(at)}` : '',
     left ? `${many(left, 'table')} still to look into` : '',
     lost ? `${many(lost, 'table')} can’t be read` : '',
   ].filter(Boolean).join(' · ')

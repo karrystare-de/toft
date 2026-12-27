@@ -13,12 +13,6 @@ interface Held {
   timer?: number
 }
 
-/** The time of day of `ms`: `10:12`. */
-export const timeOf = (ms: number): string => {
-  const at = new Date(ms)
-  return [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':')
-}
-
 /** `ended` is told when a yes ends that nobody here ended: `itsTime`, or else its profile was changed
  * or the console started anew. `left` is told, as the page is left, which profiles were open. */
 export function useYeses(level: string, ended: (profile: string, itsTime: boolean) => void, left: (open: string[]) => void) {
