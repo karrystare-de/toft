@@ -1,7 +1,7 @@
 // What a page shows only after something was done or refused there: a question, a box about two texts,
 // what is picked. The buttons of `addresses.ts` open the rest.
 import { EditorView } from '@codemirror/view'
-import { vi } from 'vitest'
+import { expect, vi } from 'vitest'
 import { focusedNow } from '../src/keys'
 import { pageIn } from '../src/levels'
 import { changed } from '../src/notices'
@@ -196,6 +196,16 @@ export const FURTHER: State[] = [
     await click(page, 'Compare')
   } },
   { name: 'the sections that a document has not', address: DOC_AT, answers: oneDocument({ [`POST ${DOC}/add_sections`]: ({ body }: Asked) => ((body as { dry_run?: boolean }).dry_run ? DOCS.missing : { ...DOCS.sections_added, ...undoneBy() }) }), go: async (page) => { await page.press('Alt+U'); await click(page, 'Add missing sections…') } },
+  { name: 'a look at a link of a document', address: DOC_AT, answers: oneDocument({ [DOC]: { ...DOCS.document, text: 'See [[Orders]].' }, [`POST ${DOC}/preview`]: DOCS.preview }), go: (page) => vi.waitFor(async () => {
+    const text = page.all('.editor')[0]?.shadowRoot
+    text?.querySelector('.cm-mention')?.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, composed: true, pointerType: 'mouse' }))
+    await settled()
+    expect(text?.querySelector('.cm-peek')).toBeTruthy()
+  }, { timeout: 5000 }) },
+  { name: 'the broken links of a document', address: DOC_AT, answers: oneDocument({ [`${DOC}/broken_links`]: { ...DOCS.broken, edit: DOCS.document.edit } }), go: async (page) => {
+    await page.press('Alt+L')
+    expect(page.all('.broken-links li')).toHaveLength(5)
+  } },
   { name: 'another kind picked for a document', address: DOC_AT, answers: oneDocument(), go: (page) => page.fill('Kind', 'idea') },
   { name: 'an initiative that is archived', address: '/l/acme/initiatives/I', answers: { [`${AT}/initiatives/I`]: initiativeOf('archived') }, go: () => undefined },
   { name: 'no initiative of the status that is asked for', address: '/l/acme/initiatives?status=active', answers: { [`${AT}/initiatives`]: { ...NONE, total: 1 } }, go: () => undefined },

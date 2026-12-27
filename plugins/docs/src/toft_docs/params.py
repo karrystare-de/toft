@@ -135,8 +135,7 @@ class NewParams(Params):
         default=False, metadata={"help": "Only say whether the document would be made."}
     )
     unsorted: bool = field(
-        default=False,
-        metadata={"help": "It waits in the inbox to be sorted.", "internal": True},
+        default=False, metadata={"help": "It waits in the Inbox, to be sorted later."}
     )
     numbered: bool = field(
         default=False,

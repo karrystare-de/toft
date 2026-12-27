@@ -17,6 +17,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.add` | main | S1 | Make a document of a text file from outside toft: a copy of it, or the file moved in. |
 | `docs.add_sections` | main | S1 | Add the sections that the template of a document's kind has and the document has not. |
 | `docs.archive` | main | S1 | Hide a document from lists, without deleting it; docs unarchive shows it again. |
+| `docs.backlinks` | main | S0 | Say where the texts of these documents link to one, with the sentence around each link. |
+| `docs.broken_links` | main | S0 | Say which links of a document lead nowhere, and what each may have been meant to be. |
 | `docs.daily` | main | S1 | Open today's daily log, made from its template the first time you ask for it. |
 | `docs.daily_carry` | main | S1 | Carry unticked checklist lines of your last daily log over into today's plan. |
 | `docs.daily_days` | main | S0 | List the last days, each with its daily log, and say what there is of one of them. |
@@ -35,6 +37,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.doctor` | main | S0 | List what is out of step in the level's documents, each with its fix; --repair fixes it. |
 | `docs.draft` | main | S1 | Autosave a document's text as its one draft; docs save keeps it as a version. |
 | `docs.edit` | main | S1 | Open a document in your own editor ($VISUAL, else $EDITOR); what you save is a version. |
+| `docs.first_lines` | main | S0 | Say what a document begins with, or a section of it. |
 | `docs.gc` | main | S1 | Delete for good the documents and library files in the trash for more than 30 days. |
 | `docs.kinds` | main | S0 | List the kinds of document: what each is for, its template, and the fields it has. |
 | `docs.library_add` | main | S1 | Add a file to the library: a PDF, slides, a picture, any file you collect. |
@@ -52,6 +55,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.library_shown` | main | S0 | Say what these ![[links]] of a document's text show, for its page. |
 | `docs.library_text` | main | S0 | Give the start of a library file that is a text, line by line. |
 | `docs.library_uses` | main | S0 | Say which documents show or name each of these library files, for a page. |
+| `docs.link_mention` | main | S1 | Make a link of a document's title where another text says it in plain words. |
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |
 | `docs.make_task` | main | S1 | Make a task of a line in a document's checklist, and link the two. |
 | `docs.name_version` | main | S1 | Give one of a document's versions a name, or another one than it has. |
@@ -80,6 +84,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.undo_refused` | main | S0 | Which documents and library files can't be put back as they were, and why (modules only). |
 | `docs.undoable` | main | S0 | The changes that `docs.undo` can still take back, the newest first (screens only). |
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
+| `docs.unlinked` | main | S0 | Say where other texts have a document's title in plain words, with the sentence around it. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
 | `docs.whereabouts` | main | S0 | Where a document, a library file or a template is: there, in the trash, or gone. |
 | `docs.written` | main | S0 | Tell which of the level's own documents were made or changed on some days. |
@@ -241,7 +246,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     line again: it gets that task, and no second one.
   - `docs undo` with the id that it printed takes back the task and the link, for an hour, while nothing was
     done to the task. It takes out the link that toft put there and no other: one that you typed yourself, or
-    whose line can't be told any more, stays, and the answer says so.
+    whose line can't be told any more, stays, and the answer says so. A title that you made a link in the same
+    line ("Link it") has an `undo` of its own, and stays.
   - In the console it is Ctrl+Shift+. in the text, or More, then Make a task of the line. Ctrl+Z straight after
     it takes back both; once you typed on, Ctrl+Z is the text's own, and Undo in the notice takes back both.
 - **What waits to be put in order.** `toft docs review` is what the console's Review queue shows, beside
@@ -342,8 +348,12 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     name goes on naming it until something else has it.
   - One text has at most 5,000 names (`MENTIONS_LEFT_OUT`).
 
-  `toft artifacts related "Kafka naming" --direction in` lists what links to a document, as its page
-  in the console does.
+  `toft artifacts related "Kafka naming" --direction in` lists what links to a document. Its page in
+  the console does too, with the sentence around each link, and offers names as you type `[[`, shows
+  what a link leads to, links a place that says the title in plain words (`docs.link_mention`, which
+  `docs.undo` takes back for an hour), and lists the links that lead nowhere, each with
+  what it may have been meant to be. The reads for that keep no run. A link that toft puts in, and one that it
+  takes out again, changes the one place that is known to be meant: else the text stays as it is.
 - **`docs.rename`** also puts the new title in the `[[links]]` of every document of the level that
   names it: each is a new version, with a draft it had in it, and its links stay as they are. The
   section, the words after `|` and the rest of the text stay. `--dry-run` lists those documents and

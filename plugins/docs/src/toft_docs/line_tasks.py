@@ -226,10 +226,7 @@ class MakeTask(DocsChange):
         link = link_to(title)
         left = self.refuse_taken(found.id, now, link, title)
         put = put_behind(now.text, now.text, line.start, f" {link}")
-        if put is None or not any(
-            one.start == put.at + 3 and one.sure and f"[[{one.target}]]" == link
-            for one in mentions_in(put.text)
-        ):
+        if put is None:
             raise HandlerError(
                 ErrorCategory.CONFLICT,
                 "LINE_TAKES_NO_LINK",

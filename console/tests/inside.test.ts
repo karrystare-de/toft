@@ -145,6 +145,17 @@ it.each(PARTS)('%s the page’s keys that the sheet says do their act, and it ta
   expect(wrong).toEqual([])
 })
 
+it('a document’s page says what linking and a line’s task are done with, and no key twice', async () => {
+  into(await there(STATES.find((one) => 'path' in one && one.path === 'documents/:id') as State), '.editor')
+  const lines = keysNow().flatMap((one) => one.lines).flatMap(({ keys, does }) => keys.split(' | ').map((key) => [key, does] as const))
+  expect(lines).toEqual(expect.arrayContaining([
+    ['Alt+P', 'Unlinked'], ['Ctrl+Shift+Enter', 'Show what it leads to, and close that'],
+    ['Alt+U', 'More'], ['Ctrl+Shift+.', 'Make a task of a checklist’s line; Ctrl+Z right after it takes that back'],
+  ]))
+  const twice = lines.map(([key]) => key).filter((key, at, all) => HOT.test(key) && all.indexOf(key) !== at)
+  expect(twice).toEqual([])
+})
+
 /** The keys of one binding of CodeMirror's, by the console's names: on a Mac, or elsewhere. */
 function keysOfOne({ key, mac, linux, win, shift }: KeyBinding, onMac: boolean): string[] {
   const names = onMac ? [mac ?? key] : [key, linux, win].map((one) => one?.replace('Mod', 'Ctrl'))

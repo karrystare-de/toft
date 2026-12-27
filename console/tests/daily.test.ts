@@ -353,7 +353,7 @@ describe('a change of the lines elsewhere, that comes into what is typed here', 
     await type(page, 'Typed\n')
     await later(3000)
     expect(textOf(page)).toContain('Ask Ana')
-    expect(page.the('.notice', 'elsewhere').textContent).toContain('A line was carried over into this text, taken out of it or ticked, elsewhere')
+    expect(page.the('.notice', 'elsewhere').textContent).toContain('A line was carried over into this text, taken out of it or ticked, or a name in it was made a link, elsewhere')
   })
   it('is told after lines were carried over here too', async () => {
     const page = await show()

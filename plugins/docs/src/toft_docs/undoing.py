@@ -1,6 +1,7 @@
 """`docs.undo`: take back one of the owner's last changes that a page offers to undo: the lines
 carried over into a daily log (`toft_docs.carrying`), an entry of one (`toft_docs.entries`) or a
-tick in one (`toft_docs.day_lines`), a change of a design's baseline or review checklist
+tick in one (`toft_docs.day_lines`), a title in plain words that was made a link
+(`toft_docs.unlinked`), a change of a design's baseline or review checklist
 (`toft_docs.designs`), a template that was saved or put back to the built-in one
 (`toft_docs.own_templates`), a question that was ticked or a word that something is still right
 (`toft_docs.reviewing`), a line that became a task (`toft_docs.line_tasks`), or a project started
@@ -31,10 +32,12 @@ from toft_docs.library import LibraryRead
 from toft_docs.line_tasks import MakeTask, take_back_task
 from toft_docs.meanwhile import added_by
 from toft_docs.own_templates import take_back_template
+from toft_docs.plain_words import is_link
 from toft_docs.reviewing import StillRight, TickQuestion, take_back_tick, take_back_word
 from toft_docs.starts import can_be_undone, undo
 from toft_docs.titles import taken
 from toft_docs.trash import RESTORE_AS, Restore, in_trash
+from toft_docs.unlinked import LinkMention
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -54,8 +57,9 @@ class Undo(DocsChange):
 
     A design's tick, line or baseline; a log's line or tick, or those carried over; a template that
     was saved, or put back to the built-in one; an open question that was ticked, or that something
-    is still right; a line that became a task: the task goes, and the link to it; or a project
-    started from a design, which goes to the trash: its tasks go, and the design has its stage back.
+    is still right; a line that became a task: the task goes, and the link to it; a document's
+    title that was made a link, whose words are plain again; or a project started from a design,
+    which goes to the trash: its tasks go, and the design has its stage back.
 
     Once, for an hour, and only while what it changed is still as it left it. A start that stopped
     halfway can be taken back at any time."""
@@ -239,12 +243,14 @@ class Undoable(DocsRead):
 
 
 def operation_of(catalog: DocsCatalog, row: CarriedRow) -> str:
-    """Which operation put into a log what `row` keeps the place of."""
+    """Which operation put into a text what `row` keeps the place of."""
     added = added_by(catalog, row)
     if is_tick(added):
         return DailyTick.name
     if is_behind(added):
         return MakeTask.name
+    if is_link(added):
+        return LinkMention.name
     return DailyLine.name if is_entry(added) else Carry.name
 
 
@@ -259,7 +265,7 @@ def no_change() -> HandlerError:
         "CHANGE_NOT_FOUND",
         "no change to take back by that run here",
         "What docs daily-line, daily-tick, daily-carry, start-project, template-save, "
-        "template-reset, still-right, tick-question, make-task and the design operations did can "
-        "be undone once, for an hour. An earlier text of a document comes back with toft docs save "
-        "DOC --from-version N.",
+        "template-reset, still-right, tick-question, make-task and the design operations did, and "
+        "a title that was linked on a page, can be undone once, for an hour. An earlier text of a "
+        "document comes back with toft docs save DOC --from-version N.",
     )

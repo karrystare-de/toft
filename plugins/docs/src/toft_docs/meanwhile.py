@@ -1,8 +1,9 @@
 """What toft itself changes in a document's text while somebody may be typing in it: the names of a
 rename (`toft_docs.renaming`), and the lines carried over into a daily log (`toft_docs.carrying`),
-an entry of it (`toft_docs.entries`) or a tick in it (`toft_docs.day_lines`), or out of it again;
-an open question that was ticked in the Review queue (`toft_docs.reviewing`); and the link behind a
-line that became a task (`toft_docs.line_tasks`).
+an entry of it (`toft_docs.entries`) or a tick in it (`toft_docs.day_lines`), or out of it again; an
+open question that was ticked in the Review queue (`toft_docs.reviewing`); the link behind a line
+that became a task (`toft_docs.line_tasks`); and a title in plain words that was made a link
+(`toft_docs.unlinked`).
 
 None is a stranger's text, so nobody is asked about it: a text that was made before one gets the
 same change as it is written (`toft_docs.writing`)."""
@@ -31,6 +32,7 @@ from toft_docs.checklist import (
     untick,
     untick_all,
 )
+from toft_docs.plain_words import is_link, link_too, unlink
 from toft_docs.templates_catalog import TickRow
 
 
@@ -99,13 +101,15 @@ def put_since(cat: DocsCatalog, id_: str, edit: int) -> list[str]:
 
 
 def _again(cat: DocsCatalog, row: CarriedRow, text: str) -> str:
-    """Another text with the lines of `row` put in too, its line ticked, or the link put behind it;
-    or that taken back."""
+    """Another text with the lines of `row` put in too, its line ticked, its link put behind the
+    line or made of the words; or that taken back."""
     if row.undoes is not None:
         return taken_out(cat, row, text).text
-    if is_tick(added_by(cat, row)):
+    if is_tick(added := added_by(cat, row)):
         return tick_too(text, with_lines(cat, row), row.at)
-    if is_behind(added := added_by(cat, row)):
+    if is_link(added):
+        return link_too(text, with_lines(cat, row), row.at, row.length)
+    if is_behind(added):
         was = with_lines(cat, row)
         put = put_behind(text, was[: row.at] + was[row.at + row.length :], row.at, added)
         return text if put is None else put.text
@@ -134,6 +138,8 @@ def taken_out(cat: DocsCatalog, row: CarriedRow, text: str) -> Taken:
     was, added, since_then = with_lines(cat, row), added_by(cat, row), renamed if titles else None
     if is_tick(added):
         return untick(text, was, row.at, since_then)
+    if is_link(added):
+        return unlink(text, was, row.at, row.length, since_then)
     out = take_from_behind if is_behind(added) else take_entry_out if is_entry(added) else take_out
     return out(text, was, row.at, row.length, since_then)
 

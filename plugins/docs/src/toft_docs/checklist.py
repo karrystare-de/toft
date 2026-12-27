@@ -46,6 +46,7 @@ from typing import NamedTuple
 from toft.core.diff import text_diff
 from toft.core.markdown import Heading, Outline, Point, as_name, outline_of
 from toft.core.mentions import mentions_in
+from toft_docs.other_links import in_words, is_one_more
 
 PLAN, LOG = "plan", "log"
 TRIES = 100  # lines of the other text that say the same, of which each is looked at
@@ -832,7 +833,9 @@ def _line_now(before: _Text, now: _Text, at: int) -> _Line | None:
     """The checklist line of `now` that is the one at `at` in `before`, whatever was typed since;
     None when it is gone, or nobody can tell which it is. It is known when nothing but its box
     changed; when no other line of the text did; when it says the same elsewhere, and each text
-    has it once; and else as the one in its place that was typed on in (`_typed_on`)."""
+    has it once; and else as the one in its place that was typed on in (`_typed_on`).
+    `plain_words.same_place` answers the same of words in any line, letter for letter: no tick may
+    hide a line there, and none is found by how it begins."""
     line, is_sure = _same_line(before, now, at)
     if line is not None and is_sure:
         return line
@@ -852,9 +855,9 @@ def _typed_on(before: _Text, now: _Text, n: int) -> int | None:
         return None
     old, new = before.bare.lines, now.bare.lines
     was_between, is_between = _between(old, new, _same_lines(old, new), n)
-    words = _says(before, n)
-    were = [m for m in was_between if _says(before, m).startswith(words)]
-    there = [m for m in is_between if _says(now, m).startswith(words)]
+    words = _in_words(before, n)
+    were = [m for m in was_between if _in_words(before, m).startswith(words)]
+    there = [m for m in is_between if _in_words(now, m).startswith(words)]
     return there[were.index(n)] if len(were) == len(there) else None
 
 
@@ -862,6 +865,11 @@ def _says(read: _Text, n: int) -> str:
     """What a checklist line says; nothing for any other."""
     line = read.boxed.get(n)
     return "" if line is None else read.lines[n][line.says :].rstrip()
+
+
+def _in_words(read: _Text, n: int) -> str:
+    """The same, when words of it may have been made a link since."""
+    return in_words(_says(read, n))
 
 
 def _box(line: _Line) -> int:
@@ -912,7 +920,8 @@ def boxed_lines(text: str) -> list[Boxed]:
 def put_behind(text: str, was: str, at: int, added: str) -> Put | None:
     """`text` with `added`, a blank and a link, behind the words of its checklist line that is the
     one at `at` in `was` (`_line_now`), as they are by now. Nothing is `added` when the line has
-    that link. None when that line is not known, or says nothing any more."""
+    that link. None when that line is not known or says nothing any more, and when it would be no
+    link there, or another link of the text not what it was (`is_one_more`)."""
     now = _Text(text)
     line = _line_now(_Text(was), now, at)
     if line is None or not line.words:
@@ -924,7 +933,8 @@ def put_behind(text: str, was: str, at: int, added: str) -> Put | None:
     end = now.starts[line.start] + len(typed if len(typed) - len(says) == 1 else says)
     if added.strip() in typed:
         return Put(text, end, "")
-    return Put(text[:end] + added + text[end:], end, added)
+    put = Put(text[:end] + added + text[end:], end, added)
+    return put if is_one_more(text, put.text, end + len(" "), len(added)) else None
 
 
 def take_from_behind(
@@ -932,8 +942,9 @@ def take_from_behind(
 ) -> Taken:
     """`text` without what was put behind a line when it was `was`, at `at`: out of that line
     (`_line_now`), or the only one that has it and begins as that one did. A link by the same name
-    that its owner typed stays, and so does this one when it isn't known which it is: `stay` says
-    whether there is one."""
+    that its owner typed stays, and so does this one when it isn't known which it is, when it is in
+    code by now, or when another link would come of the rest (`is_one_more`): `stay` says whether
+    there is one."""
     added, before = was[at : at + length], _Text(was[:at] + was[at + length :])
     n = bisect_right(before.starts, at) - 1
     if since is not None:  # the line is changed by it as the link is, and not a line more or less
@@ -943,11 +954,17 @@ def take_from_behind(
     rows = [bisect_right(now.starts, one) - 1 for one in places]
     line = _line_now(before, without, before.starts[n])
     its = None if line is None else line.start
-    if its is None and len(rows) == 1 and _says(without, rows[0]).startswith(_says(before, n)):
+    if (
+        its is None
+        and len(rows) == 1
+        and _in_words(without, rows[0]).startswith(_in_words(before, n))
+    ):
         its = rows[0] if rows[0] in without.boxed else None
     if is_out := rows.count(its) == 1:
         here = places[rows.index(its)]
-        text = text[:here] + text[here + len(added) :]
+        out = text[:here] + text[here + len(added) :]
+        if is_out := is_one_more(out, text, here + len(" "), len(added)):
+            text = out
     target = added[len(" [[") :].rpartition("|")[0]
     stays = any(f"{one.target}|".startswith(f"{target}|") for one in mentions_in(text))
     return Taken(text, int(is_out), int(stays))

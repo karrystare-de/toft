@@ -25,11 +25,12 @@ from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange
 from toft_docs.catalog import CarriedRow, Current, DocsCatalog, DocumentRow, VersionRow
-from toft_docs.checklist import Put, Unticked, are_lines, not_in, picked, put_in
+from toft_docs.checklist import Put, Taken, Unticked, are_lines, not_in, picked, put_in
 from toft_docs.daily import no_log_today
 from toft_docs.meanwhile import added_by, put_since, taken_out
 from toft_docs.offers import LINE, Offer, line_of, offer_for, seen_offer
 from toft_docs.params import invalid
+from toft_docs.plain_words import is_link
 from toft_docs.writing import checked_text, revise
 
 KEPT_FOR = timedelta(days=1)  # for a text made before: an editor may stay open all day
@@ -205,8 +206,8 @@ def carry(
 def take_back(
     catalog: DocsCatalog, row: CarriedRow, run_id: str
 ) -> tuple[int, int, VersionRow, int]:
-    """Take the lines, the entry or the tick out of the document again; how many went, how many
-    stay, and its version and edit then."""
+    """Take the lines, the entry, the tick or the link out of the document again; how many went,
+    how many stay, and its version and edit then."""
     removed, stay, edit = 0, 0, 0
 
     def change(now: Current) -> str:
@@ -214,13 +215,10 @@ def take_back(
         out = taken_out(catalog, row, now.text)
         removed, stay = out.gone, out.stay
         if not removed:
-            why = "the lines were changed since, or are gone"
-            if not out.is_sure:
-                why = (
-                    "a line that says the same came or went since, so which was ticked isn't known"
-                )
-            how = f"Change the log as you want it now: toft docs edit {row.document_id}"
-            raise changed_since(why, how)
+            raise changed_since(
+                why_not(added_by(catalog, row), out),
+                f"Change it as you want it now: toft docs edit {row.document_id}",
+            )
         return out.text
 
     def also(now: DocumentRow, is_new: bool) -> None:
@@ -238,6 +236,19 @@ def take_back(
     version = revise(catalog, row.document_id, change, also)
     assert version is not None
     return removed, stay, version, edit
+
+
+def why_not(added: str, out: Taken) -> str:
+    if is_link(added):
+        if out.is_sure:
+            return "the link was changed since, or is gone"
+        return (
+            "the text around the link was changed since, or one that says the same came or went, "
+            "so toft doesn't know which link it made, and it stays"
+        )
+    if out.is_sure:
+        return "the lines were changed since, or are gone"
+    return "a line that says the same came or went since, so which was ticked isn't known"
 
 
 HANDLERS = (Carry,)

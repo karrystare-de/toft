@@ -122,7 +122,7 @@ function isFirst(state: EditorState, at: number): boolean {
   return !text.slice(cellAt(state, at)?.from ?? lengthOf(leadOf(text)), at - from).trim()
 }
 /** Whether a word of code begins in `before` that has no end yet: what is typed there is a letter of it. */
-function isOpenCode(before: string): boolean {
+export function isOpenCode(before: string): boolean {
   let open = ''
   for (const [sign] of before.replace(/\\[\\`]/g, '').matchAll(/`+/g)) open = !open ? sign : sign === open ? '' : open
   return !!open

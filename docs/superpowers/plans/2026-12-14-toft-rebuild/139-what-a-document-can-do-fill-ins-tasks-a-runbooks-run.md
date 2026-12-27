@@ -43,3 +43,6 @@ lets a runbook start its steps.
 - 2026-12-27: Two reviews found 19 points, all mended. The worst: a line that was typed on in lost its link, a link
   could lead to another task of the same title, Ctrl+Z took the link and left the task, "Add missing sections" stood still
   on long prose, and paper lost words behind a comment. The tests are in the same files, and `test_create_for.py` of work.
+- 2026-12-28: Joined with ticket 137. A text with one link of each kind: `test_two_kinds_of_link.py`. Two faults showed only
+  then, and are mended: a task's link stayed after its Undo when words of its line had become a link meanwhile, and "Link it"
+  could not be undone when what was typed behind its link ended in `]]` too. Ten more tests for breaks that nobody saw.

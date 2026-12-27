@@ -158,12 +158,14 @@ def as_name(text: str) -> str:
 
 @dataclass(frozen=True)
 class Outline:
-    """The points and the headings of a text, in order, and its code (`code_in`). A line ends with
-    `\\n`, `\\r\\n` or `\\r`."""
+    """The points and the headings of a text, in order, its code (`code_in`), and where its blocks
+    of HTML are, a comment too: no Markdown is read in them. A line ends with `\\n`, `\\r\\n` or
+    `\\r`."""
 
     points: list[Point]
     headings: list[Heading]
     code: Code
+    html: list[Span] = field(default_factory=list)
 
 
 def outline_of(text: str) -> Outline:
@@ -171,7 +173,7 @@ def outline_of(text: str) -> Outline:
     code or in HTML, is none."""
     read = _Outlined(text)
     code = read.read()
-    return Outline(read.points, read.headings, code)
+    return Outline(read.points, read.headings, code, read.blocks)
 
 
 def section_in(text: str, name: str) -> Heading | None:
@@ -520,11 +522,12 @@ class _Blocks:
 
 
 class _Outlined(_Blocks):
-    """A reading that also notes the points and the headings."""
+    """A reading that also notes the points, the headings and the HTML."""
 
     def __init__(self, text: str) -> None:
         self.points: list[Point] = []
         self.headings: list[Heading] = []
+        self.blocks: list[Span] = []  # of HTML
         self.number, self.last = -1, -1  # of the line it is at, and the last one that isn't blank
         self.within: list[tuple[int | None, bool]] = []  # of each box: its point, and if it quotes
         super().__init__(text)
@@ -560,6 +563,11 @@ class _Outlined(_Blocks):
             if self.boxes[n].kind == POINT and point is not None and not quoted:
                 self.points[point] = replace(self.points[point], end=self.last + 1)
         super().close()
+
+    def pass_html(self, end: re.Pattern[str] | None) -> None:
+        start = self.at + self.pos
+        super().pass_html(end)
+        self.blocks.append((start, self.at))
 
     def heading(self, level: int, parts: list[Span]) -> None:
         if not self.boxes:

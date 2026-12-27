@@ -17,7 +17,7 @@ import { tellFailure } from '../../notices'
 import { failing } from '../../poll'
 import { atClose, bytesOf, type Closing, inTime, isNotRun, pauseAfter } from '../../sending'
 import { type Piece, pieceOf } from './piece'
-import type { Aside, Document, Drafted, Made, Saved, Unlinked } from './shapes'
+import type { Aside, Document, Drafted, Made, Saved, Unplaced } from './shapes'
 
 const DRAFT_AFTER = 2000 // ms after the first letter that is not sent yet
 const PACE = 10 // a draft that takes a second is sent every ten: at most a tenth of the time
@@ -37,7 +37,7 @@ const ELSEWHERE: Issue = {
 }
 
 /** A line became a task as somebody changed it so that nobody can tell which it is by now. */
-const unlinkedIs = (links: readonly string[]): Issue => ({
+const unplacedIs = (links: readonly string[]): Issue => ({
   code: 'LINE_NOT_KNOWN',
   message: `${links.length === 1 ? 'a line that became a task has no link to it' : 'lines that became tasks have no links to them'}: `
     + 'the text was changed meanwhile, and toft can’t tell which line it is by now',
@@ -86,6 +86,8 @@ export interface Keeper extends Closing {
   changes: () => number
   /** Which change of the text it knows (`edit`), to ask for a later one only. */
   edit: () => number
+  /** Whether its text here is the one that the document has at that edit, and nothing was typed since. */
+  isAt: (edit: number) => boolean
   attach: (editor: Editing) => void
   /** A page is there again, its editor in a moment: it goes on, and doesn't end. */
   stay: () => void
@@ -195,9 +197,9 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   /** `its`, the text of the change `no`, was taken as made from `base`; what the document has of
    * it, which differs when toft changed something in it. The editor shows that, but not when more
    * was typed since: what is typed there is still made from the edit before it. */
-  function takes(said: { edit: number; latest: number; draft?: boolean; text?: string; renamed?: boolean } & Unlinked, its: string, no: number, base: number): string {
+  function takes(said: { edit: number; latest: number; draft?: boolean; text?: string; renamed?: boolean } & Unplaced, its: string, no: number, base: number): string {
     const now = said.text ?? its
-    if (said.unlinked?.length) tellFailure(unlinkedIs(said.unlinked))
+    if (said.unplaced?.length) tellFailure(unplacedIs(said.unplaced))
     if (said.text === undefined ? base === from : typedNo === no) from = said.edit
     knows(said, now)
     if (said.text !== undefined && typedNo === no) {
@@ -392,6 +394,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     ended: () => dropped,
     changes: () => typedNo,
     edit: () => known.edit,
+    isAt: (edit) => known.edit === edit && known.text === text(),
     leftAt: () => at('left'),
     attach(given) {
       editor = given

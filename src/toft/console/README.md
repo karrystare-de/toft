@@ -579,7 +579,7 @@ address for good, stop the console and delete `console.json`.
   screen 13. It is asked for once the page is there; on a document's page, when you open its panel
   (**Graph**, `Alt`+`O`).
 - **A document's page** (screen 10) is its text in an editor, with its kind, that kind's own fields,
-  its tags, backlinks, versions, links and graph beside it. The Markdown is kept exactly as it is typed or
+  its tags, backlinks, unlinked mentions, versions, links and graph beside it. The Markdown is kept exactly as it is typed or
   loaded: line ends, tabs, blanks at the end of a line, control characters. What you paste gets the
   line ends the document has. A paragraph of over 100,000 letters is not coloured, so that typing
   stays quick. `Tab` leaves the text (in a table press `Esc` first), and `Alt`+`E` goes back to it. Tick two versions to compare
@@ -651,11 +651,30 @@ address for good, stop the console and delete `console.json`.
   `G` and the page's other letters work.
 - **Links between documents.** `[[Name]]` in a text links to what has that name, once a version of
   it is kept. `Ctrl`+`Enter` opens the link the cursor is in, and `Ctrl`+click any: a document opens
-  in its page, at the section a `[[Name#section]]` names, and anything else on its own. One that
-  names nothing says so. **Backlinks** (`Alt`+`B`) lists what links here, each once, those put away
-  last; in a tenant, what links to one of personal's is the tenant's own and personal's, and in
-  personal only personal's. When something a text links to is renamed while its page is open, the
-  page shows the new title in it, and says why; what you type meanwhile stays.
+  in its page, at the section a `[[Name#section]]` names, and anything else on its own. When something
+  a text links to is renamed while its page is open, the page shows the new title in it, and says why;
+  what you type meanwhile stays.
+  - **`[[` offers names** as you type: every artifact of the level, and personal's with `personal:` before
+    them. A few letters are enough, of any word of the name, without capitals or marks. `Enter` or a
+    click puts the link in, `↓` and `↑` go to another, and `Esc` leaves what you typed. Type on with `#` for a
+    heading of it, or `|` for other words to show. `![[` offers the files of
+    the library. When nothing has the name, the last row makes a note of it in the Inbox and links it. You
+    stay where you are, and **Undo** takes back both.
+  - **What a link leads to** shows when the pointer rests on it, or with `Ctrl`+`Shift`+`Enter` for the
+    link the cursor is in: the first lines of a document or of its section, the SQL of a query, the columns of
+    a table, how a task stands. `Esc` closes it, and a click in it opens the link.
+  - **Backlinks** (`Alt`+`B`) lists what links here, each once, with the sentence around each link, and those
+    put away last. In a tenant, what links to one of personal's is the tenant's own and personal's, and in
+    personal only personal's. A sentence is the one of the version that was last kept.
+  - **Unlinked** (`Alt`+`P`) lists where other texts say this title in plain words. **Link it** makes a link of
+    that place alone, and its **Undo** has the words back. When that text was changed since the list was made,
+    nothing is linked, and the list shows it as it is now. **Undo** leaves the link where it can't tell which one it
+    made, as when you wrote the same link beside it, and says so.
+  - **Links** (`Alt`+`L`) begins with the links of this text that lead nowhere, and its tab says how many: a
+    name that nothing has, one in the trash, a section that is gone, a file that the library doesn't have.
+    Press the name or section that you meant, and it stands in that place, with the words that were shown;
+    `Ctrl`+`Z` or **Undo** takes it back. **New note** makes what is missing, **Restore** has it back from the
+    trash, and **line 12** goes to the place. A text that can't be changed shows the list alone.
 - **What a document can do** comes only when you press for it: to open, read or save one makes and
   runs nothing.
   - *Add missing sections…* (**More**) lists the sections that the template of its kind has and the document

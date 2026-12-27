@@ -34,6 +34,11 @@ WRITES = {"text": "a\r\nb", "base": 3, "writer": "w", "number": 4}
 # -- every request is a dispatch in its level ------------------------------------------------------
 
 
+def test_what_may_read_many_texts_holds_up_nothing_else_of_the_level():
+    apart = {one.path for one in documents.ROUTES if one.apart}
+    assert apart >= {f"documents/{{id}}/{it}" for it in ("preview", "unlinked", "broken_links")}
+
+
 @pytest.mark.parametrize(
     ("target", "calls"),
     [
@@ -51,6 +56,8 @@ WRITES = {"text": "a\r\nb", "base": 3, "writer": "w", "number": 4}
         (f"documents/{D}/versions", [("docs.versions", {"doc": D, "limit": 51})]),
         (f"documents/{D}/versions?limit=100", [("docs.versions", {"doc": D, "limit": 101})]),
         (f"documents/{D}/diff?a=1&b=3", [("docs.diff", {"doc": D, "a": "1", "b": "3"})]),
+        (f"documents/{D}/unlinked", [("docs.unlinked", {"of": D})]),
+        (f"documents/{D}/broken_links", [("docs.broken_links", {"doc": D})]),
     ],
 )  # fmt: skip
 def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, calls):
@@ -71,6 +78,8 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
     [
         ("documents/new", {"title": "T", "kind": "idea", "tags": ["x"], "description": "d"},
          "docs.new", {"title": "T", "kind": "idea", "tags": ["x"], "description": "d"}),
+        ("documents/new", {"title": "T", "unsorted": True},
+         "docs.new", {"title": "T", "unsorted": True}),
         ("documents/new", {"title": "T", "initiative": "I1"},
          "docs.new", {"title": "T", "initiative": "I1"}),
         (f"documents/{D}/draft", WRITES, "docs.draft", {"id": D, **WRITES}),
@@ -94,6 +103,8 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
         (f"documents/{D}/kind", {"kind": "note"}, "docs.set_kind", {"doc": D, "kind": "note"}),
         (f"documents/{D}/fields", {"fields": {"stage": "designed"}}, "docs.set_fields",
          {"doc": D, "fields": {"stage": "designed"}}),
+        (f"documents/{D}/link_mention", {"to": "T", "edit": 3, "start": 4, "end": 9},
+         "docs.link_mention", {"doc": D, "to": "T", "edit": 3, "start": 4, "end": 9}),
         (f"documents/{D}/delete", {}, "docs.delete", {"doc": D}),
         (f"documents/{D}/restore", {"as_": "U"}, "docs.restore", {"doc": D, "as_": "U"}),
         (f"documents/{D}/archive", {}, "docs.archive", {"doc": D}),

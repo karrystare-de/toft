@@ -287,6 +287,7 @@ def said(means: tuple[Found, Reading] | None, alike: list[str] | None = None) ->
     found, reading = means
     its = {
         **found.shown(),
+        "gone": found.row.archived_because == "gone",  # in the trash, or dropped
         "heading": reading.heading,
         "start": reading.start,
         "end": reading.end,

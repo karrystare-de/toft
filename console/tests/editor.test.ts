@@ -1,4 +1,5 @@
 // The editor itself (`editor.ts`): what it leaves out for a text that would make each letter wait.
+import { readFileSync } from 'node:fs'
 import { Text } from '@codemirror/state'
 import { redo, undo } from '@codemirror/commands'
 import { gotoLine, openSearchPanel } from '@codemirror/search'
@@ -265,6 +266,17 @@ describe('files that come into a text', () => {
 })
 
 describe('a section of a text', () => {
+  it('is the one that the server finds too, in every case of the list that both read', () => {
+    // plugins/docs/tests/test_first_lines.py reads it as well
+    const cases = JSON.parse(readFileSync('tests/headings.json', 'utf-8')) as { text: string; heading: string; line: number | null }[]
+    const found = cases.map(({ text, heading }) => {
+      const doc = Text.of(text.split(/\r\n?|\n/)) // as the editor has it
+      const place = sectionAt(doc.iterLines(), heading)
+      return place === null ? null : doc.lineAt(place).number - 1
+    })
+    expect(found).toEqual(cases.map(({ line }) => line))
+    expect(found.length).toBeGreaterThan(10)
+  })
   const at = (text: string, heading: string) => {
     const place = sectionAt(Text.of(text.split('\n')).iterLines(), heading)
     return place === null ? null : text.slice(place).split('\n')[0]

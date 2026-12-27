@@ -192,9 +192,9 @@ def late(s, text, typed):
     made(s, id_, text[: text.index("- [ ]")].count("\n") + 1)
     done = s.dispatch("docs.draft", id=id_, text=typed, base=base)
     assert done.ok and text_of(s, id_) == done.report.get("text", typed)
-    unlinked = done.report.get("unlinked")
-    assert [one.code for one in done.warnings] == (["LINE_NOT_KNOWN"] if unlinked else [])
-    return text_of(s, id_), unlinked
+    unplaced = done.report.get("unplaced")
+    assert [one.code for one in done.warnings] == (["LINE_NOT_KNOWN"] if unplaced else [])
+    return text_of(s, id_), unplaced
 
 
 @pytest.mark.parametrize(
@@ -249,7 +249,7 @@ def test_a_save_of_such_a_text_says_it_too(s):
     base = show(s, id_)["edit"]
     made(s, id_, 1)
     result = s.dispatch("docs.save", doc=id_, text="Gone.\n", base=base)
-    assert result.ok and result.report["unlinked"] == [LINK]
+    assert result.ok and result.report["unplaced"] == [LINK]
     (warning,) = result.warnings
     assert warning.code == "LINE_NOT_KNOWN"
     assert "Ask" not in warning.message + warning.hint  # run history keeps it

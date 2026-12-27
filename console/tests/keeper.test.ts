@@ -458,7 +458,7 @@ describe('a line that became a task while it was typed in', () => {
   it('is told when toft can not say which line has the link, with what to type', async () => {
     const keeper = open()
     type(keeper, ' typed')
-    server.before.push(async () => new Response(JSON.stringify({ kept: true, edit: 3, draft: true, draft_at: '', latest: 2, unlinked: [LINK] })))
+    server.before.push(async () => new Response(JSON.stringify({ kept: true, edit: 3, draft: true, draft_at: '', latest: 2, unplaced: [LINK] })))
     await later(3000)
     expect(notice.value).toMatchObject({ failed: true, hint: `Type ${LINK} behind the line.` })
     expect(notice.value?.text).toContain('has no link to it')
