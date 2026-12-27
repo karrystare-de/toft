@@ -3,10 +3,10 @@ carried over into a daily log (`toft_docs.carrying`), an entry of one (`toft_doc
 tick in one (`toft_docs.day_lines`), a change of a design's baseline or review checklist
 (`toft_docs.designs`), a template that was saved or put back to the built-in one
 (`toft_docs.own_templates`), a question that was ticked or a word that something is still right
-(`toft_docs.reviewing`), or a project started from a design (`toft_docs.starts`). Each can be taken
-back once, for an hour, and only while what it changed is still as it left it. A document's text
-needs none: every version of it is kept. `docs.undoable` says which there are, for the page of a run
-and for Ctrl+Z in the console."""
+(`toft_docs.reviewing`), a line that became a task (`toft_docs.line_tasks`), or a project started
+from a design (`toft_docs.starts`). Each can be taken back once, for an hour, and only while what it
+changed is still as it left it. A document's text needs none: every version of it is kept.
+`docs.undoable` says which there are, for the page of a run and for Ctrl+Z in the console."""
 
 from __future__ import annotations
 
@@ -22,12 +22,13 @@ from toft_docs import clock, library_trash
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.carrying import Carry, take_back
 from toft_docs.catalog import CarriedRow, DocsCatalog
-from toft_docs.checklist import is_entry, is_tick
+from toft_docs.checklist import is_behind, is_entry, is_tick
 from toft_docs.day_lines import DailyTick
 from toft_docs.designs import take_back_change
 from toft_docs.entries import DailyLine
 from toft_docs.handlers import Rename, refuse_taken
 from toft_docs.library import LibraryRead
+from toft_docs.line_tasks import MakeTask, take_back_task
 from toft_docs.meanwhile import added_by
 from toft_docs.own_templates import take_back_template
 from toft_docs.reviewing import StillRight, TickQuestion, take_back_tick, take_back_word
@@ -53,8 +54,8 @@ class Undo(DocsChange):
 
     A design's tick, line or baseline; a log's line or tick, or those carried over; a template that
     was saved, or put back to the built-in one; an open question that was ticked, or that something
-    is still right; or a project started from a design, which goes to the trash: its tasks go, and
-    the design has its stage back.
+    is still right; a line that became a task: the task goes, and the link to it; or a project
+    started from a design, which goes to the trash: its tasks go, and the design has its stage back.
 
     Once, for an hour, and only while what it changed is still as it left it. A start that stopped
     halfway can be taken back at any time."""
@@ -99,7 +100,12 @@ class Undo(DocsChange):
             if row is None or row.made_at <= after:
                 raise no_change()
             undone = operation_of(catalog, row)
-            removed, stay, version, edit = take_back(catalog, row, request.run_id)
+            if undone != MakeTask.name:
+                removed, stay, version, edit = take_back(catalog, row, request.run_id)
+        if undone == MakeTask.name:
+            report, warnings = take_back_task(documents, row, request.run_id)
+            warnings += documents.tell(row.document_id)
+            return Outcome(report=report, warnings=warnings, artifacts=(row.document_id,))
         report = {
             "undone": undone,
             "run_id": run_id,
@@ -237,6 +243,8 @@ def operation_of(catalog: DocsCatalog, row: CarriedRow) -> str:
     added = added_by(catalog, row)
     if is_tick(added):
         return DailyTick.name
+    if is_behind(added):
+        return MakeTask.name
     return DailyLine.name if is_entry(added) else Carry.name
 
 
@@ -251,7 +259,7 @@ def no_change() -> HandlerError:
         "CHANGE_NOT_FOUND",
         "no change to take back by that run here",
         "What docs daily-line, daily-tick, daily-carry, start-project, template-save, "
-        "template-reset, still-right, tick-question and the design operations did can be undone "
-        "once, for an hour. An earlier text of a document comes back with toft docs save DOC "
-        "--from-version N.",
+        "template-reset, still-right, tick-question, make-task and the design operations did can "
+        "be undone once, for an hour. An earlier text of a document comes back with toft docs save "
+        "DOC --from-version N.",
     )

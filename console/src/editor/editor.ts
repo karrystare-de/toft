@@ -32,7 +32,7 @@ import { sectionAt } from './sections'
 import { sheets } from './sheets'
 import { sql, writtenFor } from './sql'
 import { type Spot, spotAt, type Start, startOf } from './starts'
-import { tick } from './ticks'
+import { type MakesTask, makeTask, tick, type Todo, todoAt } from './ticks'
 import { untaken } from './untaken'
 
 /** Where the reader was in a text: the cursor, and the first line in sight. */
@@ -54,6 +54,8 @@ export interface Editor {
   arrive: () => void
   /** Where the cursor is, as the server keeps it. */
   spot: () => Spot
+  /** The line of a checklist, still to do, that the cursor is in; null when it is in none. */
+  todo: () => Todo | null
   /** What it leaves out for this text, as the page says it; null when nothing. */
   leftOut: () => string | null
   place: () => Place
@@ -104,6 +106,8 @@ export interface Opening {
   takes?: Takes
   /** Asks for files for a place in it, as the `/` menu offers. */
   asks?: Asks
+  /** Makes a task of the line of a checklist that the cursor is in, when its key is pressed. */
+  tasks?: MakesTask
   /** Copies a block of code; hears null when the cursor is in none. Without it none has a button. */
   copies?: Copies
   /** Asked first as Alt with an arrow up (-1) or down is pressed: true when the page moved more than the
@@ -133,9 +137,10 @@ const marks = new Compartment()
 const helpers = keymap.of([{ key: 'Enter', run: goOn, shift: insertNewline }, { key: 'Mod-.', run: tick }, { key: 'Mod-b', run: bold }, { key: 'Mod-i', run: italic }])
 /** Shows the Markdown formatted and helps with it, or not: from the change on that makes a paragraph too
  * long, not after. `asks` and `copies`: what the page does for it. */
-const colours = (doc: Text, { asks, copies }: Pick<Opening, 'asks' | 'copies'>): Extension => {
+const colours = (doc: Text, { asks, copies, tasks }: Pick<Opening, 'asks' | 'copies' | 'tasks'>): Extension => {
   const marksFor = (without: string | null) => (without === null ? [
     marked(), preview(copies), slash(!!asks), helpers, tabs, sheets, copies ? keymap.of([{ key: 'Mod-Shift-h', run: copyBlock(copies) }]) : [],
+    tasks ? keymap.of([{ key: 'Mod-Shift-.', run: makeTask(tasks) }]) : [],
   ] : [])
   return [leftOut, marks.of(marksFor(tooLong(doc))), EditorState.transactionExtender.of(({ changes, newDoc, startState }) => {
     let much = false
@@ -169,7 +174,7 @@ const forNobody = EditorView.updateListener.of(({ view }) => {
   for (const field of view.dom.querySelectorAll('.cm-panels input')) field.setAttribute('autocomplete', 'one-time-code')
 })
 
-export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, start, moved, typed, untaken: missed, follow, sees, takes, asks, copies, moves }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, start, moved, typed, untaken: missed, follow, sees, takes, asks, copies, tasks, moves }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -185,7 +190,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       doc,
       selection: { anchor: cursor },
       extensions: [
-        exact(ends), history(), language === 'sql' ? [words, sql(engine), sqlBox(!!chooses)] : [picked, follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
+        exact(ends), history(), language === 'sql' ? [words, sql(engine), sqlBox(!!chooses)] : [picked, follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies, tasks }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
         takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
@@ -225,6 +230,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
     focus: () => { view.focus() },
     arrive: () => { arrive(view) },
     spot: () => spotAt(view.state.doc, view.state.selection.main.head),
+    todo: () => todoAt(view.state),
     leftOut: () => view.state.field(leftOut, false) ?? null,
     place: () => ({
       cursor: view.state.selection.main.head,

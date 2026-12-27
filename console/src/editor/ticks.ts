@@ -18,6 +18,22 @@ export function boxIn(state: EditorState, line: Line): number | null {
 }
 const isOpen = (state: EditorState, at: number) => state.sliceDoc(at, at + 1) === ' '
 
+/** A line of a checklist that is to do: its number in the text, from 1 up, and all of it. */
+export interface Todo { line: number; says: string }
+/** The one that the cursor is in; null when that is no such line. */
+export function todoAt(state: EditorState): Todo | null {
+  const line = state.doc.lineAt(state.selection.main.head)
+  const box = boxIn(state, line)
+  return box !== null && isOpen(state, box) ? { line: line.number, says: line.text } : null
+}
+/** Hears which line is to become a task (null: the cursor is in none). Nothing in the editor makes one. */
+export type MakesTask = (todo: Todo | null) => void
+export const makeTask = (makes: MakesTask): Command => ({ state }) => {
+  if (state.readOnly) return false
+  makes(todoAt(state))
+  return true
+}
+
 /** Tick the boxes at `boxes`, or take the ticks off when all are done. */
 function turn(view: EditorView, boxes: readonly number[]): boolean {
   const { state } = view

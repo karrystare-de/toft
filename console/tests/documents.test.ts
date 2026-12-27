@@ -944,6 +944,96 @@ describe('the sections of its template that it has not', () => {
   })
 })
 
+describe('a line of its checklist that becomes a task', () => {
+  const TASK = `POST ${AT}/${ID}/make_task`
+  const LIST = '## Steps\r\n\n- [ ] Ask the DBA fri\n- [x] Read it\nNo box\n'
+  const LINK = ' [[task:Ask the DBA|task]]'
+  const makes = ({ body }: Asked) => {
+    const { says } = body as { says: string }
+    const was = now.text
+    const has = (text: string) => { now = { ...now, text, edit: now.edit + 1, latest: now.latest + 1, draft: false } }
+    has(was.replace(says, says + LINK))
+    return { ...DOCS.task_made, task_title: 'Ask the DBA', due: null, ...undoneBy(() => { has(was); return {} }) }
+  }
+  async function shown(more: Answers = {}, text = LIST): Promise<ShownPage> {
+    const answers = served({ [TASK]: makes, ...more })
+    now = { ...now, text }
+    const page = await open(`/l/acme/documents/${ID}`, answers)
+    await vi.waitFor(async () => { await settled(); editor(page) }, { timeout: 5000 })
+    return page
+  }
+  const goTo = (page: ShownPage, words: string) => { editor(page).dispatch({ selection: { anchor: editor(page).state.doc.toString().indexOf(words) } }) }
+  async function key(page: ShownPage): Promise<void> {
+    editor(page).contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: '>', keyCode: 190, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
+    await settled()
+  }
+
+  it('is made by its key alone, once what was typed is kept, and links to it; an Undo takes both back', async () => {
+    const page = await shown()
+    await type(page, 'More')
+    goTo(page, 'the DBA')
+    expect(posted(page, 'make_task')).toEqual([]) // to be in the line makes none
+    await key(page)
+    expect(page.asked.filter(({ path }) => /(draft|make_task)$/.test(path)).map(({ path }) => path.split('/').at(-1))).toEqual(['draft', 'make_task'])
+    expect(posted(page, 'make_task')).toEqual([{ line: 3, says: '- [ ] Ask the DBA fri' }])
+    expect(editor(page).state.doc.toString()).toBe(`## Steps\n\n- [ ] Ask the DBA fri${LINK}\n- [x] Read it\nNo box\nMore`)
+    expect(editor(page).state.sliceDoc(editor(page).state.selection.main.head)).toMatch(/^the DBA fri/)
+    expect(page.text).toContain('Made the task “Ask the DBA” (docs.make_task).')
+    expect(page.text).not.toContain('was changed elsewhere')
+    await page.press('Alt+Z')
+    expect(editor(page).state.doc.toString()).toBe(`${LIST.replace('\r', '')}More`)
+  })
+
+  it('is said with its day, as the server read it', async () => {
+    const page = await shown({ [TASK]: DOCS.task_made })
+    goTo(page, 'the DBA')
+    await key(page)
+    expect(page.text).toMatch(/Made the task “Ask the DBA”, due [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}.* \(docs\.make_task\)\./)
+  })
+
+  it('is one that is to do: any other says why, and nothing is asked', async () => {
+    const page = await shown()
+    for (const words of ['Steps', 'Read it', 'No box']) {
+      goTo(page, words)
+      await key(page)
+      expect(page.text).toContain('The cursor is in no open line of a checklist')
+    }
+    expect(posted(page, 'make_task')).toEqual([])
+  })
+
+  it('is made from the menu too, of the line that the cursor was in', async () => {
+    const page = await shown()
+    goTo(page, 'the DBA')
+    await page.press('Alt+U')
+    await page.click(page.button('Make a task of the line'))
+    expect(posted(page, 'make_task')).toEqual([{ line: 3, says: '- [ ] Ask the DBA fri' }])
+    goTo(page, 'No box')
+    await page.press('Alt+U')
+    const entry = page.button('Make a task of the line')
+    expect(entry.getAttribute('aria-disabled')).toBe('true')
+    await page.click(entry)
+    expect(posted(page, 'make_task')).toHaveLength(1)
+  })
+
+  it('is refused with the way out, and the text stays', async () => {
+    const page = await shown({ [TASK]: refused(409, 'TASK_TITLE_TAKEN', 'another task has that title', 'Say in the line what is another this time.') })
+    goTo(page, 'the DBA')
+    await key(page)
+    expect(page.text).toContain('another task has that title')
+    expect(page.text).toContain('Say in the line what is another this time.')
+    expect(editor(page).state.doc.toString()).toBe(LIST.replace('\r', ''))
+  })
+
+  it('is none of a document that is read-only', async () => {
+    const page = await shown()
+    now = { ...now, status: 'trashed', restore_by: '2027-01-21T14:00:00.000+00:00' }
+    await later(5500)
+    goTo(page, 'the DBA')
+    await key(page)
+    expect(posted(page, 'make_task')).toEqual([])
+  })
+})
+
 it('shows what the kind of a document has as fields of a form over the text, and none of it in the text', async () => {
   const page = await show({ [`POST ${AT}/${ID}/fields`]: ({ body }: Asked) => leaves({ fields: { ...now.fields, ...(body as { fields: object }).fields } })() })
   const status = page.the('label', 'Status').querySelector('select')

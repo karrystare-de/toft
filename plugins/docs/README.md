@@ -53,6 +53,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.library_text` | main | S0 | Give the start of a library file that is a text, line by line. |
 | `docs.library_uses` | main | S0 | Say which documents show or name each of these library files, for a page. |
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |
+| `docs.make_task` | main | S1 | Make a task of a line in a document's checklist, and link the two. |
 | `docs.name_version` | main | S1 | Give one of a document's versions a name, or another one than it has. |
 | `docs.new` | main | S1 | Write a new document: a note from its template, or any other kind, or your own text. |
 | `docs.place` | main | S1 | Keep where the cursor of a document is, so that its page opens there the next time. |
@@ -212,6 +213,25 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   - **The text that is there stays as it is,** letter for letter, line ends too. It is one new version, and
     the call says how to get the one before back. A text that ends in a code block which nothing closes is
     refused (`SECTIONS_NOT_ADDED`): what is put behind it would be code.
+- **A line that becomes a task.** Only when you ask for that line: no document that is opened, read or saved
+  makes one.
+
+  ```sh
+  toft docs make-task "Load plan"              # its lines that are still to do, by their numbers
+  toft docs make-task "Load plan" 3 --dry-run  # which task line 3 would become
+  toft docs make-task "Load plan" 3            # make it
+  ```
+
+  - **The line** is one of a checklist (`- [ ] Ask the DBA fri !high #oracle`), also one under another. A day,
+    a priority and tags at its end are the task's, as with `toft work add`; what stands under it is the
+    task's description. The task is part of the document, and belongs to its initiatives.
+  - **The line stays as you typed it,** with a link behind it: `[[task:Ask the DBA|task]]`. So it finds its
+    task wherever the line goes, and a tick of it in today's plan marks the task done (`toft day tick`). A tick
+    in the document alone does not, and a task that is done ticks no line.
+  - **One line, one task:** a line that links to a task is refused (`LINE_HAS_TASK`), and so is a title that
+    another task has (`TASK_TITLE_TAKEN`), as the link would lead to that one. A ticked line needs none.
+  - `docs undo` with the id that it printed takes back the task and the link, for an hour, while nothing was
+    done to the task. In the console it is Ctrl+Shift+. in the text, or More, then Make a task of the line.
 - **What waits to be put in order.** `toft docs review` is what the console's Review queue shows, beside
   what is unsorted (`toft inbox list`):
 

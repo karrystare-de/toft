@@ -27,12 +27,13 @@ from toft.core.mentions import SHOWS, Mention, mentions_in, plain
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
-from toft_docs.base import DocsChange, DocsRead
+from toft_docs.base import DocsChange, DocsHandler, DocsRead
 from toft_docs.carrying import KEPT_FOR
 from toft_docs.catalog import CarriedRow, Current, DayRow, DocumentRow
 from toft_docs.checklist import (
     LOG,
     PLAN,
+    Boxed,
     Said,
     Section,
     Ticked,
@@ -151,7 +152,7 @@ class Links:
     means: Mapping[str, Mapping[str, Any] | None]
 
     @classmethod
-    def of(cls, handler: DocsRead, now: Current, lines: Iterable[Said]) -> Links:
+    def of(cls, handler: DocsHandler, now: Current, lines: Iterable[Said | Boxed]) -> Links:
         spans = sorted((one.start, one.end) for one in lines)
         starts, found = [start for start, _ in spans], []
         for one in mentions_in(now.text) if spans else ():
@@ -165,13 +166,23 @@ class Links:
         said = said.report["texts"]
         return cls(now.text, found, said[0]["means"] if said else {})
 
-    def of_line(self, line: Said) -> list[Report]:
+    def of_line(self, line: Said | Boxed) -> list[Report]:
         """What all of a line links to, each once, however much of it is shown; and what else has
         that name (`alike`)."""
         within = (one for one in self.found if line.start <= one.start < line.end)
         named = (its for one in within if (its := self.means.get(one.link)) is not None)
         found = {its["id"]: _thing(its) | {"alike": its["alike"]} for its in named}
         return list(found.values())
+
+    def words(self, line: Boxed) -> str:
+        """All that a line says, each link as the words it is shown as."""
+        parts, at = [], line.start
+        for one in self.found:
+            if line.start <= one.start < line.end:
+                first = one.start - (len(SHOWS) if one.shows else 2)
+                parts += [self.text[at:first], _shown(one, self.means.get(one.link))]
+                at = one.end + 2
+        return "".join([*parts, self.text[at : line.end]])
 
     def says(self, start: int, line: Said) -> Report:
         """What a line says from `start` on, cut where it is long: its words, and each link with
@@ -210,13 +221,16 @@ def _thing(its: Mapping[str, Any]) -> Report:
     return {key: its[key] for key in ("id", "type", "kind", "name", "status")}
 
 
-def _shown(one: Mention, its: Mapping[str, Any]) -> str:
-    """The words a link is shown as: its own, or the name with the section it names."""
+def _shown(one: Mention, its: Mapping[str, Any] | None) -> str:
+    """The words a link is shown as: its own, or the name with the section it names; all that it
+    says when it names nothing."""
     before = len(SHOWS) if one.shows else 0
     target = one.target
-    words = _WORDS.search(target, its["end"] - before)
+    words = _WORDS.search(target, 0 if its is None else its["end"] - before)
     if words is not None and (said := plain(words[1])):
         return said
+    if its is None:
+        return plain(target)
     return plain(target[its["start"] - before : words.start() if words else None])
 
 

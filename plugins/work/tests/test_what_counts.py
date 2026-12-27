@@ -210,6 +210,13 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
         call("docs.tick_question", doc="Plan", line=2),
         None,  # one that is ticked is refused
     ),
+    "docs.add_sections": (
+        lambda s: ok(s.dispatch("docs.new", title="Plan", kind="decision", text="## Context\n"))[
+            "id"
+        ],
+        call("docs.add_sections", doc="Plan"),
+        call("docs.add_sections", doc="Plan"),
+    ),
     "docs.library_set_source": (
         lambda s: library_file(s).artifacts[0],
         call("docs.library_set_source", file="paper.pdf", source="Ann's mail"),
@@ -264,9 +271,9 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
 }  # fmt: skip
 # What makes a new thing, which was in no initiative before.
 MAKES = {
-    "docs.add", "docs.library_add", "docs.library_put", "docs.new", "docs.start_project",
-    "pipeline.new", "storage.create", "work.add", "work.create", "work.create_for",
-    "work.initiative_create",
+    "docs.add", "docs.library_add", "docs.library_put", "docs.make_task", "docs.new",
+    "docs.start_project", "pipeline.new", "storage.create", "work.add", "work.create",
+    "work.create_for", "work.initiative_create",
 }  # fmt: skip
 # What only another module calls, once it has changed something: a pipeline's run, for a table its
 # job wrote (`tests/unit/runtimes/test_pipeline_jobs.py`).
@@ -411,6 +418,17 @@ def test_a_library_file_that_is_there_already_or_gets_another_title_moves_nothin
         s.dispatch("docs.library_restore", file="Paper"),
     ):
         assert ok(upkeep) and [run for _, run in moves(s)] == [run for _, run in was]
+
+
+def test_a_line_that_became_a_task_says_so_of_both(s):
+    start(s, "Billing")
+    text = "- [ ] Ask\n"
+    link(s, "Billing", ok(s.dispatch("docs.new", title="Plan", kind="note", text=text))["id"])
+    was = [what for what, _ in moves(s)]
+    ok(s.dispatch("docs.make_task", doc="Plan"))  # it only lists them
+    assert [what for what, _ in moves(s)] == was
+    ok(s.dispatch("docs.make_task", doc="Plan", line=1))
+    assert [what for what, _ in moves(s)] == ["Plan changed", "“Ask” was added", *was]
 
 
 def test_a_tick_that_is_taken_back_moved_nothing(s):

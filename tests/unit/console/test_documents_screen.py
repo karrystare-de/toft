@@ -87,6 +87,8 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
          {"doc": D, "dry_run": True}),
         (f"documents/{D}/add_sections", {"sections": ["Why"]}, "docs.add_sections",
          {"doc": D, "sections": ["Why"]}),
+        (f"documents/{D}/make_task", {"line": 3, "says": "- [ ] Ask"}, "docs.make_task",
+         {"doc": D, "line": 3, "says": "- [ ] Ask"}),
         (f"documents/{D}/rename", {"to": "U"}, "docs.rename", {"doc": D, "to": "U"}),
         (f"documents/{D}/kind", {"kind": "note"}, "docs.set_kind", {"doc": D, "kind": "note"}),
         (f"documents/{D}/fields", {"fields": {"stage": "designed"}}, "docs.set_fields",

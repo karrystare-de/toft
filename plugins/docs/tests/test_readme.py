@@ -40,9 +40,10 @@ def test_the_readme_s_examples_make_documents_and_a_library_file(s, monkeypatch,
 
 def commands(block: int, more_than: int) -> list[str]:
     """The lines of one of the README's blocks of commands: documents, templates, what is
-    missing of one, what waits, the daily log, designs, a project of one, and the library."""
+    missing of one, a task of a line, what waits, the daily log, designs, a project of one, and
+    the library."""
     blocks = re.findall(r"(?s)```sh\n(.*?)```", README.read_text(encoding="utf-8"))
-    assert len(blocks) == 8
+    assert len(blocks) == 9
     lines = [line.strip() for line in blocks[block].strip().splitlines()]
     assert len(lines) > more_than and all("toft " in line for line in lines)
     return lines
@@ -100,11 +101,20 @@ def test_each_command_the_readme_shows_of_missing_sections_runs(cli):
     assert has == ["Context", "Risks", "Decision"]
 
 
+def test_each_command_the_readme_shows_of_a_line_that_becomes_a_task_runs(cli):
+    line = "- [ ] Ask the DBA fri !high #oracle"
+    assert cli("docs", "new", "Load plan", "--text", f"## Steps\n\n{line}\n")[0] == 0
+    for one in commands(3, 2):
+        code, out, err = cli(*shlex.split(one, comments=True)[1:])
+        assert code == 0, (one, out, err)
+    assert f"{line} [[task:Ask the DBA|task]]\n" in cli("docs", "show", "Load plan")[1]
+
+
 def test_each_command_the_readme_shows_of_what_waits_runs(cli):
     asks = "## Context\n" + "\n" * 8 + "## Open questions\n\n- [ ] Who owns it?\n"
     assert cli("docs", "new", "Kafka naming", "--text", asks)[0] == 0
     assert cli("docs", "new", "Load the rates", "--kind", "runbook")[0] == 0
-    for line in commands(3, 3):
+    for line in commands(4, 3):
         code, out, err = cli(*shlex.split(line, comments=True)[1:])
         assert code == 0, (line, out, err)
     assert "- [x] Who owns it?" in cli("docs", "show", "Kafka naming")[1]
@@ -117,7 +127,7 @@ def test_each_command_the_readme_shows_of_the_daily_log_runs(cli, on, editor):
     assert cli("docs", "save", "Daily log 2026-12-13", "--text", text)[0] == 0
     on(MONDAY)
     run_id = ""
-    for line in commands(4, 8):
+    for line in commands(5, 8):
         words = shlex.split(line.replace("RUN_ID", run_id), comments=True)
         code, out, err = cli(*words[1:])
         assert code == 0, (line, out, err)
@@ -128,7 +138,7 @@ def test_each_command_the_readme_shows_of_the_daily_log_runs(cli, on, editor):
 
 def test_each_command_the_readme_shows_of_the_designs_runs(cli):
     assert cli("docs", "new", "An idea of mine", "--kind", "idea")[0] == 0
-    for line in commands(5, 9):
+    for line in commands(6, 9):
         code, out, err = cli(*shlex.split(line, comments=True)[1:])
         assert code == 0, (line, out, err)
         if "docs new" in line:
@@ -143,7 +153,7 @@ def test_each_command_the_readme_shows_of_starting_a_project_runs(cli):
     mine = "personal:My notes on SCN"
     assert cli("artifacts", "link", "Orders pipeline", "references", mine)[0] == 0
     run_id = ""
-    for line in commands(6, 4):
+    for line in commands(7, 4):
         words = shlex.split(line.replace("RUN_ID", run_id), comments=True)
         code, out, err = cli(*words[1:])
         assert code == 0, (line, out, err)
@@ -158,7 +168,7 @@ def test_each_command_the_readme_shows_of_the_library_runs(cli, monkeypatch, tmp
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / name).write_bytes(data)
     assert cli("docs", "new", "Kafka naming")[0] == 0
-    for line in commands(7, 8):
+    for line in commands(8, 8):
         if "put-back" in line:  # what it is for: its stored file is gone
             next(folder("acme").rglob("slides.pdf")).unlink()
         for one in [line, *(part for part in line.split("#")[1:] if "toft " in part)]:

@@ -54,6 +54,8 @@ const SAYS: [asked: RegExp, answer: Answers[string]][] = [
   [/^POST .*\/(start|rerun|run)\/days$/, { today: '2026-12-22', now: '2026-12-22', dates: [{ name: 'day', word: '@yesterday', day: '2026-12-21' }] }],
   [/^POST .*\/queries\/.*\/draft$/, REAL.queries.typed.drafted],
   [/^POST .*\/daily\/carry$/, () => ({ ...REAL.daily.carried, ...undoneBy() })],
+  [/^POST .*\/add_sections$/, () => ({ ...REAL.documents.missing, ...undoneBy() })],
+  [/^POST .*\/make_task$/, () => ({ ...REAL.documents.task_made, ...undoneBy() })],
   [/^POST .*\/tasks\/status$/, () => ({ ...REAL.tasks.done, ...undoneBy() })],
   [/^POST .*\/tasks\/[^/]+\/update$/, () => ({ ...REAL.tasks.renamed, ...undoneBy() })],
   [/^POST .*\/vault\/.*\/copy$/, REAL.vault.copied],

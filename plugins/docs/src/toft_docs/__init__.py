@@ -25,6 +25,7 @@ from toft_docs.library_reading import HANDLERS as LIBRARY_READING
 from toft_docs.library_shown import HANDLERS as LIBRARY_SHOWN
 from toft_docs.library_trash import HANDLERS as LIBRARY_TRASH
 from toft_docs.library_uses import HANDLERS as LIBRARY_USES
+from toft_docs.line_tasks import HANDLERS as LINE_TASKS
 from toft_docs.missing import HANDLERS as MISSING
 from toft_docs.own_templates import HANDLERS as OWN_TEMPLATES
 from toft_docs.params import DOCUMENT, KIND, TEMPLATE
@@ -47,6 +48,7 @@ MODULE = ModuleSpec(
         *HANDLERS,
         *OWN_TEMPLATES,
         *MISSING,
+        *LINE_TASKS,
         *REVIEWING,
         DesignList,
         *DESIGNS,

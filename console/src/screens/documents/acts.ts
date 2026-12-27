@@ -1,11 +1,14 @@
 // What a document's page does with it, but for writing its text (`keeper.ts`).
 import type { ShallowRef } from 'vue'
 import { type Failure, inLevel, post } from '../../api'
-import { inWords } from '../../text'
+import { near } from '../../days'
+import type { Todo } from '../../editor/ticks'
+import { inWords, visible } from '../../text'
+import { midnight } from '../../time'
 import { useDocumentChanges } from './changes'
 import type { Keeper } from './keeper'
 import { many } from '../tasks/tasks'
-import { type Document, type MissingSections, type Renamed, type Saved, titleOf } from './shapes'
+import { type Document, type MadeTask, type MissingSections, type Renamed, type Saved, titleOf } from './shapes'
 
 export type DocumentActs = ReturnType<typeof useActs>
 interface Page {
@@ -81,8 +84,14 @@ export function useActs({ level, document, keeper, now }: Page) {
     ({ added }) => ({ text: `Added ${many(added, 'section')} to “${title()}” (docs.add_sections).` }),
     { first, rewrites: true, refused },
   )
+  /** Make a task of a line of its checklist, once what was typed is kept. */
+  const makeTask = (todo: Todo) => change<MadeTask>(
+    id(), ['make_task', { ...todo }],
+    ({ task_title, due }) => ({ text: `Made the task “${visible(task_title)}”${due ? `, due ${near(due, midnight())}` : ''} (docs.make_task).` }),
+    { first, rewrites: true },
+  )
   return {
-    missing, addSections, making, rename, setKind, setFields, moveTo, toggleArchive, trash, restore, restoreVersion,
+    makeTask, missing, addSections, making, rename, setKind, setFields, moveTo, toggleArchive, trash, restore, restoreVersion,
     /** Whether another text that comes now may be of a change made here. */
     isRewriting: () => rewrites > 0,
   }

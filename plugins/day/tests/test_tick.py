@@ -64,6 +64,16 @@ def test_a_line_about_no_task_is_ticked_alone(s, one):
     assert ticked(s) == [False, False]
 
 
+def test_a_line_that_was_made_a_task_closes_it(s):
+    planned(s, "Ask the DBA", "Call Anna")
+    log = show(s, "log")["log"]
+    made = ok(s.dispatch("docs.make_task", doc=log["id"], line=log["plan"][0]["line"]))
+    line = plan(s)[0]
+    assert (line["closes"], plan(s)[1]["closes"]) == (made["task"], None)
+    ok(s.dispatch("day.tick", line=line["line"], key=line["key"], closes=made["task"]))
+    assert state(s, made["task"]) == "done" and ticked(s) == [True, False]
+
+
 def test_a_terminal_gives_the_number_alone(s, one):
     line = show(s, "log")["log"]["plan"][1]["line"]
     assert ok(s.dispatch("day.tick", line=line))["task"] == one

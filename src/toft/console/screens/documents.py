@@ -249,6 +249,8 @@ ROUTES = (
     _changing("rename", ("to",)),
     # with `dry_run`, only what is missing of the template of its kind
     _changing("add_sections", ("sections", "dry_run")),
+    # a line of its checklist becomes a task: the one that was meant, or none
+    _changing("make_task", ("line", "says"), BODY),
     _changing("set_kind", ("kind",)),
     _changing("set_fields", ("fields",)),
     _changing("delete"),

@@ -9828,6 +9828,16 @@ read or saved: each needs a press on that very thing.
   the level of its neighbour. The text that was there stays letter for letter. The page lists them with a
   tick each, from the dry run, and what is put in is one version with an Undo. Fill-ins are those of the
   document: the day it was made, its title and initiative now.
+- **A line of a checklist becomes a task** (`docs.make_task`) by Ctrl+Shift+. in that line, by the More menu, or by
+  its number in a terminal; by nothing else. Its words are read as `toft work add` reads a line, what stands
+  under it is the description, and the task is `part_of` the document and of the document's initiatives.
+- **The line links to its task in the text itself:** `[[task:TITLE|task]]` goes behind its words, and no other
+  letter changes. *(A, taken: it goes where the line goes, into tomorrow's log and out of toft, and a tick in
+  today's plan closes the task already. B: a link of the two artifacts alone, which finds its line by the
+  words, and loses it with the first word that changes.)* A link names the task made first of a title, so a
+  title that a task has already is refused, with the two ways out. *(A: a number behind the title.)*
+- **Nothing is ticked by itself:** the line's box is the text's, the task's status is the task's. A ticked line, and
+  one that links to a task already, makes none. One Undo takes back both, while nothing was done to the task.
 
 **Your own templates** *(calls, ticket 61)*:
 
@@ -9838,7 +9848,7 @@ read or saved: each needs a press on that very thing.
   use. *(A: rows in the catalog only, with nothing to link to or to copy. B, taken.)*
 - **It reaches no document that is there.** A document is filled in once, as it is made, and its text is its
   own then. A design keeps which version it was made of; any other document has the template of its kind,
-  and "add missing sections" compares the two when it is asked to ("What a document can do", below).
+  and "add missing sections" compares the two when it is asked to ("What a document can do", above).
 - **"Back to the built-in one" throws nothing away:** it archives the artifact with every version. Undo
   makes it active again, and any earlier version can be put into the text and saved, today or in a year.
   A template therefore has no trash: `docs.whereabouts` says "there", archived or not.

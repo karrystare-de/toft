@@ -86,6 +86,15 @@ export interface Drafted extends Merged { kept: boolean; edit: number; draft: bo
 export interface Saved extends Version, Merged { new: boolean; kept: boolean; edit: number; draft_kept_as?: number; was_named?: string }
 /** What renaming one changed: the documents that say its title. */
 export interface Renamed { changed: number }
+/** What `docs.make_task` says: the task that a line of a checklist became, and the link that is behind
+ * the line now. */
+export interface MadeTask {
+  task: string
+  task_title: string
+  due: string | null
+  link: string
+  undo: string
+}
 /** What `docs.add_sections` says: each section of its template that a document has not, where it goes, and
  * whether the call adds it. One that `was_there` an earlier version had. */
 export interface MissingSections {

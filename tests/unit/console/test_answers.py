@@ -528,6 +528,12 @@ def documents(browser: Browser) -> dict[str, Any]:
     def post(path: str, **body: Any) -> Any:
         return browser.post(f"{at}/{path}", body).json()
 
+    def task_made() -> Any:
+        """Of a document that no list here has."""
+        line = "- [ ] Ask the DBA fri"
+        steps = post("new", title="Steps", text=f"{line}\n")["id"]
+        return post(f"{steps}/make_task", line=1, says=line)
+
     with Session("personal", opened_by="script") as mine:
         whole = "## What it is\n\n## How it works\n"
         slowly = mine.dispatch("docs.new", title="Slowly changing", kind="concept", text=whole)
@@ -567,6 +573,7 @@ def documents(browser: Browser) -> dict[str, Any]:
         "missing": browser.post(sections, {"dry_run": True}).json(),
         "sections_added": browser.post(sections, {}).json(),
         "none_missing": browser.post(sections, {"dry_run": True, "sections": None}).json(),
+        "task_made": task_made(),
     }
     renamed = post(f"{doc}/rename", to="Keep orders")
     writing = {"base": naming["edit"], "writer": "w", "number": 1}

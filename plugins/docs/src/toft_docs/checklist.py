@@ -25,6 +25,8 @@ of it by the same means: `put_entry`, `take_entry_out`.
 
 **A tick** changes one character of a text (`tick`), and `untick` takes it off again, while the line
 is as it was ticked. `tick_all` ticks a line wherever a text says it, and `untick_all` those again.
+What is put behind a line's words, a link to its task, goes there by `put_behind`, and out again by
+`take_from_behind`.
 `points_under` tells what stands in a section, point by point."""
 
 from __future__ import annotations
@@ -825,6 +827,86 @@ def _with(read: _Text, line: _Line, holds: str) -> str:
     return read.text[:at] + holds + read.text[at + 1 :]
 
 
+# -- behind the words of a line -------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Boxed:
+    """A checklist line by itself: its number, all of it as it is `typed`, what it says and where in
+    the text that starts and ends; and what else it says, its other paragraphs and the plain points
+    under it (`more`)."""
+
+    line: int
+    typed: str
+    says: str
+    start: int
+    end: int
+    ticked: bool
+    more: str
+
+
+def boxed_lines(text: str) -> list[Boxed]:
+    """The checklist lines of a text that say something, in order."""
+    read, found = _Text(text), []
+    for at, line in read.boxed.items():
+        typed = read.lines[at]
+        says = typed[line.says :].rstrip()
+        if not line.words:
+            continue
+        _, _, more = read.chunk(line, ()).partition("\n")
+        start = read.starts[at] + line.says
+        found.append(
+            Boxed(
+                line=at + 1, typed=typed, says=says, start=start, end=start + len(says),
+                ticked=line.ticked,
+                more="\n".join(_outdent(one, _INSIDE) for one in more.split("\n")).strip("\n"),
+            )
+        )  # fmt: skip
+    return found
+
+
+def put_behind(text: str, was: str, at: int, added: str) -> Put | None:
+    """`text` with `added`, a blank and a link, behind the words of its checklist line that is the
+    one at `at` in `was`. None when it has none, or that line says something else by now."""
+    now = _Text(text)
+    line, _ = _same_line(_Text(was), now, at)
+    if line is None:
+        return None
+    end = now.starts[line.start] + len(now.lines[line.start].rstrip())
+    return Put(text[:end] + added + text[end:], end, added)
+
+
+def take_from_behind(
+    text: str, was: str, at: int, length: int, since: Callable[[str], str] | None = None
+) -> Taken:
+    """`text` without what was put behind a line when it was `was`, at `at`: wherever that stands by
+    now, and when it stands there more than once, where that line is. It stays when what it links to
+    is linked in other words by now."""
+    added = was[at : at + length]
+    before = _Text(was[:at] + was[at + length :])
+    if since is not None:  # the line is changed by it as the link is, and not a line more or less
+        added, before = since(added), _Text(since(before.text))
+    places = [m.start() for m in re.finditer(re.escape(added), text)]
+    if len(places) > 1:
+        n = bisect_right([m.start() for m in _LINE.finditer(was) if m[0]], at) - 1
+        without = "".join(text.split(added))
+        same, _ = _same_line(before, _Text(without), before.starts[n])
+        lines = _Text(text)
+        places = [
+            one for one in places
+            if same is not None and bisect_right(lines.starts, one) - 1 == same.start
+        ][:1]  # fmt: skip
+        if not places:
+            return Taken(text, 0, 1, is_sure=False)
+    if not places:
+        return Taken(text, 0, int(added[1:].partition("|")[0] in text))
+    return Taken(text[: places[0]] + text[places[0] + len(added) :], 1, 0)
+
+
+def is_behind(added: str) -> bool:
+    return added.startswith(" [[")
+
+
 # -- an entry of the day's log -------------------------------------------------------------------
 
 
@@ -839,7 +921,7 @@ def is_tick(added: str) -> bool:
 
 
 def is_entry(added: str) -> bool:
-    return not are_lines(added) and not is_tick(added)
+    return not (are_lines(added) or is_tick(added) or is_behind(added))
 
 
 def put_entry(text: str, entry: str) -> Put:

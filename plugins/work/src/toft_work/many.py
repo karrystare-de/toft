@@ -15,22 +15,24 @@ what artifacts held on each: no word of the owner's, so it lasts. It is the modu
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 from toft.core.ages import stamp
+from toft.core.descriptions import checked_tags
 from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkChange
 from toft_work.belonging import link_of
-from toft_work.catalog import CREATE_FOR, Journal, Left, TaskRow
+from toft_work.catalog import CREATE_FOR, PRIORITIES, Journal, Left, TaskRow
 from toft_work.changes import checked_description
 from toft_work.halfway import Making, end_stopped, end_undo
 from toft_work.params import AT_ONCE, invalid
-from toft_work.undo import changed_ones, changing, worked_on
+from toft_work.undo import changed_ones, changing, marks_but, worked_on
 
-GIVEN = {"title", "description"}
+GIVEN = {"title", "description", "due", "priority", "tags"}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -38,13 +40,31 @@ class CreateForParams(Params):
     thing: str = field(metadata={"help": "The id of the new thing the tasks are part of."})
     change: str = field(metadata={"help": "The run they are made for: work.undo_for takes it."})
     tasks: list[dict[str, str]] = field(
-        metadata={"help": "Each task's title and its description.", "unrecorded": True}
+        metadata={
+            "help": "Each task's title; and its description, its `due` day (2026-12-18), its "
+            "priority and its tags (comma-separated), if it has them.",
+            "unrecorded": True,
+        }
     )
     initiatives: list[str] = field(
         default_factory=list,
         metadata={"help": "The ids of the initiatives the thing and its tasks belong to."},
     )
     dry_run: bool = field(default=False, metadata={"help": "Only say whether they would be made."})
+
+
+@dataclass(frozen=True)
+class New:
+    """A task that is asked for, checked."""
+
+    title: str
+    description: str
+    due: str | None
+    priority: str
+    tags: str
+
+    def row(self, id_: str) -> TaskRow:
+        return TaskRow(id=id_, description=self.description, due=self.due, priority=self.priority)
 
 
 class CreateFor(WorkChange):
@@ -75,8 +95,8 @@ class CreateFor(WorkChange):
         own = [link_of(one.id, p.thing) for one in within]  # the tasks' go with their artifacts
         links = making.to_relink(add=own) if own else {}
         try:
-            making.begin((title for title, _ in rows), change=p.change, linking=links)
-            new = [TaskRow(id=making.one(title), description=text) for title, text in rows]
+            making.begin((one.title for one in rows), change=p.change, linking=links)
+            new = [one.row(making.one(one.title, one.tags)) for one in rows]
             ids = [row.id for row in new]
             add = [{"source": id_, "type": "part_of", "target": p.thing} for id_ in ids]
             add += own + [link_of(one.id, id_) for one in within for id_ in ids]
@@ -108,20 +128,40 @@ class CreateFor(WorkChange):
         report = {"thing": p.thing, "made": 0, "tasks": [{"id": id_} for id_ in before.made]}
         return Outcome(report=report | {"dry_run": False}, artifacts=tuple(before.made))
 
-    def checked(self, at: int, one: dict[str, str], many: int) -> tuple[str, str]:
-        """A task's title and description, refused as those of one task are, with which it is."""
+    def checked(self, at: int, one: dict[str, str], many: int) -> New:
+        """What a task is to be, refused as that of one task is, with which it is."""
         try:
             if not one.keys() <= GIVEN or "title" not in one:
                 raise invalid(
-                    "a task is a title and a description",
-                    'Pass {"title": ..., "description": ...}.',
+                    "a task is a title; it may have a description, a day, a priority and tags",
+                    'Pass {"title": ..., "description": ..., "due": "2026-12-18", '
+                    '"priority": "high", "tags": "oracle,urgent"}.',
                 )
-            title = self.tasks.new_title(one["title"], self.name)
-            return title, checked_description(self.tasks, one.get("description", ""))
+            return New(
+                title=self.tasks.new_title(one["title"], self.name),
+                description=checked_description(self.tasks, one.get("description", "")),
+                due=_day(one["due"]) if one.get("due") else None,
+                priority=_priority(one.get("priority") or "normal"),
+                tags=",".join(checked_tags([one["tags"]])) if one.get("tags") else "",
+            )
         except HandlerError as exc:
             if many > 1:
                 exc.message = f"task {at} of {many}: {exc.message}"
             raise
+
+
+def _day(text: str) -> str:
+    """A day as its module read it: `fri` is what the owner typed, and read there."""
+    try:
+        return str(date.fromisoformat(text))
+    except ValueError:
+        raise invalid("`due` is no day", "Pass it as 2026-12-18.") from None
+
+
+def _priority(text: str) -> str:
+    if text not in PRIORITIES:
+        raise invalid("`priority` is none", f"Pass one of {', '.join(PRIORITIES)}.")
+    return text
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -130,6 +170,10 @@ class UndoForParams(Params):
     leave_changed: bool = field(
         default=False,
         metadata={"help": "Leave those that were changed since; else one of them refuses all."},
+    )
+    but: list[str] = field(
+        default_factory=list,
+        metadata={"help": "Links that whoever asks made since, each by its id: no change of it."},
     )
     dry_run: bool = field(default=False, metadata={"help": "Only say what would go."})
 
@@ -152,7 +196,8 @@ class UndoFor(WorkChange):
             end_stopped(tasks, p.change)
         with tasks.to_write() as catalog:
             what = catalog.made_for(p.change) or Journal()
-        made, marks = what.made, tasks.marks(what.made)  # another catalog's: not under this lock
+        made = what.made
+        marks = marks_but(tasks, made, p.but)  # another catalog's: not under this lock
         with tasks.to_write() as catalog, catalog.transaction():
             there = catalog.tasks(made)
             what = catalog.made_for(p.change) or what
