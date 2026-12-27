@@ -317,8 +317,9 @@ class NoteSecrets(SecretsHere):
         if why is None and lacks:
             now = profiles.timestamp()  # its last test was of one that had a secret
             with VaultCatalog.for_tenant(self.tenant) as cat:
+                still = cat.all()  # one may have got its secret while the keyring was asked
                 for row in rows:
-                    if row.name in lacks:
+                    if row.name in lacks and row in still:
                         cat.update(row.id, has_secret=False, updated_at=now)
         return here, lacks, why
 

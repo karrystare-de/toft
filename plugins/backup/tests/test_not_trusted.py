@@ -144,6 +144,23 @@ def test_a_replaced_level_without_hashes_gets_them_at_its_first_restore(filled, 
     assert "BACKUP_UNCHECKED" not in [w.code for w in restore(filled, aside).warnings]
 
 
+def test_one_that_then_turns_out_to_lack_a_file_is_restored_only_when_that_is_asked_for(
+    filled, name, monkeypatch
+):
+    """It is known once its first restore has read it through, which is before anything is moved."""
+    with monkeypatch.context() as cut:
+        cut.setattr(level_backup.Level, "seal", lambda *_: (_ for _ in ()).throw(OSError(5, "x")))
+        aside = restore(filled, name).report["replaced_level"]
+    (level() / "replaced" / aside / "catalogs/lookups.sqlite").write_bytes(b"nonsense" * 100)
+    before = tree(level() / "files")
+    error = failed(restore(filled, aside), "BACKUP_NOT_WHOLE")
+    assert "lookups.sqlite" in error.message and f"{aside} --incomplete" in error.hint
+    assert tree(level() / "files") == before
+    done = restore(filled, aside, incomplete=True)
+    assert done.status is Status.PARTIAL and not done.errors
+    assert (level() / "files/raw/new.txt").read_bytes() == b"new"
+
+
 # -- held by another program ---------------------------------------------------------------------
 
 SHARES = pytest.mark.skipif(sys.platform != "win32", reason="POSIX locks no file for its readers")

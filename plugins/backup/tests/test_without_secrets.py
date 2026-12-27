@@ -16,6 +16,7 @@ from toft.core.params import describe
 from toft.dispatch import asked_first
 from toft.session import operations
 from toft.testing import MemorySecrets, add_profile
+from toft.vault.restoring import NoteSecrets
 from toft_backup import restoring
 from toft_backup.params import RestoreParams
 
@@ -215,12 +216,13 @@ def test_a_computer_without_a_keyring_restores_all_the_same(filled, name):
         assert "toft vault doctor" in warned(done, "SECRET_STORE_UNUSABLE").hint
 
 
-def test_a_locked_keyring_stops_nothing(filled, name, secrets, monkeypatch):
-    def refuse(self, service, key):
-        raise HandlerError(ErrorCategory.RESOURCE, "KEYRING_UNAVAILABLE", "it is locked", "Unlock")
+def locked(*_):
+    raise HandlerError(ErrorCategory.RESOURCE, "KEYRING_UNAVAILABLE", "it is locked", "Unlock")
 
-    with monkeypatch.context() as locked:
-        locked.setattr(Watched, "get", refuse)
+
+def test_a_locked_keyring_stops_nothing(filled, name, secrets, monkeypatch):
+    with monkeypatch.context() as now:
+        now.setattr(Watched, "get", locked)
         done = without(filled, name)
     report = ok(done)
     assert report["secrets_untold"] == ["crm", "erp"] and report["without_secret"] == []
@@ -228,6 +230,28 @@ def test_a_locked_keyring_stops_nothing(filled, name, secrets, monkeypatch):
     assert "crm, erp" in said.message and "toft vault doctor" in said.hint
     assert ok(filled.dispatch("lookups.get", name="currency"))["value"] == "VND"
     assert works(filled, "erp")
+
+
+def test_a_vault_that_is_busy_at_the_last_look_is_told_and_the_level_is_restored(
+    filled, name, monkeypatch
+):
+    def busy(*_):
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "it is locked", "Again.")
+
+    monkeypatch.setattr(NoteSecrets, "with_secret", busy)
+    done = without(filled, name)
+    assert ok(done)["without_secret"] == [] and warned(done, "CATALOG_BUSY")
+    assert ok(filled.dispatch("lookups.get", name="currency"))["value"] == "VND"
+
+
+def test_of_many_logins_the_first_three_commands_are_said(filled, name, secrets):
+    for n in range(2):
+        add_profile(filled, f"more{n}", "echo", secret="one more")
+    name = back_up(filled)
+    secrets.entries.clear()
+    said = warned(without(filled, name), "NEEDS_SECRET")
+    assert said.hint.count("toft vault edit ") == 3 and "(and so on)" in said.hint
+    assert all(one in str(said) for one in ("crm", "erp", "more0", "more1"))
 
 
 def test_secrets_that_are_damaged_in_the_backup_stop_nothing(filled, name):
@@ -376,6 +400,23 @@ def test_going_back_says_which_logins_may_have_an_older_secret(filled, name, sec
         assert "toft vault test" in said.hint
     ok(filled.dispatch("backup.take_secret", name=second, profile="erp", passphrase=PASSPHRASE))
     assert secrets.entries[entry(filled, secrets, "erp")] == NEWER
+
+
+@pytest.mark.parametrize("why", ["locked", "gone"])
+def test_so_may_those_whose_secret_is_not_told_or_not_there(
+    filled, name, secrets, monkeypatch, why
+):
+    """The one from before that restore is in the level it set aside, whatever the keyring says."""
+    first = ok(without(filled, name))["replaced_level"]
+    ok(restore(filled, name))
+    if why == "gone":
+        secrets.entries.clear()
+    with monkeypatch.context() as now:
+        if why == "locked":
+            now.setattr(Watched, "get", locked)
+        for dry_run in (True, False):
+            done = filled.dispatch("backup.restore", name=first, dry_run=dry_run)
+            assert "crm, erp" in warned(done, "SECRET_MAY_BE_OLDER").message
 
 
 def test_going_back_is_quiet_when_nothing_put_a_secret_into_the_keyring_since(

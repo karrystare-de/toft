@@ -8211,8 +8211,9 @@ whatever ends it.
     `vault.note_secrets`, which turns `has_secret` off for a profile whose entry the keyring told to be
     missing. Else its list, its page and Start here would show such a login as ready until its first
     test. Nothing is noted when the keyring keeps no secrets or would not tell of one: they may be
-    there. Options: B, read the last look from run history for the state `gone` of the page: list, page
-    and Start here would each need it, and a pruned history forgets. **A.** What it costs:
+    there. Nor of a profile that was changed while the keyring was asked: it may have got its secret
+    just then. Options: B, read the last look from run history for the state `gone` of the page: list,
+    page and Start here would each need it, and a pruned history forgets. **A.** What it costs:
     `vault.doctor` goes by `has_secret`, so such a profile is `NO_SECRET` there, a note and no finding.
     For it does not know which system asks for a login; `vault.import` keeps `has_secret` on for one
     that came without its secret.

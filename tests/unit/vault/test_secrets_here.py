@@ -137,6 +137,24 @@ def test_the_look_before_a_restore_writes_nothing_down(s, secrets):
     assert said(s) == {"erp": True, "mail": True, "plain": False}
 
 
+def test_a_login_that_gets_its_secret_while_the_keyring_is_asked_keeps_it(s, secrets, monkeypatch):
+    """Set in another window, say: the look goes on, and has read before that it has none."""
+    mail, look_up = ids(s)["mail"], secrets.get
+    drop(secrets, mail)
+
+    def get(service, key):
+        there = look_up(service, key)
+        if key == mail:
+            monkeypatch.setattr(secrets, "get", look_up)
+            with session("t", secrets=secrets) as other:
+                ok(other.dispatch("vault.edit", name="mail", secret="again"))
+        return there
+
+    monkeypatch.setattr(secrets, "get", get)
+    ok(look(s))
+    assert said(s)["mail"] is True and secrets.entries[("toft/t", mail)] == "again"
+
+
 def test_a_backups_catalog_is_asked_for_by_its_ids_and_not_by_its_names(s, secrets):
     """The level has another `erp` by now, with another secret."""
     backup, was = held(s), ids(s)

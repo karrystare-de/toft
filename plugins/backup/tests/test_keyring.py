@@ -179,6 +179,8 @@ def test_a_restore_says_over_which_newer_secret_it_wrote(filled, two, secrets):
     assert ok(done)["kept_secrets"] == []
     assert replaced(done) == f"toft backup take-secret {done.report['replaced_level']} erp"
     aside = done.report["replaced_level"]
+    (said,) = [w for w in done.warnings if w.code == "SECRET_REPLACED"]
+    assert f"is in {aside}" in said.hint and "others" not in done.report
     ok(filled.dispatch("backup.take_secret", name=aside, profile="erp", passphrase=PASSPHRASE))
     assert sorted(secrets.entries.values()) == sorted([NEWER, "the crm's"])
 
