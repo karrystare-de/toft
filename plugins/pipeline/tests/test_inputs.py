@@ -304,6 +304,8 @@ def test_a_run_that_a_clock_dated_after_the_later_ones_is_not_the_last(lakes, ah
     line = overview(lakes)["p"]
     assert (line["last"]["run_id"], line["last"]["status"]) == (later["run_id"], "failed")
     assert [one["run_id"] for one in line["before"]] == [wrong["run_id"]]
+    (listed,) = lakes.read("pipeline.list").raise_for_error().report["pipelines"]
+    assert listed["last_run"] == later["run_id"]
 
 
 def test_every_read_of_another_revision_s_run_counts(lakes):

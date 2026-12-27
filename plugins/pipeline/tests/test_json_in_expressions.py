@@ -564,6 +564,9 @@ def test_the_hint_says_how_to_go_on_with_a_null_for_such_a_row(lakes):
     direct, ran = both_refuse(lakes, table, "map", columns={"x": "to_json(s)"})
     assert direct.hint == ran.hint
     assert "case(json_valid(s), to_json(s))" in direct.hint and "`not json_valid(s)`" in direct.hint
+    for call in ("parse_json(s)", "json_get(s, '$.a')"):
+        e = refusal(lambda call=call: lakes.pipeline.map(table, columns={"x": call}))
+        assert f"case(json_valid(s), {call})" in e.hint
     e = refusal(lambda: lakes.pipeline.map(table, columns={"x": "to_json(f * 2)"}))
     assert "a value it was given is one or has one (3 of 5 rows)" in e.message
     # 1.0 / 0.0 made in the same expression is one too

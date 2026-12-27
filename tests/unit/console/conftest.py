@@ -83,6 +83,7 @@ NOTHING: Mapping[str, Answer] = {
     "vault.list": {"profiles": []},
     "runs.ended": {"runs": []},
     "artifacts.saved": {"views": [], "pins": [], "recent": []},
+    "artifacts.get": {"kind": DOCUMENT["kind"]},
     "backup.list": {"backups": []},
     "dataset.tables": {"tables": []},
     "docs.show": DOCUMENT,

@@ -190,7 +190,6 @@ class WriteParams(Params):
             "write registered the table's artifact (named alias.table).",
             "positional": True,
             "complete": LAKE_TABLE,
-            "makes": True,
         }
     )
     mode: WriteMode = field(
