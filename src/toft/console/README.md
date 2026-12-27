@@ -78,10 +78,13 @@ address for good, stop the console and delete `console.json`.
   pick **Light**, **Dark** or **As the computer**; Ctrl+K has the three as well (`dark`, `theme`). One pick is
   for every level, and the next start, another browser and a backup have it, as it is kept with Personal.
   - *All of it is dark then*, the editor, diagrams, the graph and JupyterLab too. **A picture and the pages of a
-    PDF stay as they are**: one that lets its ground through stands on white, as it was drawn for. **What you print
-    is light**, and what you save as a PDF, whatever the page looks like.
+    PDF stay as they are**: one that lets its ground through stands on white, as it was drawn for. So does a diagram
+    whose text has a colour of its own (`theme`, `style`, `classDef`, `linkStyle`, `rect`, `box`). **What you print
+    is light**, and what you save as a PDF, whatever the page looks like; so is a diagram that you copy out of it.
   - *JupyterLab goes with the console* only here, and only until you pick a theme in it yourself (Settings, Theme):
-    then it has that one. toft changes none of its settings, so in a browser of its own it looks as before.
+    then it has that one, here and in a browser of its own. toft writes nothing into its settings. To have it follow
+    again, pick **Synchronize with System Settings** there.
+  - *After an update of toft* the look is your computer's until you open Personal once.
   - *The colours that your system gives* (Windows' contrast themes) go before both.
   - While `TOFT_TENANT` holds the console to a tenant, it has the look that is kept, and a pick counts in the open
     page alone. The page that says that a link was used is as your computer is, and the window of

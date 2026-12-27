@@ -50,5 +50,9 @@ step.
   - *A new colour* needs both values at its name, or its line in `ALIKE` of `tests/contrast.test.ts`.
   - *Ticket 133* rebuilds the menu: the switch is one line in `SideNav.vue`, `<LookSwitch />`, and shows
     only while the menu is not folded. Ctrl+K has it always.
-  - *A new JupyterLab* has to be looked at in the frame again, in both looks: that it follows rests on its
-    setting `adaptive-theme`, and that nothing is written on how it saves one (`labs.py`, `lab.js`).
+  - *A new JupyterLab* has to be looked at in the frame again, in both looks: that it follows, and that only a
+    pick is written, rests on how it reads and writes its settings, and on its command `apputils:change-theme`
+    (`lab.js`). `tests/lab.test.ts` has a JupyterLab that does it as 4.7 does.
+- 2026-12-28, after the two reviews. A diagram with colours of its own stays light, and paper is light in every
+  editor. A pick in JupyterLab is written whole at the first try: its `adaptive-theme` is left alone. No page
+  brings Personal's catalog up to date (`as_it_stands` in `toft.session`).

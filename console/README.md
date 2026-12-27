@@ -404,6 +404,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 - **A diagram is a picture, never a part of the page**: an `img` whose address holds all of it
   (`data:`), so nothing a text says runs, is a link or asks another host. Its text stays above it,
   which is also what it says to a screen reader, and a fault shows under the last picture there was.
+  In the dark its dark drawing lies over the light one, which is what paper and a copy get. One whose text brings a
+  colour of its own is light in both looks: `render.ts` finds that in the drawing, as a colour that both have.
   A new Mermaid version, which `package.json` pins, is looked at again with `tests/diagrams.test.ts`.
 - **JupyterLab is over the page, not in it** (`screens/notebooks/frames.ts`): a frame that is taken from
   the page or moved in it loads anew, and what was not saved is lost. So each level's frame stays
@@ -411,8 +413,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   keeps for it, or is hidden and `inert`. It is on another address, so the page can't look into it:
   `public/lab.js`, which the server puts into JupyterLab's page, tells what is open and hands the
   console's keys over. What it says is another program's text, and may be a cell's own: only those keys
-  and names are taken from it. JupyterLab goes with the console's look, and would write the theme that it takes
-  down as its owner's pick: `lab.js` keeps that one request back. JupyterLab asks for the keyboard whenever it
+  and names are taken from it. JupyterLab goes with the console's look until its owner picks a theme: `lab.js` tells it that
+  the look's theme is set, and takes that out again of what it writes. JupyterLab asks for the keyboard whenever it
   likes, and gets it only once the reader is in there. Look at this again in a real browser with another JupyterLab: a test has
   no second page.
 - **A look never changes a text.** What `preview.ts` shows is decorations over the letters: nothing of it is a

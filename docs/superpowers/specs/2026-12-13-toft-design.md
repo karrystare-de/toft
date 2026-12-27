@@ -9146,20 +9146,27 @@ criteria of the tickets that were still open.
     folded, so a backup has it and a browser's storage has not. It needs no operation and is no run.
   - **The server writes it into the page** (`<meta name="color-scheme">`), as a browser paints a page's ground before
     any script or style of it came. It reads Personal for each page it serves, for 0.3 s at most, and for 1.5 s
-    after its start; past that the page has the look that was read last, and takes the kept one with its
-    first question. Other tabs have a pick at once, another console of the same home within half a minute.
+    after its start (some 0.8 s of that are used, and its content comes no later for it); past that the page
+    has the look that was read last, and takes the kept one with its first question. Other tabs have a pick at
+    once, another console of the same home within half a minute. Personal is read as it stands: after an
+    update of toft only who opens Personal brings its catalog up to date, and a console that started since
+    has the computer's look until then.
   - **Every colour has its two values at its name** (`light-dark()`), so no rule of the page speaks of a look. The
     system's own colours (`forced-colors`) go before both. Only what paints by itself is told: the graph's
     canvas is painted again where it stands, and a diagram is drawn in both looks, so that neither a change
-    nor the printer waits for it.
-  - **What is somebody's own stays as it is:** a picture, an SVG with a rule for the dark in it, a PDF's page. A
-    picture stands on white, as one that lets its ground through was drawn for that; the frame round it is dark.
-  - **JupyterLab follows by a setting of its own** (`adaptive-theme`), and takes what it follows from the page
-    around it, the console. toft changes only that setting's default, in what passes through the console's
-    address, and nothing on disk: a theme that the owner ever picked stays, and JupyterLab in a browser of its
-    own is as it was. Switching its theme by a call was refused, as JupyterLab keeps that for every place it
-    is opened from. It does the same itself each time that what it follows changes, as if its owner had picked
-    the theme: the console's script in its page keeps that one write back.
+    nor the printer waits for it. The dark drawing lies over the light one: on paper, copied and saved it is
+    light, in every editor.
+  - **What is somebody's own stays as it is:** a picture, an SVG with a rule for the dark in it, a PDF's page (whose
+    viewer, the browser's own, shows its own pale ground for a moment as it opens), and a diagram whose
+    text brings a colour of its own, by a theme, a style, a class or a coloured block: that was chosen for a light
+    ground, and half of it would turn. A picture stands on white, as one that lets its ground through was drawn
+    for that; the frame round it is dark.
+  - **JupyterLab follows until its owner picks a theme in it**, and that pick is its own: written whole, by
+    JupyterLab, at the first try, and there in a browser of its own too. As long as none is picked, the
+    console's script in its page says that the look's theme is set, has JupyterLab take the other as the look
+    turns, and takes that theme out again of whatever JupyterLab writes: so nothing of the look is on disk. Its own
+    setting for this (`adaptive-theme`) was tried and refused: it writes each theme that it takes as if it were
+    picked, and while it is on, the first pick only switches it off.
   - **The words found in a list** stand on a quieter yellow than the mockup's, as grey text on that one had 3.5 to 1.
 - **Colours have names** *(ticket 131)*, all in one file of the console, each with what it is for, and a
   test refuses one that is written out anywhere else. Near-equal ones became one name. A text has a
