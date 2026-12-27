@@ -199,9 +199,11 @@ QoL as a finding.**
   what macOS does its own way: processes and signals, paths and file names, locks, the clipboard,
   anything behind `sys.platform`. A failure on main is mended before the same code changes again.
 - **What a real database answers, only the workflow `Databases` sees**
-  (`.github/workflows/databases.yml`: the db plugin's integration tests on Oracle and PostgreSQL). It
-  runs when the db plugin or what it stands on changes, and is no required check: read its result
-  before you say that a change of the db plugin is done.
+  (`.github/workflows/databases.yml`: the db plugin's integration tests on Oracle and PostgreSQL),
+  **and what the real uv and the package index do, only the workflow `uv`**
+  (`.github/workflows/uv.yml`: `tests/integration`, for projects and runtimes). Each runs when what
+  its tests stand on changes, and is no required check: read its result before you say that a change
+  of the db plugin, of `storage` or of `runtimes` is done.
 - **Locally, run what CI can't:** the console in a real browser, your own code broken on purpose
   to see that a test fails, races, large data, times and memory.
 - With no pull request yet, `uv run python scripts/affected_tests.py` prints the tests a change
@@ -315,7 +317,8 @@ uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     #
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/13  # one CI part
 uv run toft --version
 gh workflow run databases.yml --ref BRANCH # the db plugin on a real Oracle and PostgreSQL, in CI
-uv run pytest -m "integration and uv" tests/integration  # the real uv: needs the network, runs in no workflow
+gh workflow run uv.yml --ref BRANCH        # projects and runtimes with the real uv and the package index, in CI
+uv run pytest -m "integration and uv" tests/integration  # the same here: needs the network
 uv run pytest -m e2e                       # end to end, on its own: needs the network once and builds a runtime's venv
 # front end changes, from console/ (Node 22.18 or later); commit what the build writes:
 npm ci --ignore-scripts

@@ -148,9 +148,13 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   toolkit's checks: `toolkit/README.md`.
 - The `oracle` and `postgres` integration tests run in a workflow of their own
   (`.github/workflows/databases.yml`), on a real Oracle and PostgreSQL that it starts: when the db
-  plugin or what it stands on changes, or by hand. It is no required check, so look at it. The `uv`
-  tests run in no workflow: run them yourself after a change to projects, runtimes or packages
-  (`uv run pytest -m "integration and uv" tests/integration`).
+  plugin or what it stands on changes, or by hand.
+- The `uv` integration tests do too (`.github/workflows/uv.yml`): projects and runtimes with the real
+  uv and the package index, when `storage`, `runtimes` or what they stand on changes, or by hand. On
+  your computer: `uv run pytest -m "integration and uv" tests/integration`.
+- Neither of the two is a required check, so look at them. A test there that skips itself, for want of
+  its server or of uv, fails its workflow. An integration test that no workflow runs fails
+  `tests/unit/core/test_ci_integration.py`.
 
 CI runs the unit tests in parts, each on a runner of its own: thirteen for Windows, ten
 for macOS, seven for Linux (`test (windows-latest, part 1 of 13)` and so on). The required checks
