@@ -160,7 +160,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
           <NoteBox :level="level" :table="table" :fixed="fixed" :then="noted" />
           <OtherNote :id="table.delta_id" :level="level" :name="name" />
         </div>
-        <KeyButton act="queryIt" :unavailable="theirs ? `A statement here reads the lakes of ${levelName}, and none of Personal’s: open the table in Personal` : null" @press="queryIt">Query it</KeyButton>
+        <KeyButton act="queryIt" :aria-label="theirs ? undefined : 'Query it in SQL'" :unavailable="theirs ? `A statement here reads the lakes of ${levelName}, and none of Personal’s: open the table in Personal` : null" @press="queryIt">Query it</KeyButton>
         <KeyButton act="copyCall" @press="copyName">{{ theirs ? 'Copy the call that reads it' : 'Copy name' }}</KeyButton>
         <MakeTask v-if="artifactId" :level="level" :about="{ id: artifactId, what: 'table', name }" />
       </div>

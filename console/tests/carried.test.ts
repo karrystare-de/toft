@@ -80,6 +80,19 @@ describe('Query it', () => {
     await later(200)
     expect(runs(page)).toMatchObject([{ sql: FIRST, profile: null }])
   })
+  it('is an act of the page for Ctrl+K, by the word that its reader types', async () => {
+    const page = await show(server())
+    await page.press('Ctrl+K')
+    const field = page.the('input', 'Search') as HTMLInputElement
+    field.value = 'sql'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await later(600)
+    const line = page.all('[role=option]').find((one) => one.textContent?.includes('Query it in SQL')) as HTMLElement
+    expect(line.textContent).toContain('Alt+P')
+    await page.click(line)
+    expect(await textIn(page)).toBe(FIRST)
+    expect(runs(page)).toEqual([])
+  })
   it('puts it below what stands there, and Undo takes away it alone, with what the box was on', async () => {
     const page = await show(server('select 9 -- nine', { run: { profile: 'erp', size: 50, kinds: {} } }))
     await page.click(page.button('Query it'))

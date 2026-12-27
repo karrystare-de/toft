@@ -879,7 +879,8 @@ address for good, stop the console and delete `console.json`.
   its rows, as that is what you asked for: the statement above them says which version they are of. A
   version whose files a vacuum took says so in place of the button. In **Contract**, **Query them**
   beside a rule that rows broke puts the statement there that finds all of them, in the version that was
-  checked, whatever is written meanwhile; it does not run it. The statement has the rule's values in it,
+  checked, whatever is written meanwhile; it does not run it. An `sql` rule that looks at the clock
+  (`current_date`) finds what breaks it at the moment you run it. The statement has the rule's values in it,
   and once you run it run history keeps it, as any SQL you type. A rule about the table as a whole
   (`row_count`, `columns`) has none, and neither have the rows of a refused write, which are in no
   table. A table of personal's has none of these in a tenant, where a statement reads the tenant's own

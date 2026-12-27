@@ -4544,6 +4544,13 @@ quotes, `"sales.orders@3"` and `AT (...)` are refused, with the name to write in
 newest version of a table is looked up once for a query, and the report's `versions` has the
 older ones as `sales.orders@3`. The level is the strictest active lake's, as without a version.
 
+*Measured (5 million rows of 3 columns, two versions):* a statement over an older version costs what
+one over the newest does: the first 10,000 rows after 0.2 s, a hundred such batches in 0.3 s, with
+about 100 MB more held than before. An `EXCEPT` of two versions had its first rows after 0.8 s, a sort
+of one after 0.5 s and a join of the two after 0.3 s, and held 450 to 650 MB: DuckDB's own work, up to
+its limit. Past that it spills into the call's temp scope (`temp/scopes/<id>/duckdb/`), which is gone
+with the last batch, a close or Ctrl+C. The table's files are the same before and after.
+
 ### Settled when it was built (Task 18a)
 
 The plugin, its packaging and `dataset.write`, with reads, `show` and `history`. Task 18b
@@ -9257,8 +9264,10 @@ kept with it, never a value.
     rule so gives each value that is there more than once, and how often, and `freshness` the newest one:
     what the check counts, and the comment above says it. A `sql` rule stands in the statement as it is,
     over a WITH for `data` and for the other tables that it reads. A test checks each kind of rule over
-    nulls, NaN, empty texts, numbers a DOUBLE rounds, the edges of a day and Vietnamese letters, writes
-    the table again, and holds the rows of each statement against those of the verdict.
+    nulls, NaN, empty texts, numbers a FLOAT or a DOUBLE rounds, the edges of a day and Vietnamese letters
+    in one part and in two, writes the table again, and holds the rows of each statement against those of
+    the verdict; another does so with the verdicts of an overwrite, an append and a merge. A `sql` rule
+    that looks at the clock (`current_date`) finds what breaks it when the statement runs.
   - **It names the version that was checked,** so what is written meanwhile changes nothing. The page
     asks with `checked_as`, which is a contract at a version: when either is another, there is no statement
     (`CONTRACT_REPLACED`). A `relationship` rule reads its other table as that is when the statement runs,
@@ -9283,7 +9292,8 @@ kept with it, never a value.
   reads 64 MB of the log at most; of the versions before that it says nothing, and the button stands
   there: a read that finds a file missing refuses, and says which version. A file that the newest version
   has too is not looked at: when that is missing, the table is damaged, and every read says so.
-- **"Query it"** (Alt+P) stands beside the table's name *(ticket 124)*. The statement names the table
+- **"Query it"** (Alt+P) stands beside the table's name *(ticket 124)*, and Ctrl+K has it on that page as
+  "Query it in SQL". The statement names the table
   without quotes where DuckDB takes it so (`sales.orders`), and with them for a word of SQL, a dash or a
   number at the start (`"order".orders`).
 - **A table that is gone** (dropped, renamed, its lake in the trash) shows the error with its hint in
