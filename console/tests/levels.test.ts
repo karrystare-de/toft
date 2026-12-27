@@ -1,14 +1,17 @@
 // A level's sign: its square with its number and colour, in the header, the menus and the tab's icon;
 // and the archived ones, which stand under More.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import css from '../src/style.css?raw'
+import { giveNames, LIGHT } from './coloured'
 import { iconOf } from '../src/tones'
 import { beside } from '../src/tabs'
 import { keysNow } from '../src/keys'
 import { REAL } from './answers'
 import { close, focused, later, level, open, settled, type ShownPage, START } from './page'
 
-afterEach(close)
+let names: HTMLStyleElement // the tab's icon asks for the values of the levels' colours
+beforeEach(() => { names = giveNames() })
+afterEach(() => { close(); names.remove() })
 const OLD = [level('cobalt', 4, 'teal', { status: 'archived', archived_at: '2026-08-28T08:00:00Z' }), level('dune', 5, 'pink', { status: 'archived', archived_at: '2025-11-03T08:00:00Z' })]
 const LEVELS = [...START.levels, ...OLD, level('ember', 6, 'olive')]
 const having = (levels = LEVELS) => ({ '/api/start': { ...START, levels } })
@@ -166,7 +169,7 @@ describe('what has a level’s colour', () => {
   /** What the page's own styles make of an element, in the light look. */
   const drawn = (one: Element | null | undefined) => {
     if (!one) throw new Error('it is not there')
-    sheet.textContent = css.replace(/light-dark\((#\w+), #\w+\)/g, '$1') // which no test page knows
+    sheet.textContent = LIGHT
     document.head.append(sheet)
     const { borderBottom, background, color } = getComputedStyle(one)
     sheet.remove()
