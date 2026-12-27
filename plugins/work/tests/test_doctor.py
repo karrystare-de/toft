@@ -196,12 +196,13 @@ def test_an_undo_of_an_initiative_s_making_that_stopped_halfway_is_ended(s, cloc
     with monkeypatch.context() as patch:
         patch.setattr("toft_work.undo.end_undo", stops)
         assert not s.dispatch("work.undo", run_id=made["undo"]).ok
+    ok(s.dispatch("work.initiative_update", initiative=start(s, "Payroll"), name="Wages"))
     clock.at += timedelta(minutes=2)
     (line,) = ok(s.dispatch("work.doctor"))["findings"]
     assert line["code"] == "INITIATIVE_UNFINISHED"
     assert line["what"].startswith("an undo of initiatives stopped halfway: the run ")
     found(s, repair=True)
-    assert found(s) == [] and initiatives(s) == []
+    assert found(s) == [] and [one["name"] for one in initiatives(s)] == ["Wages"]
     start(s, "Billing")
 
 

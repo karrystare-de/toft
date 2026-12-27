@@ -261,8 +261,14 @@ def test_an_entry_that_was_changed_in_between_is_not_written_over(s, monkeypatch
     [
         ({"title": "Grants"}, (Entries, "rename"), "ENTRY_RENAMED", ("Grants", ["Dinner"])),
         ({"about": ["Talk"]}, (Making, "relink"), "LINK_GONE", ("Review", ["Talk"])),
+        (
+            {"title": "Grants", "about": ["Talk"]},
+            (Entries, "rename"),
+            "ENTRY_RENAMED",
+            ("Grants", ["Talk"]),
+        ),
     ],
-    ids=["title", "links"],
+    ids=["title", "links", "both, refused at the first"],
 )
 def test_what_another_window_changed_first_stays(s, monkeypatch, given, step, code, left):
     """The same change: what was refused here is not taken back there."""

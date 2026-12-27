@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 import toft_work
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
 from toft.dispatch import HandlerContext
 from toft.session import Session
@@ -491,6 +492,33 @@ def test_links_that_another_window_changed_first_stay(s, monkeypatch):
     act_before(monkeypatch, Making, "relink", meanwhile)
     refused(s.dispatch("work.initiative_link", **given), "LINK_GONE")
     assert [len(initiative(s, ref)["tasks"]) for ref in (billing, payroll)] == [1, 0]
+
+
+def test_a_call_that_fails_takes_back_the_links_it_made_and_no_other(s, monkeypatch):
+    """Another window linked one of the two between the look and the change."""
+    id_, first, second = start(s, "Billing"), new(s, "Load erp"), new(s, "Load wms")
+
+    def fails(*_: Any, **__: Any) -> None:
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "it is locked", "Try again.")
+
+    def meanwhile() -> None:
+        in_another_window("work.initiative_link", initiative=id_, things=[first])()
+        monkeypatch.setattr("toft_work.initiative_changes.changing", fails)
+
+    act_before(monkeypatch, Making, "relink", meanwhile)
+    both = {"initiative": id_, "things": [first, second]}
+    refused(s.dispatch("work.initiative_link", **both), "CATALOG_BUSY")
+    assert [one["title"] for one in initiative(s, id_)["tasks"]] == ["Load erp"]
+
+
+def test_an_undo_of_links_that_is_refused_leaves_nothing_to_repair(s, clock):
+    id_, task = start(s, "Billing"), new(s, "Load erp")
+    made = link(s, id_, task)
+    (one,) = ok(s.dispatch("artifacts.linked", ids=[id_]))["links"]
+    ok(s.dispatch("artifacts.unlink", link_id=one["link_id"]))
+    refused(s.dispatch("work.undo", run_id=made["undo"]), "CHANGED_SINCE")
+    clock.at = datetime.now(UTC) + timedelta(minutes=2)
+    assert ok(s.dispatch("work.doctor"))["findings"] == []
 
 
 def test_a_title_given_by_a_call_that_repair_took_for_a_killed_one_goes_back(s, monkeypatch, clock):
