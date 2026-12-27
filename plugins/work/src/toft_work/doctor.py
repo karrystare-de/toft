@@ -60,6 +60,7 @@ class Doctor(WorkHandler):
                 rules, begun = catalog.rules(), catalog.begun()
         rowed = {id_ for each in ids.values() for id_ in each}
         without = [one for each in found.values() for one in each if one["id"] not in rowed]
+        made = {one["name"]: one["id"] for one in without}
         half = list(stopped(begun, without, clock.now()))
         for one in half:
             kind = self.initiatives if one.row.left.of == INITIATIVE else tasks
@@ -73,13 +74,15 @@ class Doctor(WorkHandler):
         its = {id_ for one in half for id_ in (*one.ids, *one.row.left.gone)}
         for kind in kinds:
             words, artifacts = kind.words, {one["id"] for one in found[kind.TYPE]}
-            lost = [one["id"] for one in without if left_halfway(one["created_at"])]
+            again = {words.recovered(id_) for id_ in ids[kind.TYPE] if id_ not in artifacts}
+            lost = [one["id"] for one in without
+                    if left_halfway(one["created_at"]) and one["name"] not in again]  # fmt: skip
             for id_ in sorted(artifacts.intersection(lost).difference(its)):
-                again = "an open task" if kind is tasks else "active again, with its goal to write"
+                what = "an open task" if kind is tasks else "active again, with its goal to write"
                 yield Finding(
                     f"{words.code}_UNFINISHED",
                     f"the {words.noun} {id_} has only its {words.called}: the rest of it is lost",
-                    f"{REPAIR} makes it {again}",
+                    f"{REPAIR} makes it {what}",
                     partial(finish, kind, id_),
                 )
             for id_ in ids[kind.TYPE]:
@@ -89,7 +92,7 @@ class Doctor(WorkHandler):
                         f"the {words.noun} {id_} has no artifact, and no {words.called} with it, "
                         "so nothing lists it",
                         REPAIR,
-                        partial(recover, kind, id_),
+                        partial(kind.recover, id_, made, partial(WorkCatalog.rekey, of=kind.ROW)),
                     )
         for id_, rule in rules.items():
             try:
@@ -111,20 +114,6 @@ def finish(its: Titled[Any], id_: str) -> None:
     with its.to_write() as catalog, catalog.transaction():
         if id_ not in catalog.either([id_]):
             catalog.add(row)
-
-
-def recover(its: Titled[Any], id_: str) -> None:
-    """List one whose artifact is gone again, under a new id: only storage's artifacts keep an id
-    they are given. The links to it follow, by which things belong to an initiative."""
-    to = its.register(f"Recovered {its.words.noun} {id_}")
-    with its.to_write() as catalog:
-        catalog.rekey(its.ROW, id_, to)
-    links = its.context.dispatch("artifacts.linked", ids=[id_], direction="in").report["links"]
-    its.context.dispatch(
-        "artifacts.relink",
-        drop=[link["link_id"] for link in links],
-        add=[{"source": link["id"], "type": link["type"], "target": to} for link in links],
-    )
 
 
 def forget_rule(tasks: Tasks, id_: str) -> None:

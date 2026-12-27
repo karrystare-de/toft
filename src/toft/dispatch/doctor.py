@@ -41,7 +41,7 @@ class Finding:
     code: str
     what: str
     fix: str
-    mend: Callable[[], Iterable[Issue] | None] | None = None
+    mend: Callable[[], Iterable[Issue | HandlerError] | None] | None = None
 
     def issue(self) -> Issue:
         return Issue(self.code, self.what, self.fix)
@@ -55,7 +55,9 @@ class Finding:
             said = self.mend()
         except HandlerError as exc:
             return Issue.from_error(exc), ()
-        return None, tuple(said or ())
+        return None, tuple(
+            Issue.from_error(one) if isinstance(one, HandlerError) else one for one in said or ()
+        )
 
 
 def report_of(

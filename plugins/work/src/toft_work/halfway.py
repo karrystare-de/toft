@@ -48,9 +48,12 @@ class Making(titled.Making[Titled[Any]]):
         return self.make(lambda: [self.its.register(title, tags, unsorted=unsorted)])[0]
 
 
-def end_undo(its: Titled[Any], run_id: str, left: Left) -> tuple[Issue, ...]:
-    """Do what an undo leaves to do with artifacts; a warning of each that can't be done now."""
-    return tuple(Issue.from_error(exc) for exc in settle(its, run_id, left))
+def end_undo(
+    its: Titled[Any], run_id: str, left: Left, *, again: bool = False
+) -> tuple[Issue, ...]:
+    """Do what an undo leaves to do with artifacts; a warning of each that can't be done now.
+    `again`: a link that is gone already is none."""
+    return tuple(Issue.from_error(exc) for exc in settle(its, run_id, left, again=again))
 
 
 def end_stopped(its: Titled[Any], change: str) -> None:

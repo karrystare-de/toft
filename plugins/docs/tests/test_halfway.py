@@ -4,7 +4,10 @@ agree again; and the same call made again does what it was asked to."""
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
+from contextlib import closing
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -13,7 +16,7 @@ from toft.dispatch.handler import HandlerContext
 from toft_docs.catalog import DocsCatalog
 from toft_docs.kinds import KINDS
 
-from .conftest import new, ok, rows, show
+from .conftest import catalog_file, new, ok, rows, show
 
 OLD, TYPED, NEW = "old text\n", "typed text\n", "new text\n"
 
@@ -163,6 +166,44 @@ def test_making_a_document_that_dies_at_any_step_is_finished_by_the_next(
         assert ok(s.dispatch("docs.doctor"))["found"] == 0
 
 
+def half_made(s, monkeypatch, title: str) -> str:
+    """The id of a document that a kill left without a text."""
+    with monkeypatch.context() as patch:
+        patch.setattr("toft_docs.making.add_text", lambda *_: (_ for _ in ()).throw(Died))
+        with pytest.raises(Died):
+            s.dispatch("docs.new", title=title)
+    return ok(s.dispatch("artifacts.find", name=title, exact=True))["artifacts"][0]["id"]
+
+
+@pytest.mark.parametrize("there", [False, True], ids=["new", "over one made halfway"])
+def test_a_new_document_that_has_its_text_has_all_it_was_made_with(s, dies_at, monkeypatch, there):
+    """Wherever the call dies: its kind, stage, tags and description, the initiative it is made for
+    and the document it comes from. The next call leaves one that has a text as it is."""
+    ok(s.dispatch("work.initiative_create", name="Billing", goal="Off the old one"))
+    new(s, "Why", OLD)
+    asked = {"kind": "idea", "text": NEW, "tags": ["ops"], "description": "Nightly",
+             "initiative": "Billing", "derived_from": "Why"}  # fmt: skip
+    for n in range(300):
+        if there:
+            half_made(s, monkeypatch, f"Doc {n}")
+        dies_at(n)
+        try:
+            ok(s.dispatch("docs.new", title=f"Doc {n}", **asked))
+            break
+        except Died:
+            if rows("SELECT count(*) FROM documents") == [(n + 1,)]:  # no text yet, but in `Why`
+                ok(s.dispatch("docs.new", title=f"Doc {n}", **asked))
+    dies_at(None)
+    assert n > 20 and ok(s.dispatch("docs.doctor"))["found"] == 0
+    assert rows("SELECT count(*) FROM versions WHERE text = ?", NEW) == [(n + 1,)]
+    found = ok(s.dispatch("artifacts.find", name="Doc", wide=True, limit=500))["artifacts"]
+    has = [(one["kind"], one["stage"], one["tags"], one["description"]) for one in found]
+    assert has == [("idea", "captured", "ops", "Nightly")] * (n + 1), n
+    links = ok(s.dispatch("artifacts.linked", ids=[one["id"] for one in found]))["links"]
+    named = sorted((one["type"], one["name"]) for one in links)
+    assert named == [("derived_from", "Why")] * (n + 1) + [("part_of", "Billing")] * (n + 1)
+
+
 def test_making_a_design_that_dies_at_any_step_is_finished_with_its_template_and_lines(s, dies_at):
     """The checklist comes with the text, or not at all."""
     line = "- [x] Ask Ana\n"
@@ -186,6 +227,40 @@ def test_making_a_design_that_dies_at_any_step_is_finished_with_its_template_and
             assert n > 10  # each line of the checklist is a step
             return
     raise AssertionError("the call never ends")
+
+
+@pytest.mark.parametrize("state", ["active", "trashed"])
+def test_a_repair_that_gives_a_document_a_new_id_and_dies_at_any_step_is_ended_by_the_next(
+    s, dies_at, monkeypatch, state
+):
+    """The links to it follow, wherever it stopped: under neither id would anybody find them."""
+
+    def later() -> datetime:
+        return datetime.now(UTC) + timedelta(hours=1)  # what a kill left did not just begin
+
+    source = new(s, "Source")
+    for n in range(100):
+        id_ = prepared(s, f"Doc {n}", state)
+        ok(s.dispatch("artifacts.link", source=source, type="supports", target=id_))
+        with closing(sqlite3.connect(catalog_file(module="artifacts"))) as con, con:
+            con.execute("DELETE FROM artifacts WHERE id = ?", (id_,))
+        dies_at(n)
+        try:
+            s.dispatch("docs.doctor", repair=True)
+            break
+        except Died:
+            with monkeypatch.context() as patch:
+                patch.setattr("toft_docs.clock.now", later)
+                repaired = s.dispatch("docs.doctor", repair=True).report["repaired"]
+            assert {one["outcome"] for one in repaired} <= {"fixed"}, n
+    dies_at(None)
+    assert n > 10 and ok(s.dispatch("docs.doctor"))["found"] == 0
+    links = ok(s.dispatch("artifacts.related", id=source, direction="out"))["links"]
+    assert sorted(one["name"][:19] for one in links) == ["Recovered document "] * (n + 1)
+    status = "archived" if state == "trashed" else "active"
+    assert {one["status"] for one in links} == {status}
+    texts = [show(s, one["id"])["text"] for one in links]
+    assert texts == [TYPED] * (n + 1)
 
 
 def test_a_gc_that_dies_at_any_step_is_finished_by_the_next(s, dies_at, monkeypatch):

@@ -29,11 +29,13 @@ from .conftest import (
     MAKER,
     initiative,
     initiatives,
+    killed_linking,
     link,
     listed,
     new,
     ok,
     refused,
+    rows,
     start,
     titles,
     undoable,
@@ -121,7 +123,8 @@ def s() -> Iterator[Session]:
 def repaired(s: Session, clock: Any) -> tuple[Any, ...]:
     """The state, once repair has run two minutes later and finds nothing any more."""
     was, clock.at = clock.at, datetime.now(UTC).astimezone() + timedelta(minutes=2)
-    ok(s.dispatch("work.doctor", repair=True))
+    mended = s.dispatch("work.doctor", repair=True)
+    assert ok(mended) and mended.warnings == ()  # nobody changed anything since
     assert ok(s.dispatch("work.doctor"))["findings"] == []
     clock.at = was
     return state(s)
@@ -158,8 +161,10 @@ def a_task_of_one(s: Session) -> tuple[str, dict[str, Any]]:
 
 
 def of_a_project(s: Session) -> tuple[str, dict[str, Any]]:
-    """The tasks another module makes for something new."""
-    args = {"thing": start(s, "Billing"), "change": "01K0000000000000000000RVN1"}
+    """The tasks another module makes for something new, which goes into an initiative with them."""
+    made = {"op": "artifacts.register", "args": {"type": "made", "name": "orders"}}
+    args = {"thing": ok(s.dispatch("maker.call", **made))["id"], "initiatives": [start(s, "Mine")],
+            "change": "01K0000000000000000000RVN1"}  # fmt: skip
     args["tasks"] = [{"title": "Load erp", "description": "Words"}, {"title": "Load crm"}]
     return "maker.call", {"op": "work.create_for", "args": args}
 
@@ -492,6 +497,54 @@ def test_links_that_another_window_changed_first_stay(s, monkeypatch):
     act_before(monkeypatch, Making, "relink", meanwhile)
     refused(s.dispatch("work.initiative_link", **given), "LINK_GONE")
     assert [len(initiative(s, ref)["tasks"]) for ref in (billing, payroll)] == [1, 0]
+
+
+@pytest.mark.parametrize("lost", ["task", "initiative"])
+def test_a_repair_that_gives_one_a_new_id_and_stops_is_ended_by_the_next(
+    s, monkeypatch, tmp_path, clock, lost
+):
+    """All that is linked to it follows: also what a kill found under neither id."""
+    billing, task = start(s, "Billing", end="2027-01-31"), weekly(s)
+    link(s, billing, task)
+    ok(
+        s.dispatch(
+            "artifacts.link", source=(notes := new(s, "Notes")), type="references", target=task
+        )
+    )
+    rows("UPDATE links SET written_by = 'docs' WHERE source_id = ?", notes, module="artifacts")
+    id_ = task if lost == "task" else billing
+    rows("DELETE FROM artifacts WHERE id = ?", id_, module="artifacts")
+    homes = Homes(tmp_path / "kills")
+    homes.keep()
+    with at_each_step(monkeypatch, homes.keep):
+        ok(s.dispatch("work.doctor", repair=True))
+    after = state(s)
+    assert f"Recovered {lost} {id_}" in str(after) and len(homes.kept) > 2
+    (its,) = ok(s.dispatch("artifacts.linked", ids=[notes], direction="out"))["links"]
+    assert its["written_by"] == "docs"  # it is its module's still, that takes it away one day
+    s.close()
+    for home in homes.kept:
+        with session_in(monkeypatch, home) as killed:
+            assert repaired(killed, clock) == after
+
+
+def test_repair_says_which_links_it_leaves_as_they_were_changed_since(s, clock):
+    """The initiative that the thing was taken out of is gone by then, so it can't go back there."""
+    billing, task = start(s, "Billing"), new(s, "Load erp")
+    payroll = ok(s.dispatch("work.initiative_create", name="Payroll", goal="All new"))
+    link(s, payroll["id"], task)
+    killed_linking("work.initiative_link", initiative=billing, things=[task], instead=True)
+    ok(s.dispatch("work.undo", run_id=payroll["undo"]))
+    clock.at = datetime.now(UTC) + timedelta(minutes=2)
+    mended = s.dispatch("work.doctor", repair=True)
+    (found,), (said,) = ok(mended)["findings"], mended.warnings
+    run_id = found["what"].rpartition(" ")[2]
+    assert (said.code, run_id in said.message, run_id in str(said.hint)) == (
+        "LINKS_CHANGED", True, True
+    )  # fmt: skip
+    assert "stay as they are" in said.message and "Billing" not in str(said)
+    assert [one["title"] for one in initiative(s, billing)["tasks"]] == ["Load erp"]
+    assert ok(s.dispatch("work.doctor"))["findings"] == []
 
 
 def test_a_call_that_fails_takes_back_the_links_it_made_and_no_other(s, monkeypatch):

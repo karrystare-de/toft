@@ -22,7 +22,7 @@ import dataclasses
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from toft.contracts import Issue, json_value
+from toft.contracts import Issue, Status, json_value
 from toft.core.errors import HandlerError
 from toft.core.interrupts import unbroken
 from toft.core.params import date_words_in
@@ -32,7 +32,7 @@ from toft.dispatch.dispatcher import refuse_unless_caller
 from toft.dispatch.named import to_run
 from toft.dispatch.progress import write_progress
 from toft_pipeline import report
-from toft_pipeline.catalog import RUNNING, PipelineCatalog, RevisionRow
+from toft_pipeline.catalog import INTERRUPTED, RUNNING, PipelineCatalog, RevisionRow, RunRow
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.dates import run_day
 from toft_pipeline.document import PipelineDocument, digest, read_json
@@ -55,6 +55,7 @@ from toft_pipeline.params import (
     ShowParams,
 )
 from toft_pipeline.plan import (
+    LAKE_WRITE,
     Asked,
     Ready,
     asked,
@@ -475,10 +476,11 @@ class _Kept:
 def _linked(
     context: HandlerContext, table: str, run_id: str, *, job: bool = False, unnamed: bool = False
 ) -> Sequence[Issue]:
-    """Link a lake table to the run that wrote it; a warning when that can't be done. A new table of
-    a `job` that left no result has no artifact yet, as main registers one from that: it gets one
-    here. `unnamed`: no write in run history names this table as what it changed (`_unnamed`), so
-    that is done here too, for what asks history when a table was written."""
+    """Link a lake table to the run that wrote it; a warning when that can't be done. A new table
+    has no artifact yet when a `job` left no result, as main registers one from that, or when a run
+    in main was killed as it wrote it: it gets one here. `unnamed`: no write in run history names
+    this table as what it changed (`_unnamed`), so that is done here too, for what asks history when
+    a table was written."""
     link = produced_by(table, run_id)
     done = context.dispatch("artifacts.link", check=False, **link)
     if job and any(error.code == "ARTIFACT_NOT_FOUND" for error in done.errors):
@@ -517,7 +519,8 @@ class RecordRun(PipelineHandler):
 
     A job could write nothing here itself: what its steps did is in the result it is told of, or
     in its progress. The tables its write steps name (the document's, never what a job says) are
-    linked to the run now."""
+    linked to the run now. So is what a run in main wrote right before its process was killed, which
+    run history has."""
 
     name = RECORD_RUN
     params_cls = RecordRunParams
@@ -541,16 +544,21 @@ class RecordRun(PipelineHandler):
                 catalog.start_run(p.run, p.pipeline, p.rev)
             if p.status == RUNNING:
                 return Outcome(report={"run": p.run, "recorded": True})
-            ended = catalog.end_run(p.run, p.status, _ended_by(told))
             run = catalog.run(p.run)
             if run is None:
                 gone = {"run": p.run, "recorded": False}
                 return Outcome(report=gone, warnings=(_unknown(p.run),))
             row = catalog.revision(run.pipeline_id, run.rev)
             document = None if row is None else _document_of(catalog, row)
+            is_job = row is not None and _was_job(row, document)
             tables: Mapping[str, str] | None = {}
-            # a run in main has told of its steps itself, and linked its tables
-            if row is not None and _was_job(row, document):
+            # a run in main has told of its steps itself, and linked its tables, if it had the time:
+            # of one that had, nothing is late
+            late: Sequence[Issue] = ()
+            if p.status == INTERRUPTED and not is_job:
+                late = self.tell_late(catalog, run, _tables_of(document) or {})
+            ended = catalog.end_run(p.run, p.status, _ended_by(told))
+            if is_job:
                 if steps:
                     catalog.run_went_on(p.run, steps, writes)
                 # what is kept, not what is told: who told first may have been killed right here
@@ -567,11 +575,37 @@ class RecordRun(PipelineHandler):
         ]
         # a table without its link: a job's end is told again, as long as that is worth a try
         said = {"run": p.run, "recorded": ended, "tell_again": bool(warnings)}
+        warnings += late
         if tables is None:  # which none is worth
             names = dict.fromkeys(str(write.get("table")) for write in writes)
             why = f"revision {run.rev} of the pipeline can't be read any more"
             warnings = [_not_linked(name, why) for name in names]
         return Outcome(report=said, warnings=tuple(warnings))
+
+    def tell_late(
+        self, catalog: PipelineCatalog, run: RunRow, tables: Mapping[str, str]
+    ) -> Sequence[Issue]:
+        """Keep and link what a run in main wrote and had no time to tell: its process was killed
+        after a write, before the index had it or the table was linked. `tables`: by its steps."""
+        writes = list(run.writes)
+        shown = self.context.read("runs.show", check=False, run_id=run.run_id).report
+        calls = [call for call in shown.get("children", ()) if call["operation"] == LAKE_WRITE]
+        unnamed = set()
+        # its write steps made one call each, in their order
+        for (step, table), call in list(zip(tables.items(), calls, strict=False))[len(writes) :]:
+            history = self.context.read("dataset.history", check=False, table=table).report
+            for one in history.get("versions", ()):  # none of its own when it wrote nothing
+                if one["run_id"] == call["run_id"]:
+                    said = {name: one[name] for name in ("version", "rows")}
+                    writes.append({"step": step, "table": table, **said})
+                    catalog.run_went_on(run.run_id, run.steps, writes)
+                    if call["status"] != Status.SUCCESS:
+                        unnamed.add(table)
+        return [
+            why
+            for table in dict.fromkeys(str(one["table"]) for one in writes)
+            for why in _linked(self.context, table, run.run_id, job=True, unnamed=table in unnamed)
+        ]
 
 
 def _was_job(row: RevisionRow, document: PipelineDocument | None) -> bool:

@@ -4,14 +4,15 @@
 Only what stays whole there is put in: a text with a fence that nothing closes would take the
 sections after it in, and one that is very long is no opening. The link leads to all of it.
 
-And the initiative it is made for (`put_in_initiative`), which it belongs to from the start: none
-is left that says so in its text and does not belong there."""
+And the initiative it is made for, which it belongs to from the start: none is left that says so in
+its text and does not belong there. So both links are made before it has its text (`Links`)."""
 
 from __future__ import annotations
 
 import dataclasses
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
@@ -71,26 +72,53 @@ def opening_of(text: str) -> str:
     return opening if len(opening) <= OPENING_MAX else ""
 
 
-def link_to_start(documents: Documents, id_: str, start: Document) -> tuple[Issue, ...]:
-    """Link a new document to the one it comes from. It is made already: a failure is a warning,
-    with the command that links it."""
-    done = documents.context.dispatch(
-        "artifacts.link", check=False, source=id_, type=DERIVED_FROM, target=start.ref
-    )
-    return tuple(
-        dataclasses.replace(
-            e,
-            message=f"the document is made, but not linked to the one it comes from: {e.message}",
-            hint=f"Link it: toft artifacts link {id_} {DERIVED_FROM} {start.ref}",
-        )
-        for e in done.errors
-    )
-
-
 @dataclass(frozen=True)
 class Initiative:
     id: str
     name: str
+
+
+@dataclass
+class Links:
+    """What a new document is linked to: the one it comes from (`start`) and the initiative it is
+    made for (`within`). `warnings`: why it is not linked to the first, with the command that links
+    it. `refused`: why it is not in the initiative."""
+
+    documents: Documents
+    start: Document | None
+    within: Initiative | None
+    warnings: tuple[Issue, ...] = ()
+    refused: Issue | None = None
+    made: list[tuple[str, dict[str, Any]]] = field(default_factory=list)  # what takes each back
+
+    def make(self, id_: str) -> None:
+        dispatch, self.warnings, self.refused = self.documents.context.dispatch, (), None
+        if self.start is not None:
+            to = self.start.ref
+            done = dispatch("artifacts.link", check=False, source=id_, type=DERIVED_FROM, target=to)
+            if done.ok and "note" not in done.report:  # else it had that link already
+                self.made.append(("artifacts.unlink", {"link_id": done.report["link_id"]}))
+            self.warnings = tuple(
+                dataclasses.replace(
+                    e,
+                    message="the document is made, but not linked to the one it comes from: "
+                    f"{e.message}",
+                    hint=f"Link it: toft artifacts link {id_} {DERIVED_FROM} {to}",
+                )
+                for e in done.errors
+            )
+        if self.within is not None:
+            its = {"initiative": self.within.id, "things": [id_]}
+            done = dispatch("work.initiative_link", check=False, **its)
+            if done.ok and done.report["changed"]:
+                self.made.append(("work.initiative_unlink", its))
+            self.refused = None if done.ok else done.errors[0]
+
+    def take_back(self) -> None:
+        """Take away those that `make` made: the document is another call's."""
+        while self.made:
+            operation, params = self.made.pop()
+            self.documents.context.dispatch(operation, check=False, **params)
 
 
 def initiative_named(documents: Documents, given: str) -> Initiative:
@@ -111,15 +139,13 @@ def initiative_named(documents: Documents, given: str) -> Initiative:
     return Initiative(str(shown["id"]), str(shown["name"]))
 
 
-def put_in_initiative(documents: Documents, id_: str, initiative: Initiative) -> None:
-    """Make the new document a part of the initiative; put it in the trash when that fails. What
-    stops the one may stop the other too: the refusal says where the document is."""
-    dispatch = documents.context.dispatch
-    done = dispatch("work.initiative_link", check=False, initiative=initiative.id, things=[id_])
-    if done.ok:
+def refuse_outside(documents: Documents, id_: str, links: Links) -> None:
+    """A new document that could not be put in its initiative goes to the trash. What stops the one
+    may stop the other too: the refusal says where the document is."""
+    why, initiative = links.refused, links.within
+    if why is None or initiative is None:
         return
-    why = done.errors[0]
-    if dispatch("docs.delete", check=False, doc=id_).ok:
+    if documents.context.dispatch("docs.delete", check=False, doc=id_).ok:
         raise HandlerError(
             why.category,
             why.code,

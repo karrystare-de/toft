@@ -164,9 +164,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     (`FILL_IN_UNKNOWN`), with the nearest one and the list of them. `\{{date}}` stays `{{date}}` in the
     document. What is filled in is not looked at again: a document called `{{date}}` keeps that title.
   - **An initiative that is archived** takes no new document (`INITIATIVE_ARCHIVED`). When a document can't
-    be linked, it goes to the trash and the call says so. When toft itself is stopped between the two, the
-    document is there and not linked, as if you had taken it out of the initiative: `docs doctor` can't
-    tell those apart. Link it with `toft work initiative-link`.
+    be linked, it goes to the trash and the call says so. It is linked before it has its text. So when
+    toft itself is stopped, one that has its text is whole, and one that has none is listed as unfinished:
+    the same call again finishes it, with its links, kind, tags and description.
   - **Sections** are the `##` headings. Each needs a name (`SECTION_UNNAMED`). toft reads some of them: a
     daily log's Plan, Log and Open questions, a design's Context and Open questions, and all that a
     weekly review starts with, where its lists go. It finds them by their name, in any case and with or
@@ -437,7 +437,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
      start that is its tasks, the design's stage and every file in the project's folder: one you
      added or changed there keeps the project. It looks at all of it first, so a refusal has changed
      nothing. The project goes to the trash, first, as a program that has its folder open can refuse
-     that. When a later step fails, the next Undo, start or repair does the rest. The design stays at
+     that, and out of the design's initiatives. When a later step fails, the next Undo, start or repair
+     does the rest. The design stays at
      `building` while another project implements it. `docs.undoable` (hidden) lists the runs whose
      change it can take back now: of a log's carried lines too, and of a start that stopped halfway.
   - **The list** has every design but the archived ones, which `--stages archived` shows. `projects`
@@ -584,7 +585,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     and `gc` leaves it. Repair gives it the fields a new one has, or 30 days from now in
     the trash;
   - `DOCUMENT_UNREGISTERED`: a text's artifact is gone, and its title with it. Repair lists it
-    again as `Recovered document ID`;
+    again as `Recovered document ID`, and what linked to it links to that;
   - `DOCUMENT_TRASH_STALE`: a document in the trash is still listed as an artifact. Repair takes
     it out;
   - `DOCUMENT_TEXT_UNSAVED`: a text from `docs edit` that its document could not take is in a file.

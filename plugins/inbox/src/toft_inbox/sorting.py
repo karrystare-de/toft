@@ -7,8 +7,8 @@ is filed as: a note may well be a note.
 
 **A note that becomes a task** is a new task: its title is read as a task's line is, with the day
 it says as it was meant when it was captured; its text is the task's description; its tags and the
-links that the owner made, both ways, go along. The note goes to the trash, where it is a note as
-before.
+links that the owner made, both ways, go along. The note goes to the trash, last of all, where it is
+a note as before. When an earlier call was ended before that, the task it made is taken back first.
 
 **Of one alone** its title, its tags and the day a task is due can be said as it is filed: what is
 said is taken as it is, and the rest is read as before.
@@ -18,7 +18,7 @@ shows and undoes, and is out of the Inbox. One that is done or dropped already s
 
 **Nothing is done before everything was looked at.** What can't be named or filed as was asked
 refuses a call that is of it alone; of several, it is left as it is and told, and the others go
-through. What is done to each is kept as it is done (`toft_inbox.base.Record`), so what stopped in
+through. Each step is written down before it is done (`toft_inbox.base.Record`), so what stopped in
 between can be undone as well."""
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from toft.contracts import ExecutionResult, Issue
+from toft.contracts import Issue
 from toft.core.days import parse_day
 from toft.core.descriptions import checked_tags
 from toft.core.errors import ErrorCategory, HandlerError, with_names
@@ -37,10 +37,10 @@ from toft.core.personal import personal_part, refuse_change
 from toft.core.titles import checked_title, closest
 from toft.dispatch import Outcome, Request
 from toft_inbox import clock
-from toft_inbox.base import DOCUMENT, FILE, RUN, TASK, InboxHandler, Record, Report, Waiting
+from toft_inbox.base import DOCUMENT, FILE, TASK, Record, Report, Waiting
 from toft_inbox.listing import initiatives_of, tasks_of
 from toft_inbox.params import AT_ONCE, DeleteParams, SortParams, invalid
-from toft_inbox.undo import DELETE, go_back
+from toft_inbox.undo import DELETE, TakesBack, go_back
 from toft_inbox.words import named_in, suggested
 
 SORTED_ALREADY = "sorted already, or gone"
@@ -76,7 +76,7 @@ class Plan:
         }
 
 
-class Several[P: (SortParams, DeleteParams)](InboxHandler):
+class Several[P: (SortParams, DeleteParams)](TakesBack):
     """Base of what is done to several captures in one change."""
 
     safety_tier = "S1"
@@ -327,41 +327,28 @@ class Sort(Several[SortParams]):
             {"id": str(shown["id"]), "name": str(shown["name"])},
         )
 
-    def target(self, about: str) -> str:
-        if not about.startswith(RUN):
-            return str(self.context.read("artifacts.get", id=about).report["id"])
-        run = self.context.read("runs.show", run_id=about.removeprefix(RUN)).report
-        return RUN + str(run["run_id"])
-
     def do(self, record: Record, plan: Plan) -> None:
         assert plan.one is not None and plan.now is not None
         one, id_ = plan.one, plan.id
-        if one.type == DOCUMENT and plan.now == "task":
-            id_ = self.as_task(record, one)
-        elif plan.now != one.is_now:
-            self.context.dispatch("docs.set_kind", doc=id_, kind=plan.now)
-            record.did(id_, did="kind", id=id_, was=one.is_now, now=plan.now)
-        if id_ == one.id and (title := self.words.title) is not None:
-            self.context.dispatch("docs.rename", doc=id_, to=title)
-            record.did(id_, did="title", id=id_, was=one.name, now=title)
-        add = [
-            {"source": id_, "type": type_, "target": target}
-            for type_, target in (
-                ("part_of", plan.initiative and plan.initiative["id"]),
-                ("related_to", self.about),
-            )
-            if target
+        within = plan.initiative and plan.initiative["id"]
+        ends = [
+            (type_, to) for type_, to in (("part_of", within), ("related_to", self.about)) if to
         ]
-        waits, tags = [id_] if id_ == one.id else [], {}
-        if waits and self.words.tags is not None:
+        if one.type == DOCUMENT and plan.now == "task":
+            self.as_task(record, one, ends)
+            return
+        if plan.now != one.is_now:
+            asked = {"doc": id_, "kind": plan.now}
+            record.do(id_, "docs.set_kind", asked, did="kind", id=id_, was=one.is_now, now=plan.now)
+        if (title := self.words.title) is not None:
+            asked = {"doc": id_, "to": title}
+            record.do(id_, "docs.rename", asked, did="title", id=id_, was=one.name, now=title)
+        tags = {}
+        if self.words.tags is not None:
             was = [tag for tag in str(one.about["tags"]).split(", ") if tag]
             tags = {id_: {"was": was, "now": self.words.tags}}
-        if add or waits:
-            done = self.context.dispatch("artifacts.relink", add=add, sort=waits, tags=tags).report
-            record.did(
-                id_, did="filed", added=[link["id"] for link in done["added"]],
-                sorted=done["sorted"], tags=tags,
-            )  # fmt: skip
+        add = [{"source": id_, "type": type_, "target": to} for type_, to in ends]
+        record.file(id_, add=add, sort=[id_], tags=tags)
 
     def task_of(self, one: Waiting) -> Report:
         """The task that a note is, as `work.add` is asked for it."""
@@ -383,47 +370,44 @@ class Sort(Several[SortParams]):
             why = exc.message
         return None if why is None else str(why)
 
-    def new_task(self, one: Waiting) -> ExecutionResult:
-        """Make it, with what is said of it in place of what its title says."""
+    def new_task(self, one: Waiting) -> tuple[str, Report]:
+        """What makes it, with what is said of it in place of what its title says."""
         asked, words = self.task_of(one), self.words
         if words == Words():
-            return self.context.dispatch("work.add", **asked)
+            return "work.add", asked
         line = {name: asked[name] for name in ("line", "read_on")}
         read = self.context.read("work.read_line", **line).report
         tags = [*(asked["tags"] or ()), *read["tags"]] if words.tags is None else words.tags
-        return self.context.dispatch(
-            "work.create",
-            title=words.title or read["title"],
-            due=(read["due"] if words.due is None else words.due) or None,
-            priority=read["priority"] or "normal",
-            description=asked["description"],
-            tags=tags or None,
-        )
+        return "work.create", {
+            "title": words.title or read["title"],
+            "due": (read["due"] if words.due is None else words.due) or None,
+            "priority": read["priority"] or "normal",
+            "description": asked["description"],
+            "tags": tags or None,
+        }
 
-    def as_task(self, record: Record, one: Waiting) -> str:
-        """Make the task that a note is, and put the note away; the task's id."""
+    def as_task(self, record: Record, one: Waiting, ends: Sequence[tuple[str, str]]) -> None:
+        """Make the task that a note is, linked to the `ends` as well, and put the note away."""
+        self.take_back_ended(one.id)
         links = self.context.read("artifacts.linked", ids=[one.id]).report["links"]
-        done = self.new_task(one)
-        task = str(done.report["id"])
-        record.did(one.id, did="task", id=task, run=done.run_id)
+        task = str(record.do(one.id, *self.new_task(one), did="task").report["id"])
         # one that takes the place of another document does so as a document
         mine = [one for one in links if one["written_by"] == MINE and one["type"] != "supersedes"]
-        if mine:
-            moved = self.context.dispatch(
-                "artifacts.relink",
-                add=[
-                    {"source": task, "type": link["type"], "target": link["id"]}
-                    if link["direction"] == "->"
-                    else {"source": link["id"], "type": link["type"], "target": task}
-                    for link in mine
-                ],
-                drop=[link["link_id"] for link in mine],
-            ).report
-            added = [link["id"] for link in moved["added"]]
-            record.did(one.id, did="filed", added=added, dropped=moved["dropped"])
-        self.context.dispatch("docs.delete", doc=one.id)
-        record.did(one.id, did="trashed", type=DOCUMENT, id=one.id)
-        return task
+        add = [
+            {"source": task, "type": link["type"], "target": link["id"]}
+            if link["direction"] == "->"
+            else {"source": link["id"], "type": link["type"], "target": task}
+            for link in mine
+        ]
+        add += [{"source": task, "type": type_, "target": to} for type_, to in ends]
+        if add:
+            record.file(one.id, add=add, drop=mine)
+        put_away(record, DOCUMENT, one.id)
+
+
+def put_away(record: Record, type_: str, id_: str) -> None:
+    operation, name = DELETE[type_]
+    record.do(id_, operation, {name: id_}, did="trashed", type=type_, id=id_)
 
 
 class Delete(Several[DeleteParams]):
@@ -447,15 +431,12 @@ class Delete(Several[DeleteParams]):
     def do(self, record: Record, plan: Plan) -> None:
         assert plan.one is not None
         if plan.one.type != TASK:
-            operation, name = DELETE[plan.one.type]
-            self.context.dispatch(operation, **{name: plan.id})
-            record.did(plan.id, did="trashed", type=plan.one.type, id=plan.id)
+            put_away(record, plan.one.type, plan.id)
             return
         if not self.over.get(plan.id):
-            done = self.context.dispatch("work.set_status", status="dropped", tasks=[plan.id])
-            record.did(plan.id, did="dropped", run=done.run_id)
-        moved = self.context.dispatch("artifacts.relink", sort=[plan.id]).report
-        record.did(plan.id, did="filed", sorted=moved["sorted"])
+            asked = {"status": "dropped", "tasks": [plan.id]}
+            record.do(plan.id, "work.set_status", asked, did="dropped")
+        record.file(plan.id, sort=[plan.id])
 
 
 HANDLERS = (Sort, Delete)

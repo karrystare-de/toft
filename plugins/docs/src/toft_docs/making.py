@@ -1,12 +1,14 @@
-"""Making a document: its artifact first, then its text, so a document in the docs catalog always
-has its title. One that stops between the two is an artifact with no text: it is listed, with a
-warning, and making the title again (or `docs.doctor --repair`) finishes it."""
+"""Making a document: its artifact first, then its links, then its text, so a document in the docs
+catalog always has its title, and all else that it was made with. One that stops before the text is
+an artifact with no text: it is listed, with a warning, and making the title again (or
+`docs.doctor --repair`) finishes it."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 
 from toft.core.ages import stamp
@@ -19,6 +21,7 @@ from toft_docs.design_templates import DESIGN, Template
 from toft_docs.documents import Documents, exists_error
 from toft_docs.kinds import STAGE, Kind
 from toft_docs.params import DOCUMENT
+from toft_docs.starting import Links
 from toft_docs.templates import lines_of
 from toft_docs.titles import give, put_away
 
@@ -33,7 +36,8 @@ class NewDocument:
     `checklist` has another. `unsorted`: it waits in the inbox, by the same row that lists it, so
     none is there without that. `numbered`: a title that another one has gets a number; `begun` then
     gives the text it begins with under that one. `template_version`: the version of the level's own
-    template. The kind is the level's, whose own fields it starts with."""
+    template. The kind is the level's, whose own fields it starts with. `links`: what it is linked
+    to before it has its text."""
 
     title: str
     kind: Kind
@@ -46,6 +50,7 @@ class NewDocument:
     checklist: list[LineRow] | None = None
     unsorted: bool = False
     numbered: bool = False
+    links: Links | None = None
 
     @property
     def stage(self) -> str | None:
@@ -93,10 +98,40 @@ def _make(documents: Documents, new: NewDocument) -> str:
         if exc.code != "ARTIFACT_EXISTS":
             raise of_title(exc) from None
         return in_place_of(documents, new)
-    if not add_text(documents, id_, new):
-        # someone finished it for us, with its own text
-        raise exists_error(id_, ANOTHER)
+    finish(documents, id_, new)
     return id_
+
+
+def finish(documents: Documents, id_: str, new: NewDocument, *, halfway: bool = False) -> None:
+    """Give one that was made `halfway` what this one is to have, link it, and then give it its
+    text: one that has a text has all of it, wherever the call ends. DOCUMENT_EXISTS when someone
+    finished it for us, with a text of their own: then it is as they made it."""
+    back = []
+    if halfway:
+        back.append(as_asked(documents, id_, new))
+    if new.links is not None:
+        new.links.make(id_)  # after that: what is put in an initiative leaves the inbox
+        back.append(new.links.take_back)
+    if not add_text(documents, id_, new):
+        for take_back in reversed(back):
+            take_back()
+        raise exists_error(id_, ANOTHER)
+
+
+def as_asked(documents: Documents, id_: str, new: NewDocument) -> Callable[[], Any]:
+    """Give one that was made halfway what `make` registers a new one with; what takes that back,
+    unless something changed it since."""
+    now: dict[str, Any] = {"kind": new.kind.name, "stage": new.stage}
+    if new.tags is not None:
+        has = documents.context.read("artifacts.get", id=id_).report["tags"]
+        now["tags"] = [*has, *new.tags]
+    if new.description is not None:
+        now["description"] = new.description
+    if new.unsorted:
+        now["unsorted"] = True
+    update = partial(documents.context.dispatch, "artifacts.update", id=id_)
+    done = update(made_as=now).report
+    return partial(update, check=False, made_as=dict(done["was"]), last=done["at"])
 
 
 def look(documents: Documents, new: NewDocument) -> None:
@@ -136,35 +171,18 @@ def in_place_of(documents: Documents, new: NewDocument) -> str:
     """The title is taken. By a document made only halfway: finish it as this one. By one whose
     delete stopped halfway: finish that, then make this one. By any other: DOCUMENT_EXISTS."""
     active = [r["id"] for r in documents.with_title(new.title) if r["status"] == "active"]
-    if not active:  # it went meanwhile
-        id_ = register(documents, new)
-        add_text(documents, id_, new)
-        return id_
-    (holder,) = active
-    row = documents.row(holder)
-    if row is not None and row.trashed_at is not None:
+    holder = active[0] if active else None  # None: it went meanwhile
+    row = None if holder is None else documents.row(holder)
+    if holder is not None and row is not None:
+        if row.trashed_at is None:
+            raise exists_error(holder, ANOTHER)
         put_away(documents, holder, new.title, trashed=True)
+        holder = None
+    if holder is None:
         id_ = register(documents, new)
-        add_text(documents, id_, new)
+        finish(documents, id_, new)
         return id_
-    if row is not None:
-        raise exists_error(holder, ANOTHER)
-    dispatch, read = documents.context.dispatch, documents.context.read
-    # before the text: a call that is killed after that would leave a text that waits nowhere
-    marks = new.unsorted and not read("artifacts.get", id=holder).report["unsorted"]
-    if marks:
-        dispatch("artifacts.relink", unsort=[holder])
-    if not add_text(documents, holder, new):  # its own call was quicker: it is that one's
-        if marks:
-            dispatch("artifacts.relink", sort=[holder])
-        raise exists_error(holder, ANOTHER)
-    dispatch("artifacts.update", id=holder, kind=new.kind.name)
-    if new.stage is not None:
-        dispatch("artifacts.set_stage", id=holder, stage=new.stage)
-    if new.tags is not None:
-        dispatch("artifacts.tag", id=holder, tags=new.tags)
-    if new.description is not None:
-        dispatch("artifacts.describe", id=holder, text=new.description)
+    finish(documents, holder, new, halfway=True)
     return holder
 
 

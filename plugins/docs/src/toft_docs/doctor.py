@@ -8,10 +8,9 @@ from functools import partial
 from typing import Any
 
 from toft.core.ages import stamp
-from toft.core.errors import HandlerError
 from toft.core.personal import from_tenant
 from toft.core.search import INDEX_STALE
-from toft.core.titled import EVERY
+from toft.core.titled import EVERY, move_links
 from toft.dispatch import Outcome, Request, refuse_changes
 from toft.dispatch.doctor import DoctorNote, Finding, of_personal, report_of
 from toft_docs import clock, library_doctor
@@ -90,14 +89,18 @@ class Doctor(DocsHandler):
                 ids, trashed = catalog.ids(), catalog.trashed()
                 past = set(catalog.trashed_before(past_restoring()))
                 damaged = catalog.damaged()
-        for id_ in sorted(artifacts.keys() - set(ids)):
-            if not left_halfway(artifacts[id_]["created_at"]):
+        without = artifacts.keys() - set(ids)
+        made = {artifacts[id_]["name"]: id_ for id_ in without}
+        again = {recovered(id_) for id_ in ids if id_ not in artifacts}
+        for id_ in sorted(without):
+            its = artifacts[id_]
+            if its["name"] in again or not left_halfway(its["created_at"]):
                 continue
             yield Finding(
                 "DOCUMENT_UNFINISHED",
                 f"the document {id_} has no text: making it stopped halfway",
                 documents.repair,
-                partial(finish, documents, id_, artifacts[id_]),
+                partial(finish, documents, id_, its),
             )
         for id_ in ids:
             if id_ not in artifacts and id_ not in past:  # gc was half done with those
@@ -105,7 +108,7 @@ class Doctor(DocsHandler):
                     "DOCUMENT_UNREGISTERED",
                     f"the document {id_} has its text, but no artifact, so nothing lists it",
                     documents.repair,
-                    partial(recover, documents, id_, trashed=id_ in trashed),
+                    partial(recover, documents, id_, made, trashed=id_ in trashed),
                 )
         for row in damaged:
             damage = (  # what is wrong, what mends it
@@ -255,17 +258,19 @@ def take_off(documents: Documents, id_: str) -> None:
         documents.context.dispatch("artifacts.remove", id=id_)
 
 
-def recover(documents: Documents, id_: str, *, trashed: bool) -> None:
+def recovered(id_: str) -> str:
+    """The title of a text whose artifact is gone, and its own with it."""
+    return f"Recovered document {id_}"
+
+
+def recover(documents: Documents, id_: str, made: Mapping[str, str], *, trashed: bool) -> None:
     """List a text whose artifact is gone again, under a new id: only storage's artifacts keep
-    an id they are given."""
-    title = f"Recovered document {id_}"
-    try:
-        to = register(documents, NewDocument(title=title, kind=KINDS[NOTE], text=""))
-    except HandlerError as exc:
-        if exc.code != "ARTIFACT_EXISTS":
-            raise
-        rows = documents.with_title(title)  # a repair that stopped halfway made it
-        to = next(r["id"] for r in rows if r["status"] == "active")
+    an id they are given. The links to it follow, and its row has the new id last: until then repair
+    finds it again, and goes on with the artifact that a stopped one `made` (those that have no
+    text, by their title)."""
+    title = recovered(id_)
+    to = made.get(title) or register(documents, NewDocument(title=title, kind=KINDS[NOTE], text=""))
+    move_links(documents.context, id_, to)
     with documents.to_write() as catalog:
         catalog.rekey(id_, to)
     make_links(documents, [to])
