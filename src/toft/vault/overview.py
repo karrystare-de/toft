@@ -8,6 +8,8 @@ are no run (the console's screen 30 is made from them).
   `toft.dispatch.profiles.NamesProfile`), and what of it it can't read: a warning, never "nothing".
 - `vault.forms`: what a form asks for a profile on each platform, in the platform's own words
   (`<module>.connector_schema`).
+- `vault.whereabouts`: whether the profile of an artifact is there, or was archived, which nothing
+  takes back.
 - `vault.check_settings`: whether settings that are typed in a form may be kept, by the rule that
   `vault.add` holds them to, before a page shows them anywhere else (as a command, say).
 
@@ -25,7 +27,15 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.params import Params
-from toft.dispatch import Handler, HandlerContext, Outcome, Request
+from toft.dispatch import (
+    Handler,
+    HandlerContext,
+    Outcome,
+    Request,
+    Where,
+    Whereabouts,
+    WhereaboutsParams,
+)
 from toft.dispatch.profiles import NAMES_NOT_TOLD, NAMES_PROFILE
 from toft.vault.catalog import ProfileRow, VaultCatalog
 from toft.vault.handlers import NameParams, NoParams, VaultHandler
@@ -243,4 +253,25 @@ class CheckSettings(_PageRead):
         return Outcome(report={"settings": dict(settings)})
 
 
-HANDLERS: tuple[type[Handler], ...] = (Overview, NamedBy, Forms, CheckSettings)
+class WhereIs(_PageRead):
+    """Where the profile of an artifact is: there, or gone since it was archived.
+
+    Its secret was deleted then, so nothing makes that profile active again."""
+
+    name = "vault.whereabouts"
+    params_cls = WhereaboutsParams
+    recorded = False
+
+    def on_handle(self, request: Request) -> Outcome:
+        id_ = request.params.id
+        cat = VaultCatalog.existing(self.tenant)
+        rows: list[ProfileRow] = []
+        if cat is not None:
+            with cat:
+                rows = cat.every()
+        there = any(row.artifact_id == id_ and row.archived_at is None for row in rows)
+        at = Whereabouts(Where.THERE if there else Where.GONE)
+        return Outcome(report={"id": id_, **at.report()})
+
+
+HANDLERS: tuple[type[Handler], ...] = (Overview, NamedBy, Forms, CheckSettings, WhereIs)

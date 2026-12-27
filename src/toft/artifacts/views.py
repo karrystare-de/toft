@@ -128,7 +128,7 @@ class Views(ArtifactsHandler):
         elif p.action == "unpin":
             row = cat.view("pin", ref)
             if row is None:
-                raise not_found(f"{found.label} is not pinned")
+                raise not_found(f"{found.label} is not pinned").of(found.called)
             cat.drop_view(row.id)
         else:
             visit(cat, found)
@@ -139,7 +139,7 @@ class Views(ArtifactsHandler):
         row = cat.view("view", name)
         if row is None:
             near = did_you_mean(name, [str(v.name) for v in cat.views("view")])
-            raise not_found(f"no saved view {fields.shown(name)}", near)
+            raise not_found(f"no saved view {fields.shown(name)}", near).of(near)
         if action == "unpin" and not row.pinned:
             raise not_found(f"the view {fields.shown(name)} is not pinned")
         cat.change_view(row.id, pinned=action == "pin")
@@ -285,8 +285,8 @@ def valid_filter(given: dict[str, Any]) -> dict[str, Any]:
     return dict(given)
 
 
-def not_found(message: str, near: str = "") -> HandlerError:
-    return HandlerError(
+def not_found(message: str, near: str = "") -> fields.Naming:
+    return fields.Naming(
         ErrorCategory.NOT_FOUND,
         "VIEW_NOT_FOUND",
         message,

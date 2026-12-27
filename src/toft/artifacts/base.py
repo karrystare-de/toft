@@ -9,7 +9,7 @@ from collections.abc import Collection
 from typing import Any, ClassVar
 
 from toft.artifacts.catalog import OWNER, ArtifactCatalog, ArtifactRow, Journal, LinkRow, now
-from toft.artifacts.fields import name_key
+from toft.artifacts.fields import Naming, name_key
 from toft.artifacts.levels import Found, Levels
 from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
@@ -65,10 +65,14 @@ class ArtifactsHandler(Handler):
         levels = Levels(tenant, own)
         try:
             if self.undoable:
-                params = self.looked_up(levels, request.params)  # before the catalog is locked
+                params = self.looked_up(levels, request)  # before the catalog is locked
                 report = self.kept(levels, dataclasses.replace(request, params=params))
             else:
                 report = self.run(levels, request.params, request)
+        except Naming as refused:
+            for name in refused.names:
+                self.context.mark_secret(name)
+            raise
         finally:
             levels.close()
             if own is not None:
@@ -79,10 +83,10 @@ class ArtifactsHandler(Handler):
         status = Status.PARTIAL if errors else Status.SUCCESS
         return Outcome(status, report, warnings, errors, artifacts=touched)
 
-    def looked_up(self, levels: Levels, params: Any) -> Any:
-        """`params` with what `run` needs of another module looked up. `kept` holds the catalog's
+    def looked_up(self, levels: Levels, r: Request) -> Any:
+        """The params with what `run` needs of another module looked up. `kept` holds the catalog's
         lock over `run`, so an undoable operation's `run` dispatches nothing."""
-        return params
+        return r.params
 
     def kept(self, levels: Levels, r: Request) -> Report:
         """`run` in one transaction, with what it replaced: its report's `undo` is the run id
@@ -118,14 +122,14 @@ class ArtifactsHandler(Handler):
 def owned(row: ArtifactRow, caller: str | None) -> None:
     """NOT_OWNER for anyone but the module that registered `row`."""
     if caller != row.module:
-        raise HandlerError(
+        raise Naming(
             ErrorCategory.PERMISSION,
             "NOT_OWNER",
             f"{row.type} {row.name!r} belongs to the {row.module} module",
             f"Change it through the {row.module} module's operations (toft {row.module} "
             "--help); tags, descriptions, status, stage and links are open to everyone "
             "(toft artifacts tag, describe, set-status, set-stage or link).",
-        )
+        ).of(repr(row.name))
 
 
 def take_name(cat: ArtifactCatalog, row: ArtifactRow, instead_of: Collection[str]) -> None:
@@ -135,31 +139,33 @@ def take_name(cat: ArtifactCatalog, row: ArtifactRow, instead_of: Collection[str
     key = name_key(row.name)
     for other in cat.named(key, row.type):
         if other.id != row.id and other.id not in instead_of:
-            raise exists_error(cat, row.type, other.name, other)
+            raise exists_error(cat, row.type, other.name, other, given=row.name)
     cat.take_name(row, key)
 
 
 def exists_error(
-    cat: ArtifactCatalog, type_: str, name: str, other: ArtifactRow | None = None
-) -> HandlerError:
+    cat: ArtifactCatalog,
+    type_: str,
+    name: str,
+    other: ArtifactRow | None = None,
+    *,
+    given: str | None,
+) -> Naming:
     """ARTIFACT_EXISTS: an active `type_` already has `name` (in any case), or `other` does; the
-    hint names it."""
+    hint names it. `given`: the name as the caller gave it, None when they gave none."""
+    what, how = f"an active {type_} {name!r} already exists", "Pick another name"
     if other is not None and other.status != "active":
-        return HandlerError(
-            ErrorCategory.CONFLICT,
-            "ARTIFACT_EXISTS",
-            f"a {type_} {name!r} already exists, which is {other.status}",
-            f"{other.id} ({other.name}) has that name. Pick another name",
-        )
-    other = cat.active_named(type_, name_key(name))
+        what = f"a {type_} {name!r} already exists, which is {other.status}"
+    else:
+        other = cat.active_named(type_, name_key(name))
+        how += f", or archive it: toft artifacts set_status {other.id if other else 'ID'} archived"
     held = f"{other.id} ({other.name}) has that name" if other else "Another one has that name"
-    archive = f"toft artifacts set_status {other.id if other else 'ID'} archived"
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "ARTIFACT_EXISTS",
-        f"an active {type_} {name!r} already exists",
-        f"{held}. Pick another name, or archive it: {archive}",
-    )
+    error = Naming(ErrorCategory.CONFLICT, "ARTIFACT_EXISTS", what, f"{held}. {how}")
+    if name != given:
+        error.of(repr(name))
+    if other is not None and other.name != given:
+        error.of(f"({other.name})")
+    return error
 
 
 def change(cat: ArtifactCatalog, row: ArtifactRow, **changes: Any) -> None:
@@ -171,7 +177,8 @@ def change(cat: ArtifactCatalog, row: ArtifactRow, **changes: Any) -> None:
     except HandlerError as exc:
         if exc.code != "CATALOG_DUPLICATE":
             raise
-        raise exists_error(cat, row.type, changes.get("name", row.name)) from None
+        name, given = changes.get("name", row.name), changes.get("name")
+        raise exists_error(cat, row.type, name, given=given) from None
 
 
 def settled(

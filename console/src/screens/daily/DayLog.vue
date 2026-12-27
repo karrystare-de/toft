@@ -137,7 +137,7 @@ async function leave(): Promise<void> {
             <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
           </span>
         </div>
-        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" @follow="follow" />
+        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :kept="document?.place" :log="isToday" @follow="follow" />
       </article>
       <aside :aria-label="isToday ? 'Today' : 'This day'">
         <template v-if="isToday">

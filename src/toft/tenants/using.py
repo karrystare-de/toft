@@ -40,12 +40,26 @@ from toft.dispatch.given_names import GivenName
 from toft.dispatch.handler import without_child_run
 from toft.tenants.making import made, refusal
 from toft.tenants.picked import Line, bare_word_for
-from toft.tenants.written import KINDS, Call, Kind, NotACopy, Thing, counted, linked_note
+from toft.tenants.written import (
+    KINDS,
+    Call,
+    Kind,
+    NotACopy,
+    Template,
+    Thing,
+    counted,
+    linked_note,
+)
 
-USED = tuple(type_ for type_ in KINDS if type_ != "project")
+TEMPLATE = Template()
+OF_TYPE: Mapping[str, Kind] = {
+    **{type_: kind for type_, kind in KINDS.items() if type_ != "project"},
+    TEMPLATE.type: TEMPLATE,
+}
+USED = tuple(OF_TYPE)
 WHAT_IS_USED = (
-    "Use here copies a query, a pipeline, a preset or a document of personal's. See them: toft "
-    "artifacts find --level personal"
+    "Use here copies a query, a pipeline, a preset, a document or a document's template of "
+    "personal's. See them: toft artifacts find --level personal"
 )
 # a table's rows, for one here: a tenant's runs and jobs use only its own lakes
 _TABLE_COPY = (
@@ -126,8 +140,15 @@ class Using:
 
     def run(self, ref: str, type_: str | None, to: str | None, *, dry_run: bool) -> dict[str, Any]:
         line = self._found(ref, type_)
-        kind = KINDS[line["type"]]
+        kind = OF_TYPE[line["type"]]
         thing = self._read(kind, line)
+        if to is not None and kind is TEMPLATE and same_name_key(to) != same_name_key(thing.name):
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "a template is called as its kind of document is, so its copy has no other name",
+                "Leave `to` out.",
+            )
         name = thing.name if to is None else to.strip()
         self._unsaid(kind.type, thing.name, name)
         earlier = self._earlier(thing)
@@ -242,7 +263,8 @@ class Using:
         return HandlerError(
             ErrorCategory.NOT_FOUND,
             "USE_NOT_FOUND",
-            f"personal has no {type_ or 'query, pipeline, preset or document'} of that name",
+            f"personal has no {type_ or 'query, pipeline, preset, document or template'} of that "
+            "name",
             f"{near} {WHAT_IS_USED}".lstrip(),
         )
 
@@ -273,6 +295,8 @@ class Using:
         return found[0] if found else None
 
     def _free(self, type_: str, name: str) -> str | None:
+        if type_ == TEMPLATE.type:  # there is one of each
+            return None
         title = type_ == "document"
         free = free_names(
             name,
@@ -291,6 +315,14 @@ class Using:
         own = any(one.status == "active" and same_name_key(one.name) == key for one in earlier)
         whose = ", the copy of this one that was made before" if own else ""
         there = self._called(kind.type, name)
+        if kind is TEMPLATE:
+            return HandlerError(
+                ErrorCategory.CONFLICT,
+                "USE_NAME_TAKEN",
+                f"{self.tenant} has a template of its own for that kind of document already{whose}",
+                "Go back to the built-in one first, then use personal's: toft docs template-reset "
+                f"{thing.held['template'].replace(' ', '-')}. Every version of yours is kept.",
+            )
         left = ""
         if there is not None and not self._made_of(there["id"]):
             left = (
@@ -389,7 +421,7 @@ class Using:
         if not theirs:
             return False
         with contextlib.suppress(HandlerError):  # one that can't be read is not said to be the same
-            if KINDS[pin.type].newest(self.context, theirs[0]) == pin.revision:
+            if OF_TYPE[pin.type].newest(self.context, theirs[0]) == pin.revision:
                 return True
         ours = self._called(pin.type, pin.name)
         made_of = original_of(self.context, ours["id"]) if ours is not None else None
@@ -533,7 +565,7 @@ def original_of(context: HandlerContext, id_: str) -> dict[str, Any] | None:
         why = next((_sentence(one) for one in related.warnings if one.code == OUTDATED), None)
     elif link["status"] == "active":
         try:
-            newest = KINDS[link["end_type"]].newest(context, link)
+            newest = OF_TYPE[link["end_type"]].newest(context, link)
         except HandlerError as exc:  # it is not said to have changed, or not to
             why = _sentence(exc)
     return {

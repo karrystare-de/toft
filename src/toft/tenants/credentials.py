@@ -151,7 +151,8 @@ def _plain(text: str, code: bool) -> Iterator[Credential]:
     low = text.lower()
     for word, told, before in _COMMANDS:
         for m in before.finditer(text) if word in low else ():
-            if (one := value_at(text, m.end(), Kind.PASSWORD, told=told)) is not None:
+            one = value_at(text, m.end(), Kind.PASSWORD, told=told, one_word=True)
+            if one is not None:
                 yield one
 
 

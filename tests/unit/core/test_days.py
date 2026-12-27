@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -10,6 +10,7 @@ from toft.core.days import (
     DATE_WORDS,
     MONTHS,
     almost_date_word,
+    begins,
     date_word,
     date_words,
     day_at_end,
@@ -279,3 +280,17 @@ def test_a_typed_day_that_is_a_date_word_is_told_where_those_are_for():
         parse_day("@today", "due", MONDAY)
     assert e.value.code == "WRONG_WORD" and "`due`" in e.value.message
     assert "date word" in e.value.message and "24 Dec" in e.value.hint
+
+
+def test_a_day_begins_at_midnight_here_as_the_zone_was_then():
+    for day in (date(2026, 1, 15), date(2026, 7, 15)):  # with summer time or without
+        at = begins(day)
+        assert (at.date(), at.hour, at.minute) == (day, 0, 0)
+        assert at.utcoffset() == datetime(day.year, day.month, day.day).astimezone().utcoffset()
+
+
+@pytest.mark.parametrize("year", [1900, 1969, 1970])
+def test_a_day_that_windows_knows_no_zone_of_begins_too(year):
+    at = begins(date(year, 1, 1))
+    assert at.utcoffset() is not None and at.date() == date(year, 1, 1)
+    assert at < begins(date(1970, 1, 3))

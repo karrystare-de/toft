@@ -109,8 +109,8 @@ def _console(args: argparse.Namespace) -> Console:
     def open_session(level: str) -> Session:
         return Session(level, environment, opened_by="console")
 
-    def open_reader(level: str) -> Session:
-        return reader(level, environment)
+    def open_reader(level: str, other: str | None = None) -> Session:
+        return reader(level, other or environment)
 
     def open_commands() -> TenantCommands:
         return TenantCommands(opened_by="console")

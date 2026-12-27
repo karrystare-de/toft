@@ -112,7 +112,7 @@ def looks_secret(text: str) -> bool:
 def secret_shaped(value: str) -> bool:
     """Whether a value after a secret's name looks like a secret: `SECRET_MIN` characters
     of two classes (lower, upper, digit, symbol), or `SECRET_PLAIN` in one word."""
-    text = _SCHEME.sub("", value.strip().strip("'\"`"), count=1).strip()
+    text = _SCHEME.sub("", value.strip().strip("'\"`\\"), count=1).strip()
     if " " in text or len(text) < SECRET_MIN:
         return False
     classes = sum(

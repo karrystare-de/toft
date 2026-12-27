@@ -51,20 +51,32 @@ class RegisterParams(TableParams):
     )
 
 
+def _some_tables() -> Any:
+    return field(metadata={"help": "Lake tables, each as alias.table."})
+
+
+def _marks() -> Any:
+    help = (
+        "The `mark` you have of each, in the same order: one that is still its is told to be the "
+        "same, and is not opened."
+    )
+    return field(default_factory=list, metadata={"help": help})
+
+
 @dataclass(frozen=True, kw_only=True)
 class FactsParams(Params):
-    tables: list[str] = field(metadata={"help": "Lake tables, each as alias.table."})
-    marks: list[str] = field(
-        default_factory=list,
-        metadata={
-            "help": "The `mark` you have of each, in the same order: one that is still its is "
-            "told to be the same, and is not opened."
-        },
-    )
+    tables: list[str] = _some_tables()
+    marks: list[str] = _marks()
     compare: bool = field(
         default=False,
         metadata={"help": "Tell only whether each still has its mark, and open none."},
     )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ColumnsParams(Params):
+    tables: list[str] = _some_tables()
+    marks: list[str] = _marks()
 
 
 @dataclass(frozen=True, kw_only=True)

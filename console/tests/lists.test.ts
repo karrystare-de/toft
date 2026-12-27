@@ -33,8 +33,22 @@ const tasks = { ...TASKS, tasks: ['N1', 'N2', 'N3', 'W1', 'W2'].map((id) => ({ .
 const parent = taskOf('with_subtasks')
 const before = { ...REAL.promote.before, copies: ['P1', 'P2'].map((id) => ({ ...REAL.promote.before.copies[0], id: `personal:${id}` })) }
 const LISTS: Record<string, List> = {
+  'Tasks due today': { at: 'today', answers: of('today'), rows: '[data-rows=due] .day-row', named: 'due', rest: 'Show 4 moreEnter' },
+  'The plan of today': { at: 'today', answers: of('today'), rows: '[data-rows=plan] .day-row', named: 'plan', under: true },
+  'What failed lately': { at: 'today', answers: of('today'), rows: '[data-rows=failures] .day-row', named: 'failures', under: true, rest: 'Show 2 moreEnter' },
+  'Pipelines to run again': { at: 'today', answers: of('today'), rows: '[data-rows=behind] .day-row', named: 'behind', under: true },
+  'What is still open': { at: 'review', answers: of('review'), rows: '[data-rows=open] > .week-row', named: 'open', under: true, rest: 'Show 4 moreEnter' },
+  'What is not sorted yet': { at: 'review', answers: of('review'), rows: '[data-rows=captures] .week-row', named: 'captures', under: true, rest: 'Show 3 moreEnter' },
+  'What got done': { at: 'review', answers: of('review'), rows: '[data-rows=done] .week-row', named: 'done', under: true, rest: 'Show 7 moreEnter' },
+  'What is planned': { at: 'review', answers: of('review'), rows: '[data-rows=planned] .week-row', named: 'planned', under: true, rest: 'Show 4 moreEnter' },
+  'What was written': { at: 'review', answers: of('review'), rows: '[data-rows=written] .week-row', named: 'written', under: true, rest: 'Show 5 moreEnter' },
+  'What failed in the week': { at: 'review', answers: of('review'), rows: '[data-rows=failed] .week-row', named: 'failed', under: true, rest: 'Show 3 moreEnter' },
   Runs: { at: 'runs', answers: { [`${AT}/runs`]: { runs: [...'CBA'].map((id) => row(id)), more: true }, [`${AT}/runs/counts`]: counts(40) }, rows: 'table.runs tbody tr', filter: 'Filter runs', rest: '3 of 40 shown' },
   Artifacts: { at: 'artifacts', answers: of('artifacts'), rows: 'table.artifacts tbody tr', filter: 'Filter artifacts', rest: '4 of 4 shown' },
+  Inbox: { at: 'inbox', answers: { [`${AT}/inbox`]: { ...REAL.inbox.found, waiting: 731 } }, rows: '.captures > li', filter: 'Find a capture', rest: 'These are the last 6 captures of 731. The others show once some of these are sorted.' },
+  'Review queue': { at: 'review-queue', answers: of('review-queue'), rows: '.to-review li', rest: 'These are 2 of 120. The others show once some of these are in order.' },
+  Templates: { at: 'templates', answers: of('templates'), rows: 'table[aria-label=Templates] tbody tr', named: 'templates' },
+  'Personal’s own templates': { at: 'templates', answers: of('templates'), rows: 'table[aria-label="Personal’s own templates"] tbody tr', named: 'personals', under: true },
   Knowledge: { at: 'knowledge', answers: of('knowledge'), rows: '.with-aside table tbody tr', filter: 'Filter documents', rest: '3 of 0 shown' },
   Library: { at: 'library', answers: of('library'), rows: 'table.library-files tbody tr', filter: 'Find a file', rest: '100 of 120 shown' },
   Lakes: { at: 'lakes', answers: of('lakes'), rows: '.lake tbody tr', filter: 'Find a table or a column' },
@@ -68,6 +82,8 @@ const LISTS: Record<string, List> = {
   'What was promoted before': { at: 'promote', answers: { [`${AT}/promote`]: REAL.promote.list, [`${AT}/promote/before`]: before }, rows: 'table.past tbody tr', named: 'before', under: true },
   'What a search found': { at: 'search', typed: 'sales', answers: { ...of('search'), [`${AT}/search`]: { ...REAL.search, artifacts: ['H1', 'H2', 'H3'].map((id) => ({ ...REAL.search.artifacts[0], id })) } }, rows: '.result', filter: 'Search everything' },
   'The operations of a search': { at: 'search', typed: 'storage', answers: of('search'), rows: '.commands a', named: 'operations', under: true },
+  'What each level takes': { at: '/global', answers: { '/api/global': REAL.global.every }, rows: '.every-storage tbody tr', levels: true },
+  'The hours of each level': { at: '/global', answers: { '/api/global': REAL.global.every }, rows: '.every-hours tbody tr', named: 'hours', under: true, levels: true },
   'The levels, in Global': { at: '/global/search', answers: {}, rows: '.levels a', filter: 'Search every level', levels: true },
 }
 const shown = async (list: List): Promise<ShownPage> => {
@@ -167,7 +183,7 @@ it('the link that had the focus has it again, not the first one of its row', asy
   expect(now().getAttribute('href')).toBe(had)
 })
 
-const manyTasks = (many: number, status: string) => ({ [`${AT}/tasks`]: { ...TASKS, tasks: Array.from({ length: many }, (_, at) => ({ ...task, id: `T${1000 + at}`, due: '2026-12-01', status })) } })
+const manyTasks = (many: number, status: string) => ({ [`${AT}/tasks`]: { ...TASKS, tasks: Array.from({ length: many }, (_, at) => ({ ...task, id: `T${1000 + at}`, due: status === 'waiting' ? '2026-12-30' : '2026-12-01', status })) } })
 const [lake] = REAL.lakes.list.lakes
 const wide = { ...REAL.lakes.list, lakes: [{ ...lake, tables: Array.from({ length: 60 }, (_, at) => ({ table: `sales.t${100 + at}`, artifact_id: `T${at}` })) }] }
 /** The lists that begin with some of what they hold, where that is no matter of the server: what shows
@@ -178,6 +194,9 @@ const LONGER: [list: string, at: string, answers: Answers, more: string, rows: s
   ['a lake', 'lakes', { ...of('lakes'), [`${AT}/lakes`]: wide }, 'More tables', '.lake tbody tr'],
   ['the tasks', 'tasks?show=list', manyTasks(205, 'open'), 'Show more', 'table.tasks tbody tr'],
   ['Next', 'tasks', manyTasks(12, 'open'), 'Show 4 more', '[data-rows=next] [data-row]'],
+  ['what is due today', 'today', of('today'), 'Show 4 more', '[data-rows=due] [data-row]'],
+  ['what failed', 'today', of('today'), 'Show 2 more', '[data-rows=failures] [data-row]'],
+  ['what got done', 'review', of('review'), 'Show 7 more', '[data-rows=done] [data-row]'],
   ['what waits', 'tasks', manyTasks(12, 'waiting'), 'Show 4 more', '[data-rows=waiting] [data-row]'],
 ]
 it.each(LONGER)('back in %s has the row again that showed once more were asked for', async (_, at, answers, more, rows) => {
@@ -201,12 +220,12 @@ it.each(LONGER)('back in %s has the row again that showed once more were asked f
  * nothing (its lists are above). */
 const NO_ROWS = ['graph', 'lakes/:name', 'promote']
 /** The tables of a page beside its list, or without one: nobody walks through sizes. */
-const NO_LIST = ['storage/usage']
+const NO_LIST = ['storage/usage', 'global']
 /** Where the things that a page lists have their pages, as in `runs` and `runs/:runId`: what the page's
  * data holds is linked there, whatever the page looks like and whether or not it marks its rows. */
 const ELSE: Record<string, string> = {
   knowledge: 'documents/', designs: 'design/', storage: 'storage/scopes/', tools: 'commands/',
-  documents: '', design: '', daily: '', // no lists: the one that was open last, and a day
+  today: 'runs/', review: 'runs/', 'review/:week': 'runs/', documents: '', design: '', daily: '', // no lists: the one that was open last, and a day
 }
 const pages = SCREENS.flatMap((screen) => screen.pages ?? [])
 const beginOf = (path: string) => ELSE[path] ?? (pages.some((one) => one.path.startsWith(`${path}/:`)) ? `${path}/` : '')

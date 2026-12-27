@@ -1,0 +1,28 @@
+[project]
+name = "toft-inbox"
+version = "0.1.0"
+description = "Quick capture: a thought, a task, a link or a file kept in one step, and sorted later."
+requires-python = ">=3.12,<3.13"
+dependencies = ["toft"]
+
+[project.optional-dependencies]
+run = []  # every inbox operation runs in main: a runtime never needs the plugin
+
+[tool.uv.sources]
+toft = { workspace = true }
+
+[tool.toft]
+title = "Inbox"
+summary = "Quick capture: a thought, a task, an idea, a link or a file is kept in one step, as what it is, and waits in the level's Inbox until it is given a kind or an initiative, or deleted."
+module = "inbox"
+tags = ["inbox", "quick capture", "notes", "tasks", "links"]
+
+[tool.toft.features]
+run = "nothing: every operation runs in main"
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/toft_inbox"]

@@ -33,7 +33,7 @@ from typing import IO, Any, Protocol, Self, overload
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import unbroken
-from toft.core.locks import MAKE_TRIES, drop, try_lock, unlock
+from toft.core.locks import MAKE_TRIES, NoLocks, drop, lock_or_say, try_lock, unlock
 from toft.core.paths import while_held
 from toft.core.scoped_paths import ReadOnlyPath, move_new_file
 
@@ -50,6 +50,7 @@ SYNCHRONOUS = "FULL"
 # free is what a dead one left (`_remove_abandoned`).
 _NEW = ".new-"
 _LOCK = ".lock"
+_BEGIN_WAIT_S = 5  # how long a maker tries to lock a file that others look at each time
 _FILES = ("", "-journal", "-wal", "-shm")  # a catalog's file, and what SQLite makes beside it
 _BY_ANOTHER = "another toft is bringing it up to date, which takes a while in a large level"
 _MIGRATED_ELSEWHERE = f"It may be that {_BY_ANOTHER}: try again when that is done."
@@ -116,12 +117,18 @@ def _name(exc: BaseException, code: int) -> str:
 
 
 class _Held(threading.local):
-    """The catalogs this thread has a transaction open on, the outermost first, and those it
-    keeps open between its uses (`Catalog.kept`)."""
+    """The catalogs this thread has a transaction open on, the outermost first, those it keeps
+    open between its uses (`Catalog.kept`), and how long it waits for a lock when that is not
+    BUSY_TIMEOUT_MS (`brief_waits`)."""
 
     def __init__(self) -> None:
         self.catalogs: list[Catalog] = []
         self.kept: list[Catalog] = []
+        self.wait_ms: int | None = None
+
+    @property
+    def busy_timeout_ms(self) -> int:
+        return BUSY_TIMEOUT_MS if self.wait_ms is None else self.wait_ms
 
 
 _held = _Held()
@@ -136,6 +143,19 @@ def held_catalog() -> str | None:
     or None. Another thread's does not count: a connection belongs to its thread."""
     # one whose connection is closed is what an interrupt between two steps left here
     return next((c.path.name for c in _held.catalogs if c._con is not None), None)
+
+
+@contextmanager
+def brief_waits(ms: int) -> Iterator[None]:
+    """For a look that is no reason to wait long: a catalog that this thread opens in the block is
+    CATALOG_BUSY after `ms`, and once one was, the next that is locked is so at once. What locks one
+    for readers (a backup program, a database viewer) has all of a level's at a time."""
+    before = _held.wait_ms
+    _held.wait_ms = ms
+    try:
+        yield
+    finally:
+        _held.wait_ms = before
 
 
 def close_kept() -> None:
@@ -258,6 +278,8 @@ class Catalog:
             name = _name(exc, code)
             if code & 0xFF == sqlite3.SQLITE_BUSY:
                 error = self._busy()
+                if _held.wait_ms is not None:
+                    _held.wait_ms = 0
             elif code == sqlite3.SQLITE_READONLY and self.read_only:  # a refused write only
                 error = self._refused_write()
             elif code & 0xFF in _DAMAGED:
@@ -269,7 +291,7 @@ class Catalog:
         raise error  # outside the handler, so SQLite's error is chained to nothing
 
     def _busy(self, after: str | None = None, hint: str | None = None) -> HandlerError:
-        waited = after or f"{BUSY_TIMEOUT_MS} ms"
+        waited = after or f"{_held.busy_timeout_ms} ms"
         return HandlerError(
             ErrorCategory.RESOURCE,
             "CATALOG_BUSY",
@@ -435,7 +457,7 @@ class Catalog:
     def _set_up(self, con: sqlite3.Connection, synchronous: str | None) -> None:
         """What a connection keeps for itself; `synchronous` is None for one that only reads."""
         con.row_factory = sqlite3.Row
-        con.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+        con.execute(f"PRAGMA busy_timeout = {_held.busy_timeout_ms}")
         con.execute("PRAGMA foreign_keys = ON")
         if synchronous is not None:
             con.execute(f"PRAGMA synchronous = {synchronous}")
@@ -736,22 +758,31 @@ def held_to_write(path: Path) -> Iterator[None]:
 def _new_file(beside: Path) -> Iterator[Path]:
     """A new private file in `beside` to make a catalog in, gone when the block ends unless it
     was moved. Its lock is held from before it is there until after it is gone (`_NEW`)."""
-    for _ in range(MAKE_TRIES):
-        made = beside / f"{_NEW}{os.urandom(4).hex()}"
-        lock = try_lock(_lock_of(made), denied_s=0)
-        if lock is not None:
-            break
-        # Another process looks for leftovers and has the new file just then, or no file in
-        # this folder can be locked.
-        with contextlib.suppress(OSError):
-            os.unlink(_lock_of(made))
-    else:
-        raise OSError(errno.ENOLCK, _NO_LOCKS)
+    made, lock = _begin(beside)
     try:
         _make_private_file(made)
         yield made
     finally:
         _remove(made, lock)
+
+
+def _begin(beside: Path) -> tuple[Path, IO[bytes]]:
+    """A new name in `beside` to make a catalog under, and the lock on it. Between a maker's open
+    of the lock's file and its lock, another process may look whether that file is a leftover
+    (`_remove_abandoned`): it has the lock for a moment, and takes the file away. So the maker
+    tries again under another name. With many opens at once that happens several times in a
+    row, and it says nothing of the folder: only a system that refuses the lock itself does."""
+    refused, deadline = 0, time.monotonic() + _BEGIN_WAIT_S
+    while refused < MAKE_TRIES and time.monotonic() < deadline:
+        made = beside / f"{_NEW}{os.urandom(4).hex()}"
+        try:
+            if (lock := lock_or_say(_lock_of(made), denied_s=0)) is not None:
+                return made, lock
+        except NoLocks:
+            refused += 1
+        with contextlib.suppress(OSError):
+            os.unlink(_lock_of(made))
+    raise OSError(errno.ENOLCK, _NO_LOCKS)
 
 
 def _lock_of(made: Path) -> Path:

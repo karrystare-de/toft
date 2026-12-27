@@ -48,14 +48,22 @@ def _choices(asked: Asked, operation: str, name: str) -> list[str]:
 
 
 def artifact(asked: Asked) -> Report:
-    """One artifact, its links both ways, the name of the one that superseded it, and what is still
-    open of it: what the page says before it is moved to a later stage."""
+    """One artifact, its links both ways, the name of the one that superseded it, what is still
+    open of it: what the page says before it is moved to a later stage; and where the thing is that
+    it stands for, as nobody makes one active that is in the trash."""
     shown = asked.read("artifacts.get", id=asked.path["id"])
     by = shown.get("superseded_by")
     named = asked.read("artifacts.named", ids=[by])["artifacts"][0] if by else None
     links = asked.read("artifacts.related", id=shown["id"])["links"]
     left = asked.read("artifacts.unfinished", id=shown["id"])["unfinished"]
-    return {"artifact": shown, "superseded_by": named, "links": links, "unfinished": left}
+    at = asked.read("artifacts.whereabouts", id=shown["id"])
+    return {
+        "artifact": shown,
+        "superseded_by": named,
+        "links": links,
+        "unfinished": left,
+        "whereabouts": {key: at[key] for key in ("state", "until", "restore")},
+    }
 
 
 def runs(asked: Asked) -> Report:

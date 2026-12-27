@@ -17,6 +17,31 @@ npm run dev                     # builds again at every change: start toft conso
 
 CI builds the page again and fails when it is not what is committed.
 
+## The tests in CI
+
+CI runs the console's front end in three parts, each on a runner of its own. The first one also has
+lint, types and the build. `shards.ts` deals the test files to them, the longest first, each to the
+part with the least so far: a new file goes by its size, and the few that take much longer than their
+size tells stand there with their seconds. To run one part as CI does:
+
+```sh
+npm run test -- --shard=2/3
+```
+
+A part has five minutes, and should stay well under 200 seconds on a slow runner. When one gets slow:
+
+- Look at its log, which has the time of each file (`✓ tests/pressed.test.ts (165 tests) 40000ms`).
+  When one part takes much longer than the others, bring the seconds in `shards.ts` up to date.
+- Runners differ: one takes half as long again as another over the same tests.
+- The time goes into drawing pages, not into waiting: a test's clock is made up (`later(500)` takes no
+  half second). A test file that opens every page takes as long as hundreds of other tests, so put a
+  new thing to look for on every page into one that opens them already.
+- Nothing may hold on to a page that its test closed: at 10 MB each, a file of a hundred pages spent a
+  third of its time on collecting them. `tests/forgotten.test.ts` fails then, and a heap snapshot
+  (`node:v8`, `writeHeapSnapshot`) says who holds it.
+- No file can be split over two parts, so a file that takes a third of all the tests' time is as long
+  as its part.
+
 ## Where things are
 
 | Path | What it has |
@@ -28,7 +53,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/levels.ts` | The levels there are. `pageIn(level, 'runs', id)`: every page's address (ESLint refuses one built by hand). |
 | `src/tones.ts` | The colour of a level. `toneOf`: the class (`tone-blue`) that gives an element and what is in it `--tone`, whose two values, light and dark, are in `style.css`. `iconOf`: the browser tab's icon. A new colour needs its line in both and in `TenantColour` (`toft/core/tenant.py`), at the same place: `tests/contrast.test.ts` and `tests/unit/console/test_tenants_screen.py` hold the three together, and the first refuses one that is hard to read, or too near another for eyes that see no red or no green. The tenant list needs no migration for it, and the one that gave the colours stays as it is: a toft that doesn't know the colour goes on with the list, and draws that tenant in grey (`tone-none`) under the colour's name. |
 | `src/othertabs.ts` | Tells the other tabs of the browser that the levels changed, as a tab that nobody sees asks for nothing and still shows its icon. |
-| `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `load.ts` does that. `exact.ts`: a text in, and the same one out. `links.ts`: where a `[[link]]` is, and following one; what it names is the server's to say. `sections.ts`: where a section and a code block start. `diagrams.ts`: the drawing under a Mermaid block. `untaken.ts`: says when an exception kept a letter out of the text. `language`: Markdown (`look.ts`) or SQL (`sql.ts`). For SQL, `tokens.ts` splits a text as its engine does, `statements.ts` cuts it into statements, and `box.ts` has the keys, what a run would send, and the word that is wrong. |
+| `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `load.ts` does that. `exact.ts`: a text in, and the same one out. `links.ts`: where a `[[link]]` is, and following one; what it names is the server's to say. `sections.ts`: where a section and a code block start. `starts.ts`: where a text opens. `near.ts`: which lines show their Markdown signs, `preview.ts` what the others show instead, with `tables.ts`, `ticks.ts` and `code.ts`. What a key writes: `lists.ts` (Enter), `ticks.ts`, `emphasis.ts` (bold, italic), `cells.ts` (Tab, rows, columns), `menu.ts` (the `/` menu), `sheets.ts` (cells from Excel, and what is pasted into a cell). `held.ts`: what a held or a second Enter must not write. `picked.ts`: what is picked over several lines is taken out by the editor, never by the browser. `diagrams.ts`: the drawing under a Mermaid block. `untaken.ts`: says when an exception kept a letter out of the text. `language`: Markdown (`look.ts`) or SQL (`sql.ts`). For SQL, `tokens.ts` splits a text as its engine does, `statements.ts` cuts it into statements, and `box.ts` has the keys, what a run would send, and the word that is wrong. |
 | `src/diagrams/` | Mermaid diagrams. `render.ts` alone knows Mermaid: a text in, a picture or a fault out. It runs in a worker (`worker.ts`), which `draw.ts` starts with the first diagram, asks for one at a time, and ends when one takes over 4 seconds, when the worker does not start in 10, and when the console is gone. |
 | `src/graph/` | A graph of artifacts, on screen 13 and on an artifact's page: `GraphPicture.vue` is the one part that shows one, `NeighboursGraph.vue` an artifact's own. `draw.ts` alone knows Cytoscape.js, which is loaded with the first graph (`load.ts`), and writes the names. `layout.ts` says where each goes, the same each time, in turns that leave the page free; `places.ts` keeps it while the page is open. `look.ts` has the colours, and the words that say the same. |
 | `src/screens/documents/keeper.ts` | `keepText`: what keeps a document's text as it is typed, also once its page was left. The one place that sends one. |
@@ -55,8 +80,16 @@ CI builds the page again and fails when it is not what is committed.
 | `src/lazy.ts` | `lazily`: a page, or a part of one, that is loaded when it is first opened, so that the console's own file stays small. Export a screen's pages from one file, and give the list of screens `lazily(async () => (await import('./pages')).PipelinesPage)` for each (`src/screens/pipelines/load.ts`); a part has a second argument, what it is in words. One that can't be had is among what the shell could not ask: its **Try again** loads it where it is, and so does the next visit. No other loader for a component is needed. |
 | `src/screens/pipelines/` | `layout.ts`: where each step stands in the diagram, and the lines between them. `words.ts`: what a run and each of its steps is said to have done. `given.ts`: the form of a pipeline's variables. `mine.ts`: `useMine`, a run that the page started, and the rows it alone has. `uses.ts`: `useUses`, which pipelines use a table or a query, and `UsedIn.vue`, which lists them: for the page of anything a pipeline finds by its name. Both are in the console's own file, as other screens show them. |
 | `src/screens/vault/` | `clipboard.ts`: the secret that was copied last and how long it stays there, asked of the server until it is off, wherever the reader is; the secret itself is never in the page. `typed.ts`: what a profile's form holds, and what is sent of it: of a change only what changes. `words.ts`: where a system is, as its settings say it, whatever its platform. |
+| `src/screens/global/` | `numbers.ts` (`useNumbers`): the numbers of every level, for Global and for a tenant's page, and the sizes, asked of one level at a time. `trends.ts`: what is counted, its units, and the bars and the numbers under them as they are drawn (`drawn`); a new kind of number is one more of `MEASURES`. `week.ts`: the week over all levels: a tenant's entry in the shape that the schedule's pages draw, what overlaps, and what is left of a day. |
 | `src/screens/search/HiddenInput.vue` | A secret's field, for every form: it shows nothing, not even how long the secret is, and says beside it that something is typed. |
+| `src/screens/weekly/` | The weekly review, at the address `review`. `week.ts`: `useWeek`, the parts of a week, made as Today's are (`usePart`, `PartCard.vue`), and where its notes are typed. `OpenCard.vue`: what is to plan or drop. `NotesCard.vue`: the notes and the finish; `FinishedCard.vue` stands in place of both once the week is finished. |
+| `src/screens/today/` | The day. `parts.ts`: `useDay`, each part asked for by itself, how often, and the day that all of them are of. A part is its name there and a card in `TodayPage.vue`, made of `PartCard.vue`, which says what is asked for, not known or old: a card draws only what an answer said. `visit.ts`: what counts as a look at the failures. `started.ts`: which task a run was begun for, so that its notice can ask about it on any page. |
+| `src/screens/inbox/` | Quick capture and the Inbox. `capturing.ts`: which box is open, of what, and what a text or a file is taken for. The box is there at the press of its key, before the server says anything, so that it has every letter; the shell asks before that what was typed in it the last time (`readTyped`). `CaptureForm.vue` keeps them as the draft of `inbox.capture`. What is sent is `underway.ts`'s until it is captured, and with "Keep it open" the box is empty again at once: each is a draft of its own, they go one after the other, one that got no answer is sent again by the same word (`once`), and one that is refused comes back into the box, or stands below it (`UnderWay.vue`) when something else is typed there. `SortCard.vue`: what the capture with the focus, or all that are ticked, are filed as. `takeNote(level, text)` opens the box with words that a page has already, as if they were typed there; what was left in it then stands below. `UnsortedLine.vue`: for the page of a thing that waits. |
+| `src/screens/templates/` | Templates (screen 14). `working.ts` (`useWorking`): the template a page has open, what is typed over it (a draft of `docs.template_save`, which holds only what differs, and the version it was typed over), and its saves. `rules.ts`: what the page itself says of a text, its fill-ins and its sections; the server's `toft_docs/fill_ins.py` has the last word, and `tests/templaterules.test.ts` holds the two to the same words. The pages come in one file of their own (`pages.ts`), by `load.ts`. |
+| `src/screens/review/` | The Review queue (screen 15). `queue.ts`: its rows, the group each is in, and what is said of it. `beside.ts` (`useBeside`): Alt+Enter shows the row's page beside the list without the focus, and the row it goes to next in its place. A row (`ReviewRow.vue`) has a button for each thing that can be done to it, and no key reaches another row than the one with the focus. The form that files a capture is the Inbox's (`SortCard.vue`, with `inRow`). |
+| `src/about.ts` | `useAbout`: what a page is about, for a capture that is begun over it. `MakeTask` (`screens/inbox/`) says it and has the button: put one in the head of a page of one thing. `aboutIn`: what the page with the focus says. |
 | `src/screens/initiatives/` | `InitiativeField`: which initiatives a thing belongs to, and putting it in one, for the thing's own page: take it from `load.ts`. `PickOne.vue`: an artifact by part of its name, on the page itself. |
+| `src/screens/schedule/` | The schedule. `schedule.ts`: where an entry stands, in a week and in a month, and the minutes of a day. `WeekGrid.vue` moves one with the mouse and the keys, and sends where it was set down. `command.ts`: what the form does, as a command of toft's to copy. `fields.ts`: what the form sends, which is only what was typed; the server says when that is (`schedule/read`), so no page works out a date. `changes.ts`: each change with its notice, for the form, the week and the cards. `whole.ts`: one entry as it is now, also a day of a series that got another time meanwhile: a day is named by its date there and the time the series had. `EntryLink.vue` is an entry everywhere. |
 | `src/screens/calls/` | What a page started about one thing, and what still runs of it: `useCalls` (`begin`, `follow`, `look` for a dry run) keeps them while the reader is elsewhere, and finds those of another page or a terminal in run history (`runs/about`). `CallsCard` shows them, each with its log and its Cancel; `OperationBox` is an operation's form that starts one, `DryRunBox` shows what one would do and then does it. `told` gives words for a call that ended well only: one that was stopped says that. A project's page and a runtime's use them. |
 | `src/screens/runs/cancel.ts`, `CancelBox.vue` | `cancelRun`: cancels a run and says how it ended. `CancelBox` asks first, and says what becomes of what the run did. No other words for either. |
 | `src/screens/search/started.ts` | `follow`: how a started call goes, until its end. `failureIn`: why a call that ended did not do what it was asked for, null when it did; ask it before you say that something was done, as a call that was stopped may name no error. `make`: a call that needs no form. |
@@ -71,11 +104,13 @@ CI builds the page again and fails when it is not what is committed.
 | `src/following.ts`, `src/ends.ts` | The calls that were started here, followed to their end by one question for all of them, at most once a second. `useClaim`, `useClaims` and `saw`: this page shows how a call goes, or several, so no notice does. `turn`, `atOnce`: wait for the turn to ask. `goingOn`: what the tab's title says. `ends.ts` has the words of the notice. |
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. `turn` is what each question waits for, as one about a started call does. The shell shows what it could not ask, with **Try again**, and a text that this page alone has, to copy or let go (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
 | `src/across.ts` | `useAcross`: what each level says in Global. |
-| `src/size.ts` | `humanSize`: bytes as the command line writes them. |
+| `src/size.ts` | `humanSize`: bytes as the command line writes them; `unitOf`: the unit it takes, for several in one. |
 | `src/filters.ts` | `useFilters(picked, typed)`: a list screen's filters. Those picked from a list are in the address; those typed are in none (`looking.ts`), and `typing` waits for a pause. |
 | `src/looking.ts` | What is typed on a page to look for something: never in an address, but in the state of the page's step in the browser's history. `lookingFor(pageIn(level, 'search'), text)` and `filteredBy` lead to a page with it; `placeOf` is where a page is, with it, for a tab and the page beside. `tests/everykey.test.ts` types in every field of every screen, and looks for it in the addresses. |
 | `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first. `useSortedList`: one its reader sorts, which asks again for all it shows (`own`: the page shows its failure itself; `now` asks at once). |
 | `src/goto.ts` | The screens, and the levels, by words of their name: `screensLike` says which come first. A screen is found by its label, its tabs and what its pages show one of, in either number, so only a word that is none of these is an `also` of its. `screenIn(level, screen)`: a screen's address. |
+| `src/begins.ts` | What Ctrl+K begins in plain words (New task, Back up now): each names a page and the button to press there, what it makes (`thing`), and other words that find it. `tests/begins.test.ts` presses each. `newNote` is the last line, and New note, which open quick capture (`takeNote`). |
+| `src/screens/search/deeper.ts` | What says the words elsewhere than in a name or a document: SQL, tasks, columns. `useDeeper` asks each on its own, `useStanding` gives their lines an order that no late answer changes, and `useClosest` has what is called nearly so. Ctrl+K and the Search page use the three. |
 | `src/shell/going.ts`, `GoTo.vue`, `GoList.vue` | G and a letter: what waits, what it opens, and the list, which F1 shows too. The keys themselves are heard in `src/keys.ts` (`hearNext`), as all are. |
 | `src/screens/artifacts/address.ts` | Where an artifact opens, by its type: `openIn(level, it)`, and `endOf` for the other end of a link. The one table for all links, so none is built from a type by hand: `tests/opens.test.ts` refuses that in the sources, but for a screen's own folder, which knows what it lists. The type of what you give says what else has to be there: a document's `kind`, and the `status` of what opens by its name. `openNamed(level, type, name)` is for a text or a step that names a thing and has no id of it. One that is archived opens on its artifact page (a profile on its own, by its id: `byIdWhen`), and a design on its own. A new type gets its line in `PAGES`, or in `NO_PAGE` with why; the same test goes through the types of the server. |
 | `src/screens/artifacts/visit.ts` | `useVisit(level, id)`: the page of a thing says that it was opened, for Ctrl+K's list of what was used last. A page that can't know its artifact's id has `isBlind` in `PAGES`. |
@@ -93,9 +128,9 @@ CI builds the page again and fails when it is not what is committed.
 | `src/notices.ts` | `attempt` a change, then say it was `changed`, with `takenBack` of its answer (see **Undo** below), and with what the reader may want next (`act`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. `heard`: what another tab did to what shows here, with an Undo that goes with its notice. |
 | `src/undos.ts` | The changes that `Ctrl+Z` goes back through, by their runs: this page's, and of the level it shows those of every tab (`GET …/changes`). They are in the page's memory, as their words may be a level's alone. |
 | `src/undoing.ts` | What a press of `Ctrl+Z` does, one after the other, and what it says: which change was taken back, why not, or what is newer and can't be. |
-| `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
+| `src/keys.ts`, `src/text.ts` | The keyboard (`pageActs`: the buttons of the page that Ctrl+K lists, also while it is open over it; `pressNow`, `pressSoon`: press one from elsewhere); text of other programs. |
 | `src/letters.ts` | Which letter is typed to nobody, and so is no key of a page: the cursor is on its way, its field is gone, or it follows another letter. A page that sends its reader to a text that takes a while calls `toText()`. |
-| `src/modal.ts` | The dialogs that are open over the page (`openOver`, `closeBox`). The notice of the last change goes into the one on top, as a browser lets nothing behind it be pressed: its Undo works with a form open too. |
+| `src/modal.ts` | The dialogs that are open over the page (`openOver`, `closeBox`). The notice of the last change goes into the one on top, as a browser lets nothing behind it be pressed: its Undo works with a form open too. Close a box by `closeBox` alone: in Edge the field below gets no caret else, and what is typed there is lost. |
 | `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers, and `tests/mentions.json` which `[[links]]` it sees in random texts, which the editor must see too. `tests/sqltokens.json` has how `toft.core.sql_text` splits random SQL, which `tokens.ts` must do too: write it again with `TOFT_WRITE_ANSWERS=1 uv run pytest tests/unit/core/test_sql_text.py -k console`. `tests/outline.json` has the list points and the headings that the server finds in random texts, which the editor must find too. `tests/cells.json` has a column of every type of data as the server says it, with its order and what Excel must get of each: write it again with `TOFT_WRITE_ANSWERS=1 uv run pytest tests/unit/console/test_rows.py`. `tests/binds.json` is typed by hand: the values of binds, which the server's test reads too. So is `tests/inputs.json`: what is said of a pipeline's inputs, which the command line must say in the same words. |
 
 ## Add a screen
@@ -208,7 +243,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 - **A button is a `KeyButton`**, and shows its key. It names its act, never a key: `act="rename"` has
   F2 from `src/acts.ts`, the one place where keys stand, so one act has one key on every screen. A
   button in every row is `alike` and has none, or `in-row="tomorrow"`: the key of that act presses the
-  one in the row with the focus. One that ends or replaces something and neither asks nor leaves an
+  one in the row with the focus. An act is registered once on a page: when several of its lists have it,
+  the page does that, and no list (`run` in `TodayPage.vue`). One that ends or replaces something and neither asks nor leaves an
   Undo has none either. ESLint refuses a plain `<button>`. One that switches something on and off says
   so with `on`, and the one of several places that shows with `current`. One that can't be pressed yet
   stays, and says why: `unavailable="Not built yet: …"`. Where a click asks for more first and the key
@@ -252,7 +288,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   when its title changes, and is no other row's in the list. `src/rows.ts` does the rest, once for each side of the page, so
   no screen listens for an arrow or looks after the focus of its rows. It walks from the filter (the field
   that `useFilterKey` was given) to the rows and back, opens a row in a tab or beside, ticks its box with
-  Space, says the keys to F1, and keeps the focus on the row, and the row at its place on the screen,
+  Space (or presses the button that has `data-space`, whose words F1 shows; on a box `data-space` makes Space
+  go there first), says the keys to F1, and keeps the focus on the row, and the row at its place on the screen,
   whatever comes, goes or moves. A row is walked by its first link, else by its box, else it has the focus
   itself. When it is gone, its neighbour has the focus, and takes no Enter, no Space and no key of a row
   for half a second: a second press was meant for the first. An arrow to that neighbour is the step that
@@ -284,7 +321,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 - **What an editor shows is in a tree of its own** (a shadow root): there CodeMirror's styles are
   sheets made by script, which the Content-Security-Policy allows, so it stays as strict as it is.
   `src/style.css` doesn't reach in: `src/editor/look.ts` does, with the page's colours by name. A
-  key the editor takes is not the page's too (`defaultPrevented`), and `Tab` always leaves it.
+  key the editor takes is not the page's too (`defaultPrevented`), and `Tab` leaves it, but in a table,
+  where `Esc` comes first.
   The page knows each such key (`usePartKeys`), so that nothing else there takes it.
 - **What a picture shows, a list says**: a graph is a `listbox` whose options are its artifacts, and
   the arrows, Enter and Esc go through it. Cytoscape.js would write a `<style>` in the page, which the
@@ -304,6 +342,21 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   and names are taken from it. JupyterLab asks for the keyboard whenever it likes, and gets it only
   once the reader is in there. Look at this again in a real browser with another JupyterLab: a test has
   no second page.
+- **A look never changes a text.** What `preview.ts` shows is decorations over the letters: nothing of it is a
+  change, and no sign is put in, taken out or laid out again unless a key asked for that. A key that writes
+  is one transaction with `isolateHistory`, so that one undo takes it back, does nothing in a read-only text, and
+  leaves the rest of the line alone. `tests/documents.test.ts` types a document letter by letter and compares what
+  the server got: give a new helper its line there.
+- **Where to hook in to the editor.** Offering something as it is typed (`[[`): a field and a tooltip as `menu.ts`
+  has them, which opens only for what is typed, and writes nothing until something is chosen; `held.ts`'s
+  `chosen` keeps a held Enter, and a second quick one, from writing a line after that. What a line shows in place of its text (a card, a preset): a part of
+  `preview.ts`, inside the line and never a block of its own (see the next point), and only where `isBare` says no.
+  Going to a place in an open text: `Editor.goTo`, which takes a heading; a hit needs one that takes a
+  place. As a text opens, `comeIn` in `EditorBox.vue` says which comes first: a heading that was asked for,
+  where this visit left it, then `startOf`. What brings the reader there says `toText()` (`letters.ts`), and takes
+  it back when no cursor comes; `useComing` in `documents/fresh.ts` does for a text that comes by itself. Something in `/`: a line in `BLOCKS` or `itemsAt`,
+  and in the table of `src/toft/console/README.md`, which `tests/menu.test.ts` reads. Its text in full is `Editor.text`; a print shows
+  the signs of no line, as none has the focus.
 - **CodeMirror reads a typed letter back from the page**, and 6.44.5 still forgets the line break
   behind a block (`block: true`) that stands between two lines. So a drawing stands in its fence's
   last line. The gap above the drawn part of a long text is such a block as well: when several lines
@@ -380,6 +433,11 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   that can is not: its notice has Undo. No box takes a yes for half a second after what it asks can be
   read (`moment.ts`): `ConfirmBox`, and a `FormBox` that nothing was typed in. `DryRunBox` answers by
   itself only the one sentence that its operation asks and its own words say.
+- **The second of two quick presses is for the box that the first one closed.** Quick capture stands
+  over anything and closes by Ctrl+Enter, so what was under it has the focus when that comes again: a
+  form that is half filled in, a query. An Enter there sends, runs and answers nothing until it was let
+  go and half a second has passed, nor does the second click of a double click (`useSecond` in
+  `moment.ts`). Another box that closes by the key that sends what is in it, over a page, calls it too.
 - **Undo.** Every change gives its whole answer to `takenBack`, also one that nothing takes back:
 
   ```ts

@@ -33,10 +33,12 @@ from .conftest import job_starter, watched
 # {artifact} is one of its artifacts, {document} a document, {design} one that is a design, {task}
 # a task, {query} a query, {run} a run that ended, {job} one that runs
 CASES: dict[str, dict[str, Any] | str] = {
+    "artifacts.away": {"type": "task"},
     "artifacts.counts": {"level": "all", "tags": ["star"]},
     "artifacts.find": {"text": "raw", "status": "all", "level": "all", "wide": True},
     "artifacts.get": {"id": "{artifact}"},
     "artifacts.graph": {"id": "{artifact}", "depth": 2},
+    "artifacts.drafts": {"save": "artifacts.describe"},
     "artifacts.graph_filters": {},
     "artifacts.linked": {"ids": ["{artifact}"]},
     "artifacts.mentioned": {
@@ -55,8 +57,10 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.types": {},
     "artifacts.undoable": {},
     "artifacts.unfinished": {"id": "{design}"},
+    "artifacts.whereabouts": {"id": "{artifact}"},
     "backup.doctor": {},
     "backup.list": {},
+    "dataset.columns": {"tables": ["sales.orders", "sales.gone"]},
     "dataset.facts": {"tables": ["sales.orders", "sales.gone"]},
     "dataset.history": {"table": "sales.orders"},
     "dataset.contracts": {},
@@ -64,9 +68,14 @@ CASES: dict[str, dict[str, Any] | str] = {
     "dataset.rule_query": {"table": "sales.orders", "place": 1, "checked_as": "{checked}"},
     "dataset.show": {"table": "sales.orders"},
     "dataset.tables": {},
+    "dataset.whereabouts": {"id": "{artifact}"},
+    "day.show": {"wide": True},
+    "day.undoable": {},
+    "day.week": {"wide": True},
     "db.connector_schema": {"platform": "oracle"},
     "db.screen": {"sql": "SELECT 1", "platform": "oracle"},
     "docs.daily_days": {},
+    "docs.daily_lines": {},
     "docs.daily_show": {},
     "docs.design_list": {"stages": ["captured", "archived"], "sort": "checklist"},
     "docs.design_show": {"doc": "{design}"},
@@ -81,14 +90,27 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.library_text": {"file": "{library_file}"},
     "docs.library_uses": {"files": ["{library_file}"], "sentences": True},
     "docs.list": {"status": "all", "tags": ["star"]},
+    "docs.review": {},
     "docs.search": {"text": "two", "part": True},
     "docs.settings": {},
     "docs.show": {"doc": "{document}"},
+    "docs.template_show": {"template": "decision"},
+    "docs.template_versions": {"template": "decision"},
     "docs.templates": {},
+    "docs.undo_refused": {
+        "restore": ["{document}"],
+        "restore_files": ["{library_file}"],
+        "kinds": {"{document}": "note"},
+    },
     "docs.undoable": {},
     "docs.unfinished": {"id": "{design}"},
     "docs.versions": {"doc": "{document}"},
+    "docs.whereabouts": {"id": "{document}"},
+    "docs.written": {"first": "2026-12-01", "last": "2026-12-31"},
     "httpapi.connector_schema": {"platform": "http"},
+    "inbox.list": {},
+    "inbox.read": {"text": "Call Anna fri #oracle", "keep": ["fri"]},
+    "inbox.undoable": {},
     "mail.connector_schema": {"platform": "owa"},
     "notebook.list": {},
     "notebook.reach": {},
@@ -107,7 +129,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "query.diff": {"name": "orders", "a": 1, "b": 1},
     "query.drafts": {},
     "query.list": {"wide": True},
-    "query.search": {"text": "raw", "wide": True},
+    "query.search": {"text": "raw", "part": True, "wide": True},
     "query.show": {"name": "orders"},
     "query.typed": {"of": "{query}"},
     "runs.counts": {"all": True},
@@ -115,6 +137,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runs.latest": {"operations": ["query.save"], "key": "id"},
     "runs.list": {"all": True, "wide": True},
     "runs.ended": {"since": "1h"},
+    "runs.failures": {"since": "3d"},
     "runs.log": {"run_id": "{job}"},
     "runs.log_find": {"run_id": "{job}", "text": "a"},
     "runs.names_profile": {"profile": "app"},
@@ -153,7 +176,10 @@ CASES: dict[str, dict[str, Any] | str] = {
     "storage.since_made": "a child of docs.start_project and docs.undo",
     "storage.trash_list": {},
     "storage.trash_place": {"trash_id": "{trashed}"},
+    "storage.whereabouts": {"id": "{artifact}"},
     "tenant.list": {},
+    "tenant.overview": "through a gateway, by itself: tests/unit/test_overview.py",
+    "tenant.week": "the same: tests/unit/test_week.py",
     "tenant.made_from": {"id": "{artifact}"},
     "tenant.personal_things": {"typed": "personal:"},
     "tenant.promote_kinds": {},
@@ -168,6 +194,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "vault.list": {},
     "vault.named_by": {"name": "app"},
     "vault.overview": {},
+    "vault.whereabouts": {"id": "{artifact}"},
     "vault.resolve": "a child of runtimes.explain",
     "work.counts": {},
     "work.initiative_counts": {},
@@ -175,15 +202,32 @@ CASES: dict[str, dict[str, Any] | str] = {
     "work.initiative_show": {"initiative": "{initiative}"},
     "work.initiative_things": {"initiative": "{initiative}"},
     "work.initiatives": {"archived": True},
+    "schedule.free": {"when": "month", "length": "30 min"},
+    "schedule.list": {"when": "2026-12-01..2027-01-31", "title": "raw"},
+    "schedule.names": {},
+    "schedule.read": {"entry": "{entry}", "every": True, "on": "2026-12-31", "day": "fri"},
+    "schedule.set_aside": {"tasks": ["{task}"]},
+    "schedule.show": {"entry": "{entry}"},
+    "schedule.undoable": {},
+    "schedule.unplanned": {"when": "2027-01-31"},
     "work.initiatives_of": {"things": ["{task}", "{artifact}"]},
     "work.list": {"status": "all", "due": "2026-12-01..2027-01-31", "title": "raw"},
     "work.names": {},
     "work.read_line": {"line": "Load raw again fri !high #raw", "keep": ["fri"]},
+    "work.search": {"text": "raw", "part": True},
     "work.show": {"task": "{task}"},
+    "work.add_refused": {"line": "Load raw again fri", "description": "x"},
+    "work.undo_refused": {"run_ids": ["{task_made_by}"], "but": ["{artifact}"]},
     "work.undoable": {},
+    "work.unfinished": {},
 }
+TOLD_FOR = "a child of tenant.overview, for every module at once: tests/unit/test_overview.py"
+CASES |= {m.tally.operation: TOLD_FOR for m in MODULES if m.tally is not None}
 # where a module keeps what its changes replaced, for the hour that each can be undone in
-KEPT_FOR_UNDO = {"artifacts": "changes", "docs": "design_changes", "work": "changes"}
+KEPT_FOR_UNDO = {
+    "artifacts": "changes", "day": "changes", "docs": "design_changes", "inbox": "changes",
+    "schedule": "changes", "work": "changes",
+}  # fmt: skip
 MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 
 
@@ -191,9 +235,9 @@ MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 def filled_level(folder: Path) -> Iterator[dict[str, str]]:
     """Tenant acme with artifacts, runs, a saved query, a preset, a document with two versions
     and a draft, today's daily log, a design with a baseline and a ticked line, a library file, a
-    task that repeats and has a subtask, an initiative, a backup, a job that runs and an open
-    session; the ids that CASES name. No change of it can be undone any more, and what each replaced
-    is still there. All of it is in `folder`, TOFT_HOME too (`use_level_in`)."""
+    task that repeats and has a subtask, an initiative, a meeting that repeats, a backup, a job that
+    runs and an open session; the ids that CASES name. No change of it can be undone any more, and
+    what each replaced is still there. All of it is in `folder`, TOFT_HOME too (`use_level_in`)."""
     with pytest.MonkeyPatch.context() as mp, watched() as watch:
         use_level_in(folder, mp)
         mp.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
@@ -265,6 +309,7 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         assert not s.dispatch("pipeline.run", name="daily").ok  # a run, for its row
         call = {"name": "raw", "operation": "storage.show", "params": {"scope": "raw"}}
         s.dispatch("runs.preset_save", **call).raise_for_error()
+        s.dispatch("docs.template_save", template="decision", text="## Why").raise_for_error()
         doc = s.dispatch("docs.new", title="Plan", tags=["star"]).raise_for_error().artifacts[0]
         s.dispatch("docs.save", doc=doc, text="two").raise_for_error()
         edit = s.dispatch("docs.show", doc=doc).raise_for_error().report["edit"]
@@ -279,7 +324,8 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         added = s.dispatch("docs.library_add", file=str(paper)).raise_for_error()
         s.dispatch("docs.new", title="By it", text="![[paper.txt]]").raise_for_error()
         task = {"title": "Load raw", "due": "2027-01-04", "repeat": "weekly"}
-        made_task = s.dispatch("work.create", **task).raise_for_error().artifacts[0]
+        created = s.dispatch("work.create", **task).raise_for_error()
+        made_task = created.artifacts[0]
         s.dispatch("work.create", title="Ask for it", parent=made_task).raise_for_error()
         larger = {"name": "Raw", "goal": "All of raw is loaded."}
         billing = s.dispatch("work.initiative_create", **larger).raise_for_error().artifacts[0]
@@ -288,14 +334,21 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
             "things": [made_task, made.artifacts[0], f"run:{made.run_id}"],
         }
         s.dispatch("work.initiative_link", **inside).raise_for_error()
+        s.dispatch("inbox.capture", text="Call Anna").raise_for_error()
+        meeting = {"title": "Raw review", "day": "2026-12-24", "at": "14:30", "repeat": "weekly"}
+        entry = s.dispatch("schedule.create", **meeting).raise_for_error().artifacts[0]
+        one_day = {"entry": entry, "on": "2026-12-31", "at": "10:00"}
+        s.dispatch("schedule.update", **one_day).raise_for_error()
+        failed = s.dispatch("docs.archive", doc="no such document")
+        s.dispatch("day.seen", runs=[failed.run_id]).raise_for_error()
         s.dispatch("storage.create", scope="old", kind="folder").raise_for_error()
         trashed = s.dispatch("storage.trash", scope="old").raise_for_error().report["trash_id"]
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()
         hours_later()
         job = start_job(s)
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
-        ids |= {"query": query, "design": made_design}
-        ids["initiative"] = billing
+        ids |= {"query": query, "design": made_design, "entry": entry}
+        ids |= {"initiative": billing, "task_made_by": created.run_id}
         ids["checked"] = promised["contract"]["checked_as"]
         ids |= {"library_file": added.artifacts[0], "file": str(paper), "trashed": trashed}
         yield ids | {"run": made.run_id, "job": job.run_id, "session": str(s.token)}

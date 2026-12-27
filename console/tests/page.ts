@@ -2,6 +2,7 @@
 // the server is asked.
 import nodes from 'node:console' // the one that happy-dom writes to
 import { createApp, nextTick, type App as VueApp } from 'vue'
+import type { Router } from 'vue-router'
 import { vi } from 'vitest'
 import { forgetSent, forgetToft, type Issue } from '../src/api'
 import App from '../src/App.vue'
@@ -16,17 +17,27 @@ import { type Level, start } from '../src/levels'
 import { forgetConsole } from '../src/recognise'
 import { newRouter } from '../src/router'
 import '../src/screens/designs/pages' // loaded late by the page, and here before any test
+import '../src/screens/inbox/pages'
 import '../src/screens/initiatives/pages'
 import '../src/screens/library/pages'
 import '../src/screens/notebooks/pages'
 import '../src/screens/pipelines/pages'
 import '../src/screens/projects/pages'
 import '../src/screens/queries/pages'
+import '../src/screens/review/pages'
 import '../src/screens/runtimes/pages'
+import '../src/screens/schedule/pages'
+import '../src/screens/templates/pages'
+import '../src/screens/today/pages'
+import '../src/screens/weekly/pages'
 import { forgetCalls as forgetStarted } from '../src/screens/calls/calls'
 import '../src/screens/vault/pages'
+import './selection'
 import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
+import { forgetSecond } from '../src/moment'
+import { forgetCapture } from '../src/screens/inbox/capturing'
+import { forgetUnderWay } from '../src/screens/inbox/underway'
 import { forgetHeld } from '../src/screens/vault/clipboard'
 import { foundIn } from '../src/shell/findings'
 import { forgetUnsent } from '../src/unsent'
@@ -61,6 +72,26 @@ export const TODAY = {
   today: '2026-12-22', day: '2026-12-22', id: null, title: null, status: null, restore_by: null, previous: null, next: null, read_only: false,
   days: [15, 16, 17, 18, 19, 20, 21, 22].map((day) => ({ day: `2026-12-${day}`, id: null })), offer: null,
 }
+const A_DAY = { day: '2026-12-22', week: 52, at: '2026-12-22T15:00:00.000+00:00', warnings: [] }
+/** A part of a day that holds nothing. */
+const FREE = {
+  schedule: { entries: [], total: 0, now: '2026-12-22T15:00+01:00' },
+  tasks: { due: [], total: 0, late: 0 },
+  log: { id: null, title: null, status: null, restore_by: null, read_only: false, edit: null, has_plan: false, plan: [], plan_after: 0, plan_says_more: false, unticked: 0, unticked_elsewhere: 0, entries: [], log_before: 0, offer: null },
+  running: { runs: [], total: 0 },
+  failures: { runs: [], total: 0, since: '2026-12-19T15:00:00.000+00:00', back_to: null, older: 0 },
+  inbox: { total: 0, captures: [] },
+  pipelines: { behind: [], total: 0, not_known: 0 },
+  backup: { newest: '2026-12-21T15:00:00.000+00:00', old: false, problems: [] },
+}
+const A_WEEK = { week: '2026-W52', first: '2026-12-21', last: '2026-12-27', over: false, day: '2026-12-22', at: '2026-12-22T15:00:00.000+00:00', finished: null, before: null, warnings: [] }
+/** A part of a week in which nothing was. */
+const NO_WORK = {
+  done: { tasks: [], total: 0, dropped: 0 },
+  open: { to_decide: 0, tasks: [], captures: [], planned: { last: '2027-01-03', total: 0, tasks: [] } },
+  written: { documents: [], total: 0, logs: [] },
+  failed: { runs: [], total: 0, still: 0 },
+}
 /** What a level with no artifacts and no operations answers. */
 const NOTHING: Record<string, object> = {
   '/artifacts': { artifacts: [], more: false },
@@ -75,11 +106,15 @@ const NOTHING: Record<string, object> = {
   '/storage/backups': { backups: [], dir: '/home/me/.toft-backups', keep_last: 10 },
   '/storage/trash': { trash: [], more: false, counts: { all: 0, past: 0, kept: 0 }, entries: 0, bytes: 0, past: 0, trash_days: 7 },
   '/storage/used': { scopes: 0, bytes: 0, left: 0 },
+  ...Object.fromEntries(Object.entries(FREE).map(([part, says]) => [`/today/${part}`, { ...A_DAY, [part]: says }])),
+  '/today/counts': { due: 0, late: 0, running: 0, failures: 0, waiting: 0 },
+  ...Object.fromEntries(Object.entries(NO_WORK).map(([part, says]) => [`/review/this/${part}`, { ...A_WEEK, [part]: says }])),
+  '/review/counts': { finished: false, done: 0, to_decide: 0, written: 0, failed: 0, still: 0 },
   '/daily': TODAY,
   '/daily/today': TODAY,
   '/daily/due': { tasks: [], total: 0 },
   '/tasks': { tasks: [], total: 0, counts: {} },
-  '/tasks/counts': { open: 0, in_progress: 0, waiting: 0, done: 0, dropped: 0, late: 0, today: 0 },
+  '/tasks/counts': { open: 0, in_progress: 0, waiting: 0, done: 0, dropped: 0, late: 0, today: 0, to_chase: 0 },
   '/initiatives': { initiatives: [], total: 0, counts: { active: 0, paused: 0, done: 0, dropped: 0, archived: 0 } },
   '/initiatives/names': { initiatives: [] },
   '/initiatives/counts': { active: 0, paused: 0, done: 0, dropped: 0, archived: 0 },
@@ -91,6 +126,10 @@ const NOTHING: Record<string, object> = {
   '/designs': { designs: [], found: 0, open: 0, counts: [], projects: [] },
   '/designs/counts': { found: 0, open: 0, counts: [] },
   '/designs/templates': { templates: [] },
+  '/templates': { templates: [], personal: [] },
+  '/templates/counts': { own: 0 },
+  '/review-queue': { unsorted: [], questions: [], stale: [], counts: { unsorted: 0, questions: 0, stale: 0 }, days: 90, kinds: [] },
+  '/review-queue/counts': { waiting: 0 },
   '/lakes': { lakes: [], more: 0 },
   '/lakes/last': { writes: {}, named: {}, checks: {} },
   '/lakes/count': { lakes: 0, tables: 0 },
@@ -113,7 +152,14 @@ const NOTHING: Record<string, object> = {
   '/vault/forms': { platforms: [], classification_by_environment: {} },
   '/vault/copied': { copy: null, profile: null, field: null, state: null, left_s: 0 },
   '/search/matches': { artifacts: 0, more: false },
+  '/search/sql': { artifacts: [], more: false },
+  '/search/tasks': { artifacts: [], more: false },
+  '/search/columns': { artifacts: [], more: false, left: 0, lost: 0, at: null },
+  '/search/closest': { artifacts: [] },
   '/graph': { nodes: [], links: [], counts: [{ filter: 'total', value: null, count: 0 }], more_links: false },
+  '/schedule': { from: '', to: '', zone: 'Europe/Oslo', now: '2026-12-22T16:00+01:00', entries: [], total: 0, tasks: [], clock_changes: [] },
+  '/schedule/plan': { free: { free: [], full: [], hours: '09:00-17:00' }, unplanned: [] },
+  '/schedule/counts': { week: 0 },
   '/settings': { promote_words: [], word_count: 0, changed_at: null, edit: 0, undo: null },
   '/api/tenants': { tenants: [], next: { number: 2, colour: 'blue' } },
   '/promote': { things: [], counts: [], words: 1 },
@@ -121,6 +167,10 @@ const NOTHING: Record<string, object> = {
   '/promote/count': { things: 0 },
   '/changes': { changes: [] },
   '/api/calls': { calls: [] },
+  '/api/global': { at: '2026-12-22T14:00:00.000+00:00', levels: [], trends: [], unread: [] },
+  '/api/global/week': { from: '2026-12-21', to: '2026-12-27', now: '2026-12-22T16:00+01:00', busy: [], unread: [] },
+  '/week': { entries: [] },
+  '/week/free': { free: [], hours: '09:00-17:00', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] },
 }
 
 /** What an answer says of the run that changed something, for Ctrl+Z. */
@@ -161,6 +211,7 @@ function takenBack({ method, path, body }: Asked): unknown {
 }
 
 let app: VueApp | undefined
+let router: Router | undefined
 
 /** What a browser hands over with a paste or a drop: happy-dom's own tells nothing of its files. */
 export const carrying = (files: readonly File[], folders: readonly string[] = [], words = ''): DataTransfer => ({
@@ -230,12 +281,15 @@ export class ShownPage {
   readonly drafts: DraftServer
   /** The files that were sent, in order. */
   readonly sent: SentFile[] = []
+  /** The addresses that a button opened a tab at. happy-dom would ask the network for each. */
+  readonly tabs: string[] = []
 
   constructor(answers: Answers, drafts = new DraftServer()) {
     this.answers = { '/api/start': START, ...answers }
     this.drafts = drafts
     vi.stubGlobal('fetch', (path: string, init?: RequestInit) => this.#answer(path, init))
-    const { sent } = this
+    const { sent, tabs } = this
+    vi.stubGlobal('open', (address: string) => { tabs.push(address); return null })
     const answer = (asked: Asked) => this.#say(asked)
     vi.stubGlobal('XMLHttpRequest', class extends SentFile {
       constructor() {
@@ -264,6 +318,7 @@ export class ShownPage {
     if (answer === undefined && name.endsWith('/sessions')) answer = { sessions: [] }
     if (answer === undefined && name.includes('/made-from/')) answer = { original: null }
     if (answer === undefined && name.includes('/initiatives/of/')) answer = { initiatives: [] }
+    if (answer === undefined && name.startsWith('/api/global/levels/')) answer = NOTHING['/api/global']
     if (answer === undefined) answer = NOTHING[name.replace(/^\/api\/levels\/[^/]+/, '')]
     if (answer === undefined) answer = this.drafts.answer(asked.path, asked.body as object ?? {})
     if (answer === undefined) answer = takenBack(asked)
@@ -274,6 +329,10 @@ export class ShownPage {
     return said instanceof Response ? said.clone() : new Response(JSON.stringify(said))
   }
 
+  /** The drafts that were asked for or written: not that of quick capture, which every page asks for once. */
+  get draftsAsked(): Asked[] {
+    return this.asked.filter(({ path }) => path.includes('/drafts/') && !path.endsWith('/drafts/inbox.capture/typed'))
+  }
   /** What was asked of `path` (its end), in order. */
   of(path: string, method = 'GET'): Asked[] {
     return this.asked.filter((a) => a.method === method && a.path.endsWith(path))
@@ -318,13 +377,14 @@ export class ShownPage {
     await settled()
   }
 
-  async press(keys: string, on: Element = document.activeElement ?? document.body): Promise<void> {
+  /** `repeat`: the key is held since before, and its system sends it again. */
+  async press(keys: string, on: Element = document.activeElement ?? document.body, repeat = false): Promise<void> {
     const parts = keys.split('+')
     const key = parts.pop() ?? ''
     const code = /^[A-Z]$/.test(key) ? `Key${key}` : /^\d$/.test(key) ? `Digit${key}` : key
     on.dispatchEvent(new KeyboardEvent('keydown', {
       key: key.length === 1 ? key.toLowerCase() : key, code, bubbles: true, cancelable: true, composed: true,
-      altKey: parts.includes('Alt'), ctrlKey: parts.includes('Ctrl'), shiftKey: parts.includes('Shift'),
+      altKey: parts.includes('Alt'), ctrlKey: parts.includes('Ctrl'), shiftKey: parts.includes('Shift'), repeat,
     }))
     await settled()
   }
@@ -352,19 +412,6 @@ export class ShownPage {
 // happy-dom loads no page into a frame, and would say so at each one.
 const { error: say } = nodes
 nodes.error = (...what: unknown[]) => { if (!String(what[0]).includes('Iframe page loading is disabled')) say.apply(nodes, what) }
-
-// A shadow root has no active element while the focus is in another one's; happy-dom throws.
-const active = Object.getOwnPropertyDescriptor(ShadowRoot.prototype, 'activeElement')
-Object.defineProperty(ShadowRoot.prototype, 'activeElement', {
-  configurable: true,
-  get(this: ShadowRoot): unknown {
-    try {
-      return active?.get?.call(this) ?? null
-    } catch {
-      return null
-    }
-  },
-})
 
 // A browser gives nothing the focus that is not shown; happy-dom would.
 const focus = HTMLElement.prototype.focus
@@ -406,6 +453,9 @@ export function addressesSeen(): () => string {
   return () => [...been, location.href, document.title, ...[...document.querySelectorAll('a[href]')].map((a) => (a as HTMLAnchorElement).href)].join('\n')
 }
 
+/** What the browser keeps of the page by itself: its stores, and the state of the step it is at. */
+export const keptByBrowser = (): string => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, window.history.state])
+
 /** Open the page at `address`; `typed` is what was typed on it to look for something, as a reload
  * finds it; `drafts`: what was typed on its forms before that. */
 export async function open(address: string, answers: Answers = {}, typed: Record<string, string> = {}, drafts?: DraftServer): Promise<ShownPage> {
@@ -422,7 +472,8 @@ export async function open(address: string, answers: Answers = {}, typed: Record
   app.config.warnHandler = (message) => {
     throw new Error(message)
   }
-  await opened(app, newRouter())
+  router = newRouter()
+  await opened(app, router)
   await settled()
   return page
 }
@@ -431,14 +482,19 @@ export async function open(address: string, answers: Answers = {}, typed: Record
 export function close(): void {
   forgetDrafts() // nothing is sent as the page goes
   app?.unmount()
+  router?.options.history.destroy() // or it hears of each step that a later page takes, and stays for good
   const error = broken.value
   broken.value = null
   app = undefined
+  router = undefined
   start.value = null
   foundIn.clear()
   forgetPromotes()
   forgetStarted()
   forgetHeld()
+  forgetCapture()
+  forgetUnderWay()
+  forgetSecond()
   awaited.clear()
   hide()
   forgetChanges()

@@ -571,7 +571,14 @@ toft code a module or plugin may import.
   - **`toft.core.days`:** a day as a person types it (`parse_day`: `24 Dec`, `fri`, `tomorrow`,
     `next week`, `2026-12-24`), the same in the CLI and the console. A weekday beside a date must
     be that date's. Its caller says which day today is: the computer's own.
-  - **`toft.core.repeats`:** a repeat rule (`parse_repeat`, `Repeat`; see "Repeat rules").
+  - **`toft.core.repeats`:** a repeat rule (`parse_repeat`, `Repeat`; see "Repeat rules"), with its
+    dates of a span (`between`) and its last one (`last`) *(ticket 65)*.
+  - **`toft.core.titled`:** which one a call names, by its id or its title in any case, at its own
+    level or personal's, and what it is told when there is none, in each kind's own words *(after
+    ticket 65)*.
+  - **`toft.core.undo_store`:** a catalog that keeps what its last changes replaced, for an undo, and
+    which of them a kill stopped halfway. Work and the schedule are on it; docs has a store of its own
+    and takes its `CHANGED_SINCE` *(after ticket 65)*.
 - **Shared by dataset and pipeline** *(owner)*, built in Phase 6 and ported from the old code.
   They are pure Python and import no driver. Both plugins import them from core, which the
   import boundary allows; neither imports the other.
@@ -746,6 +753,8 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
 - `connector_configs`: platform → `ConnectorConfig` class. The plugin whose `connector_configs`
   contains a platform owns that platform's feature;
 - `run_store`: set by the module that keeps run history (`runs`); the session injects it;
+- `tally`: the operation that tells the global view how much the module keeps in a level, and which
+  numbers it tells (see "The global view") *(call, ticket 96)*;
 - `catalog`: the class of the module's catalog, when it keeps one: a restore migrates and
   settles the backup's copy with it (see "Backup") *(ticket 79)*;
 - `executor`: set by the one module that runs runtime operations (`runtimes`). A second module
@@ -909,8 +918,8 @@ A plugin's light part (everything outside `types/`) imports with only `toft` ins
     - **A lake table's rows** are copied in a notebook, by the tenant's own `dataset.write` of what
       `s.personal.dataset.fetch_all` gives, as they are data, and nothing the owner wrote.
     - **Of these types,** a lookup has its own copy (`lookups.copy`), a toolkit's kit is the same in
-      every tenant, so what is copied is a preset of it, and a design is what personal has as a
-      template until templates are stored (ticket 61). A project is not copied down.
+      every tenant, so what is copied is a preset of it. A template is copied as text and fields, while the
+      tenant has none of its own of that name (ticket 61). A project is not copied down.
   - **Names *(owner)*.** A plain name always means the tenant's own item; a personal one
     takes the `personal:` prefix (`[[personal:orders]]`, and the same in completion, `@last`
     and `artifacts.find`). How a session reaches personal is left to the builder (a
@@ -1006,7 +1015,7 @@ Promote copies something the owner wrote from a tenant to personal.
 For each tenant and for personal, side by side *(owner)*:
 - **Facts:** when it was created, when it was last active, its status (active or archived),
   storage used, and how many documents, tasks, projects, lake tables and runtimes it holds.
-- **Trends**, by day or week: runs, failed runs and job time; tasks done, open and overdue;
+- **Trends**, by day or week: runs, failed runs and job time; tasks done, open and late;
   documents created and changed; lake size and its growth; hours in meetings and in time
   blocks.
 - **The global schedule:** personal's entries in full and each tenant's entries as busy-only
@@ -1014,6 +1023,65 @@ For each tenant and for personal, side by side *(owner)*:
 - **Only counts, dates and durations** leave a tenant. Each module that keeps records answers
   with a hidden S0 operation that returns counts *(call)*; the `tenants` module asks each
   tenant in turn and keeps no copy of the answers.
+
+How it is built *(call, ticket 96)*:
+- **`tenant.overview [NAME] [--by week|day|month] [--sizes]`** tells `levels` (the facts), `trends` (a
+  line a week, a day or a month) and `unread`. Screen 34 shows its answer, and screen 32 shows two
+  columns of it. **`tenant.week [DAY]`** tells when the owner is busy in a week. Both are S0, leave no
+  run anywhere, and nothing of them is kept.
+- **A module tells by its `tally`** (`ModuleSpec.tally`, the operation `<module>.tally`), of a base
+  that is made for this alone. Which numbers there are stands in one list in `toft.dispatch.tally`,
+  and each has one module that tells it. The gateway has a way of its own for it that names no
+  operation (`TenantGateway.tally`), so nothing else can be asked across levels, and only by the
+  commands that run with no tenant: a tenant's session reaches no other level this way.
+- **One gate** (`toft.tenants.gate`) lets an answer out: the numbers and moments it knows, by their
+  type and within what a level may come to, and nothing else. A module whose answer has more in it has
+  given none. Of a failure only a code goes on, of a short list; its message and its hint, which name
+  files and scopes, stay. What a module prints or logs is not held back, so none does while it counts.
+- **A tenant's entry is a time and a length.** The schedule tells its meetings and time blocks in moments,
+  to the minute, and its whole days in days; not which of the two an entry is, nor that two are of one
+  series. What takes no time is not in it, nor in the hours of the trends: a deadline, and an entry that
+  is said to take none (`free`), as a birthday. An archived tenant has no week. A series counts on each
+  day that it falls on, and as one of the entries that a level holds.
+  `tenant.week` tells personal's in the same way: in full they come from personal's own schedule, which
+  the console asks beside it and shows in the same grid.
+- **A look changes nothing.** The level's catalogs are opened to be read alone, so none is made or
+  brought up to date. A level that is being restored is said to be at once, and never settled.
+- **A level that can't be read costs its own numbers alone**, and a module its own: they are not known
+  (null, `–`), never 0, and the reason stands beside them. So is what a lake holds whose folder is gone,
+  or that can't be looked into whole. The numbers of a catalog that an older toft wrote are not known
+  until that level is opened once. What another program has locked is waited for half a second a level
+  and not known then; the page asks for it again soon.
+- **What helps goes by the reason**, and never opens a level that isn't there: that would begin an empty
+  one in its place.
+- **Screen 34 draws them**: the sizes, the lakes' growth and the hours of a month, a table with a column
+  for each level, the week, and bars of the last nine weeks or fifteen days, one scale for all levels,
+  with their numbers under them. A part that is on its way, or can't be read, says so in its own place,
+  and what is picked is in the address.
+- **The week** names what overlaps, of whichever levels, and a day of it is a list: with what each entry
+  overlaps, and which half hours personal's working hours have left once the tenants took theirs. When
+  not every entry could be read it says so, and says no hour to be free.
+- **Quick and slow apart.** What the files take and how the lakes grew takes longer the more there is,
+  so it is told only when it is asked for (`--sizes`).
+- **Days** are this computer's, from midnight to midnight, and a week begins on Monday, as the
+  schedule's does. A run counts on the day it began; a job's time on the days it worked; the hours of
+  meetings and time blocks on theirs, up to now, two at once both with their own. A job that was killed,
+  or still runs, has no time that is known: it is counted beside the time of the others.
+- **A document that was changed** is one of each day, of each week and of each month that it was changed in,
+  however often it was saved: so weeks are not added up.
+- **A level is told from** the day it was made on, or from the first thing in it: one that was restored on
+  another computer keeps its weeks.
+- **Late** is what `work` says is late, as everywhere (see "Late and to chase"). **Failed** is another
+  number than Today's: every run that failed in that week, also one that ran well later. The page says so.
+- **What is worked out:** toft keeps no history of the tasks, so what was open and late on a day gone
+  by comes from when each was made and closed, and the day it is due now. A lake's size comes from its
+  tables' own versions: a dropped table is in none of the days, and a day before the oldest version
+  kept is not known.
+- **Last active** is the end of the last run in the level, but for a tenant command: to show, archive or
+  colour a tenant is no work in it. Of a run that was killed only its beginning is known.
+- **Held to a tenant** (`TOFT_TENANT`), the console is told so: it asks for none of personal's entries and
+  says that they are not there.
+- **What a list doesn't show isn't counted**: the trash, what is archived, and a subtask by itself.
 
 ## Sessions, tenants and the CLI
 
@@ -1156,7 +1224,7 @@ to one tenant, an environment, and the jobs it started.
     different modules; and ending the job only once all is told, as then a cancel could still win
     while its effects are applied.
   - **What is told of a worker *(call, ticket 30)*:** running, gone, or unknown (its start
-    time can't be read: access denied, `ps` too slow). Unknown is never gone: such a job is
+    time can't be read: the system refuses). Unknown is never gone: such a job is
     reported, never collected or ended. A job's worker that main's Windows job object keeps
     from breaking away (a launcher's) ends with main too: its run warns `JOB_ENDS_WITH_MAIN`
     as it starts.
@@ -1228,7 +1296,8 @@ to one tenant, an environment, and the jobs it started.
   whose field is marked `ask` (Enter leaves it out; a secret one is typed hidden).
 - **Files** can be given as one `dir/name` argument (see "Files: scope, folder and name").
 - **Shortcuts for daily work:** `toft capture "text"` (to the current level's inbox),
-  `toft console` (starts the console and opens it in the browser), `toft today`.
+  `toft log "text"` (a line in today's daily log), `toft console` (starts the console and opens
+  it in the browser), `toft today`.
 - **Run scripts.** `run.sh [TENANT]` / `run.bat [TENANT]` set `TOFT_HOME` to the current
   folder, then start the console *(owner)* with TENANT selected when given. They set no
   `TOFT_TENANT`, so the console's tenant switcher keeps working. They keep using
@@ -1658,6 +1727,29 @@ after it.
   ranked matches with highlighted snippets and filters (type, kind, tag, level, stage, date), by
   the one rule for finding words (see "What the screen review settled").
   Document text has its own index in `docs` (see "Knowledge base"); the console merges both.
+  - **What is in the trash is restored by its module, and by nothing else** *(call, 2026-12-26)*.
+    The artifact of a scope, a lake table, a document or a library file stays while its thing is in
+    the trash, archived. Making it active there gave an artifact of nothing: its page said "active",
+    the scope's page `SCOPE_NOT_FOUND`. So `set_status`, `set_stage`, a `supersedes` link and its
+    end, and `undo` are `ARTIFACT_TRASHED` for it, with the module's own command as the hint
+    (`toft storage restore ID`), and `ARTIFACT_GONE` once the trash was emptied, or for a profile that was
+    archived in the vault, which has no way back; only the module, which brings the thing back too,
+    makes it active. The page of the artifact says that it is in the trash and until when, and leads
+    to Restore. A module says where a thing is by a hidden read (`ModuleSpec.whereabouts`, by type),
+    and artifacts asks it before the catalog is locked. Three ways were looked at. To go by
+    `archived_because = gone` alone needs no read, but misses each one that was archived by hand or
+    superseded before it went to the trash, and a dropped table, and has no date and no command. To
+    let Unarchive restore it would make one key do two things, and a restore may have to ask (a
+    taken name, a scope that is in the trash too). The read costs one call for each page. A runtime
+    needs none: its artifact goes with it. One of personal's, seen from a tenant, goes by its own
+    row, as a tenant reads no trash of personal's.
+  - **"Nothing found" is true** *(call, 2026-12-26)*, in the search of artifacts, documents,
+    queries and lookups. FTS5 takes many a page that was overwritten for one without the word. So a
+    search that found nothing reads the pages its words are looked up in, and is
+    `SEARCH_INDEX_STALE` when they are not as FTS5 writes them. Options: A, FTS5's own check, which
+    reads the whole index and every row (2 s for 100,000 artifacts); B, a look at the head of every
+    page (0.1 s, and a page that is wrong further on passes); C, this (about 25 ms, only when
+    nothing was found). **C.** What a search leaves out of its hits is the doctor's to find.
 - **Link types *(owner)*, one fixed list:** `explains`, `supports`, `references`,
   `derived_from`, `produced_by`, `depends_on`, `part_of`, `supersedes`, `related_to`,
   `implements`, `used_by`, `alternative_to`, `solves`, `validates` and `mentions`. A new type
@@ -1689,7 +1781,8 @@ after it.
   URL, a task is a task, and a file is a library file.
   Sorting it (giving it a kind, links or an initiative) clears the flag; deleting it trashes
   it. Sorting files the item at once, with Undo, and asks nothing *(owner)*. The Inbox screen
-  is the current level's unsorted artifacts.
+  is the current level's unsorted artifacts; `unsorted` is a filter of `find` and `search`. How
+  it is built stands under "Capture, the inbox and the day" *(ticket 59)*.
 - **Operations:**
   - **owner-only** (`request.caller` must equal the artifact's module): `register`, `rename`
     (with `expected`, only when it still has that name: `ARTIFACT_RENAMED`), `remove`,
@@ -1709,7 +1802,9 @@ after it.
     a secret typed by mistake, so the catalog overwrites what it drops. The first change to the
     level's artifacts after the hour drops it, never a read, as a read writes nothing *(call,
     2026-12-25)*. `artifacts.undo` puts it back in one transaction, and is `CHANGED_SINCE` once
-    a later change set the same thing: it takes back one change, never two.
+    a later change set the same thing: it takes back one change, never two. Tasks, initiatives and
+    entries keep theirs in their module's catalog by the same rules, with one class of the core
+    (`toft.core.undo_store`), as each is written in two catalogs *(2026-12-27)*.
 - **Types registered by modules:**
   - `scope`, `project`, `lake` (storage);
   - `lake_table` (dataset);
@@ -1849,8 +1944,9 @@ after it.
   `runs.preset_save`, `runs.preset_run`, `runs.presets` and `runs.preset_show`; and for modules,
   hidden, `runs.touching` (the last runs that changed one of each group of artifacts) and
   `runs.named` (what some runs were) *(ticket 64)*, and `runs.ended` (those that ended well since a
-  moment, for what an undo would go back past) *(ticket 118)* and `runs.log_find` (the next line of
-  a log that has some words) *(ticket 127)*. `runs.show` says of a run that goes on how long it
+  moment, for what an undo would go back past) *(ticket 118)*, `runs.failures` (those that need a
+  look since a moment, for Today) *(ticket 60)* and `runs.log_find` (the next line of a log that
+  has some words) *(ticket 127)*. `runs.show` says of a run that goes on how long it
   usually takes: the middle of the last ten of its operation about the same thing, from the third on,
   and nothing when more than a third of them took under half or over twice that *(call, ticket 118)*.
   `runs.list --where KEY=VALUE` filters on a key run history keeps, compared as text; `true` or
@@ -3389,7 +3485,7 @@ to select which package to install")*.
 | Plugin | Features (dependencies) | Runs in a runtime | Runs in main | Catalog, scope | Artifact types |
 |---|---|---|---|---|---|
 | db | `db` (pyarrow), `db[oracle]` (oracledb), `db[postgres]` (psycopg), `db[sqlite]` (none) | probe, list, show, fetch_*, download | connector_schema | none | none |
-| dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_*, write (ADR 0004) and download *(ticket 122)*, show, history, tables, facts, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
+| dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_*, write (ADR 0004) and download *(ticket 122)*, show, history, tables, facts, columns, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
 | files | `files` (pyarrow), `files[excel]` (openpyxl), `files[xml]` (defusedxml) | fetch_* | show, write (Parquet, CSV, JSON, XML, Excel), pack, unpack | none | none |
 | query | `query` (none): a job whose plan asks `query.text` gets it | none | save, show, list, search, diff, rename, text, compare and binds (hidden: of a text that is not saved), draft, drafts, typed, remember (hidden), fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
 | httpapi | `httpapi` (pyarrow) | probe, fetch_*, download | connector_schema | none | none |
@@ -3400,8 +3496,8 @@ to select which package to install")*.
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, name_version, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; the library's add, list, show, rename, set_source, delete, restore and put_back *(ticket 53)*; later context | DocsCatalog; `library` | document, library_file |
-| work | `work` (none) | none | list, show, counts, create, update, set_status, undo, doctor; initiatives, initiative_show, _create, _update, _set_status, _link, _unlink, _counts | WorkCatalog | task, initiative |
-| schedule | none | none | entries, `.ics` import | ScheduleCatalog | schedule_entry |
+| work | `work` (none) | none | list, search, show, counts, create, update, set_status, undo, doctor; initiatives, initiative_show, _create, _update, _set_status, _link, _unlink, _counts | WorkCatalog | task, initiative |
+| schedule | `schedule` (none) | none | list, show, create, update, remove, put_back, notes, import, free, unplanned, undo, doctor; names, read, set_aside, undoable and import_sent (hidden) | ScheduleCatalog | schedule_entry |
 
 Six plugins (query, backup, lookups, docs, work and schedule) have no execution part of
 their own, so they never
@@ -4420,7 +4516,8 @@ when it was built (Task 19)").
 through the secret scrubber (`toft.core.redact`): a token, a password or a connection string
 in it is hidden, and so is the password that a statement sets (`ALTER USER a IDENTIFIED BY x`,
 `ALTER ROLE a PASSWORD 'x'`, the login of a database link), in a comment, a string or a statement
-that was refused too *(since 2026-12-26; what history held before stays as it is)*. The half of a
+that was refused too *(since 2026-12-26; what history held before stays as it is)*. A value whose
+quote is never closed (`password='x`) is hidden to the end of its line. The half of a
 statement (`identified by tiger` alone) reads as English, and stays. A value it quotes
 (`WHERE customer = 'ACME'`) is kept with it. What the run keeps of a refusal is toft's own: the
 line, the column and the name that is wrong, and none of DuckDB's words *(ticket 121)*.
@@ -6939,6 +7036,15 @@ recorded run.
     a step has. *Measured:* a million rows of 200 characters take 0.3 s, and took 0.1 s; when each row
     has a number that would lose digits, 2.4 s, and one that is only long, 0.9 s. 16,384 lists of 1,536
     floats take 22 s, and took 3 s, in the same 0.5 GiB.
+  - **`to_json` of what is JSON keeps every digit too** *(call, 2026-12-26)*: DuckDB reads a value of
+    the type JSON again and rounds it, so `to_json(parse_json(body))` lost what `parse_json` had
+    kept. It is written as `parse_json` writes a text. A list, a struct or a map with JSON in it is
+    written part by part, as DuckDB does it, for only its type says where the JSON is; `json_get`
+    and `parse_json` read such a value through the same SQL. A value with no JSON in it has
+    DuckDB's own `to_json`, as before. *Rejected:* an error for JSON in a list or a struct: it would
+    stop pipelines that lose nothing. *Measured:* a million rows of 200 characters take 0.6 s, and
+    took 0.3 s; 5.5 s when each has a number that would lose digits. In lists of ten, 3 s, and took
+    0.8 s; 17 s with such numbers.
   - **Toft's own SQL raises them** with DuckDB's `error('...')`, and `Compiled.raises` lists
     what it may raise, so `sql_error` keeps those words and no others: a query a person wrote can
     raise any text, a row's value too.
@@ -8334,7 +8440,9 @@ criteria come from this text and its mockup.
 - **Ctrl+K** opens search and commands from anywhere: any artifact by part of its name, any
   operation, recent and pinned items. An operation whose params or answer are rows for code
   is not offered *(call, ticket 47)*: a notebook runs it. A screen that what is typed begins comes
-  first, and a thing opens on the screen of its type (see "One set of keys") *(owner, ticket 115)*.
+  first, and a thing opens on the screen of its type (see "One set of keys") *(owner, ticket 115)*. It
+  also finds a saved query by its SQL, a task by its description and a table by a column, begins the plain
+  acts, lists what the page can do, and ends with a new note *(owner, ticket 116)*.
 - **A card is moved without a mouse** *(owner, ticket 56)*: Space picks it up, the arrows move it,
   Space sets it down, Esc puts it back. Nothing changes until it is set down.
 - **What is typed in a run form and not run** is there for who comes back to the form, by level and
@@ -8407,7 +8515,8 @@ link. *(call: a list that is one stop, and says which of its rows is meant, woul
   row for half a second *(call)*: the second of two quick presses was meant for the first. The arrow that
   leads there stays there within that time, as the focus took that step already. A key that is held does
   one thing.
-- Space ticks a row in the lists of tasks, the subtasks and Promote. Elsewhere it scrolls.
+- Space ticks a row in the lists of tasks, the subtasks and Promote. In the Review queue it does what puts
+  the row in order *(ticket 61)*. Elsewhere it scrolls.
 - In the trash of Storage *(ticket 130)* the next Restore button has the focus after a Restore, and not its
   row, so that several are restored one after the other. The half second holds there too: neither a second
   press nor a key that is held restores the next entry.
@@ -8506,14 +8615,70 @@ a field, an editor, a grid or a box is never the way to another screen, and a ju
 - What is personal's opens in the tenant where it can be read there, and the page says whose it is. A project, a
   runtime and a profile have no page in another level: theirs opens in Personal, and Ctrl+K says so before.
 
+**What Ctrl+K looks into, and what it does** *(calls, ticket 116)*. One rule is over all: Enter does what the
+marked line says, and who types a name gets what they got before.
+
+- **Order.** Screens, what is called so, documents that say it, the acts and operations, other levels, what
+  the page can do; under all of it the lines of SQL, tasks and columns; last the new note. An act stands
+  before the operations when Enter opens a screen anyway, when the act is called what was typed and no
+  operation is, or when what it makes is named, alone where that is said for it (note, to do) or with a word for
+  making it, in any order and number: "back up" is the form of Back up now, "new note", "notes" and "tasks new" are
+  acts, "docs.new" stays the operation. A thing's name comes before an act in any case, and so does a screen's:
+  "note" begins Notebooks, and New note stands under it.
+- **Late answers.** SQL, tasks and columns are asked once the names have answered and the typed text stood
+  for a quarter of a second, each on its own, so the names come as fast as they did. What answers within 0.3 s
+  stands in one order; what comes later goes under it. No line moves for a late one, a click on a line that
+  came under the pointer less than 0.3 s ago only marks it. An Enter from before any answer waits, and opens the
+  first line that comes, as the box says meanwhile; what is called nearly so, New note and what the page can do
+  are never opened by it. A source that fails is named, and the rest shows.
+- **The line** of the SQL is told without the secrets in it, as a run's log is, by `query.search` itself and
+  before it is cut or marked: `password = '<redacted>'`. Who looks for the secret finds the query, with nothing
+  marked in it. Drafts are not looked into, as an edit that nobody saved is no saved query. Tasks need no index:
+  2,000 are read in 25 to 60 ms, 20,000 in about 0.7 s, or 2 s for a word with its marks that nearly all have.
+- **A word is looked for as it was copied**: the quotes, brackets and commas around it are left out for tasks and
+  columns, as the index of the SQL does by itself; a sign that belongs to it stays for a title (`C#`, `50%`).
+- **Screen 4's filters** are asked of artifacts first, and the SQL and the tasks are looked through among those
+  alone: a filter over the best thousand left out the one that was looked for. A number at a filter is what it
+  shows when it is picked, with a + where it was counted in the first of more. A table that toft did not write
+  has no artifact, so no tag and no day: the page says that it is left out by such a filter.
+- **Columns** are read from a table's own files, not from a copy in the catalog, which a write from elsewhere
+  would leave behind. The console keeps them in its memory, looks for what changed once that is 30 s old, and
+  the heading says as of when it is. The first look after a start reads every table, some 15 ms each; it begins
+  as the box opens, and the box says how far it is. At most 500,000 columns are kept, some 80 MB: a level that nobody
+  asked of for a minute gives its room to the one that is looked at, and of one that is larger by itself the box
+  says how many tables were not looked into.
+- **Called nearly so** is offered only when nothing at all matches, at most two, and never marked by itself.
+- **The acts** are one table (`console/src/begins.ts`). Each goes to its page's address and presses that page's own
+  button as soon as it can be pressed, so a form is the same from here as from there, and nothing is made by the
+  Enter that picked it. Letters typed on the way are for the form; Esc, a click or another key gives it up. In an
+  archived level a line says why it can't be done; Global has New tenant and New note alone. New note goes to no
+  page: it opens quick capture.
+- **On this page** has the buttons that F1 lists for the side with the focus, in their own words, and leaves out
+  one that can't be pressed now, as F1 does. One that is called just what was typed (`versions`, `move to trash`)
+  stands before the operations that have the word in their name; what comes to a page that still loads stands
+  under the others. Before anything is typed only the arrows mark one, and
+  an Enter from before they were seen does none. What ends or replaces something, and Run, gets the focus and
+  is not pressed. Ctrl+Enter and Alt+Enter do nothing there, as another tab is another page.
+- **A document that was found** opens as from anywhere else: where its cursor last was, not at the words that
+  were found in it. The Enter that picked it writes nothing in its text, however long it is held.
+- **New note** is always there and never marked by itself, and no arrow reaches it while anything is still looked
+  for: a mark on it would stay there as the hits come above. It opens quick capture over the page, with what was
+  typed as if it was typed there: a draft on the server like every other, in no address and in nothing the browser
+  keeps. A second quick Enter breaks no line of it. The box takes 500 letters, and the line says so when it is full.
+- **The second of two quick presses** does nothing, by the key and by the mouse, as after quick capture: an act that
+  only gets the focus would be pressed by it, before anybody read what it says.
+
 No page takes Alt+I while a text of several lines has the cursor: Edge keeps it for itself there, and
 the page hears no key at all after it *(tried in Edge on 2026-12-25)*.
 
 The acts that several screens have and the table does not name *(call, ticket 113)*. They keep to the
 table, then to the approved boards, then to the key that most screens had, then to a first letter. An
-act that can't get a good key has none: Tab goes to its button, and Enter presses it. In Quick capture
-Alt+T makes a note a task *(owner)* and does not try again: that box is over the page, and no key of
-the page works under it.
+act that can't get a good key has none: Tab goes to its button, and Enter presses it.
+
+In Quick capture Alt and a letter say what it is: **N** note, **T** task *(owner)*, **E** idea, **L**
+link, **F** file, **G** today's log. **B** says whether it is about the page, and **K** keeps the box
+open. Alt+T does not try again there: that box is over the page, and no key of the page works under it.
+An idea is on E and not on I, as Edge keeps Alt+I for itself in a text *(call, ticket 59)*.
 
 | Act | Key |
 |---|---|
@@ -8524,6 +8689,7 @@ the page works under it.
 | More actions (the menu of a page) | Alt+U |
 | Copy the link; copy as a command or a call; copy a text | Alt+C; Alt+G; Alt+Y |
 | Add a link; a tag; put it in an initiative; pin it | Alt+L; Alt+G; Alt+N; Alt+P |
+| Make a task about what the page shows | Alt+F |
 | Set what was picked beside the button: a kind, a stage, the fields of several tasks | Alt+K |
 | Restore, unarchive, make an older one the latest | Alt+W |
 | Compare, see what changed | Alt+W |
@@ -8724,7 +8890,11 @@ criteria of the tickets that were still open.
 - **Start here** stands on Today of an empty tenant. "New tenant" opens that page, and "Three things to
   do first" on the tenant's own page goes *(owner, ticket 112)*.
 - **Copy as update** gives plain lines under Done, In progress, Waiting and Next, titles as they are
-  written; lines can be unticked first.
+  written; lines can be unticked first. *(calls, ticket 66)* It stands on Today and in the weekly review, and
+  `toft today --standup` prints Today's as a text alone. Today's Done is since the working day before this
+  one, so on a Monday since Friday, and its Next is what is late or due by the next working day; a week's
+  Done is that week's, and its Next is due by the end of next week. It is of the level's own tasks alone:
+  Personal's never go out with a tenant's. The text is what the box showed, whatever is done meanwhile.
 - **Doctor warns of old backups:** none in seven days (a config field), or a folder on the same physical
   disk as `TOFT_HOME` (see "Backup").
 - **The trash of a level is a tab of screen 33** *(ticket 130)*, and Usage's card leads there. It lists the
@@ -8860,7 +9030,10 @@ once the owner has turned to something else.
   also run, each to its end, as a fetch only reads *(call)*. They need a runtime with the driver of
   the profile's database, and an archived tenant makes none. So there the page asks first
   (`runtimes.explain`, which refuses with `TENANT_ARCHIVED` what such a tenant refuses), and Run
-  says why it can't.
+  says why it can't. It asks in the environment of the picked profile, as the run is made there
+  *(call, 2026-12-26)*: the vault gives a profile with an environment to no session of another, so
+  a look from the level's own session refused every such profile, and only untagged ones ran. The look
+  is a session that keeps no record, so nothing of the archived tenant changes by it.
 - **Cancel** stops a batch that is on its way, the first one too, as Ctrl-C in a terminal does:
   `Session.interrupt()` makes the wait for the worker end in another thread, the worker is
   killed, and the run is recorded as cancelled. It is for a session that has no other use, as
@@ -9257,8 +9430,8 @@ package's contents.
   one row per version *(owner)*, so it stays readable with any SQLite tool. Adding a file
   copies it in (it moves only when asked).
 - **Kinds.** Every document has a kind: note, daily log, concept, article, idea, problem,
-  research, design, decision, pattern, runbook, case study, meeting notes, reference or
-  snippet. Each kind has a template (its usual sections) and a few fields of its own (a
+  research, design, decision, pattern, runbook, case study, meeting notes, reference,
+  snippet or review (of a week). Each kind has a template (its usual sections) and a few fields of its own (a
   decision has a status; an idea has a stage). A new document is a note until it is given
   another kind.
 - **Code is a project, not a document.** Components, libraries, prototypes, reference
@@ -9394,7 +9567,108 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   one can be brought back *(owner, ticket 56)*;
   "add missing sections" brings an older document up to its template; a checklist line can be
   turned into a real task, linked both ways (never automatically); print (and so save as PDF)
-  and copy a link to any document.
+  and copy a link to any document. "Your own templates" below says what was settled.
+
+**Your own templates** *(calls, ticket 61)*:
+
+- **A template of the level's own is an artifact** of type `template`, named after its kind (or one of a
+  design's five): `decision template`. Its text and its fields are in the `docs` catalog, a row for each
+  save, none ever changed. So it is backed up with its level, and a copy of it has its `derived_from`.
+  The built-in ones stay in the code. Of one name one artifact at most is active, and that is the one in
+  use. *(A: rows in the catalog only, with nothing to link to or to copy. B, taken.)*
+- **It reaches no document that is there.** A document is filled in once, as it is made, and its text is its
+  own then. A design keeps which version it was made of; any other document has the template of its kind,
+  and "add missing sections" can compare the two later.
+- **"Back to the built-in one" throws nothing away:** it archives the artifact with every version. Undo
+  makes it active again, and any earlier version can be put into the text and saved, today or in a year.
+  A template therefore has no trash: `docs.whereabouts` says "there", archived or not.
+- **Fill-ins are `{{date}}`, `{{title}}` and `{{initiative}}`,** and any other is refused with the nearest
+  and the list. `\{{date}}` is text. What was filled in is never looked at again, so a title with braces
+  stays as it is. The document is linked to the initiative in the same change that makes it: when the link
+  fails, the document is in the trash, and the refusal says so.
+- **What toft reads itself** stays possible to take out, and the save says what no longer happens: Plan, Log
+  and Open questions of a daily log, Context and Open questions of a design, and each section of a weekly
+  review, as its list goes there. The built-in fields (a
+  decision's status, an idea's stage) can't be changed, only your own, which are lists of words.
+- **A design has a line for each of its five templates,** where the board has one a kind.
+- **A better built-in one of a later toft** changes nothing for a level that uses its own; its page shows
+  the built-in one beside it.
+- **A new document takes the level's own template, else the built-in one,** never personal's by itself. In a
+  tenant personal's are read-only (`PERSONAL_READ_ONLY`), and "Use here" copies one while the tenant has none
+  of its own: else it is refused, where the board replaced what was there.
+- **Two windows:** a save says which version it was typed over, and is refused when another came
+  meanwhile. Going over that one is a yes of its own.
+- **A document made from the level's own template opens at the first section with nothing in it.**
+
+**What it shows, and what a key writes** *(calls, ticket 58)*:
+
+- **A look, never a change.** Signs are hidden by decorations over the text; nothing is put in, taken out
+  or laid out again unless a key asks for it, and each such key is one step to undo. The signs show on the lines
+  the cursor or a selection touches, while the text has the focus. What Ctrl+F finds in a hidden sign
+  shows, as its line is the selected one. A picture of another address is not loaded.
+- **What is picked goes by the editor's own change.** A browser takes several picked lines out of the page itself, and the
+  editor reads that back. Lines laid out as rows it takes apart its own way: line ends came in that nobody
+  typed, and letters went that nobody picked. So before it changes more than one line, by a key, a menu, a word it offers
+  or a drop, the editor does it instead (`picked.ts`). An input method's word can't be kept from the page: there what is
+  picked goes as the word begins, and no line changes its look before the word is done. 2,000 random
+  selections over every kind of line are exact with that; without it one in five was not.
+- **Enter** goes on with a list, a checklist or a quote, and on an empty line ends it, one level at a time.
+  Later numbers stay as they are: to number them anew would change lines nobody touched. Shift+Enter is a
+  line end alone. **Ctrl+.** ticks a line (Ctrl+Enter opens a link already). Ctrl+B and Ctrl+I give each picked line its own signs.
+  Pressed twice they leave the text and what is picked as they were. That also holds where Markdown takes the signs for
+  letters, as in `**two.**Three`: they come off again, at once or later.
+- **The `/` menu** opens only for a `/` that is typed at a line's start or after a space, and never in code, nor in a
+  code word that has no end yet. With the `/` alone, Enter is a line end: a line that ends in `/` must be possible to
+  type. With letters behind it Enter takes the first that fits, but only at the start of a line: behind blanks, the
+  signs of a quote or a list, a box, or the `|` of a cell. **Behind other words nothing is marked by itself**, as `Run chkdsk /f`,
+  `120 km /h` and `Score 1 /2` are sentences: Enter is a line end there, until ↓ or ↑ marks one. The menu says
+  so at its foot ("↓ to choose"). A click takes one at once; a pointer that only rests on one marks nothing. A held Enter,
+  or a second one within half a second of a choice, writes nothing.
+- **Tab** goes from cell to cell in a table, and leaves the text everywhere else, as in every field. In a table
+  Esc, then Tab leaves it. Behind the last cell comes the next one its row has not, then a new row.
+- **Rows and columns** are put in as the table is written: with a `|` at its edges or without, behind a quote's
+  signs and under a list's. What was put in and is taken out again leaves the text as it was. Only a table without them that
+  is down to one column gets the `|` at its edges: it would be a heading.
+- **A range from Excel** becomes a table only when what was copied is one table of words and nothing else. `|` in a cell is
+  written `\|`, a line end in it `<br>`. One that holds code, a heading or a quote, or that only lays a page out, comes as its text:
+  a Markdown table can't keep the blanks and lines of code. One cell alone is its text, without the
+  quotes and the line end that Excel puts around it.
+- **What is pasted or dropped into a cell stays in it**, wherever it is from: `\|` and `<br>` there too, and the last line end
+  is left out. What was copied, cut or dragged out of a table in this page is Markdown already, and comes in letter for letter.
+- **Code** is coloured by `@codemirror/legacy-modes`, one small part for each language, loaded when a text shows
+  one; SQL by the reader that queries have. A block of SQL over 20,000 letters stays without colours.
+- **Spelling** is the browser's own, off in code, addresses and links. toft can't see whether the
+  browser sends the text away for it (Microsoft Editor does), so the README says how to keep it here.
+
+A table is shown as **the text itself, laid out by CSS**, and not as a drawn table in its place. Both were
+built and measured in Edge:
+
+| | The text, laid out | A drawn table |
+| --- | --- | --- |
+| What is below moves as the cursor enters | 0 px | 17 px |
+| Up and down | go through every row | jump over the table |
+| A click | puts the cursor at that letter | puts it at the table's start |
+| A letter in 40 columns, the bare trial | 3.3 ms | 2.9 ms |
+| Tab, and an input method | the browser's own | to be written anew |
+
+A drawn table also is a block in the text, for which CodeMirror 6.44.5 forgets a line break when several lines
+are composed. The cost of the other: columns are 3 to 44 letters wide, by the longest cell, and a cell
+that is longer wraps. As it is built, with all of the look, a letter in a table of 40 columns and 30 rows takes
+16 ms, one in a text of 1 MB with 300 tables 5 to 10, and one in a single line of 60 kB 20. A paragraph, or a
+table, of over 100,000 letters is shown as it is written.
+
+**Where a document opens** *(calls, ticket 58)*: at the line and letter where its cursor last was, with the cursor in
+the text. A heading that a link names comes before that, then the place this visit left (Back). Today's
+log opens at the end of its Log section, a document nobody opened yet under its first heading. The place is
+**two numbers in the `docs` catalog**, one row a document, written 2 seconds after the cursor rests and as the
+page is left, in no run (`docs.place`). The page's memory was the other way: simpler, but it ends with
+the tab, and the owner opens a document again the next day. The list of what was opened last (`artifacts`) drops old
+rows, so it can't keep it either. The text takes the focus only when the reader went to the page and is still at
+its start: not from a link or box that has it, not in the page beside while the first one has it, not in a text
+that can't be changed. Its page says from its start that the cursor is on its way, so a letter typed meanwhile
+is none of the page's ("One set of keys"). It writes nothing in the text either: that waits until nobody has typed for
+half a second, or the rest of a word would be in there. A text the reader asked for, with Alt+E or by making it, comes at once.
+The price: G is a letter once a document is open, and Tab comes before it.
 
 **Ctrl+S keeps a version at once** *(ticket 119)*, in a document, a daily log and a design. The focus and
 the cursor stay, and the notice says which version it is and offers "Name it" (Alt+D): that names the
@@ -9489,6 +9763,32 @@ The Review queue screen lists unsorted items, documents with open questions, and
 changed nor said to be still right for a while, so the knowledge base stays tidy. "Still right"
 starts that time again *(owner, ticket 56)*.
 
+**What was settled when it was built** *(calls, ticket 61)*:
+
+- **Each thing is there once,** for the first reason that it has: unsorted, then open questions, then not
+  looked at. Unsorted are the rows of the Inbox. Only what is active is there, and only the level's own.
+- **An open question** is an unticked line under a heading "Open questions", in a document of any kind, of
+  the draft where there is one. One in a daily log that the next day's log has too is left out, as it was
+  carried there. Ticking it in the list makes a version of the document, and is meant for the question
+  itself: one that was changed meanwhile is refused, and no other is ticked in its place.
+- **Not looked at** are documents (no daily logs and no weekly reviews, as their time is over), library files, queries and pipelines whose last change and
+  last "Still right" are both older than `DocsConfig.stale_after_days`, 90, the longest first. Tables,
+  runs and tasks have pages of their own that say how they are. Opening one doesn't count and leaves no run.
+- **"Still right" changes nothing of the thing:** no version, no other `updated_at`, no baseline, and it moves
+  no initiative. The day is kept beside it in the `docs` catalog. *(A: a field on every artifact, which all
+  modules would have to keep. B, taken.)*
+- **Every act has an Undo,** and none asks, but for the archiving of a query that a pipeline or a contract runs.
+- **At most 50 of each reason show,** with how many there are: with 5,000 things in a level the list is read
+  in about 0.2 s once the texts were read (1 s the first time after a start).
+- **The arrows walk all three groups as one list.** Space does what puts the row in order: it opens the form
+  of a capture, says of an old thing that it is still right, and goes to the first question, where Space ticks
+  and goes on to the next, and Esc goes back to the row. Del archives, and Alt+S files a capture whose form is
+  open; the board had E and Ctrl+Enter for these, which mean something else on every other screen.
+- **Alt+Enter shows the row's page beside the list and leaves the focus in the list** *(owner, ticket 113's
+  review)*. The arrows then show the next one there, once the row has the focus for a quarter of a second, for
+  as long as that side has what the list put there. No answer of that page moves the focus or the row.
+- **An archived tenant** shows all of it, and each button says why it does nothing.
+
 ## Design space *(owner)*
 
 - **A design is a document of kind design,** made from a template: system, data pipeline,
@@ -9576,9 +9876,16 @@ starts that time again *(owner, ticket 56)*.
   - **Titles may repeat.** A task is named by its id, by `@last`, or by its title where one task
     has it, or one of those still to do; else `TASK_AMBIGUOUS` lists the ids. Its title, tags and
     links are its artifact's; the rest is a row of `WorkCatalog`.
-  - **Days** are the owner's: today is the day at the computer, in its time zone. A task is late
-    from the day after it was due. Lists show what is to do first, by due date (none goes last)
-    and then priority; after it what is closed, the last closed first.
+  - **Days** are the owner's: today is the day at the computer, in its time zone. Lists show what is
+    to do first, by due date (none goes last) and then priority; after it what is closed, the last
+    closed first.
+  - **Late and to chase are one rule, in `work`** (`lateness.py`) *(call, 2026-12-27)*. A task is late
+    from the day after it was due while it is its owner's to do. One that waits for somebody is never
+    late, as somebody else has it: it is to chase, from its day on. A subtask with a day of its own can
+    be either. Every list and count of the server takes `late` and `to_chase` from there. A page says
+    them by the same rule and its own day, as midnight comes while it is open (`kindOf` in `tasks.ts`; a
+    test holds the two together). `work list --due late` lists what `work counts` counts as late; `--due
+    overdue` lists all whose day has passed, also those that wait.
   - **A repeating task that is set `done`** makes the next one in the same write, once however
     often it is set done. That one is due on the rule's first day after both the day this one was
     due and today, so what was left for three weeks comes back once. It takes along the title,
@@ -9594,11 +9901,12 @@ starts that time again *(owner, ticket 56)*.
     Neither does once anything was done to a task that would go, or to its subtasks, by
     whichever door: a title, a date, a tag, a link either way, a pin (`CHANGED_SINCE`; the module
     asks `artifacts.marks`). The console's Undo asks the module that made the change.
-  - **A change in two catalogs.** A title is the artifact's and the rest is the row's, so the work
-    catalog keeps what a change is about to do in artifacts' (`begun`), and the transaction that
-    writes its rows ends that record. One that fails, or that Ctrl-C ends, takes itself back
-    unless its rows are written by then. After a kill `work.doctor --repair` does that, and ends an
-    undo that stopped: the tasks are as before the change or as after it, never both.
+  - **A change in two catalogs.** A title is the artifact's and the rest is the row's, so the
+    work catalog keeps what a change is about to do in artifacts' (`begun`, in
+    `toft.core.undo_store` as the schedule's is), and the transaction that writes its rows ends
+    that record. One that fails, or that Ctrl-C ends, takes itself back unless its rows are
+    written by then. After a kill `work.doctor --repair` does that, and ends an undo that
+    stopped: the tasks are as before the change or as after it, never both.
   - **Subtasks** are tasks with a `parent`. A task with open ones may be set done: the answer says
     how many are left. One can be moved to another task or made a task of its own
     (`--parent none`); a task that has subtasks can't become one.
@@ -9629,8 +9937,7 @@ starts that time again *(owner, ticket 56)*.
   - **A repeating task that gets a day with others** goes to its rule's first day from then on, and
     the days passed over use a `COUNT` up, as when it is done late. When its rule ends before, it is
     left and told. Alone (`work.update`) it takes any day, and its rule stays.
-  - One that is done or dropped takes no day and no priority. **"All late to"** takes what was due
-    before today at this computer and is to do, but not what waits on others.
+  - One that is done or dropped takes no day and no priority. **"All late to"** takes what is late.
 - **An initiative** is a piece of work with a goal (a migration, a report series): a goal,
   status, dates and level. Its page gathers the tasks, documents, designs, projects, lake
   tables and runs linked to it. No milestones, timelines or risk registers in v1. "Project"
@@ -9698,6 +10005,177 @@ starts that time again *(owner, ticket 56)*.
   ticket 56)*, and says what it left out and why.
 - **Free hours** are the gaps of an hour or more between entries, Monday to Friday from 09:00 to
   17:00; a config field changes the days and hours *(owner, ticket 56)*.
+- **Settled when the schedule was built** *(calls, ticket 65)*:
+  - **An entry keeps the time of day, by the clock of a time zone,** and its length in real minutes:
+    `2026-12-24T14:30`, `Europe/Oslo`, 45. A moment alone would put a weekly meeting an hour off after
+    each change of the clocks, and a time alone would move with the computer that travels. One of whole
+    days is a date and a number of days, with no zone. It is made by this computer's zone, and shown by
+    the zone the computer has when it is read. A series repeats by its own zone's clock: `clock` gives
+    it another, and the answers and the page then say which.
+  - **Where the clocks change,** nothing is guessed in silence. A time that the night has not got is
+    refused when it is typed for that day; a series that falls on it is an hour later on that day alone,
+    with a note, where iCalendar would leave the day out. Of a time that comes twice it is the first,
+    with a note. A length is real time, so an entry over such a night ends an hour earlier or later by
+    the clock, and the form, the week and the answer say so.
+  - **A series is one row and a rule, worked out for the days that are asked for.** Its last day is
+    worked out once, when the rule is kept, so no week counts from the start. A list covers at most 366
+    days.
+  - **One changed day is a row of its own,** by its date in the series: the time, title, kind and text
+    that differ, each empty while it is as the series has it, or that the day is gone. It always shows,
+    also when the rule falls on that date no more or has ended before it: an entry that somebody put
+    somewhere is never lost by a change elsewhere. A day with a time of its own stays where it is. It
+    keeps its kind too, and one with a kind of its own keeps its time, where the series becomes a
+    deadline, which has no length, or is one no more, and where whole days get a time. The answer names
+    each day that stays so, and after a new rule each one to come that was taken out (`stays`).
+  - **The day that every one is changed from goes along,** also when it was changed by itself *(call,
+    ticket 65)*. This week's meeting is at 15:00 in the place of 14:30; put on Friday "for every one", it
+    is on Friday at 15:00, and all the others on Fridays at 14:30. What every one gets it gets too: a
+    new time, a length, a kind, a title. It stayed on its Thursday, and the answer named a Friday on which
+    nothing was. The answer (`when`) is always of a day that is there: that one, else the next one that
+    is as they all are now, never one that was taken out.
+  - **A new day for every one takes all of them as far,** and the rule and its end with them: Thursdays
+    put on a Friday are Fridays. In a month the typed day is the one of each month from then on: the
+    31st put on the 28th is each 28th. Where nobody typed a day and another clock makes the move, or
+    that day or the first one is none of the rule's, each goes exactly as many days: two at night on the
+    1st here is the evening of each month's last day in New York, and not of its 31st. When no rule of
+    toft's has those days the change is refused, as some would be lost; with a new rule beside it, it is
+    made. A rule on a day that not every month has (each 31st) says so, in the answer and in the form.
+    Without `--on` the new day is counted from the day of the series, by its rule, that is on it or last
+    before it, or from the next one when that is over, whatever became of that one day by itself: `fri`
+    takes Thursdays one day on, and `thu` is no move, on a Thursday too, when it is a week ahead. The
+    answer and the form say from which day it counted (`Thu 24 Dec, and every one, 1 day on`). Counted
+    from the first day of the series, weeks of meetings at its beginning were lost, and nobody was told.
+  - **Which one is always said** *(owner, ticket 56)*: `--on DAY` or `--every`. A call that says neither
+    of a series is refused (`ENTRY_REPEATS`). `on` is a day as it is shown here, or that day's exact
+    name, its date and time in the series (`2026-12-24T14:30`), for a day that two of it are on; of
+    whole days its date alone.
+  - **Two that change one entry:** a change says which state of it was seen (`seen`), and is refused
+    when it is another by now (`ENTRY_CHANGED`). The form keeps what was typed, and shows the rest as it
+    is now.
+  - **Removing archives it:** its artifact, so its links and its notes stay, and `toft artifacts
+    set-status ID active` brings it back, as it does a task. There is no trash. One day of a series is
+    kept as gone, and `toft schedule put-back` brings that back.
+  - **Undo** takes back one change whole, for an hour, by the rules of ticket 118: an entry with all its
+    changed days, or a whole import. It is refused, with nothing changed, when the same thing was
+    changed again since, or when anything was done to an entry that it would take away
+    (`CHANGED_SINCE`). Notes that were just made are taken back by the console, as a day's log is: the
+    document goes to the trash.
+  - **Two catalogs.** An entry's title and its being removed are its artifact's, all else is in
+    `schedule.sqlite`. What a change is about to do in the first is written down in the second before it
+    does it (`begun`, in `toft.core.undo_store`), so what a kill stopped halfway is known, and
+    `schedule.doctor --repair` ends it or takes it back. An entry of the same title that is just being
+    made looks the same for a moment, so repair leaves what is younger than a minute to the next one. A
+    change is made once its rows are written: what can't be done after that, as another program holds a
+    catalog, is a warning, never a failure. An import registers all its entries in one transaction
+    (`artifacts.register_all`, hidden): 3,000 events took 67 s one after another, and take 2 s.
+  - **What can't be read is never put at a time that may be wrong.** A damaged rule, or a zone that this
+    computer has not got: the entry is left out of the lists with a warning, and the doctor names it. A
+    computer that says no time zone gets `ZONE_UNKNOWN`, and no guess. The zone is read anew at each
+    call, as a console stays open while its owner travels. Linux and macOS read their own once for each
+    program, so toft asks for it again (`time.tzset`). When the name there is no zone of IANA's, or not
+    the one the clock goes by, toft takes a zone with the clock's time: always the same one, and one
+    that many people live in first.
+  - **Joining a meeting.** The first web address in an entry's text is the one it is joined at, `http`
+    and `https` alone. It is shown whole, its host in the letters that a browser asks for, so none looks
+    like another, and the browser opens it when it is pressed: toft asks no address for anything. A
+    host that Python reads as another one than browsers do (`ß` as `ss`) is no address to join at. A
+    text and its addresses are held to the same test for secrets as everywhere, a token in a path too.
+    Two things are let through by their form, as the address is of no use without them: a meeting's
+    password (`?pwd=`, `?passcode=`, `?p=`), unless that looks like a token itself, and the name of a
+    meeting in Teams' classic address (`/l/meetup-join/19:meeting_...@thread.v2/`), which looks like a
+    login. Meet, Webex and Teams' new address need nothing let through. The text is in no run history.
+  - **Meeting notes** are a document of the kind *meeting notes*, of one day of an entry, titled with
+    both and linked to the entry. The schedule keeps which document it is, so notes with a new title are
+    found, and those of a series go along when it is moved. When it is gone, the next call makes another
+    and says so.
+  - **Tasks that are due** show on their day, and are no entries: they are moved on their own page.
+    **Time is set aside** for one by a time block that is about it and is not over. "Due with no time
+    set aside" lists the tasks of this week and those that are late; not those that wait for someone,
+    nor subtasks. Free hours count the meetings and time blocks of both levels; a deadline takes no
+    time, and an entry of whole days takes its days. **An entry may take no time** (`free`), as a
+    birthday or a holiday: the free hours and "at the same time as" pass over it. It is a tick in the
+    form, `--free` in a terminal, of one day of a series too, and is drawn white. An import takes it
+    from the file: Outlook's own word for it (*Free*, *Working elsewhere*) where there is one, and
+    `TRANSP` else. Most whole days are marked so, and each took its day from the free hours before.
+  - **Personal's entries show in a tenant's week,** to be read, with a tick on the page that hides them.
+    Global asks each level only how many there are this week.
+  - **The plugin's catalog is new**, and no other one gets a new version for it. With 300 entries and 50
+    series without an end, over ten years, a week takes 40 ms, a month 60, and the free hours 30.
+- **A calendar file** *(calls, ticket 65)*:
+  - **toft reads it itself**, with no package. `icalendar` (7.3.3, with `dateutil`) was weighed: it is
+    as fast (3,000 events in 0.9 s both ways), and reads what is right as toft does. But a clock that it
+    does not know becomes a time with no zone, and nothing says so; an event whose repeat rule is on a
+    broken line is on once, which only a list beside it says; and its errors repeat the file's text,
+    which would get into run history. What has to be judged is judged after it in any case: which rules
+    toft has, which zone keeps the clock that a file describes, what is left out and why. So it would
+    save the reading of lines, 140 lines of code of 1,600. It was the second opinion instead: 9,300
+    made-up series, read by toft and by it with `recurring-ical-events`, are on the same days at the
+    same moments.
+  - **A file is read whole or refused.** One that is cut short, or broken between its events, has events
+    that nobody would miss. At most 50 MB (a config field) and 20,000 events. What is wrong in one event
+    leaves out that one.
+  - **No file takes minutes, and none makes others wait.** The clocks that a file describes are read up to
+    200,000 turns in all; what goes by one beyond that is left out with that reason. A clock for each
+    zone that Windows has, turned twice a year from 1601 on as Exchange writes them, takes 170,000. All
+    that a file brings is worked out before the catalog is held, as every other change of the level waits
+    for that: of the 9 s that 20,000 events take, 0.7. The page says that it adds them, and that its
+    reader can go on meanwhile.
+  - **Nothing of it is passed over in silence:** each event is added, here already, or left out with the
+    reason, and the dry run says the same of each as the import does. What had to be read one way or
+    another is in the event's notes.
+  - **An event is known by its `UID`,** and stays as it is here *(owner, ticket 56)*, also when it was
+    changed or removed here. The answer says what the file has otherwise (a time, a day, a title, a
+    text, another address to join it at), and which events it calls off.
+  - **One day of a series that comes by itself** (a mail about a meeting that is moved or cancelled
+    once: the same `UID` with a `RECURRENCE-ID`) is no meeting of its own when that series is here. It
+    is left out, with how the day is in the file and here, and the call that makes the one the other:
+    `toft schedule update ... --on ... --at 13:00`, or `remove ... --on ...` for a cancelled one. A title
+    of the file is in no call. Added beside the series, the meeting stood at both hours. When the
+    series isn't here the day is added by itself, with a note; when the whole calendar comes later, the
+    series is added without that day, and the note says so, with what the file has of it by then. A day
+    is known by its moment, whatever clock a file names it by.
+  - **A rule is taken only when one of toft's has the same days,** whatever it was written as. Every
+    second week, or the second Tuesday, is left out with that reason, never kept as nearly right. A
+    changed or cancelled day of a series is that day's own. A last day given as a time by UTC is read by
+    the series' own clock; for whole days, which have no clock, the day that is taken is named.
+  - **A clock** is this computer's by its name, IANA's or the one Windows gives. When only the file
+    describes it, one event is a moment and is kept as that; a series is kept by a zone that has the
+    same time all through its years, and left out when there is none. A time with no clock is read by
+    the calendar's or this computer's, with a note.
+  - **What it brings is somebody else's text.** Control and direction marks are taken out of it, as they
+    hide a part of it or turn it around; its lines, its tabs and the joiners that letters need stay. A
+    title or a text with a secret in it is left out with a note, no address is opened and nothing
+    attached is fetched. Why something is left out is said in words, never in those of the file
+    (`BYSETPOS`).
+    Alarms and guests are not kept, and the answer says how many there were. The page sends the file
+    itself, and toft keeps none of it.
+- **The page** *(calls, ticket 65; the approved board of ticket 56)*:
+  - **The week** has a column a day, by hours from 08 to 18 and as far as something is on, with whole
+    days and what is due above. Entries at one time stand side by side, never over each other; a day
+    with many is drawn wider and the week scrolls in its card, so no word breaks in the middle in a
+    narrow window. **The month** has the first four of a day, and entries of several days as bars. The
+    address says the week, the month or the entry, so each can be a link, a tab or a bookmark.
+  - **Moving with the keys** *(owner, ticket 56)*: Space picks an entry up, the arrows move it a quarter
+    of an hour or a day, Shift and an arrow makes it longer, Space or Enter sets it down and Esc puts it
+    back. The mouse does the same. A series asks "only that day" (Enter) or "every one" (Alt+Y), and
+    every change leaves its Undo.
+  - **The form says what it understood.** The server reads the day, the time, the length and the rule
+    while they are typed, with the operation that no run records (`schedule.read`), so the page has no
+    reading of its own that could differ. It says when that is, what is on at the same time, the next
+    days of a series and which days stay as they are. What is typed is a draft by the rules of ticket
+    119.
+  - **Beside this week and the next ones** stand the free hours, one press from a time block, and the
+    tasks with no time set aside, with "Find an hour"; the next one has the focus once a task has its
+    hour, and "New entry…" after the last. The line at the top says what is on now and next,
+    with Join and Notes.
+  - **Its own keys:** Alt+S imports a file, Alt+C joins the meeting that is next, Alt+E opens its notes;
+    the week has them for the entry that has the focus. Not Alt+I, which Edge keeps.
+  - **Today** has a card of the day's entries, by the hour, with what is over, on now and next, as the
+    server says it, and Join on each: its key is that of the entry with the focus, as `Alt+C` cancels the
+    running job that has it. `toft today` prints the same, with the address of what is on now and of what
+    is next in full. The tasks that are due stand in their own part, and when they can't be read the
+    schedule is whole without them. A day of which an entry could not be read says so, and never that
+    nothing is on. Of a long day the card leaves out what is over first.
 
 ### Capture, the inbox and the day
 
@@ -9709,10 +10187,197 @@ starts that time again *(owner, ticket 56)*.
   to the end of today's Log section with the time in front, and there is nothing to sort.
 - **Inbox:** what was captured and not yet sorted. Sorting gives an item a kind, links or an
   initiative, or deletes it, one at a time or in bulk.
-- **Today:** today's schedule, tasks due or carried over, today's daily log, running jobs and
-  recent failures.
+- **Settled when capture was built** *(calls, ticket 59)*:
+  - **Where it lives.** Three ways were weighed, and A and C measured. **(A, chosen)** a plugin,
+    `inbox`, asks `docs` and `work` for what a capture is. (B) one operation in `artifacts` would be
+    in every install, but turns the layers round: a managing module would call plugins. (C) no
+    operation of its own: each caller picks `docs.new` or `work.add`. That saves a call, but what a
+    text is, the warning and the Undo would stand in the CLI, the console and a script each. The price
+    of A is that call: a note takes 112 ms against 67, a task 76 against 58 (medians, one computer),
+    and 160 that wait are listed in 78 ms. Nobody waits for that.
+  - **It is what it is from the first write.** The module that owns the thing makes it, with
+    `unsorted` in the same row of the same change. So a kill leaves all of the capture or none of it,
+    or a half that `docs.doctor` or `work.doctor` finds as it always did; nothing is ever there
+    without its mark. The plugin's own catalog holds its Undo and the words of `once`.
+  - **No text is refused for its shape.** The first line is the title. What is too long for one is cut
+    at a word with `…`, and marks that no title may begin with are left out; the text then keeps the
+    whole of it. A document with a title that is taken gets a number, `(2)`; tasks may repeat. What is
+    refused is a password, in a title or an address, as everywhere, and an archived level; the text
+    stays in the box then.
+  - **Where it goes.** To the level that one is in, said in the box's title and in the notice. The box
+    keeps the level it was opened in when the page changes under it. In a terminal with neither
+    `--tenant` nor one tenant to go by it is refused (`TENANT_REQUIRED`), never guessed.
+  - **A link is kept as it was typed,** the address as its title, without `https://`. toft reads no
+    page: the first mockup's "page title and text are kept" is not built.
+  - **What it is about** is a link `related_to`. The capture comes first: when the thing is gone, or
+    can't be linked, it is kept with a warning (`NOT_LINKED`).
+- **The box** *(calls, ticket 59)*:
+  - **What is typed outlives the box.** It is a draft of its level, by the rules of ticket 119: Esc, a
+    click beside it, a refused save, a reload, another page and a console that ended keep it, and the
+    box begins with it the next time and says so. "Make a task" has a draft of its own for each thing,
+    so no thought is mixed into it. Files are in the page's memory alone, so the browser asks before a
+    tab that has some is closed. After an Undo the text is in the box again. It is not kept as a line
+    that is typed and not sent yet, in the page's memory: that is gone with a reload or a closed tab.
+    The box opens before the server says what was left in it, so every letter is in it; when another
+    text was left there, both show. After it closes, typing goes on where the cursor was.
+  - **While it is saved** the box shows it, not to be changed, and closes once it is there; Esc closes it
+    before, and it goes on. With "Keep it open" it leaves the box at once, so that the next thought can
+    be typed. Until toft has said that it is captured, what was sent is a draft of its own; they go one
+    after the other. One that got no answer is sent again by the same word (`once`) and is there once.
+    One that is refused comes back into the box, or stands below it while something else is typed.
+    After Ctrl+Enter a second one does nothing to the page under the box until the keys were let go and
+    half a second has passed.
+  - **The kind follows the text until one is picked:** an address alone is a link, a picture or a file
+    that is pasted is a file, all else a note. The box says what it took it for, and one key takes
+    that back. A picture that was pasted is named after its time (`2026-12-26 14.32.png`). One file at
+    a time, up to the Library's own limit; one that the Library has already is not kept twice, and the
+    notice says so.
+  - **Over a run, a table, a query, a document, a design or a file** it is about that: "About: this run",
+    ticked; Alt+B takes it off. What was begun over another page stays about that one, by its name.
+    "Make a task" on these pages opens the same box, and says what to look at when the run failed; a
+    design and a file have it under **More**, without the key.
+  - An archived tenant has no box; a notice says why. At Global it is Personal's, and says so. "Keep
+    it open for the next one" (Alt+K) holds while the page is open.
+- **Sorting** *(calls, ticket 59)*:
+  - **A suggestion** is made by rules, on this computer, from the kind and the first line; the
+    plugin's README lists them. The row says what and why. An initiative that the line names whole is
+    suggested with it. A row with none says "No suggestion", and nothing is filed by one that was not
+    pressed for. "Sort all by their suggestions" takes the first 100.
+  - **A note that is filed as a task** is a new task, with an id of its own. Its title is read as a
+    task's line is, and a day in it as it was meant on the day of the capture; its text, tags and the
+    links the owner made go along, and the note goes to the trash.
+  - **The card fills in the title, the day and the tags** of the one that is sorted, with what the
+    capture says; what its reader changes there is filed as it is said, and the rest is read as ever.
+    The day is a task's, so it shows once the kind is task. A task and a file have only their tags
+    there: their own pages change the rest. Of several at once none of the three can be said.
+  - **Picking is all there is:** an initiative or a link that is picked in its field is filed with it.
+    A name that is typed while none is picked is said, and nothing is filed before that.
+  - **One change, one Undo,** also for a hundred. What can't be filed as was asked is left in the
+    Inbox and told, and the others go through; a call of one alone is refused. `dry_run` says the same
+    of each. Undo is there for an hour and gives links, tags
+    and the mark back. It is all or nothing: every step is asked for before the first is taken back,
+    and one that can't be refuses it whole (`CHANGED_SINCE`). When another program gets in between all
+    the same, `UNDONE_IN_PART` says how many are back, and the same Undo takes back the rest.
+  - **Deleting asks nothing:** Undo is there for an hour, and the trash for 30 days. A task has no
+    trash, so it is dropped.
+  - **The same mark everywhere.** A thing's own page, Tasks and Artifacts say "unsorted", and its page
+    files it as it is, with one press. An initiative that it gets there files it too. A link, a kind
+    or a tag does not: a capture has some from its first moment, so they say nothing about whether its
+    owner is done with it.
+  - **Reading records nothing,** and the menu has no count: an Inbox is no debt. Personal's captures
+    don't stand in a tenant's Inbox, and Global shows how many each level has and none of their text.
+- **A line for the log** *(calls, ticket 59)*, `docs.daily_line`: the day and the time are of one
+  moment of this computer's clock, so a line at midnight has the day its time is of. Today's log is
+  made when there is none. A log whose Log section was renamed or taken out gets a new one at its end.
+  Whoever types in the log meanwhile goes on, as with carried lines, and Undo takes out that line
+  alone, or says that it was changed since. Two lines of one minute stand in the order they came.
+- **Today:** today's schedule, tasks due or carried over, today's daily log, running
+  jobs and recent failures. Beside them stand what waits in the Inbox, the pipelines whose inputs are
+  newer, and the last backup once it is over seven days old. `toft today` prints the same. Settled
+  when Today was built *(calls, ticket 60)*:
+  - **The day never looks clear when it isn't.** Each part is read by itself. One that is slow says that
+    it is asked for, and one that can't be read says why in its place; the other parts stand. "Nothing is
+    due" is said only when that was the answer, and all of it: of a part of which something could not be
+    read, such as Personal's tasks, the page and the terminal say that there may be more, and the command
+    ends with code 5. What a part said before a failure stays, with the time it
+    was so, and is in no count. So does what is older than two of its polls, as on a page that comes back
+    from the background, until the new answer is there; one that comes at once needs no such word. The
+    line under the title names the tasks, failures or jobs that are not known, or not all. A list that is
+    cut says how many there are and where the rest is.
+  - **`day` is a plugin of its own,** as what it shows is six other modules'. It asks them by child
+    dispatch and imports none. `day.show` reads and leaves no run; a terminal asks for all parts in
+    one call, the console for each by itself. A part of a plugin that is not there is named as that.
+  - **Today is this computer's day,** one for all parts, also when midnight falls into the call. A page
+    that is open at midnight asks every part again once one of them has the new day.
+  - **Looking makes nothing.** Today's log is made when its reader opens it, from its template and with
+    the offer of what was left. The text of the log is edited on its own page alone, so no text has two
+    editors; Today adds a line to it and ticks its plan.
+  - **A task that waits** stands here and in Next from the day it was given, as "Chase: the DBA team". The
+    line under the title counts those to chase beside the late.
+    The card of what waits is sorted by that day.
+  - **A tick in the plan** marks the task that the line links to done, in one change with one Undo: both,
+    or neither. What the Undo needs is kept first: when it can't be, nothing is ticked. When the task
+    can't be closed and somebody wrote in the line meanwhile, the line stays ticked and that is told. It
+    closes no other task than the one that the page showed: the page sends the line as it was and the
+    task's id, and a line or a link that changed meanwhile ticks nothing and says so. A line that links to
+    two tasks, or to one of Personal's, is ticked alone, and says so. One whose task's state is not known
+    can't be ticked here. A line that is ticked already is taken back by its Undo, or in the log. Ticks
+    that are pressed one after the other are made so: none is dropped, and a row says that it is on its
+    way. After one, the next line has the focus, as the next task has it.
+  - **A title that several tasks have** *(decision, 2026-12-26)*. Everywhere else a link leads to the one
+    made first. A line of the plan is about what is to do, on Today and in `toft today`: the one that is
+    open; when several are, the line is ticked alone and says how many are called so; when none is, the
+    one that was done last. But one that was done on the log's day is what the line was about once the
+    line is ticked, or when what is left is for a later day. What the line shows, where its link leads
+    and what a tick closes are always the same task.
+  - **A task that repeats** goes to its next day, as anywhere, and its line in the plan stays ticked and
+    shows as done. The line of the next day is about the next one.
+  - **Failures** are those of the last three days, always: also one that was run again well since, which
+    says so. After a longer time away they go back to the visit before it, and the card says of which day that
+    was. Those older ones stay until "Seen", which means the ones that stood there as it was pressed. When
+    there are none, the next visit ends the time away. A visit is the
+    page being opened, come back to or used: never a page that was left open, a poll or `toft today`.
+    When that was and what was seen is in the level's `day` catalog, in no run, and goes with a backup;
+    a level that lost it shows too much, never too little. Those from a time away show beside the last 50,
+    however many are newer: nobody could say "Seen" to them else. What Today itself refused, such as a tick of
+    a line that changed, was told as it was pressed, so it is none.
+  - **A task about a pipeline or a preset** shows how that ran last, and Run opens its form. When the run
+    ended well, its notice asks whether the task is done, also after the page was left. Nothing is
+    ticked by that alone. It goes by what is then: a task that was closed meanwhile is not asked about,
+    the plan is read anew as the answer is yes, and when that is refused the notice says why and asks again.
+  - **One part waits for no other.** Each is answered beside the level's session, by a reader of its own
+    (8 ms more), so a catalog that is locked is waited for by the parts that read it alone. What could not
+    be read, or not all of it, is asked for again after 15 seconds.
+  - **How often it asks:** running jobs every 10 seconds, and every 5 while one runs; the schedule, tasks,
+    log and failures every 30; the Inbox every minute; the pipelines every 5 and the backup every 10
+    minutes, so those two may be that old. Nothing is asked while nobody looks at the page.
+  - **The weekly review that waits** has a card with how many entries of it are left, until it is finished
+    *(calls, ticket 66)*. From Monday that is last week's, unless the level held nothing then; this week's
+    waits from Friday, or as soon as notes are typed for it. One waits at a time, the earlier one first, and
+    finishing this week's ends both: all that is open was decided then. An archived level has none.
+  - **The console opens on Today.** An address that is typed, a reload and Back stay as they are. Global
+    has how many of each every level has, its own tasks alone, and none of their text.
 - **Weekly review:** what got done, what is still open, what was written and what failed.
-  It can be marked finished only once every open item is planned or dropped *(owner)*.
+  It can be marked finished only once every open item is planned or dropped *(owner)*. `toft day week`
+  prints the same, and `toft day week-finish` finishes it. Settled when it was built *(calls, ticket 66)*:
+  - **It is in the `day` plugin,** and reads as Today does: each part by itself, one that can't be read
+    says why, and looking leaves no run. A week is Monday to Sunday by this computer's days, with its ISO
+    number, and a level reviews its own things alone. This week shows first, and any earlier one opens.
+  - **What is still open is as things are now,** whichever week shows: to plan last week and this one is
+    the same work. Every one of them has a row, with nothing cut. A tick, a day for several and a drop are
+    changes of the tasks themselves, each one run with one Undo; a task that changed since its row was
+    drawn is left as it is, and that is told. A task is dropped with its subtasks that are still to do.
+    An archived task is put away: an open one is not to decide, and one that was done is told under Done.
+    A task that only a time block plans stands under Planned with the day of the next one. When the
+    schedule can't say, no task is called planned by it: those are to decide, with a warning that says
+    why, and the refusal of a finish says it too. toft without the schedule has its review.
+    A day for several is for those that are ticked, and a press meant for them never takes others once the
+    ticks went. All of them is a button of its own, which asks first and says how many that is.
+  - **The server says whether all is decided,** as the week is finished, and never the page. A part that
+    can't be read refuses it, and so does one of which something was left out, such as a task of which a half is
+    lost, its title or all but that: nobody knows that it is planned, and one that got done would be missing
+    from the review for good. What is left and its number are of one moment, so no change in another window
+    takes one away from it.
+    The page says "all decided" only when that was the answer now, and all of it.
+  - **Any week up to this one can be finished,** also before it is over, and once. What came after that is
+    on the page and not in the document. The page says so when the week before is not finished.
+  - **The notes** are a draft of the finish, by its week, kept from the first letter. They stand first in
+    the document, and what the week held after them, as text: it reads the same in a year, whatever its
+    tasks and documents are called by then.
+  - **Its document is of kind `review`,** with a template on screen 14 as every kind has. A level's own one
+    decides what a review has: its sections stay in their order with what is written under them, and each
+    list goes under the section of its name (Done, Dropped, Planned, Written, Failed). A list whose section
+    was taken out is left out, and the save of the template says so. Notes are never left out: without
+    their section they stand last. Like a daily log it is of a time that is over: no capture is filed as
+    one, and the Review queue asks about its open questions and never whether it is still right.
+  - **That a week was finished is one row of its own** in the level's `day` catalog, with times and ids and
+    no word of what was in it. So it stays finished when its document is in the trash, deleted for good or
+    restored, and the page says which. Undo, within the hour, takes back both, and has the notes typed
+    again; it does neither once somebody wrote in the document.
+  - **A finish that is refused leaves nothing, and what a killed one left is known by run history,** not by
+    its title and text: a review that the owner brought back for its notes, or promoted, looks the same. The
+    next finish of that week moves it to the trash and says so, when all that ever changed it are finishes
+    that ended without success, and when the new review has its notes. In doubt it stays.
 
 ## Catalogs *(owner)*
 
@@ -9904,8 +10569,11 @@ Writing the tickets raised these questions; the owner accepted each answer.
   for `DocsConfig.stale_after_days` (90). Opening one records nothing, so it does not count.
 - **The weekly review.** An open item is a task not `done` or `dropped`, or an unsorted inbox
   item. It is planned when it has a due date or a schedule entry, or is waiting on a date the
-  owner sets; it is dropped by `dropped` (a task) or by deleting it (an inbox item). Each
-  finished review is kept as a document of kind `review`.
+  owner sets; it is dropped by `dropped` (a task) or by deleting it (an inbox item). A day that has
+  gone by plans nothing, and one that waits with no day is not planned: nothing would ask for it again
+  *(ticket 66)*. The schedule entry is a time block that is about the task and is not over, by the rule of
+  "time is set aside" (`schedule.set_aside`): a meeting about it plans nothing. Each finished review is kept
+  as a document of kind `review`.
 - **Starting a project from a design** is `docs.start_project`, which child-dispatches
   `storage.create`, `artifacts.relink`, `artifacts.set_stage`, `work.create_for` (all the tasks, or
   none) and `storage.context` under one run. Going on and Undo ask `storage.since_made` what the
@@ -9914,8 +10582,8 @@ Writing the tickets raised these questions; the owner accepted each answer.
   the first of them, and going on makes them anew, or `storage.clear_begun` takes them away.
   The kind defaults from the template (system, data pipeline, API: `component`; data model:
   `library`; decision record: the owner picks), and the owner can change it.
-- **`.ics` import** parses with `icalendar`, a pure-Python library in the `schedule` plugin's
-  dependencies (not a driver).
+- **`.ics` import** is read by the `schedule` plugin itself, with no package *(ticket 65; it was to be
+  `icalendar`)*: "A calendar file" under "The schedule" says why.
 - **Runs** keep debox's `runs.gc` and `runs.doctor`; `gc` also prunes run logs older than
   `keep_log_days`.
 - **Use here** is its own ticket (98): copying a personal query, pipeline, preset, template or kit
@@ -9995,9 +10663,10 @@ The owner's decisions are marked *(owner)* where they apply; the hard-to-reverse
   and how a worker runs apart from its kernel's process group on each OS.
 - How the architecture checker recognises a path that is not a scoped path.
 - The `docs` catalog's layout (versions, the FTS5 index), and the idle time that cuts a version.
-- The names of the hidden count operations behind the global view.
 
 Decided during the build (these were left to the builder, and are now settled):
+- **The names of the hidden count operations behind the global view:** `<module>.tally` (see "The
+  global view").
 - **Whether to rename `StorageConfig.max_unpack_bytes`:** it is `max_copy_bytes` (see
   "Settled when it was built (Task 22)").
 - **The framing on stdin and stdout:** see "The worker: running one ticket", "The channel".

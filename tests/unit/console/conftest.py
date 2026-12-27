@@ -69,7 +69,7 @@ def _none(session: FakeSession, **_: Any) -> ExecutionResult:
 
 DOCUMENT = {
     "id": "D1", "title": "A document", "kind": "note", "status": "active", "restore_by": None,
-    "tags": [], "description": None, "fields": {}, "text": "",
+    "tags": [], "description": None, "fields": {}, "own_fields": {}, "text": "",
 }  # fmt: skip
 # what a level with no runs, no profile and no other session answers, and none of the things that a
 # change is of but a document: the console looks at one before and after it changes it
@@ -84,6 +84,7 @@ NOTHING: Mapping[str, Answer] = {
     "runs.ended": {"runs": []},
     "artifacts.saved": {"views": [], "pins": [], "recent": []},
     "backup.list": {"backups": []},
+    "dataset.tables": {"tables": []},
     "docs.show": DOCUMENT,
     "pipeline.uses": {"pipelines": [], "may": [], "contracts": []},
     **dict.fromkeys(
@@ -355,7 +356,7 @@ def start() -> Iterator[Callable[..., Setup]]:
             openers = {
                 "open_session": open_session or open_fake,
                 "open_reader": fields.pop("open_reader", open_session or open_fake),
-                "open_commands": lambda: commands,
+                "open_commands": fields.pop("open_commands", lambda: commands),
             }
             console = Console(
                 **openers,
@@ -388,7 +389,9 @@ def over_own_sessions(
     """A browser in a console over toft's own sessions."""
     openers = {
         "open_session": open_session,
-        "open_reader": fields.pop("open_reader", lambda level: reader(level, None)),
+        "open_reader": fields.pop(
+            "open_reader", lambda level, environment=None: reader(level, environment)
+        ),
         "open_commands": lambda: TenantCommands(opened_by="console"),
     }
     console = Console(

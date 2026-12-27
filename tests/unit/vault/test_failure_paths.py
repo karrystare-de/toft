@@ -11,20 +11,11 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.testing import MemorySecrets, add_profile
 from toft.vault.catalog import VaultCatalog
 
-from .conftest import SECRET, RefusingSecrets, failed, ok, session
+from .conftest import SECRET, RefusingSecrets, failed, ok, session, taken_artifact_name
 
 
 def _profiles_artifacts(s) -> list[dict]:
     return ok(s.dispatch("artifacts.find", type="profile", status="all"))["artifacts"]
-
-
-def _taken_artifact_name(s, name: str) -> None:
-    """Leave an active `profile` artifact named `name` with no profile: the next register of
-    that name is refused."""
-    add_profile(s, name, "echo")
-    ok(s.dispatch("vault.archive", name=name))
-    (art,) = [a for a in _profiles_artifacts(s) if a["name"] == name]
-    ok(s.dispatch("artifacts.set_status", id=art["id"], status="active"))
 
 
 def test_a_failed_write_of_the_artifact_id_undoes_the_row_secret_and_artifact(monkeypatch):
@@ -49,7 +40,7 @@ def test_a_failed_write_of_the_artifact_id_undoes_the_row_secret_and_artifact(mo
 def test_an_undo_that_fails_says_where_the_secret_was_left():
     secrets = RefusingSecrets("delete")
     with session(secrets=secrets) as s:
-        _taken_artifact_name(s, "taken")
+        taken_artifact_name(s, "taken")
         res = s.dispatch("vault.add", name="taken", platform="echo", secret=SECRET)
         assert res.status is Status.FAILED
         ((service, key),) = secrets.entries  # the undo could not delete it

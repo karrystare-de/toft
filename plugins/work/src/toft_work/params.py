@@ -92,6 +92,7 @@ class CreateParams(Params):
         "The initiative it belongs to (toft work initiatives): its name or its id."
     )
     description: str | None = _words(DESCRIPTION_HELP, piped=True)
+    tags: list[str] | None = _words("Its tags (comma-separated, or repeated).")
 
 
 Said = Literal["day", "priority", "tag"]  # what a line's end can say of a task
@@ -125,6 +126,12 @@ class AddParams(Params):
     initiative: str | None = named_initiative(
         "The initiative it belongs to (toft work initiatives): its name or its id."
     )
+    description: str | None = _words("What else there is to say of it.")
+    tags: list[str] | None = _words("Tags beside those in the line (comma-separated, or repeated).")
+    unsorted: bool = field(
+        default=False,
+        metadata={"help": "It waits in the inbox to be sorted.", "internal": True},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -150,6 +157,7 @@ class LineParams(Params):
             "a task has them."
         },
     )
+    read_on: str | None = _words("The day it is read on: fri is the one after that day (today).")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -161,7 +169,8 @@ class ListParams(Params):
     due: str | None = field(
         default=None,
         metadata={
-            "help": "overdue, today, week (today to Sunday), none, a day, or days from..to "
+            "help": "late (its day has passed and it waits for nobody), overdue (one that waits "
+            "too), today, week (today to Sunday), none, a day, or days from..to "
             "(2026-12-01..2026-12-24; either end may be left out). Subtasks are listed too."
         },
     )
@@ -177,11 +186,29 @@ class ListParams(Params):
     )
     closed: str | None = field(
         default=None,
-        metadata={"help": "Of the done and dropped ones, only those of this long: 7d, 12h."},
+        metadata={
+            "help": "Of the done and dropped ones, only those of this long (7d, 12h), or closed on "
+            "a day, or on days from..to (2026-12-14..2026-12-20; either end may be left out)."
+        },
     )
     level: Literal["tenant", "personal"] | None = field(
         default=None,
         metadata={"help": "Only this level's (default: from a tenant, personal's too)."},
+    )
+    ids: list[str] | None = field(
+        default=None,
+        metadata={"help": "Only these, by their whole ids, subtasks too.", "internal": True},
+    )
+    put_away: bool = field(
+        default=False, metadata={"help": "Those that were archived too.", "internal": True}
+    )
+    today: str | None = field(
+        default=None,
+        metadata={
+            "help": "The day that is today (default: this computer's), of a call that began "
+            "before midnight.",
+            "internal": True,
+        },
     )
     limit: int = field(default=LISTED, metadata={"help": f"At most this many (default {LISTED})."})
 
@@ -267,6 +294,17 @@ class UndoParams(Params):
             "positional": True,
             "complete": "run",
         }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class RefusedParams(Params):
+    run_ids: list[str] = field(metadata={"help": "The runs that made the changes."})
+    but: list[str] = field(
+        default_factory=list,
+        metadata={
+            "help": "Links that whoever asks made since, each by its id, and takes away before."
+        },
     )
 
 

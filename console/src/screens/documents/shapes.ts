@@ -28,6 +28,8 @@ export interface Document {
   title: string
   kind: string
   fields: Record<string, string>
+  /** What it has of the fields that the level's own template added; one that is not set is not here. */
+  own_fields: Record<string, string>
   tags: string[]
   description: string | null
   level: string
@@ -44,6 +46,8 @@ export interface Document {
   draft_at: string | null
   /** Goes up with each change of the text. */
   edit: number
+  /** Where its cursor was last; null when nobody opened it yet. */
+  place: { line: number; letter: number } | null
   /** Null when it was asked for `unless_edit`, and is still that one. */
   text: string | null
   /** Whether only names in its links changed since that one: what it links to has another title. */
@@ -67,7 +71,7 @@ export interface Diff {
   diff: string
 }
 export interface KindField { name: string; help: string; choices: string[]; default: string | null }
-export interface Kind { name: string; about: string; fields: KindField[]; template: string }
+export interface Kind { name: string; about: string; fields: KindField[]; template: string; dated: boolean }
 export interface Words {
   kinds: Kind[]
   settings: { version_after_s: number }

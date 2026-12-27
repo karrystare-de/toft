@@ -18,7 +18,17 @@ from toft.testing import act_before, inline_session, tenant_command
 from toft_docs import clock
 from toft_docs.catalog import LIBRARY_IN, DocsCatalog
 
-from .conftest import MODULES, catalog_file, index_before, new, ok, refused, runs, show
+from .conftest import (
+    MODULES,
+    TEMPLATES_KEPT,
+    catalog_file,
+    index_before,
+    new,
+    ok,
+    refused,
+    runs,
+    show,
+)
 from .library import PDF, PNG, SLIDES, files, put, stored
 
 WRITES = [
@@ -225,7 +235,10 @@ def test_an_older_level_gets_its_library_and_keeps_all_it_had(s):
         put(later, "paper.pdf", PDF)
         assert ok(later.dispatch("docs.design_show", doc=design)) == was
     after = kept()
-    assert len(after.pop("library_files")) == 1 and after.pop("starts") == []
+    assert len(after.pop("library_files")) == 1
+    later_ones = ("starts", "places", *TEMPLATES_KEPT)
+    assert [after.pop(name) for name in later_ones] == [[]] * len(later_ones)
+    before["designs"] = [(*one, None) for one in before["designs"]]  # of the built-in template
     assert after == before
 
 

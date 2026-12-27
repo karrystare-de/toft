@@ -30,6 +30,10 @@ uv run toft tenant create acme --display-name "Acme Corp"   # your first tenant,
 uv run toft tenant list
 uv run toft sessions list                   # the open notebook and script sessions
 uv run toft runs list --failed              # what ran, newest first: src/toft/runs/README.md
+uv run toft today                           # tasks due, today's log, what runs and what failed
+uv run toft today --standup                 # done, in progress, waiting and next, as lines to paste
+uv run toft capture "Ask Bo about the lock" # a thought into the Inbox: plugins/inbox/README.md
+uv run toft log "Restarted the slot"        # a line in today's daily log
 uv run toft doctor                          # every module's doctor: each finding with its fix
 uv run toft --json tenant show acme         # the result contract, for scripts
 uv run toft tenant show --help              # every field, with its help
@@ -133,7 +137,7 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
 - CI runs the same lint, checks and tests on Linux and Windows for every pull request
   (on Linux the `sftp` and `ews` integration tests too, whose servers run in the test itself),
   and a `light main` job that installs main with no extras at all and imports every plugin
-  with the drivers refused, and a `console front end` job that checks the console's page
+  with the drivers refused, and a `console front end` check of the console's page
   ([console/README.md](console/README.md)) and that the committed build is its own. For a change that touches only the toolkit, those steps skip
   (`.github/scripts/ci_changes.py` decides); the toolkit's own workflow
   (`.github/workflows/toolkit.yml`) lints, tests and bundles it on Linux and Windows. The
@@ -142,7 +146,9 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
 CI runs the unit tests in parts, each on a runner of its own: twelve for Windows, nine
 for macOS, six for Linux (`test (windows-latest, part 1 of 12)` and so on). The required checks
 `test (ubuntu-latest)`, `test (windows-latest)` and `test (macos-latest)` pass once every part
-of theirs has passed.
+of theirs has passed. CI runs the console's front end in three (`console front end, part 1 of 3`
+and so on), and the check `console front end` passes once those have: `console/shards.ts` deals the
+test files to them ([console/README.md](console/README.md), "The tests in CI").
 
 macOS runs after each merge to main, and on a pull request with the label `macos`, which starts a
 run of its own: GitHub gives an account five macOS runners at once, and every open pull request

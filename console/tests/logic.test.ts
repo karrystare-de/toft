@@ -3,7 +3,7 @@ import { merged } from '../src/list'
 import {
   appended, earlier, endsAt, type Held, litIn, LOG_MAX, startOf, startsAt, textOf,
 } from '../src/screens/runs/log'
-import { folded, holds, marked, wordsOf } from '../src/marks'
+import { bare, folded, holds, marked, wordsOf } from '../src/marks'
 import { visible } from '../src/text'
 import { startedAt } from '../src/time'
 import words from './words.json'
@@ -119,6 +119,7 @@ describe('one rule for finding words, which the server holds to the same table',
     expect(holds(text, wordsOf(typed))).toBe(found)
     expect(found && !!wordsOf(typed).length).toBe(found && marked(text, wordsOf(typed)).some(({ hit }) => hit))
   })
+  it.each(words.bare as [string, string][])('%j without the signs around it is %j', (word, plain) => { expect(bare(word)).toBe(plain) })
   it.each(words.signs as [string, string, boolean][])('%j for %j, signs alone: %s', (text, typed, found) => {
     expect(holds(text, wordsOf(typed))).toBe(found)
   })

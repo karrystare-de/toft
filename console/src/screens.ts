@@ -12,8 +12,10 @@ import DocumentPage from './screens/documents/DocumentPage.vue'
 import KnowledgeAcross from './screens/documents/KnowledgeAcross.vue'
 import KnowledgePage from './screens/documents/KnowledgePage.vue'
 import LastDocument from './screens/documents/LastDocument.vue'
+import { EveryLevelPage } from './screens/global/load'
 import GraphAcross from './screens/graph/GraphAcross.vue'
 import GraphPage from './screens/graph/GraphPage.vue'
+import { CapturePage, InboxAcross, InboxPage } from './screens/inbox/load'
 import { InitiativePage, InitiativesAcross, InitiativesPage } from './screens/initiatives/load'
 import LakesAcross from './screens/lakes/LakesAcross.vue'
 import LakesPage from './screens/lakes/LakesPage.vue'
@@ -28,14 +30,17 @@ import QueriesAcross from './screens/queries/QueriesAcross.vue'
 import QueriesPage from './screens/queries/QueriesPage.vue'
 import QueryPage from './screens/queries/QueryPage.vue'
 import { ScratchPage } from './screens/queries/load'
+import { WeeklyAcross, WeeklyPage } from './screens/weekly/load'
 import PresetPage from './screens/runs/PresetPage.vue'
 import PresetsPage from './screens/runs/PresetsPage.vue'
 import RunPage from './screens/runs/RunPage.vue'
 import RunsPage from './screens/runs/RunsPage.vue'
 import SessionsPage from './screens/runs/SessionsPage.vue'
 import { RuntimePage, RuntimesAcross, RuntimesPage } from './screens/runtimes/load'
+import { ScheduleAcross, SchedulePage } from './screens/schedule/load'
 import SearchAcross from './screens/search/SearchAcross.vue'
 import SearchPage from './screens/search/SearchPage.vue'
+import { ReviewAcross, ReviewPage } from './screens/review/load'
 import BackupsPage from './screens/storage/BackupsPage.vue'
 import DoctorPage from './screens/storage/DoctorPage.vue'
 import ScopePage from './screens/storage/ScopePage.vue'
@@ -46,8 +51,10 @@ import UsagePage from './screens/storage/UsagePage.vue'
 import TaskPage from './screens/tasks/TaskPage.vue'
 import TasksAcross from './screens/tasks/TasksAcross.vue'
 import TasksPage from './screens/tasks/TasksPage.vue'
+import { TemplatePage, TemplatesAcross, TemplatesPage } from './screens/templates/load'
 import TenantPage from './screens/tenants/TenantPage.vue'
 import TenantsPage from './screens/tenants/TenantsPage.vue'
+import { TodayAcross, TodayPage } from './screens/today/load'
 import OperationPage from './screens/tools/OperationPage.vue'
 import ToolsAcross from './screens/tools/ToolsAcross.vue'
 import ToolsPage from './screens/tools/ToolsPage.vue'
@@ -108,6 +115,16 @@ export const RUNS: Screen = {
   ],
 }
 
+const TODAY: Screen = {
+  number: 1,
+  label: 'Today',
+  path: 'today',
+  go: 'T',
+  about: 'What the day holds: tasks, the daily log, and what needs a look.',
+  pages: [{ path: 'today', view: TodayPage, title: 'Today' }],
+  across: TodayAcross,
+}
+
 const SEARCH: Screen = {
   number: 4,
   label: 'Search and commands',
@@ -158,6 +175,20 @@ const INITIATIVES: Screen = {
   across: InitiativesAcross,
 }
 
+const SCHEDULE: Screen = {
+  number: 7,
+  label: 'Schedule',
+  path: 'schedule',
+  go: 'C',
+  also: ['calendar', 'meetings', 'week', 'month'],
+  about: 'The week and the month: meetings, deadlines, time blocks, and the tasks that are due.',
+  pages: [
+    { path: 'schedule', view: SchedulePage, title: 'Schedule' },
+    { path: 'schedule/:id', view: SchedulePage, title: 'Schedule' },
+  ],
+  across: ScheduleAcross,
+}
+
 const LIBRARY: Screen = {
   number: 12,
   label: 'Library',
@@ -169,6 +200,30 @@ const LIBRARY: Screen = {
     { path: 'library/:id', view: FilePage, title: 'Library file' },
   ],
   across: LibraryAcross,
+}
+
+const TEMPLATES: Screen = {
+  number: 14,
+  label: 'Templates',
+  path: 'templates',
+  go: 'M',
+  about: 'What a new document of each kind starts from.',
+  pages: [
+    { path: 'templates', view: TemplatesPage, title: 'Templates' },
+    { path: 'templates/:name', view: TemplatePage, title: 'Template' },
+  ],
+  across: TemplatesAcross,
+}
+
+const REVIEW: Screen = {
+  number: 15,
+  label: 'Review queue',
+  path: 'review-queue',
+  go: 'X',
+  about: 'What to sort, to answer or to read again.',
+  also: ['cross them off'],
+  pages: [{ path: 'review-queue', view: ReviewPage, title: 'Review queue' }],
+  across: ReviewAcross,
 }
 
 const ARTIFACTS: Screen = {
@@ -360,21 +415,36 @@ export const STORAGE: Screen = {
   across: StorageAcross,
 }
 
-export const GLOBAL: Screen = later(
-  34, 'Global schedule and metrics', 'global', '0',
-  'The schedule of every level together, tenants as busy only, and their counts.',
-)
+export const GLOBAL: Screen = {
+  number: 34,
+  label: 'Global schedule and metrics',
+  path: 'global',
+  go: '0',
+  about: 'Every level side by side in counts, sizes and times, and nothing of what is in a tenant.',
+  pages: [{ path: 'global', view: EveryLevelPage, title: 'Global' }],
+}
 
 export const GROUPS: Group[] = [
   {
     name: 'Home',
     open: false,
     screens: [
-      later(1, 'Today', 'today', 'T', 'What the day holds: schedule, tasks, and what needs a look.'),
-      later(2, 'Inbox', 'inbox', 'I', 'What was captured, to be sorted.'),
-      later(3, 'Quick capture', 'capture', undefined, 'Keep a thought, a task or a link from anywhere.'),
+      TODAY,
+      {
+        number: 2, label: 'Inbox', path: 'inbox', go: 'I', about: 'What was captured, to be sorted.',
+        pages: [{ path: 'inbox', view: InboxPage, title: 'Inbox' }], across: InboxAcross,
+      },
+      {
+        number: 3, label: 'Quick capture', path: 'capture', about: 'Keep a thought, a task or a link from anywhere.',
+        pages: [{ path: 'capture', view: CapturePage, title: 'Quick capture' }], across: CapturePage,
+      },
       SEARCH,
-      later(5, 'Weekly review', 'review', 'W', 'Go through the week that was, and plan the next.'),
+      {
+        number: 5, label: 'Weekly review', path: 'review', go: 'W',
+        about: 'Go through the week that was, and plan or drop what is still open.',
+        pages: [{ path: 'review', view: WeeklyPage, title: 'Weekly review' }, { path: 'review/:week', view: WeeklyPage, title: 'Weekly review' }],
+        across: WeeklyAcross,
+      },
     ],
   },
   {
@@ -382,7 +452,7 @@ export const GROUPS: Group[] = [
     open: false,
     screens: [
       TASKS,
-      later(7, 'Schedule', 'schedule', 'C', 'The week and the month, and their entries.'),
+      SCHEDULE,
       INITIATIVES,
     ],
   },
@@ -395,8 +465,8 @@ export const GROUPS: Group[] = [
       DAILY,
       LIBRARY,
       GRAPH,
-      later(14, 'Templates', 'templates', 'M', 'What a new document of each kind starts from.'),
-      { ...later(15, 'Review queue', 'review-queue', 'X', 'Documents to sort, finish or read again.'), also: ['cross them off'] },
+      TEMPLATES,
+      REVIEW,
     ],
   },
   {
@@ -476,8 +546,8 @@ export const GROUPS: Group[] = [
   },
 ]
 
-/** The screen the console opens on, until Today is built. */
-export const FIRST = RUNS
+/** The screen that the console opens on. */
+export const FIRST = TODAY
 
 export const SCREENS: readonly Screen[] = [...GROUPS.flatMap((g) => g.screens), GLOBAL]
 

@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from toft.contracts import Issue
+from toft.core.ages import stamp
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
@@ -35,6 +36,7 @@ from toft.core.paths import write_atomic
 from toft.core.scoped_paths import ScopedPath, relative_parts
 from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
+from toft.dispatch import Where, Whereabouts
 from toft.storage import temp_folders
 from toft.storage.catalog import ScopeRow, StorageCatalog, TrashKind, TrashRow, now
 from toft.storage.scopes import (
@@ -753,6 +755,19 @@ def _restored_by(row: TrashRow, was: Mapping[str, Any]) -> str | None:
 def holds_scope(cat: StorageCatalog, scope_id: str) -> bool:
     """Whether the whole scope with that id is in the trash."""
     return any(r.kind == TrashKind.SCOPE and _scope_id(r) == scope_id for r in cat.trash_items())
+
+
+def whereabouts(cat: StorageCatalog, scope_id: str, keeps: timedelta) -> Whereabouts:
+    """Where the scope with that id is, in a trash that keeps things for `keeps`."""
+    if cat.scope_with_id(scope_id) is not None:
+        return Whereabouts(Where.THERE)
+    for row in cat.trash_items():
+        if row.kind == TrashKind.SCOPE and _scope_id(row) == scope_id:
+            until = stamp(datetime.fromisoformat(row.deleted_at) + keeps)
+            back = _restored_by(row, json.loads(row.snapshot or "{}"))
+            restore = None if back is None else f"toft {back} restore {row.id}"
+            return Whereabouts(Where.TRASH, until, restore)
+    return Whereabouts(Where.GONE)
 
 
 def _scope_id(row: TrashRow) -> str | None:

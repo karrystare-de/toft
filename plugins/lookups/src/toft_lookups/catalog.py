@@ -222,4 +222,5 @@ class LookupCatalog(IndexedCatalog):
             f" WHERE {SEARCH} MATCH ? ORDER BY as_typed DESC, {_RANK}, l.name LIMIT ?",
             (*asked, query, limit),
         )
-        return [SearchHit(as_typed=bool(r.pop("as_typed")), row=LookupRow.read(**r)) for r in found]
+        hits = [SearchHit(as_typed=bool(r.pop("as_typed")), row=LookupRow.read(**r)) for r in found]
+        return self.sure(hits, typed)

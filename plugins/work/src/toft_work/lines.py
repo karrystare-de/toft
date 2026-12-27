@@ -25,14 +25,14 @@ from collections.abc import Collection, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date
 
-from toft.core.days import day_at_end
+from toft.core.days import day_at_end, parse_day
 from toft.core.descriptions import checked_tags
 from toft.core.errors import HandlerError
 from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkRead
 from toft_work.catalog import PRIORITIES
-from toft_work.params import LineParams, Said
+from toft_work.params import AddParams, LineParams, Said
 
 # what a word after it belongs to
 _BEFORE = frozenset({
@@ -108,6 +108,13 @@ def read_line(
     )
 
 
+def read_on(p: AddParams | LineParams) -> date:
+    """The day that the line is read on: it means the same after midnight as it did when it was
+    shown."""
+    today = clock.today()
+    return parse_day(p.read_on, "read_on", today) if p.read_on else today
+
+
 def lines_after(line: str) -> int:
     """How many lines with words come after the first one, which alone is read."""
     return sum(1 for one in line.strip().split("\n")[1:] if one.strip())
@@ -173,7 +180,7 @@ class ReadLine(WorkRead):
 
     def on_handle(self, request: Request[LineParams]) -> Outcome:
         p = request.params
-        today = clock.today()
+        today = read_on(p)
         line = read_line(p.line, today, p.keep, p.leave)
         day, priority = line.of("day"), line.of("priority")
         report = {

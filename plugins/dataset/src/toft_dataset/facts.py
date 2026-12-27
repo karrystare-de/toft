@@ -8,7 +8,8 @@ only a table that is another than the caller's `mark` for it, stops after `LOOKS
 is `left` to ask for, and gives a table it can't tell of its own error: one bad table is no
 reason to know nothing of the others. `dataset.newest` tells of the versions alone, which one
 look into a log says, so it answers for every table at once. `dataset.contracts` tells which tables
-look at others, from the catalog alone."""
+look at others, from the catalog alone. `dataset.columns` tells of the columns alone, with their
+types, a part at a time as `dataset.facts` does: what finds a table by a column asks it."""
 
 from __future__ import annotations
 
@@ -34,7 +35,7 @@ from toft_dataset.catalog import (
 )
 from toft_dataset.handlers import DatasetHandler, Reading, delta_engine
 from toft_dataset.manage import active_artifacts
-from toft_dataset.params import ContractsParams, FactsParams, NewestParams
+from toft_dataset.params import ColumnsParams, ContractsParams, FactsParams, NewestParams
 from toft_dataset.rulesets import named_tables
 
 LOOKS_S = 0.3  # how long a call goes on opening tables, one at least
@@ -52,14 +53,7 @@ class Facts(DatasetHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: FactsParams = request.params
-        if p.marks and len(p.marks) != len(p.tables):
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_PARAMS",
-                f"{len(p.marks)} marks were given for {len(p.tables)} tables",
-                "Give one for each table, in the same order: an empty one for a table you know "
-                "nothing of, or no marks at all.",
-            )
+        marks = _marks(p.tables, p.marks)
         lakes = _Lakes(Reading(self.context))
         artifacts = active_artifacts(Reading(self.context))
         catalog = DatasetCatalog.existing(self.context.tenant)
@@ -68,7 +62,7 @@ class Facts(DatasetHandler):
         try:
             if catalog is not None:
                 catalog.open()
-            for table, mark in zip(p.tables, p.marks or [""] * len(p.tables), strict=True):
+            for table, mark in zip(p.tables, marks, strict=True):
                 told.append(_told(_Beside(lakes, artifacts, catalog), table, mark, p.compare))
                 if time.monotonic() >= until:
                     break
@@ -76,6 +70,19 @@ class Facts(DatasetHandler):
             if catalog is not None:
                 catalog.close()
         return Outcome(report={"tables": told, "left": p.tables[len(told) :]})
+
+
+def _marks(tables: Sequence[str], marks: Sequence[str]) -> Sequence[str]:
+    """The mark that the caller has of each table; an empty one when it gave none."""
+    if marks and len(marks) != len(tables):
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            f"{len(marks)} marks were given for {len(tables)} tables",
+            "Give one for each table, in the same order: an empty one for a table you know "
+            "nothing of, or no marks at all.",
+        )
+    return marks or [""] * len(tables)
 
 
 class _Lakes:
@@ -155,6 +162,55 @@ def _facts(facts: Mapping[str, Any], entry: Entry) -> dict[str, Any]:
         "more_columns": max(0, len(names) - COLUMNS),
         "note": note,
         "contract": entry.told(facts),
+    }
+
+
+class Columns(DatasetHandler):
+    """Tell of lake tables their columns with their types, a part at a time.
+
+    Its `mark` is of the table's log alone, which one look into the log's folder says."""
+
+    name = "dataset.columns"
+    params_cls = ColumnsParams
+    reads_only = True
+    hidden = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: ColumnsParams = request.params
+        marks, lakes = _marks(p.tables, p.marks), _Lakes(Reading(self.context))
+        told: list[dict[str, Any]] = []
+        until = time.monotonic() + LOOKS_S
+        for table, mark in zip(p.tables, marks, strict=True):
+            told.append(_columns(lakes, table, mark))
+            if time.monotonic() >= until:
+                break
+        return Outcome(report={"tables": told, "left": p.tables[len(told) :]})
+
+
+def _columns(lakes: _Lakes, table: str, mark: str) -> dict[str, Any]:
+    found = None
+    try:
+        ref = refs.parse_table(table)
+        refs.no_version(ref, "a list tells of a table as it is now")
+        found = lakes.table(ref)
+        now = delta_engine().stamp(found)
+        if mark and mark == now:
+            return {"table": table, "mark": now, "same": True}
+        refs.refuse_link(found.path, ref.name)
+        columns = delta_engine().typed_columns(found)
+        said = [[name[:NAME_CHARS], type_[:NAME_CHARS]] for name, type_ in columns[:COLUMNS]]
+        return {"table": table, "mark": now, "columns": said, "problem": None}
+    except HandlerError as exc:
+        error = exc
+    except Exception as exc:  # a boundary: it is this table's alone, and is told by its type
+        if found is None:
+            raise
+        error = delta_engine().damage.why_unopened(found, exc)
+    return {
+        "table": table,
+        "mark": "",
+        "columns": [],
+        "problem": Issue.from_error(error).to_dict(),
     }
 
 
@@ -258,4 +314,4 @@ def _is_there(lakes: _Lakes, ref: refs.TableRef) -> bool:
         return False
 
 
-HANDLERS: tuple[type[Handler], ...] = (Facts, Newest, Contracts)
+HANDLERS: tuple[type[Handler], ...] = (Facts, Columns, Newest, Contracts)

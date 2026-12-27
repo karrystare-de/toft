@@ -2,7 +2,7 @@
 // and a change of several at once. The page's clock says Tuesday 22 December 2026.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { longDay, monday, monthDay, monthsOf, near, plus, shortDay, stripDay, wholeDay } from '../src/days'
-import { dueText, type DueSet, kindOf, partsOf, type PrioritySet, ruleOf, saidOfMany, saidOfOne, saidOfStatus, type Status, type StatusSet, type Task } from '../src/screens/tasks/tasks'
+import { chase, dueText, type DueSet, dueWords, kindOf, partsOf, type PrioritySet, ruleOf, saidOfMany, saidOfOne, saidOfStatus, type Status, type StatusSet, type Task } from '../src/screens/tasks/tasks'
 import { keysNow } from '../src/keys'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled, START } from './page'
@@ -22,13 +22,13 @@ const over = (id: string, status: Status, closed_at: string, more: Partial<Task>
 const SOME = [
   task('late', { due: '2026-12-18', priority: 'high' }), task('today', { due: TODAY, repeats: 'every Tue' }), task('soon', { due: '2026-12-24' }),
   task('sub', { due: '2026-12-21', part_of: 'Task none', parent_id: 'none' }), task('none', { subtasks: 2, subtasks_done: 1, priority: 'low' }),
-  task('doing', { status: 'in_progress', due: '2027-01-04' }), task('waits', { status: 'waiting', due: '2026-12-01', waiting_for: 'the DBA team' }),
+  task('doing', { status: 'in_progress', due: '2027-01-04' }), task('waits', { status: 'waiting', due: '2026-12-30', waiting_for: 'the DBA team' }),
   mine('gift', { due: '2026-12-21' }), over('ended', 'done', '2026-12-21'),
 ]
 const EACH = ['open', 'in_progress', 'waiting', 'done', 'dropped'] as const
 function countsOf(tasks: Task[], more: Partial<Record<Status, number>> = {}) {
   const count = (status: string) => tasks.filter((one) => one.status === status && !one.parent_id).length + (more[status as Status] ?? 0)
-  return { ...Object.fromEntries(EACH.map((status) => [status, count(status)])), late: 0, today: 0 }
+  return { ...Object.fromEntries(EACH.map((status) => [status, count(status)])), late: 0, today: 0, to_chase: 0 }
 }
 const found = (tasks: Task[], more = {}) => ({
   tasks, total: tasks.length, counts: { acme: countsOf(tasks.filter((one) => !one.read_only), more), personal: countsOf(tasks.filter((one) => one.read_only)) },
@@ -93,6 +93,28 @@ describe('days', () => {
       ['late', '1 day late'], ['late', '21 days late'], ['today', 'today'], ['week', 'Sun 27 Dec'], ['later', 'Mon 28 Dec'], ['none', 'no date'], ['', 'Tue 1 Dec'],
     ])
   })
+  it('and one that waits is never late: it is to chase since its day', () => {
+    const of = (due: string | null) => {
+      const waits = { due, status: 'waiting' as const, waiting_for: 'Bo' }
+      return [kindOf(waits, TODAY), dueText(waits, TODAY), dueWords(waits, TODAY), chase(waits, TODAY)]
+    }
+    expect(['2026-12-21', '2026-12-01', TODAY, '2026-12-23', null].map(of)).toEqual([
+      ['chase', 'to chase since yesterday', 'to chase since yesterday', 'Chase: Bo'], ['chase', 'to chase since Tue 1 Dec', 'to chase since Tue 1 Dec', 'Chase: Bo'],
+      ['today', 'today', 'due today', 'Chase: Bo'], ['week', 'tomorrow', 'due tomorrow', ''], ['none', 'no date', 'due no date', ''],
+    ])
+  })
+  it('say late and to chase of the same tasks as the server', () => {
+    type Told = { status: Status; due: string | null; late: boolean; to_chase: boolean; waiting_for?: string | null }
+    const all = (value: unknown): Told[] => {
+      if (typeof value !== 'object' || value === null) return []
+      return [...('to_chase' in value && 'status' in value ? [value as Told] : []), ...Object.values(value).flatMap(all)]
+    }
+    // Only days that are long over or far ahead: the server answered on another day than this one.
+    const told = all(REAL).filter(({ due }) => due !== null && Math.abs(Date.parse(due) - Date.parse(TODAY)) > 14 * 86_400_000)
+    const said = (one: Told) => ({ late: kindOf(one, TODAY) === 'late', to_chase: !!chase({ waiting_for: null, ...one }, TODAY) })
+    expect(told.map(said)).toEqual(told.map(({ late, to_chase }) => ({ late, to_chase })))
+    expect([told.some(({ late }) => late), told.some(({ to_chase }) => to_chase)]).toEqual([true, true])
+  })
   it('and a rule is taken apart and put together again', () => {
     const rule = 'FREQ=WEEKLY;BYDAY=MO,TH;COUNT=6'
     expect(partsOf(rule)).toEqual({ FREQ: 'WEEKLY', BYDAY: 'MO,TH', COUNT: '6' })
@@ -134,6 +156,18 @@ describe('the start of the page', () => {
     expect(next.textContent).toContain('part of Task none')
     expect(next.textContent).toContain('repeats every Tue')
     expect(page.the('section[aria-label="Waiting on others"]', '').textContent).toContain('Task waitsfor the DBA team')
+  })
+  it('has a task that waits only once its day has come, and what waits by its day', async () => {
+    const waiting = (id: string, due: string | null, whom: string | null) => task(id, { status: 'waiting', due, waiting_for: whom })
+    const page = await show([waiting('no day', null, 'Bo'), waiting('later', '2026-12-30', 'Ana'), waiting('soon', '2026-12-23', 'Cy'), waiting('now', TODAY, null), waiting('past', '2026-12-20', 'the <b>DBA</b> team'), task('mine', { due: TODAY })])
+    const next = page.the('section[aria-label=Next]', '')
+    expect([...next.querySelectorAll('.next a')].map((e) => e.textContent)).toEqual(['Chase: the <b>DBA</b> team', 'Chase it', 'Task mine'])
+    expect(next.querySelector('.next')?.textContent).toContain('Task past')
+    expect(next.textContent).toContain('1 due today, 2 to chase')
+    expect(page.all('.due-late')).toEqual([])
+    expect(page.the('.choice', 'Late').textContent).toBe('Late0')
+    expect(page.all('section[aria-label="Waiting on others"] .next').map((e) => e.textContent)).toEqual([
+      'Task pastfor the <b>DBA</b> teamto chase since Sun 20 Dec', 'Task nowIt does not say for whom yet.today', 'Task soonfor Cytomorrow', 'Task laterfor AnaWed 30 Dec', 'Task no dayfor Bo'])
   })
   it('marks one done, says so, and gives the focus to the one that took its place', async () => {
     const page = await show()
@@ -192,7 +226,7 @@ describe('the start of the page', () => {
     expect(next.querySelectorAll('.next')).toHaveLength(12)
   })
   it('moves all that is late to one day at a press, but not what waits or what can’t be changed here', async () => {
-    const page = await show([...SOME, task('sick', { due: '2026-12-02', edit: 4 })], { [`POST ${TASKS}/due`]: dueTo('2026-12-23', ['late', 'sub', 'sick']) })
+    const page = await show([...SOME, task('sick', { due: '2026-12-02', edit: 4 }), task('waited', { status: 'waiting', due: '2026-12-01' })], { [`POST ${TASKS}/due`]: dueTo('2026-12-23', ['late', 'sub', 'sick']) })
     const row = page.the('.all-late', '')
     expect(row.textContent).toContain('All late but Personal’s to')
     // no press takes the day from all that is late: nobody would look at them again
@@ -278,7 +312,7 @@ describe('Next, with the keys', () => {
     for (const key of ['ArrowDown', 'ArrowDown']) await page.press(key)
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Find a task')
     await page.press('ArrowDown')
-    expect([inList(), row()]).toEqual(['tasks', 'waits'])
+    expect([inList(), row()]).toEqual(['tasks', 'late'])
   })
   it('is one of the lists that a screen on goes through, and Home and End stay in', async () => {
     const page = await show(SOME, {}, '?show=list')
@@ -481,7 +515,7 @@ describe('the board', () => {
     await page.press('ArrowRight')
     await page.press('ArrowRight')
     expect(page.the('.moving', '').textContent).toContain('from Open to Waiting.')
-    expect(inColumn(page, 'Waiting')).toEqual(['waits', 'today'])
+    expect(inColumn(page, 'Waiting')).toEqual(['today', 'waits'])
     expect(card(page, 'today').getAttribute('aria-label')).toBe('Task today, waiting, due today, picked up')
     expect(at()).toBe('today')
     expect(did(page)).toEqual([])
@@ -757,12 +791,23 @@ describe('the filters', () => {
     expect(page.all('.task-card').map((e) => e.dataset.row)).toEqual(['late'])
     await page.press('Alt+X')
     await page.click(page.the('.choice', 'Late').querySelector('input') as HTMLElement)
-    expect(page.all('.task-card').map((e) => e.dataset.row)).toEqual(['late', 'sub', 'personal:gift', 'waits']) // a subtask too
+    expect(page.all('.task-card').map((e) => e.dataset.row)).toEqual(['late', 'sub', 'personal:gift']) // a subtask too
     await page.press('Alt+B')
-    expect(rows(page)).toEqual(['waits', 'late', 'sub', 'personal:gift'])
+    expect(rows(page)).toEqual(['late', 'sub', 'personal:gift'])
     expect(window.location.search).toBe('?due=late&show=list')
     await page.press('Alt+X')
     expect(window.location.search).toBe('?show=list')
+  })
+  it('have a task that waits among the late in no list, and its card says since when it is to chase', async () => {
+    const waits = task('past', { status: 'waiting', due: '2026-12-18', waiting_for: 'Bo' })
+    const page = await show([...SOME, waits])
+    expect(card(page, 'past').getAttribute('aria-label')).toBe('Task past, waiting, to chase since Fri 18 Dec')
+    expect(card(page, 'past').querySelector('.due-today')?.textContent).toBe('to chase since Fri 18 Dec')
+    await page.press('Alt+B')
+    expect(page.the('tr[data-row=past]', '').textContent).toContain('to chase since Fri 18 Dec')
+    expect(page.all('td.high').map((e) => e.textContent)).toEqual(['4 days late', '1 day late'])
+    await page.click(page.the('.choice', 'Late').querySelector('input') as HTMLElement)
+    expect(rows(page)).toEqual(['late', 'sub', 'personal:gift'])
   })
   it('leave each column the count of what it shows', async () => {
     const page = await show(SOME, { [TASKS]: found(SOME, { done: 40 }) })
@@ -774,7 +819,7 @@ describe('the filters', () => {
   })
   it('say how many each leaves', async () => {
     const page = await show()
-    expect(page.all('.choices .choice').map((e) => (e.textContent ?? '').trim())).toEqual(['All7', 'Late4', 'Today1', 'This week2', 'No date1'])
+    expect(page.all('.choices .choice').map((e) => (e.textContent ?? '').trim())).toEqual(['All7', 'Late3', 'Today1', 'This week2', 'No date1'])
   })
   it('that leave none say so', async () => {
     const page = await show([task('a')], {}, '?due=late')
@@ -822,7 +867,7 @@ describe('the list', () => {
   const list = (tasks = SOME, more: Answers = {}) => show(tasks, more, '?show=list')
   it('has a row for each, what is to do first', async () => {
     const page = await list()
-    expect(rows(page)).toEqual(['waits', 'late', 'personal:gift', 'today', 'soon', 'doing', 'none', 'ended'])
+    expect(rows(page)).toEqual(['late', 'personal:gift', 'today', 'soon', 'waits', 'doing', 'none', 'ended'])
     const cells = [...page.the('table.tasks tbody tr[data-row=today]', '').querySelectorAll('td')].map((e) => e.textContent?.trim())
     expect(cells).toEqual(['', 'Task today', 'open', 'today', 'normal', 'every Tue'])
     expect(page.text).toContain('8 tasks shown.')
@@ -1135,12 +1180,12 @@ describe('the initiatives of tasks', () => {
   })
 })
 
-it('Global says how many are open and late in each level, and no title', async () => {
+it('Global says how many are open, late and to chase in each level, and no title', async () => {
   const page = await open('/global/tasks', {
-    [`${LEVEL}/tasks/counts`]: { open: 1200, in_progress: 1, waiting: 2, done: 9, dropped: 0, late: 2, today: 1 },
+    [`${LEVEL}/tasks/counts`]: { open: 1200, in_progress: 1, waiting: 2, done: 9, dropped: 0, late: 2, today: 1, to_chase: 1000 },
   })
-  expect(page.the('.level', 'acme').textContent).toContain('1,203 open, 2 late')
-  expect(page.the('.level', 'borealis').textContent).toContain('0 open')
+  expect(page.the('.level', 'acme').textContent).toMatch(/1,203 open, 2 late, 1,000 to chase$/)
+  expect(page.the('.level', 'borealis').textContent).toMatch(/0 open$/)
   expect(page.the('.level', 'acme').getAttribute('href')).toBe('/l/acme/tasks')
   expect(page.asked.filter((a) => /\/tasks$/.test(a.path))).toEqual([])
 })

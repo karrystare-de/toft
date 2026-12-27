@@ -15,7 +15,8 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
 | `work.add` | main | S1 | Add a task in one line, with a day, a priority and tags at its end if you like. |
-| `work.counts` | main | S0 | Count the level's tasks by status, and those late or due today. |
+| `work.add_refused` | main | S0 | Why `work.add` would refuse a line and what else is said of the task (modules only). |
+| `work.counts` | main | S0 | Count the level's tasks by status, and those that are late, due today or to chase. |
 | `work.create` | main | S1 | Add a task: what is to be done, and if you like by when and how it repeats. |
 | `work.create_for` | main | S1 | Make the first tasks of a new thing, all of them or none, once (modules only). |
 | `work.doctor` | main | S0 | List what is out of step in the level's tasks and initiatives, or fix it (--repair). |
@@ -33,13 +34,17 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 | `work.list` | main | S0 | List the tasks left to do, the soonest due first; filter by status, due date or priority. |
 | `work.names` | main | S0 | List the titles of the tasks left to do, for completion: each once. |
 | `work.read_line` | main | S0 | Read a day, a priority and tags off a line's end, as `toft work add` does. |
+| `work.search` | main | S0 | Search the tasks' titles and descriptions for words, those left to do first. |
 | `work.set_due` | main | S1 | Give many tasks one day, or none, in one change. |
 | `work.set_priority` | main | S1 | Give many tasks one priority in one change. |
 | `work.set_status` | main | S1 | Set the status of one task or of several, all of them or none. |
 | `work.show` | main | S0 | Show a task: what it says, its subtasks, its links both ways, and when it comes back. |
+| `work.tally` | main | S0 | Count the level's tasks, those done on each day, and those open and late (modules only). |
 | `work.undo` | main | S1 | Undo one of your last changes to tasks and initiatives. |
 | `work.undo_for` | main | S1 | Take back the tasks that were made for another module's run, once (modules only). |
+| `work.undo_refused` | main | S0 | Which of some changes `work.undo` would refuse now, and why (modules only). |
 | `work.undoable` | main | S0 | The changes that `work.undo` can still take back, the newest first (screens only). |
+| `work.unfinished` | main | S0 | Tell how many of the level's own tasks have only their title, so that no list has them. |
 | `work.update` | main | S1 | Change what a task says: its title, date, priority, rule, description or parent. |
 
 ## Features
@@ -62,11 +67,13 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   ```sh
   toft work add "Ask the DBA for 48 h fri !high #oracle"       # a day, a priority and tags at its end
   toft work create "Reply to the DBA team"                     # a title is enough
-  toft work create "Read the alerts" --due mon --repeat weekly --priority high
+  toft work create "Read the alerts" --due mon --repeat weekly --priority high --tags dba
   toft work create "Agree the columns" --parent "Build customer billing"
   toft work list                                               # what is left to do, the soonest first
-  toft work list --due overdue                                 # today, week, none, 24 Dec, 2026-12-01..2026-12-24
-  toft work list --status done --closed 7d
+  toft work list --due late                                    # today, week, none, 24 Dec, 2026-12-01..2026-12-24
+  toft work list --due overdue                                 # the late ones, and those that wait though their day has passed
+  toft work list --status done --closed 7d                     # or days: 2026-12-14..2026-12-20
+  toft work search "firewall rule"                             # in titles and descriptions, those left to do first
   toft work set-status waiting "Reply to the DBA team" --waiting-for "the DBA team, since Monday"
   toft work set-status done @last "Agree the columns" --dry-run
   toft work set-due "next week" "Read the alerts" "Agree the columns"
@@ -126,8 +133,11 @@ Plugin `toft-work` (import `toft_work`), module `work`.
     change. A key that is the id of none of the `tasks` is refused.
 - **Days** are typed as `24 Dec`, `2026-12-24`, `fri`, `tomorrow` or `next week` (its Monday).
   A weekday beside a date must be that date's: `tue 24 dec` is refused when it is a Thursday.
-  Today is the day at your computer, in its time zone. A task is late from the day after it was
-  due.
+  Today is the day at your computer, in its time zone.
+- **Late, or to chase.** A task is `late` from the day after it was due, while it is yours to do. One that
+  waits for somebody is never late: it is `to_chase`, from its day on. A subtask with a day of its own can
+  be either. Lists, searches, initiatives and `work counts` all say so by this one rule, and so do Today
+  and the console.
 - **Repeat rules** are `daily`, `weekly`, `monthly`, `yearly`, or a part of the iCalendar `RRULE`:
   `FREQ=WEEKLY;BYDAY=MO,TH`, `FREQ=MONTHLY;BYMONTHDAY=-1` (the last day), each with
   `UNTIL=20270331` or `COUNT=10` if it ends. Quote a rule, as `;` ends a command in most shells.
@@ -188,11 +198,11 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   it. What is in the trash belongs to none until it is back.
 - **When it moved last** is read from run history and from the links, so it is right whichever
   program did the work: a task done, a document changed, a table written, a pipeline that ran,
-  something linked. Upkeep is no work and moves nothing: a new name, tags, archiving, a restore, a
-  repair, a dry run, a change that was undone, one that changed nothing. An active initiative that
-  has not moved for 7 of your days is marked quiet; a paused one is not, as nothing is expected of
-  it. When a level's run history can't be read, a warning says how to mend it, and the links alone
-  say what moved.
+  something linked. Upkeep is no work and moves nothing: a new name, tags, archiving, a time in the
+  schedule, a restore, a repair, a dry run, a change that was undone, one that changed nothing. An
+  active initiative that has not moved for 7 of your days is marked quiet; a paused one is not, as
+  nothing is expected of it. When a level's run history can't be read, a warning says how to mend
+  it, and the links alone say what moved.
 - **An initiative's status** is `active`, `paused`, `done` or `dropped`. Setting `done` or `dropped`
   with tasks open is allowed, and says how many (`TASKS_OPEN`). A done one stays in the list until
   you archive it (`toft artifacts set-status ID archived`): then it takes no change

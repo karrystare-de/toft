@@ -3,7 +3,8 @@
 A rule is every day, every week on given days, every month on a day of the month (-1: its last),
 or every year on a day, each with an end or none: a last day (`UNTIL`), or how many dates there
 are in all (`COUNT`). `parse_repeat` reads one and refuses every other with what to write;
-`Repeat` keeps it in one form (`text`), says it (`words`), and gives its dates (`dates`).
+`Repeat` keeps it in one form (`text`), says it (`words`), and gives its dates: from the first on
+(`dates`), or those of a week or a month without going through the ones before (`between`).
 
 A date the calendar has not got is passed over, as iCalendar has it: every month on the 31st
 falls on seven days a year, and every year on 29 Feb on leap years only."""
@@ -34,6 +35,7 @@ PARTS: Mapping[str, tuple[str, ...] | None] = {
 }
 _TEXT_MAX = 200  # far more than the longest rule takes
 _LEAP_GAP = 12  # years in which 29 February comes at least once (1896 to 1904 is the longest)
+_LOOK_BACK = (7, 62, _LEAP_GAP * 366)  # days in which a week's, a month's and a year's date comes
 type Refuse = Callable[..., HandlerError]  # what is wrong with the rule, and what to write
 HOW = (
     "Write it as FREQ=DAILY, FREQ=WEEKLY;BYDAY=MO,TH, FREQ=MONTHLY;BYMONTHDAY=15 (-1: the last "
@@ -118,6 +120,74 @@ class Repeat:
             day = rule._after(day)
             if day is not None and self.until is not None and day > self.until:
                 return
+
+    def between(self, first: date, start: date, end: date) -> list[date]:
+        """Those of its `dates(first)` from `start` to `end`, both with them, worked out from the
+        days between alone: a week of a series that began ten years ago takes no longer than its
+        first one. A counted rule goes through its dates once, for its `last`."""
+        rule = self.on(first)
+        last = rule.last(first) if self.count is not None else self.until
+        found = [first] if start <= first <= end else []
+        start = max(start, first + timedelta(days=1))
+        end = end if last is None else min(end, last)
+        if rule.frequency in ("DAILY", "WEEKLY"):
+            days = map(date.fromordinal, range(start.toordinal(), end.toordinal() + 1))
+            return found + [d for d in days if not rule.weekdays or d.weekday() in rule.weekdays]
+        months = range(start.year * 12 + start.month - 1, end.year * 12 + end.month)
+        for year, at in (divmod(month, 12) for month in months):
+            if rule.month in (None, at + 1):
+                day = _in_month(year, at + 1, rule.month_day)
+                if day is not None and start <= day <= end:
+                    found.append(day)
+        return found
+
+    def last(self, first: date) -> date | None:
+        """The last of its `dates(first)`; None when it has no end."""
+        if self.count is not None:
+            return self.on(first)._last_counted(first, self.count - 1)
+        if self.until is None:
+            return None
+        for back in _LOOK_BACK:
+            if found := self.between(first, self.until - timedelta(days=back), self.until):
+                return found[-1]
+        return first
+
+    def _last_counted(self, first: date, more: int) -> date:
+        """The last date of a rule with so many `more` after `first`, or the calendar's last one,
+        without going through all of them: up to 9,999 take 6 to 27 ms, and a calendar file may
+        have a thousand such rules."""
+        if more == 0:
+            return first
+        endless, end = replace(self, count=None), date(date.max.year - _LEAP_GAP, 1, 1)
+        if first >= end:  # nothing is far there
+            *_, day = self.dates(first)
+            return day
+        if self.frequency in ("DAILY", "WEEKLY"):
+            weeks, at = divmod(more - 1, len(self.weekdays) or 7)
+            begins, ends = first.toordinal() + 7 * weeks + 1, date.max.toordinal()
+            if begins <= ends:
+                week = (date.fromordinal(day) for day in (begins, min(begins + 6, ends)))
+                if at < len(days := endless.between(first, *week)):
+                    return days[at]
+        else:
+            here = endless.between(first, first + timedelta(days=1), date(first.year, 12, 31))
+            plain, leap = (self._dates_in(year) for year in (2027, 2028))
+            year, many = first.year, len(here)
+            while more > many and year < end.year - 1:
+                more, year = more - many, year + 1
+                many = leap if calendar.isleap(year) else plain
+            if more > many:
+                more, here = more - many, endless.between(first, end, date.max)
+            elif year > first.year:
+                here = endless.between(first, date(year, 1, 1), date(year, 12, 31))
+            if more <= len(here):
+                return here[more - 1]
+        return endless.between(first, end, date.max)[-1]
+
+    def _dates_in(self, year: int) -> int:
+        """How many dates a monthly or a yearly rule has in a year."""
+        months = range(1, 13) if self.month is None else (self.month,)
+        return sum(_in_month(year, month, self.month_day) is not None for month in months)
 
     def left(self, dates: int) -> Repeat:
         """The rule from its date number `dates` on (0: the first): a counted one has as many

@@ -19,7 +19,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.daily` | main | S1 | Open today's daily log, made from its template the first time you ask for it. |
 | `docs.daily_carry` | main | S1 | Carry unticked checklist lines of your last daily log over into today's plan. |
 | `docs.daily_days` | main | S0 | List the last days, each with its daily log, and say what there is of one of them. |
+| `docs.daily_line` | main | S1 | Add a line to the end of today's log, with the time in front; the log is made if need be. |
+| `docs.daily_lines` | main | S0 | Show a day's log line by line: its plan, with what is ticked, and its last entries. |
 | `docs.daily_show` | main | S0 | Show the daily log of a day, or the one before or after it; docs daily makes today's. |
+| `docs.daily_tick` | main | S1 | Tick a line of today's daily log, by its number. |
 | `docs.delete` | main | S1 | Move a document to the trash; docs restore brings it back within 30 days. |
 | `docs.design_add_line` | main | S1 | Add a line to the review checklist of one design; no other design gets it. |
 | `docs.design_baseline` | main | S1 | Mark a version of a design as its baseline, the one agreed on; marking another moves it. |
@@ -51,8 +54,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |
 | `docs.name_version` | main | S1 | Give one of a document's versions a name, or another one than it has. |
 | `docs.new` | main | S1 | Write a new document: a note from its template, or any other kind, or your own text. |
+| `docs.place` | main | S1 | Keep where the cursor of a document is, so that its page opens there the next time. |
 | `docs.rename` | main | S1 | Give a document another title, and write it in the other documents that name this one. |
 | `docs.restore` | main | S1 | Bring a document back from the trash, its text and every version, within 30 days. |
+| `docs.review` | main | S0 | List what waits to be put in order: open questions, and what nobody looked at for a while. |
 | `docs.save` | main | S1 | Keep a document's draft as a version, or a text, a file's or an earlier version's. |
 | `docs.search` | main | S0 | Search the text of the documents for words, the best match first, with snippets. |
 | `docs.set_fields` | main | S1 | Set the fields a document's kind has: a decision's status, an idea's or design's stage. |
@@ -60,12 +65,22 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.settings` | main | S0 | What a page that edits a document goes by: when to ask for a version, how much it holds. |
 | `docs.show` | main | S0 | Show a document: its text (the draft, when it has one), its kind, fields and tags. |
 | `docs.start_project` | main | S1 | Start a project from a design: the project, its link to the design, and its first tasks. |
+| `docs.still_right` | main | S1 | Say that something is still right: the Review queue asks about it again in 90 days. |
+| `docs.tally` | main | S0 | Count the level's documents, and those created and changed on each day (modules only). |
+| `docs.template_reset` | main | S1 | Go back to the built-in template: new documents of the kind start from that one again. |
+| `docs.template_save` | main | S1 | Save a template of the level's own, which new documents of its kind start from. |
+| `docs.template_show` | main | S0 | Show what a new document of a kind starts from: its text, its sections and its fields. |
+| `docs.template_versions` | main | S0 | List the versions of a template of the level's own, the newest first. |
 | `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
+| `docs.tick_question` | main | S1 | Tick an open question of a document: it is answered. The text gets a new version. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
-| `docs.undo` | main | S1 | Undo one of your last changes to a design or a daily log, or the start of a project. |
+| `docs.undo` | main | S1 | Undo one of your last changes to a design, a daily log or a template, or a project's start. |
+| `docs.undo_refused` | main | S0 | Which documents and library files can't be put back as they were, and why (modules only). |
 | `docs.undoable` | main | S0 | The changes that `docs.undo` can still take back, the newest first (screens only). |
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
+| `docs.whereabouts` | main | S0 | Where a document, a library file or a template is: there, in the trash, or gone. |
+| `docs.written` | main | S0 | Tell which of the level's own documents were made or changed on some days. |
 
 ## Features
 
@@ -126,6 +141,73 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   own, so `artifacts.set_stage` changes it too). A field's value stays while the document is another
   kind, and is there again when it comes back. An archived document can be given another kind and
   stays archived; its new kind's first stage is set when `unarchive` shows it again.
+- **Your own templates.** What a new document of a kind starts from can be changed, in each level for
+  itself:
+
+  ```sh
+  toft docs template-show decision              # its text; --builtin for the built-in one
+  toft docs template-show decision --title "Late orders"   # and what one of that title begins with
+  cat decision.md | toft docs template-save decision --text -
+  toft docs template-save decision --fields "outcome=kept|dropped" --starts outcome=dropped
+  toft docs template-versions decision          # every one you saved
+  toft docs template-save decision --from-version 1   # that one again
+  toft docs template-reset decision             # back to the built-in one; your versions stay
+  toft use "personal:decision template"         # in a tenant: a copy of personal's
+  toft docs new "Late orders" --kind decision --initiative Billing
+  ```
+
+  - **No document that is there changes,** whatever you do to a template. A document is made of it once,
+    and its text is its own from then on.
+  - **Fill-ins.** `{{date}}`, `{{title}}` and `{{initiative}}` in a template become the day the document
+    is made, its title and the initiative you give with `--initiative`, which the new document is linked
+    to in the same call (without one the text says "no initiative"). Any other fill-in is refused
+    (`FILL_IN_UNKNOWN`), with the nearest one and the list of them. `\{{date}}` stays `{{date}}` in the
+    document. What is filled in is not looked at again: a document called `{{date}}` keeps that title.
+  - **An initiative that is archived** takes no new document (`INITIATIVE_ARCHIVED`). When a document can't
+    be linked, it goes to the trash and the call says so. When toft itself is stopped between the two, the
+    document is there and not linked, as if you had taken it out of the initiative: `docs doctor` can't
+    tell those apart. Link it with `toft work initiative-link`.
+  - **Sections** are the `##` headings. Each needs a name (`SECTION_UNNAMED`). toft reads some of them: a
+    daily log's Plan, Log and Open questions, a design's Context and Open questions, and all that a
+    weekly review starts with, where its lists go. It finds them by their name, in any case and with or
+    without a colon. A template without one is kept, and the call says what no longer happens
+    (`SECTION_USED`).
+  - **A mention** such as `[[On call]]` is text in a template, and a link in each document made of it. When
+    "On call" gets another title, the documents are changed with it and the template is not.
+  - **Fields.** A kind can have fields of your own, each with a list of words to choose from. A new
+    document starts with the first, or with the one `--starts` says; a document from before has it "not
+    set" until you give it (`toft docs set-fields`). A field taken out stays on the documents that have
+    it, where it can be cleared (`--fields outcome=`) and not chosen anew. The built-in ones (a decision's `status`, an idea's `stage`) stay as they are, as toft reads them
+    itself, and a design has none of its own.
+  - **A better built-in template of a later toft** changes nothing for you while you use one of your own:
+    `--builtin` shows what it is now.
+  - **Two at once:** `--after 3` saves only when version 3 is still the one in use, or `0` for the
+    built-in one (`TEMPLATE_CHANGED`).
+  - **Undo.** Each of these can be taken back for an hour, with `docs undo` and the id that it printed.
+    After that, `--from-version` does the same.
+  - **Personal's** templates are for personal's documents. From a tenant you read them
+    (`toft docs templates --level personal`, `template-show personal:decision`), and `toft use` takes a
+    copy, linked `derived_from`. A tenant that has a template of its own for that kind keeps it
+    (`USE_NAME_TAKEN`): go back to the built-in one first.
+- **What waits to be put in order.** `toft docs review` is what the console's Review queue shows, beside
+  what is unsorted (`toft inbox list`):
+
+  ```sh
+  toft docs review                             # open questions, and what nobody looked at for 90 days
+  toft docs review --stale-after-days 30
+  toft docs tick-question "Kafka naming" 12    # the question in line 12 is answered
+  toft docs still-right "Load the rates"       # ask me again in 90 days
+  ```
+
+  - **An open question** is a line `- [ ] Who owns it?` under a heading `Open questions`, in a document of
+    any kind. A tick makes a new version of the document. The line is the one that `docs review` gave: one
+    that is no open question any more is refused (`QUESTION_CHANGED`), and nothing else is ticked.
+  - **Not looked at** is a document, a library file, a query or a pipeline that nobody changed for
+    `DocsConfig.stale_after_days`, 90 (`toft.init(docs=DocsConfig(stale_after_days=60))`). A daily log
+    and a weekly review are never asked about. Opening something doesn't count, as it leaves no run.
+  - **Still right** changes nothing of the thing: it has no new version and no other date, only the word
+    that is kept beside it. What is archived, or of another type, has none (`NOT_REVIEWED`).
+  - Each of the two can be taken back for an hour, with `docs undo` and the id that it printed.
 - **The text is kept exactly:** line ends, blanks at the end of a line, tabs, control characters,
   no last newline. It is at most 10,000,000 bytes of UTF-8 (`TEXT_TOO_LARGE`; more with
   `toft.init(docs=DocsConfig(max_text_bytes=20_000_000))`). Only half of an emoji is refused: no
@@ -138,6 +220,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   changes nothing makes none, and a name given then goes to the last version. `docs.name_version`
   names any version, or gives it another name: `toft docs name-version "Kafka naming" 2 "as sent"`.
   What was typed since stays a draft. `show` gives the draft when there is one. `restore`, `delete` and `archive` leave it as it is.
+- **Where the cursor was.** `docs.place` (hidden, for a page) keeps a `line` and a `letter` for a document,
+  in no run, and `show` gives them back as `place`, so that its page opens there. It changes nothing
+  else: not the text, its `edit`, nor when it was changed. Its rows go with the document, and are in a backup. A tenant
+  can't keep one for personal's document. A line that the text no longer has is the caller's to settle.
 - **Two writers never replace each other's text in silence.** `show`, `draft` and `save` give the
   document's `edit`, a number that goes up with each change of its text. A caller sends it back as
   `base`: when someone else wrote since, its text is refused (`DRAFT_STALE`) and nothing changes.
@@ -221,17 +307,29 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   ```sh
   toft docs daily                    # today's: made from the template the first time, then opened
   toft docs edit "Daily log 2026-12-14"
+  toft log "Restarted the slot"      # `- 14:32 Restarted the slot` at the end of its Log section
   toft docs daily-carry --dry-run    # the unticked lines of your last log, with their numbers
   toft docs daily-carry 3 7          # those two into today's plan; without numbers, all of them
+  toft docs daily-tick 4             # ticks line 4 of today's log: `toft today` has the numbers
   toft docs daily-carry --leave      # none, and none is offered again today
-  toft docs undo RUN_ID              # takes them out again, within the hour
+  toft docs undo RUN_ID              # takes back what that run did to the log, within the hour
   toft docs daily-show yesterday     # or fri (the last one), 11 Dec, 2026-12-11
   toft docs daily-show --step previous   # the last one before today, over days with none
   toft docs daily-days --count 30    # which days have one
   ```
 
-  - Only `docs.daily` makes a log, and only today's; to look at a day makes nothing
-    (`DAILY_LOG_NOT_FOUND` names the nearest days that have one). A day is this computer's.
+  - Only `docs.daily` and `docs.daily_line` make a log, and only today's; to look at a day makes
+    nothing (`DAILY_LOG_NOT_FOUND` names the nearest days that have one). A day is this computer's.
+  - **A line with its time** (`docs.daily_line`; `toft log` and the console's Quick capture call it)
+    goes to the end of `## Log`, as a version of its own. A log without that section gets one at its
+    end. Of several lines the others go under the first. The day and the time are of one moment, so
+    at midnight they agree. An undo takes out that line alone, while it is as it was put there.
+  - **A tick** (`docs.daily_tick`) is a version of its own too, and an undo takes it off, while the
+    line is as it was ticked. Of several that say the same it takes off its own; when one of those
+    came or went since, nobody can say which that is, and `CHANGED_SINCE` refuses. A page or a script
+    that shows the lines (`docs.daily_lines`) says which line it meant by its `key`, which no tick
+    changes: a log that changed meanwhile has that line ticked wherever it stands by now, and
+    `LINE_CHANGED` refuses when no line, or more than one, is that.
   - **Carrying over.** When today's log is made, the lines of the last one that start with an empty
     box (`- [ ] Ask Ana`) are offered, and nothing is carried over until you say so. The last one is
     the nearest earlier day's that is not in the trash, with its draft. The lines go to the end of
@@ -377,8 +475,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   without it nothing does, and `toft doctor` says in a note how many wait for it. `archive` only
   hides a document; `unarchive` shows it again.
 - **What `toft artifacts` does to a document.** Tags, links, the description, the stage, the review
-  date and `superseded` are yours to change there. A document in the trash is archived there, and
-  making it active there does not bring it back: `docs.restore` does (`docs.doctor` finds it).
+  date and `superseded` are yours to change there. A document or a library file in the trash is
+  archived there, and nothing there makes it active (`ARTIFACT_TRASHED`): `docs.restore` and
+  `docs.library_restore` bring it back. One that an earlier toft made active so, `docs.doctor` finds.
   Its artifact can be renamed, given another kind or removed only by `docs`.
 - **Levels.** From a tenant, `personal:TITLE` is one of personal's documents: `list`, `show`,
   `versions` and `diff` read it, and any change is `PERSONAL_READ_ONLY`. A personal session sees no
@@ -496,6 +595,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     is wrong;
   - `DOCUMENT_RENAME_UNFINISHED`: some texts still say the old title of a document whose rename
     stopped halfway. Repair changes them;
+  - `TEMPLATE_UNFINISHED`: a template of the level's own has no text, as saving it stopped halfway, so
+    the built-in one is used. Repair takes it off the list; saving it again finishes it too;
   - `LIBRARY_FILE_MISSING`: the stored file of a library file is gone. Repair can't make it again: give
     it back from a copy with the command that the hint has. It has to be the same file; another one is
     refused, with both sizes (`LIBRARY_FILE_OTHER`);
@@ -506,8 +607,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     `LIBRARY_FILE_TRASH_STALE`: adding or deleting a file stopped halfway. Repair does the rest: a stored
     file is listed again, and one that is there twice goes;
   - `SEARCH_INDEX_STALE`: the search index is damaged, gone, or holds other text than the documents.
-    A search then fails, and a save goes on with a warning. Repair makes it again from the
-    documents;
+    A search then fails (it never says "nothing found" of pages that were overwritten), and a save
+    goes on with a warning. Repair makes it again from the documents;
   - in an archived tenant, which takes no change, each of these says to bring it back first;
   - from a tenant, why personal's documents can't be read (`CATALOG_OUTDATED`: its catalog is older
     than this toft).

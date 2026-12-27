@@ -85,6 +85,8 @@ const tags = useTags(
   () => counts.value.flatMap(({ filter, value }) => (filter === 'tag' && value !== null ? [value] : [])),
   (picked) => pick({ tags: picked }),
 )
+/** Only what waits in the Inbox. */
+const toggleUnsorted = () => void pick({ unsorted: filters.value.unsorted ? '' : 'true' })
 const toggleBroken = () => void pick({ broken: filters.value.broken ? '' : BROKEN.broken })
 
 const columns = computed(() => columnsOf(filters.value.columns))
@@ -128,6 +130,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
           :name="called" :act="act" :choices="choicesOf(filter, filters[filter], counts, words.stages, name)"
         />
         <TagChips :tags="tags" />
+        <div><KeyButton alike look="chip" small :on="!!filters.unsorted" @press="toggleUnsorted">Unsorted</KeyButton></div>
         <div><KeyButton act="broken" look="chip" small :on="!!filters.broken" @press="toggleBroken">With a broken link</KeyButton></div>
       </aside>
       <div class="stack grow">
@@ -166,6 +169,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
                     <LevelDot :personal="line.level === 'personal'" :read-only="line.read_only" />
                     <RouterLink class="strong" :title="line.name.length > 60 ? visible(line.name) : undefined" :to="pageIn(level, 'artifacts', line.id)">{{ visible(line.name) }}</RouterLink>
                     <span v-if="line.broken" class="pill is-failed">broken link</span>
+                    <span v-if="line.unsorted" class="pill is-quiet">unsorted</span>
                   </div>
                 </td>
                 <td v-for="column in columns" :key="column">

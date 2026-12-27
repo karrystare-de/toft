@@ -207,6 +207,25 @@ class TypedTexts(Read):
         }
 
 
+@dataclass(frozen=True, kw_only=True)
+class DraftsParams(Params):
+    save: str = field(metadata=_SAVE)
+
+
+class Drafts(Read):
+    """Every draft that is there for one operation, the first typed first (screens only)."""
+
+    name = "artifacts.drafts"
+    params_cls = DraftsParams
+    hidden = True
+    recorded = False
+
+    def run(self, levels: Levels, p: DraftsParams, r: Request) -> Report:
+        rows = [] if levels.own is None else levels.own.drafts(p.save)
+        names = ("of", "texts", "was", "edit", "typed_at", "run_id")
+        return {"drafts": [{name: getattr(row, name) for name in names} for row in rows]}
+
+
 def refuse_unknown(cat: ArtifactCatalog, of: str) -> None:
     """Refuse what a draft can't be of: an id that no artifact here has, or no name."""
     if is_id(of):
@@ -315,4 +334,4 @@ def _stale(row: DraftRow) -> HandlerError:
     )
 
 
-HANDLERS = (Draft, TypedTexts)
+HANDLERS = (Draft, Drafts, TypedTexts)
