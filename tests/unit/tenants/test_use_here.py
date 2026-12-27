@@ -352,6 +352,33 @@ def test_a_table_that_the_pipeline_reads_too_is_missing(s, personal, mode):
     failed(s.dispatch("pipeline.run", name="daily"), "TABLE_NOT_FOUND")
 
 
+@pytest.mark.parametrize("mode", [{}, {"mode": "merge", "keys": ["id"]}])
+def test_a_table_that_a_preset_s_rows_go_to_is_made_by_its_run(s, personal, mode):
+    """`toft dataset fetch-all TABLE --to TABLE` makes the second, and needs the first."""
+    made_table(s, "raw.orders")
+    given = {"table": "personal:raw.orders", "to": "out.daily", **mode}
+    preset(personal, "daily", "dataset.fetch_all", **given)
+    create = "toft storage create out --kind lake"
+    done = ok(use(s, "personal:daily", dry_run=True))
+    raw = ("lake_table", "raw.orders", True, None)
+    assert lacks(done) == [raw, ("lake", "out", False, create)]
+    assert "out.daily" not in warned(done, "COPY_NAMES_MISSING")
+
+    ok(s.dispatch("storage.create", scope="out", kind="lake"))
+    done = ok(use(s, "personal:daily"))
+    assert lacks(done) == [raw, ("lake", "out", True, None)] and done.warnings == ()
+    ok(s.dispatch("runs.preset_run", name="daily"))
+    assert ok(s.dispatch("dataset.show", table="out.daily")).report["version"] == 0
+
+
+def test_a_table_that_a_preset_reads_and_writes_is_missing(s, personal):
+    preset(personal, "daily", "dataset.fetch_all", table="raw.orders", to="raw.orders")
+    ok(s.dispatch("storage.create", scope="raw", kind="lake"))
+    done = ok(use(s, "personal:daily"))
+    assert ("lake_table", "raw.orders", False, None) in lacks(done)
+    assert "the lake table raw.orders" in warned(done, "COPY_NAMES_MISSING")
+
+
 def lacks(done: ExecutionResult) -> list[tuple[str, str, bool | None, str | None]]:
     return [(one["type"], one["name"], one["here"], one["get"]) for one in done.report["names"]]
 
