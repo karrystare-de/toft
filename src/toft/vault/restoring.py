@@ -12,6 +12,7 @@ The OS keyring is one for every `TOFT_HOME`, and a level's catalog may be damage
 can hold a secret that is newer than the backup's and that nobody has a copy of. Such a one is
 **never written over**: the call's value also has the export of the level as it was before the
 restore, and a secret that is neither in it nor the backup's own stays, and is named (`kept`).
+Another one that is in it is written over, and named too (`replaced`): that export is its copy.
 `profile` writes that one profile's whatever the store has: a person asked for it.
 
 `vault.secrets_here` is for a restore that leaves the secrets out: it says which profiles have
@@ -97,7 +98,7 @@ class RestoreSecrets(StoreHandler):
                     "profiles": len(entries),
                     "with_secret": [e.name for e in entries if e.secret is not None],
                     "needs_secret": [e.name for e in entries if e.needs_secret],
-                    "kept": self.would_keep(entries),
+                    **self.would_differ(entries),
                 }
             )
         known = self.entries(before, p.passphrase) if before else ()
@@ -110,9 +111,10 @@ class RestoreSecrets(StoreHandler):
                 self.context.mark_secret(entry.secret)
         return found
 
-    def would_keep(self, entries: tuple[portable.Entry, ...]) -> list[str]:
-        """The profiles whose secret in the store a restore would keep, as far as can be told
-        before it: another than the backup's, which the level as it is now has no profile for."""
+    def would_differ(self, entries: tuple[portable.Entry, ...]) -> dict[str, list[str]]:
+        """The profiles whose secret in the store is another than the backup's, as far as can be
+        told before the restore: those it would write over (`replaced`), and those it would keep
+        (`kept`), as the level as it is now has no profile for them."""
         try:
             with VaultCatalog.for_tenant(self.tenant) as cat:
                 ours = {row.id for row in cat.all() if row.has_secret}
@@ -120,8 +122,12 @@ class RestoreSecrets(StoreHandler):
             if exc.code not in UNREADABLE:
                 raise
             ours = set()
-        wanted = [e for e in entries if e.secret is not None and e.id and e.id not in ours]
-        return [e.name for e in wanted if self.there(e.id or "") not in (None, e.secret)]
+        wanted = [e for e in entries if e.secret is not None and e.id]
+        other = [e for e in wanted if self.there(e.id or "") not in (None, e.secret)]
+        return {
+            "replaced": [e.name for e in other if e.id in ours],
+            "kept": [e.name for e in other if e.id not in ours],
+        }
 
     def take(self, entries: tuple[portable.Entry, ...], name: str) -> Outcome:
         """One profile's secret, in place of whatever the store has for it."""
@@ -168,6 +174,7 @@ class RestoreSecrets(StoreHandler):
         """Each secret under its profile's id, but over none that `before`, the secrets of the
         level as it was by their profiles' ids, does not have."""
         restored: list[str] = []
+        replaced: list[str] = []
         kept: list[str] = []
         no_profile: list[str] = []
         errors: list[Issue] = []
@@ -184,6 +191,8 @@ class RestoreSecrets(StoreHandler):
                     there = self.there(row.id)
                     if there in (None, before.get(row.id)):
                         self.store.set(self.service, row.id, entry.secret)
+                        if there not in (None, entry.secret):
+                            replaced.append(row.name)
                     elif there != entry.secret:
                         kept.append(row.name)
                 except HandlerError as exc:
@@ -198,6 +207,7 @@ class RestoreSecrets(StoreHandler):
             "dry_run": False,
             "profiles": len(entries),
             "restored": restored,
+            "replaced": replaced,
             "kept": kept,
             "no_profile": no_profile,
             "without_secret": left,

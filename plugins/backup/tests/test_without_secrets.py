@@ -37,6 +37,7 @@ from .test_settings import set_words, words
 
 NEWER = "N3WER-SECRET-MARKER-41ac"
 WAY = "--without-secrets"
+X = "SECRETS_NOT_SET_ASIDE"
 
 
 class Watched(MemorySecrets):
@@ -308,6 +309,45 @@ def test_going_back_has_every_login_work_again(filled, name, secrets):
     assert ok(back)["secrets_here"] == ["crm", "erp", "since"]
     assert secrets.entries == kept and snapshot() == before
     assert all(works(filled, one) for one in ("crm", "erp", "since"))
+
+
+def test_going_back_says_which_logins_may_have_an_older_secret(filled, name, secrets):
+    """A restore with the passphrase put the backup's older secret into the keyring meanwhile. The
+    level that goes back has no copy of its own, and the one which that restore set aside has."""
+    ok(filled.dispatch("vault.edit", name="erp", secret=NEWER))
+    add_profile(filled, "hr", "echo", secret="in no backup")
+    first = ok(without(filled, name))["replaced_level"]
+    assert "until" in warned(filled.dispatch("backup.restore", name=first, dry_run=True), X).hint
+    add_profile(filled, "later", "echo", secret="of the level between")
+    second = ok(restore(filled, name))["replaced_level"]
+    third = ok(restore(filled, name))["replaced_level"]
+    for dry_run in (True, False):
+        done = filled.dispatch("backup.restore", name=first, dry_run=dry_run)
+        said = warned(done, "SECRET_MAY_BE_OLDER")
+        assert f"toft backup take-secret {second} erp" in said.hint and third not in str(said)
+        assert "crm, erp" in said.message  # no more is known: nothing of a secret is kept
+        assert "hr" not in said.message and "later" not in said.message
+        assert "toft vault test" in said.hint
+    ok(filled.dispatch("backup.take_secret", name=second, profile="erp", passphrase=PASSPHRASE))
+    assert secrets.entries[entry(filled, secrets, "erp")] == NEWER
+
+
+def test_going_back_is_quiet_when_nothing_put_a_secret_into_the_keyring_since(
+    filled, name, secrets
+):
+    ok(restore(filled, name))  # before it: what the level has now is what it was set aside with
+    first = ok(without(filled, name))["replaced_level"]
+    ok(without(filled, name))
+    back_up(filled)
+    for dry_run in (True, False):
+        done = filled.dispatch("backup.restore", name=first, dry_run=dry_run)
+        assert "SECRET_MAY_BE_OLDER" not in [w.code for w in done.warnings]
+
+
+def test_a_backup_with_its_own_secrets_is_not_told_of_another_s(filled, name):
+    ok(restore(filled, name))
+    done = without(filled, name)
+    assert "SECRET_MAY_BE_OLDER" not in [w.code for w in done.warnings]
 
 
 def test_a_passphrase_on_the_way_back_keeps_a_copy_of_what_there_is_today(filled, name, secrets):

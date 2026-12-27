@@ -97,7 +97,7 @@ def test_a_vault_that_can_t_be_read_accounts_for_nothing(filled, name, secrets):
     kept(result)
     assert only(secrets) == NEWER
     (aside,) = [w for w in result.warnings if w.code == "SECRETS_NOT_SET_ASIDE"]
-    assert "stay in the OS keyring" in aside.hint  # which is so
+    assert "in the OS keyring stay there" in aside.hint  # which is so
 
 
 def test_a_secret_changed_right_after_it_was_set_aside_stays(filled, name, secrets, monkeypatch):
@@ -139,9 +139,58 @@ def test_a_dry_run_says_which_secrets_would_stay(filled, name, secrets, other_ho
         assert ("SECRET_KEPT" in codes) is newer and ok(result)["dry_run"] is True
 
 
-def test_a_dry_run_is_quiet_about_a_secret_the_level_accounts_for(filled, name):
+def replaced(result) -> str:
+    """The command that SECRET_REPLACED, which names `erp` alone, gives to take back the one from
+    before."""
+    assert result.report["dry_run"] or result.report["replaced_secrets"] == ["erp"]
+    (warning,) = [w for w in result.warnings if w.code == "SECRET_REPLACED"]
+    assert "erp" in warning.message and "crm" not in str(warning)
+    assert SECRET not in str(result) and NEWER not in str(result)
+    command = warning.hint[warning.hint.index("toft backup take-secret") :]
+    return command.split(". ")[0].rstrip(".")
+
+
+@pytest.fixture
+def two(filled) -> str:
+    """A backup of a level with two logins, of which one has a newer secret since."""
+    add_profile(filled, "crm", "echo", secret="the crm's")
+    made = back_up(filled)
     change_secret(filled)
+    return made
+
+
+def test_a_restore_says_over_which_newer_secret_it_wrote(filled, two, secrets):
+    """An older backup may have a password that the system takes no more."""
+    done = restore(filled, two)
+    assert ok(done)["kept_secrets"] == []
+    assert replaced(done) == f"toft backup take-secret {done.report['replaced_level']} erp"
+    aside = done.report["replaced_level"]
+    ok(filled.dispatch("backup.take_secret", name=aside, profile="erp", passphrase=PASSPHRASE))
+    assert sorted(secrets.entries.values()) == sorted([NEWER, "the crm's"])
+
+
+def test_a_dry_run_says_it_beforehand(filled, two, secrets):
+    before = dict(secrets.entries)
+    done = restore(filled, two, dry_run=True)
+    assert ok(done)["dry_run"] is True and secrets.entries == before
+    assert "the level that the restore sets aside" in str(done.warnings)
+    assert replaced(done).startswith("toft backup take-secret ")  # which has no name yet
+
+
+def test_a_secret_that_is_the_same_is_none_that_is_written_over(filled, name, secrets):
     assert restore(filled, name, dry_run=True).warnings == ()
+    done = restore(filled, name)
+    assert ok(done)["replaced_secrets"] == [] and done.warnings == ()
+
+
+def test_another_home_s_login_is_named_too(filled, name, secrets, other_home):
+    """Both homes were restored from one backup, so their logins have one entry in the keyring:
+    the first one's was changed, and the restore in the second takes the old one back."""
+    with session(secrets=secrets) as there:
+        ok(restore(there, name))
+        secrets.entries.update(dict.fromkeys(secrets.entries, NEWER))
+        replaced(restore(there, name))
+        assert only(secrets) == SECRET
 
 
 def test_the_command_that_it_names_takes_the_backup_s(filled, name, secrets):

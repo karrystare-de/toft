@@ -6,7 +6,7 @@ is set aside, never deleted."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -92,7 +92,7 @@ class Restore(BackupHandler):
         if not (p.dry_run or p.incomplete):
             refuse_lacking(backup)
         passphrase, blob = p.passphrase or None, None
-        stay: list[str] = []
+        other: Mapping[str, Any] = {}
         if not p.without_secrets and backup.manifest.has_secrets:
             with _or_without_them(backup):
                 if not p.dry_run:
@@ -100,7 +100,7 @@ class Restore(BackupHandler):
                 blob = read_secrets(backup)
                 if passphrase:  # a wrong one ends it here
                     args = {"passphrase": passphrase, "dry_run": True}
-                    stay = self.context.dispatch(SECRETS, blob, **args).report["kept"]
+                    other = self.context.dispatch(SECRETS, blob, **args).report
         settings = read_settings(backup)
         mark = {"number": backup.manifest.number, "colour": backup.manifest.colour}
         would = self.context.dispatch(SETTINGS, settings, name=level.name, **mark, dry_run=True)
@@ -114,12 +114,13 @@ class Restore(BackupHandler):
             busy = (Issue.from_error(in_use(found)),) if found else ()
             gone = (*_taken_off(would.report["removed"], None), *would.warnings)
             known = (*self.of_backup(backup), *_unchecked(backup))
-            kept = _kept(stay, backup.name, restored=False)
+            kept = _of_others(other, backup.name, aside=None)
             if blob is None:
                 logins, kept = self.logins(backup, restored=False)
                 report |= {"secrets": 0, **logins}
                 if passphrase is None:
                     kept = (*kept, *self.left_here(restored=False))
+                kept = (*_may_be_older(level, backup, logins), *kept)
             return Outcome(report=report, warnings=(*busy, *known, *gone, *kept))
         checked = Checked(backup, passphrase, blob, settings, mark)
         return self.restore(request, level, checked, report)
@@ -207,11 +208,12 @@ class Restore(BackupHandler):
         if not brings:  # last: a keyring that asks its owner something holds nobody up
             found_here, logins = self.logins(backup, restored=True)
             secrets |= found_here
+            logins = (*_may_be_older(level, backup, found_here), *logins)
         # the words first: the console's notice has the first alone, and they can wait an hour
         warnings = [
             *gone, *self.of_backup(backup), *unchecked, *logins, *noted,
             *secrets.pop("warnings", ()),
-            *_kept(secrets["kept_secrets"], backup.name, restored=True),
+            *_of_others(secrets.pop("others", {}), backup.name, aside=aside),
             *_unread(unread), *unread_through,
         ]  # fmt: skip
         whole = not problems and backup.manifest.whole
@@ -277,8 +279,8 @@ class Restore(BackupHandler):
             if exc.code == MISSING:
                 return ()
             why = "the vault's catalog can't be read, so the level as it was is kept without its"
-            stay = "They stay in the OS keyring, under the ids of its profiles: the restore writes "
-            stay += "over none that is not the backup's own."
+            stay = "Those that are in the OS keyring stay there, under the ids of its profiles: "
+            stay += "the restore writes over none that is not the backup's own."
             return (Issue("SECRETS_NOT_SET_ASIDE", f"{why} secrets", stay),)
         if not names:
             return ()
@@ -286,10 +288,11 @@ class Restore(BackupHandler):
             Issue(
                 "SECRETS_NOT_SET_ASIDE",
                 f"the level as it was {'is' if restored else 'would be'} kept without a copy of "
-                f"the secrets that {len(names)} of its profile(s) have",
-                "They stay in the OS keyring of this computer, and this restore changes none of "
-                "them. So here it needs no passphrase to go back to that level: toft backup list "
-                "shows it as replaced.",
+                f"the secrets that {len(names)} of its profile(s) log in with",
+                "What this computer's OS keyring has of them stays there: this restore changes "
+                "none of it. So here it needs no passphrase to go back to that level (toft backup "
+                "list shows it as replaced), until a restore with a passphrase puts other secrets "
+                "into the keyring.",
             ),
         )
 
@@ -330,7 +333,7 @@ class Restore(BackupHandler):
         """Each secret under its profile's id, but over none that isn't in the export of the level
         as it was (`before`): what came of it, and what failed. The level is the backup's by now,
         so a failure is told, not raised."""
-        none = {"secrets": 0, "kept_secrets": []}
+        none = {"secrets": 0, "replaced_secrets": [], "kept_secrets": []}
         if checked.secrets is None:
             return none, []
         args = {"passphrase": checked.passphrase}
@@ -339,10 +342,12 @@ class Restore(BackupHandler):
             return none, _again(got.errors, checked)
         found = {
             "secrets": len(got.report["restored"]),
+            "replaced_secrets": got.report["replaced"],
             "kept_secrets": got.report["kept"],
             "no_profile": got.report["no_profile"],
             "without_secret": got.report["without_secret"],
             "warnings": got.warnings,
+            "others": got.report,
         }
         return found, _again(got.errors, checked)
 
@@ -404,7 +409,7 @@ def _to_set(lacks: Mapping[str, str], backup: Backup, *, restored: bool) -> tupl
     each."""
     if not lacks:
         return ()
-    commands = "; ".join([*lacks.values()][:3]) + (" (and so on)" if len(lacks) > 3 else "")
+    commands = _commands(lacks.values())
     found = (
         f". Once the passphrase is found, this takes all that are missing: toft backup "
         f"take-secret {backup.name}"
@@ -431,20 +436,89 @@ def _untold(warning: Issue, names: Sequence[str]) -> Issue:
     )
 
 
+def _may_be_older(
+    level: Level, backup: Backup, logins: Mapping[str, Any]
+) -> tuple[Issue, ...]:
+    """SECRET_MAY_BE_OLDER: the level that goes back has no copy of its logins' secrets, and a
+    restore since then put a backup's into the keyring. Nothing of a secret is kept that could tell
+    whether they are others: the levels which such restores set aside have those from before."""
+    if backup.manifest.has_secrets:
+        return ()
+    names = {*logins["secrets_here"], *logins["without_secret"], *logins["secrets_untold"]}
+    since = [
+        b
+        for b in reversed(level.found()[0])  # the oldest first: what it has is from before them all
+        if b.manifest.replaced and b.manifest.has_secrets and level.is_from_here(b)
+        and b.manifest.made_at > backup.manifest.made_at
+    ]  # fmt: skip
+    has: dict[str, str] = {}
+    for one in since:
+        for name in names.intersection(one.manifest.with_secret):
+            has.setdefault(name, one.name)
+    if not has:
+        return ()
+    commands = _commands(f"toft backup take-secret {has[name]} {name}" for name in sorted(has))
+    return (
+        Issue(
+            "SECRET_MAY_BE_OLDER",
+            f"a restore since this level was set aside put a backup's secrets into the OS keyring, "
+            f"so {len(has)} of its profile(s) may log in with an older one: "
+            f"{', '.join(sorted(has))}",
+            f"toft vault test NAME says whether a login works. If not, the secret from before that "
+            f"restore is in the level it set aside: {commands}.",
+        ),
+    )
+
+
+def _commands(commands: Iterable[str]) -> str:
+    """The first three of them."""
+    every = list(commands)
+    return "; ".join(every[:3]) + (" (and so on)" if len(every) > 3 else "")
+
+
+def _of_others(report: Mapping[str, Any], backup: str, *, aside: str | None) -> tuple[Issue, ...]:
+    """What `vault.restore_secrets` says of the profiles that had another secret than the
+    backup's. `aside`: the level as it was before; None before the restore."""
+    replaced, kept = report.get("replaced", ()), report.get("kept", ())
+    return (*_replaced(replaced, aside), *_kept(kept, backup, restored=aside is not None))
+
+
+def _replaced(names: Sequence[str], aside: str | None) -> tuple[Issue, ...]:
+    """SECRET_REPLACED: the backup's secret took the place of another one, which may be the newer,
+    and which is in the level that the restore set aside."""
+    if not names:
+        return ()
+    if aside is None:
+        message = f"{len(names)} profile(s) would get the backup's secret in place of another one"
+        there = "goes into the level that the restore sets aside"
+    else:
+        message = f"{len(names)} profile(s) have the backup's secret now, in place of another one"
+        there = f"is in {aside}, the level that this restore set aside"
+    commands = _commands(f"toft backup take-secret {aside or 'NAME'} {n}" for n in names)
+    return (
+        Issue(
+            "SECRET_REPLACED",
+            f"{message}: {', '.join(names)}",
+            f"The one from before {there}, under the same passphrase. toft vault test says whether "
+            f"a login works; if it needs the one from before: {commands}.",
+        ),
+    )
+
+
 def _kept(names: Sequence[str], backup: str, *, restored: bool) -> tuple[Issue, ...]:
     """SECRET_KEPT: the OS keyring has a secret for these profiles that is not the backup's, and
     that the level as it was knows nothing of."""
     if not names:
         return ()
     did = "keep" if restored else "would keep"
-    commands = "; ".join(f"toft backup take-secret {backup} {n}" for n in names[:3])
+    commands = _commands(f"toft backup take-secret {backup} {n}" for n in names)
     return (
         Issue(
             "SECRET_KEPT",
             f"{len(names)} profile(s) {did} the secret that the OS keyring has now, which is not "
             f"the backup's: {', '.join(names)}",
             "It may be newer, or another TOFT_HOME's, and there is no copy of it. To take the "
-            f"backup's instead: {commands}" + (" (and so on)" if len(names) > 3 else "") + ".",
+            f"backup's instead: {commands}.",
         ),
     )
 
