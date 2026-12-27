@@ -43,6 +43,7 @@ NEEDS_NO_QUESTION = {
     "dataset.write": "it needs rows, so a form never runs it; a version of the table is kept",
     "db.download": MAKES,
     "db.forget_names": "db.load_names reads them again",
+    "db.load_columns": "it adds the columns of one table to the names that are there",
     "db.load_names": "it replaces the names it read before, which are of an earlier day",
     "docs.add": "it makes a new document; with mode=move the file's text is kept, and only then "
     "the file deleted",

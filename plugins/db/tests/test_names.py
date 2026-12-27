@@ -80,6 +80,15 @@ def test_a_table_s_columns_are_read_by_themselves_and_only_its_own(s, local):
     ]
 
 
+def test_one_table_is_told_alone_by_its_number(s, local):
+    assert kept(s, local, table=1)["state"] == "none"
+    ok(s.dispatch("db.load_names", profile=local))
+    number = number_of(s, local, "orders")
+    one = kept(s, local, table=number)
+    assert (offered(one), one["count"], one["whole"]) == ([("main", "orders", "table")], 2, False)
+    failed(s.dispatch("db.names", profile=local, table=number + 50), "NAMES_CHANGED")
+
+
 def test_a_new_load_takes_the_place_of_the_old_one_with_its_columns(s, local, app_db):
     ok(s.dispatch("db.load_names", profile=local))
     old = number_of(s, local, "orders")

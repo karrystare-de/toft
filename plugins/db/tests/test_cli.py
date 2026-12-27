@@ -41,7 +41,7 @@ def test_profile_names_complete_with_last(cli, profiles):
     # sqlite, connector_schema and what the names' jobs hand to main are hidden
     assert complete(cli, "db", "") == [
         "doctor", "download", "fetch_all", "fetch_many", "fetch_one", "forget_names", "list",
-        "load_names", "names", "probe", "show",
+        "load_columns", "load_names", "names", "probe", "show",
     ]  # fmt: skip
 
 

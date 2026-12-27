@@ -153,6 +153,11 @@ class Names(NamesHandler):
             if held.points_at != whose.points_at:
                 report |= {"state": "elsewhere", "mark": None, "note": _elsewhere(p.profile)}
                 return Outcome(report=report, metrics={"tables": count})
+            if p.table is not None:
+                one = cat.table(held.id, p.table)
+                if one is None:
+                    raise _names_changed(p.profile, p.table)
+                return Outcome(report=report | {"whole": False, "tables": [_shown(one)]})
             since = _since(p.since, held)
             report["whole"] = since is None
             report["tables"] = [_shown(t) for t in cat.tables(held.id, since)]
@@ -198,6 +203,16 @@ def _elsewhere(profile: str) -> str:
     )
 
 
+def _names_changed(profile: str, number: int) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "NAMES_CHANGED",
+        f"the names that are kept of profile {profile!r} have no table {number}",
+        "They were loaded again or forgotten since, or the profile points somewhere else now. See "
+        f"what is kept: toft db names {word(profile)}",
+    )
+
+
 class WhoseNames(NamesHandler):
     """Say whose names a job is to load, and the table that a number stands for."""
 
@@ -221,13 +236,7 @@ class WhoseNames(NamesHandler):
                 if held is not None and held.points_at == whose.points_at:
                     table = cat.table(held.id, p.table)
         if held is None or table is None:
-            raise HandlerError(
-                ErrorCategory.CONFLICT,
-                "NAMES_CHANGED",
-                f"the names that are kept of profile {p.profile!r} have no table {p.table}",
-                "They were loaded again or forgotten since, or the profile points somewhere else "
-                f"now. See what is kept: toft db names {word(p.profile)}",
-            )
+            raise _names_changed(p.profile, p.table)
         found = {"schema": table.schema, "name": table.name, "type": table.type}
         return Outcome(report={**report, "list": held.id, "table": found})
 
@@ -349,14 +358,17 @@ def _in_temp(request: Request, name: str) -> ScopedPath:
 
 
 class LoadColumns(Handler):
-    """Read the names and types of one table's columns, and keep them with the profile's names."""
+    """Read the names and types of one table's columns, and keep them with the profile's names.
+
+    An editor does this at a table's first dot. The table is given by its number, which `toft db
+    names` shows, as its name may be a secret and run history keeps what a call is given."""
 
     name = "db.load_columns"
     module = MODULE_NAME
     params_cls = LoadColumnsParams
     safety_tier = "S1"
     runs_in = "runtime"
-    hidden = True
+    full_help = True
     history_keys = ("columns",)
 
     @classmethod

@@ -68,6 +68,9 @@ def test_a_page_is_told_that_it_is_an_end_and_of_no_other(code, over):
         ("runs.cancel", {}, {"status": "success", "stopped": False}, False),  # it had ended before
         # the Notebooks screen starts it by itself, and nobody who presses Ctrl+Z means that
         ("notebook.start", {}, {"already": False}, False),
+        ("db.load_names", {"profile": "erp"}, {"tables": 3}, False),
+        ("db.load_columns", {"profile": "erp", "table": 1}, {"columns": 3}, False),  # at a dot
+        ("db.forget_names", {"profile": "erp"}, {"forgotten": 3}, True),
         ("removed.operation", {}, {}, True),  # nobody can say any more that it only read
     ],
 )

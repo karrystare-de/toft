@@ -211,6 +211,9 @@ class NamesParams(Params):
             "given, and none when nothing did."
         },
     )
+    table: int | None = field(
+        default=None, metadata={"help": "One table alone, by its `number` in the answer."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

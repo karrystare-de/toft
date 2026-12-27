@@ -1,7 +1,7 @@
 """A profile of an environment, wherever a page uses one (a run form, a preset, a saved query): the
 call runs in a session of that environment, so the console's own stay where they are, and one of
-production asks first, each time. The Scratch page alone asks once for a while
-(`toft.console.screens.scratch`), and by a rule of its own.
+production asks first, each time. Two things ask once for a while (`toft.console.yeses`): the
+Scratch page, for all that it reads, and the names that an editor offers (`screens.names`).
 
 A word that stands for a name (`@last`) stands for another one a moment later. So it is resolved
 once, by the session's own rule (`Asked.meant`), before anything is asked: the question says which
@@ -21,13 +21,16 @@ from dataclasses import dataclass
 from typing import Any
 
 from toft.console.cursors import CursorSession, Still
-from toft.console.screens.base import Asked
+from toft.console.screens.base import Asked, Report
+from toft.console.screens.fields import invalid
+from toft.console.yeses import HOLDS_S
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params, describe, parse
 from toft.dispatch import OperationInfo
 
 PRODUCTION = "prod"  # the environment whose profiles are asked about first
 PROFILE = "profile"  # the `complete` of a field that takes one
+ID_MAX = 100  # letters of the id of a yes
 TELLS = ("vault.show",)  # says what the vault holds of a profile, and uses none
 
 
@@ -97,6 +100,34 @@ def weighed(
 def said_of(name: str, does: str) -> str:
     """What is asked about a profile of production."""
     return f"This {does} production: `{name}` is a profile of {PRODUCTION}."
+
+
+def yes_of(asked: Asked) -> str | None:
+    """The id of the yes that a page names; None when it names none."""
+    found = asked.given.get("yes")
+    if found is not None and not (isinstance(found, str) and len(found) <= ID_MAX):
+        raise invalid("`yes` is no id of a question", "Reload the page.")
+    return found or None
+
+
+def in_force(asked: Asked, row: Mapping[str, Any], *, names: bool = False) -> Report | None:
+    """The yes that the page names, when it holds for the profile now; the page may say it with this
+    very call (`said`). `names`: only names are read, which a yes to them alone is enough for."""
+    if (yes := yes_of(asked)) is None:
+        return None
+    if asked.given.get("said") is True:
+        asked.yeses.say(yes, asked.level, row)
+    left = asked.yeses.left_s(yes, asked.level, row, names=names)
+    return {"id": yes, "left_s": left, "holds_s": HOLDS_S} if left > 0 else None
+
+
+def ask_about(
+    asked: Asked, row: Mapping[str, Any], *, names_only: bool = False
+) -> tuple[str, Report]:
+    """The question whether the page may read with a profile of production for a while, and what a
+    yes to it is named by."""
+    id_ = asked.yeses.ask(asked.level, row, names_only=names_only)
+    return said_of(row["name"], "reads"), {"id": id_, "left_s": None, "holds_s": HOLDS_S}
 
 
 def _each(value: Any) -> list[Any]:

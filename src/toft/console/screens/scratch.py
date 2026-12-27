@@ -27,16 +27,14 @@ from toft.console.columns import Table
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.commands import begun
 from toft.console.screens.fields import invalid
-from toft.console.screens.production import PRODUCTION, said_of, unchanged
+from toft.console.screens.production import PRODUCTION, ask_about, in_force, unchanged, yes_of
 from toft.console.screens.queries import BODY, offered, once_and_size, text_of, values_of
 from toft.console.screens.search import look_at_lakes
-from toft.console.yeses import HOLDS_S
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import CONNECTION_STRING, REDACTED
 
 ON_A_PROFILE, ON_THE_LAKES = "db.fetch_many", "dataset.fetch_many"
 TEXTS = 6  # of those that ran last
-ID_MAX = 100  # letters of the id of a yes
 
 
 def _databases() -> frozenset[str]:
@@ -57,7 +55,7 @@ def scratch(asked: Asked) -> Report:
     for the `profile` it is on; none when it holds no more, or it names none."""
     rows = _rows(asked)
     left = 0.0
-    if yes := _yes(asked):
+    if yes := yes_of(asked):
         named = str(asked.given.get("profile", "")).casefold()
         row = next((row for row in rows if row["name"].casefold() == named), None)
         left = asked.yeses.left_s(yes, asked.level, row or {})
@@ -73,7 +71,7 @@ def _rows(asked: Asked) -> list[Report]:
     return [row for row in asked.read("vault.list")["profiles"] if row["platform"] in databases]
 
 
-def _row(asked: Asked, name: str) -> Report:
+def profile_named(asked: Asked, name: str) -> Report:
     """The profile as the vault has it now, in any case of its name: by no shortcut word, which may
     stand for another one a moment later."""
     for row in _rows(asked):
@@ -90,7 +88,7 @@ def _row(asked: Asked, name: str) -> Report:
 def binds(asked: Asked) -> Report:
     """The binds of a statement that is to run on a profile; and first of all whether it only reads:
     nobody types a value for one that will be refused."""
-    row, sql = _row(asked, text_of(asked, "profile")), text_of(asked, "sql")
+    row, sql = profile_named(asked, text_of(asked, "profile")), text_of(asked, "sql")
     _refuse_changes(asked, sql, row)
     found = asked.read("query.binds", from_cli=False, sql=sql, engine=row["platform"])
     return {"binds": found["binds"]}
@@ -148,7 +146,7 @@ def rows(asked: Action) -> Report:
             raise invalid("a query of the lakes has no binds", "Reload the page.")
         cursor = asked.open(ON_THE_LAKES, {"sql": sql, "size": size}, once, None)
         return {**begun(started=cursor), "yes": None, "profile": None}
-    row = _row(asked, text_of(asked, "profile"))
+    row = profile_named(asked, text_of(asked, "profile"))
     _refuse_changes(asked, sql, row)
     values, problems = values_of(asked.given.get("binds"))
     profile = _offered(row)
@@ -156,11 +154,10 @@ def rows(asked: Action) -> Report:
         return {**begun(problems=problems), "yes": None, "profile": profile}
     yes = None
     if row["environment"] == PRODUCTION:
-        yes = _in_force(asked, row)
+        yes = in_force(asked, row)
         if yes is None:
-            asks = {"id": asked.yeses.ask(asked.level, row), "left_s": None, "holds_s": HOLDS_S}
-            question = begun(asks=[said_of(row["name"], "reads")])
-            return {**question, "yes": asks, "profile": profile}
+            question, asks = ask_about(asked, row)
+            return {**begun(asks=[question]), "yes": asks, "profile": profile}
     params = {"profile": row["name"], "sql": sql, "binds": values, "size": size}
     cursor = asked.open(ON_A_PROFILE, params, once, row["environment"], still=unchanged([row]))
     return {**begun(started=cursor), "yes": yes, "profile": profile}
@@ -170,27 +167,9 @@ def _refuse_changes(asked: Asked, sql: str, row: Mapping[str, Any]) -> None:
     asked.read("db.screen", from_cli=False, sql=sql, platform=row["platform"])
 
 
-def _in_force(asked: Asked, row: Mapping[str, Any]) -> Report | None:
-    """The yes that the page names, when it holds for the profile now; the page may say it with this
-    very run (`said`)."""
-    if (yes := _yes(asked)) is None:
-        return None
-    if asked.given.get("said") is True:
-        asked.yeses.say(yes, asked.level, row)
-    left = asked.yeses.left_s(yes, asked.level, row)
-    return {"id": yes, "left_s": left, "holds_s": HOLDS_S} if left > 0 else None
-
-
-def _yes(asked: Asked) -> str | None:
-    found = asked.given.get("yes")
-    if found is not None and not (isinstance(found, str) and len(found) <= ID_MAX):
-        raise invalid("`yes` is no id of a question", "Reload the page.")
-    return found or None
-
-
 def ask_again(asked: Action) -> Report:
     """End the page's yes, or its question: it was left, or its reader wants to be asked again."""
-    if (yes := _yes(asked)) is not None:
+    if (yes := yes_of(asked)) is not None:
         asked.yeses.end(yes, asked.level)
     return {}
 
