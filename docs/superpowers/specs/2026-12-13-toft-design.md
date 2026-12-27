@@ -11144,6 +11144,10 @@ was built (Task 21b)").
   own (`.github/workflows/databases.yml`), when the plugin or what it stands on changes, or by hand.
   A test that finds no server skips itself, and the workflow fails on one that did. It is no required
   check: its path filter would leave the check pending on every other change.
+- **The tests of projects and runtimes with the real uv** and the package index
+  (`tests/integration/`, marked `uv`) run the same way in `.github/workflows/uv.yml`, when `storage`,
+  `runtimes` or what they stand on changes. It is no required check either: an index that is away for
+  a minute would hold up every merge.
 - **Unit tests need no network, no database and no driver:** they inject fake adapters or fake
   drivers and use a temporary `TOFT_HOME` (the root `conftest.py` gives every test one).
 - **Plugins.** A plugin's unit tests run in-process through an **inline executor**: the same

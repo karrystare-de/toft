@@ -1,0 +1,74 @@
+name: uv
+
+# Projects and runtimes with the real uv and the package index (tests/integration): what uv takes,
+# writes and says, no stand-in for it can tell. Runs when what those tests call changes, or by hand
+# (Actions -> uv). It is no required check: an index that is away for a minute would hold up every
+# merge, and a path filter would leave one pending on every other change.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    # Whole folders, as code moves from one file of a module to another; of toft.core the files with
+    # rules of their own on packages: the checkout that a runtime installs from, a requirement's
+    # name, the logins in an index's address.
+    paths: &paths
+      - "tests/integration/**"
+      - "src/toft/storage/**"
+      - "src/toft/runtimes/**"
+      - "src/toft/dispatch/**"
+      - "src/toft/worker/**"
+      - "src/toft/core/checkout.py"
+      - "src/toft/core/packages.py"
+      - "src/toft/core/redact.py"
+      # the plugin that one of them has in a runtime of its own
+      - "plugins/lookups/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/uv.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uv-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  uv:
+    name: projects and runtimes on the real uv
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The repository uses the SHA-256 object format, which actions/checkout cannot fetch (it
+      # initializes a SHA-1 repository). Check out with git directly.
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      # This also leaves hatchling in uv's cache, which one of the tests builds with offline.
+      - name: Install the locked dependencies
+        run: uv sync --locked --all-packages --extra all
+      # A test without uv skips itself, and a run of skipped tests passes: here it fails.
+      - name: The uv tests
+        run: |
+          uv run pytest tests/integration -m "integration and uv" -v \
+            -n logical --dist worksteal --durations=10 | tee "$RUNNER_TEMP/ran.txt"
+          if grep -q " SKIPPED" "$RUNNER_TEMP/ran.txt"; then
+            echo "A test was skipped: see the reasons above."
+            exit 1
+          fi

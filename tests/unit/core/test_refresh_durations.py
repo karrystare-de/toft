@@ -1,4 +1,4 @@
-"""scripts/refresh_durations.py: the stored times of the CI split, from what CI's runs took."""
+"""scripts/refresh_durations.py: the times of the CI split, by system, from what CI's runs took."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ root_conftest = importlib.util.module_from_spec(_split)
 _split.loader.exec_module(root_conftest)
 
 SYSTEMS = ("ubuntu", "macos", "windows")
+PLATFORMS = ("darwin", "linux", "win32")  # the same by `sys.platform`, as conftest.py asks for them
 
 
 class FakeGitHub:
@@ -84,18 +85,26 @@ def checkout(tmp_path) -> Path:
     (tmp_path / "tests").mkdir()
     for name in ("test_a.py", "test_b.py"):
         (tmp_path / "tests" / name).write_text("", encoding="utf-8")
-    (tmp_path / "tests" / "durations.json").write_text('{"tests/test_a.py": 1}', encoding="utf-8")
+    before = {system: {"tests/test_a.py": 1.0} for system in PLATFORMS}
+    (tmp_path / "tests" / "durations.json").write_text(json.dumps(before), encoding="utf-8")
     return tmp_path
 
 
-def refreshed(checkout: Path, github: FakeGitHub, *runs: int) -> tuple[dict[str, float], list[str]]:
+def refreshed(checkout: Path, github: FakeGitHub, *runs: int) -> tuple[Any, list[str]]:
+    """What is stored then, by system, and what was said."""
     said: list[str] = []
     mod.refresh(runs, checkout, github, said.append)
     text = (checkout / "tests" / "durations.json").read_bytes().decode("utf-8")
     assert "\r" not in text and text.endswith("}\n")
-    assert list(json.loads(text)) == sorted(json.loads(text))
+    kept = json.loads(text)
+    assert list(kept) == sorted(kept)
+    assert all(list(times) == sorted(times) for times in kept.values())
     assert [p.name for p in (checkout / "tests").iterdir() if p.suffix == ".tmp"] == []
-    return json.loads(text), said
+    return kept, said
+
+
+def on_each(times: dict[str, float]) -> dict[str, dict[str, float]]:
+    return dict.fromkeys(PLATFORMS, times)
 
 
 def everywhere(*parts: dict[str, float] | None) -> dict[str, list[dict[str, float] | None]]:
@@ -109,26 +118,40 @@ def test_each_file_gets_its_middle_time_of_the_runs(checkout):
     """One runner that took twice as long over its part changes nothing."""
     runs = {n: everywhere({A: 30.0}, {B: b}) for n, b in ((1, 10.0), (2, 20.0), (3, 10.0))}
     times, said = refreshed(checkout, FakeGitHub(runs), 1, 2, 3)
-    assert times == {A: 30.0, B: 10.0}
+    assert times == on_each({A: 30.0, B: 10.0})
     assert said[-1] == "tests/durations.json: 2 files, from macos, ubuntu, windows"
 
 
-def test_each_system_weighs_the_same(checkout):
-    """Windows takes four times as long here, over other files."""
-    run = {"ubuntu": [{A: 15.0, B: 5.0}], "macos": [{A: 15.0, B: 5.0}], "windows": [{A: 40, B: 40}]}
+def test_each_system_keeps_its_own_times(checkout):
+    run = {"ubuntu": [{A: 15.0, B: 5.0}], "macos": [{A: 3.0, B: 9.0}], "windows": [{A: 40, B: 41}]}
     times, _ = refreshed(checkout, FakeGitHub({1: run}), 1)
-    # a total of (20 + 20 + 80) / 3 = 40 each, of which A has 3/4, 3/4 and 1/2
-    assert times == {A: round(40 * (0.75 + 0.75 + 0.5) / 3, 2), B: round(40 * 1.0 / 3, 2)}
+    assert times == {
+        "darwin": {A: 3.0, B: 9.0},
+        "linux": {A: 15.0, B: 5.0},
+        "win32": {A: 40.0, B: 41.0},
+    }
+    for system, its in times.items():  # as `--part` reads them there
+        assert root_conftest.read_durations(checkout, system) == its
+
+
+def test_a_system_that_no_run_had_keeps_the_times_it_has(checkout):
+    """A pull request's run has no macOS, unless it was asked for."""
+    kept = {"darwin": {A: 7.0, "tests/test_gone.py": 9.0}, "linux": {A: 1.0}}
+    (checkout / "tests" / "durations.json").write_text(json.dumps(kept), encoding="utf-8")
+    run = {"ubuntu": [{A: 15.0, B: 5.0}], "windows": [{A: 40.0, B: 41.0}]}
+    times, said = refreshed(checkout, FakeGitHub({1: run}), 1)
+    assert times["darwin"] == {A: 7.0} and times["linux"] == {A: 15.0, B: 5.0}
+    assert said[-1] == "tests/durations.json: 2 files, from ubuntu, windows; macos as it was"
 
 
 def test_a_file_spread_over_the_parts_has_the_sum_of_them(checkout):
     parts = everywhere({A: 10.0, B: 4.0}, {A: 12.0})
-    assert refreshed(checkout, FakeGitHub({1: parts}), 1)[0] == {A: 22.0, B: 4.0}
+    assert refreshed(checkout, FakeGitHub({1: parts}), 1)[0] == on_each({A: 22.0, B: 4.0})
 
 
 def test_a_file_that_is_gone_is_left_out(checkout):
     parts = everywhere({A: 10.0, B: 4.0, "tests/test_gone.py": 90.0})
-    assert refreshed(checkout, FakeGitHub({1: parts}), 1)[0] == {A: 10.0, B: 4.0}
+    assert refreshed(checkout, FakeGitHub({1: parts}), 1)[0] == on_each({A: 10.0, B: 4.0})
 
 
 def test_a_file_whose_tests_no_part_runs_takes_no_time(checkout):
@@ -139,7 +162,7 @@ def test_a_file_whose_tests_no_part_runs_takes_no_time(checkout):
     had = [A, B, "tests/test_live.py", "tests/conftest.py", "tests/test_gone.py", "README.md"]
     github = FakeGitHub({1: everywhere({A: 10.0, B: 4.0})}, had)
     times, _ = refreshed(checkout, github, 1)
-    assert times == {A: 10.0, B: 4.0, "tests/test_live.py": 0.0}
+    assert times == on_each({A: 10.0, B: 4.0, "tests/test_live.py": 0.0})
 
 
 def test_a_run_that_does_not_count_says_of_no_file_that_it_takes_no_time(checkout):
@@ -155,13 +178,13 @@ def test_a_system_whose_run_lacks_a_part_is_left_out_of_it(checkout, lacks):
     whole, half = everywhere({A: 10.0}, {B: 4.0}), everywhere({A: 90.0}, {B: 90.0})
     half["macos"][1] = lacks
     times, said = refreshed(checkout, FakeGitHub({1: whole, 2: whole, 3: whole, 4: half}))
-    assert times == {A: 10.0, B: 4.0}
+    assert times == on_each({A: 10.0, B: 4.0})
     assert "run 4: macos left out, 1 of 2 parts have times" in said
 
 
 def test_without_a_run_given_it_reads_the_last_green_ones_on_main(checkout):
     github = FakeGitHub({7: everywhere({A: 10.0, B: 4.0}), 8: everywhere({A: 10.0, B: 4.0})})
-    assert refreshed(checkout, github)[0] == {A: 10.0, B: 4.0}
+    assert refreshed(checkout, github)[0] == on_each({A: 10.0, B: 4.0})
     assert "per_page=5" in github.asked[0]
     assert [a for a in github.asked if a.startswith("runs/")] == [
         f"runs/{run}/jobs?per_page=100" for run in (7, 8)
