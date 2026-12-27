@@ -9,6 +9,7 @@ import type { LastText, Remembered, Typed } from '../src/screens/queries/shapes'
 import { timeOf } from '../src/screens/queries/yeses'
 import { inPage } from '../src/undos'
 import { REAL } from './answers'
+import { typeIn } from './hands'
 import { type Answers, type Asked, close, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 afterEach(() => {
@@ -22,6 +23,7 @@ const HERE = '/l/acme/scratch'
 const PAGE = said.page // a profile `erp` of dev and `erp-prod` of prod, both sqlite
 const NONE: Typed = { ...QUERIES.typed.none.typed, of: 'scratch', name: null, status: null, engine: null }
 const HALF_AN_HOUR = 1_800_000
+const TABLES = [{ lake: 'sales', name: 'customers', columns: [['id', 'int64'], ['region', 'string']] }, { lake: 'sales', name: 'orders', columns: [['id', 'int64'], ['amount', 'double']] }]
 
 /** The console's server, as far as this page asks it. */
 class Server {
@@ -47,7 +49,7 @@ class Server {
       [`POST ${at}/queries/scratch/remember`]: ({ body }) => ({ of: 'scratch', run: body }),
       [`${at}/scratch`]: () => ({ profiles: this.profiles, left_s: null }),
       [`POST ${at}/scratch`]: ({ body }: Asked) => ({ profiles: this.profiles, left_s: this.left((body as { yes: string }).yes) }),
-      [`${at}/scratch/ran`]: { texts: [] },
+      [`${at}/scratch/ran`]: { texts: [] }, [`${at}/scratch/names`]: ({ query: { mark } }: Asked) => ({ left: 0, lost: 0, over: 0, mark: 'M', ...(mark === 'M' ? { same: true } : { tables: TABLES }) }),
       [`POST ${at}/scratch/binds`]: ({ body }: Asked) => ({ binds: [...new Set(((body as { sql: string }).sql.match(/:\w+/g) ?? []).map((name) => name.slice(1)))] }),
       [`POST ${at}/scratch/rows`]: ({ body }: Asked) => this.runs(body as Record<string, string | boolean | null>),
       [`POST ${at}/scratch/ask_again`]: ({ body }: Asked) => { this.yeses.delete((body as { yes: string }).yes); return {} },
@@ -941,5 +943,167 @@ describe('the last texts that ran', () => {
     const before = page.of('/scratch/ran').length
     await run(page)
     expect(page.of('/scratch/ran').length).toBeGreaterThan(before)
+  })
+})
+describe('the names that the box offers', () => {
+  const ON_LAKES: Remembered = { profile: null, size: 200, kinds: {} }
+  const line = (page: ShownPage) => page.all('.sql-names')[0]?.textContent
+  const asked = (page: ShownPage) => page.of('/scratch/names').length
+  /** What is offered once `text` is typed behind what stands there: each name with what it is. */
+  async function offeredAfter(page: ShownPage, text: string): Promise<[name: string, kind: string][]> {
+    const editor = await editorOf(page)
+    editor.focus()
+    editor.dispatch({ selection: { anchor: editor.state.doc.length } })
+    await typeIn(editor, text)
+    await settled()
+    return [...editor.dom.querySelectorAll('.cm-names [role=option]')].map((row) => [row.firstChild?.textContent ?? '', row.lastChild?.textContent ?? ''])
+  }
+  it('over the lakes are their tables with their columns, and no letter asks for one', async () => {
+    const page = await show(new Server({ sql: 'select 1 from ', run: ON_LAKES }))
+    expect([line(page), asked(page)]).toEqual(['Names of 2 lake tables', 1])
+    expect(await offeredAfter(page, 'ord')).toEqual([['sales.orders', 'lake table'], ['order by', 'SQL word'], ['order by all', 'SQL word']])
+    expect(await offeredAfter(page, ', sales.')).toEqual([['customers', 'lake table'], ['orders', 'lake table']])
+    expect(await offeredAfter(page, 'orders o where o.')).toEqual([['id', 'int64'], ['amount', 'double']])
+    expect([asked(page), runs(page), page.of('/scratch/binds', 'POST')]).toEqual([1, [], []])
+    await later(31_000)
+    expect(page.of('/scratch/names').at(-1)?.query).toEqual({ mark: 'M' })
+    expect(line(page)).toBe('Names of 2 lake tables')
+  })
+  it('on a profile are SQL’s and the text’s: nobody asks for a lake', async () => {
+    const page = await show(new Server({ sql: 'select region_code from ', run: { ...ON_LAKES, profile: 'erp' } }))
+    expect([line(page), asked(page)]).toEqual(['SQL words, and the names in the text', 0])
+    expect(await offeredAfter(page, 'reg')).toEqual([['region_code', 'in the text']])
+    expect(await offeredAfter(page, ' sales.')).toEqual([])
+    await page.fill('Run on', '@lakes')
+    expect([line(page), asked(page)]).toEqual(['Names of 2 lake tables', 1])
+    expect((await offeredAfter(page, ' join ')).length).toBe(0)
+    expect(await offeredAfter(page, 'sal')).toEqual([['sales.customers', 'lake table'], ['sales.orders', 'lake table'], ['sales', 'in the text']])
+    await page.fill('Run on', 'erp')
+    expect(await offeredAfter(page, ' sales.')).toEqual([])
+  })
+  it('are the last result’s too, while the box is on what it came from', async () => {
+    const page = await show(new Server({ sql: 'select id from orders', run: { ...ON_LAKES, profile: 'erp' } }))
+    await run(page)
+    const isOffered = async () => (await offeredAfter(page, ' not')).some(([name, kind]) => name === 'note' && kind === 'last result')
+    expect(line(page)).toBe('SQL words, and the names in the text, and the columns of the last result')
+    expect(await isOffered()).toBe(true)
+    await page.fill('Run on', 'erp-prod')
+    expect([line(page), await isOffered()]).toEqual(['SQL words, and the names in the text', false])
+    await page.fill('Run on', 'erp')
+    expect(await isOffered()).toBe(true)
+  })
+  it('are the last result’s still after a run that was refused, which is when a name is looked for', async () => {
+    const nope = { ...QUERIES.rows.failed, error: { code: 'NO_SUCH_COLUMN', message: 'line 1: nope: there is no such column', hint: 'See its columns.' } }
+    let answer: unknown = QUERIES.rows.opened
+    const page = await show(new Server({ sql: 'select id from orders', run: { ...ON_LAKES, profile: 'erp' }, more: { [`${AT}/cursors/C`]: () => answer } }))
+    await run(page)
+    answer = nope
+    await run(page)
+    expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain('nope')
+    expect(line(page)).toBe('SQL words, and the names in the text, and the columns of the last result')
+    expect((await offeredAfter(page, ' not')).map(([name]) => name)).toContain('note')
+  })
+  it('are none of another profile’s while its first run is on, nor once that is refused', async () => {
+    let answer: unknown = QUERIES.rows.opened
+    const page = await show(new Server({ sql: 'select id from orders', run: { ...ON_LAKES, profile: 'erp' }, more: { [`${AT}/cursors/C`]: () => answer } }))
+    await run(page)
+    await page.fill('Run on', '@lakes')
+    const without = line(page)
+    answer = { ...QUERIES.rows.opened, state: 'opening', batch: null, batches: 0, columns: [] }
+    await run(page)
+    expect(line(page)).toBe(without)
+    answer = { ...QUERIES.rows.failed, error: { code: 'NO_SUCH_COLUMN', message: 'line 1: nope: there is no such column', hint: 'See its columns.' } }
+    await later(4000)
+    expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain('nope')
+    expect([line(page), without]).toEqual([without, 'Names of 2 lake tables'])
+    await page.fill('Run on', 'erp')
+    expect(line(page)).toContain('last result')
+  })
+  it('are the values’, by their names: a value itself is never offered', async () => {
+    const page = await show(new Server({ sql: 'select 1 from t where region = :region', run: { ...ON_LAKES, profile: 'erp' } }))
+    await later(400)
+    await page.fill(':region', 'EU-secret')
+    await write(page, 'select 1 from t where region = ')
+    expect(await offeredAfter(page, ':')).toEqual([[':region', 'value']])
+    await write(page, 'select 1 from t where day = :day and region = :re') // the console says its values after a pause, `re` too
+    await later(400)
+    expect(page.of('/scratch/binds', 'POST').length).toBeGreaterThan(1)
+    expect(await offeredAfter(page, 'g')).toEqual([[':region', 'value']])
+    await write(page, 'select 1 from t where day = :day and region = :')
+    expect((await offeredAfter(page, 'r'))).toEqual([[':region', 'value']]) // what was half typed is no name
+    const editor = await editorOf(page)
+    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: 'select ' }, selection: { anchor: 7 } })
+    expect(await offeredAfter(page, 'EU')).toEqual([])
+  })
+  it('are said while they are read, some at a time, and when they can’t be', async () => {
+    let now: object = { mark: 'A', left: 1, lost: 0, over: 0, tables: [TABLES[0], { ...TABLES[1], columns: [] }] }
+    const page = await show(new Server({ sql: 'select o. from sales.orders o', run: ON_LAKES, more: { [`${AT}/scratch/names`]: () => now } }))
+    expect(line(page)).toBe('Reading names: 1 of 2')
+    await later(900) // as soon as Search goes on: with thousands of tables it is a minute, not five
+    expect(asked(page)).toBeGreaterThan(5)
+    now = { mark: 'B', left: 0, lost: 1, over: 0, tables: TABLES }
+    await later(150)
+    expect(line(page)).toBe('Names of 2 lake tables, 1 of them without columns')
+    now = { mark: 'O', left: 0, lost: 0, over: 1, tables: TABLES }
+    await later(31_000)
+    expect(line(page)).toBe('Names of 2 lake tables, 1 of them without columns')
+    now = { mark: 'C', left: 0, lost: 1, over: 1, tables: TABLES }
+    await later(31_000)
+    expect(line(page)).toBe('Names of 2 lake tables, 2 of them without columns')
+    now = refused(500, 'NO_DISK', 'the disk is gone', 'Look at it.')
+    await later(31_000)
+    expect(line(page)).toBe('Names of 2 lake tables, and what is new in the lakes can’t be read now: the disk is gone. Look at it.')
+    expect(await offeredAfter(page, ' join sales.ord')).toEqual([['orders', 'lake table']]) // those of before
+  })
+  it('stay as the page knows them while the console reads them anew, as after a restart', async () => {
+    let now: object = { mark: 'A', left: 0, lost: 0, over: 0, tables: [...TABLES, { lake: 'sales', name: 'gone', columns: [['id', 'int64']] }] }
+    const page = await show(new Server({ sql: 'select 1 from sales.orders o where ', run: ON_LAKES, more: { [`${AT}/scratch/names`]: () => now } }))
+    now = { mark: '', left: null, lost: 0, over: 0 } // another page's look lists them
+    await later(31_000)
+    expect(line(page)).toBe('Reading the names of the lake tables…')
+    expect(await offeredAfter(page, 'o.')).toEqual([['id', 'int64'], ['amount', 'double']])
+    now = { mark: 'N', left: 2, lost: 0, over: 0, tables: [...TABLES.map((one) => ({ ...one, columns: [] })), { lake: 'sales', name: 'new', columns: [] }] }
+    await later(200)
+    expect(line(page)).toBe('Reading names: 1 of 3')
+    expect(await offeredAfter(page, 'a')).toEqual([['amount', 'double']])
+    expect(await offeredAfter(page, ' union select 1 from sales.')).toEqual([['orders', 'lake table'], ['customers', 'lake table'], ['new', 'lake table']])
+    now = { mark: 'B', left: 0, lost: 0, over: 0, tables: [{ lake: 'sales', name: 'orders', columns: [['order_no', 'int64']] }] }
+    await later(200)
+    expect(await offeredAfter(page, 'orders p where p.')).toEqual([['order_no', 'int64']])
+  })
+  it('are not asked for while nobody sees the page, and at once when somebody does again', async () => {
+    let hidden = false
+    const was = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden')
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    const turn = async (to: boolean) => { hidden = to; document.dispatchEvent(new Event('visibilitychange')); await settled() }
+    try {
+      let left = 1
+      const page = await show(new Server({ sql: 'select 1', run: ON_LAKES, more: { [`${AT}/scratch/names`]: () => ({ mark: `M${left}`, left, lost: 0, over: 0, tables: TABLES }) } }))
+      await turn(true)
+      await later(500)
+      const then = asked(page)
+      await later(20_000)
+      expect(asked(page)).toBe(then) // though they are still being read
+      left = 0
+      await turn(false)
+      await later(10)
+      expect([asked(page) > then, line(page)]).toEqual([true, 'Names of 2 lake tables'])
+      await turn(true)
+      const last = asked(page)
+      await turn(false)
+      await later(10)
+      expect(asked(page)).toBe(last + 1) // and not only after the 30 s
+    } finally {
+      if (was) Object.defineProperty(document, 'hidden', { ...was, configurable: true })
+      else Reflect.deleteProperty(document, 'hidden')
+    }
+  })
+  it('of a level without a lake table are SQL’s and the text’s', async () => {
+    const page = await show(new Server({ sql: 'select 1', run: ON_LAKES, more: { [`${AT}/scratch/names`]: { mark: 'A', left: 0, lost: 0, over: 0, tables: [] } } }))
+    expect(line(page)).toBe('There is no lake table yet: SQL words, and the names in the text')
+  })
+  it('none is offered over a text that is too long, and the line says so', async () => {
+    const page = await show(new Server({ sql: '-- a comment\n'.repeat(8000), run: ON_LAKES }))
+    expect(line(page)).toBe('No names are offered: the text is over 100,000 letters long')
   })
 })

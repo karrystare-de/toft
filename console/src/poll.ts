@@ -6,6 +6,13 @@ const REST = 10 // a question that takes a second is asked every ten: at most a 
 export const LONGEST_REST = 15_000 // the time it took may be its wait behind another call
 const REST_WHEN_SOON = 3000
 
+const BETWEEN_LOOKS = 100 // ms between two looks at the lakes' tables, each of which takes the server up to 300
+/** Until the next one, or until nobody wants it any more. */
+export const untilNextLook = (signal: AbortSignal) => new Promise<void>((done) => {
+  const timer = window.setTimeout(done, BETWEEN_LOOKS)
+  signal.addEventListener('abort', () => { clearTimeout(timer); done() }, { once: true })
+})
+
 interface Poll<T> {
   ask: (signal: AbortSignal) => Promise<T>
   got: (answer: T) => void

@@ -145,7 +145,7 @@ const SCRATCH = `${AT}/scratch`
 function scratch(profile: string | null, more: Answers = {}): Answers {
   const typed = { ...QUERIES.typed.none.typed, of: 'scratch', name: null, status: null, engine: null, sql: 'select 1', edit: 1, run: { profile, size: 50, kinds: {} } }
   return {
-    [SCRATCH]: REAL.scratch.page, [`${SCRATCH}/ran`]: REAL.scratch.ran, [`POST ${SCRATCH}/binds`]: { binds: [] }, [`${AT}/queries/scratch/typed`]: { typed }, [`POST ${AT}/queries/scratch/draft`]: QUERIES.typed.drafted,
+    [SCRATCH]: REAL.scratch.page, [`${SCRATCH}/ran`]: REAL.scratch.ran, [`${SCRATCH}/names`]: REAL.scratch.names, [`POST ${SCRATCH}/binds`]: { binds: [] }, [`${AT}/queries/scratch/typed`]: { typed }, [`POST ${AT}/queries/scratch/draft`]: QUERIES.typed.drafted,
     [`POST ${SCRATCH}/rows`]: ({ body }: Asked) => ((body as { said?: boolean }).said === false ? REAL.scratch.asks : { ...REAL.scratch.open, started: 'C' }), [`${AT}/cursors/C`]: QUERIES.rows.opened, ...more,
   }
 }
@@ -276,6 +276,7 @@ export const FURTHER: State[] = [
     } }
   }, go: async (page) => { await write(page, ' -- mine', '.sql'); await later(2000) } },
   { name: 'production open for the Scratch page', address: '/l/acme/scratch', answers: scratch('erp-prod'), go: async (page) => { await write(page, ' ', '.sql'); await page.press('Ctrl+Enter'); await later(600); await page.press('Enter'); await later(300) } },
+  { name: 'the names that a SQL box offers', address: '/l/acme/scratch', answers: scratch(null), go: async (page) => { await write(page, ' ', '.sql'); await page.press('Ctrl+ ', page.all('.sql')[0]?.shadowRoot?.querySelector('.cm-content') ?? undefined); await settled() } },
   { name: 'a change that the lakes refuse', address: '/l/acme/scratch', answers: scratch(null, { [`${AT}/cursors/C`]: REAL.scratch.lakes_change, [`${AT}/commands/dataset.write`]: formOf('storage.trash') }), go: async (page) => { await write(page, ' ', '.sql'); await page.press('Ctrl+Enter'); await later(300) } },
   { name: 'a runtime while nothing runs', address: '/l/acme/runtimes/dev', answers: { ...SAMPLES['runtimes/:name']?.answers, [`${AT}/runs/about`]: { runs: [], more: false } }, go: () => undefined },
   { name: 'a line to carry over', address: '/l/acme/daily', answers: { ...SAMPLES.daily?.answers, [`${AT}/daily`]: REAL.daily.offered, [`POST ${AT}/daily/carry`]: () => ({ ...REAL.daily.carried, ...undoneBy() }) }, go: () => undefined },
