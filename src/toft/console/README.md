@@ -240,8 +240,8 @@ address for good, stop the console and delete `console.json`.
     captures are sorted at Personal. Global shows how many wait in each level.
 - **Tasks** (screen 6) starts with what is late or due today, beside what waits on others, sorted by the
   day to ask for it again. Once that day has come, the task stands in Next too, as **Chase: WHO**, and once
-  it has passed the task says since when it is **to chase**, wherever another says how late it is. Under it
-  is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
+  it has passed the task says since when it is **to chase**, wherever another says how late it is. The
+  filter **Today** leaves such a task out, as others have it to do. Under it is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
   change its status; by keyboard `Space` picks it up, the arrows move it, `Space` sets it down and
   `Esc` puts it back. A card set down on Waiting asks what it waits for. In the list, tick several
   tasks and give them one status, day or priority, and see what would change first. One that somebody
