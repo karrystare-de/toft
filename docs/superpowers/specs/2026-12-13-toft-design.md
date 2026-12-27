@@ -10704,7 +10704,8 @@ Writing the tickets raised these questions; the owner accepted each answer.
 - **Starting a project from a design** is `docs.start_project`, which child-dispatches
   `storage.create`, `artifacts.relink`, `artifacts.set_stage`, `work.create_for` (all the tasks, or
   none) and `storage.context` under one run. Going on and Undo ask `storage.since_made` what the
-  owner did in the project since, and `work.undo_for` takes the tasks back. A project that was
+  owner did in the project since, and `work.undo_for` takes the tasks back, and the project out of
+  the initiatives. A project that was
   killed as it was made has files and no scope: they are known by what storage wrote down before
   the first of them, and going on makes them anew, or `storage.clear_begun` takes them away.
   The kind defaults from the template (system, data pipeline, API: `component`; data model:

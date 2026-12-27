@@ -161,8 +161,10 @@ def a_task_of_one(s: Session) -> tuple[str, dict[str, Any]]:
 
 
 def of_a_project(s: Session) -> tuple[str, dict[str, Any]]:
-    """The tasks another module makes for something new."""
-    args = {"thing": start(s, "Billing"), "change": "01K0000000000000000000RVN1"}
+    """The tasks another module makes for something new, which goes into an initiative with them."""
+    made = {"op": "artifacts.register", "args": {"type": "made", "name": "orders"}}
+    args = {"thing": ok(s.dispatch("maker.call", **made))["id"], "initiatives": [start(s, "Mine")],
+            "change": "01K0000000000000000000RVN1"}  # fmt: skip
     args["tasks"] = [{"title": "Load erp", "description": "Words"}, {"title": "Load crm"}]
     return "maker.call", {"op": "work.create_for", "args": args}
 

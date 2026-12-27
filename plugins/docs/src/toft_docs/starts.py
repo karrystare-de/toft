@@ -401,9 +401,12 @@ class Starting:
             self.stays.append(f"the folder {name} stays: it holds what toft did not write")
 
     def rest(self) -> None:
-        """What goes after the project. Each part finds nothing to do when it was done before."""
+        """What goes after the project: its tasks, with the initiatives it was put into, its link to
+        the design, and the stage. Each part finds nothing to do when it was done before."""
         dispatch = self.documents.context.dispatch
         tasks = dispatch("work.undo_for", change=self.row.run_id, leave_changed=True)
+        for one in tasks.warnings:  # what it could not take away now goes when it is asked again
+            raise HandlerError(one.category, one.code, one.message, one.hint)
         if left := len(tasks.report["stay"]):
             self.stays.append(f"{left} task{' stays' if left == 1 else 's stay'}: changed since")
         links = dispatch(

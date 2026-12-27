@@ -437,7 +437,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
      start that is its tasks, the design's stage and every file in the project's folder: one you
      added or changed there keeps the project. It looks at all of it first, so a refusal has changed
      nothing. The project goes to the trash, first, as a program that has its folder open can refuse
-     that. When a later step fails, the next Undo, start or repair does the rest. The design stays at
+     that, and out of the design's initiatives. When a later step fails, the next Undo, start or repair
+     does the rest. The design stays at
      `building` while another project implements it. `docs.undoable` (hidden) lists the runs whose
      change it can take back now: of a log's carried lines too, and of a start that stopped halfway.
   - **The list** has every design but the archived ones, which `--stages archived` shows. `projects`

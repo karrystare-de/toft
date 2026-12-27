@@ -7,9 +7,10 @@ none once `work.doctor --repair` ran.
 
 The module names what is made by a run of its own, `change`, and that is all it needs to know after
 a kill: asked again by the same `change`, `work.create_for` makes none twice and says the ids of
-those it made, whatever their titles are by now, and `work.undo_for` takes them back. What is kept
-for that is the ids, with what artifacts held on each: no word of the owner's, so it lasts. It is
-the module's alone: `work.undo` of that run finds nothing."""
+those it made, whatever their titles are by now, and `work.undo_for` takes them back, with the links
+by which the new thing itself was put into the initiatives. What is kept for that is the ids, with
+what artifacts held on each: no word of the owner's, so it lasts. It is the module's alone:
+`work.undo` of that run finds nothing."""
 
 from __future__ import annotations
 
@@ -71,14 +72,16 @@ class CreateFor(WorkChange):
         if p.dry_run:
             return Outcome(report=report)
         making = Making(tasks, request.run_id)
+        own = [link_of(one.id, p.thing) for one in within]  # the tasks' go with their artifacts
+        links = making.to_relink(add=own) if own else {}
         try:
-            making.begin((title for title, _ in rows), change=p.change)
+            making.begin((title for title, _ in rows), change=p.change, linking=links)
             new = [TaskRow(id=making.one(title), description=text) for title, text in rows]
             ids = [row.id for row in new]
             add = [{"source": id_, "type": "part_of", "target": p.thing} for id_ in ids]
-            add += [link_of(one.id, id_) for one in within for id_ in (p.thing, *ids)]
-            if add:  # they go with the artifacts, if those are taken back
-                self.context.dispatch("artifacts.relink", add=add)
+            add += own + [link_of(one.id, id_) for one in within for id_ in ids]
+            if add:
+                making.relink(add=add)
             marks = tasks.marks(ids)
             with (
                 tasks.to_write() as catalog,
@@ -87,6 +90,8 @@ class CreateFor(WorkChange):
                 for row in new:
                     catalog.add(row)
                 journal.made = {id_: marks.get(id_) for id_ in ids}  # in their order
+                its = [one for one in making.links.get("added", []) if one["source_id"] == p.thing]
+                journal.links = {"added": its, "dropped": []}
         except BaseException:
             making.take_back()
             raise
@@ -132,7 +137,8 @@ class UndoForParams(Params):
 class UndoFor(WorkChange):
     """Take back the tasks that were made for another module's run, once (modules only).
 
-    CHANGED_SINCE, with nothing changed, when anything was done to one of them since."""
+    Its new thing leaves the initiatives that it was put into with them. CHANGED_SINCE, with nothing
+    changed, when anything was done to one of the tasks since."""
 
     name = "work.undo_for"
     params_cls = UndoForParams
@@ -154,13 +160,15 @@ class UndoFor(WorkChange):
             if stay and not p.leave_changed:
                 raise worked_on(there[stay[0]], made)
             # `change`: a call after this one ends it, if this one is killed
-            left = Left(gone=[id_ for id_ in there if id_ not in stay], change=p.change)
-            if made and not p.dry_run:
+            gone = [id_ for id_ in there if id_ not in stay]
+            left = Left(gone=gone, links=what.links, change=p.change)
+            if what and not p.dry_run:
                 catalog.delete(left.gone)
                 catalog.drop_change(p.change)
                 catalog.begin(request.run_id, stamp(clock.now()), left, back=True)
-        gone = [id_ for id_ in made if id_ in left.gone]
-        report = {"change": p.change, "removed": gone, "stay": stay, "dry_run": p.dry_run}
-        if not made or p.dry_run:
+        removed = [id_ for id_ in made if id_ in gone]
+        report = {"change": p.change, "removed": removed, "stay": stay, "dry_run": p.dry_run}
+        if not what or p.dry_run:
             return Outcome(report=report)
-        return Outcome(report=report, warnings=end_undo(tasks, request.run_id, left))
+        # a link of the thing's that its owner took away since is no fault
+        return Outcome(report=report, warnings=end_undo(tasks, request.run_id, left, again=True))

@@ -19,7 +19,18 @@ from toft.testing import inline_session
 from toft_work.catalog import WorkCatalog
 from toft_work.params import AT_ONCE
 
-from .conftest import MAKER, catalog_file, listed, new, ok, refused, start, titles
+from .conftest import (
+    MAKER,
+    catalog_file,
+    link,
+    listed,
+    new,
+    ok,
+    refused,
+    start,
+    titles,
+    unlink,
+)
 
 RUN = "01K0000000000000000000RVN1"
 TWO = [{"title": "Who owns the entry?", "description": "Ask Ana"}, {"title": "Which reader?"}]
@@ -116,6 +127,26 @@ def test_its_change_is_taken_back_by_the_run_it_names(s, project):
     assert ok(undo(s))["removed"] == made
     assert [one["id"] for one in listed(s)] == [mine] and links(s, project) == set()
     assert ok(undo(s))["removed"] == []  # there is nothing of it any more
+
+
+@pytest.mark.parametrize("tasks", [TWO, []], ids=["with tasks", "with none"])
+def test_the_thing_leaves_the_initiatives_it_was_put_into(s, project, tasks):
+    """What the thing itself comes back from, a trash say, is not its initiative's work then."""
+    billing, mine = start(s, "Billing"), start(s, "Mine")
+    link(s, mine, project)  # the owner's own
+    ok(create(s, project, tasks, initiatives=[billing, mine]))
+    assert ok(undo(s, dry_run=True)) and len(links(s, project)) == 2 + len(tasks)
+    done = undo(s)
+    assert links(s, project) == {("part_of", "->", "Mine")}
+    assert ok(done)["removed"] is not None and done.warnings == () and begun() == []
+
+
+def test_a_link_that_its_owner_took_away_first_is_no_fault(s, project):
+    billing = start(s, "Billing")
+    ok(create(s, project, initiatives=[billing]))
+    unlink(s, billing, project)
+    done = undo(s)
+    assert len(ok(done)["removed"]) == 2 and done.warnings == () and begun() == []
 
 
 def test_not_when_one_was_changed_since(s, project):
