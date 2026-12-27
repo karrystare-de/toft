@@ -265,6 +265,13 @@ describe('a file that comes into a text', () => {
     expect(textIn(page)).toBe('![[Grants]]')
     expect(notice.value?.text).toBe('“Grants” has its file again, and the text shows it.')
   })
+  it('whose answer got lost is not said to be left out', async () => {
+    const page = await show(served('x', { [`POST ${LEVEL}/library/send`]: () => { throw new Error('lost') } }))
+    await give(page, 'drop', [file('a.pdf')])
+    await later(500)
+    expect(textIn(page)).toBe('x')
+    expect(notice.value).toMatchObject({ failed: true, text: 'What was added to acme’s library is not known, and the text is as it was.' })
+  })
   it('that can’t be added leaves the text as it is, and says why; the others are shown', async () => {
     const refusal = said.plan.files.find(({ refused: why }) => why)?.refused
     const page = await show(served('x', {}, ({ name }) => ({ refused: name === 'film.mov' ? refusal : null, asks: name === 'talk.mp4' })))

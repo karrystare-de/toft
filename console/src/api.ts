@@ -37,9 +37,9 @@ export class Failure extends Error implements Issue {
   }
 }
 
-const AGAIN = 'Start it again with toft console (or run.bat, run.sh), and open its link in this browser: '
+const AGAIN = ' it again with toft console (or run.bat, run.sh), and open its link in this browser: '
 /** What to do about a console that is gone: a tab at its usual address goes on. */
-const reopen = (): string => AGAIN + (isPassing.value
+const reopen = (start = 'Start'): string => start + AGAIN + (isPassing.value
   ? 'it answers at another address then, so copy to that page what is typed here and not kept yet.'
   : 'this page then goes on, and sends what is typed here and not kept yet.')
 const STOPPED = (): Issue => ({ code: 'CONSOLE_STOPPED', message: 'the console does not answer', hint: reopen() })
@@ -177,7 +177,7 @@ export function unsureOf(error: unknown, gives = false): unknown {
   if (gives) return new Failure({ ...said, unsure: true })
   return new Failure(error.stranger
     ? { code: said.code, message: `${LOST}, and another program answers at its address now`, hint: `${LOOK} Stop that one first, and don't open its page. ${reopen()}`, unsure: true }
-    : { code: said.code, message: LOST, hint: `${LOOK} ${reopen()}`, unsure: true })
+    : { code: said.code, message: LOST, hint: `${LOOK} ${reopen('If the console is gone, start')}`, unsure: true })
 }
 
 interface Answer { ok: boolean; text: string | null; key?: string }
@@ -194,8 +194,8 @@ async function answerOf(path: string, init: RequestInit): Promise<Answer> {
     try {
       return await send(path, init, key)
     } catch (error) {
-      if (!key || init.keepalive || !(error instanceof Unknown)) throw error
-      await proven(init)
+      if (!key || !(error instanceof Unknown)) throw error
+      await proven(init) // one of a page that closes ends here
       return await send(path, init, key)
     }
   } catch (error) {

@@ -68,7 +68,7 @@ it('does not ask on and on, says that it can’t tell, and has the page look aga
   here.at = loses(9)
   const failure = await why(post(ARCHIVE, {}))
   expect(failure).toMatchObject({ code: 'CONSOLE_STOPPED', unsure: true, message: 'the connection broke before the console said what came of this' })
-  expect(failure.hint).toMatch(/^It may be done or not: look at what shows here before you do it again\. /)
+  expect(failure.hint).toMatch(/^It may be done or not: look at what shows here before you do it again\. If the console is gone, start it again with toft console/)
   expect(changes()).toHaveLength(2)
   expect(looked).toHaveBeenCalledTimes(1)
 })

@@ -398,6 +398,29 @@ def test_one_that_still_runs_is_remembered_however_long_it_takes():
     asyncio.run(main())
 
 
+def test_one_that_gives_up_waiting_takes_the_answer_from_nobody():
+    async def main() -> None:
+        answered, times, may_end = Answered(), [], asyncio.Event()
+
+        async def long() -> Said:
+            times.append(b"long")
+            await may_end.wait()
+            return Said(200, b"at last")
+
+        key = key_in(answered)
+        first, gives_up, waits = (
+            asyncio.create_task(answered.once(key, b"a", long)) for _ in range(3)
+        )
+        await asyncio.sleep(0)
+        gives_up.cancel()
+        await asyncio.wait([gives_up])
+        may_end.set()
+        assert gives_up.cancelled() and times == [b"long"]
+        assert (await first).body == (await waits).body == b"at last"
+
+    asyncio.run(main())
+
+
 def test_what_was_not_begun_is_done_by_the_next_and_by_one_of_them_alone():
     async def main() -> None:
         answered, times = Answered(), []
