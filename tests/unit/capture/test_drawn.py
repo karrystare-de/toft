@@ -56,9 +56,10 @@ def test_vietnamese_is_typed_captured_taken_back_and_kept(levels):
     assert last_worked(toft_home()) == ("acme",)
 
 
-def test_it_closes_itself_after_two_and_a_half_seconds():
+def test_it_closes_itself_once_it_said_what_it_saved():
+    """After 2.5 seconds: `test_window.py` has the clock for that."""
     saw = at_the_window("closes_itself")
-    assert 2.0 < saw["ended"] - saw["at"] < 15  # it closes toft's catalogs too
+    assert saw["ended"] - saw["at"] < 20  # it closes toft's catalogs too
     assert waiting("acme") == ["One"]
 
 

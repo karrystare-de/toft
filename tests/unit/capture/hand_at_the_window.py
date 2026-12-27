@@ -241,19 +241,20 @@ def ctrl_c_while_it_works(hand: Hand) -> Iterator[Until]:
 
 
 def goes_to_another_screen(hand: Hand) -> Iterator[Until]:
-    """One that wants things twice as large, and is low: all of it is drawn again, and fits."""
+    """One that wants things half as large again, and is low: all of it is drawn again, and fits.
+    No larger, as Windows lets no window be wider than the screen, and CI's has 1024 pixels."""
     text = "One\n" * 20
     hand.type(text)
     yield lambda: hand.box == text
     before = hand.words()
-    area = drawn.windows.Area(0, 0, 4000, 1000)
-    drawn.windows.scale_at = lambda _: 2.0  # type: ignore[assignment]
+    area = drawn.windows.Area(0, 0, 4000, 760)
+    drawn.windows.scale_at = lambda _: 1.5  # type: ignore[assignment]
     drawn.windows.area_at = lambda _=None: area  # type: ignore[assignment]
     hand.screen._fixed = False
     hand.root.geometry("+20+300")
-    yield lambda: hand.screen.scale == 2.0
+    yield lambda: hand.screen.scale == 1.5
     hand.type("!")  # at once
-    yield lambda: hand.root.winfo_width() == 1040
+    yield lambda: hand.root.winfo_width() == 780
     yield lambda: hand.root.winfo_rooty() + hand.root.winfo_height() <= area.bottom
     hand.saw |= {"same words": hand.words() == before, "box": hand.box}
     hand.press("esc")
@@ -306,7 +307,9 @@ def main(case: str, scale: float | None) -> None:
                 print("waited in vain", at, "of", case, hand.root.geometry(), hand.screen.scale)
                 print("it says:", hand.words(), repr(hand.box), flush=True)
                 os._exit(3)
-            hand.root.after(10, step, until, by)
+            # Tk draws when nothing else is due: a look every 10 ms alone keeps a slow computer
+            # from ever doing it
+            hand.root.after_idle(hand.root.after, 10, step, until, by)
         elif (until := next(steps, None)) is not None:
             hand.root.after(1, step, until, time.monotonic() + STEP_S)
 
