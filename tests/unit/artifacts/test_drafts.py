@@ -13,9 +13,10 @@ from typing import Any
 
 import pytest
 
-from toft.artifacts import catalog, drafts
+from toft.artifacts import catalog
 from toft.artifacts.catalog import ArtifactCatalog
 from toft.cli.main import main
+from toft.core import descriptions
 from toft.core.ids import new_id
 from toft.core.level_copy import carry_over
 from toft.core.tenant import TenantContext, toft_home
@@ -218,7 +219,7 @@ def test_a_private_key_goes_with_all_its_lines(s, a, home, end):
 def test_what_only_the_whole_text_shows_goes_whole(s, a, monkeypatch):
     """No rule finds one there today. One that does later must not leave the draft what the save
     refuses."""
-    monkeypatch.setattr(drafts, "looks_secret", lambda text: "one\ntwo" in text)
+    monkeypatch.setattr(descriptions, "looks_secret", lambda text: "one\ntwo" in text)
     said = draft(s, a, texts={"text": "one\ntwo"}, writer="p", number=1)
     assert (said["draft"], said["left_out"]["texts"]) == (False, ["text"])
 

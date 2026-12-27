@@ -287,6 +287,8 @@ export class ShownPage {
   readonly left = new Map<string, Record<string, string>>()
   /** The files that were sent, in order. */
   readonly sent: SentFile[] = []
+  /** The levels that it said its owner works in, in order. */
+  readonly worked: string[] = []
   /** The addresses that a button opened a tab at. happy-dom would ask the network for each. */
   readonly tabs: string[] = []
   /** Its test is over. Vitest fails one that ran out of time, and doesn't stop it: what it still does
@@ -330,6 +332,11 @@ export class ShownPage {
   }
 
   async #say(asked: Asked, signal?: AbortSignal | null): Promise<Response> {
+    if (asked.path === '/api/worked') {
+      this.worked.push((asked.body as { level: string }).level)
+      const noted = this.answers['POST /api/worked']
+      return new Response(JSON.stringify(typeof noted === 'function' ? noted(asked) : { noted: true }))
+    }
     this.asked.push(asked)
     const name = asked.method === 'GET' ? asked.path : `${asked.method} ${asked.path}`
     let answer: unknown = this.answers[name] ?? this.#left(asked)

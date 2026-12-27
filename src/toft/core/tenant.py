@@ -6,9 +6,10 @@ folder is `toft.core.paths.refuse_other_tenant`."""
 
 from __future__ import annotations
 
+import json
 import os
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -21,7 +22,7 @@ from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.level_swap import is_restoring, settle
 from toft.core.names import TENANT_NAME, validate_segment, validate_tenant_name
-from toft.core.paths import CATALOGS, FILES, TEMP, TENANTS, Area
+from toft.core.paths import CATALOGS, FILES, TEMP, TENANTS, Area, while_held, write_atomic
 from toft.core.personal import MISSING, PERSONAL
 from toft.core.scoped_paths import ReadOnlyPath
 
@@ -492,6 +493,49 @@ def default_tenant(records: Sequence[TenantRecord]) -> str | None:
         return named
     active = [r for r in employers(records) if not r.archived]
     return active[0].name if len(active) == 1 else None
+
+
+WORKED_FILE = "worked.json"
+WORKED_MAX = 20  # levels that are remembered
+WORKED_S = 1.0  # that a file which is held open is waited for
+
+
+def worked_in(home: Path, name: str) -> bool:
+    """Remember that the owner works in level `name` now: they did something of it in the console,
+    ran a command of it in a terminal, or captured something to it. `TOFT_HOME/worked.json` has the
+    names, the last one first, for what starts without any level and has to begin in one (`toft
+    capture --window`).
+    It is a help and no record: when it can't be written, also after a moment, it is False and
+    nothing is raised. What is done next in that level writes it."""
+    before = last_worked(home)
+    if before[:1] == (name,) or not TENANT_NAME.fullmatch(name):
+        return True
+    names = [name, *(one for one in before if one != name)][:WORKED_MAX]
+    data = json.dumps({"levels": names}).encode()
+    try:
+        _while_refused(lambda: write_atomic(home / WORKED_FILE, data))
+    except OSError:
+        return False
+    return True
+
+
+def _while_refused[T](do: Callable[[], T]) -> T:
+    """`do()`, tried again for a moment: on Windows a file that another program has open is not
+    replaced, and it says no more of that than of a file that nobody may write."""
+    return while_held(do, passing=lambda _: os.name == "nt", for_s=WORKED_S)
+
+
+def last_worked(home: Path) -> tuple[str, ...]:
+    """The levels that were worked in, the last one first (`worked_in`). One may be archived by now,
+    or gone. Empty when nothing says so."""
+    try:
+        said = json.loads(_while_refused((home / WORKED_FILE).read_bytes))
+    except (OSError, ValueError, RecursionError):
+        return ()
+    names = said.get("levels") if isinstance(said, dict) else None
+    if not isinstance(names, list):
+        return ()
+    return tuple(one for one in names if isinstance(one, str) and TENANT_NAME.fullmatch(one))
 
 
 def _named(name: str, otherwise: str) -> str:

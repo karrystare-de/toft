@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from itertools import count
+from typing import Any
 
 import pytest
 
@@ -51,6 +52,59 @@ def test_a_file_is_copied_into_the_library(s, tmp_path):
     assert waiting(s) == ["slot notes.txt"]
     again = warned(s.dispatch("inbox.capture", file=str(file)), "LIBRARY_FILE_THERE")
     assert again["id"] == made["id"] and again["added"] is False and "undo" not in again
+
+
+PNG = b"\x89PNG\r\n\x1a\n12"
+
+
+@pytest.mark.parametrize("how", ["path", "bytes"])
+@pytest.mark.parametrize("gone", ["undone", "deleted after it was sorted"])
+def test_a_file_that_is_in_the_trash_comes_back_to_the_inbox(s, tmp_path, how, gone):
+    path = tmp_path / "slot.png"
+    path.write_bytes(PNG)
+
+    def again(**more: Any) -> dict[str, Any]:
+        if how == "path":
+            return capture(s, file=str(path), **more)
+        return ok(s.dispatch("inbox.capture_file", value=PNG, name="slot.png", **more))
+
+    first = again(text="Anna's")
+    if gone == "undone":
+        undo(s, first)
+    else:
+        ok(s.dispatch("artifacts.sort", id=first["id"]))
+        ok(s.dispatch("docs.library_delete", file=first["id"]))
+    assert waiting(s) == []
+    made = again(text="The slots of May")
+    assert (made["id"], made["name"], made["added"]) == (first["id"], "slot.png", True)
+    about = ok(s.dispatch("docs.library_show", file=made["id"]))
+    assert (about["status"], about["description"]) == ("active", "The slots of May")
+    assert waiting(s) == ["slot.png"]
+    undo(s, made)  # and as a new one it is undone
+    assert waiting(s) == []
+    assert ok(s.dispatch("docs.library_show", file=made["id"]))["status"] == "trashed"
+
+
+def test_one_from_the_trash_gets_the_title_that_it_is_given_now(s, tmp_path):
+    file = tmp_path / "slots.txt"
+    file.write_text("WAL", encoding="utf-8")
+    undo(s, capture(s, file=str(file)))
+    assert capture(s, file=str(file), title="Slots of May")["name"] == "Slots of May"
+    assert waiting(s) == ["Slots of May"]
+
+
+def test_one_that_cannot_come_back_from_the_trash_says_why(s, tmp_path):
+    file, other = tmp_path / "slots.txt", tmp_path / "other" / "slots.txt"
+    other.parent.mkdir()
+    file.write_text("WAL", encoding="utf-8")
+    other.write_text("Another", encoding="utf-8")
+    undo(s, capture(s, file=str(file)))
+    capture(s, file=str(other))  # it has the title now
+    done = s.dispatch("inbox.capture", file=str(file))
+    said = done.report
+    assert said["added"] is False and "undo" not in said
+    assert [one.code for one in done.warnings] == ["LIBRARY_FILE_THERE", "LIBRARY_FILE_EXISTS"]
+    assert f"toft docs library-restore {said['id']} --as" in done.warnings[1].hint
 
 
 def test_bytes_are_a_file_under_the_name_they_come_with(s):

@@ -10,24 +10,27 @@ from __future__ import annotations
 import importlib
 import sys
 import types
-from importlib.metadata import version
 from typing import TYPE_CHECKING, Any, NoReturn
 
 if TYPE_CHECKING:
     from toft.core.config import ModuleConfig
     from toft.session import Session, SessionInfo
 
-__version__ = version("toft")
+    __version__: str
 
 __all__ = ["__version__", "current", "init", "use"]
 
 # toft's core packages, and its roots: the modules that may import any module, through its
 # cli, facade or MODULE. The one list of them: scripts/architecture.py reads these two.
 CORE_PACKAGES = ("core", "dispatch", "contracts")
-ROOTS = ("cli", "api", "session", "console", "modules", "worker", "testing")
+ROOTS = (
+    "cli", "api", "session", "console", "capture", "modules", "worker", "testing", "__main__",
+)  # fmt: skip
 # what `toft.<name>` is without any session: no command group may take one of these names
 RESERVED = frozenset(
-    {*(name for name in __all__ if not name.startswith("_")), "personal"} | {*CORE_PACKAGES, *ROOTS}
+    name
+    for name in (*__all__, "personal", *CORE_PACKAGES, *ROOTS)
+    if not name.startswith("_")  # no group can be named so
 )
 # the reserved names `toft.session` answers: `toft.personal`, and the removed `toft.session()`
 _SESSION_ANSWERS = frozenset({"personal", "session"})
@@ -51,6 +54,17 @@ def _keep_platform_from_wmi() -> None:
 # CPython mended it for 3.13 and later alone (gh-134313): this goes when toft leaves 3.12
 if sys.platform == "win32" and sys.version_info < (3, 13):
     _keep_platform_from_wmi()
+
+
+def __getattr__(name: str) -> str:
+    """`toft.__version__`, read when it is first asked for: that imports a fifth of a second's
+    worth, and the capture window has to be there in less than one."""
+    if name != "__version__":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from importlib.metadata import version
+
+    globals()[name] = version("toft")
+    return globals()[name]
 
 
 def _session() -> types.ModuleType:
@@ -103,7 +117,8 @@ class _Toft(types.ModuleType):
         )
 
     def __dir__(self) -> list[str]:
-        return sorted({*super().__dir__(), *_session().namespace_names()} - {"session"})
+        names = {*super().__dir__(), *__all__, *_session().namespace_names()}
+        return sorted(names - {"session"})
 
 
 sys.modules[__name__].__class__ = _Toft

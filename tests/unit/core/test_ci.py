@@ -218,8 +218,8 @@ def test_every_part_runs_with_the_same_steps(system):
 
 @pytest.mark.parametrize("doc", ["README.md", "AGENTS.md", "console/README.md"])
 def test_the_docs_say_how_many_parts_each_check_has(doc):
-    words = dict(enumerate(("six", "seven", "eight", "nine", "ten", "eleven", "twelve"), 6))
-    words |= {2: "two", 3: "three", 4: "four", 5: "five"}
+    named = ("six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen")
+    words = {2: "two", 3: "three", 4: "four", 5: "five"} | dict(enumerate(named, 6))
     count = {c: words[int(_matrix(f"{c}-parts")["parts"].strip("[]"))] for c in CHECKS}
     systems = (
         f"{count['windows']} for Windows, {count['macos']} for macOS, {count['ubuntu']} for Linux"

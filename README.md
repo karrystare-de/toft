@@ -33,6 +33,7 @@ uv run toft runs list --failed              # what ran, newest first: src/toft/r
 uv run toft today                           # tasks due, today's log, what runs and what failed
 uv run toft today --standup                 # done, in progress, waiting and next, as lines to paste
 uv run toft capture "Ask Bo about the lock" # a thought into the Inbox: plugins/inbox/README.md
+uv run toft capture --window                # the same in a small window: src/toft/capture/README.md
 uv run toft log "Restarted the slot"        # a line in today's daily log
 uv run toft doctor                          # every module's doctor: each finding with its fix
 uv run toft --json tenant show acme         # the result contract, for scripts
@@ -146,8 +147,8 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   (`.github/workflows/toolkit.yml`) lints, tests and bundles it on Linux and Windows. The
   toolkit's checks: `toolkit/README.md`.
 
-CI runs the unit tests in parts, each on a runner of its own: twelve for Windows, ten
-for macOS, six for Linux (`test (windows-latest, part 1 of 12)` and so on). The required checks
+CI runs the unit tests in parts, each on a runner of its own: thirteen for Windows, ten
+for macOS, seven for Linux (`test (windows-latest, part 1 of 13)` and so on). The required checks
 `test (ubuntu-latest)`, `test (windows-latest)` and `test (macos-latest)` pass once every part
 of theirs has passed. CI runs the console's front end in three (`console front end, part 1 of 3`
 and so on), and the check `console front end` passes once those have: `console/shards.ts` deals the
@@ -171,7 +172,7 @@ runs in a part, so its stored time is 0. Every test runs in exactly one part. To
 does:
 
 ```sh
-uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/12
+uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/13
 ```
 
 When parts get slow, look for the cause before you refresh the times or add a part:

@@ -236,6 +236,9 @@ address for good, stop the console and delete `console.json`.
     have it under **More**, without the key.
   - *Keep it open for the next one* (`Alt`+`K`) is for several thoughts in a row: each leaves the box
     at once, and what could not be captured stands below it with the reason.
+  - *From another program* a small window does the same, whether or not the console runs: `toft capture
+    --shortcut` gives it a key ([how](../capture/README.md)). It begins in the level that you opened last in
+    the console, or whose page you came back to.
 - **Inbox** (screen 2) lists what you captured in this level and have not sorted, the last one first.
   Beside the list is what the capture could be, with the reason: a suggestion is made by rules on this
   computer ([how](../../../plugins/inbox/README.md)), and nothing is filed by one until you press.
@@ -1562,6 +1565,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/changes` | `runs.ended`: what the console changed in the last hour, the newest first. Whether each can still be undone (`undoable`): `undoable` of each module that has an `undo`, `tenant.settings`, `storage.trash_list` with `runs.latest`, and what the console remembers; `runs.named` and `artifacts.named` for what each was |
 | `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`, `docs.undo`), `tenant.undo_settings` for promote words, `storage.restore` for what went to the trash, and else the calls that its row in `BACKS` names. `with`: other runs that go back with it, or none of them does |
 | `POST /api/tenants/changes/RUN_ID/undo` | the same for a tenant that was archived, brought back or given another colour |
+| `POST /api/worked` | none: the owner did something in this `level`, at that time (`at`); so the capture window begins there |
 | `GET /api/calls`, `POST /api/calls/seen` | none: the calls that the pages started, in every level, that run or that ended and no page has shown (`ids`: those that one has shown now). Of an error it says the code alone: the page may be of another level |
 | `GET …/graph` | `artifacts.graph` with its counts: at most 500 artifacts and the newest 4,000 links between them (`more_links` says that they have more); with `id`, its neighbours to a `depth` |
 | `GET …/screens/SCREEN`, `POST` the same | `artifacts.screen`: what the screen was `kept` with, but for what is `gone` since, which it says (`artifacts.find`, `artifacts.named`, `docs.kinds` or `docs.design_list` tell), and the `names` of ids. `artifacts.keep_screen` for what `changed`. The menu's groups are the screen `menu`, and what every level shares is Personal's `everywhere`. No run |
