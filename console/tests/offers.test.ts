@@ -222,19 +222,25 @@ describe('an input method', () => {
     expect([now(view), marked(view)]).toEqual(['sele¦', null])
   })
   it('that makes none, or whose word the cursor has left by then, opens none', async () => {
-    const view = box('se¦ 1')
+    const view = box('se¦ cou')
     await compose(view, [])
     expect(list(view)).toBeNull()
     await compose(view, ['l'], { at: 'once' })
     pressIn(view, 'ArrowRight') // the key that put the word in goes on to do what it does
     view.dispatch({ selection: { anchor: 4 } })
     await moment()
-    expect([list(view), now(view)]).toEqual([null, 'sel ¦1'])
+    expect([list(view), now(view)]).toEqual([null, 'sel ¦cou'])
+    view.dispatch({ selection: { anchor: 3 } })
+    await compose(view, ['e'], { at: 'once' })
+    view.dispatch({ selection: { anchor: 8 } }) // behind another word, which is there already
+    await moment()
+    expect([list(view), now(view)]).toEqual([null, 'sele cou¦'])
+    view.dispatch({ changes: { from: 3, to: 4 } })
     view.dispatch({ selection: { anchor: 3 } })
     await typeIn(view, 'e')
     pressIn(view, 'Escape')
     await compose(view, ['c'])
-    expect([list(view), now(view)]).toEqual([null, 'selec¦ 1']) // Esc holds for the word, however it is typed on
+    expect([list(view), now(view)]).toEqual([null, 'selec¦ cou']) // Esc holds for the word, however it is typed on
   })
   it('keeps its own keys: an Enter that ends a word takes no name', () => {
     const view = box('sel¦')

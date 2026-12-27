@@ -208,12 +208,12 @@ function columnsOf(sources: readonly Source[], engine: string, isUsing: boolean)
     })
   })
 }
-/** The `lake.table`s that the text names, but for the one at `but`. */
-function tablesIn({ sql, tokens }: Text, but: number): Set<string> {
+/** The `lake.table`s that the text names. */
+function tablesIn({ sql, tokens }: Text): Set<string> {
   const found = new Set<string>()
   tokens.forEach((token, i) => {
     const [dot, lake] = [tokens[i - 1], tokens[i - 2]]
-    if (token.from === but || dot?.to !== token.from || lake?.to !== dot.from || sql[dot.from] !== '.' || dot.kind !== 'other') return
+    if (dot?.to !== token.from || lake?.to !== dot.from || sql[dot.from] !== '.' || dot.kind !== 'other') return
     if ((token.kind === 'word' || token.kind === 'name') && (lake.kind === 'word' || lake.kind === 'name')) found.add(keyOf(nameOf(sql, lake), nameOf(sql, token)))
   })
   return found
@@ -347,7 +347,7 @@ export function namesAt(text: Text, at: number, known: Known, asked: boolean): O
   const parts = statement ? tokens.slice(Math.max(0, before(tokens, statement.from + 1)), before(tokens, statement.end) + 1).filter(({ kind }) => kind !== 'comment') : []
   const read = reading(text, parts, start, known)
   const columns = (some: readonly Column[], isPart = false): Offer[] => some.map(offerOf(engine, isPart))
-  const isNamed = tablesIn(text, from)
+  const isNamed = tablesIn(text)
   /** The lakes' tables, first those that the text names already. */
   const lakes = isNamed.size ? [true, false].flatMap((is) => known.tables.filter(({ lake, name }) => isNamed.has(keyOf(lake, name)) === is)) : known.tables
   if (path.length) {

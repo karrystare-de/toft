@@ -1003,6 +1003,22 @@ describe('the names that the box offers', () => {
     expect(line(page)).toBe('SQL words, and the names in the text, and the columns of the last result')
     expect((await offeredAfter(page, ' not')).map(([name]) => name)).toContain('note')
   })
+  it('are none of another profile’s while its first run is on, nor once that is refused', async () => {
+    let answer: unknown = QUERIES.rows.opened
+    const page = await show(new Server({ sql: 'select id from orders', run: { ...ON_LAKES, profile: 'erp' }, more: { [`${AT}/cursors/C`]: () => answer } }))
+    await run(page)
+    await page.fill('Run on', '@lakes')
+    const without = line(page)
+    answer = { ...QUERIES.rows.opened, state: 'opening', batch: null, batches: 0, columns: [] }
+    await run(page)
+    expect(line(page)).toBe(without)
+    answer = { ...QUERIES.rows.failed, error: { code: 'NO_SUCH_COLUMN', message: 'line 1: nope: there is no such column', hint: 'See its columns.' } }
+    await later(4000)
+    expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain('nope')
+    expect([line(page), without]).toEqual([without, 'Names of 2 lake tables'])
+    await page.fill('Run on', 'erp')
+    expect(line(page)).toContain('last result')
+  })
   it('are the values’, by their names: a value itself is never offered', async () => {
     const page = await show(new Server({ sql: 'select 1 from t where region = :region', run: { ...ON_LAKES, profile: 'erp' } }))
     await later(400)
@@ -1027,6 +1043,9 @@ describe('the names that the box offers', () => {
     expect(asked(page)).toBeGreaterThan(5)
     now = { mark: 'B', left: 0, lost: 1, over: 0, tables: TABLES }
     await later(150)
+    expect(line(page)).toBe('Names of 2 lake tables, 1 of them without columns')
+    now = { mark: 'O', left: 0, lost: 0, over: 1, tables: TABLES }
+    await later(31_000)
     expect(line(page)).toBe('Names of 2 lake tables, 1 of them without columns')
     now = { mark: 'C', left: 0, lost: 1, over: 1, tables: TABLES }
     await later(31_000)

@@ -2176,6 +2176,18 @@ describe('the names that the box offers', () => {
     await page.fill('Profile', first)
     expect(line(page)[0]).toContain('last result')
   })
+  it('are none of another profile’s when its first run is refused', async () => {
+    const { page, cursor } = await runs(said.rows.opened)
+    const [first = '', second = ''] = [...field(page, 'Profile').querySelectorAll('option')].map(({ value }) => value)
+    await page.fill('Profile', second)
+    cursor.now = { ...said.rows.failed, state: 'ended', how: 'failed', error: { code: 'NO_SUCH_COLUMN', message: 'line 1: regin: there is no such column', hint: '' } }
+    await page.press('Ctrl+Enter')
+    await later(200)
+    expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain('regin')
+    expect(line(page)).toEqual(['SQL words, and the names in the text'])
+    await page.fill('Profile', first)
+    expect(line(page)[0]).toContain('last result')
+  })
   it('are none where it is only read', async () => {
     const page = await open('/l/acme/queries/personal%3Adays', { [`${AT}/query/personal%3Adays`]: said.query['personal:days'] })
     await editorOf(page)
