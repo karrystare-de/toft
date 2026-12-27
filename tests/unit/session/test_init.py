@@ -19,6 +19,7 @@ import toft
 from toft.contracts import ErrorCategory
 from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
+from toft.core.tenant import last_worked
 from toft.sessions import catalog
 
 from .conftest import RELEASE, SHUT_DOWN, STARTED, ProbeConfig
@@ -303,6 +304,14 @@ def test_the_notebook_is_recorded_when_vs_code_names_it(home, monkeypatch):
     monkeypatch.setenv("JPY_SESSION_NAME", "elsewhere.ipynb")  # the kernel's own namespace wins
     toft.init()
     assert records(home)[0]["notebook"] == "C:/work/orders.ipynb"
+
+
+def test_a_notebook_is_worked_in_and_a_script_is_not(home, monkeypatch):
+    toft.init()
+    assert last_worked(home) == ()  # it may run by itself
+    monkeypatch.setenv("JPY_SESSION_NAME", "work/orders.ipynb")
+    level = toft.init().context.name
+    assert last_worked(home) == (level,)
 
 
 def test_ipython_outside_a_notebook_names_none(home, monkeypatch):

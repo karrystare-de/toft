@@ -96,6 +96,7 @@ from toft.core.tenant import (
     resolve_tenant,
     tenant_not_found,
     toft_home,
+    worked_in,
 )
 from toft.dispatch import (
     SESSIONS_MODULE,
@@ -920,7 +921,14 @@ class Session(_Facades):
                 self._switch_tenant(choice)
             elif choice.environment not in (None, self.context.environment):
                 self._switch_environment(choice.environment)
+        self._works_here()
         return self
+
+    def _works_here(self) -> None:
+        """Note that the owner works in this level, when it is a notebook of his that opened it: a
+        script may run by itself (`toft.core.tenant.worked_in`)."""
+        if self._notebook is not None:
+            worked_in(self._home, self.context.name)
 
     def _switch_tenant(self, choice: Choice) -> None:
         """Close the session in its tenant and open it, with a new token, in the chosen one."""
@@ -1679,6 +1687,7 @@ def init(
         previous, _PROCESS.current = _PROCESS.current, session
         if previous is not None:
             previous.close()
+    session._works_here()
     return session
 
 

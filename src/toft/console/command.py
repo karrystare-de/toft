@@ -23,7 +23,7 @@ from toft.console.run_script import refuse_checkout, toft_here
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id
-from toft.core.tenant import default_environment, resolve_tenant, toft_home
+from toft.core.tenant import default_environment, resolve_tenant, toft_home, worked_in
 from toft.dispatch import OperationInfo, failed_result
 from toft.session import Session, TenantCommands
 
@@ -127,6 +127,7 @@ def _console(args: argparse.Namespace) -> Console:
         selected=selected,
         toft=toft_here(),
         environment=environment,
+        worked=lambda level: worked_in(home, level),
         at=address.take(home),  # last: what is refused before keeps no address
     )
 

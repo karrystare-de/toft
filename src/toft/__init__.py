@@ -23,10 +23,14 @@ __all__ = ["__version__", "current", "init", "use"]
 # toft's core packages, and its roots: the modules that may import any module, through its
 # cli, facade or MODULE. The one list of them: scripts/architecture.py reads these two.
 CORE_PACKAGES = ("core", "dispatch", "contracts")
-ROOTS = ("cli", "api", "session", "console", "capture", "modules", "worker", "testing")
+ROOTS = (
+    "cli", "api", "session", "console", "capture", "modules", "worker", "testing", "__main__",
+)  # fmt: skip
 # what `toft.<name>` is without any session: no command group may take one of these names
 RESERVED = frozenset(
-    {*(name for name in __all__ if not name.startswith("_")), "personal"} | {*CORE_PACKAGES, *ROOTS}
+    name
+    for name in (*__all__, "personal", *CORE_PACKAGES, *ROOTS)
+    if not name.startswith("_")  # no group can be named so
 )
 # the reserved names `toft.session` answers: `toft.personal`, and the removed `toft.session()`
 _SESSION_ANSWERS = frozenset({"personal", "session"})

@@ -11,14 +11,14 @@ from pathlib import Path
 from typing import Any
 
 from toft.capture import one, windows
-from toft.capture.levels import first_level, levels_of
+from toft.capture.levels import first_level, levels_of, why
 from toft.capture.window import Window
-from toft.capture.words import Why
 from toft.capture.work import Home, Worker, bug
 from toft.core.errors import ErrorCategory, HandlerError
 
 SOON_MS, IDLE_MS = 10, 150  # between two looks at what is done: while something is, and else
 END_S = 10.0  # for toft to close its catalogs
+WAS_OPEN = "It was open already, and is in front now."
 HINT = "The same in a terminal needs no window: toft capture TEXT"
 
 
@@ -26,17 +26,19 @@ def no_window(why: str) -> HandlerError:
     return HandlerError(ErrorCategory.UNSUPPORTED, "NO_WINDOW", why, HINT)
 
 
-def run(home: Path, asked: str | None = None) -> None:
-    """Show the window of `home`, and return once it is closed; at once when one is open already,
-    which comes to the front. Raises HandlerError when there is no level, or no screen."""
+def run(home: Path, asked: str | None = None) -> bool:
+    """Show the window of `home`, and return once it is closed (True); at once when one is open
+    already, which comes to the front (False). Raises HandlerError when there is no level, or no
+    screen."""
     first_level(home, levels_of(home), asked)  # a wrong one is said where it was typed
     alone = one.take(home)
     if alone is None:
-        return
+        return False
     try:
         _show(home, asked, alone)
     finally:
         alone.end()
+    return True
 
 
 def _show(home: Path, asked: str | None, alone: one.One) -> None:
@@ -70,7 +72,7 @@ def _show(home: Path, asked: str | None, alone: one.One) -> None:
             screen, asks, toft, first_level(home, levels, asked), levels
         )
         window.begin()
-        root.report_callback_exception = lambda kind, exc, trace: window.cant_take(_why(exc))
+        root.report_callback_exception = lambda _, exc, __: _failed(window, exc)
         screen.appear()
         root.update()
         worker.start()
@@ -113,10 +115,15 @@ class _Looks:
                 self.soon(SOON_MS if is_busy else IDLE_MS)
 
 
-def _why(exc: BaseException) -> Why:
-    if isinstance(exc, HandlerError):
-        return Why(exc.code, exc.message, exc.hint or "")
-    return bug(exc)
+def _failed(window: Window, exc: BaseException) -> None:
+    """An error in what a key or an answer did: the window says it, and its text stays. Ctrl+C in
+    the terminal that opened the window closes it."""
+    if not isinstance(exc, Exception):
+        window.close()
+    elif isinstance(exc, HandlerError):
+        window.cant_take(why(exc))
+    else:
+        window.cant_take(bug(exc))
 
 
 def main(argv: list[str]) -> int:

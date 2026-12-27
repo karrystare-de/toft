@@ -64,6 +64,7 @@ from toft.console.sizes import Sizes
 from toft.console.starts import Starts
 from toft.console.tidy import Tidy
 from toft.console.transfers import PART, SAID_MAX, SENT, Coming, Going, page_left, part_of
+from toft.console.worked import Worked
 from toft.console.yeses import Yeses
 from toft.contracts import Issue
 from toft.core.ages import stamp
@@ -207,6 +208,7 @@ class Console:
         unkept: Callable[[str, str, Issue], None] = _nothing,
         at: Address | None = None,  # where it answers, else on a port the system picks
         answered: Answered | None = None,
+        worked: Callable[[str], None] = _nothing,  # a level that its owner works in
     ) -> None:
         self.pages, self.selected, self.limits, self.routes = pages, selected, limits, routes
         self.at = at or Address(listen())
@@ -217,6 +219,7 @@ class Console:
         waits = {"busy_s": limits.busy_s, "alone_s": limits.alone_s}
         self.levels = Levels(open_session, open_reader, open_passing, open_commands, **waits)
         self.answered = answered or Answered()
+        self.worked = Worked(worked)
         self.backs = Backs()
         self.starts = Starts(open_session, open_in, self.backs)
         self.cursors = Cursors(open_in)
@@ -741,7 +744,7 @@ class _Handler(RequestHandler):
             return await self._start()
         level, route, named = self._route()
         try:
-            return await self._level(level, route, named)
+            said = await self._level(level, route, named)
         except (Exception, asyncio.CancelledError) as exc:
             if (
                 level is not None
@@ -751,6 +754,11 @@ class _Handler(RequestHandler):
                 self._changes.set()
                 return {"kept": "later", "warnings": []}
             raise
+        page = self.request.headers.get(ASKS, "").partition(".")[0]
+        if level is not None and page:
+            opens = route.opens and not route.apart  # a search of every level is apart
+            self.console.worked.asked(page, level, opens=opens)
+        return said
 
     def _route(self) -> tuple[str | None, Route, dict[str, str]]:
         """The level the request names (none: it is about the tenants themselves), the route that

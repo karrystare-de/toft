@@ -9,6 +9,7 @@ dragged to a screen that wants another size, all of it is drawn again at that (`
 
 from __future__ import annotations
 
+import struct
 import sys
 import tkinter as tk
 from collections.abc import Callable, Sequence
@@ -19,6 +20,7 @@ from typing import Any
 
 from toft.capture import clipboard, windows
 from toft.capture.levels import Level
+from toft.capture.shortcut import ICON
 from toft.capture.thoughts import File
 from toft.capture.window import Saved, View, Window
 from toft.capture.words import KEEP_OPEN, KINDS, Why, visible
@@ -151,8 +153,8 @@ class Drawn:
         root.bind_class(KEYS, "<Alt-KeyPress>", self._alt)
         root.bind_class(KEYS, "<Control-KeyPress>", self._ctrl)
         root.bind("<Configure>", self._moved)
-        self._sign = _sign(root)
-        root.iconphoto(True, self._sign)
+        self._signs = _signs(root)
+        root.iconphoto(True, *self._signs)
         self._build("")
 
     @property
@@ -680,12 +682,9 @@ def _letter(event: Any) -> str:
     return said if len(said) == 1 and said.isascii() and said.isalnum() else ""
 
 
-def _sign(root: tk.Misc) -> tk.PhotoImage:
-    """toft's own sign, for the title bar and the taskbar."""
-    size = 32
-    image = tk.PhotoImage(master=root, width=size, height=size)
-    image.put(INK, to=(3, 1, size - 3, size - 1))
-    image.put(INK, to=(1, 3, size - 1, size - 3))
-    for top, right in ((9, 23), (15, 18), (21, 21)):
-        image.put(WHITE, to=(9, top, right, top + 3))
-    return image
+def _signs(root: tk.Misc) -> list[tk.PhotoImage]:
+    """toft's own sign in each size that its icon has, for the title bar and the taskbar."""
+    held = ICON.read_bytes()
+    (count,) = struct.unpack_from("<H", held, 4)
+    places = [struct.unpack_from("<II", held, 6 + 16 * n + 8) for n in range(count)]
+    return [tk.PhotoImage(master=root, data=held[at : at + size]) for size, at in places]
