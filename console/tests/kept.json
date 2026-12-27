@@ -1,0 +1,194 @@
+{
+ "still": [
+  "artifacts kind",
+  "artifacts tags",
+  "artifacts type",
+  "designs initiative",
+  "designs project",
+  "graph kinds",
+  "graph tags",
+  "inbox kind",
+  "knowledge kind",
+  "knowledge tags",
+  "library tags",
+  "promote type",
+  "queries tag",
+  "search kind",
+  "search tags",
+  "search type",
+  "storage/doctor of",
+  "tasks initiative"
+ ],
+ "takes": {
+  "artifacts stage": [
+   "captured",
+   "researching",
+   "designed",
+   "building",
+   "validated",
+   "reusable",
+   "in_use",
+   "archived"
+  ],
+  "artifacts status": [
+   "active",
+   "archived",
+   "superseded",
+   "all"
+  ],
+  "artifacts level": [
+   "tenant",
+   "personal",
+   "all"
+  ],
+  "designs stages": [
+   "captured",
+   "researching",
+   "designed",
+   "building",
+   "validated",
+   "reusable",
+   "in_use",
+   "archived"
+  ],
+  "designs level": [
+   "tenant",
+   "personal"
+  ],
+  "designs sort": [
+   "updated",
+   "title",
+   "stage",
+   "checklist"
+  ],
+  "graph level": [
+   "tenant",
+   "personal"
+  ],
+  "graph links": [
+   "explains",
+   "supports",
+   "references",
+   "derived_from",
+   "produced_by",
+   "depends_on",
+   "part_of",
+   "supersedes",
+   "related_to",
+   "implements",
+   "used_by",
+   "alternative_to",
+   "solves",
+   "validates",
+   "mentions"
+  ],
+  "knowledge stage": [
+   "captured",
+   "researching",
+   "designed",
+   "building",
+   "validated",
+   "reusable",
+   "in_use",
+   "archived"
+  ],
+  "knowledge status": [
+   "active",
+   "archived",
+   "superseded",
+   "trashed",
+   "all"
+  ],
+  "knowledge level": [
+   "tenant",
+   "personal"
+  ],
+  "knowledge sort": [
+   "updated",
+   "title"
+  ],
+  "projects kind": [
+   "library",
+   "component",
+   "prototype",
+   "experiment",
+   "benchmark",
+   "script"
+  ],
+  "projects stage": [
+   "captured",
+   "researching",
+   "designed",
+   "building",
+   "validated",
+   "reusable",
+   "in_use",
+   "archived"
+  ],
+  "runs status": [
+   "running",
+   "interrupted",
+   "success",
+   "partial",
+   "failed",
+   "cancelled"
+  ],
+  "runs opened_by": [
+   "notebook",
+   "script",
+   "cli",
+   "console"
+  ],
+  "search level": [
+   "tenant",
+   "personal"
+  ],
+  "search stage": [
+   "captured",
+   "researching",
+   "designed",
+   "building",
+   "validated",
+   "reusable",
+   "in_use",
+   "archived"
+  ],
+  "storage kind": [
+   "folder",
+   "project",
+   "lake",
+   "runtime",
+   "store",
+   "temp"
+  ],
+  "storage status": [
+   "open",
+   "done",
+   "archived"
+  ],
+  "storage classification": [
+   "public",
+   "internal",
+   "confidential",
+   "restricted"
+  ],
+  "artifacts sort": [
+   "id",
+   "type",
+   "kind",
+   "module",
+   "name",
+   "made_in",
+   "description",
+   "tags",
+   "classification",
+   "status",
+   "superseded_by",
+   "archived_because",
+   "stage",
+   "unsorted",
+   "created_at",
+   "updated_at"
+  ]
+ }
+}

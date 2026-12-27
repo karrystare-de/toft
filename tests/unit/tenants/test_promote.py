@@ -367,6 +367,16 @@ def test_a_query_is_copied_without_its_draft_and_what_its_runs_were_given(s, per
     assert (typed["sql"], typed["run"]) == (None, None)
 
 
+def test_how_the_console_was_left_stays_in_its_level(s, personal):
+    query(s, "orders", "SELECT 1")
+    for session, tag in ((s, "halden"), (personal, "mine")):
+        ok(session.dispatch("artifacts.keep_screen", screen="queries", changed={"tag": tag}))
+    ok(promote(s, "query:orders", confirm=True))
+    for session, tag in ((s, "halden"), (personal, "mine")):
+        kept = ok(session.dispatch("artifacts.screen", screen="queries")).report["kept"]
+        assert kept == {"tag": tag}
+
+
 # -- a dry run, and what keeps it one -----------------------------------------------------------
 
 

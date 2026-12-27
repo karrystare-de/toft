@@ -13,6 +13,7 @@ import StatusPill from '../../components/StatusPill.vue'
 import { copyText } from '../../copy'
 import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
+import { asItIs } from '../../looking'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -157,7 +158,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
     </EmptyState>
     <ErrorBox v-else-if="failure" :issue="failure" />
     <template v-if="file && !gone">
-      <AddPlace ref="place" :level="level" @begun="router.push(pageIn(level, 'library'))" />
+      <AddPlace ref="place" :level="level" @begun="router.push(asItIs(pageIn(level, 'library')))" />
       <CopyingCard :queue="queue" />
       <div v-if="theirs" class="personal-note">
         <span class="grow"><b>Personal · read-only in {{ name }}.</b> Documents here can show it<template v-if="file.embed"> with <code>{{ visible(file.embed) }}</code></template>; its title, source and tags are changed in Personal.</span>

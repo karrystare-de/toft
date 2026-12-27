@@ -11,6 +11,7 @@ import { type Failure, failureOf, inLevel, type Issue, post, warningsIn } from '
 import { useInTurn } from '../../changes'
 import { draftOf, forgetDraft, type Keeper, type NowTyped, savedUndo, savesOf, settle, type Typing } from '../../drafts'
 import { pageIn } from '../../levels'
+import { asItIs, type Place } from '../../looking'
 import { attempt, changed, tell, tellFailure } from '../../notices'
 import { inTime, isNotRun, pauseAfter } from '../../sending'
 import { visible } from '../../text'
@@ -33,7 +34,7 @@ export interface Sent {
   readonly typing: Typing
   readonly body: Body
   /** Open a page, from what is said of it. */
-  readonly open: (path: string) => unknown
+  readonly open: (to: Place) => unknown
   file: Taken | null
   /** `waits`: for the one before it. `again`: it is not known to be captured, for the reason that `why`
    * says, and is sent again by itself. `aside`: it was never sent, and left the box to another text.
@@ -166,7 +167,7 @@ export function putBack(one: Sent): boolean {
 function done(one: Sent, answer: Answer): void {
   const { level, body, typing, from, open } = one
   const isLog = answer.kind === 'log'
-  const to = isLog ? pageIn(level, 'daily', answer.day ?? '') : pageIn(level, 'inbox')
+  const to = isLog ? pageIn(level, 'daily', answer.day ?? '') : asItIs(pageIn(level, 'inbox')) // where it shows, whatever was filtered there
   end(one)
   changed(captured(answer, level, body.text), typing.texts.text ? savedUndo(draftOf(placeOf(from)), typing, answer, () => undefined) : takenBack(answer), {
     act: { label: isLog ? 'Open the log' : 'Open the Inbox', run: () => { capturing.value = null; void open(to) } },

@@ -4,6 +4,7 @@
 // things in plain words (`begins.ts`), does what the page under it can, and ends with a new note.
 // In Global it says how many match in each level, never which.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { countMatches, useAcross } from '../across'
 import { ACTS } from '../acts'
 import { type Failure, failureOf, get, inLevel, once } from '../api'
@@ -14,7 +15,7 @@ import KeyHint from '../components/KeyHint.vue'
 import MarkedText from '../components/MarkedText.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
 import WarningList from '../components/WarningList.vue'
-import { levelsLike, screensLike, type Way } from '../goto'
+import { levelsLike, openLevel, screensLike, type Way } from '../goto'
 import { type PageAct, pageActs, shownKeys, useKey, useOwnKeys, usePartKeys, type Wanted } from '../keys'
 import { labelOf, pageIn, start } from '../levels'
 import { lookingFor, type Place } from '../looking'
@@ -35,6 +36,7 @@ import { askOperations, lookedFor, matching, onlyOperations, type Operation } fr
 const props = defineProps<{ level: string | null; aside?: boolean }>()
 type Where = 'here' | 'tab' | 'beside'
 const emit = defineEmits<{ close: []; keys: []; do: [does: () => void]; open: [place: Place, where: Where, press?: Wanted] }>()
+const router = useRouter()
 
 const PAUSE = 80 // ms without typing, before the artifacts are asked for
 const MOST = 8 // artifacts, and operations beside them
@@ -47,7 +49,7 @@ const AGAIN = 250 // ms between two looks at what else the page can do, as it ma
 const SEEN = 300 // ms in which nobody can have seen that another line stands there now
 /** One with no `to` is the sheet of keys, or what the page can do (`act`). `used`: an artifact whose page
  * does not say itself that it was opened, by its id. `press`: what is pressed on the page that opens.
- * `begin`: what it does right here, over the page. `why`: it can't be picked now. */
+ * `begin`: what it does right here, over the page; one with a `to` as well opens that in a tab or beside. `why`: it can't be picked now. */
 interface Pick extends Omit<Way, 'to'> { under?: Piece[]; to?: Place; used?: string; quiet?: boolean; act?: PageAct; press?: Wanted; begin?: () => void; why?: string | null }
 interface Group { name: string; picks: Pick[]; old?: boolean; besides?: string }
 
@@ -260,7 +262,7 @@ const there = computed<Group[]>(() => {
   }
   if (!isBefore) all.push(doIt)
   if (looked.value && !onlyOperations(typed.value)) {
-    all.push({ name: 'Another level', picks: levelsLike(words.value, level) })
+    all.push({ name: 'Another level', picks: levelsLike(words.value, level, router.currentRoute.value.path).map((one) => ({ ...one, begin: () => openLevel(router, one.level, level) })) })
     all.push({ name: 'Screens', picks: screens.value.others })
     if (words.value.every((word) => KEYS_LIKE.includes(word))) {
       all.push({ name: 'Keys', picks: [{ key: 'keys', label: marked('Keys of this page', words.value), hint: ACTS.keys }] })
@@ -297,9 +299,9 @@ watch([waiting, active, seeking], () => {
 function open(where: Where, pick = active.value): void {
   if (pick) {
     const does = pick.begin ?? pick.act?.press
-    if (does && where !== 'here') return // in another tab, or beside, the page is another one
+    if (does && where !== 'here' && !pick.to) return // in another tab, or beside, the page is another one
     isTaken = true
-    if (does) return emit('do', does)
+    if (does && where === 'here') return emit('do', does)
     if (!pick.to) return emit('keys')
     picked = !pick.press // the page has the focus again when the button is one of its own
     if (pick.used) tellVisit(props.level ?? '', pick.used)

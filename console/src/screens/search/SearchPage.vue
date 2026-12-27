@@ -36,8 +36,7 @@ import { askOperations, lookedFor, matching, onlyOperations, type Operation } fr
 
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
-const NARROW = ['type', 'kind', 'tags', 'level', 'stage', 'since', 'unsorted'] as const
-const { filters, pick, one, typing } = useFilters([...NARROW, 'sort'] as const, ['text'])
+const { filters, narrowing, pick, one, typing } = useFilters(['type', 'kind', 'tags', 'level', 'stage', 'since', 'unsorted', 'sort'] as const, ['text'])
 const text = typing('text')
 const [type, kind, ofLevel, stage, since, sort] = [one('type'), one('kind'), one('level'), one('stage'), one('since'), one('sort')]
 const textBox = useTemplateRef('textBox')
@@ -47,8 +46,9 @@ onMounted(() => { if (!filters.value.text) textBox.value?.focus() })
 const only = computed(() => onlyOperations(filters.value.text))
 const looked = computed(() => lookedFor(filters.value.text))
 const words = computed(() => wordsOf(looked.value))
-const filtered = computed(() => NARROW.some((filter) => filters.value[filter]))
-const clear = () => void pick({ type: '', kind: '', tags: '', level: '', stage: '', since: '', unsorted: '' })
+const filtered = computed(() => narrowing.value.length > 0)
+/** What is looked for stays: there is nothing here without it. */
+const clear = () => void pick(Object.fromEntries(narrowing.value.map((filter) => [filter, ''])))
 const toggleUnsorted = () => void pick({ unsorted: filters.value.unsorted ? '' : 'true' })
 
 const MOST = 200 // results on the page

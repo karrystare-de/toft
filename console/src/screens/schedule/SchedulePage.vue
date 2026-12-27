@@ -18,7 +18,8 @@ import { useDraft } from '../../drafts'
 import { useFilters } from '../../filters'
 import { focusFrom } from '../../focus'
 import { useKey } from '../../keys'
-import { labelOf, notActive, pageIn, withQuery } from '../../levels'
+import { labelOf, notActive, pageIn } from '../../levels'
+import { filteredBy } from '../../looking'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { midnight } from '../../time'
@@ -49,12 +50,12 @@ const stopped = computed(() => notActive(props.level))
 
 // -- which days
 
-const { filters, pick } = useFilters(['when', 'personal'])
+const { filters, pick } = useFilters(['when', 'show', 'personal'])
 const today = ref(midnight())
 const entrysDay = ref<string | null>(null) // of the entry that the address names, once it is known
 const shown = computed(() => {
   if (props.id) return { day: entrysDay.value ?? today.value }
-  return (filters.value.when ? shownIn(filters.value.when) : null) ?? { day: today.value }
+  return (filters.value.when ? shownIn(filters.value.when) : null) ?? (filters.value.show === 'month' ? { month: today.value.slice(0, 7) } : { day: today.value })
 })
 /** The address names no day: its reader sees this week, and hears why. */
 const isNoDay = computed(() => !props.id && !!filters.value.when && !shownIn(filters.value.when))
@@ -64,13 +65,16 @@ const from = computed(() => weeks.value[0] ?? '')
 const to = computed(() => plus(weeks.value.at(-1) ?? '', 6))
 const isNow = computed(() => (month.value ? month.value === today.value.slice(0, 7) : from.value === monday(today.value)))
 
-/** To the week of a day, or to a month; this week is at the screen's own address. */
+/** To the week of a day, or to a month; this week, and this month, name no day, so that the screen that
+ * was left with one of them opens with the one of its day. */
 async function goTo(when: string): Promise<void> {
   const isDay = when.length === 10
-  const asked = !isDay ? when : monday(when) === monday(today.value) ? '' : monday(when)
-  if (!props.id) await pick({ when: asked })
-  else await router.push(withQuery(pageIn(props.level, 'schedule'), asked ? { when: asked } : {}))
+  const isThisOne = isDay ? monday(when) === monday(today.value) : when === today.value.slice(0, 7)
+  const asked = { when: isThisOne ? '' : isDay ? monday(when) : when, show: isDay ? '' : 'month' }
+  if (!props.id) await pick(asked)
+  else await router.push(filteredBy(pageIn(props.level, 'schedule'), given(asked), {}))
 }
+const given = (some: Record<string, string>) => Object.fromEntries(Object.entries(some).filter(([, value]) => value))
 const step = (by: number) => goTo(month.value ? monthAfter(month.value, by) : plus(from.value, by * 7))
 /** The month that most of the week is in; and of a month, this week when it is in it, else its first. */
 const showMonth = () => goTo(plus(from.value, 3).slice(0, 7))
@@ -198,7 +202,7 @@ async function close(): Promise<void> {
   if (!props.id) return
   await nextTick()
   const at = monday(entrysDay.value ?? today.value)
-  await router.replace(withQuery(pageIn(props.level, 'schedule'), at === monday(today.value) ? {} : { when: at }))
+  await router.replace(filteredBy(pageIn(props.level, 'schedule'), at === monday(today.value) ? {} : { when: at }, {})) // the week that is under it
 }
 /** The entry that the address names: its week shows, and it opens. Of a series, the day that the address
  * names, or its next one. */

@@ -5,6 +5,7 @@ import { computed, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { near, shortDay } from '../../days'
 import { pageIn } from '../../levels'
+import { asItIs } from '../../looking'
 import { openIn } from '../artifacts/address'
 import { partOf, titleOf } from '../tasks/tasks'
 import type { Open, PlannedTask } from './shapes'
@@ -31,7 +32,7 @@ defineExpose({ box: () => box.value })
           <span class="muted small">{{ day(task) }}</span>
         </div>
       </template>
-      <template #cut="{ many }">And <RouterLink :to="pageIn(level, 'tasks')">{{ many }} more</RouterLink>{{ planned.tasks.length ? ' after that' : ', after that' }}.</template>
+      <template #cut="{ many }">And <RouterLink :to="asItIs(pageIn(level, 'tasks'))">{{ many }} more</RouterLink>{{ planned.tasks.length ? ' after that' : ', after that' }}.</template>
     </WeekRows>
     <p v-if="!planned.tasks.length && whole" class="muted">Nothing has a day in that time yet.</p>
   </section>

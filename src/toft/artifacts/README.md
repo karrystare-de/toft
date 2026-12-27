@@ -455,6 +455,18 @@ form at once, each `of` a name that it makes up: what was sent from quick captur
 A backup has the drafts as it has the rest; a restore gives back the backup's. An older toft can't open
 a catalog that this one has changed (`CATALOG_TOO_NEW`).
 
+## How a screen was left
+
+`artifacts.keep_screen` and `artifacts.screen` (hidden: for a page) keep what a screen of the console
+was left with: the filters that were picked on it, its order and its view, by name. `changed` holds only
+what changed, so two pages never take back each other's; an empty value is the default, and a screen
+that is at its default has no row.
+
+It is no run, and it never holds a word that was typed to find something: the console sends none. A
+value that looks like a password is refused (`SECRET_IN_TEXT`), and so is what is no size of a screen's:
+a level keeps at most 60 screens (`TOO_MANY_SCREENS`), each at most 40 names. A backup has it, and a
+promote and a copy into another level leave it. An archived tenant keeps nothing new.
+
 ## Views, pins and recent artifacts
 
 `artifacts.views` keeps, per level, saved views (a `find` filter, the columns and the sort a

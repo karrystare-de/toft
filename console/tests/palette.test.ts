@@ -366,7 +366,7 @@ describe('Enter opens what it did', () => {
     ['doctor', '/storage/doctor'], ['save', '/queries'], ['design', '/designs'], ['tenant', '/tenants'],
     ['storage.create', '/commands/storage.create'], ['age.cre', '/commands/storage.create'], ['docs.new', '/commands/docs.new'], ['work.create', '/commands/work.create'],
     ['> trash', '/commands/storage.trash'], ['link', '/commands/artifacts.link'], ['archive', '/commands/docs.archive'], ['add', '/commands/docs.add'],
-    ['create', '/commands/storage.create'], ['files', '/commands/storage.create'], ['boreal', '/l/borealis/today'], ['zzz', '/tasks'],
+    ['create', '/commands/storage.create'], ['files', '/commands/storage.create'], ['boreal', '/l/borealis/tasks'], ['zzz', '/tasks'],
   ])('for “%s”', async (typed, there) => {
     const page = await open('/l/acme/tasks', { ...ANSWERS, [`${LEVEL}/commands`]: { operations }, [`${LEVEL}/search`]: called })
     await page.press('Ctrl+K')

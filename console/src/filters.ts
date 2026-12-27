@@ -1,8 +1,9 @@
 // The filters of a list screen: back, forward and a reload bring them back, and each one is a step
 // back. Those picked from a list are in the page's address, and those typed are beside it
-// (`looking.ts`).
+// (`looking.ts`). The screen opens again with those picked (`asleft.ts`).
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { clearedOn, isLeaving, pickedOn, useAllShown } from './asleft'
 import { useAsked } from './behind'
 import { typedOn } from './looking'
 
@@ -24,18 +25,24 @@ export function useFilters<Picked extends string, Typed extends string = never>(
     const words = router.currentRoute.value ? typedOn(router) : {} // another with each step
     return Object.fromEntries([...typed.map((name) => [name, words[name] ?? '']), ...picked.map((name) => [name, given(name)])]) as Filters
   })
-  const filtered = computed(() => names.some((name) => filters.value[name]))
+  /** What takes something away: neither an order nor a view does. */
+  const narrow = () => clearedOn(route.path, names) as Name[]
+  const filtered = computed(() => narrow().some((name) => filters.value[name]))
+  /** The filters that are set and take something away, but for what is typed. */
+  const narrowing = computed(() => picked.filter((name) => filters.value[name] && narrow().includes(name)))
 
   function pick(changed: Partial<Filters>, how: 'push' | 'replace' = 'push') {
     const all = { ...filters.value, ...changed }
-    if (names.every((name) => all[name] === filters.value[name])) return undefined
+    if (names.every((name) => all[name] === filters.value[name]) || isLeaving(router)) return undefined
     const set = (some: readonly Name[]) => Object.fromEntries(some.filter((name) => all[name]).map((name) => [name, all[name]]))
-    return router[how]({ query: set(picked), state: { typed: set(typed) }, force: true })
+    return router[how]({ query: set(picked), state: { typed: set(typed), ...pickedOn(router, changed as Record<string, string>, all) }, force: true })
   }
   const drops: (() => void)[] = [] // what is typed and not asked for yet
+  if (typed.length) useAllShown(router, () => { for (const drop of drops) drop() })
+  /** Show all there is: an order and a view stay. */
   function clear() {
     for (const drop of drops) drop()
-    return pick(Object.fromEntries(names.map((name) => [name, ''])) as Filters)
+    return pick(Object.fromEntries(narrow().map((name) => [name, ''])) as Filters)
   }
   /** One filter, to read and to set. */
   const one = (name: Name) =>
@@ -71,5 +78,5 @@ export function useFilters<Picked extends string, Typed extends string = never>(
       },
     })
   }
-  return { filters, filtered, pick, clear, one, typing }
+  return { filters, filtered, narrowing, pick, clear, one, typing }
 }

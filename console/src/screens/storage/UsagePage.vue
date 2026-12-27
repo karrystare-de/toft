@@ -4,6 +4,7 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { labelOf, notActive, pageIn, start } from '../../levels'
+import { asItIs } from '../../looking'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
@@ -59,7 +60,7 @@ const gc = computed(() => `${start.value?.toft ?? 'toft'} --tenant ${props.level
             </tr>
           </tbody>
         </table>
-        <p v-if="problems" class="small"><span class="pill is-partial">not all of it</span> The size of {{ problems }} scope{{ problems === 1 ? '' : 's' }} could not be told, or leaves something out: <RouterLink :to="pageIn(level, 'storage')">Scopes</RouterLink> says which.</p>
+        <p v-if="problems" class="small"><span class="pill is-partial">not all of it</span> The size of {{ problems }} scope{{ problems === 1 ? '' : 's' }} could not be told, or leaves something out: <RouterLink :to="asItIs(pageIn(level, 'storage'))">Scopes</RouterLink> says which.</p>
         <SizesNote :left="found.left" :at="oldestOf(found.scopes)" @again="countAgain(level)" />
         <p class="muted small">
           Runtimes, the package store and temp scopes can be made again, or are thrown away.
@@ -85,7 +86,7 @@ const gc = computed(() => `${start.value?.toft ?? 'toft'} --tenant ${props.level
             <p class="muted">This empties it of what is older than {{ days(found.trash.trash_days) }}:</p>
             <CommandLine :command="gc" />
           </template>
-          <div><RouterLink class="button" :to="pageIn(level, 'storage', 'trash')">Open the trash</RouterLink></div>
+          <div><RouterLink class="button" :to="asItIs(pageIn(level, 'storage', 'trash'))">Open the trash</RouterLink></div>
         </section>
       </div>
     </div>

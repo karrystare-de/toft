@@ -175,6 +175,24 @@ describe('finding one', () => {
     expect(page.all('.tool-groups')).toHaveLength(1)
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Find an operation or a kit')
   })
+  it('says as long as a filter that was kept stands that it was left so, also in a module that is opened from there', async () => {
+    const page = await list({ [`${LEVEL}/screens/tools`]: { kept: { does: 'changes' }, names: {}, gone: [] } })
+    const says = () => page.all('.as-left').map((line) => line.textContent?.replace(/\s+/g, ' ').trim())
+    const its = [expect.stringContaining('Opened as you left it: Safety Change things')]
+    expect(says()).toEqual(its)
+    await page.click(page.the('.tool-groups a', 'storage '))
+    expect(location.search).toBe('?of=storage&does=changes')
+    expect(says()).toEqual(its)
+    await page.press('Alt+ArrowLeft')
+    expect([location.search, says()]).toEqual(['?does=changes', its])
+    await page.click(page.the('.tool-groups a', 'storage '))
+    await later(1000)
+    expect(page.of('/screens/tools', 'POST')).toEqual([]) // it is no pick
+    await page.press('Alt+X') // the line's, while it stands, and then the button's of the page
+    expect([says(), location.search]).toEqual([[], '?of=storage'])
+    await page.press('Alt+X')
+    expect(location.search).toBe('')
+  })
   it('leads from the backups to their own page', async () => {
     const page = await list({}, '/l/acme/tools?of=backup')
     await page.click(page.link('Open Storage, Doctor and backups'))

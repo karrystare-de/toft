@@ -5,7 +5,7 @@
 // while it has the focus; one in each row (`in-row`) has its act's key while its row has the focus.
 import { computed, useTemplateRef } from 'vue'
 import { type Act, ACTS } from '../acts'
-import { ariaKeys, useKey } from '../keys'
+import { ariaKeys, useActOf, useKey } from '../keys'
 import { useRead } from '../moment'
 import KeyHint from './KeyHint.vue'
 
@@ -42,14 +42,15 @@ const props = withDefaults(defineProps<
 const emit = defineEmits<{ press: [] }>()
 
 const button = useTemplateRef('button')
-const keys = computed(() => props.act && ACTS[props.act])
+const act = useActOf(() => props.act)
+const keys = computed(() => act.value && ACTS[act.value])
 const rowKeys = computed(() => props.inRow && ACTS[props.inRow])
 const keyInTip = computed(() => props.tip || !!props.label)
 const isRead = useRead(() => props.act, () => !props.unavailable)
 const press = () => {
   if (!props.unavailable && isRead()) emit('press')
 }
-useKey(() => props.act, () => (props.byKey ?? press)(), { anywhere: props.anywhere, inWord: !!props.byKey, enabled: () => !props.unavailable && (props.keyWhen?.() ?? true), button: () => button.value })
+useKey(() => act.value, () => (props.byKey ?? press)(), { anywhere: props.anywhere, inWord: !!props.byKey, enabled: () => !props.unavailable && (props.keyWhen?.() ?? true), button: () => button.value })
 defineExpose({ focus: () => button.value?.focus() })
 </script>
 
@@ -61,7 +62,7 @@ defineExpose({ focus: () => button.value?.focus() })
     :data-act="inRow" :aria-keyshortcuts="keys || rowKeys ? ariaKeys(keys ?? rowKeys ?? '') : undefined" @click="press"
   >
     <slot />
-    <KeyHint v-if="alike" class="focused" keys="Enter" />
+    <KeyHint v-if="alike || (props.act && !act)" class="focused" keys="Enter" />
     <KeyHint v-else-if="rowKeys" class="focused in-row" :keys="rowKeys" />
     <KeyHint v-else-if="keys && !keyInTip" :keys="keys" />
     <span v-if="keyInTip || unavailable" class="tip">{{ unavailable || label }} <KeyHint v-if="keys && keyInTip" :keys="keys" /></span>
