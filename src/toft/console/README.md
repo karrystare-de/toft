@@ -1440,7 +1440,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/sessions` | `sessions.list` |
 | `POST …/sessions/TOKEN/finish` | `sessions.finish` |
 | `GET …/search`, `…/search/matches` | `artifacts.search` and `docs.search`: the matches of both, each once; how many, up to 100, with those of SQL and tasks |
-| `GET …/search/sql`, `…/search/tasks`, `…/search/columns` | `query.search`, `work.search` and `dataset.columns`: each match with its line. The filters are asked of `artifacts.find` first. The console keeps the tables' columns in its memory only, 500,000 at most (`COLUMNS_NOT_KEPT` says what is not looked into), and looks for what changed after 30 s. Each is asked on its own, so a slow one holds nobody up. They record no run |
+| `GET …/search/sql`, `…/search/tasks`, `…/search/columns` | `query.search`, `work.search` and `dataset.columns`: each match with its line. The filters are asked of `artifacts.find` first. The console keeps the tables' columns in its memory only, 500,000 at most (`COLUMNS_NOT_KEPT` says what is not looked into), and looks for what changed 2 s after the last look, or later where a look costs more (30 s at most). Each is asked on its own, so a slow one holds nobody up. They record no run |
 | `GET …/search/closest` | `artifacts.names`: up to two that are called nearly so |
 | `GET …/artifacts`, `…/artifacts/counts` | `artifacts.find`, `artifacts.counts` |
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |

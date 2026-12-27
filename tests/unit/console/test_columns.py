@@ -4,6 +4,8 @@ moment at a time at what is another than it knows, and finds a table by a column
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
@@ -42,7 +44,7 @@ class Lakes:
 @pytest.fixture(autouse=True)
 def always(monkeypatch) -> None:
     """Each look is an old one at once."""
-    monkeypatch.setattr(columns_module, "AGAIN_S", 0)
+    monkeypatch.setattr(columns_module, "OLDEST_S", 0)
 
 
 SALES = {
@@ -104,7 +106,52 @@ def test_what_is_known_shows_while_it_is_looked_at_again():
     assert lakes.asked[-1][1]["marks"] == ["1", "1"]  # each with the mark that it had
 
 
+@dataclass
+class Clock:
+    """The time that `toft.console.columns` goes by; a table that is looked at takes `a_table`."""
+
+    now: float = 1000.0
+    a_table: float = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def of(self, lakes: Lakes) -> Callable[..., dict[str, Any]]:
+        def read(operation: str, **params: Any) -> dict[str, Any]:
+            self.now += self.a_table * len(params.get("tables", ()))
+            return lakes(operation, **params)
+
+        return read
+
+
+@pytest.mark.parametrize(
+    ("a_table", "after"),
+    [(0.0, 2), (0.03, 2), (0.5, 15), (50, 30)],  # what the look at three tables takes, ten times
+)
+def test_a_new_table_is_found_as_soon_as_a_look_costs_little(monkeypatch, a_table, after):
+    """Who writes a table and looks for it waits for nothing when the look is cheap; where it takes
+    long, it is no more than a tenth of the time that somebody asks."""
+    clock = Clock()
+    monkeypatch.setattr(columns_module, "OLDEST_S", 30)
+    monkeypatch.setattr(columns_module, "time", clock)
+    known, lakes = Columns(), Lakes(dict(SALES))
+    clock.a_table = 4.0  # each is read for the first time: that says nothing of the next look
+    known.look("acme", clock.of(lakes))
+    clock.now += 2
+    clock.a_table = a_table
+    known.look("acme", clock.of(lakes))
+    began = clock.now
+    lakes.tables["sales.late"], lakes.marks["sales.late"] = ["customer"], "1"
+    clock.now = began + after - 0.01
+    known.look("acme", clock.of(lakes))
+    assert "sales.late" not in found(known, "customer")
+    clock.now = began + after
+    known.look("acme", clock.of(lakes))
+    assert "sales.late" in found(known, "customer")
+
+
 def test_a_look_that_is_new_enough_asks_nothing(monkeypatch):
+    monkeypatch.setattr(columns_module, "OLDEST_S", 60)
     monkeypatch.setattr(columns_module, "AGAIN_S", 60)
     known, lakes = Columns(), Lakes(SALES)
     first = known.look("acme", lakes)

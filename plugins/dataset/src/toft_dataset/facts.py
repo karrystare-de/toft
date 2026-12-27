@@ -193,6 +193,9 @@ def _columns(lakes: _Lakes, table: str, mark: str) -> dict[str, Any]:
         ref = refs.parse_table(table)
         refs.no_version(ref, "a list tells of a table as it is now")
         found = lakes.table(ref)
+        log = lakes.log(ref) if mark else None  # by plain paths: a scoped one takes 1 ms
+        if log is not None and delta_engine().has_stamp(log, mark):
+            return {"table": table, "mark": mark, "same": True}
         now = delta_engine().stamp(found)
         if mark and mark == now:
             return {"table": table, "mark": now, "same": True}

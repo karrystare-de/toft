@@ -430,6 +430,24 @@ describe('nothing found', () => {
     await page.press('ArrowDown')
     expect(marked(page)).toContain('New note')
   })
+  it('says as of when the tables are known, there and on the page, where no head says it and that is a while ago', async () => {
+    const some = columns([table('sales.lines')])
+    for (const [answer, says] of [
+      [columns([], { at: '2026-12-22T14:59:50Z' }), true], [columns([], { at: '2026-12-22T14:59:59Z' }), false],
+      [columns([], { at: null }), false], [some, false],
+    ] as const) {
+      for (const isBox of [true, false]) {
+        const answers = { ...NONE, [`${LEVEL}/search/columns`]: answer, ...(says && isBox ? { [`${LEVEL}/search/tasks`]: found(task('Call the shop')) } : {}) }
+        const page = isBox ? await box(answers) : await open('/l/acme/search', { ...ANSWERS, ...answers }, { text: 'orders' })
+        if (isBox) await page.fill('Search and commands', 'orders')
+        await later(1500)
+        const { textContent } = page.the(isBox ? '.palette' : 'main', '')
+        if (says) expect(textContent).toMatch(/The tables are known as of \d\d:59:50: one that was written since is not found yet/)
+        else expect(textContent).not.toContain('The tables are known')
+        close()
+      }
+    }
+  })
   it('offers what is called nearly so, which only the arrows mark', async () => {
     const page = await box({ ...NONE, ...CLOSE })
     await look(page, 'slaes')

@@ -8673,8 +8673,11 @@ marked line says, and who types a name gets what they got before.
   shows when it is picked, with a + where it was counted in the first of more. A table that toft did not write
   has no artifact, so no tag and no day: the page says that it is left out by such a filter.
 - **Columns** are read from a table's own files, not from a copy in the catalog, which a write from elsewhere
-  would leave behind. The console keeps them in its memory, looks for what changed once that is 30 s old, and
-  the heading says as of when it is. The first look after a start reads every table, some 15 ms each; it begins
+  would leave behind. The console keeps them in its memory and looks for what changed since, 2 s after the last look
+  at the earliest: one costs 0.15 s for 300 tables that nobody wrote, and 0.8 s for 2,000. Where it costs more than
+  a fifth of a second, ten times as long goes by before the next one, 30 s at most. The heading says as of when it
+  is, and where no table was found a line says so as soon as that is a while ago, as a table that was written since
+  is not found yet. The first look after a start reads every table, some 15 ms each; it begins
   as the box opens, and the box says how far it is. At most 500,000 columns are kept, some 80 MB: a level that nobody
   asked of for a minute gives its room to the one that is looked at, and of one that is larger by itself the box
   says how many tables were not looked into.

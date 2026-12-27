@@ -210,6 +210,12 @@ export function inWords(some: readonly From[]): string {
   const names = some.map((from) => SOURCES[from].what)
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join()
 }
+const NEW = 3000 // ms: what is known of the tables since less than that is as good as new
+/** As of when the tables are known, where no head of theirs says it (`besidesOf`): one that was written since is
+ * not found, and is no table that isn't there. */
+export function tablesAsOf({ at }: Told): string {
+  return at && Date.now() - Date.parse(at) > NEW ? `The tables are known as of ${startedAt(at)}: one that was written since is not found yet. Look again in a moment.` : ''
+}
 /** What is to be said beside its head of what is known of the `columns`: how old it is, and what it is without. */
 export function besidesOf({ from, isMore }: Standing, { left, lost, at }: Told): string {
   if (from !== 'columns' || isMore) return ''

@@ -29,7 +29,7 @@ import { isToldBy, openIn, opensInPersonal } from '../screens/artifacts/address'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
 import { tellVisit } from '../screens/artifacts/visit'
 import { placeOfView } from '../screens/artifacts/views'
-import { besidesOf, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, placeOfHit, toldOf, useClosest, useDeeper, useStanding } from '../screens/search/deeper'
+import { besidesOf, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, placeOfHit, tablesAsOf, toldOf, useClosest, useDeeper, useStanding } from '../screens/search/deeper'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from '../screens/search/operations'
 
 /** `aside`: it was opened from the page beside. */
@@ -183,6 +183,7 @@ const groups = computed<Group[]>(() => (close.value.length
   : there.value))
 /** What is slow, in words: said once the others had their time, or while nothing else is there. */
 const stillIn = computed(() => (!seeking.value || waiting.value || (!isLate.value && shown.value.length) ? '' : inWords(FROM.filter((from) => !deeper.isWhole(from)))))
+const asOf = computed(() => (deeper.isWhole('columns') && !standing.value.some(({ from }) => from === 'columns') ? tablesAsOf(deeper.told.columns.value) : ''))
 /** What is said elsewhere, but for what was found by its name: that is one line. */
 function deepGroups(level: string): Group[] {
   const named = new Set(found.value.hits.map(({ id }) => id))
@@ -379,6 +380,7 @@ const said = computed(() => {
           <KeyHint keys=">" /> for the operations.
         </p>
         <p v-if="stillIn" class="palette-none">Still looking in {{ stillIn }}…</p>
+        <p v-if="asOf" class="palette-none">{{ asOf }}</p>
       </div>
       <div
         :id="optionId(note)" class="palette-pick palette-last" :class="{ 'is-old': note.why }" role="option"

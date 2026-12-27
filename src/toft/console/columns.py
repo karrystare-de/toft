@@ -4,8 +4,11 @@ hundreds of tables at each letter, and any program may write a table, so toft's 
 know them. They are kept here, in this process and nowhere else, each with the mark that the
 table's log had.
 
-A question brings that up to date by itself: when the last look is over (`AGAIN_S` old), it lists
-the tables, and asks what is new of them for a moment (`dataset.columns`). So an answer says how
+A question brings that up to date by itself: when the last look is over and `AGAIN_S` old, it lists
+the tables, and asks what is new of them for a moment (`dataset.columns`). That costs some 0.3 ms
+for a table that nobody wrote, so a new one is found at once among hundreds. Where it costs more
+(thousands of tables, a slow disk) the looks take no more than one part in `SHARE` of the time that
+somebody asks, and none waits longer than `OLDEST_S`. So an answer says how
 many tables are still to be looked into (`left`; None before the first look has listed them) and
 when the look began that it is of (`at`). Only the one that looks knows whether that is all: a
 page asks again until `left` is 0.
@@ -27,7 +30,9 @@ from typing import Any
 from toft.core.ages import stamp
 from toft.core.search import folded
 
-AGAIN_S = 30  # how old a look may be
+AGAIN_S = 2  # how long there is no look after one, at least
+SHARE = 10  # and as many times what it took: ten seconds after one that took a second
+OLDEST_S = 30  # but no longer than this
 ASKED = 500  # tables one call asks of
 IDLE_S = 60  # a level that nobody asked of for so long gives its room to another
 NAMES = 500_000  # columns kept: about 80 MB when no two are called alike
@@ -76,6 +81,7 @@ class _Level:
     at: str | None = None
     began: str = ""
     again: float = 0.0  # when to list the tables again
+    spent: float = 0.0  # by the look that goes on, in seconds
     seen: float = 0.0  # when somebody last asked
     turn: threading.Lock = field(default_factory=threading.Lock)  # over a look, not an answer
 
@@ -109,10 +115,11 @@ class Columns:
         return Known(left if left or mine.at is not None else None, lost, mine.at, over)
 
     def _go_on(self, mine: _Level, read: Read) -> None:
+        turn = time.monotonic()
         if not mine.todo:
-            if time.monotonic() < mine.again:
+            if turn < mine.again:
                 return
-            mine.began = stamp(datetime.now(UTC))
+            mine.began, mine.spent = stamp(datetime.now(UTC)), 0.0
             listed = {row["table"]: row["artifact_id"] for row in read("dataset.tables")["tables"]}
             mine.tables = {
                 name: _with_id(mine.tables.get(name) or Table(name), id_)
@@ -139,8 +146,12 @@ class Columns:
                 room -= len(now.columns) - len(before.columns)
                 mine.tables[now.name] = now
             mine.todo = [*said["left"], *mine.todo[ASKED:]]
+        over = time.monotonic()
+        mine.spent += over - turn
         if not mine.todo:
-            mine.at, mine.again = mine.began, time.monotonic() + AGAIN_S
+            # the first one read every table, which says nothing of what the next one costs
+            rest = AGAIN_S if mine.at is None else max(AGAIN_S, SHARE * mine.spent)
+            mine.at, mine.again = mine.began, over + min(rest, OLDEST_S)
 
     def _room(self, mine: _Level, *, wanted: int = 0) -> int:
         """How many columns more there is room for. When that is less than `wanted`, the levels that

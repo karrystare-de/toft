@@ -30,7 +30,7 @@ import type { Hits } from '../artifacts/shapes'
 import TagChips from '../artifacts/TagChips.vue'
 import { useTags } from '../artifacts/tags'
 import { useWords } from '../artifacts/words'
-import { besidesOf, type DeepHit, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, placeOfHit, useClosest, useDeeper, useStanding } from './deeper'
+import { besidesOf, type DeepHit, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, placeOfHit, tablesAsOf, useClosest, useDeeper, useStanding } from './deeper'
 import { many } from '../tasks/tasks'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from './operations'
 
@@ -137,6 +137,7 @@ const leftOut = computed(() => {
   if (!length || !(tags || since || unsorted)) return ''
   return `${many(length, 'table')} that toft did not write ${length === 1 ? 'has' : 'have'} no tags and no day here, so ${length === 1 ? 'it does' : 'they do'} not show with these filters.`
 })
+const asOf = computed(() => (deeper.isWhole('columns') && !filters.value.kind && !filters.value.stage && !standing.value.some(({ from }) => from === 'columns') ? tablesAsOf(deeper.told.columns.value) : ''))
 const isNothing = computed(() => !!wanted.value && !waiting.value && !failure.value && !isSeeking.value && !shown.value)
 const { close } = useClosest(() => props.level, () => (isNothing.value && !everything.value.length ? looked.value : ''))
 const counted = (of: (hit: DeepHit) => string[]) => {
@@ -236,6 +237,7 @@ const said = computed(() => {
             <span>{{ filtered && everything.length ? 'Clear them to see what matches without.' : 'Try part of a name, a tag, a word of a document or of a query’s SQL, or another level.' }}</span>
             <span v-if="close.length">Called nearly so: <template v-for="(near, at) in close" :key="near.id">{{ at ? ', ' : '' }}<RouterLink :to="placeOfHit(props.level, near)">{{ visible(near.name) }}</RouterLink></template></span>
           </EmptyState>
+          <p v-if="asOf" class="muted small">{{ asOf }}</p>
           <p v-if="isMore && !waiting" class="muted" data-rest>The best {{ shown }} are shown: another word, or a filter, narrows them.</p>
         </template>
         <EmptyState v-else title="Search what this level keeps">
