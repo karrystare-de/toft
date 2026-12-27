@@ -14,6 +14,7 @@ from toft import modules
 from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Outcome
+from toft.session import operations
 from toft.testing import MemorySecrets, add_profile
 
 from .conftest import (
@@ -237,6 +238,7 @@ def test_a_level_with_no_logins_asks_the_store_nothing():
 def test_only_the_backup_module_asks(s, op):
     failed(ask(s, op), "NOT_FOR_CALLER")
     failed(s.dispatch(op), "CHILD_ONLY")
+    assert [one.hidden for one in operations() if one.name == op] == [True]
 
 
 @pytest.mark.parametrize("value", ["text", None])

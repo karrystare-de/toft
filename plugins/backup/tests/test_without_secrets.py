@@ -284,6 +284,8 @@ def test_settings_that_could_not_be_put_back_are_all_that_it_waits_for(filled, n
     assert f"to put the settings back too: toft backup restore {name} {WAY}" in error.hint
     (left,) = filled.dispatch("backup.doctor").warnings
     assert left.code == "RESTORE_UNFINISHED" and "secret" not in left.message
+    needed = failed(filled.dispatch("backup.delete", name=name), "BACKUP_NEEDED")
+    assert "put its settings back" in needed.message
     shutil.rmtree(place() / name)
     (left, _) = filled.dispatch("backup.doctor").warnings
     assert "toft tenant settings t" in left.hint and "vault" not in left.hint
@@ -398,6 +400,7 @@ def test_a_passphrase_typed_on_the_way_back_is_not_used(filled, name, secrets):
     aside = ok(without(filled, name))["replaced_level"]
     planned = restore(filled, aside, "a sl1p", dry_run=True)
     kept = dict(secrets.entries)
+    ok(restore(filled, aside, "", dry_run=True))
     secrets.done.clear()
     done = restore(filled, aside, "a sl1p")
     again = ok(done)["replaced_level"]
@@ -457,7 +460,8 @@ def test_a_dry_run_says_beforehand_what_the_restore_says(filled, name, secrets):
     for key in OF_THE_WAY:
         assert ok(planned)[key] == ok(done)[key], key
     assert [w.code for w in planned.warnings] == [w.code for w in done.warnings]
-    assert "replaced_level" not in ok(planned) and "secrets" in ok(planned)["holds"]
+    assert "replaced_level" not in ok(planned) and ok(planned)["holds"]["secrets"]
+    assert ok(planned)["secrets"] == 0  # of those that the backup holds, none comes back
 
 
 def test_a_dry_run_reads_the_backup_of_an_older_schema(filled, name, monkeypatch):
@@ -522,6 +526,8 @@ def test_a_keyring_that_refuses_one_has_the_others_all_the_same(filled, name, se
     crm = entry(filled, secrets, "crm")
     secrets.entries.clear()
     ok(without(filled, name))
+    add_profile(filled, "hr", "echo", secret="in no backup")
+    del secrets.entries[entry(filled, secrets, "hr")]
     put = Watched.set
 
     def refuse(self, service, key, value):
@@ -535,6 +541,7 @@ def test_a_keyring_that_refuses_one_has_the_others_all_the_same(filled, name, se
     assert done.status is Status.PARTIAL and done.report["restored"] == ["erp"]
     [error] = done.errors
     assert (error.code, "crm" in error.message) == ("KEYRING_UNAVAILABLE", True)
+    assert "hr" in warned(done, "NEEDS_SECRET").message
     assert said_of(filled, "crm") == (False, "not_set") and works(filled, "erp")
 
 

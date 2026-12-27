@@ -61,7 +61,6 @@ type Row = dict[str, Any]
 # An error's SQLite code (0 when it has none) and name (SQLITE_ERROR) to its refusal.
 type Refusal = Callable[[int, str], HandlerError]
 
-_MAGIC = b"SQLite format 3\0"  # what every SQLite file begins with
 _DAMAGED = {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
 # The file or the machine cannot do the work: no permission, no memory, no space, an I/O error.
 _UNAVAILABLE = {
@@ -474,8 +473,6 @@ class Catalog:
                 _make_private_file(self.path)
 
     def _connect_in_memory(self, image: bytes) -> sqlite3.Connection:
-        if not image.startswith(_MAGIC):  # no bytes at all are an empty catalog to SQLite
-            raise self._damaged("SQLITE_NOTADB")
         con = sqlite3.connect(":memory:", autocommit=True)
         try:
             # bytes 18 and 19 say that the file uses WAL, which nothing in memory can: SQLite's

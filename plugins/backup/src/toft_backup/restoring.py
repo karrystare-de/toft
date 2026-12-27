@@ -99,7 +99,7 @@ class Restore(BackupHandler):
         other: Mapping[str, Any] = {}
         if not p.without_secrets and backup.manifest.has_secrets:
             with _or_without_them(backup, p):
-                blob, passphrase = read_secrets(backup), p.passphrase or None
+                blob, passphrase = read_secrets(backup), p.passphrase
                 if not p.dry_run:
                     needed(passphrase, as_typed(p, passphrase="-"))
                 if passphrase:  # a wrong one ends it here

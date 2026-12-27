@@ -562,7 +562,8 @@ def test_a_catalog_in_memory_that_is_opened_again_is_as_it_was(path, tmp_path, m
 def test_bytes_that_are_no_catalog_are_said_to_be_damaged(held):
     with pytest.raises(HandlerError) as failed, Probe.in_memory(held) as cat:
         cat.query("SELECT v FROM a")
-    assert failed.value.code == "CATALOG_CORRUPT" and "backup" in failed.value.hint
+    assert failed.value.code == "CATALOG_CORRUPT" and "toft backup list" in failed.value.hint
+    assert "aside" not in failed.value.hint  # the level's own file is another, and may be good
 
 
 def test_a_newer_tofts_catalog_in_memory_is_too_new(path):
