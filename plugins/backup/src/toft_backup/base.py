@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 from toft.contracts import Issue
+from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.level_backup import Backup, Holds, Level
 from toft.core.level_copy import LeftOut, Skips
@@ -138,10 +139,12 @@ def line(backup: Backup, level: Level) -> dict[str, Any]:
         "catalogs": len(m.catalogs),
         "files": m.files,
         "secrets": len(m.with_secret),
-        "whole": m.whole,
+        "whole": backup.whole,
         "left_out": m.left_out_count,
+        "gone": ", ".join(backup.gone) or None,
         "replaced": m.replaced,
         "elsewhere": not level.is_from_here(backup),
+        "ahead": m.made_at > stamp(now()),
     }
 
 

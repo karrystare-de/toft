@@ -11,6 +11,8 @@ import { DAY, type PartOf } from './parts'
 
 const props = defineProps<{
   part: PartOf<N, Is>; title: string; count?: string; rows?: string
+  /** Its rows say themselves what of them can't be read. */
+  says?: boolean
 }>()
 const day = inject(DAY)
 const box = useTemplateRef('box')
@@ -32,7 +34,7 @@ const old = computed(() => !!props.part.is && (!!props.part.failure || props.par
     <ErrorBox v-else-if="part.failure" :issue="part.failure" />
     <WarningList :warnings="day?.warningsOf(part.name) ?? part.warnings" />
     <p v-if="old" class="day-old small">As it was <TimeOf :at="part.at" />.</p>
-    <p v-if="part.is && !part.whole" class="day-old small">Not all of it could be read: there may be more.</p>
+    <p v-if="part.is && !part.whole && !says" class="day-old small">Not all of it could be read: there may be more.</p>
     <slot v-if="part.is" />
     <p v-else-if="part.notHere" class="muted small">This toft has nothing that knows of it.</p>
     <p v-else-if="!part.failure" class="muted small">Asking for the {{ day?.words[part.name] }}…</p>

@@ -13,7 +13,7 @@ toft = { workspace = true }
 
 [tool.toft]
 title = "Backup"
-summary = "Back up one level (its catalogs, its scopes' files and its secrets, encrypted), list the backups, restore one and prune the old ones, in main."
+summary = "Back up one level (its catalogs, its scopes' files and its secrets, which alone are encrypted), list the backups, restore one and prune the old ones, in main."
 module = "backup"
 tags = ["backup", "restore"]
 

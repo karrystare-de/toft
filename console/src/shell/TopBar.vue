@@ -67,7 +67,7 @@ const go = (level: string | null) => openLevel(router, level, props.level)
     <KeyButton act="search" look="search" @press="emit('search')">
       <ShapeIcon shape="search" /><span class="grow">Search<span class="and-more"> and commands</span></span>
     </KeyButton>
-    <KeyButton act="capture" anywhere :key-when="() => !capturing" :unavailable="known ? null : 'There is no such level'" @press="emit('capture')">
+    <KeyButton act="capture" anywhere :key-when="() => !capturing" :unavailable="!levels.length ? 'There is no level yet. Make a tenant first' : known ? null : 'There is no such level'" @press="emit('capture')">
       <ShapeIcon shape="plus" />Capture
     </KeyButton>
     <RunningNow v-if="level && known" :key="level" :level="level" />

@@ -56,6 +56,20 @@ it('says how one ended that was started from another form, which is gone', async
 })
 
 describe('the backups of a level', () => {
+  it('says what of a backup is encrypted, and what can be read without the passphrase', async () => {
+    const page = await open(AT, listed([first]))
+    const said = page.text.replace(/\s+/g, ' ')
+    expect(said).toContain('Only the logins are encrypted, with a passphrase you choose: whoever can read the folder can read the rest.')
+    expect(said).toContain('toft keeps the passphrase nowhere, and restores no backup without it: what is not encrypted can then still be copied out of the folder by hand.')
+  })
+  it('says of one that lost a part, and of one dated later than now, that it does not count', async () => {
+    const page = await open(AT, listed([{ ...first, whole: false, gone: 'files.jsonl' }, { ...first, name: 'acme-x', ahead: true }]))
+    const [lost, ahead] = page.all('table.backups tbody tr')
+    expect(lost?.textContent).toContain('not whole any more')
+    expect(lost?.textContent).not.toContain('lacks')
+    expect(lost?.querySelector('.pill')?.getAttribute('title')).toBe('Gone from its folder: files.jsonl. It can’t be restored.')
+    expect(ahead?.textContent).toContain('dated later than now')
+  })
   it('shows each with when it was made, its size and what it holds, and where they go', async () => {
     const other = { ...first, name: 'acme-2026-12-20T0805-replaced', replaced: true, secrets: 3, files: 1234 }
     const page = await open(AT, listed([first, other, { ...first, name: 'acme-x', whole: false, left_out: 2, elsewhere: true }]))

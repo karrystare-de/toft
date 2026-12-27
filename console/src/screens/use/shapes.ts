@@ -11,6 +11,9 @@ export const isUsed = (type: string | null): boolean => !!type && USED.includes(
 /** Something of personal's, as a tenant sees it: `id` and `name` have `personal:` before them.
  * `kind`: a document's. */
 export interface Theirs { id: string; type: string; name: string; status: string; kind: string | null }
+/** What there is to pick from in one list; `copy`: the newest one that the tenant has of it. `more`: of a
+ * type there are more than show, which `words` finds. */
+export interface FromPersonal { theirs: { id: string; type: string; name: string; copy: { id: string; name: string } | null }[]; more: boolean }
 /** What a copy would be. */
 export interface Look {
   type: string
