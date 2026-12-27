@@ -302,18 +302,22 @@ refuses anything else before it derives a key (`EXPORT_UNSUPPORTED`). A wrong pa
 a damaged file are one error, `EXPORT_NOT_DECRYPTED` (AES-GCM can't tell them apart). A
 known-answer test (`tests/unit/vault/test_portable.py`) pins the bytes.
 
-The document is JSON: `format` `toft.vault.profiles`, `schema_version` 2, `exported_at`, and
-`profiles`, each with `id`, `name`, `platform`, `environment`, `settings`,
-`connector`, `classification`, `secret` (null for none) and `needs_secret`. The `id` is for a
-backup's restore, which puts each secret back under the profile's id
-(`vault.restore_secrets`, for the backup module alone, `NOT_FOR_CALLER` for another: it reports
-the entries whose profile is not there, `no_profile`, the profiles left without a secret, and
-those whose secret in the store it did not write over, `kept`: one that neither the backup nor the
-level as it was has a copy of). A restore that leaves the secrets out asks `vault.secrets_here`
-instead, which that module alone may too: which profiles have an entry in the store, by their ids, and the
-command that sets each other's. It gives no value away and writes nothing. `vault import` adds new profiles with new ids and ignores it. A reader ignores fields it does not know and refuses
-other schema versions. `cryptography` (main's extra) is imported only when a file is sealed
-or opened.
+The document is JSON: `format` `toft.vault.profiles`, `schema_version` 2, `exported_at`, and `profiles`,
+each with `id`, `name`, `platform`, `environment`, `settings`, `connector`, `classification`, `secret`
+(null for none) and `needs_secret`. The `id` is for a backup's restore, which puts each secret back
+under the profile's id (`vault.restore_secrets`, for the backup module alone, `NOT_FOR_CALLER` for
+another: it reports the entries whose profile is not there, `no_profile`, the profiles left without a
+secret, and those whose secret in the store it did not write over, `kept`: one that neither the backup
+nor the level as it was has a copy of; `replaced` are those whose other one it did write over, as the
+level as it was has it). A restore that leaves the secrets out asks `vault.secrets_here` for its dry
+run, of the backup's own vault catalog, and `vault.note_secrets` when it is through, of the level's.
+That module alone may ask either. They say which profiles have an entry in the store, by their ids, and
+the command that sets each other's. Each entry is read for that, its value is given to nobody, and
+nothing is written to the store. `note_secrets` also turns `has_secret` off for the profiles that have
+none, unless the store is unusable or would not tell of one: `vault list`, the page and a call that
+needs the secret go by it. `vault import` adds new profiles with new ids and ignores it. A reader
+ignores fields it does not know and refuses other schema versions. `cryptography` (main's extra) is
+imported only when a file is sealed or opened.
 
 ## Doctor
 
@@ -327,6 +331,10 @@ or opened.
 | `PROFILE_CONNECTOR_INVALID` | The plugin refuses the profile's connector values now (an upgrade). | `toft vault edit NAME --connector KEY=VALUE` (`KEY=null` removes one). |
 | `PROFILE_ARTIFACT_MISSING` | The profile has no artifact, so `@last` and completion miss it. | `toft artifacts doctor` |
 
+A profile that has no secret, on a platform whose form asks for one, is a note (`NO_SECRET`) and no
+finding: only the system knows whether it needs one. After a `toft backup restore --without-secrets`
+those are the logins to set again.
+
 A keyring that fails to answer (locked) is one finding with its code, not one per profile.
 The report's `secret_store` (`usable`, and when it is not, `code`, `why` and `fix`) always
 says how the store is, also when no profile has a secret and that is no finding.
@@ -337,7 +345,8 @@ says how the store is, also when no profile has a secret and that is no finding.
 - `overview.py`: `overview`, `named_by`, `forms` and `check_settings`, for a page; and
   `whereabouts`, which artifacts asks.
 - `exports.py`: `export` and `import`; `portable.py`: the envelope and the document.
-- `restoring.py`: `restore_secrets`, a step of `toft backup restore`.
+- `restoring.py`: `restore_secrets`, `secrets_here` and `note_secrets`, the vault's part of
+  `toft backup restore`.
 - `doctor.py`: `vault.doctor`.
 - `profiles.py`: the rules of a profile (name, settings, environment, variables).
 - `catalog.py`: `Profile`, the one type of a profile; `catalogs/vault.sqlite`, one row per

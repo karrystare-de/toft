@@ -16,7 +16,9 @@ the logins' passwords and keys, which they give again.
 - [x] `toft backup restore NAME --without-secrets` restores the catalogs, files and settings and asks
       for no passphrase. It is asked for, never a fallback: a missing or wrong passphrase still stops
       the restore with nothing changed, and its hint names this way and what it costs.
-- [x] It reads no secret's value and writes or deletes nothing in the OS keyring. The report names the
+- [x] It writes and deletes nothing in the OS keyring. It reads each entry to see that it is there, as a
+      keyring has no other way to say so, and the value goes nowhere: no report, log, history or error
+      has it. The report names the
       profiles that still have their secret on this computer, and those that need it again, each with
       its command.
 - [x] The level as it was stays, as a `replaced` one, and going back to it on this computer has every
@@ -40,3 +42,12 @@ the logins' passwords and keys, which they give again.
   (ticket 79): the restore". Beyond the criteria: `toft backup take-secret NAME` without a profile takes all the
   secrets that are missing, once the passphrase is found; a restore of a level that was set aside without its
   secrets asks for no passphrase, as it has nothing to open.
+- 2026-12-28, after two reviews. A restore with a passphrase can put an older secret into the keyring
+  than the one that a level set aside without its secrets had. Both ends say so now: that restore
+  (`SECRET_REPLACED`), and the way back (`SECRET_MAY_BE_OLDER`). The vault notes who has no secret after
+  a restore without them, so its list and page and Start here don't show such a login as ready.
+  Criterion 2 said that no secret's value is read: each is, as written there now. **Where it differs:**
+  `backup.delete` does not say that a level has the only copy of the secrets from before a restore. Its
+  question has fixed words, so a terminal could say it only once the level is gone, and `backup.prune`
+  never takes such a level. The two warnings above name it. And toft can't say whether an older secret
+  is really another one, as it keeps nothing of a secret to tell by.

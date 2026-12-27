@@ -57,20 +57,29 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 - **The passphrase is lost.** `toft backup restore NAME --without-secrets` restores everything else:
   the catalogs, the files and the settings. You ask for it: a missing or wrong passphrase alone still
   restores nothing (`PASSPHRASE_REQUIRED`, `EXPORT_NOT_DECRYPTED`).
-  - **What it costs.** A login whose secret is in this computer's keyring goes on with that one, which
-    may be newer than the backup's. Any other needs its secret set again: `NEEDS_SECRET` names them, and
+  - **What it costs.** A login whose secret is in this computer's keyring keeps that one, which may be
+    newer than the backup's. It works if the login still has the user that the backup has:
+    `toft vault test NAME` says so. Any other needs its secret set again: `NEEDS_SECRET` names them, and
     the report has the command for each (`set_secret`). On another computer that is all of them.
-    `--dry-run` says it beforehand.
-  - **The keyring** is asked only whether each entry is there, and nothing in it is written or
-    deleted. A locked one stops nothing: the report names the profiles it would not tell of
-    (`secrets_untold`). On a computer that has none (`SECRET_STORE_UNUSABLE`) every login needs its secret
-    set again.
+    `--dry-run` says it beforehand. Once it is done, `toft vault list`, the page Vault and Start here show
+    those profiles as without a secret.
+  - **The keyring.** Nothing in it is written or deleted. Each entry is read, as a keyring has no other
+    way to say that it is there, and its value goes nowhere: no report, log, history or error has it.
+    A locked keyring stops nothing, nor does a Ctrl-C while it asks you something: the report names the
+    profiles it did not tell of (`secrets_untold`). On a computer that has none (`SECRET_STORE_UNUSABLE`)
+    every login needs its secret set again.
   - **The way back.** The level as it was is kept as after any restore, but without a copy of its
-    secrets, as there is no passphrase to encrypt one with (`SECRETS_NOT_SET_ASIDE`). They stay in the keyring.
-    So `toft backup restore` of that level needs no passphrase on this computer, and its logins work
-    again. Both levels use the same entry: a login that you archive in the one meanwhile has no secret in the
-    other, and one whose secret you set anew has the new one. `toft backup list` shows such a one with `needs_passphrase` false. Give a passphrase on the way
-    back, and the level that goes is kept with its secrets.
+    secrets, as there is no passphrase to encrypt one with (`SECRETS_NOT_SET_ASIDE`). What the keyring has of
+    them stays there. So `toft backup restore` of that level needs no passphrase on this computer, and its
+    logins work again; one that you type is not used. `toft backup list` shows such a one with
+    `needs_passphrase` false.
+  - **Until when that is so.** Both levels use the same entries of the keyring. A login that you archive
+    in the one meanwhile has no secret in the other, and one whose secret you set anew has the new one.
+    A restore *with* a passphrase puts the backup's secrets there, which may be older. toft keeps
+    nothing of a secret to tell by, so going back then warns `SECRET_MAY_BE_OLDER`: it names the logins,
+    and the level which that restore set aside. That one has the secrets from before, encrypted with the
+    passphrase you gave it: `toft backup take-secret THAT-LEVEL PROFILE` takes one. So keep it until you
+    know.
   - **The passphrase turns up later:** `toft backup take-secret NAME` puts back the secrets of
     all the profiles that have none, and replaces none that is there. A second restore would take
     away what you did since.
@@ -149,7 +158,8 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   a tenant up before you archive it.
 - **The keyring is one for every `TOFT_HOME` on a computer.** So a restore into another home, or over
   a vault that can't be read, may find a secret there that is newer than the backup's. A restore
-  writes over a secret only when it has just set it aside with the level as it was. Any other
+  writes over a secret only when it has just set it aside with the level as it was, and
+  `SECRET_REPLACED` names the profile when it was another one than the backup's. Any other
   stays, for both homes, and `SECRET_KEPT` names its profile and the command that takes the backup's
   instead: `toft backup take-secret NAME PROFILE`. A dry run with the passphrase says so before. (A
   restore `--without-secrets` writes over none at all.)
@@ -192,6 +202,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 |---|---|
 | `PASSPHRASE_REQUIRED`, `EXPORT_NOT_DECRYPTED` | No passphrase, or another one. Nothing was restored: type the one the backup was made with. When it is lost, `--without-secrets` restores the rest. |
 | `NEEDS_SECRET` | These profiles are there without the secret they need: `toft vault edit NAME --secret -` sets one, and `toft backup take-secret NAME` takes them all from the backup, with its passphrase. |
+| `SECRET_WITHOUT_PROFILE` | The backup has a secret of a profile that the level has not, so it was put nowhere. |
 | `LEVEL_IN_USE` | Close what the message names, then restore again. Nothing was changed. |
 | `SETTINGS_UNREADABLE` | A newer toft may have made the backup: update toft here. Nothing was restored. |
 | `LEVEL_BEING_RESTORED`, `RESTORE_RUNNING` | A restore of this level runs. Wait for it to end. |
@@ -202,6 +213,9 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 | `TENANT_FOLDER_BLOCKED` | A link to a disk that is not there, or a file, is where the tenant's folder goes, one that it is in, or its `catalogs` or `files`. Connect the disk, or move the link aside, then restore again. |
 | `DISK_FULL` | A restore needs room for the backup beside the level as it is. |
 | `SECRET_KEPT` | The keyring has another secret for the profile, and no copy of it: it stays. The hint has the command that takes the backup's. |
+| `SECRET_REPLACED` | The backup's secret took the place of another one, which the level that the restore set aside has: the hint has the command that takes it back. `toft vault test PROFILE` says which works. |
+| `SECRET_MAY_BE_OLDER` | A restore since this level was set aside put a backup's secrets into the keyring. Test the logins it names; the hint has the command that takes the ones from before that restore. |
+| `KEYRING_NOT_ASKED` | You stopped the restore after it was through, while the keyring was asked which logins have their secret: `toft vault doctor` says it. |
 | `BACKUP_IN_USE` | A program has a file of the backup open, or another toft call makes, restores or deletes it: wait for it, or close the program, then try again. |
 | `BACKUPS_NOT_THERE` | The folder you chose for backups is not there: connect its drive. Before the first backup it means nothing. |
 | `BACKUP_OLD` | No whole backup of the last seven days would bring the level back. Run the command in the hint. |
