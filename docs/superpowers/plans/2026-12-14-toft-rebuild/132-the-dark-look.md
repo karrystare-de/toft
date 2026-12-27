@@ -5,7 +5,7 @@
 **Blocked by:** 112 Mockups: what the screen review adds, 131 Colours by name, one form for
 times, dots for runs only
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What the screen review settled", "Console QoL"
 
