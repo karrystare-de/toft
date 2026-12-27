@@ -28,6 +28,6 @@ const typedIn = (event: Event) => (event.target as HTMLInputElement).value
   </div>
   <label class="stack part">
     <span class="choices-name bare">Tags</span>
-    <input :value="tagText ?? tags.join(', ')" type="text" class="line" maxlength="500" placeholder="oracle, dwh" autocomplete="one-time-code" form="nowhere" :readonly="!!fixed" @input="tag(typedIn($event))">
+    <input :value="tagText ?? tags.join(', ')" type="text" class="line" maxlength="500" data-between=", " placeholder="oracle, dwh" autocomplete="one-time-code" form="nowhere" :readonly="!!fixed" @input="tag(typedIn($event))">
   </label>
 </template>

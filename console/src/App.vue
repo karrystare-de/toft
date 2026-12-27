@@ -15,6 +15,7 @@ import { firstLevel, labelOf, levelNamed, loadStart, notActive, pageIn, start } 
 import { type Place, placeOf } from './looking'
 import { folded } from './menu'
 import { show, tell } from './notices'
+import { useOneLines } from './onelines'
 import { useOtherTabs } from './othertabs'
 import { usePoll } from './poll'
 import { ELSEWHERE } from './rows'
@@ -50,6 +51,7 @@ const side = useTemplateRef('side')
 const help = useTemplateRef('help')
 provide(LEFT, new Map())
 guardDrops()
+useOneLines()
 useKeeping()
 const inGlobal = computed(() => route.path.startsWith('/global'))
 /** The level this page is in; null in Global. */

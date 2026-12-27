@@ -53,7 +53,7 @@ const keep = () => emit('kept', { name: name.value.trim(), choices: choices.valu
     <div class="param">
       <div class="param-name"><label :for="choicesId"><b>One of</b></label></div>
       <div class="param-value">
-        <input :id="choicesId" v-model="said" type="text" maxlength="2000" autocomplete="one-time-code" form="nowhere" :aria-describedby="`${choicesId}-help`">
+        <input :id="choicesId" v-model="said" type="text" maxlength="2000" data-between=", " autocomplete="one-time-code" form="nowhere" :aria-describedby="`${choicesId}-help`">
         <div :id="`${choicesId}-help`" class="muted small">The words it can say, with a comma between: kept, dropped, not yet.</div>
       </div>
     </div>

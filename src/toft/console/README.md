@@ -112,6 +112,9 @@ address for good, stop the console and delete `console.json`.
   tác" before "Đồi chè"); here, what is called so is before the documents that say it, each in that order.
   A filter keeps the order of its list. A sign between the words, such as the dash of a title you pasted,
   asks for nothing.
+- **A field of one line** takes several lines that you paste as one: a space stands where a line ended,
+  and a comma in a list of tags. The page says how many lines it was, and `Ctrl`+`Z` in the field takes it
+  back. A param of a call and a secret keep their lines.
 - **Search and commands** (screen 4) is the same on a page of its own, with filters. It shows the
   best 200 matches, then as many each of the SQL, the tasks and the columns with the line that matched, and
   its filters say how many each leaves (`35+`: that many or more, when there are more than were counted). A table
