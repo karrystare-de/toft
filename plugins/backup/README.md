@@ -169,7 +169,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 | `BACKUP_NOT_WHOLE` | The backup lacks the files it names. Restore a whole one (`toft backup list`), or this one with `--incomplete`. |
 | `BACKUP_DAMAGED` | A file of the backup is not as it was written. Nothing was restored: take another backup. |
 | `BACKUP_OF_ANOTHER_LEVEL` | A backup goes back only into the level it was made of. |
-| `TENANT_FOLDER_BLOCKED` | A link to a disk that is not there, or a file, is where the tenant's folder goes. Connect the disk, or move the link aside, then restore again. |
+| `TENANT_FOLDER_BLOCKED` | A link to a disk that is not there, or a file, is where the tenant's folder goes, one that it is in, or its `catalogs` or `files`. Connect the disk, or move the link aside, then restore again. |
 | `DISK_FULL` | A restore needs room for the backup beside the level as it is. |
 | `SECRET_KEPT` | The keyring has another secret for the profile, and no copy of it: it stays. The hint has the command that takes the backup's. |
 | `BACKUP_IN_USE` | A program has a file of the backup open, or another toft call makes, restores or deletes it: wait for it, or close the program, then try again. |

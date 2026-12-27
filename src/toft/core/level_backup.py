@@ -657,19 +657,21 @@ class Level:
         return unfinished(self.root)
 
     def refuse_blocked(self) -> None:
-        """TENANT_FOLDER_BLOCKED when what stands where the level's folder goes is none. A link to
-        a disk that is not there is the owner's: the level would be made at the place it leads to,
-        and hidden there once the disk is back."""
-        at = self._named
-        if at.is_dir() or not os.path.lexists(at):
-            return
-        raise HandlerError(
-            ErrorCategory.CONFLICT,
-            "TENANT_FOLDER_BLOCKED",
-            f"a link that leads nowhere, or a file, is where the folder of {self.name} goes",
-            f"Connect the disk that it leads to. If that is lost, move {at} aside, then restore "
-            "again.",
-        )
+        """TENANT_FOLDER_BLOCKED when what stands where a folder of the level goes, or one that it
+        is in, is none. A link to a disk that is not there is the owner's: the level would be made
+        at the place it leads to, and hidden there once the disk is back."""
+        for folder in (self._named / CATALOGS, self._named / FILES):
+            for at in (folder, *folder.parents):
+                if at.is_dir():
+                    break
+                if os.path.lexists(at):
+                    raise HandlerError(
+                        ErrorCategory.CONFLICT,
+                        "TENANT_FOLDER_BLOCKED",
+                        f"a link that leads nowhere, or a file, is where the folder {at.name} goes",
+                        f"Connect the disk that it leads to. If that is lost, move {at} aside, "
+                        "then restore again.",
+                    )
 
     def room_to_restore(self, backup: Backup) -> None:
         """DISK_FULL when the level's disk can't hold the backup beside the level."""

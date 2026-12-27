@@ -871,8 +871,7 @@ class Dispatcher:
             try:
                 with shown, self._in(cls.module, frame), _caught(frame):
                     result = self._outcome(cls, request, handed_by, at_once)
-                if note is not None and cls.level_may_be_gone:
-                    note = self._began(start)  # a restore has put a history there
+                note = self._began_there(note, cls, start)
                 if handed_by is not None and handed_by.capture is not None:
                     handed_by.capture.add_secrets(call.secrets)
                 result, given = self._open_handed(result, HandedBy(run_id, call))
@@ -880,6 +879,7 @@ class Dispatcher:
                     note = self._finished(result, cls.history_keys, frame, cls.result_names) or note
                 left = self._after_end(frame)
             except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
+                self._began_there(note, cls, start)
                 self._cancelled(run_id, frame, exc)
                 self._after_end(frame)
                 raise
@@ -1695,6 +1695,11 @@ class Dispatcher:
         if tell is not None and note is None and not isinstance(self._store, NullRunStore):
             tell(start)
         return note
+
+    def _began_there(self, note: Issue | None, cls: type[Handler], start: RunStart) -> Issue | None:
+        """`note`, why a run could not begin in history. A restore puts a history there, of a level
+        that had none or a damaged one: then its run begins in that, before its end is written."""
+        return note if note is None or not cls.level_may_be_gone else self._began(start)
 
     def _record(self, event: str, write: Callable[[], None]) -> Issue | None:
         """Write one run event (`event` names it in the log); a failure becomes a note on

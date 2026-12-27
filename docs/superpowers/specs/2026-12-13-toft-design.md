@@ -8057,15 +8057,15 @@ whatever ends it.
 - **A level that is missing** (`LEVEL_MISSING`) is restored from a terminal, as no session opens there.
   The restore makes the level's folder for its stage and its journal, and no `catalogs/` before the
   swap. So one that is killed leaves the level as missing as it was, and one that fails takes the folder
-  away again. There are no secrets to set aside. What is set aside are the settings, from the tenant
+  away again, also with what a killed one left in it. There are no secrets to set aside. What is set aside are the settings, from the tenant
   list, and `files/` when `catalogs/` alone was gone. No history is there as it begins, so its run is
-  written once it is back. Where a link to a disk that is not there stands in the folder's
-  place, the restore is `TENANT_FOLDER_BLOCKED`: it would make the level where the link leads, and the
-  disk would hide it once it is back.
+  written once it is back. Where a link to a disk that is not there stands in the place of the folder,
+  of one that it is in, or of `catalogs/` or `files/`, the restore is `TENANT_FOLDER_BLOCKED`: it would
+  make the level where the link leads, and the disk would hide it once it is back.
 - **The restore's own run** began in the history it replaces, so `carry_over` hands over the
   running runs of this very process (by its pid and its start: a pid is used again), and the
-  restore ends in the new history. When today's history can't be read, that one run is in
-  neither.
+  restore ends in the new history. When today's history can't be read, that one run is written into
+  the new one as the restore ends.
 - **Nothing is deleted.** The level as it was is a backup like another: `toft backup list`
   shows it (`replaced`), `toft backup restore NAME` brings it back, and only `toft backup
   delete NAME` removes it; `prune` never counts or deletes it. So what was made since the
