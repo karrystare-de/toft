@@ -17,12 +17,11 @@ let Thing: new () => { isConnected: boolean; took: number; how: unknown; focus: 
 beforeEach(() => { Thing = class { isConnected = true; took = 0; how: unknown; focus(how?: unknown) { this.took += 1; this.how = how; now.activeElement = this } } })
 
 /** JupyterLab's page with `open` documents, the first in front; `alone` in a tab of its own. */
-function labPage(open: Document[] = [], { alone = false } = {}) {
+function labPage(open: Document[] = [], { alone = false, more = () => ({}) }: { alone?: boolean; more?: () => Record<string, unknown> } = {}) {
   const heard: Record<string, Heard> = {}
   const told: [message: unknown, to: string][] = []
   const opened = vi.fn(() => null)
   const sent = vi.fn((asked: Request | string) => Promise.resolve(new Response(typeof asked === 'string' ? asked : asked.url)))
-  const turning: (() => void)[] = []
   const around = { postMessage: (message: unknown, to: string) => { told.push([message, to]) } }
   const shell = {
     currentWidget: open[0] ? { context: open[0], activate: vi.fn() } : null,
@@ -33,12 +32,13 @@ function labPage(open: Document[] = [], { alone = false } = {}) {
     jupyterapp: { shell },
     open: opened,
     fetch: sent,
-    matchMedia: (query: string) => ({ addEventListener: (type: string, run: () => void) => { if (`${type} ${query}` === 'change (prefers-color-scheme: dark)') turning.push(run) } }),
+    matchMedia: () => ({ addEventListener: () => undefined }),
     addEventListener: (type: string, run: Heard, capture?: boolean) => { heard[type] = run; if (type === 'keydown') expect(capture).toBe(true) },
     HTMLElement: Thing,
+    ...more(),
   }
   page.top = alone ? page : around
-  const document = { currentScript: { dataset: { console: CONSOLE } }, body: {}, activeElement: null as unknown, focused: true, hasFocus: () => document.focused }
+  const document = { currentScript: { dataset: { console: CONSOLE } }, body: { dataset: {} as Record<string, string> }, activeElement: null as unknown, focused: true, hasFocus: () => document.focused }
   document.activeElement = document.body
   now = document
   new Function('window', 'document', script)(page, document)
@@ -48,7 +48,7 @@ function labPage(open: Document[] = [], { alone = false } = {}) {
     return event.preventDefault.mock.calls.length === 1 && event.stopImmediatePropagation.mock.calls.length === 1
   }
   const say = (data: unknown, from: unknown = around, origin = CONSOLE) => heard.message?.({ data, source: from, origin })
-  return { page: page as unknown as Window, shell, told, heard, press, say, opened, sent, turning, document, open }
+  return { page: page as unknown as Window, shell, told, heard, press, say, opened, sent, document, open }
 }
 beforeEach(() => { vi.useFakeTimers() })
 const said = ({ told }: { told: [unknown, string][] }) => told.map(([message]) => message)
@@ -290,51 +290,198 @@ it('a tab opened without an address, which a frame of the console can’t have, 
   expect(lab.opened).toHaveBeenLastCalledWith('/lab/tree/b.ipynb', '_blank')
 })
 
-describe('its theme, which goes with the look of the console', () => {
-  const THEMES = 'http://127.0.0.1:8701/lab/api/settings/@jupyterlab/apputils-extension:themes'
-  const write = (raw: string, to = THEMES) => new Request(to, { method: 'PUT', body: JSON.stringify({ raw }) })
-  // as JupyterLab 4.7 writes one: with its schema's words over it
-  const TURNED = '{\n    // Theme\n    // @jupyterlab/apputils-extension:themes\n\n    // Selected Theme\n    "theme": "JupyterLab Dark"\n}'
-  it.each([['in the console', false], ['in a tab of its own', true]])('%s is not written into its owner’s settings as the look changes: nobody picked it', async (_, alone) => {
-    const lab = labPage([], { alone })
-    for (const turn of lab.turning) turn()
-    const said = await lab.page.fetch(write(TURNED))
-    expect([said.status, lab.sent.mock.calls.length]).toEqual([204, 0]) // what JupyterLab takes for written
-    await lab.page.fetch(write(TURNED)) // the next is somebody's
-    expect(lab.sent).toHaveBeenCalledOnce()
+describe('its theme, which goes with the look of the console until its owner picks one', () => {
+  const THEMES = '@jupyterlab/apputils-extension:themes', ALL = 'http://127.0.0.1:8701/lab/api/settings', ITS = `${ALL}/${THEMES}`
+  const [LIGHT, DARK, HIGH] = ['JupyterLab Light', 'JupyterLab Dark', 'JupyterLab Dark High Contrast'] as const
+  type Settings = Record<string, unknown>
+  interface Its { id: string; raw: string; settings: Settings; schema: { properties: Record<string, { default: unknown }> } }
+  const other = { id: 'a:b', raw: '{}', settings: {}, schema: { properties: { theme: { default: 'x' } } } }
+  const of = (settings: Settings): Its => ({ id: THEMES, raw: raw(settings), settings, schema: { properties: {
+    theme: { default: LIGHT }, 'adaptive-theme': { default: false }, 'preferred-light-theme': { default: LIGHT }, 'preferred-dark-theme': { default: DARK },
+  } } })
+  // as JupyterLab 4.7 writes them: with its schema's words over each
+  const raw = (settings: Settings) => `{\n    // Theme\n    // ${THEMES}\n${Object.entries(settings).map(([name, value]) => `\n    // Its "theme"\n    // What it is\n    "${name}": ${JSON.stringify(value)}`).join(',\n')}\n}`
+  const put = (settings: Settings, to = ITS) => new Request(to, { method: 'PUT', body: JSON.stringify({ raw: raw(settings) }) })
+  const read = (text: string) => JSON.parse(text.replace(/^\s*\/\/.*$/gm, '')) as Settings
+  /** JupyterLab 4.7 as far as its theme goes, over a server that keeps what its owner picked (`owner`): it reads what
+   * is set from its text, and has of each default what it was told of it first, as long as its page is there. */
+  async function jupyter(owner: Settings = {}, { alone = false, isDark = false, starts = true } = {}) {
+    const turned: (() => void)[] = [], written: Settings[] = []
+    const looks = { matches: isDark, addEventListener: (type: string, run: () => void) => { if (type === 'change') turned.push(run) } }
+    let kept = owner, slow = Promise.resolve(), its: Settings = {}, first: Settings | undefined
+    const server = vi.fn(async (asked: Request) => {
+      if (asked.method === 'GET') return Response.json(asked.url.includes('themes') ? of(kept) : { settings: [other, of(kept), other] })
+      const { raw: text } = await asked.json() as { raw: string }
+      kept = read(text)
+      written.push(kept)
+      return new Response(null, { status: 204 })
+    })
+    const lab = labPage([], { alone, more: () => ({ fetch: server, matchMedia: (query: string) => (query === '(prefers-color-scheme: dark)' ? looks : null) }) })
+    const shown = () => lab.document.body.dataset.jpThemeName
+    const ask = async (asked: Request) => (await lab.page.fetch(asked)).json() as Promise<Its>
+    const load = ({ raw: text, schema }: Its) => {
+      its = read(text)
+      first ??= Object.fromEntries(Object.entries(schema.properties).map(([name, one]) => [name, one.default]))
+      lab.document.body.dataset.jpThemeName = { ...first, ...its }.theme as string
+    }
+    async function save(all: Settings): Promise<void> {
+      its = all
+      const asked = put(all)
+      await slow
+      await lab.page.fetch(asked)
+      load(await ask(new Request(ITS)))
+    }
+    const set = (some: Settings) => save({ ...its, ...some })
+    const execute = vi.fn((name: string, { theme }: { theme: string }) => {
+      if (name !== 'apputils:change-theme' || theme === shown()) return Promise.resolve()
+      return set(its['adaptive-theme'] ? { 'adaptive-theme': false } : { theme })
+    })
+    const onItsPage = (some: Settings) => save({ ...first, ...its, ...some }) // which writes each of them
+    const settings = { fetch: (id: string) => ask(new Request(`${ALL}/${id}`)) }
+    const app = { shell: lab.shell, restored: Promise.resolve(), commands: { execute }, serviceManager: { settings } }
+    Object.assign(lab.page, { jupyterapp: undefined })
+    const start = async () => {
+      const list = await ask(new Request(`${ALL}?1767`)) as unknown as { settings: Its[] }
+      load(list.settings.find(({ id }) => id === THEMES) as Its)
+      Object.assign(lab.page, { jupyterapp: app })
+      await vi.advanceTimersByTimeAsync(5000)
+    }
+    if (starts) await start()
+    const turn = (to: 'dark' | 'light') => { looks.matches = to === 'dark'; for (const run of turned) run() }
+    const quiet = () => vi.advanceTimersByTimeAsync(5000)
+    return { ...lab, shown, written, server, set, save, onItsPage, execute, start, turn, quiet, pick: (theme: string) => execute('apputils:change-theme', { theme }), slowly: (ms: number) => { slow = new Promise((done) => { setTimeout(done, ms) }) } }
+  }
+
+  it.each([['in the console', false], ['in a tab of its own', true]])('%s it is the one of the look from its first moment and after each turn, and none is written: nobody picked it', async (_, alone) => {
+    const lab = await jupyter({ 'theme-scrollbars': true }, { alone, isDark: true })
+    expect([lab.shown(), lab.execute.mock.calls.length]).toEqual([DARK, 0])
+    for (const [look, theme] of [['light', LIGHT], ['dark', DARK], ['light', LIGHT]] as const) {
+      lab.turn(look)
+      await lab.quiet()
+      expect([look, lab.shown()]).toEqual([look, theme])
+    }
+    expect(lab.written).toEqual([])
   })
-  it('is not written either when it is said to be fetched with its signs covered, or beside what its owner did pick', async () => {
-    const lab = labPage()
-    lab.turning[0]?.()
-    expect((await lab.page.fetch(write('{"overrides": {"code-font-size": "15px"}, "adaptive-theme": true, "theme": "JupyterLab Light"}', `${THEMES.replace(':themes', '%3Athemes')}?1767`))).status).toBe(204)
-    expect(lab.sent).not.toHaveBeenCalled()
+  it('it is what JupyterLab is told of a theme that nobody set, and nothing else of its settings is another', async () => {
+    const lab = await jupyter({ 'theme-scrollbars': true }, { isDark: true })
+    const told = { 'theme-scrollbars': true, theme: DARK }
+    const expected = { ...of(told), raw: JSON.stringify(told, null, 4) }
+    expected.schema.properties.theme = { default: DARK } // so its settings page finds nothing that was changed
+    const read = async (address: string) => (await lab.page.fetch(new Request(address))).json() as Promise<unknown>
+    expect(await read(`${ALL}?1767`)).toEqual({ settings: [other, expected, other] })
+    for (const address of [ITS, `${ITS}?1767`, ITS.replace(':themes', '%3Athemes')]) expect(await read(address)).toEqual(expected)
+  })
+  it('it is the one that its owner prefers for that look', async () => {
+    const lab = await jupyter({ 'preferred-dark-theme': HIGH })
+    lab.turn('dark')
+    await lab.quiet()
+    expect([lab.shown(), lab.written]).toEqual([HIGH, []])
   })
   it.each([
-    ['a theme that is picked, as no look changed', false, write(TURNED)],
-    ['a theme that is picked just after: JupyterLab stops following then', true, write('{"adaptive-theme": false, "theme": "JupyterLab Dark"}')],
-    ['the size of its letters', true, write('{"overrides": {"code-font-size": "15px"}}')],
-    ['a setting of another part', true, write('{"theme": "x"}', 'http://127.0.0.1:8701/lab/api/settings/@jupyterlab/terminal-extension:plugin')],
-    ['what it reads', true, new Request(THEMES)],
-    ['an address alone', true, THEMES],
-  ])('goes out as it is: %s', async (_, turns, asked) => {
-    const lab = labPage()
-    if (turns) for (const turn of lab.turning) turn()
-    expect((await lab.page.fetch(asked)).status).toBe(200)
-    expect(lab.sent).toHaveBeenCalledWith(asked)
+    ['long after a turn', 5000, 0], ['right after a turn', 30, 0], ['at once', 0, 0], ['while JupyterLab still comes to the turn', 100, 400],
+  ])('one that is picked %s is written whole at the first try, and no look changes it again', async (_, ms, slow) => {
+    for (const [look, picked] of [['dark', LIGHT], ['dark', HIGH], ['light', HIGH]] as const) {
+      const lab = await jupyter({}, { isDark: look === 'light' })
+      if (slow) lab.slowly(slow)
+      lab.turn(look)
+      await vi.advanceTimersByTimeAsync(ms)
+      void lab.pick(picked)
+      await lab.quiet()
+      const none = picked === LIGHT && slow // it still shows: picking that one is nothing to JupyterLab
+      expect([lab.shown(), lab.written]).toEqual(none ? [DARK, []] : [picked, [{ theme: picked }]])
+      if (none) continue
+      for (const to of ['light', 'dark'] as const) { lab.turn(to); await lab.quiet() }
+      expect([lab.shown(), lab.written.length]).toEqual([picked, 1])
+    }
+  })
+  it.each([
+    [{ theme: LIGHT }, LIGHT], [{ theme: HIGH, 'preferred-dark-theme': DARK, 'adaptive-theme': false }, HIGH],
+    [{ 'adaptive-theme': true }, LIGHT], // JupyterLab goes with the look by itself then
+  ])('its settings are its owner’s once one is picked there: %j', async (owner, theme) => {
+    const lab = await jupyter(owner, { isDark: true })
+    lab.turn('light')
+    lab.turn('dark')
+    await lab.quiet()
+    expect([lab.shown(), lab.written, lab.execute.mock.calls.length]).toEqual([theme, [], 0])
+    expect(await (await lab.page.fetch(new Request(ITS))).json()).toEqual(of(owner))
+  })
+  it('one that is picked on its settings page is written with all that is on it, and what is changed there beside the theme is written without', async () => {
+    const lab = await jupyter({}, { isDark: true })
+    await lab.onItsPage({ 'theme-scrollbars': true })
+    const all = { 'adaptive-theme': false, 'preferred-light-theme': LIGHT, 'preferred-dark-theme': DARK, 'theme-scrollbars': true }
+    expect(lab.written).toEqual([all])
+    lab.turn('light')
+    await lab.quiet()
+    expect([lab.shown(), lab.written.length]).toEqual([LIGHT, 1])
+    await lab.onItsPage({ theme: DARK })
+    expect([lab.shown(), lab.written.at(-1)]).toEqual([DARK, { ...all, theme: DARK }])
+    await lab.save({ 'theme-scrollbars': true }) // its "Restore to Defaults" takes them out
+    expect([lab.shown(), lab.written.at(-1)]).toEqual([LIGHT, { 'theme-scrollbars': true }])
+  })
+  it.each([['before', 5000, 0], ['during', 100, 400]])('the size of its letters, changed %s a turn is done, is written without a theme', async (_, ms, slow) => {
+    const lab = await jupyter({}, { isDark: true })
+    if (slow) lab.slowly(slow)
+    lab.turn('light')
+    await vi.advanceTimersByTimeAsync(ms)
+    const overrides = { 'code-font-size': '15px' }
+    void lab.set({ overrides })
+    await lab.quiet()
+    expect([lab.shown(), lab.written]).toEqual([LIGHT, [{ overrides }]])
+  })
+  it('a text of its owner’s own that is no plain JSON is written as it is', async () => {
+    const lab = await jupyter({}, { isDark: true })
+    const text = `{'theme': '${DARK}',}`
+    const asked = new Request(ITS, { method: 'PUT', body: JSON.stringify({ raw: text }) })
+    lab.server.mockImplementationOnce((sent) => sent.json().then((said) => Response.json(said)))
+    expect(await (await lab.page.fetch(asked)).json()).toEqual({ raw: text })
+  })
+  it('it is the one of the look too when that changed before JupyterLab was there, twice at once, or while JupyterLab was at it', async () => {
+    const lab = await jupyter({}, { starts: false })
+    lab.turn('dark')
+    await lab.start()
+    lab.turn('light')
+    await lab.quiet()
+    expect(lab.shown()).toBe(LIGHT)
+    lab.slowly(200)
+    lab.turn('dark')
+    await vi.advanceTimersByTimeAsync(100)
+    lab.turn('light') // which shows still: JupyterLab comes to the dark one after it
+    await lab.quiet()
+    expect([lab.shown(), lab.written]).toEqual([LIGHT, []])
+  })
+  it('a turn that JupyterLab can’t follow takes nobody’s pick with it, and is not tried for ever', async () => {
+    const lab = await jupyter()
+    lab.execute.mockImplementationOnce(() => Promise.reject(new Error('no such theme')))
+    lab.turn('dark')
+    await lab.quiet()
+    void lab.pick(HIGH)
+    await lab.quiet()
+    expect([lab.shown(), lab.written]).toEqual([HIGH, [{ theme: HIGH }]])
+    const never = await jupyter()
+    never.execute.mockImplementation(() => Promise.resolve())
+    never.turn('dark')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(never.execute.mock.calls.length).toBeLessThan(6)
+  })
+  it.each([
+    ['a setting of another part', put({ theme: LIGHT }, `${ALL}/@jupyterlab/terminal-extension:plugin`)], ['the size of its letters', put({ overrides: { 'code-font-size': '15px' } })],
+    ['a theme', put({ theme: DARK })], ['the settings of another part', new Request(`${ALL}/a:b`)], ['a file', new Request('http://127.0.0.1:8701/api/contents/a.ipynb')], ['an address alone', ITS],
+  ])('what else is asked goes out and comes back as it is: %s', async (_, asked) => {
+    const answer = new Response('{"settings": []}')
+    const fetch = vi.fn(() => Promise.resolve(answer))
+    const lab = labPage([], { more: () => ({ fetch }) })
+    expect(await lab.page.fetch(asked)).toBe(answer)
+    expect(fetch.mock.calls).toEqual([[asked]])
     if (typeof asked !== 'string') expect(asked.bodyUsed).toBe(false)
   })
-  it('is somebody’s again once JupyterLab had the time to come to it', async () => {
-    const lab = labPage()
-    lab.turning[0]?.()
-    vi.advanceTimersByTime(11_000)
-    await lab.page.fetch(write(TURNED))
-    expect(lab.sent).toHaveBeenCalledOnce()
+  it.each([
+    'no json', '[]', 'null', '{}', '{"settings": 7}', '{"settings": [7, {"id": 1}]}', `{"settings": [{"id": "${THEMES}"}]}`, `{"id": "${THEMES}", "schema": {}, "settings": {}}`,
+    `{"settings": [{"id": "${THEMES}", "schema": {"properties": {}}, "settings": null}]}`,
+  ])('settings that are not the known ones come as they are: %s', async (text) => {
+    for (const status of [200, 404]) {
+      const lab = labPage([], { more: () => ({ fetch: () => Promise.resolve(new Response(text, { status })) }) })
+      const said = await lab.page.fetch(new Request(ALL))
+      expect([said.status, await said.text()]).toEqual([status, text])
+    }
   })
-})
-
-it('in a tab of its own JupyterLab’s page is as it always is', () => {
-  const lab = labPage([file('a.ipynb', true)], { alone: true })
-  vi.advanceTimersByTime(3000)
-  expect(lab.heard).toEqual({})
-  expect(lab.page.open).toBe(lab.opened)
 })

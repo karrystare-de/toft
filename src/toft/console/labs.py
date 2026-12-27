@@ -15,10 +15,9 @@ console's address, and every other level's, refuse it (`toft.console.guard`).
   covered, JupyterLab's own login cookie is left out, and nothing the browser sends as a login
   goes on.
 - **Its look**: the page around it says that it can be light and dark, as every page of the console
-  does, and so JupyterLab's page is told the look that the console has. JupyterLab goes by that when
-  its "Adaptive Theme" is on: here that is on by default (`_following`), in what the frame is told
-  alone. A theme that its owner picked in it stays, and outside the console it is as it was: what
-  JupyterLab itself would write into its settings as the look changes, `lab.js` keeps back.
+  does, and so JupyterLab's page is told the look that the console has. `lab.js` makes that look's
+  theme the default there. A theme that its owner picks in it is written by JupyterLab as ever and
+  stays; for the look nothing is written, and outside the console JupyterLab is as it was.
 - **What the page tells the console**: `lab.js` (`console/public/`) is put into JupyterLab's page.
   It hands over the console's keys, and says which notebook is open and what is not saved.
 - **Which JupyterLab**: the level's running one, asked for as its page is opened, and when one that
@@ -68,8 +67,6 @@ LAB = "/lab/"  # LEVEL: the console's page around that level's JupyterLab
 SCRIPT = "/toft/lab.js"  # on JupyterLab's address: no path of its own begins so
 SCRIPT_FILE = "/lab.js"  # of the built front end
 ANNOUNCES = "@jupyterlab/apputils-extension:announcements"  # it asks the internet for news
-THEMES = "@jupyterlab/apputils-extension:themes"
-SETTINGS = "/lab/api/settings"  # all of JupyterLab's; and after it, those of one extension
 LOOKS = '<meta name="color-scheme" content="light dark">'  # as the page around it has it
 STYLE = "html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}"
 # All that a page may do, but one thing: take the place of the console in its tab, which code that
@@ -289,20 +286,6 @@ def _page_of(data: bytes, token: str, console: str) -> bytes | None:
     return None if token in text else text.encode()
 
 
-def _following(data: bytes) -> bytes:
-    """JupyterLab's settings as the frame gets them: its theme goes with the look of the page around
-    it, unless its owner picked one there. As they came when they are not those that are known."""
-    try:
-        said = json.loads(data)
-        all_ = said["settings"] if "schema" not in said else [said]
-        for one in all_:
-            if one["id"] == THEMES and not {"theme", "adaptive-theme"} & one["settings"].keys():
-                one["schema"]["properties"]["adaptive-theme"]["default"] = True
-    except (ValueError, TypeError, LookupError, AttributeError):
-        return data
-    return json.dumps(said).encode()
-
-
 class _Answer(HTTPMessageDelegate):
     """JupyterLab's answer to a request, handed to the browser as it comes, and as fast as that
     reads it."""
@@ -311,7 +294,6 @@ class _Answer(HTTPMessageDelegate):
         self._handler, self._server = handler, server
         self._covered = _Covered(server.token.encode())
         self._page: bytearray | None = None  # JupyterLab's own page, held until it is whole
-        self._settings: bytearray | None = None  # and so are its settings, of its themes or of all
         self.whole = False
 
     def headers_received(
@@ -330,21 +312,12 @@ class _Answer(HTTPMessageDelegate):
         handler.set_policy(headers.get("Content-Security-Policy", ""))
         kind = headers.get("Content-Type", "").partition(";")[0].strip().lower()
         path, moves = handler.request.path, 300 <= start_line.code < 400
-        is_read = handler.request.method == "GET" and start_line.code == 200
         if kind == "text/html" and not moves and (path == "/lab" or path.startswith("/lab/")):
             self._page = bytearray()
             handler.clear_header("Content-Length")
             handler.set_header("Cache-Control", "no-store")
-        elif is_read and path in (SETTINGS, f"{SETTINGS}/{THEMES}"):
-            self._settings = bytearray()
-            handler.clear_header("Content-Length")
 
     async def data_received(self, chunk: bytes) -> None:
-        if self._settings is not None:
-            self._settings += chunk
-            if len(self._settings) <= PAGE:
-                return
-            chunk, self._settings = bytes(self._settings), None  # no settings are that many
         if self._page is None:
             await self._give(self._covered.part(chunk))
             return
@@ -363,8 +336,6 @@ class _Answer(HTTPMessageDelegate):
     async def end(self) -> None:
         """Give what was held back, once it is whole."""
         handler = self._handler
-        if self._settings is not None:
-            await self._give(self._covered.part(_following(bytes(self._settings))))
         if self._page is None or handler.request.method == "HEAD":
             await self._give(self._covered.rest())
             await handler.finish()
