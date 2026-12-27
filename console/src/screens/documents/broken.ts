@@ -15,6 +15,7 @@ import { makeNote } from './naming'
 import { type Broken, type BrokenLinks, type Document, type Fix, TRASHES } from './shapes'
 
 const OPEN = 60_000 // ms between two looks while the panel is open: what they name may come and go elsewhere
+const OLD = 30_000 // as the panel is opened
 const PAUSE = 1000 // after what was typed is kept: whoever types on is asked for once, and a long text rests longer
 
 interface Of {
@@ -51,7 +52,7 @@ export function useBroken({ level, id, keeper, document, box, isOpen, then }: Of
   watch(() => keeper.value?.state.keptAt, (at) => { if (at) other() })
   // the page looks at the document every few seconds, and most of the time it is the same one
   watch(() => document.value?.edit, (edit) => { if (edit !== asked) other() })
-  watch(isOpen, plan)
+  watch(isOpen, (open) => { plan(open ? OLD : undefined) })
   const count = computed(() => {
     const { places, more } = found.value ?? { places: [], more: 0 }
     return places.length ? `${places.length + more} broken` : undefined

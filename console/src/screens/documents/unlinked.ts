@@ -22,21 +22,14 @@ interface Of {
 export type UnlinkedOf = ReturnType<typeof useUnlinked>
 export function useUnlinked({ level, id, title, isOpen, then }: Of) {
   const found = shallowRef<Unlinked | null>(null)
-  let at = 0
   const { failure, now, plan } = usePoll<Unlinked | null>({
     ask: async (signal) => (title() ? await get<Unlinked>(inLevel(level, 'documents', id, 'unlinked'), {}, signal) : null),
-    got: (answer) => {
-      found.value = answer
-      at = Date.now()
-    },
+    got: (answer) => { found.value = answer },
     every: () => (isOpen() ? OPEN : null),
     key: title,
     own: 'failure',
   })
-  watch(isOpen, (open) => {
-    if (open && Date.now() - at > OLD) void now()
-    else plan()
-  })
+  watch(isOpen, (open) => { plan(open ? OLD : undefined) })
   /** How many places there are, as far as was looked. */
   const count = computed(() => {
     const said = found.value

@@ -104,8 +104,9 @@ describe('the list', () => {
     await later(10 * 60_000)
     expect(asked()).toBe(2)
     await page.click(page.the('.segment', 'Links')) // what it names may have come or gone since
-    await later(61_000)
     expect(asked()).toBe(3)
+    await later(61_000)
+    expect(asked()).toBe(4)
   })
   it('that took long is asked for less often, and is never given up for the next', async () => {
     let edit = EDIT
@@ -127,6 +128,12 @@ describe('the list', () => {
   it('that can’t be made says why there', async () => {
     const { page } = await show(refused(503, 'LEVEL_BUSY', 'another call runs', 'Wait.'))
     expect(page.the('.document-panel [role=alert]', '').textContent).toContain('another call runs')
+    close()
+    let now: object = refused(503, 'LEVEL_BUSY', 'another call runs', 'Wait.')
+    const later = await show(() => now, {}, { isOpen: false })
+    now = LIST
+    await later.page.click(later.page.the('.segment', 'Links'))
+    expect(list(later.page)).toHaveLength(3)
   })
   it('has no button that changes anything in a text that is read-only', async () => {
     const { page } = await show(LIST, {}, { doc: { status: 'trashed' } })

@@ -89,6 +89,16 @@ describe('the places that say the title in plain words', () => {
     await later(61_000)
     expect(page.of('/unlinked')).toHaveLength(3)
   })
+  it('that are being looked for as the panel opens are not looked for twice', async () => {
+    let say: () => void = () => undefined
+    const page = await show(() => new Promise((ok) => { say = () => { ok({ ...NONE, documents: [plan] }) } }), {}, false)
+    await later(40_000)
+    await page.press('Alt+P')
+    expect(page.of('/unlinked')).toHaveLength(1)
+    say()
+    await settled()
+    expect([page.of('/unlinked').length, presses(page).length]).toEqual([1, 2])
+  })
   it('are looked for again also when the panel was opened right after the page', async () => {
     const page = await show(NONE)
     expect(page.of('/unlinked')).toHaveLength(1)

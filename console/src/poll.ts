@@ -65,6 +65,7 @@ export function usePoll<T>({ ask, got, every, whenShown, soon, turn, key, own }:
   let asked: AbortController | undefined
   let going = false // it is asked right now, or waits for its turn
   let rests = 0 // until when, after an answer that took long
+  let answered = -Infinity
   let due = false // it was time while the page was hidden
   let left = false // a call that ends later may still ask for what there is now: nobody sees it
   const me = {}
@@ -94,6 +95,7 @@ export function usePoll<T>({ ask, got, every, whenShown, soon, turn, key, own }:
       error = failureOf(thrown)
     }
     going = false
+    answered = error ? -Infinity : performance.now()
     failure.value = error
     if (error && !own) failing.set(me, { failure: error, now })
     else failing.delete(me)
@@ -102,10 +104,11 @@ export function usePoll<T>({ ask, got, every, whenShown, soon, turn, key, own }:
     rests = performance.now() + Math.max(Math.min(work, soon?.() ? REST_WHEN_SOON : LONGEST_REST), error ? AFTER_FAILURE : 0)
     plan()
   }
-  /** Ask again when `every` says, which may be sooner by now, or anew: what is asked already is answered
-   * first, and it rests after that. */
-  function plan(): void {
+  /** Ask again when `every` says, which may be sooner by now, or anew; at once when the last answer is
+   * older than `old`. What is asked already is answered first, and it rests after that. */
+  function plan(old = Infinity): void {
     if (going || left) return
+    if (performance.now() - answered > old) return void now()
     clearTimeout(timer)
     const next = every()
     if (next === null) return
