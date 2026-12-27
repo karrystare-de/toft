@@ -6,7 +6,7 @@
 // refuses. What the page listens for finds the editor's own elements by `composedPath`.
 import {
   copyLineDown, copyLineUp, deleteLine, history, historyKeymap, indentLess, indentMore, insertNewline, isolateHistory,
-  moveLineDown, moveLineUp, simplifySelection, standardKeymap,
+  moveLineDown, moveLineUp, redo, simplifySelection, standardKeymap, undo,
 } from '@codemirror/commands'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState, type Extension, StateEffect, StateField, type Text } from '@codemirror/state'
@@ -159,6 +159,7 @@ const keys = keymap.of([
   { key: 'Alt-ArrowDown', run: moveLineDown, shift: copyLineDown },
   { key: 'Shift-Mod-k', run: deleteLine },
   { key: 'Escape', run: simplifySelection },
+  { mac: 'Ctrl-z', run: undo, preventDefault: true }, { mac: 'Ctrl-y', run: redo, preventDefault: true }, // as F1 says, besides a Mac's own
   ...ours([...searchKeymap, ...historyKeymap, ...standardKeymap]),
 ])
 

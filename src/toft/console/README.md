@@ -1030,6 +1030,8 @@ address for good, stop the console and delete `console.json`.
 - **Undo** (`Ctrl`+`Z`) takes back the last change, also when its notice has gone, and says which.
   Again takes back the one before, up to ten and for an hour. In a field `Ctrl`+`Z` is the field's own, as
   in any program. `Alt`+`Z` does the same outside a field, and in one only while a notice offers it.
+  On a Mac toft's keys are the same, with the control key. A field's own is `Cmd`+`Z` there, and the
+  editors of a text and of SQL take both.
   - *Which changes:* in a level all of that level's that were made in the console, by any tab and before
     a reload too, and what this tab changed anywhere. In another level, and in Global, only what this tab
     changed; the notice then says which operation, in which level and when, and no name. What a terminal
