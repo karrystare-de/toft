@@ -1,0 +1,57 @@
+name: try
+# There for one run only.
+on:
+  pull_request:
+    paths: [".github/workflows/try.yml"]
+permissions:
+  contents: read
+jobs:
+  look:
+    name: look (${{ matrix.what }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, what: "1/4"}
+          - {os: ubuntu-latest, what: "2/4"}
+          - {os: ubuntu-latest, what: "3/4"}
+          - {os: ubuntu-latest, what: "4/4"}
+          - {os: ubuntu-latest, what: profile linux}
+          - {os: macos-latest, what: profile macos}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --locked --all-packages --extra all
+      - name: Fakes that nothing called
+        if: contains(matrix.what, '/')
+        env:
+          PART: ${{ matrix.what }}
+          PYTHONPATH: .github/try
+          NEVER_CALLED: ${{ runner.temp }}/never
+        run: |
+          uv run pytest -p never_called -m "not integration and not e2e" -n logical --dist worksteal --part "$PART" -q | tail -5
+          echo "::group::said"; cat "$NEVER_CALLED".gw* | sed 's/^/said /'; echo "::endgroup::"
+      - name: Times
+        if: contains(matrix.what, 'profile')
+        run: |
+          F="plugins/work/tests/test_halfway.py plugins/inbox/tests/test_halfway.py"
+          uv run pytest $F -n logical --dist worksteal --durations=12 -q | tail -20
+          uv run python -m cProfile -o "$RUNNER_TEMP/p" -m pytest $F -q -k "kill_at_any_step_repair and (a_line or done or links) or ctrl_c_at_any_step" --durations=8 | tail -14
+          uv run python .github/try/show_profile.py "$RUNNER_TEMP/p" | cut -c1-170
