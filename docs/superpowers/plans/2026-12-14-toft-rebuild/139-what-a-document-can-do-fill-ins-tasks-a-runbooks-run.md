@@ -5,7 +5,7 @@ lets a runbook start its steps.
 
 **Blocked by:** 58 The editor's full QoL
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The editor" (Templates and daily use), "What the screen review settled", "Runs
 (module `runs`)"
