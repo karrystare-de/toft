@@ -284,30 +284,31 @@ function named(): void {
   void count()
 }
 
-/** Put a statement into the box, and the cursor at it. `back`: what else an Undo takes back. */
-async function putIn(its: string, more: { hint: string | null; act?: { label: string; run: () => void } }, back?: () => void): Promise<void> {
+/** Put a statement into the box, and the cursor at it. `more` is what else the notice says of it, asked
+ * once it is there. `back`: what else an Undo takes back. */
+async function putIn(its: string, more: () => { hint: string | null; act?: { label: string; run: () => void } }, back?: () => void): Promise<void> {
   const was = text.value
   const { sql, at, where } = put(was, its, engine.value)
-  if (where === 'there') tell('It is in the box already: the cursor is at it', more)
+  if (where !== 'there') write(sql)
+  await nextTick()
+  take() // what an earlier run says of its text later is of no word here
+  if (sqlBox.value) place(sqlBox.value, sql, at)
+  if (where === 'there') tell('It is in the box already: the cursor is at it', more())
   else {
-    write(sql)
     const said = where === 'end' ? 'Put at the end of the box' : 'Put at the start of the box, as a quote or a comment there never ends'
     changed(said, inPage(level, async () => {
       if (text.value !== sql) throw changedSince('the Scratch page was typed on since')
       write(was)
       back?.()
-    }), more)
+    }), more())
   }
-  await nextTick()
-  take() // what an earlier run says of its text later is of no word here
-  if (sqlBox.value) place(sqlBox.value, sql, at)
 }
 function putBack(one: LastText): Promise<void> {
   const its = one.profile ?? LAKES
   const about = its === LAKES ? 'the lakes' : visible(its)
   const offered = its === LAKES || page.value?.profiles.some(({ name }) => name === its)
   const elsewhere = its === on.value ? null : `It ran on ${about}${offered ? `, and the box is on ${onLakes.value ? 'the lakes' : visible(on.value) || 'nothing yet'}` : ', which is not offered here any more'}.`
-  return putIn(one.sql, { hint: elsewhere, act: elsewhere && offered ? { label: `Pick ${about}`, run: () => pick(its) } : undefined })
+  return putIn(one.sql, () => ({ hint: elsewhere, act: elsewhere && offered ? { label: `Pick ${about}`, run: () => pick(its) } : undefined }))
 }
 
 // -- a statement that another page has for this one -------------------------------------------
@@ -324,9 +325,21 @@ async function bring({ sql, from, runs }: Carried): Promise<void> {
   const before = on.value
   const moved = before !== LAKES
   pick(LAKES)
-  const hint = [`It is from the page of ${visible(from)}.`, moved && `The box is on the lakes now, and no more on ${visible(before)}.`, !runs && 'Run it when you are ready.']
-  await putIn(sql, { hint: hint.filter(Boolean).join(' ') }, () => { if (moved && onLakes.value) pick(before) })
-  if (runs && sqlNow() === onlyOf(sql, engine.value)) await run() // that statement, or none
+  // that statement, or none: a box of one statement sends the comments around it too
+  const isAtIt = () => {
+    const its = onlyOf(sql, engine.value)
+    return its !== null && onlyOf(sqlNow() ?? '', engine.value) === its
+  }
+  let runsNow = false
+  await putIn(sql, () => {
+    runsNow = runs && isAtIt()
+    const hint = [
+      `It is from the page of ${visible(from)}.`, moved && `The box is on the lakes now, and no more on ${visible(before)}.`,
+      !runs && 'Run it when you are ready.', runs && !runsNow && 'It did not run: put the cursor in it, and run it.',
+    ]
+    return { hint: hint.filter(Boolean).join(' ') }
+  }, () => { if (moved && onLakes.value) pick(before) })
+  if (runsNow) await run()
 }
 watch(() => isRead.value && isOpen.value && !!page.value, (can) => {
   const now = carried.value

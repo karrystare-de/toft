@@ -11,7 +11,7 @@ import { finds, inSql } from '../src/screens/lakes/statement'
 import { carriedTo, carry } from '../src/screens/queries/carried'
 import { forgetGiven } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
-import { put } from '../src/screens/queries/puts'
+import { onlyOf, put } from '../src/screens/queries/puts'
 import type { Remembered } from '../src/screens/queries/shapes'
 import { REAL } from './answers'
 import { addressesSeen, type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
@@ -174,6 +174,25 @@ describe('Read these rows', () => {
     expect(page.the('.scratch-ran', OLDER).textContent).toContain('Statement 2 on the lakes')
     await later(2500)
     expect(page.of('/scratch/draft', 'POST').at(-1)?.body).toMatchObject({ sql: await textIn(page) })
+  })
+  it.each([
+    ['is empty', null], ['holds spaces only', '  \n '], ['holds a comment only', '-- mine'], ['holds it under a comment', `-- mine\n${OLDER}`],
+  ])('shows them too where the box %s', async (_, before) => {
+    const page = await show(server(before), '?tab=history')
+    await page.click(page.all('.versions button')[0] as HTMLElement)
+    const text = await textIn(page)
+    expect(text.trimStart().startsWith(before?.trim() ?? '')).toBe(true)
+    await later(300)
+    expect(runs(page).map(({ sql }) => onlyOf(sql, 'duckdb'))).toEqual([OLDER])
+    expect(notice.value?.hint).not.toContain('did not run')
+  })
+  it('shows them in an archived tenant, whose box is always empty', async () => {
+    const archived = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
+    const page = await show(server(null, { more: { '/api/start': archived } }), '?tab=history')
+    await page.click(page.all('.versions button')[0] as HTMLElement)
+    expect(await textIn(page)).toContain(OLDER)
+    await later(300)
+    expect(runs(page).map(({ sql }) => onlyOf(sql, 'duckdb'))).toEqual([OLDER])
   })
   it('of one that was read before runs that statement again, and puts nothing more there', async () => {
     const there = `${OLDER};\nselect 8`
