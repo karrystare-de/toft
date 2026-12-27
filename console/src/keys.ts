@@ -24,6 +24,8 @@ interface Bound {
   view?: View
   /** In the middle of a word that an input method makes, too: it takes nothing from what is typed. */
   inWord?: boolean
+  /** An Esc that closes what the reader did not open, as a preview: `G` goes on meanwhile (`isBusy`). */
+  aside?: boolean
 }
 /** Keys that a part of the page takes itself while it has the focus: rows, a picture, a text. */
 export interface PartKeys {
@@ -177,7 +179,7 @@ function useView(): View {
 /** `onKey` for as long as a component is on the page; it does something while `enabled` says so. `spare`:
  * another part of the page may have the key too, while this one leaves it. `anywhere`: it works
  * whatever is open over the page. */
-export function useKey(act: () => Act | undefined, run: Run, { enabled = () => true, button, does, inWord, spare, anywhere }: Told & Pick<Bound, 'enabled' | 'inWord'> & { spare?: boolean; anywhere?: boolean }): void {
+export function useKey(act: () => Act | undefined, run: Run, { enabled = () => true, button, does, inWord, aside, spare, anywhere }: Told & Pick<Bound, 'enabled' | 'inWord' | 'aside'> & { spare?: boolean; anywhere?: boolean }): void {
   const its = anywhere ? ANYWHERE : useView()
   const view = spare ? { ...its } : its // a view of its own: in one, a key is for one thing
   let off: (() => void) | undefined
@@ -185,7 +187,7 @@ export function useKey(act: () => Act | undefined, run: Run, { enabled = () => t
     act,
     (now) => {
       off?.()
-      off = now ? onKey(now, run, { enabled, button, does, view, inWord }) : undefined
+      off = now ? onKey(now, run, { enabled, button, does, view, inWord, aside }) : undefined
     },
     { immediate: true },
   )
@@ -424,7 +426,7 @@ function letterOf({ key, code }: KeyboardEvent): string | null {
 /** Whether Esc closes something in the page now, or lets go of it: an open menu, a form, a question, a
  * card that is carried. The letters are that one's then. */
 export const isBusy = (): boolean =>
-  bound.some((one) => keysOf(one) === 'Escape' && isAble(one))
+  bound.some((one) => keysOf(one) === 'Escape' && !one.aside && isAble(one))
 const isAble = (one: Bound): boolean =>
   viewOf(one).above >= (modals.at(-1)?.above ?? 0) && (one.enabled?.() ?? true) && (one.view?.here?.() ?? true)
 

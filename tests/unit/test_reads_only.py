@@ -84,6 +84,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.design_list": {"stages": ["captured", "archived"], "sort": "checklist"},
     "docs.design_show": {"doc": "{design}"},
     "docs.diff": {"doc": "{document}"},
+    "docs.first_lines": {"doc": "{document}"},
     "docs.kinds": {},
     "docs.library_list": {"status": "all"},
     "docs.library_show": {"file": "{library_file}"},

@@ -35,6 +35,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.doctor` | main | S0 | List what is out of step in the level's documents, each with its fix; --repair fixes it. |
 | `docs.draft` | main | S1 | Autosave a document's text as its one draft; docs save keeps it as a version. |
 | `docs.edit` | main | S1 | Open a document in your own editor ($VISUAL, else $EDITOR); what you save is a version. |
+| `docs.first_lines` | main | S0 | Say what a document begins with, or a section of it. |
 | `docs.gc` | main | S1 | Delete for good the documents and library files in the trash for more than 30 days. |
 | `docs.kinds` | main | S0 | List the kinds of document: what each is for, its template, and the fields it has. |
 | `docs.library_add` | main | S1 | Add a file to the library: a PDF, slides, a picture, any file you collect. |

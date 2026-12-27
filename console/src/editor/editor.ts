@@ -27,6 +27,7 @@ import { arrive, held } from './held'
 import { goOn } from './lists'
 import { look, marked } from './look'
 import { slash } from './menu'
+import { peeking, type Peeks, unpeek } from './peek'
 import { picked, words } from './picked'
 import { preview } from './preview'
 import { sectionAt } from './sections'
@@ -60,6 +61,8 @@ export interface Editor {
   place: () => Place
   /** Go to the section called `heading`; false when there is none. */
   goTo: (heading: string) => boolean
+  /** Close the look at a link that shows. */
+  unpeek: () => void
   /** Draw what is known of the links that show something (`embeds.ts`). */
   draw: (known: Known) => void
   /** Say which engine's SQL it is. */
@@ -101,6 +104,8 @@ export interface Opening {
   follow?: (target: string | null) => void
   /** Finds what a link may lead to as it is typed (`linknames.ts`). */
   names?: Naming
+  /** Shows what a link leads to, before it is followed (`peek.ts`). */
+  peeks?: Omit<Peeks, 'open'>
   /** Hears which `![[links]]` are in sight (`embeds.ts`), to have them drawn. */
   sees?: (links: string[]) => void
   /** Takes the files that are pasted or dropped into it (`files.ts`). */
@@ -172,7 +177,7 @@ const forNobody = EditorView.updateListener.of(({ view }) => {
   for (const field of view.dom.querySelectorAll('.cm-panels input')) field.setAttribute('autocomplete', 'one-time-code')
 })
 
-export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, start, moved, typed, untaken: missed, follow, names, sees, takes, asks, copies, moves }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, start, moved, typed, untaken: missed, follow, names, peeks, sees, takes, asks, copies, moves }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -188,7 +193,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       doc,
       selection: { anchor: cursor },
       extensions: [
-        exact(ends), history(), language === 'sql' ? [words, sql(engine), sqlBox(!!chooses)] : [picked, follow ? links(follow) : [], names ? linkNames(names) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
+        exact(ends), history(), language === 'sql' ? [words, sql(engine), sqlBox(!!chooses)] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], names ? linkNames(names) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
         takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
@@ -240,6 +245,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       view.focus()
       return true
     },
+    unpeek: () => { unpeek(view) },
     draw: (known) => { view.dispatch({ effects: draws.of(known) }) },
     written: (now) => { view.dispatch({ effects: writtenFor.of(now) }) },
     part: () => partOf(view.state),

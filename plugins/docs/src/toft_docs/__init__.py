@@ -15,6 +15,7 @@ from toft_docs.designs import HANDLERS as DESIGNS
 from toft_docs.doctor import Doctor
 from toft_docs.editing import Edit
 from toft_docs.entries import HANDLERS as ENTRIES
+from toft_docs.first_lines import HANDLERS as FIRST_LINES
 from toft_docs.handlers import HANDLERS
 from toft_docs.kinds import KINDS, STAGE
 from toft_docs.level_templates import TEMPLATE_TYPE
@@ -68,6 +69,7 @@ MODULE = ModuleSpec(
         *LIBRARY_USES,
         *BACKLINKS,
         *UNLINKED,
+        *FIRST_LINES,
         Undo,
         Undoable,
         UndoRefused,

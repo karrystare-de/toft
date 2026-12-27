@@ -81,6 +81,12 @@ export const look = EditorView.theme({
   '.cm-menu [aria-selected=true]': { backgroundColor: '#e8edfb', color: 'var(--accent-dark)' },
   '.cm-menu code': { color: 'var(--muted)', font: '12px/1.6 var(--mono)' },
   '.cm-tooltip.cm-links': { zIndex: '61', maxWidth: 'min(480px, calc(100vw - 32px))' }, // over a notice, as it is typed on
+  '.cm-peek': { display: 'flex', flexDirection: 'column', gap: '3px', boxSizing: 'border-box', width: '300px', maxWidth: 'calc(100vw - 16px)', padding: '10px 12px', overflow: 'hidden', overflowWrap: 'anywhere', fontSize: '12.5px', lineHeight: '1.45', cursor: 'pointer' },
+  '.cm-peek .is-title': { fontSize: '13px' },
+  '.cm-peek :is(.is-about, .is-foot)': { color: 'var(--muted)', fontSize: '11.5px' },
+  '.cm-peek pre': { margin: '3px 0', font: 'inherit', whiteSpace: 'pre-wrap' },
+  '.cm-peek .is-code': { fontFamily: 'var(--mono)', fontSize: '11.5px' },
+  '.cm-peek .is-note': { color: 'var(--ink-2)' },
   '.cm-links [role=option]': { overflowWrap: 'anywhere' },
   '.cm-links code': { flex: 'none' },
   '.cm-line.cm-row': { display: 'table-row', position: 'relative', left: '10px' },

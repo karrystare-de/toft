@@ -3154,6 +3154,31 @@
       "names": null,
       "warnings": []
     },
+    "preview": {
+      "names": {
+        "id": "01K00000000000000000000043",
+        "type": "document",
+        "name": "Keep <b>orders</b>",
+        "status": "active",
+        "kind": "decision",
+        "heading": "Keep",
+        "start": 0,
+        "end": 18
+      },
+      "text": "For seven years.",
+      "more": false,
+      "section": true,
+      "facts": {},
+      "warnings": []
+    },
+    "preview_nothing": {
+      "names": null,
+      "text": "",
+      "more": false,
+      "section": null,
+      "facts": {},
+      "warnings": []
+    },
     "backlinks": {
       "sources": {
         "01K00000000000000000000047": {

@@ -559,6 +559,8 @@ def documents(browser: Browser) -> dict[str, Any]:
         "linked": browser.get(f"/api/levels/acme/artifacts/{doc}").json(),
         "followed": post(f"{naming['id']}/follow", target=link[2:-2]),
         "named_nothing": post(f"{naming['id']}/follow", target="Nobody"),
+        "preview": post(f"{naming['id']}/preview", target=link[2:-2]),
+        "preview_nothing": post(f"{naming['id']}/preview", target="Nobody"),
         "backlinks": post(f"{doc}/backlinks", sources=[naming["id"]]),
         "linkable": post(f"{naming['id']}/linkable", text="keep"),
         "named": post(f"{doc}/name_version", of_version=1, name="as sent"),

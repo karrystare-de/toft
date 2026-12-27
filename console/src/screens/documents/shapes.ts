@@ -88,6 +88,17 @@ export interface Saved extends Version, Merged { new: boolean; kept: boolean; ed
 export interface Renamed { changed: number }
 /** What a `[[link]]` names. */
 export interface Named { id: string; type: string; name: string; status: string; kind: string | null; heading: string | null }
+/** What a link leads to, in a few lines. `section`: whether it has the one that is named, null for none. */
+export interface Preview {
+  names: Named | null
+  text: string
+  /** Whether that is not all. */
+  more: boolean
+  section: boolean | null
+  facts: { status?: string; due?: string; priority?: string; waiting_for?: string; engine?: string }
+  /** Why the rest of it can't be said. */
+  problem?: { message: string }
+}
 /** Where the text of each document says a link to this one: the first of them, and how many there are. */
 export interface Backlinks { sources: Record<string, { places: { before: string; link: string; after: string; shows: boolean }[]; times: number }> }
 /** Where other texts say the title of this document in plain words; `why` it was not looked for. */

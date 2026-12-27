@@ -25,6 +25,7 @@ from toft.console.screens.base import (
     limited,
     warn_not_emptied,
 )
+from toft.console.screens.previews import preview
 from toft.core.errors import ErrorCategory, HandlerError
 
 TEXT_MAX = 10_000_000  # bytes of UTF-8 a document holds (`DocsConfig`)
@@ -264,6 +265,7 @@ ROUTES = (
     Route("POST", "documents/{id}/draft", draft, takes=WRITING, body=BODY),
     Route("POST", "documents/{id}/place", place, takes=("line", "letter")),
     Route("POST", "documents/{id}/follow", follow, takes=("target",)),
+    Route("POST", "documents/{id}/preview", preview, takes=("target",), apart=True),
     Route("POST", "documents/{id}/backlinks", backlinks, takes=("sources",)),
     Route("GET", "documents/{id}/unlinked", unlinked, apart=True),
     Route(

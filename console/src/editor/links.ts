@@ -12,7 +12,7 @@ const LONGEST = 1000 // characters between the brackets, as on the server
 const LINK = /\\[!-/:-@[-`{-~]|(!?)\[\[(?!\[)((?:[^[\]\\]|\\.|\[(?!\[)|\](?!\])){1,1000})\]\]/g
 const CODE = new Set(['InlineCode', 'FencedCode', 'CodeBlock'])
 
-interface Link {
+export interface Link {
   from: number
   to: number
   /** As the server is asked about it: what is between its brackets, or all of one that `shows`. */
@@ -63,26 +63,29 @@ export function seenIn({ state, visibleRanges }: EditorView): Link[] {
   return [...found.values()].sort((a, b) => a.from - b.from)
 }
 
-const mark = Decoration.mark({ class: 'cm-mention', attributes: { title: 'Ctrl+Enter or Ctrl+click opens it', spellcheck: 'false' } })
-const marksIn = (view: EditorView): DecorationSet => Decoration.set(seenIn(view).map(({ from, to }) => mark.range(from, to)), true)
-const shown = ViewPlugin.fromClass(class {
-  marks: DecorationSet
-  constructor(view: EditorView) { this.marks = marksIn(view) }
+const markOf = (title: string) => Decoration.mark({ class: 'cm-mention', attributes: { ...(title && { title }), spellcheck: 'false' } })
+const marksIn = (view: EditorView, mark: Decoration): DecorationSet => Decoration.set(seenIn(view).map(({ from, to }) => mark.range(from, to)), true)
+const shown = (mark: Decoration) => ViewPlugin.define((view) => ({
+  marks: marksIn(view, mark),
   update({ view, state, startState, docChanged, viewportChanged }: ViewUpdate) {
-    if (docChanged || viewportChanged || syntaxTree(state) !== syntaxTree(startState)) this.marks = marksIn(view)
-  }
-}, { decorations: ({ marks }) => marks })
+    if (docChanged || viewportChanged || syntaxTree(state) !== syntaxTree(startState)) this.marks = marksIn(view, mark)
+  },
+}), { decorations: ({ marks }) => marks })
+
+/** The link that an element of the text shows, or is in; null for none. */
+export function linkOf(target: EventTarget | null, view: EditorView): Link | null {
+  const link = target instanceof Element ? target.closest('.cm-mention') : null
+  const at = link && view.posAtDOM(link) + 1
+  return at === null ? null : [...linksIn(view.state, at, at)][0] ?? null
+}
 
 /** Shows the links. `follow` gets the one that is followed (`Link.link`), or null for Ctrl+Enter
- * outside of all. */
-export function links(follow: (target: string | null) => void): Extension {
-  const pressed = (event: MouseEvent, view: EditorView) => {
-    if (event.button !== 0 || !(event.ctrlKey || event.metaKey) || !(event.target instanceof Element)) return null
-    const link = event.target.closest('.cm-mention')
-    return link && linkAt(view.state, view.posAtDOM(link) + 1)
-  }
+ * outside of all. `says`: whether something else says how one is followed (`peek.ts`). */
+export function links(follow: (target: string | null) => void, says = false): Extension {
+  const pressed = (event: MouseEvent, view: EditorView) =>
+    (event.button === 0 && (event.ctrlKey || event.metaKey) ? linkOf(event.target, view)?.link ?? null : null)
   return [
-    shown,
+    shown(markOf(says ? '' : 'Ctrl+Enter or Ctrl+click opens it')),
     keymap.of([{ key: 'Mod-Enter', run: ({ state }) => { follow(linkAt(state, state.selection.main.head)); return true } }]),
     Views.domEventHandlers({
       mousedown: (event, view) => pressed(event, view) !== null, // the cursor stays where it is

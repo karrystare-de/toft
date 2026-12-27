@@ -40,7 +40,7 @@ _THINGS = re.compile(
     r"|(?<![^\s<>()])[^\s<>()]*(?:://|@)[^\s<>]*|www\.[^\s<>]*"
 )
 _NO_WORDS = re.compile(r"[ \t>]*(?:#{1,6}[ \t]|\[[^\]\r\n]+\]:)")  # a heading, or where a link goes
-_FIELDS = re.compile(r"\ufeff?---[ \t]*\r?\n.*?^(?:---|\.\.\.)[ \t]*$", re.S | re.M)
+FIELDS = re.compile(r"\ufeff?---[ \t]*\r?\n.*?^(?:---|\.\.\.)[ \t]*$", re.S | re.M)
 _LINE = re.compile(r"[^\r\n]*")
 _ENDS = re.compile(r"\r\n|\r|\n")
 _SLASHED = re.compile(r"\\([\[\]\\])")
@@ -86,7 +86,7 @@ class _Around:
 
     def __init__(self, text: str) -> None:
         self._text = text
-        fields = _FIELDS.match(text)
+        fields = FIELDS.match(text)
         self._after_fields = fields.end() if fields else 0
         self._lines = [0, *(one.end() for one in _ENDS.finditer(text))]
         self._line = -1  # the last that was asked for, whether it has no words, and what it has
