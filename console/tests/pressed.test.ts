@@ -187,7 +187,8 @@ it('a button that a README names with its key has that key', () => {
   expect(wrong.map(({ says, keys }) => `${says} is on ${[...new Set([...drawn].filter((one) => one.includes(` ${says}`)).map((one) => one.split(' ')[0]))].join(' or ') || 'no button'}, not on ${keys}`)).toEqual([])
 })
 it('no other README names a key of a page but beside its button, so that the test above reads it', () => {
-  const others = READMES.filter(({ path }) => !/console\/README\.md$/.test(path))
+  // the capture window is no page, and its keys are its own: tests/unit/capture/test_words.py holds its README to them
+  const others = READMES.filter(({ path }) => !/console\/README\.md$/.test(path) && path !== 'src/toft/capture/README.md')
   expect(others.length).toBeGreaterThan(15)
   const left = others.flatMap(({ path, text }) => [...text.replace(NAMED, '').matchAll(/`?\b(Alt|F(?:[1-9]|1[0-2]))\b`?(\s?\+\s?`?[^\s`,.;)]+)?/g)].map(([keys]) => `${path}: ${keys}`))
   expect(left).toEqual([])

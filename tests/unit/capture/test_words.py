@@ -11,6 +11,7 @@ import pytest
 
 from toft.capture import words
 from toft.capture.levels import INKS
+from toft.capture.shortcut import KEY
 
 ROOT = Path(__file__).parents[3]
 CASES = json.loads((ROOT / "console" / "tests" / "capture.json").read_text(encoding="utf-8"))
@@ -108,3 +109,13 @@ def test_where_a_capture_went():
     assert words.saved_to(log, "personal") == "Added to today’s log of Personal"
     assert words.saved_what(log, "Restarted it\nand more") == "14:05 Restarted it"
     assert words.saved_what({"kind": "note", "name": "x" * 200}, "").endswith("x…")
+
+
+def test_the_readme_names_the_keys_that_the_window_has():
+    """`console/tests/pressed.test.ts` holds the other READMEs to the keys of the pages."""
+    text = (ROOT / "src" / "toft" / "capture" / "README.md").read_text(encoding="utf-8")
+    kinds = next(line for line in text.splitlines() if line.startswith("| `Alt`+`N`"))
+    assert re.findall(r"`([A-Z])`", kinds.split("|")[1]) == [one.letter for one in words.KINDS]
+    named = {*re.findall(r"`Alt`\+`(\w)`", text)}
+    assert named - {one.letter for one in words.KINDS} == {words.KEEP_OPEN, "1"}
+    assert f"{KEY} opens it from any program" in text
