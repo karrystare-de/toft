@@ -35,6 +35,7 @@ from .conftest import (
     new,
     ok,
     refused,
+    rows,
     start,
     titles,
     undoable,
@@ -494,6 +495,28 @@ def test_links_that_another_window_changed_first_stay(s, monkeypatch):
     act_before(monkeypatch, Making, "relink", meanwhile)
     refused(s.dispatch("work.initiative_link", **given), "LINK_GONE")
     assert [len(initiative(s, ref)["tasks"]) for ref in (billing, payroll)] == [1, 0]
+
+
+@pytest.mark.parametrize("lost", ["task", "initiative"])
+def test_a_repair_that_gives_one_a_new_id_and_stops_is_ended_by_the_next(
+    s, monkeypatch, tmp_path, clock, lost
+):
+    """All that is linked to it follows: also what a kill found under neither id."""
+    billing, task = start(s, "Billing", end="2027-01-31"), weekly(s)
+    link(s, billing, task)
+    ok(s.dispatch("artifacts.link", source=new(s, "Notes"), type="references", target=task))
+    id_ = task if lost == "task" else billing
+    rows("DELETE FROM artifacts WHERE id = ?", id_, module="artifacts")
+    homes = Homes(tmp_path / "kills")
+    homes.keep()
+    with at_each_step(monkeypatch, homes.keep):
+        ok(s.dispatch("work.doctor", repair=True))
+    after = state(s)
+    assert f"Recovered {lost} {id_}" in str(after) and len(homes.kept) > 2
+    s.close()
+    for home in homes.kept:
+        with session_in(monkeypatch, home) as killed:
+            assert repaired(killed, clock) == after
 
 
 def test_repair_says_which_links_it_leaves_as_they_were_changed_since(s, clock):

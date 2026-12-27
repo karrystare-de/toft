@@ -313,6 +313,25 @@ def killed(s: Session, monkeypatch: pytest.MonkeyPatch, title: str) -> None:
             s.dispatch("schedule.create", title=title, day="fri", at="9")
 
 
+def test_a_repair_that_gives_an_entry_a_new_id_and_stops_is_ended_by_the_next(
+    s, monkeypatch, tmp_path, clock
+):
+    """All that is linked to it follows: also what a kill found under neither id."""
+    id_ = series(s)
+    new(s, "Dinner", about=["Review"])
+    rows("DELETE FROM artifacts WHERE id = ?", id_, module="artifacts")
+    homes = Homes(tmp_path / "kills")
+    homes.keep()
+    with at_each_step(monkeypatch, homes.keep):
+        ok(s.dispatch("schedule.doctor", repair=True))
+    after = state(s)
+    assert f"Recovered entry {id_}" in str(after) and len(homes.kept) > 2
+    s.close()
+    for home in homes.kept:
+        with session_in(monkeypatch, home) as killed:
+            assert repaired(killed, clock) == after
+
+
 def test_repair_says_which_links_it_leaves_as_they_were_changed_since(s, monkeypatch, clock):
     """What it was about before is gone by then, so it can't be about that again."""
     plan = ok(s.dispatch("schedule.create", title="The plan", day="fri", at="9"))

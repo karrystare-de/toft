@@ -72,8 +72,10 @@ class Doctor(ScheduleHandler):
                 partial(one.put_right, its),
             )
         theirs = {id_ for one in half for id_ in (*one.ids, *one.row.left.gone)}
+        artifacts, made = {one["id"] for one in found}, {one["name"]: one["id"] for one in without}
+        again = {its.words.recovered(id_) for id_ in rowed - artifacts}
         for one in without:
-            if one["id"] in theirs or not left_halfway(one["created_at"]):
+            if one["id"] in theirs or one["name"] in again or not left_halfway(one["created_at"]):
                 continue
             if one["status"] == "active":
                 yield Finding(
@@ -82,7 +84,7 @@ class Doctor(ScheduleHandler):
                     f"Add it again if you know when it is, and put this one away: toft artifacts "
                     f"set-status {one['id']} archived",
                 )
-        yield from damaged(its, run_id, rows, {one["id"] for one in found})
+        yield from damaged(its, run_id, rows, artifacts, made)
         for zone in sorted(zones):
             try:
                 zone_of(zone)
@@ -93,7 +95,7 @@ class Doctor(ScheduleHandler):
 
 
 def damaged(
-    its: Entries, run_id: str, rows: list[EntryRow], artifacts: set[str]
+    its: Entries, run_id: str, rows: list[EntryRow], artifacts: set[str], made: dict[str, str]
 ) -> Iterator[Finding]:
     """The entries whose title or whose rule is lost, or whose last day is wrong."""
     for row in rows:
@@ -102,7 +104,7 @@ def damaged(
                 "ENTRY_UNREGISTERED",
                 f"the entry {row.id} has no artifact, and no title with it: no list has it",
                 REPAIR,
-                partial(recover, its, row.id),
+                partial(its.recover, row.id, made, ScheduleCatalog.rekey),
             )
         try:
             last = last_of(row.time, row.repeat)
@@ -122,20 +124,6 @@ def damaged(
                 REPAIR,
                 partial(right_last, its, run_id, row),
             )
-
-
-def recover(its: Entries, id_: str) -> None:
-    """List one whose artifact is gone again, under a new id: only storage's artifacts keep an id
-    they are given. The links to it follow."""
-    to = its.register(f"Recovered entry {id_}")
-    with its.to_write() as catalog, catalog.transaction():
-        catalog.rekey(id_, to)
-    links = its.context.dispatch("artifacts.linked", ids=[id_], direction="in").report["links"]
-    its.context.dispatch(
-        "artifacts.relink",
-        drop=[link["link_id"] for link in links],
-        add=[{"source": link["id"], "type": link["type"], "target": to} for link in links],
-    )
 
 
 def forget_rule(its: Entries, run_id: str, row: EntryRow) -> None:

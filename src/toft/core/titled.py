@@ -105,6 +105,10 @@ class Words:
             f"that {self.noun} is here, but toft's artifacts lost it, and its {self.called} with it"
         )
 
+    def recovered(self, id_: str) -> str:
+        """The title of one whose artifact is gone, and its own with it."""
+        return f"Recovered {self.noun} {id_}"
+
     def error(self, category: ErrorCategory, what: str, message: str, hint: str) -> HandlerError:
         """The error `what` of this kind: TASK_`what`."""
         return HandlerError(category, f"{self.code}_{what}", message, hint)
@@ -406,6 +410,24 @@ class Titled[T: Held, C: Catalog](Reached[T, C]):
                 f"See the {words.called} it has: {words.show} {id_}",
             ) from None
         return list(done.report["times"])
+
+    def recover(
+        self, id_: str, made: Mapping[str, str], rekey: Callable[[C, str, str], object]
+    ) -> None:
+        """List one whose artifact is gone again, under a new id: only storage's artifacts keep an
+        id they are given. The links to it follow, and `rekey` gives its row the new id last: until
+        then repair finds it again, and goes on with the artifact that a stopped one `made` (those
+        that have no row, by their title)."""
+        title = self.words.recovered(id_)
+        to = made.get(title) or self.register(title)
+        links = self.context.dispatch("artifacts.linked", ids=[id_], direction="in").report["links"]
+        self.context.dispatch(
+            "artifacts.relink",
+            drop=[link["link_id"] for link in links],
+            add=[{"source": link["id"], "type": link["type"], "target": to} for link in links],
+        )
+        with self.to_write() as catalog, catalog.transaction():
+            rekey(catalog, id_, to)
 
     def unregister(self, ids: Iterable[str]) -> list[HandlerError]:
         """Remove the artifacts of those that have no row (any more); why one can't be."""
