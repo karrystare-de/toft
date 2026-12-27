@@ -141,7 +141,7 @@ describe('what a text shows', () => {
       [`POST ${LEVEL}/documents/${ID}/shown`]: { shown: { ...SHOWN, '![[A decision]]': decision, '![[A design]]': { ...decision, id: 'DES', title: 'A design', kind: 'design' }, '![[orders]]': { ...decision, id: 'QRY', title: 'orders', is: 'query', kind: null, status: 'archived' } } },
     }))
     expect(shownIn(page).map((one) => one.textContent)).toEqual([
-      expect.stringMatching(/^CSV“old.csv” is in the trash until \d+ Jan 2027\. Open it$/),
+      expect.stringMatching(/^CSV“old.csv” is in the trash until \d+ Jan \d\d:\d\d\. Open it$/),
       'PDFThe file of “Grants request” is missing. Open it',
       'No file of the library is called “Nobody”.',
       '“A decision” is no file of the library, so nothing of it shows here. Open it',
