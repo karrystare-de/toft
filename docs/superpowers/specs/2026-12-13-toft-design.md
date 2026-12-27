@@ -10189,7 +10189,8 @@ starts that time again *(owner, ticket 56)*.
   - **Two catalogs.** An entry's title and its being removed are its artifact's, all else is in
     `schedule.sqlite`. What a change is about to do in the first is written down in the second before it
     does it (`begun`, in `toft.core.undo_store`), so what a kill stopped halfway is known, and
-    `schedule.doctor --repair` ends it or takes it back. An entry of the same title that is just being
+    `schedule.doctor --repair` ends it or takes it back. Links that were changed since stay as they are,
+    and a warning says so (`LINKS_CHANGED`; also in work). An entry of the same title that is just being
     made looks the same for a moment, so repair leaves what is younger than a minute to the next one. A
     change is made once its rows are written: what can't be done after that, as another program holds a
     catalog, is a warning, never a failure. An import registers all its entries in one transaction

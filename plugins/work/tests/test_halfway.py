@@ -29,6 +29,7 @@ from .conftest import (
     MAKER,
     initiative,
     initiatives,
+    killed_linking,
     link,
     listed,
     new,
@@ -121,7 +122,8 @@ def s() -> Iterator[Session]:
 def repaired(s: Session, clock: Any) -> tuple[Any, ...]:
     """The state, once repair has run two minutes later and finds nothing any more."""
     was, clock.at = clock.at, datetime.now(UTC).astimezone() + timedelta(minutes=2)
-    ok(s.dispatch("work.doctor", repair=True))
+    mended = s.dispatch("work.doctor", repair=True)
+    assert ok(mended) and mended.warnings == ()  # nobody changed anything since
     assert ok(s.dispatch("work.doctor"))["findings"] == []
     clock.at = was
     return state(s)
@@ -492,6 +494,25 @@ def test_links_that_another_window_changed_first_stay(s, monkeypatch):
     act_before(monkeypatch, Making, "relink", meanwhile)
     refused(s.dispatch("work.initiative_link", **given), "LINK_GONE")
     assert [len(initiative(s, ref)["tasks"]) for ref in (billing, payroll)] == [1, 0]
+
+
+def test_repair_says_which_links_it_leaves_as_they_were_changed_since(s, clock):
+    """The initiative that the thing was taken out of is gone by then, so it can't go back there."""
+    billing, task = start(s, "Billing"), new(s, "Load erp")
+    payroll = ok(s.dispatch("work.initiative_create", name="Payroll", goal="All new"))
+    link(s, payroll["id"], task)
+    killed_linking("work.initiative_link", initiative=billing, things=[task], instead=True)
+    ok(s.dispatch("work.undo", run_id=payroll["undo"]))
+    clock.at = datetime.now(UTC) + timedelta(minutes=2)
+    mended = s.dispatch("work.doctor", repair=True)
+    (found,), (said,) = ok(mended)["findings"], mended.warnings
+    run_id = found["what"].rpartition(" ")[2]
+    assert (said.code, run_id in said.message, run_id in str(said.hint)) == (
+        "LINKS_CHANGED", True, True
+    )  # fmt: skip
+    assert "stay as they are" in said.message and "Billing" not in str(said)
+    assert [one["title"] for one in initiative(s, billing)["tasks"]] == ["Load erp"]
+    assert ok(s.dispatch("work.doctor"))["findings"] == []
 
 
 def test_a_call_that_fails_takes_back_the_links_it_made_and_no_other(s, monkeypatch):
