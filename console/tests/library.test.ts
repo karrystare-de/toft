@@ -371,6 +371,25 @@ describe('adding files', () => {
     expect(page.the('dialog button', 'None of these can be added')).toBeTruthy()
   })
 
+  it('restores two that are pressed quickly, one after the other, and each once', async () => {
+    const trashed = new Set(['A', 'B'])
+    const waits: (() => void)[] = []
+    const back = (id: string) => () => new Promise((done) => { waits.push(() => { trashed.delete(id); done({ id, title: `${id}.csv` }) }) })
+    const page = await show(adding({
+      ...planning(({ name }) => ({ there: { id: name.slice(0, 1), title: `${name.slice(0, 1)}.csv`, missing: false, embed: '', status: trashed.has(name.slice(0, 1)) ? 'trashed' : 'active' } })),
+      [`POST ${AT}/A/restore`]: back('A'), [`POST ${AT}/B/restore`]: back('B'),
+    }))
+    await drop(page, [file('A copy.csv'), file('B copy.csv')])
+    for (const name of ['A', 'B', 'B', 'A']) await page.click(page.button(`Restore it instead, ${name} copy.csv`))
+    expect(page.of('/restore', 'POST').map(({ path }) => path)).toEqual([`${AT}/A/restore`])
+    waits.shift()?.()
+    await settled()
+    waits.shift()?.()
+    await settled()
+    expect(page.of('/restore', 'POST').map(({ path }) => path)).toEqual([`${AT}/A/restore`, `${AT}/B/restore`])
+    expect(rowsOf(page).map(textOf).filter((row) => row.includes('Here already'))).toHaveLength(2)
+  })
+
   it('gives a missing file back to the one that lost it, as it is', async () => {
     const back = { id: LOST.id, title: 'Grants request', status: 'active', missing: true, embed: '![[Grants request]]' }
     const page = await show(adding({ ...planning(() => ({ there: back })), [`POST ${AT}/send`]: { ...said.there, id: LOST.id, title: 'Grants request' } }))

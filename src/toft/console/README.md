@@ -1064,6 +1064,8 @@ address for good, stop the console and delete `console.json`.
     a reload too, and what this tab changed anywhere. In another level, and in Global, only what this tab
     changed; the notice then says which operation, in which level and when, and no name. What a terminal
     or a notebook changed is not among them: its run's page has **Undo**.
+  - *Two rows pressed quickly*, two **Restore** in the trash say, are two changes: the second waits for the
+    first, and each has its Undo. The same row pressed twice is one.
   - *One that can't be undone* (a secret, a finished load, a new version of a document) is said first: the
     press changes nothing, names it, and says what the next press takes back. So is a change that replaced
     something which only another version of toft knows: a tenant's colour, a document's kind or title, a

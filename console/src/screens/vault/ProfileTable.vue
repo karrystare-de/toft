@@ -11,7 +11,7 @@ import { isTesting, pageOf } from './vault'
 import { aboutOf, type Group, isProd, SECRETS, verdictOf } from './words'
 
 /** `fixed`: why nothing in the level can be changed. */
-defineProps<{ level: string; group: Group; fixed: string | null; making: string | null }>()
+defineProps<{ level: string; group: Group; fixed: string | null; makingOf: (name: string) => string | null }>()
 const emit = defineEmits<{ test: [Profile]; copy: [Profile]; give: [Profile]; again: [Profile] }>()
 </script>
 
@@ -45,7 +45,7 @@ const emit = defineEmits<{ test: [Profile]; copy: [Profile]; give: [Profile]; ag
                 <KeyButton alike small :unavailable="isTesting(level, one.name) ? 'It is being tested' : null" @press="emit('test', one)">
                   {{ isTesting(level, one.name) ? 'Testing…' : isProd(one) ? 'Test in prod…' : 'Test' }}<span class="hidden">: {{ visible(one.name) }}</span>
                 </KeyButton>
-                <KeyButton v-if="one.secret === 'set'" alike small :unavailable="making" @press="emit('copy', one)">
+                <KeyButton v-if="one.secret === 'set'" alike small :unavailable="makingOf(one.name)" @press="emit('copy', one)">
                   {{ isHeld(level, one.name) ? `Copied: ${held?.left} s` : 'Copy secret' }}<span class="hidden"> of {{ visible(one.name) }}, without showing it</span>
                 </KeyButton>
                 <KeyButton v-else-if="one.secret === 'not_set' || one.secret === 'gone'" alike small @press="emit('give', one)">Give it a secret<span class="hidden">: {{ visible(one.name) }}</span></KeyButton>

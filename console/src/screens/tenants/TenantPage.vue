@@ -39,7 +39,7 @@ const said = computed(() => {
 /** It was made just now, and has no words yet: say what to do first. */
 const isNew = computed(() => 'new' in route.query && active.value && !tenant.value?.word_count)
 
-const { archive, bringBack, paint, making } = useTenantChanges(now)
+const { archive, bringBack, paint, makingOf } = useTenantChanges(now)
 /** The key that opens it. */
 const its = computed(() => tenant.value && LEVELS[tenant.value.number - 1])
 const asking = ref(false)
@@ -69,7 +69,7 @@ const words = useTemplateRef('words')
           <div class="muted">{{ said }}</div>
         </div>
         <!-- one button for both, so the focus stays on it -->
-        <KeyButton v-if="level && !tenant.personal" ref="archiveButton" :act="active ? 'remove' : 'restore'" :look="active ? 'danger' : 'plain'" :unavailable="making" @press="active ? (asking = true) : bringBack(tenant)">
+        <KeyButton v-if="level && !tenant.personal" ref="archiveButton" :act="active ? 'remove' : 'restore'" :look="active ? 'danger' : 'plain'" :unavailable="makingOf(tenant.name)" @press="active ? (asking = true) : bringBack(tenant)">
           {{ active ? 'Archive' : 'Bring back' }}
         </KeyButton>
       </div>
@@ -122,7 +122,7 @@ const words = useTemplateRef('words')
               <dt>Number</dt><dd>{{ tenant.number }}, for good: <template v-if="its"><KeyHint class="level-key" :act="its" said /> opens it</template><template v-else>no key, and Ctrl+K opens it</template></dd>
               <dt>Colour</dt>
               <dd v-if="tenant.personal">always this one</dd>
-              <dd v-else-if="level"><ColourPick :tenant="tenant" :tenants="tenants ?? []" :unavailable="making" @pick="paint(tenant, $event)" /></dd>
+              <dd v-else-if="level"><ColourPick :tenant="tenant" :tenants="tenants ?? []" :unavailable="makingOf(tenant.name)" @pick="paint(tenant, $event)" /></dd>
               <dd v-else>{{ visible(tenant.colour ?? '') }}</dd>
               <dt>Created</dt><dd :title="wholeMoment(tenant.created_at)">{{ startedAt(tenant.created_at) }}</dd>
               <template v-if="!tenant.personal">

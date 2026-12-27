@@ -30,7 +30,7 @@ import type { Part } from './week'
 import WeekRows from './WeekRows.vue'
 
 const props = defineProps<{
-  level: string; part: Part<'open'>; today: string; making: string | null
+  level: string; part: Part<'open'>; today: string; making: string | null; makingOf: (id: string) => string | null
   /** Give them a day; what the server refused of one goes to `refused`. */
   plan: (tasks: OpenTask[], day: string, refused?: (failure: Failure) => void) => Promise<boolean>
   /** Make a capture a task of that day. */
@@ -41,7 +41,7 @@ const emit = defineEmits<{ drop: [tasks: OpenTask[]]; remove: [capture: Capture]
 const tasks = computed(() => [...(props.part.is?.tasks ?? [])].sort(inOrder) as OpenTask[])
 const captures = computed(() => props.part.is?.captures ?? [])
 const fixed = computed(() => notActive(props.level) ?? (tasks.value[0]?.read_only ? 'This level takes no changes now' : null))
-const stopped = computed(() => fixed.value ?? props.making)
+const stopped = (id: string) => fixed.value ?? props.makingOf(id)
 /** Whether what it says is so now. */
 const isNow = computed(() => !props.part.failure && !props.part.old)
 const count = computed(() => {
@@ -114,8 +114,8 @@ defineExpose({ box: () => card.value?.box })
             <div v-if="about(task)" class="muted small">{{ about(task) }}</div>
           </div>
           <DuePill :task="task" :today="today" />
-          <KeyButton in-row="giveDay" small :unavailable="stopped" @press="askDay(task)">Plan…<span class="hidden">: give {{ titleOf(task) }} a day</span></KeyButton>
-          <KeyButton in-row="drop" small :unavailable="stopped" @press="emit('drop', [task])">Drop <span class="hidden">{{ titleOf(task) }}</span></KeyButton>
+          <KeyButton in-row="giveDay" small :unavailable="stopped(task.id)" @press="askDay(task)">Plan…<span class="hidden">: give {{ titleOf(task) }} a day</span></KeyButton>
+          <KeyButton in-row="drop" small :unavailable="stopped(task.id)" @press="emit('drop', [task])">Drop <span class="hidden">{{ titleOf(task) }}</span></KeyButton>
         </div>
       </template>
     </WeekRows>
@@ -128,8 +128,8 @@ defineExpose({ box: () => card.value?.box })
               <RouterLink class="plain strong" :to="openIn(level, { ...one, status: 'active' })">{{ visible(one.name) }}</RouterLink>
               <div class="muted small" :title="wholeMoment(one.captured)">{{ visible(one.kind) }}, captured {{ ago(one.captured) }}</div>
             </div>
-            <KeyButton in-row="giveDay" small :unavailable="canBeOther(one) ? stopped : 'A file stays a file: sort it in the Inbox'" @press="askTaskDay(one)">Plan…<span class="hidden">: make {{ visible(one.name) }} a task for a day</span></KeyButton>
-            <KeyButton in-row="remove" small :unavailable="stopped" @press="emit('remove', one)">Delete <span class="hidden">{{ visible(one.name) }}</span></KeyButton>
+            <KeyButton in-row="giveDay" small :unavailable="canBeOther(one) ? stopped(one.id) : 'A file stays a file: sort it in the Inbox'" @press="askTaskDay(one)">Plan…<span class="hidden">: make {{ visible(one.name) }} a task for a day</span></KeyButton>
+            <KeyButton in-row="remove" small :unavailable="stopped(one.id)" @press="emit('remove', one)">Delete <span class="hidden">{{ visible(one.name) }}</span></KeyButton>
           </div>
         </template>
       </WeekRows>

@@ -132,14 +132,16 @@ const isAll = computed(() => most.value.length > 0 && most.value.every((id) => t
 const allWords = computed(() => (rows.value.length > AT_ONCE ? `Select the first ${AT_ONCE}` : 'Select all'))
 
 // -- what is done
-const { change, making } = useChanges(() => props.level, now)
+const { change, changeOf, making, makingOf } = useChanges(() => props.level, now)
 const those = computed(() => (several.value ? chosen.value : current.value ? [current.value] : []))
 const lately = ref(0) // of how many the last change is
-/** Do it to `captures`, and go to the next one. */
-async function make(what: 'sort' | 'delete', captures: readonly Capture[], body: object, says: (answer: Sorted) => string): Promise<void> {
+/** Do it to `captures`, and go to the next one. `inRow`: by the button of its own row. The card's is there for the
+ * next one too, so a second press on that is none. */
+async function make(what: 'sort' | 'delete', captures: readonly Capture[], body: object, says: (answer: Sorted) => string, inRow?: string): Promise<void> {
   const ids = captures.map(({ id }) => id)
   if (!making.value) lately.value = ids.length
-  if (!ids.length || !await change<Sorted>(['inbox', what], { captures: ids, ...body }, says)) return
+  const asked = [['inbox', what], { captures: ids, ...body }, says] as const
+  if (!ids.length || !await (inRow ? changeOf<Sorted>(inRow, ...asked) : change<Sorted>(...asked))) return
   const left = new Map(picks.value)
   for (const id of ids) left.delete(id)
   picks.value = left
@@ -150,8 +152,8 @@ async function make(what: 'sort' | 'delete', captures: readonly Capture[], body:
   if (isNobodys() || document.activeElement?.matches('.sort-card :not(.sort-ends *)')) await toRow(list.value, at.value ?? undefined)
   if (!rows.value.length) goOn(all.value.length ? textBox.value : another.value?.$el)
 }
-function file(captures: readonly Capture[], picked: Pick): Promise<void> {
-  return make('sort', captures, asked(picked), (answer) => filed(answer, picked.about))
+function file(captures: readonly Capture[], picked: Pick, inRow?: string): Promise<void> {
+  return make('sort', captures, asked(picked), (answer) => filed(answer, picked.about), inRow)
 }
 const remove = () => make('delete', those.value, {}, deleted)
 async function dry(): Promise<void> {
@@ -217,7 +219,7 @@ const line = computed(() => {
                   <span class="muted"><span :title="wholeMoment(each.captured)">{{ ago(each.captured) }}</span>{{ meta(each) ? ` · ${meta(each)}` : '' }}</span>
                   <div v-if="each.suggested" class="suggested">
                     <span><span class="muted">Suggested:</span> {{ each.suggested === each.kind ? 'keep it ' : '' }}{{ a(each.suggested) }}{{ each.initiative ? `, in ${visible(each.initiative)}` : '' }}</span>
-                    <KeyButton alike small :unavailable="fixed ?? making" @press="file([each], pickOf(each))">Use it<span class="hidden"> for {{ visible(each.name) }}</span></KeyButton>
+                    <KeyButton alike small :unavailable="fixed ?? makingOf(each.id)" @press="file([each], pickOf(each), each.id)">Use it<span class="hidden"> for {{ visible(each.name) }}</span></KeyButton>
                   </div>
                   <span v-else class="muted">No suggestion</span>
                 </div>
@@ -229,7 +231,7 @@ const line = computed(() => {
         </div>
         <SortCard
           v-if="those.length" v-model="pick" :level="level" :captures="those" :several="several" :place="several ? 'one change, one Undo' : place" :kinds="found.kinds" :fixed="fixed"
-          :making="making" :said="said" @file="file(those, pick)" @skip="skip" @remove="remove" @dry="dry" @none="tick([...ticked], false)"
+          :making="making ?? those.map(({ id }) => makingOf(id)).find(Boolean) ?? null" :said="said" @file="file(those, pick)" @skip="skip" @remove="remove" @dry="dry" @none="tick([...ticked], false)"
         />
       </div>
     </template>
