@@ -157,7 +157,7 @@ describe('a document that is printed', () => {
     expect(page.of('/shown', 'POST')).toHaveLength(before + 1)
     expect(paper()?.textContent).toContain('whiteboard.png (PNG image · 48 B)')
     expect(loading.filter((one) => !one.isConnected).map((one) => one.getAttribute('src'))).toEqual([PICTURE])
-    drawn({ src: 'data:image/svg+xml,x', kind: 'flowchart', width: 300, height: 100, said: [] })
+    drawn({ src: 'data:image/svg+xml,x', dark: 'data:image/svg+xml,dark', kind: 'flowchart', width: 300, height: 100, said: [] })
     await settled()
     expect(print).not.toHaveBeenCalled()
     await byMenu(page) // pressed again meanwhile: once is enough, and there is nothing to say of it
@@ -166,6 +166,7 @@ describe('a document that is printed', () => {
     expect(print).toHaveBeenCalledTimes(1)
     const [{ element, paper: said }] = printed as [(typeof printed)[number]]
     expect([...element.querySelectorAll('img')].map((one) => one.alt)).toEqual(['whiteboard.png', 'a drawing of the flowchart'])
+    expect(element.querySelectorAll('img')[1]?.src).toBe('data:image/svg+xml,x') // the light one, whatever look the page has
     expect(element.querySelector('pre')).toBeNull()
     expect(said).toContain('kick-off.pptx (PPTX file · 13 B)')
     expect(said).toContain('Preset nightly (storage.list)')
@@ -398,11 +399,15 @@ describe('a document that is printed', () => {
   })
 })
 
-it('on paper there is the document alone, light, and no heading at the foot of a page', () => {
+it('whatever is printed is light, and what is picked for the page changes nothing of that', () => {
+  const [, paper = ''] = css.split('\n@media print {\n  :root {')
+  expect(paper.split('}')[0]).toContain('color-scheme: only light;') // whose names have two colours take the light one
+  expect(css.match(/[\s;{]color-scheme: (?!only light|light;)/g)).toBeNull() // and no other rule gives a page or a part of it a look
+})
+it('on paper there is the document alone, and no heading at the foot of a page', () => {
   const part = css.split('\n/* a document on paper */\n')[1]?.split(/\n\/\* [^\n]*\*\/\n/)[0] ?? ''
   expect(part).toMatch(/^\.printed \{ display: none; \}/)
   expect(part).toMatch(/@media print \{/)
-  expect(part).toMatch(/:root:has\(> body > \.printed\) \{ color-scheme: light; \}/) // whose names have two colours take the light one
   expect(part).toMatch(/body:has\(> \.printed\) > :not\(\.printed\) \{ display: none !important; \}/)
   expect(part).toMatch(/:is\(h1, h2, h3, h4, h5, h6\)[^{]*\{[^}]*break-after: avoid;/)
   expect(part).toMatch(/thead \{ display: table-header-group; \}/)

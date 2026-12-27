@@ -50,6 +50,7 @@ export const names = shallowReactive(new Map<string, string>())
 const unkept = new Map<string, { level: string; picks: Map<string, { value: string; sent: boolean }> }>()
 const turned = new Map<string, number>() // how often something was picked, by the address
 const toSend = shallowRef(false) // something was picked that was not sent yet
+const heard = new Map<string, Set<(names: readonly string[]) => void>>() // who hears what the server took, by the address
 let timer: number | undefined
 let sent: Promise<unknown> = Promise.resolve() // the last one that went, over when it is answered
 
@@ -57,6 +58,8 @@ const addressOf = (level: string, screen: string): string => inLevel(level, 'scr
 const EVERYWHERE = addressOf('personal', 'everywhere')
 export const keptOf = (level: string, screen: string): Values | undefined => known.get(addressOf(level, screen))
 const without = (some: Values): Values => Object.fromEntries(Object.entries(some).filter(([, value]) => value))
+/** Whether the server has said that it has what was picked last of `name` on a screen. */
+export const isKept = (level: string, screen: string, name: string): boolean => !unkept.get(addressOf(level, screen))?.picks.has(name)
 const timesAt = (address: string): number => turned.get(address) ?? 0
 
 /** Keep what `changed` on a screen, by its name; '' is the default. Quick picks go in one request, in
@@ -87,6 +90,7 @@ function take(): { address: string; changed: Values; over: (kept: boolean) => vo
         pick.sent = false
         if (kept && picks.get(name) === pick) picks.delete(name) // else another was picked meanwhile
       }
+      if (kept) for (const hear of heard.get(address) ?? []) hear(now.map(([name]) => name))
     }
     return now.length ? [{ address, changed: Object.fromEntries(now.map(([name, { value }]) => [name, value])), over }] : []
   })
@@ -97,6 +101,14 @@ function send(): Promise<unknown> {
     sent = sent.then(() => post(address, { changed })).then(() => over(true), () => over(false))
   }
   return sent
+}
+/** Have `hear` told the names of what was picked on a screen, each time the server has it: another tab may
+ * show it too. What this gives ends it. */
+export function onKept(level: string, screen: string, hear: (names: readonly string[]) => void): () => void {
+  const address = addressOf(level, screen)
+  const all = heard.get(address) ?? new Set()
+  heard.set(address, all.add(hear))
+  return () => { all.delete(hear) }
 }
 /** For the whole page: what was picked last goes out with it. */
 export function useKeeping(): void {

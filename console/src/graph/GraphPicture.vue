@@ -15,6 +15,7 @@ import type { GraphLink, GraphNode } from './shapes'
 import { type Arrow, isArrow, toward, WHERE } from './walk'
 import { usePartKeys } from '../keys'
 import { labelOf } from '../levels'
+import { isDark } from '../look'
 import { visible } from '../text'
 
 const props = defineProps<{
@@ -46,6 +47,7 @@ const failure = shallowRef<Failure | null>(null)
 const over = ref<string | null>(null)
 const scale = ref(1)
 const ready = ref(false)
+const onPaper = ref(false)
 
 const byId = computed(() => new Map(props.nodes.map((node) => [node.id, node])))
 /** Those with both ends here: a run is in no picture. */
@@ -85,7 +87,7 @@ onMounted(async () => {
   try {
     const opened = await drawWhenLoaded(() => (!left && drawn.value && names.value
       ? {
-          box: drawn.value, names: names.value, wheel: !!props.wheel,
+          box: drawn.value, names: names.value, isDark: isDark.value, wheel: !!props.wheel,
           pressed: (id) => { picked.value = id }, opened: open, over: (id) => { over.value = id }, zoomed: (now) => { scale.value = now },
           tip: (id) => { const node = byId.value.get(id); return node ? tipOf(node, visible(labelOf(props.level))) : '' },
         }
@@ -97,7 +99,14 @@ onMounted(async () => {
     failure.value = failureOf(error)
   }
 })
+// a canvas has its colours from the time it was drawn; paper is light, and waits for nothing
+const print = () => { onPaper.value = true }
+const printed = () => { onPaper.value = false }
+watch(() => isDark.value && !onPaper.value, (is) => drawing.value?.recolour(is), { flush: 'sync' })
+onMounted(() => { window.addEventListener('beforeprint', print); window.addEventListener('afterprint', printed) })
 onBeforeUnmount(() => {
+  window.removeEventListener('beforeprint', print)
+  window.removeEventListener('afterprint', printed)
   left = true
   drawing.value?.close()
 })

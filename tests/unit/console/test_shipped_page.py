@@ -45,6 +45,16 @@ def test_the_page_loads_only_files_the_console_serves():
     assert [kind for _, kind in pages.files.values() if kind == "text/javascript"]
 
 
+def test_it_has_one_place_for_its_look_before_all_it_loads():
+    """The console writes the look there (`test_look.py`), so no page shows white first."""
+    page = Pages.read().index[0].decode("utf-8")
+    assert page.count('content="light dark"') == 1
+    assert page.index('<meta name="color-scheme" content="light dark"') < page.index("<link")
+    for look in ("light", "dark"):
+        served = Pages.read().page_in(look)[0].decode("utf-8")
+        assert served == page.replace('content="light dark"', f'content="{look}"')
+
+
 def test_the_licences_of_the_packages_in_it_ship_with_it():
     """MIT asks for its notice in every copy, and the build's own files hold none."""
     notice = (WEB / "licences.md").read_text(encoding="utf-8")

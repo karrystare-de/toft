@@ -43,6 +43,17 @@ describe('what a text becomes', () => {
     expect([drawn.width > 50, drawn.height > 30, drawn.said]).toEqual([true, true, []])
   })
 
+  it('is drawn for both looks at once, each as large as the other, in colours of its own', async () => {
+    for (const text of ['flowchart LR\n a[One] --> b', 'sequenceDiagram\n A->>B: asks\n Note over A: here', 'erDiagram\n A ||--o{ B : has', 'stateDiagram-v2\n [*] --> a']) {
+      const drawn = await picture(text)
+      const dark = decodeURIComponent(drawn.dark.split(',')[1] ?? '')
+      expect(dark).not.toBe(drawn.svg)
+      const [size, other] = [drawn.svg, dark].map((svg) => /viewBox="[^"]+"/.exec(svg)?.[0])
+      expect([other, dark.includes('<svg')]).toEqual([size, true])
+      expect(elements(dark).map((one) => one.split(' ')[0])).toEqual(elements(drawn.svg).map((one) => one.split(' ')[0]))
+    }
+  })
+
   const EVIL = 'https://evil.example'
   it.each([
     ['a link', `click b href "${EVIL}/x" "tip" _blank`, 'Links and clicks do nothing here: it is a picture.'],
@@ -61,6 +72,8 @@ describe('what a text becomes', () => {
     expect(all.filter((one) => /\son\w+=|javascript:/i.test(one))).toEqual([])
     expect(all.filter((one) => !one.startsWith('a ') && one.includes('evil'))).toEqual([]) // a link in an img is no link
     expect(drawn.said).toEqual([said])
+    const dark = elements(decodeURIComponent(drawn.dark.split(',')[1] ?? ''))
+    expect(dark.filter((one) => /^(script|image|img|iframe|foreignObject|style|use|object|embed)\b|\son\w+=|javascript:/i.test(one) || (!one.startsWith('a ') && one.includes('evil')))).toEqual([])
   })
   it('its own settings loosen nothing and bring no styles', async () => {
     const init = `%%{init: {'securityLevel':'loose','themeCSS':'* {fill:url(${EVIL}/a)}','themeVariables':{'primaryColor':'url(${EVIL}/b)'}}}%%`
@@ -355,6 +368,22 @@ describe('in a text', () => {
     expect([image.src.startsWith('data:image/svg+xml;'), image.width > 50, image.style.minWidth]).toEqual([true, true, `${Math.round(image.width * 0.6)}px`])
     expect(view.contentDOM.querySelector('svg, a, script, iframe')).toBeNull()
     expect([view.state.doc.toString(), editor?.text(), typed]).toEqual([text, text, 0]) // the text is Mermaid's, as it was typed
+  })
+  it('each has the colours of the other look as soon as the page does, and none is drawn anew for it', async () => {
+    const place = document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'color-scheme', content: 'light' }))
+    const { pick } = await import('../src/look')
+    pick('light')
+    const view = opened(`${fence(some(1))}\n\n${fence(some(2))}\n`)
+    await drawnIn(view, 2)
+    const srcs = () => [...view.contentDOM.querySelectorAll<HTMLImageElement>('.cm-diagram img')].map(({ src }) => src)
+    const of = (what: 'src' | 'dark') => [some(1), some(2)].map((text) => (drawing.drawnBefore(text) as Picture)[what])
+    expect(srcs()).toEqual(of('src'))
+    pick('dark')
+    await vi.waitFor(() => { expect(srcs()).toEqual(of('dark')) })
+    pick('light')
+    await vi.waitFor(() => { expect(srcs()).toEqual(of('src')) })
+    expect([last().asked.length, typed]).toEqual([2, 0])
+    place.remove()
   })
   it('one that is being typed keeps its last picture, with what is wrong under it', async () => {
     const view = opened(`${fence('flowchart LR\n a[One] --> b')}\n`)

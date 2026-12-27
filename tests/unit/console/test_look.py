@@ -1,0 +1,151 @@
+"""Which look the console's pages get (ticket 132): the one that Personal keeps for every level, as
+the page that is served has it already, so none shows white first."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+import threading
+import time
+from collections.abc import Callable
+from contextlib import closing
+from typing import Any
+
+import pytest
+
+from toft.console.levels import reader
+from toft.console.look import FIRST_S, LATER_S, Look
+from toft.console.pages import LOOKS, Pages
+from toft.core.tenant import TenantContext, toft_home
+
+from .conftest import PAGES, Browser, over_own_sessions
+
+EVERYWHERE = "/api/levels/personal/screens/everywhere"
+COMPUTER = "light dark"  # as the computer has it
+
+
+def written(browser: Browser, address: str = "/") -> str:
+    """The look in the page that is served at `address`, as its first bytes say it."""
+    reply = browser.get(address)
+    assert reply.status == 200 and reply.headers["Cache-Control"] == "no-store"
+    (found,) = re.findall(r'<meta name="color-scheme" content="([^"]*)"', reply.text)
+    return found
+
+
+def keep(browser: Browser, look: str) -> None:
+    assert browser.post(EVERYWHERE, {"changed": {"look": look}}).status == 200
+
+
+def catalog() -> Any:
+    return TenantContext.at(toft_home(), "personal").catalog_path("artifacts")
+
+
+def test_a_page_has_the_look_that_was_picked_before_anything_of_it_is_loaded(real):
+    assert (written(real), real.get("/api/start").json()["look"]) == (COMPUTER, "")
+    for look in ("dark", "light"):
+        keep(real, look)
+        for address in ("/", "/l/acme/runs", "/l/beta/today", "/global"):
+            assert written(real, address) == look
+        assert real.get("/api/start").json()["look"] == look
+    real.post(EVERYWHERE, {"changed": {"folded": "yes"}})
+    assert written(real) == "light"  # the menu is folded beside it
+    keep(real, "")
+    assert (written(real), real.get("/api/start").json()["look"]) == (COMPUTER, "")
+
+
+def test_what_is_no_look_is_as_the_computer_has_it(real):
+    """A later toft's, say: and nothing of it is written into the page."""
+    keep(real, 'dark"><script>')
+    assert (written(real), real.get("/api/start").json()["look"]) == (COMPUTER, "")
+    assert "script" not in real.get("/").text
+
+
+def test_another_console_shows_it_too_with_its_next_page(acme_and_beta):
+    with over_own_sessions() as one, over_own_sessions() as other:
+        assert written(other) == COMPUTER
+        keep(one, "dark")
+        assert (written(other), other.get("/api/start").json()["look"]) == ("dark", "dark")
+
+
+def test_a_console_that_is_held_to_a_tenant_has_personals_look(real, monkeypatch):
+    keep(real, "dark")
+    monkeypatch.setenv("TOFT_TENANT", "acme")
+    assert (written(real), real.get("/api/start").json()["look"]) == ("dark", "dark")
+
+
+def _locked(then: Callable[[], None]) -> None:
+    with closing(sqlite3.connect(catalog(), isolation_level=None)) as other:
+        other.execute("PRAGMA locking_mode = EXCLUSIVE")
+        other.execute("BEGIN EXCLUSIVE")
+        then()
+        other.execute("ROLLBACK")
+
+
+def _outdated(then: Callable[[], None]) -> None:
+    with closing(sqlite3.connect(catalog())) as con:
+        (now,) = con.execute("PRAGMA user_version").fetchone()
+        con.execute(f"PRAGMA user_version = {now - 1}")
+        then()
+        con.execute(f"PRAGMA user_version = {now}")
+
+
+@pytest.mark.parametrize("unread", [_locked, _outdated])
+def test_a_personal_that_can_t_be_read_flips_no_look_and_holds_up_no_page(real, unread):
+    """Another process has it, or it is as an older toft left it: a page keeps the look it has."""
+    keep(real, "dark")
+    assert written(real) == "dark"
+
+    def then() -> None:
+        before = time.perf_counter()
+        assert (written(real), real.get("/api/start").json()["look"]) == ("dark", None)
+        assert time.perf_counter() - before < 2
+
+    unread(then)
+    assert real.get("/api/start").json()["look"] == "dark"
+
+
+def test_the_first_page_waits_a_moment_for_it_and_later_ones_hardly(acme_and_beta):
+    """A console that has just started takes a while to read anything, and its first page would
+    turn from one look to the other else."""
+    with over_own_sessions() as browser:
+        keep(browser, "dark")
+    go = threading.Event()
+
+    def slow(level: str, environment: str | None = None) -> Any:
+        go.wait(FIRST_S / 3)
+        return reader(level, environment)
+
+    with over_own_sessions(open_reader=slow) as browser:
+        assert written(browser) == "dark"
+        keep(browser, "light")
+        before = time.perf_counter()
+        assert written(browser) == "dark"  # as it was read last
+        assert time.perf_counter() - before < FIRST_S / 3 + LATER_S
+        go.set()
+        assert written(browser) == "light"
+
+
+def test_who_is_not_let_in_hears_nothing_of_it(real):
+    """That page has no file of the console's: it goes by the computer, and by nothing that is
+    kept here."""
+    keep(real, "dark")
+    for cookie in (None, "toft=wrong"):
+        reply = real.get("/", cookie=cookie)
+        assert reply.status == 403
+        assert f'<meta name="color-scheme" content="{COMPUTER}">' in reply.text
+
+
+def test_only_a_look_is_written_into_a_page():
+    assert set(LOOKS) == {"", "light", "dark"}
+    assert Pages.read().page_in("") == Pages.read().index
+    assert PAGES.page_in("dark")[0].count(b'content="dark"') == 1
+
+
+async def _never() -> str:
+    raise RuntimeError("a bug")
+
+
+def test_a_bug_in_reading_it_leaves_the_page_as_the_computer_has_it(start):
+    up = start(look=Look(_never))
+    assert written(up.browser) == COMPUTER
+    assert up.browser.get("/api/start").json()["look"] is None

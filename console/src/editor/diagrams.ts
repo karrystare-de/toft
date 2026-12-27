@@ -6,6 +6,7 @@ import { type EditorState, type Extension, StateEffect, StateField } from '@code
 import { Decoration, type DecorationSet, EditorView, type PluginValue, ViewPlugin, type ViewUpdate, WidgetType } from '@codemirror/view'
 import { watch } from 'vue'
 import { draw, type Drawn, drawnBefore, type Picture } from '../diagrams/draw'
+import { isDark } from '../look'
 import { isThere } from '../recognise'
 import { visible } from '../text'
 import { type Fence, isHeading, partsOf } from './sections'
@@ -26,15 +27,16 @@ interface Shown {
 
 class Diagram extends WidgetType {
   readonly shown: Shown
+  readonly isDark = isDark.value
 
   constructor(shown: Shown) {
     super()
     this.shown = shown
   }
 
-  override eq({ shown }: Diagram): boolean {
+  override eq({ shown, isDark: its }: Diagram): boolean {
     const { picture, old, said, under } = this.shown
-    return shown.picture?.src === picture?.src && shown.old === old && shown.under === under && shown.said.join('\n') === said.join('\n')
+    return its === this.isDark && shown.picture?.src === picture?.src && shown.old === old && shown.under === under && shown.said.join('\n') === said.join('\n')
   }
 
   override toDOM(view: EditorView): HTMLElement {
@@ -51,7 +53,7 @@ class Diagram extends WidgetType {
       image.className = old ? 'is-old' : ''
       image.onload = () => view.requestMeasure()
       image.onerror = () => { image.replaceWith(line('The browser can’t show this drawing. Its text is kept.')) }
-      image.src = picture.src
+      image.src = this.isDark ? picture.dark : picture.src
       box.append(image)
     }
     box.append(...said.map(line))
@@ -109,6 +111,7 @@ class Drawer implements PluginValue {
   private typed = false // since the text was last looked through
   /** What could not be drawn while the console was away is, as soon as it is back. */
   private readonly unwatch = watch(isThere, (is) => { if (is) for (const text of [...this.later.keys()]) this.ask(text) })
+  private readonly unlook = watch(isDark, () => this.look())
 
   constructor(view: EditorView) {
     this.view = view
@@ -124,6 +127,7 @@ class Drawer implements PluginValue {
   destroy(): void {
     clearTimeout(this.timer)
     this.unwatch()
+    this.unlook()
     for (const [, one] of this.asked) one.abort()
   }
 

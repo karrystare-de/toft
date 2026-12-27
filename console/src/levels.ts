@@ -31,6 +31,8 @@ export interface Start {
   /** Why the console is not at its usual address, or why that is another from now on: `usual`, the
    * one it takes when it can, and what is said of it. */
   address?: { usual: string | null; why: string | null; said: string | null }
+  /** The look that is picked for every level (`look.ts`); null when it can't be told just now. */
+  look?: string | null
 }
 
 export const start = shallowRef<Start | null>(null)

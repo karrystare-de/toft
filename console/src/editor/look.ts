@@ -103,7 +103,8 @@ export const look = EditorView.theme({
   '.cm-elsewhere': { color: 'var(--muted)' },
   '.cm-shows': { display: 'block', width: 'fit-content', maxWidth: '100%', padding: '4px 0 8px', color: 'var(--ink)' },
   '.cm-shows-card, .cm-shows-picture': { color: 'inherit !important', textDecoration: 'none' },
-  '.cm-shows-picture img': { display: 'block', maxWidth: '100%', maxHeight: '360px', border: '1px solid var(--line)', borderRadius: '6px' },
+  // a picture is as it was made, and most that let the ground through were made for a light one
+  '.cm-shows-picture img': { colorScheme: 'light', backgroundColor: 'var(--paper)', display: 'block', maxWidth: '100%', maxHeight: '360px', border: '1px solid var(--line)', borderRadius: '6px' },
   '.cm-shows-card': { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--soft)', fontSize: '13px', lineHeight: '1.4' },
   '.cm-shows-card b': { overflowWrap: 'anywhere' },
   '.cm-shows-card > :last-child': { color: 'var(--muted)', whiteSpace: 'nowrap' },
@@ -129,8 +130,8 @@ export const look = EditorView.theme({
   // no margin at its edges: CodeMirror measures a line without it, and a click would land beside its place
   '.cm-diagram': { padding: '4px 10px 0 0' },
   '.cm-diagram > div': { padding: '8px 10px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--soft)', overflowX: 'auto' },
-  // a drawing has the colours that Mermaid gave it, so it has a light ground of its own to stand on:
-  // in a dark look, and where the computer sets the colours (forced colours), it would not be seen
+  // a drawing has the colours that Mermaid gave it for the look, so it has a ground of its own to stand on:
+  // where the computer sets the colours (forced colours), it would not be seen on what is there
   '.cm-diagram img': { display: 'block', maxWidth: '100%', height: 'auto', backgroundColor: 'var(--drawing)', forcedColorAdjust: 'none' },
   '.cm-diagram .is-old': { opacity: '.45' },
   '.cm-diagram p': { margin: '0', fontSize: '12.5px', color: 'var(--ink-2)', overflowWrap: 'anywhere' },
@@ -143,6 +144,7 @@ export const look = EditorView.theme({
   '.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: '4px', margin: '0 !important', fontSize: 'inherit !important' },
   '.cm-search button[name=close]': { width: '24px', height: '24px', top: '8px !important', right: '6px !important', fontSize: '16px' },
   ':is(button, input):focus-visible': { outline: '2px solid var(--accent)', outlineOffset: '1px' },
+  '.cm-selectionMatch': { backgroundColor: 'var(--same)' },
   '.cm-searchMatch': { backgroundColor: 'var(--found)' },
   '.cm-searchMatch-selected': { backgroundColor: 'var(--found-now)' },
 })

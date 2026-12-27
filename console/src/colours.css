@@ -3,124 +3,125 @@
    what it says, not by how it looks. The README's "Colours" has the rules. */
 :root {
   /* -- grounds -- */
-  --ground: #f7f7f5; /* the page */
-  --side: #eeeeea; /* the menu, the ground of the level switcher */
-  --paper: #fff; /* cards, tables, the header, fields */
-  --soft: #fafaf8; /* heads of tables, a form in a page */
-  --inset: #efefec; /* tags, quiet pills, a column of the board */
-  --hover: #f1f1ed; /* a button under the mouse */
-  --hover-side: #e3e3dd; /* a line of the menu under the mouse */
-  --tint: #f3f5fb; /* a row under the mouse, the line of the cursor */
-  --picked: #e3e9fb; /* what is picked */
+  --ground: light-dark(#f7f7f5, #17181b); /* the page */
+  --side: light-dark(#eeeeea, #101114); /* the menu, the ground of the level switcher */
+  --paper: light-dark(#fff, #1f2125); /* cards, tables, the header, fields */
+  --soft: light-dark(#fafaf8, #26282d); /* heads of tables, a form in a page */
+  --inset: light-dark(#efefec, #2f3238); /* tags, quiet pills, a column of the board */
+  --hover: light-dark(#f1f1ed, #2c2f35); /* a button under the mouse */
+  --hover-side: light-dark(#e3e3dd, #282b30); /* a line of the menu under the mouse */
+  --tint: light-dark(#f3f5fb, #272b36); /* a row under the mouse, the line of the cursor */
+  --picked: light-dark(#e3e9fb, #2a3a68); /* what is picked */
 
   /* -- edges -- */
-  --line: #e2e2dc; /* the edge of a card or table */
-  --line-soft: #edede8; /* between two rows */
-  --line-strong: #d6d6cf; /* the edge of a button or field */
-  --line-hover: #9c9c95; /* the same under the mouse */
-  --sign: #85878d; /* lines of a diagram, a grey dot */
+  --line: light-dark(#e2e2dc, #34373e); /* the edge of a card or table */
+  --line-soft: light-dark(#edede8, #2b2e34); /* between two rows */
+  --line-strong: light-dark(#d6d6cf, #4d515b); /* the edge of a button or field */
+  --line-hover: light-dark(#9c9c95, #7d828e); /* the same under the mouse */
+  --sign: light-dark(#85878d, #8b909c); /* lines of a diagram, a grey dot */
 
   /* -- text -- */
-  --ink: #1d1f22; /* text */
-  --ink-2: #3a3c41; /* text in tables */
-  --muted: #5e6066; /* text beside the text */
-  --on-ink: #fff; /* text on a ground of --ink: a chip that is on */
-  --on-ink-2: #d6d7da; /* its number */
+  --ink: light-dark(#1d1f22, #e9eaed); /* text */
+  --ink-2: light-dark(#3a3c41, #c8cbd2); /* text in tables */
+  --muted: light-dark(#5e6066, #a3a7b1); /* text beside the text */
+  --on-ink: light-dark(#fff, #17181b); /* text on a ground of --ink: a chip that is on */
+  --on-ink-2: light-dark(#d6d7da, #4a4c52); /* its number */
 
   /* -- links, the focus, and what runs -- */
-  --accent: #2c5bd8; /* links, the focus, what runs */
-  --accent-strong: #1e44a8; /* text on --picked */
-  --accent-line: #c9d5f5; /* the edge of what runs */
-  --accent-paper: #fafbff; /* its ground */
+  --accent: light-dark(#2c5bd8, #8fb0ff); /* links, the focus, what runs */
+  --accent-strong: light-dark(#1e44a8, #b5caff); /* text on --picked */
+  --accent-line: light-dark(#c9d5f5, #3b4f82); /* the edge of what runs */
+  --accent-paper: light-dark(#fafbff, #1f2430); /* its ground */
 
   /* -- the buttons that stand out -- */
-  --fill: #2c5bd8; /* the main button */
-  --fill-bad: #b42318; /* the button that deletes; what says production */
-  --fill-bad-on: #912018; /* the same under the mouse */
+  --fill: light-dark(#2c5bd8, #3d68dc); /* the main button */
+  --fill-bad: light-dark(#b42318, #c23a2e); /* the button that deletes; what says production */
+  --fill-bad-on: light-dark(#912018, #a62f24); /* the same under the mouse */
   --on-fill: #fff; /* text on both */
 
   /* -- how a run went -- */
-  --run-soft: #e8eefc; /* pill: running */
-  --run-ink: #234cb8; /* its text, SQL words */
-  --good: #1b8a4c; /* dot: succeeded */
-  --good-soft: #e5f4ea; /* pill: succeeded */
-  --good-ink: #1b6e3d; /* its text, SQL texts */
-  --good-line: #cfe6d8; /* the edge of a good card */
-  --good-paper: #f4fbf6; /* its ground */
-  --bad: #b42318; /* dot: failed; errors, what deletes */
-  --bad-soft: #fdecec; /* pill: failed */
-  --bad-line: #f3c9c4; /* the edge of an error */
-  --bad-paper: #fff6f5; /* its ground */
-  --warn: #bf7a0f; /* dot: partial */
-  --warn-soft: #fcf1e1; /* pill: partial, waiting */
-  --warn-ink: #8a4b00; /* its text, SQL numbers */
-  --warn-line: #ebd3ae; /* the edge of a warning */
-  --warn-paper: #fcf6ea; /* its ground */
-  --dry: #6b4fc0; /* dot: dry run */
-  --personal: #6b4fc0; /* Personal's sign and line */
-  --dry-soft: #f3f0fa; /* pill: dry run; a note on Personal */
-  --dry-ink: #5338b0; /* its text, bind names in SQL */
-  --dry-line: #d9d0f2; /* the edge of a dry run */
-  --dry-paper: #fbfafe; /* its ground */
-  --teal-soft: #e0f2ef; /* pill: a design to use again; the sign of a spreadsheet */
-  --teal-ink: #0f5f58; /* its text */
+  --run-soft: light-dark(#e8eefc, #25345e); /* pill: running */
+  --run-ink: light-dark(#234cb8, #a9c1ff); /* its text, SQL words */
+  --good: light-dark(#1b8a4c, #3db873); /* dot: succeeded */
+  --good-soft: light-dark(#e5f4ea, #1c3b29); /* pill: succeeded */
+  --good-ink: light-dark(#1b6e3d, #8ad9a8); /* its text, SQL texts */
+  --good-line: light-dark(#cfe6d8, #2f5a41); /* the edge of a good card */
+  --good-paper: light-dark(#f4fbf6, #1c2621); /* its ground */
+  --bad: light-dark(#b42318, #f58d82); /* dot: failed; errors, what deletes */
+  --bad-soft: light-dark(#fdecec, #4a2422); /* pill: failed */
+  --bad-line: light-dark(#f3c9c4, #74382f); /* the edge of an error */
+  --bad-paper: light-dark(#fff6f5, #2a1f1f); /* its ground */
+  --warn: light-dark(#bf7a0f, #e0a63f); /* dot: partial */
+  --warn-soft: light-dark(#fcf1e1, #43321a); /* pill: partial, waiting */
+  --warn-ink: light-dark(#8a4b00, #f2c07d); /* its text, SQL numbers */
+  --warn-line: light-dark(#ebd3ae, #63502c); /* the edge of a warning */
+  --warn-paper: light-dark(#fcf6ea, #28231a); /* its ground */
+  --dry: light-dark(#6b4fc0, #a48cf0); /* dot: dry run */
+  --personal: light-dark(#6b4fc0, #bfa6ff); /* Personal's sign and line */
+  --dry-soft: light-dark(#f3f0fa, #332b52); /* pill: dry run; a note on Personal */
+  --dry-ink: light-dark(#5338b0, #c6b6ff); /* its text, bind names in SQL */
+  --dry-line: light-dark(#d9d0f2, #4c4278); /* the edge of a dry run */
+  --dry-paper: light-dark(#fbfafe, #22202c); /* its ground */
+  --teal-soft: light-dark(#e0f2ef, #17403c); /* pill: a design to use again; the sign of a spreadsheet */
+  --teal-ink: light-dark(#0f5f58, #7fd6cb); /* its text */
 
   /* -- a comparison -- */
-  --added: #e9f6ee; /* a line that came, in a comparison */
-  --added-ink: #145a31; /* its text */
-  --removed: #fcedec; /* a line that went */
-  --removed-ink: #8f1d14; /* its text */
+  --added: light-dark(#e9f6ee, #1a3325); /* a line that came, in a comparison */
+  --added-ink: light-dark(#145a31, #97deb2); /* its text */
+  --removed: light-dark(#fcedec, #3d2120); /* a line that went */
+  --removed-ink: light-dark(#8f1d14, #ffaea5); /* its text */
 
   /* -- words that were found -- */
-  --found: #ffe9a8; /* words that were looked for */
-  --found-now: #ffc95c; /* the one at the cursor */
-  --found-bad: #fbd9d5; /* a word that Promote found */
+  --found: light-dark(#ffe9a8, #4b390c); /* words that were looked for */
+  --found-now: light-dark(#ffc95c, #86600f); /* the one at the cursor */
+  --same: light-dark(#ccffbb, #243c2e); /* the word that is picked in an editor, where it stands again */
+  --found-bad: light-dark(#fbd9d5, #6a2c26); /* a word that Promote found */
 
   /* -- bars, of runs one after the other -- */
-  --bar-good: #8ccba3; /* a bar: a run that succeeded */
-  --bar-bad: #d9534a; /* a bar: one that failed */
-  --bar-run: #9db8ff; /* a bar: one that runs */
+  --bar-good: light-dark(#8ccba3, #2f8f58); /* a bar: a run that succeeded */
+  --bar-bad: light-dark(#d9534a, #d9604f); /* a bar: one that failed */
+  --bar-run: light-dark(#9db8ff, #5b80e0); /* a bar: one that runs */
 
   /* -- a notice, a tip -- */
-  --notice: #1d1f22; /* a notice, a tip */
+  --notice: light-dark(#1d1f22, #3b3f49); /* a notice, a tip */
   --on-notice: #fff; /* its text */
   --on-notice-2: #c9cbd1; /* its hint */
-  --notice-link: #9db8ff; /* its button */
+  --notice-link: light-dark(#9db8ff, #b5caff); /* its button */
   --notice-bad: #f97066; /* the edge of one that failed */
 
   /* -- a log -- */
-  --log: #17181b; /* the ground of a log */
+  --log: light-dark(#17181b, #0f1012); /* the ground of a log */
   --on-log: #d9dadd; /* its text */
   --log-note: #f0b56a; /* what toft says in it */
   --log-found: #34363c; /* a line of it with the words that were looked for */
 
   /* -- over and under the page -- */
   --pdf: #55575c; /* round a PDF, which stays as it is */
-  --veil: rgb(20 21 24 / .32); /* over the page, under a dialog */
-  --veil-drop: rgb(247 247 245 / .86); /* over the page, as a file is dropped */
-  --shade: rgb(0 0 0 / .25); /* the shadow of a dialog */
-  --shade-soft: rgb(0 0 0 / .12); /* of a menu */
-  --shade-accent: rgb(44 91 216 / .22); /* of a card that is held */
+  --veil: light-dark(rgb(20 21 24 / .32), rgb(0 0 0 / .6)); /* over the page, under a dialog */
+  --veil-drop: light-dark(rgb(247 247 245 / .86), rgb(23 24 27 / .88)); /* over the page, as a file is dropped */
+  --shade: light-dark(rgb(0 0 0 / .25), rgb(0 0 0 / .65)); /* the shadow of a dialog */
+  --shade-soft: light-dark(rgb(0 0 0 / .12), rgb(0 0 0 / .5)); /* of a menu */
+  --shade-accent: light-dark(rgb(44 91 216 / .22), rgb(143 176 255 / .3)); /* of a card that is held */
 
-  /* -- the same in both looks: it stands on what has colours of its own -- */
+  /* -- under what brings colours of its own, or stands on them -- */
   --wash: rgb(127 127 127 / .16); /* a word of code, on a page or in a notice */
-  --drawing: #fafaf8; /* under a diagram, which has Mermaid's own colours */
+  --drawing: light-dark(#fafaf8, #26282d); /* under a diagram, whose colours are those of Mermaid's theme for the look */
 
   /* -- the kinds of things and of links in a graph, and the sheen round a name that is read over a line -- */
-  --kind-blue: #2c5bd8; /* a decision, a project; implements */
-  --kind-amber: #b4690e; /* an idea, a query; alternative to, derived from */
-  --kind-teal: #0e7490; /* a concept, a lake; references, produced by */
-  --kind-violet: #5338b0; /* a design; explains, supports */
-  --kind-purple: #7a4fc8; /* a task; part of; the edge of what is Personal's */
-  --kind-red: #b42318; /* a problem; supersedes, validates */
-  --kind-green: #1b8a4c; /* a runbook, a pipeline; depends on, solves */
-  --kind-pink: #a3477f; /* a pattern, a notebook; used by */
-  --kind-olive: #7a6500; /* research */
-  --kind-dark: #45474d; /* a daily log, a scope */
-  --kind-grey: #6a6c72; /* meeting notes; any other */
-  --kind-pale: #85878d; /* a snippet, a reference; mentions, related to */
-  --kind-ink: #1d1f22; /* an initiative */
-  --halo: rgb(255 255 255 / .85); /* round a name */
+  --kind-blue: light-dark(#2c5bd8, #8fb0ff); /* a decision, a project; implements */
+  --kind-amber: light-dark(#b4690e, #e0a052); /* an idea, a query; alternative to, derived from */
+  --kind-teal: light-dark(#0e7490, #5cc1da); /* a concept, a lake; references, produced by */
+  --kind-violet: light-dark(#5338b0, #a594f9); /* a design; explains, supports */
+  --kind-purple: light-dark(#7a4fc8, #cf9bf0); /* a task; part of; the edge of what is Personal's */
+  --kind-red: light-dark(#b42318, #f58d82); /* a problem; supersedes, validates */
+  --kind-green: light-dark(#1b8a4c, #4fc483); /* a runbook, a pipeline; depends on, solves */
+  --kind-pink: light-dark(#a3477f, #f08cc0); /* a pattern, a notebook; used by */
+  --kind-olive: light-dark(#7a6500, #cdb94a); /* research */
+  --kind-dark: light-dark(#45474d, #c8cbd2); /* a daily log, a scope */
+  --kind-grey: light-dark(#6a6c72, #a3a7b1); /* meeting notes; any other */
+  --kind-pale: light-dark(#85878d, #7d828e); /* a snippet, a reference; mentions, related to */
+  --kind-ink: light-dark(#1d1f22, #e9eaed); /* an initiative */
+  --halo: light-dark(rgb(255 255 255 / .85), rgb(31 33 37 / .85)); /* round a name */
 
   /* -- the levels, in both looks: a tenant's eight, Personal's and Global's (`tones.ts`) -- */
   --tone-blue: light-dark(#175cf7, #5097ff);
