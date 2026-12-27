@@ -52,7 +52,7 @@ async function add(): Promise<void> {
     <p v-else-if="!found" class="muted" role="status">Looking at what its template has…</p>
     <template v-else>
       <p v-if="found.missing.length" class="muted">
-        “{{ visible(title) }}” has not these sections of <RouterLink :to="openNamed(level, 'template', found.template)">the {{ visible(found.template) }} template</RouterLink>.
+        “{{ visible(title) }}” lacks these sections of <RouterLink :to="openNamed(level, 'template', found.template)">the {{ visible(found.template) }} template</RouterLink>.
         Each goes where the template has it. The text that is there stays as it is.
       </p>
       <p v-else>Nothing is missing: “{{ visible(title) }}” has every section of <RouterLink :to="openNamed(level, 'template', found.template)">the {{ visible(found.template) }} template</RouterLink>.</p>

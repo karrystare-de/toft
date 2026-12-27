@@ -22,6 +22,8 @@ import { useKept } from '../../visits'
 import type { Bringing } from './bringing'
 import type { Keeper } from './keeper'
 import { placeKept, usePlace } from './places'
+import { type Seen, usePrinting } from './printing'
+import type { Document } from './shapes'
 
 const props = defineProps<{
   keeper: Keeper
@@ -32,6 +34,8 @@ const props = defineProps<{
   /** Whether it was just made: the cursor goes into it from wherever it is. */
   first: boolean
   heading?: string | null
+  /** What it is, for the paper that it is printed on. */
+  document?: Document | null
   /** Where its cursor was last, as the server says it; and whether it is today's log. */
   kept?: Cursor | null
   log?: boolean
@@ -138,6 +142,15 @@ function goTo(heading: string): void {
   tell('The document has no section of that name any more.', { hint: 'Its text says what it is called now, or that it is gone.' })
 }
 useKey(() => 'intoText', focus, { does: () => (box.value === document.activeElement ? '' : 'Into the text') })
+const seen: Seen = new Map()
+const { print } = usePrinting({
+  keeper: () => props.keeper, title: () => props.title, document: () => props.document, seen,
+  read: (by) => editor?.reading(by) ?? null,
+  isMeant() { // that of the page beside while the focus is there, else the page's own
+    const there = document.activeElement?.closest('.beside-page')?.querySelector('.editor')
+    return there ? there === box.value : !box.value?.closest('.beside-page')
+  },
+})
 usePartKeys({
   name: 'In the text', at: () => (open.value ? box.value : null), later: 'Alt+E goes into the text. F1 there shows its keys.',
   lines: () => [
@@ -154,7 +167,7 @@ usePartKeys({
     ['Go to a line', 'Ctrl+Alt+G'], ['Leave it; in a table press Esc first', 'Tab'],
   ],
 })
-defineExpose({ focus, goTo, todo: () => editor?.todo() ?? null })
+defineExpose({ focus, goTo, todo: () => editor?.todo() ?? null, print })
 </script>
 
 <template>
@@ -163,7 +176,7 @@ defineExpose({ focus, goTo, todo: () => editor?.todo() ?? null })
     <p v-else-if="!open" class="muted">Opening the text…</p>
     <div v-show="open" ref="box" class="editor" />
     <input ref="picker" type="file" multiple hidden tabindex="-1" aria-label="Files for the text" autocomplete="one-time-code" form="nowhere" @change="picked">
-    <InText v-if="open" :id="keeper.id" :level="keeper.level" :fixed="readOnly ? fixed ?? 'It is read-only here' : null" :sight="sight" :given="given" :draw="(known: Known) => editor?.draw(known)" @took="given = []" />
+    <InText v-if="open" :id="keeper.id" :level="keeper.level" :fixed="readOnly ? fixed ?? 'It is read-only here' : null" :sight="sight" :given="given" :draw="(known: Known) => editor?.draw(known)" :seen="seen" @took="given = []" />
     <p v-if="waiting.length" class="muted" role="status">{{ waiting.length === 1 ? '1 file waits' : `${waiting.length} files wait` }} for that, and then the text shows {{ waiting.length === 1 ? 'it' : 'them' }}.</p>
     <p v-if="open" class="muted small editor-foot">
       <template v-if="leftOut">{{ leftOut }} </template>

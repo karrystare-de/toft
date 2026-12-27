@@ -628,6 +628,22 @@ address for good, stop the console and delete `console.json`.
   last; in a tenant, what links to one of personal's is the tenant's own and personal's, and in
   personal only personal's. When something a text links to is renamed while its page is open, the
   page shows the new title in it, and says why; what you type meanwhile stays.
+- **What a document can do** comes only when you press for it: to open, read or save one makes and
+  runs nothing.
+  - *Add missing sections…* (**More**) lists the sections that the template of its kind has and the document
+    has not. Those you leave ticked go in where the template has them, and your text stays as it is.
+  - *A task of a checklist's line:* `Ctrl`+`Shift`+`.` with the cursor in it, or **More**, then **Make a task
+    of the line**. Its words are read as in the Tasks list (`Ask the DBA fri !high`), and a link to the
+    task goes behind them. One **Undo** takes back both.
+  - *A preset on a line of its own,* `![[preset:nightly]]`, is a card: what it calls, its last run at this
+    level, and **Run in acme…**. That opens its form, filled in; only **Run** there starts it.
+  - *Print or save as PDF* (**More**) opens the browser's print dialog with the document alone on the paper:
+    its title, kind, level and version, and all of its text, laid out to be read. Its pictures and diagrams are loaded
+    first. "Save as PDF" is one of the dialog's printers. The browser's own `Ctrl`+`P` prints it so too, also a day's
+    log and a document in the trash, but does not wait: a picture that was not loaded is there by its name
+    then, and the page says how many, and offers to print it again with them. HTML comments, such as a
+    template's hints, are not on the paper; a picture at another address is there as that address.
+  - *Copy link* (`Alt`+`C`) copies the address of its page.
 - **Library** (screen 12) lists the files you collect, and personal's beside them, with the documents
   that show each. Drop files anywhere on the page, paste one, or pick some (`Alt`+`N`): a form opens,
   filled in, which says what is here already, what is too large and which title is taken.

@@ -28,6 +28,7 @@ import { look, marked } from './look'
 import { slash } from './menu'
 import { picked, words } from './picked'
 import { preview } from './preview'
+import { type Pictures, readingOf } from './reading'
 import { sectionAt } from './sections'
 import { sheets } from './sheets'
 import { sql, writtenFor } from './sql'
@@ -56,6 +57,8 @@ export interface Editor {
   spot: () => Spot
   /** The line of a checklist, still to do, that the cursor is in; null when it is in none. */
   todo: () => Todo | null
+  /** All of the text as it is read on paper, with what the page draws in it. */
+  reading: (by: Pictures) => DocumentFragment
   /** What it leaves out for this text, as the page says it; null when nothing. */
   leftOut: () => string | null
   place: () => Place
@@ -231,6 +234,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
     arrive: () => { arrive(view) },
     spot: () => spotAt(view.state.doc, view.state.selection.main.head),
     todo: () => todoAt(view.state),
+    reading: (by) => readingOf(view, by, !!view.state.field(leftOut, false)),
     leftOut: () => view.state.field(leftOut, false) ?? null,
     place: () => ({
       cursor: view.state.selection.main.head,

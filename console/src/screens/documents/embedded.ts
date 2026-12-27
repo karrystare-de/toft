@@ -13,6 +13,7 @@ import { COLOURS, groupOf, signOf } from '../library/kinds'
 import { bareOf, briefly, inPlaceOf, type Shown } from '../library/shapes'
 import { line, link, type Open, part } from './parts'
 import { presetDrawn } from './preset'
+import type { Seen } from './printing'
 
 const RESTED = 200 // ms without another change of the links in sight
 const EVERY = 15_000
@@ -24,8 +25,10 @@ interface Page {
   /** The `![[links]]` in sight, each as it is written. */
   sight: () => string[]
   draw: (known: Known) => void
+  /** Where it keeps what they show, for the paper. */
+  seen: Seen
 }
-export function useEmbedded({ level, id, sight, draw }: Page): void {
+export function useEmbedded({ level, id, sight, draw, seen }: Page): void {
   const router = useRouter()
   const known = new Map<string, Drawn>()
   const links = shallowRef<string[]>([])
@@ -43,7 +46,10 @@ export function useEmbedded({ level, id, sight, draw }: Page): void {
     got({ shown }) {
       const said = Object.entries(shown)
       if (!said.length) return
-      for (const [link, one] of said) known.set(link, drawnAs(level(), link, one, (to) => void router.push(to)))
+      for (const [link, one] of said) {
+        known.set(link, drawnAs(level(), link, one, (to) => void router.push(to)))
+        seen.set(link, one)
+      }
       draw(new Map(known))
     },
     every: () => (links.value.length ? EVERY : null),

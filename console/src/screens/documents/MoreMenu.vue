@@ -19,7 +19,7 @@ const props = defineProps<{
   /** The line of a checklist that the cursor of the text is in. */
   todo: () => Todo | null
 }>()
-const emit = defineEmits<{ rename: []; sections: []; task: [todo: Todo]; copy: []; archive: []; trash: [] }>()
+const emit = defineEmits<{ rename: []; sections: []; task: [todo: Todo]; print: []; copy: []; archive: []; trash: [] }>()
 const open = ref(false)
 /** What it was as the menu opened: the text has the cursor still, but not the focus. */
 const line = shallowRef<Todo | null>(null)
@@ -48,10 +48,11 @@ defineExpose({ focus: () => button.value?.focus() })
   <div class="menu-place">
     <KeyButton ref="button" act="menu" :aria-expanded="open" @press="toggle">More</KeyButton>
     <!-- there while it is closed too: what is in it has its keys then -->
-    <div v-show="open" ref="menu" class="menu" role="group" aria-label="More actions">
+    <div v-show="open" ref="menu" class="menu of-document" role="group" aria-label="More actions">
       <KeyButton act="rename" :unavailable="fixed" @press="rename">Rename…</KeyButton>
       <KeyButton alike :unavailable="fixed" @press="pick(() => emit('sections'))">Add missing sections…</KeyButton>
       <KeyButton act="copyLink" @press="pick(() => emit('copy'))">Copy link</KeyButton>
+      <KeyButton alike @press="pick(() => emit('print'))">Print or save as PDF</KeyButton>
       <MakeTask :level="level" :about="{ id: document.id, what: document.kind === 'design' ? 'design' : 'document', name: document.title }" :keyless="document.kind === 'design'" :before="() => pick(() => undefined)" />
       <KeyButton alike :unavailable="fixed ?? making ?? (line ? null : 'The cursor is in no open line of a checklist')" @press="pick(() => { if (line) emit('task', line) })">Make a task of the line <KeyHint keys="Ctrl+Shift+." /></KeyButton>
       <RouterLink v-if="document.kind !== 'design'" :to="withQuery(pageIn(level, 'designs', 'new'), { from: document.id })">Make a design of it…</RouterLink>

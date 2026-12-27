@@ -7,7 +7,7 @@ import type { Day } from '../src/screens/daily/shapes'
 import type { Document } from '../src/screens/documents/shapes'
 import type { Task } from '../src/screens/tasks/tasks'
 import { artifactOf, REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, open, refused, settled, type ShownPage, START } from './page'
+import { type Answers, type Asked, close, focused, later, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 const { daily: DAILY } = REAL
 const AT = '/api/levels/acme'
@@ -533,4 +533,27 @@ it('tells Global only whether each level has started its log', async () => {
   expect(page.link('borealis').textContent).toContain('no log for today yet')
   expect(page.link('Personal').getAttribute('href')).toBe('/l/personal/daily')
   expect(page.shown).not.toContain('grants')
+})
+
+it('makes a task of a line of its checklist when its key says so, and takes both back', async () => {
+  const LINE = '- [ ] Ask the DBA'
+  const makes = ({ body }: Asked) => {
+    const { says } = body as { says: string }
+    const was = log.text
+    const has = (text: string) => { log = { ...log, text, edit: log.edit + 1, latest: log.latest + 1 } }
+    has(was.replace(says, `${says} [[task:Ask the DBA|task]]`))
+    return { ...REAL.in_text.task_made, task_title: 'Ask the DBA', due: null, ...undoneBy(() => { has(was); return {} }) }
+  }
+  const page = await show(DAILY.offered, { [`POST ${AT}/documents/${ID}/make_task`]: makes })
+  await type(page, LINE)
+  editor(page).dispatch({ selection: { anchor: editor(page).state.doc.length } })
+  expect(posted(page, 'make_task')).toEqual([])
+  editor(page).contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: '>', keyCode: 190, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
+  await settled()
+  expect(posted(page, 'make_task')).toEqual([{ line: 2, says: LINE }])
+  expect(textOf(page)).toBe(`## Plan\n${LINE} [[task:Ask the DBA|task]]`)
+  expect(page.text).toContain('Made the task “Ask the DBA” (docs.make_task).')
+  expect(page.text).not.toContain('was changed elsewhere')
+  await page.press('Alt+Z')
+  expect(textOf(page)).toBe(`## Plan\n${LINE}`)
 })

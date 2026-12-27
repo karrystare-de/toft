@@ -9847,6 +9847,18 @@ read or saved: each needs a press on that very thing.
 - **What can't run says why, in one line:** no preset of that name, archived, without its call, or of an operation
   that is no more. Personal's in a tenant is refused there already, with Use here on its page as the way to a
   copy, or with the tenant's own when it has one of that name.
+- **Paper has a layout of its own,** made anew from the tree that the editor reads the text by: headings,
+  lists, tables whose head comes again on each page, code with its long lines wrapped, and every word of the text. *(A,
+  taken. B: print the editor's own lines, which has only what is in sight, line numbers and a scroll bar.)* What goes in
+  is text and never HTML; a link leads to the web or to mail, with its address in words, and `[[Name]]` is its
+  words. HTML comments are left out, as they are said to nobody. *(A: print them as typed.)*
+- **It says what it is:** the title, unless the text begins with it, then the kind, its fields, the level, the version
+  ("and what was typed since", for a draft) and the day. The PDF gets the title as its name.
+- **More prints once the pictures and the diagrams are there,** 20 seconds at most; the page says that it
+  waits. **Ctrl+P is the browser's own** and nothing takes it: the page puts the same layout on that paper, with the
+  pictures that were loaded, and says after how many are there by name only, with "Print it again". *(A: take
+  Ctrl+P on this page. B, taken.)* It works for all that the editor shows: a design, a day's log, a document in the
+  trash, one of personal's. Of two side by side it is the one that has the focus.
 
 **Your own templates** *(calls, ticket 61)*:
 

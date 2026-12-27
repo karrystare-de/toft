@@ -944,6 +944,18 @@ describe('the sections of its template that it has not', () => {
   })
 })
 
+it('copies the address of its page, by its key and from the menu, whatever is typed in it', async () => {
+  const copied: string[] = []
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (text: string) => void copied.push(text) } })
+  const page = await open(`/l/acme/documents/${ID}`, served())
+  await vi.waitFor(async () => { await settled(); editor(page) }, { timeout: 5000 })
+  await page.press('Alt+C')
+  await page.press('Alt+U')
+  await page.click(page.button('Copy link'))
+  expect(copied).toEqual(Array.from({ length: 2 }, () => `${location.origin}/l/acme/documents/${ID}`))
+  expect(page.text).toContain('Copied the link to it.')
+})
+
 describe('a line of its checklist that becomes a task', () => {
   const TASK = `POST ${AT}/${ID}/make_task`
   const LIST = '## Steps\r\n\n- [ ] Ask the DBA fri\n- [x] Read it\nNo box\n'
