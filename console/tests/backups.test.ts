@@ -56,6 +56,20 @@ it('says how one ended that was started from another form, which is gone', async
 })
 
 describe('the backups of a level', () => {
+  it('says what of a backup is encrypted, and what can be read without the passphrase', async () => {
+    const page = await open(AT, listed([first]))
+    const said = page.text.replace(/\s+/g, ' ')
+    expect(said).toContain('Only the logins are encrypted, with a passphrase you choose: whoever can read the folder can read the rest.')
+    expect(said).toContain('toft keeps the passphrase nowhere: without it a restore brings back everything but the logins’ passwords and keys.')
+  })
+  it('says of one that lost a part, and of one dated later than now, that it does not count', async () => {
+    const page = await open(AT, listed([{ ...first, whole: false, gone: 'files.jsonl' }, { ...first, name: 'acme-x', ahead: true }]))
+    const [lost, ahead] = page.all('table.backups tbody tr')
+    expect(lost?.textContent).toContain('not whole any more')
+    expect(lost?.textContent).not.toContain('lacks')
+    expect(lost?.querySelector('.pill')?.getAttribute('title')).toBe('Gone from its folder: files.jsonl. It can’t be restored.')
+    expect(ahead?.textContent).toContain('dated later than now')
+  })
   it('shows each with when it was made, its size and what it holds, and where they go', async () => {
     const other = { ...first, name: 'acme-2026-12-20T0805-replaced', replaced: true, secrets: 3, files: 1234 }
     const page = await open(AT, listed([first, other, { ...first, name: 'acme-x', whole: false, left_out: 2, elsewhere: true }]))
@@ -273,9 +287,24 @@ describe('restoring one', () => {
       await later(500)
       expect(page.all('.form-box input[type=checkbox]')).toHaveLength(0)
     })
+    it('is the only way for one that lost its secrets alone', async () => {
+      const page = await open(AT, { ...answers(), ...listed([{ ...first, whole: false, gone: 'secrets.tftvault' }]) })
+      expect(page.the('table.backups .pill', '').getAttribute('title')).toBe(
+        'Gone from its folder: secrets.tftvault. It can only be restored without the logins’ passwords and keys.')
+      await page.click(page.the('table.backups button', 'Restore'))
+      await later(500)
+      expect(asked(page, 'backup.restore').map(({ params }) => params)).toEqual([{ name: first.name, without_secrets: true, dry_run: true }])
+      expect(plan(page)).toContain('need their secret set again: crm, mail')
+      expect(hidden(page)).toHaveLength(0)
+      await page.press('Ctrl+Enter')
+      await later(700)
+      await page.press('Enter')
+      await later(1000)
+      expect(asked(page, 'backup.restore').at(-1)?.params).toEqual({ name: first.name, without_secrets: true })
+    })
     it('says so on the page before anything is pressed', async () => {
       const page = await open(AT, listed())
-      expect(page.text).toContain('without it a backup is restored without the profiles’ passwords and keys')
+      expect(page.text).toContain('without it a restore brings back everything but the logins’ passwords and keys')
       expect(page.text).not.toMatch(/can’t be restored/)
     })
   })

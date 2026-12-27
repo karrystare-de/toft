@@ -29,8 +29,10 @@ LIST = "toft backup list"
 
 
 class Create(BackupHandler):
-    """Back up the level: its catalogs, its files and its secrets, encrypted with a passphrase.
+    """Back up the level: its catalogs, its files and its secrets. Only the secrets are encrypted.
 
+    The passphrase encrypts them, and toft keeps it nowhere. Whoever can read the backup's folder
+    can read the rest: the files, each query's SQL, and the hosts and users of the profiles.
     Its settings (the promote word list) are in it too. What toft or a project's own tools make
     again is skipped: runtimes (but for their runtime.toml), the package store, temp scopes,
     .venv, node_modules and __pycache__. What is in the trash is left out too."""
@@ -103,7 +105,8 @@ class List(BackupHandler):
     """List the level's backups, newest first: when each was made, its size and what it holds.
 
     One marked `replaced` is the level as it was before a restore. One that is not `whole` lacks
-    a file the backup could not copy."""
+    a file the backup could not copy (`left_out`), or its folder no more has all that was put into
+    it (`gone`). `ahead`: it is dated later than now, so a clock was wrong."""
 
     name = "backup.list"
     reads_only = True
@@ -120,9 +123,11 @@ class List(BackupHandler):
             "secrets": int,
             "whole": bool,
             "left_out": int,
+            "gone": str,
             "replaced": bool,
             "elsewhere": bool,
             "needs_passphrase": bool,
+            "ahead": bool,
         }
     }
 

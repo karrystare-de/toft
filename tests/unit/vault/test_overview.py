@@ -14,6 +14,7 @@ from toft.core.params import Params
 from toft.core.tenant import toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request, connector_schema_handler
 from toft.dispatch.profiles import NAMED_SHOWN, NamesProfile, Naming, Unread
+from toft.runs.latest import LatestRuns
 from toft.session import Session
 from toft.testing import MemorySecrets, add_profile, inline_session
 
@@ -117,6 +118,7 @@ def test_each_profile_is_told_with_its_settings_and_never_its_secret(s):
         "environment": "prod",
         "classification": "confidential",
         "settings": {"host": "db1"},
+        "lacks": [],
         "connector": {"greeting": "yo"},
         "secret": "set",
         "archived_at": None,
@@ -178,6 +180,36 @@ def test_what_is_known_of_a_secret(s):
         "old": "deleted",
         "old-without": "not_set",
     }
+
+
+def test_the_settings_that_a_platform_needs_and_a_profile_has_not():
+    with session() as s:
+        add_profile(s, "bare", "oracle")
+        add_profile(s, "half", "oracle", settings={"dsn": "db1/ORCL", "user": ""})
+        add_profile(s, "other_way", "oracle", settings={"host": "db1", "service": "ORCL"})
+        add_profile(s, "done", "postgres", settings={"host": "a", "database": "b", "user": "c"})
+        add_profile(s, "old", "oracle")
+        ok(s.dispatch("vault.archive", name="old"))
+        assert {name: one["lacks"] for name, one in overview(s).items()} == {
+            "bare": ["dsn", "user"],
+            "half": ["user"],
+            "other_way": [],  # what the form has under More stands in for the others
+            "done": [],
+            "old": [],
+        }
+
+
+def test_a_history_that_cant_be_read_is_not_said_to_have_no_test(s, monkeypatch):
+    add_profile(s, "erp", "echo", secret=SECRET)
+    s.dispatch("vault.test", name="erp")
+    assert read(s, "vault.overview")["tests_known"] is True
+
+    def broken(self, request):
+        raise HandlerError(ErrorCategory.CONFLICT, "BROKEN", "it can't be read", "Mend it.")
+
+    monkeypatch.setattr(LatestRuns, "on_handle", broken)
+    said = read(s, "vault.overview")
+    assert said["tests_known"] is False and said["profiles"][0]["last_test"] is None
 
 
 def test_a_secret_the_keyring_lost_is_known_from_the_last_test():

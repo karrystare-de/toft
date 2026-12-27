@@ -7,6 +7,7 @@ import { type Failure, failureOf, inLevel, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import { labelOf, notActive } from '../../levels'
 import { changed, tellNotDone } from '../../notices'
+import { askAgain } from '../../poll'
 import { visible } from '../../text'
 import { takenBack } from '../../undos'
 import { openIn } from '../artifacts/address'
@@ -54,6 +55,7 @@ async function take(to: string): Promise<Failure | null> {
   const back = takenBack(copy, undefined, async (undo) => {
     await undo() // it archives the copy
     emit('made')
+    askAgain() // the page may have closed what heard that, and goes on telling of the copy
     if (isShown()) await router.push(openIn(level, of)) // the copy's page has nothing to show now
   })
   changed(

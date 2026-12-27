@@ -28,6 +28,11 @@ cd ~/work
 A plain `toft` works in its own home, not in this folder: where a hint names a `toft` command,
 type `/path/to/toft/run.sh --` in place of `toft`. The page does it in what it tells a new owner.
 
+**Without a tenant yet**, every address shows the same page: **New tenant** (`Alt`+`N`) makes the first one,
+and your own level, Personal, with it. Its Today opens then. The command for a terminal stands beside the
+button; a tenant that is made there opens by itself, within half a minute. While `TOFT_TENANT` names one
+that is not there, the page says so.
+
 Run the scripts from your work folder: inside the checkout they are refused
 (`HOME_IN_CHECKOUT`). They set no `TOFT_TENANT`: with one set in your shell, a
 session of any other tenant is refused, in the console too.
@@ -189,6 +194,17 @@ address for good, stop the console and delete `console.json`.
 - **Today** (screen 1) is where the console opens: today's schedule, the tasks that are due or carried
   over, today's log, what runs and what failed, and beside them the Inbox, the pipelines to run again and
   the last backup. `toft today` prints the same.
+  - **Start here** stands over all of it in a tenant that is not set up yet: a profile (`Alt`+`P`), a lake
+    (`Alt`+`L`), what you bring from Personal (`Alt`+`G`) and the first backup. Each opens its form over the
+    day. A line is ticked when the thing is there, whoever made it, and not because you pressed something; it
+    says then what there is and what that still lacks (a profile that was never tested), and leads to its
+    screen. A lake whose folder is gone is not ticked, nor a backup that is not whole: the line says why. One
+    that can't be read says **not known**. What is missing has its command, whole, to copy: a terminal asks for
+    the names it needs. *From Personal* lists your queries, pipelines, presets and templates, and its search
+    finds those that are not listed too. Each has **Use here**: one copy, with one **Undo**. The card shows
+    while something is missing. When the last of the four comes, it says that the tenant is ready for work, or
+    what is still to do. **Dismiss** (`Alt`+`W`) puts it away, which **Undo** takes back. Later the tenant's page, under Tenants and settings,
+    has **Show it again** (`Alt`+`S`). Personal and an archived tenant have no such card.
   - *A part that is not known says so* in its own place, and the line under the title names the tasks,
     failures or jobs that are not known. "Nothing" is said only when that was the answer. What stood there
     before stays, with the time it was so. A part of which only some could be read says that there may be
@@ -452,7 +468,8 @@ address for good, stop the console and delete `console.json`.
   archive one that is finished, or bring it back: each is a run in that tenant's own history, and
   **Undo** takes back an archive. It asks before it archives, and says how many runs still go and how
   many jobs have ended and wait to be collected: they wait until the tenant is back. A new tenant gets
-  the lowest free number and the first free colour, which its form says beforehand. **Colour** gives a
+  the lowest free number and the first free colour, which its form says beforehand, and its Today opens with
+  what to do first (**Start here**). **Colour** gives a
   tenant another one, archived or not: the arrows and `Enter` pick it. One that another tenant has is
   swapped with it in one step, and **Undo** swaps them back, unless either colour
   changed hands again since. The
@@ -460,7 +477,9 @@ address for good, stop the console and delete `console.json`.
   The list says when each was **last active**: when something was last done in it, whoever did it. A
   tenant's page says it too, and what the tenant **holds**, which comes a moment later, as counting the
   files reads every folder of it. Both are the numbers of `toft tenant overview` ([tenants](../tenants/README.md)).
-  A tenant's page has its **promote word list**, in the tenant's own level only: any other level has
+  A tenant's page says whether **Start here** stands on its Today and how much of it is there, never what,
+  and shows it again when you put it away.
+  It has the tenant's **promote word list**, in the tenant's own level only: any other level has
   how many words there are. When another page or a terminal changed the list while you typed, nothing
   is saved until you say whether to bring that into yours. Global shows the same and changes nothing.
 - **Global schedule and metrics** (screen 34, `Alt`+`0`) has personal and every tenant side by side, the
@@ -1080,7 +1099,8 @@ address for good, stop the console and delete `console.json`.
   its fix in words. A doctor that takes over 15 s shows as running, and the others go on. It never
   runs by itself. What the last look found stands beside the screen in the navigation.
 - **Backups** lists the level's backups with their size and what they hold, and says where they
-  go and how many are kept. **Back up now** (`Alt`+`B`), **Restore…** and **Prune…**
+  go and how many are kept. Only the logins in one are encrypted: whoever can read the folder can read
+  the rest. One whose folder lost a part says **not whole any more**. **Back up now** (`Alt`+`B`), **Restore…** and **Prune…**
   each show first what they would do; the form below has the passphrase, which goes to that call
   and is kept nowhere. When a backup's passphrase is lost, tick `without_secrets` in the restore's form: the
   passphrase goes away, and the plan above names the profiles that go on with the secret this
@@ -1517,6 +1537,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET /api/levels/LEVEL/promote`, `…/promote/count` | `tenant.promote_kinds`, and `artifacts.find` and `artifacts.counts` of those: what the owner wrote; `tenant.settings` for how many words the scan has |
 | `GET …/promote/before` | `runs.list`, `runs.show` and `artifacts.named`: the last 20 copies that were made |
 | `POST …/promote/scan`, `…/promote/copy` | `tenant.promote`, started beside the page: a dry run with the copies' texts; confirmed |
+| `GET …/use/theirs` | `artifacts.find` of personal's queries, pipelines, presets and templates, 200 of each at most (`more`; with `words`, of those that have them in their name or type), each with the copy of it that is here (`artifacts.copies`). No run |
 | `POST …/use/look`, `…/use` | `tenant.use_here` of something of personal's (`of`: `personal:ID`), under the name `to`: a dry run; the copy. A name that is taken is refused with a free one |
 | `GET …/made-from/ID` | `tenant.made_from`: what of personal's an artifact was copied from, and whether that changed since |
 | `GET …/promote/calls/ID`, `POST …/promote/calls/ID/left` | How that call goes, and what it found or made: its answer once; the page goes before it came |
@@ -1534,6 +1555,8 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/artifacts`, `…/artifacts/counts` | `artifacts.find`, `artifacts.counts` |
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
 | `GET …/today/PART` | `day.show` of one part: `tasks`, `log`, `running`, `failures`, `inbox`, `pipelines` or `backup`. Each is answered beside the level's session, so that one which waits holds up no other. No run |
+| `GET …/today/start`, `…/today/start/counts` | `day.show` of the part `start`, a tenant's first things, with whether the card was dismissed (`put_away`, which the level keeps as it keeps how its screens were left: `artifacts.screen`); how many of them are there, lack something or can't be told, and never what, for the tenant's page. Both are `apart`, as they look into folders. No run |
+| `POST …/today/start` | `artifacts.keep_screen`: the card is `put_away`, or shows again. No run |
 | `GET …/today/counts` | How many of each, for Global; null for what is not known. No run |
 | `POST …/today/visit` | `day.visit`: when the failures that the reader saw were read (`at`). No run |
 | `POST …/today/tick`, `…/today/seen` | `day.tick`, with the `line`, its `day`, its `key` and the task that it `closes`; `day.seen`, with the `runs` that stood there |

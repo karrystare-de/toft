@@ -37,6 +37,7 @@ from toft.console.transfers import SENT
 from toft.console.yeses import Yeses
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
+from toft.dispatch import Outcome
 from toft.dispatch.jobs import LOG_FILE
 from toft.runtimes.catalog import RuntimeCatalog
 from toft.session import Session, TenantCommands
@@ -49,8 +50,11 @@ from toft.testing import (
     add_profile,
     inline_session,
     make_tenants,
+    ok,
 )
+from toft.vault import portable
 from toft.vault.configs import VaultConfig
+from toft.vault.handlers import Test as ProfileTest
 from toft_day.show import PARTS
 
 from ..runtimes.conftest import STORE, FakeStorage
@@ -2118,6 +2122,62 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
     return moment(said)
 
 
+def start_of(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """What is said of the first things of a tenant ("Start here"): of a new one, of one that has
+    all but its backup, and once that is there; once its profile was tested (`ready`), and with the
+    folder of its lake gone; how much of it once it is dismissed; and what it can pick from
+    personal, also when that can't be read."""
+    at = "/api/levels/mill"
+
+    def start() -> Any:
+        return browser.get(f"{at}/today/start").json()
+
+    with monkeypatch.context() as patch:
+        noon = datetime(2026, 12, 22, 12).astimezone(UTC)
+        patch.setattr("toft_day.clock.now", lambda: noon)
+        patch.delenv("TOFT_BACKUP_DIR")  # a folder that nobody chose is made with the first backup
+        patch.setattr("toft_backup.configs.DEFAULT_DIR", str(tmp_path))
+        patch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick key
+        with TenantCommands() as commands:
+            commands.dispatch("tenant.create", name="mill").raise_for_error()
+        said = {"empty": start()}
+        with inline_session("personal") as mine:
+            for name in ("calendar_year", "holidays", "public_days"):
+                ok(mine.dispatch("query.save", name=name, sql="SELECT 1", engine="sqlite"))
+        with inline_session("mill", vault=VaultConfig(secret_store=MemorySecrets())) as s:
+            settings = {"host": "db", "service_name": "erp"}
+            add_profile(s, "erp", "oracle", environment="dev", settings=settings)
+            lake = ok(s.dispatch("storage.create", scope="sales", kind="lake"))
+            for name in ("holidays", "public_days", "calendar_year"):
+                ok(s.dispatch("tenant.use_here", name=f"personal:{name}"))
+            said["some"] = start()
+            said["dismissed"] = browser.post(f"{at}/today/start", {"put_away": True}).json()
+            said["counts"] = browser.get(f"{at}/today/start/counts").json()
+            browser.post(f"{at}/today/start", {"put_away": False})
+            ok(s.dispatch("backup.create", passphrase="a passphrase"))
+            said["all"] = start()
+            patch.setattr(ProfileTest, "on_handle", lambda self, request: Outcome())
+            ok(s.dispatch("vault.edit", name="erp", secret="not a real one"))
+            ok(s.dispatch("vault.test", name="erp"))
+            said["ready"] = start()
+            folder = Path(ok(s.dispatch("storage.path", scope="sales")).report["path"])
+            folder.rename(tmp_path / "moved")
+            said["lake_gone"] = start()
+        for name in ("all", "ready", "lake_gone"):
+            for line in said[name]["start"]["lines"]:  # what a catalog takes differs by SQLite
+                line["size"] = line["size"] and "214.0 MiB"
+        said["theirs"] = browser.get(f"{at}/use/theirs").json()
+        with closing(
+            sqlite3.connect(toft_home() / "tenants/personal/catalogs/artifacts.sqlite")
+        ) as con:
+            (version,) = con.execute("PRAGMA user_version").fetchone()
+            con.execute("PRAGMA user_version = 1")
+            said["theirs_unread"] = browser.get(f"{at}/use/theirs").json()
+            con.execute(f"PRAGMA user_version = {version}")
+        said["lake"] = {key: lake.report[key] for key in ("name", "kind")}
+    return said
+
+
 def week_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """What is said of a week, that of Tuesday 22 December 2026, in a tenant of its own: before
     there is anything, and with something of each kind; of the week before it; what planning and
@@ -2402,6 +2462,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "review": review_of(),
                 "today": today_of(browser, start_job, monkeypatch),
                 "weekly": week_of(browser, monkeypatch),
+                "start_here": start_of(browser, tmp_path / "mill", monkeypatch),
             }
         )
 

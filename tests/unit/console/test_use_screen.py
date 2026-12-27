@@ -3,12 +3,16 @@ of the original, all of it over real sessions."""
 
 from __future__ import annotations
 
+import shutil
+import sqlite3
 import time
 from collections.abc import Iterator
+from contextlib import closing
 from typing import Any
 
 import pytest
 
+from toft.core.tenant import toft_home
 from toft.testing import inline_session, ok
 
 from ..tenants.test_history import runs
@@ -47,6 +51,63 @@ def look(browser: Any, id_: str, **more: Any) -> Any:
 
 def copy(browser: Any, id_: str, **more: Any) -> Any:
     return browser.post(f"{ACME}/use", {"of": f"personal:{id_}", **more})
+
+
+def test_a_tenant_is_told_what_it_can_pick_from_personal_and_what_it_has_of_that(browser, theirs):
+    here = lambda: said(browser.get(f"{ACME}/use/theirs"))  # noqa: E731
+    orders, fetch = (
+        {"id": f"personal:{theirs[name]}", "type": type_, "name": f"personal:{name}", "copy": None}
+        for name, type_ in (("orders", "query"), ("fetch", "preset"))
+    )
+    assert (here()["theirs"], here()["more"]) == ([orders, fetch], False)  # and no document
+    for name in ("mine", "again"):
+        made = said(copy(browser, theirs["orders"], to=name))
+    before = runs("acme")
+    assert here()["theirs"] == [orders | {"copy": {"id": made["id"], "name": "again"}}, fetch]
+    assert runs("acme") == before  # looking is no run
+
+
+def test_only_so_many_of_each_type_are_listed_and_it_says_so(browser, theirs, monkeypatch):
+    monkeypatch.setattr("toft.console.screens.use.SHOWN", 1)
+    with inline_session("personal") as s:
+        ok(s.dispatch("query.save", name="rates", sql="SELECT 1", engine="sqlite"))
+    listed = said(browser.get(f"{ACME}/use/theirs"))
+    assert [one["name"] for one in listed["theirs"]] == ["personal:orders", "personal:fetch"]
+    assert listed["more"] is True
+
+
+def test_what_is_not_listed_is_found_by_its_words(browser, theirs, monkeypatch):
+    """A list that is cut says nothing of the rest: the server looks through all of it."""
+    monkeypatch.setattr("toft.console.screens.use.SHOWN", 1)
+    with inline_session("personal") as s:
+        for name in ("rates", "rates-old", "zones"):
+            ok(s.dispatch("query.save", name=name, sql="SELECT 1", engine="sqlite"))
+
+    def found(words: str) -> tuple[list[str], bool]:
+        listed = said(browser.get(f"{ACME}/use/theirs?words={words}"))
+        return [one["name"] for one in listed["theirs"]], listed["more"]
+
+    assert found("ZON") == (["personal:zones"], False)
+    assert found("query%20zones") == (["personal:zones"], False)  # its type is a word of it too
+    assert found("preset") == (["personal:fetch"], False)
+    assert found("rates") == (["personal:rates"], True)
+    assert found("nothing") == ([], False)
+
+
+@pytest.mark.parametrize(
+    ("breaks", "code"), [("older", "CATALOG_OUTDATED"), ("gone", "LEVEL_MISSING")]
+)
+def test_a_personal_that_can_t_be_read_is_not_said_to_have_nothing(browser, theirs, breaks, code):
+    root = toft_home() / "tenants" / "personal"
+    if breaks == "gone":
+        shutil.rmtree(root)
+    else:
+        with closing(sqlite3.connect(root / "catalogs" / "artifacts.sqlite")) as con, con:
+            con.execute("PRAGMA user_version = 1")
+    listed = said(browser.get(f"{ACME}/use/theirs"))
+    assert listed["theirs"] == []
+    (why,) = listed["warnings"]
+    assert why["code"] == code and why["hint"]
 
 
 def test_a_look_says_what_a_copy_would_be_and_makes_none(browser, theirs):

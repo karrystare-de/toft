@@ -225,8 +225,8 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
   },
   tenants: { at: 'tenants', answers: { '/api/tenants': REAL.tenants } },
   'tenants/:name': {
-    at: 'tenants/acme?new=yes',
-    answers: { '/api/tenants': REAL.tenants, '/api/levels/acme/settings': REAL.settings.set },
+    at: 'tenants/acme',
+    answers: { '/api/tenants': REAL.tenants, '/api/levels/acme/settings': REAL.settings.set, '/api/levels/acme/today/start/counts': REAL.start_here.counts },
   },
   storage: { at: 'storage', typed: { text: 's' }, answers: { [`${STORAGE}/scopes`]: many } },
   'storage/usage': { at: 'storage/usage', answers: { [`${STORAGE}/scopes`]: REAL.storage.scopes } },

@@ -108,6 +108,8 @@ const NOTHING: Record<string, object> = {
   '/storage/trash': { trash: [], more: false, counts: { all: 0, past: 0, kept: 0 }, entries: 0, bytes: 0, past: 0, trash_days: 7 },
   '/storage/used': { scopes: 0, bytes: 0, left: 0 },
   ...Object.fromEntries(Object.entries(FREE).map(([part, says]) => [`/today/${part}`, { ...A_DAY, [part]: says }])),
+  '/today/start/counts': { shows: false, there: 4, total: 4, put_away: false, not_known: 0 },
+  '/today/start': { ...A_DAY, start: { shows: false, there: 4, total: 4, lines: [], put_away: false } }, // its first things are there: tests/start.test.ts
   '/today/counts': { due: 0, late: 0, running: 0, failures: 0, waiting: 0 },
   ...Object.fromEntries(Object.entries(NO_WORK).map(([part, says]) => [`/review/this/${part}`, { ...A_WEEK, [part]: says }])),
   '/review/counts': { finished: false, done: 0, to_decide: 0, written: 0, failed: 0, still: 0 },

@@ -34,7 +34,12 @@ const asked = shallowRef<{ operation: string; title: string; does: string; fille
 const ACTS = { create: 'Back up now', restore: 'Restore', prune: 'Prune', delete: 'Delete' }
 const ready = ref(false)
 /** The optional params that a restore of `backup` is asked for. */
-const askedOf = (backup: Backup): string[] => [...(backup.needs_passphrase ? ['without_secrets'] : []), ...(backup.whole ? [] : ['incomplete'])]
+const askedOf = (backup: Backup): string[] => [...(backup.needs_passphrase ? ['without_secrets'] : []), ...(backup.left_out ? ['incomplete'] : [])]
+/** Whether nothing but its secrets is gone from its folder: a restore can leave those out. */
+const lostSecrets = (backup: Backup): boolean => backup.gone === 'secrets.tftvault'
+const filledOf = (backup: Backup): Values => ({ name: backup.name, ...(lostSecrets(backup) ? { without_secrets: 'yes' } : {}) })
+const goneOf = (backup: Backup): string =>
+  `Gone from its folder: ${visible(backup.gone ?? '')}. ${lostSecrets(backup) ? 'It can only be restored without the logins’ passwords and keys' : 'It can’t be restored'}.`
 /** What of the form changes what the plan says: whether the secrets come back. */
 const planned = ({ without_secrets: without }: Record<string, unknown>) => (without ? { without_secrets: true } : {})
 /** `shown`: the optional params that this one is asked for. */
@@ -69,8 +74,9 @@ const said = (operation: string) => (report: Record<string, unknown>): string =>
     <div class="row">
       <p v-if="found" class="grow">
         Backups of <b>{{ name }}</b> go to <code>{{ visible(found.dir) }}</code>; prune keeps the last {{ found.keep_last }}.
-        Each holds the level’s catalogs, its scopes’ files and its vault secrets, encrypted with a passphrase you choose. toft keeps
-        the passphrase nowhere: without it a backup is restored without the profiles’ passwords and keys.
+        Each holds the level’s catalogs, its files and its logins. Only the logins are encrypted, with a passphrase you choose:
+        whoever can read the folder can read the rest. toft keeps the passphrase nowhere: without it a restore brings back
+        everything but the logins’ passwords and keys.
       </p>
       <p v-else class="grow muted">Asking for the backups of {{ name }}…</p>
       <KeyButton alike :unavailable="cannot" @press="ask('prune', `Prune backups of ${name}`)">Prune…</KeyButton>
@@ -86,10 +92,12 @@ const said = (operation: string) => (report: Record<string, unknown>): string =>
           <tr v-for="backup in rows" :key="backup.name" :data-row="backup.name">
             <td>
               <span class="mono">{{ visible(backup.name) }}</span>
-              <div v-if="backup.replaced || backup.elsewhere || !backup.whole" class="under">
+              <div v-if="backup.replaced || backup.elsewhere || backup.ahead || !backup.whole" class="under">
                 <span v-if="backup.replaced" class="pill" title="The level as it was before a restore. Prune never deletes it.">replaced by a restore</span>
                 <span v-if="backup.elsewhere" class="pill" title="Made in another TOFT_HOME, or on another machine. Prune never deletes it.">made elsewhere</span>
-                <span v-if="!backup.whole" class="pill is-partial" title="A file could not be copied, or a job’s files were not in place yet: the run that made it says which.">lacks {{ backup.left_out }}</span>
+                <span v-if="backup.ahead" class="pill" title="A clock was wrong. Prune never deletes it, and doctor does not count it.">dated later than now</span>
+                <span v-if="backup.gone" class="pill is-partial" :title="goneOf(backup)">not whole any more</span>
+                <span v-if="backup.left_out" class="pill is-partial" title="A file could not be copied, or a job’s files were not in place yet: the run that made it says which.">lacks {{ backup.left_out }}</span>
               </div>
             </td>
             <td class="muted"><TimeOf :at="backup.made_at" /></td>
@@ -97,7 +105,7 @@ const said = (operation: string) => (report: Record<string, unknown>): string =>
             <td class="muted small">{{ holdsOf(backup) }}</td>
             <td>
               <div v-if="!notActive(level)" class="row ends">
-                <KeyButton alike small :unavailable="going" @press="ask('restore', `Restore ${visible(backup.name)}?`, { name: backup.name }, askedOf(backup))">Restore… <span class="hidden">{{ visible(backup.name) }}</span></KeyButton>
+                <KeyButton alike small :unavailable="going" @press="ask('restore', `Restore ${visible(backup.name)}?`, filledOf(backup), askedOf(backup))">Restore… <span class="hidden">{{ visible(backup.name) }}</span></KeyButton>
                 <KeyButton v-if="backup.replaced || backup.elsewhere" alike small look="danger" :unavailable="going" @press="ask('delete', `Delete ${visible(backup.name)}?`, { name: backup.name })">Delete… <span class="hidden">{{ visible(backup.name) }}</span></KeyButton>
               </div>
             </td>

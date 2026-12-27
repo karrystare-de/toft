@@ -65,6 +65,10 @@ acme active False True
 The first tenant also made `personal`, marked as the personal level. `acme` is current: it is
 the only employer tenant.
 
+What a new tenant wants first is a profile, a lake, what you bring from Personal, and a backup.
+`toft --tenant acme today start` says which of them are there, and the command of each that is not; in the
+console the card **Start here** does, on the Today that opens once the tenant is made.
+
 ## The commands
 
 | Operation | Tier | What it does |

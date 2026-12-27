@@ -26,6 +26,7 @@ from toft.sessions.catalog import JobRecord
 from toft.storage import MODULE as STORAGE
 from toft.testing import add_profile
 from toft.vault import portable
+from toft_day import show as day
 
 from .conftest import job_starter, watched
 
@@ -34,6 +35,7 @@ from .conftest import job_starter, watched
 # a task, {query} a query, {run} a run that ended, {job} one that runs
 CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.away": {"type": "task"},
+    "artifacts.copies": {},
     "artifacts.counts": {"level": "all", "tags": ["star"]},
     "artifacts.find": {"text": "raw", "status": "all", "level": "all", "wide": True},
     "artifacts.get": {"id": "{artifact}"},
@@ -70,7 +72,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "dataset.show": {"table": "sales.orders"},
     "dataset.tables": {},
     "dataset.whereabouts": {"id": "{artifact}"},
-    "day.show": {"wide": True},
+    "day.show": {"wide": True, "parts": [*day.PARTS, *day.NAMED]},
     "day.undoable": {},
     "day.week": {"wide": True},
     "db.connector_schema": {"platform": "oracle"},

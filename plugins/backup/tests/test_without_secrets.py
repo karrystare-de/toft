@@ -187,8 +187,12 @@ def test_a_locked_keyring_stops_nothing(filled, name, secrets, monkeypatch):
     assert works(filled, "erp")
 
 
-def test_secrets_that_are_damaged_in_the_backup_stop_nothing(filled, name):
-    (place() / name / "secrets.tftvault").write_bytes(b"nonsense")
+@pytest.mark.parametrize("gone", [False, True])
+def test_secrets_that_are_damaged_in_the_backup_stop_nothing(filled, name, gone):
+    file = place() / name / "secrets.tftvault"
+    file.write_bytes(b"nonsense")
+    if gone:
+        file.unlink()
     assert WAY in failed(restore(filled, name), "BACKUP_DAMAGED").hint
     ok(without(filled, name))
 

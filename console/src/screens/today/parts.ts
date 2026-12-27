@@ -43,12 +43,15 @@ export interface PartOf<N extends string, Is, A extends Told = Told> {
 }
 export type Part<N extends Name> = PartOf<N, Parts[N], Answer<N>>
 
-/** The part `name` of what `path` answers for, kept as `kept` for who comes back to the page. */
+/** The part `name` of what `path` answers for, kept as `kept` for who comes back to the page. `soon`: when it
+ * is asked again at the latest while it failed or lacks something. */
 export function usePart<N extends string, Is, A extends Told & { [name in N]?: Is }>(
-  name: N, path: string, kept: string, usual: () => number, got: (answer: A) => void = () => undefined,
+  name: N, path: string, kept: string, usual: (part: { is: Is | null }) => number, got: (answer: A) => void = () => undefined,
+  soon: (part: { is: Is | null }) => number = () => NOT_KNOWN,
 ): PartOf<N, Is, A> {
   const isWhole = () => !said.value?.not_whole?.includes(name)
-  const every = () => (failure.value || !isWhole() ? Math.min(usual(), NOT_KNOWN) : usual())
+  const is = (): Is | null => said.value?.[name] ?? null
+  const every = () => (failure.value || !isWhole() ? Math.min(usual({ is: is() }), soon({ is: is() })) : usual({ is: is() }))
   const said = shallowRef<A | null>(null)
   useKept(kept, said)
   const old = ref(false)
@@ -82,7 +85,7 @@ export function usePart<N extends string, Is, A extends Told & { [name in N]?: I
   })
   return reactive({
     name, failure, warnings, now,
-    get is() { return said.value?.[name] ?? null },
+    get is() { return is() },
     get told() { return said.value },
     get at() { return said.value?.at ?? null },
     get day() { return said.value?.day ?? null },

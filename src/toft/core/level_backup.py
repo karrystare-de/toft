@@ -294,11 +294,18 @@ def _catalog(value: Any) -> CatalogCopy:
 
 @dataclass(frozen=True)
 class Backup:
-    """A backup there is: its name, its folder, and what its manifest says."""
+    """A backup there is: its name, its folder, and what its manifest says. `gone`: what that names
+    and the folder has no more, by path; its files are looked for one by one only by a restore."""
 
     name: str
     folder: Path
     manifest: Manifest
+    gone: tuple[str, ...] = ()
+
+    @property
+    def whole(self) -> bool:
+        """Whether it has all of its level, as far as a look at its folder tells."""
+        return self.manifest.whole and not self.gone
 
 
 @dataclass(frozen=True)
@@ -410,7 +417,7 @@ class Level:
                 unreadable.append(Unreadable(folder.name, exc))
                 continue
             if manifest.level == self.name:
-                backups.append(Backup(folder.name, folder, manifest))
+                backups.append(Backup(folder.name, folder, manifest, _gone(folder, manifest)))
         backups.sort(key=lambda b: (b.manifest.made_at, b.name), reverse=True)
         return backups, unreadable
 
@@ -438,7 +445,7 @@ class Level:
                 "was made of",
                 "Run it at that level: --tenant NAME, or no tenant for personal.",
             )
-        return Backup(name, folder, manifest)
+        return Backup(name, folder, manifest, _gone(folder, manifest))
 
     def has(self, name: str) -> bool:
         """Whether a backup of this name is there, good or not."""
@@ -485,8 +492,8 @@ class Level:
             if b not in mine
         ]
         keep, old = mine[:keep_last], mine[keep_last:]
-        if not any(b.manifest.whole for b in keep):
-            whole = next((b for b in old if b.manifest.whole), None)
+        if not any(b.whole for b in keep):
+            whole = next((b for b in old if b.whole), None)
             if whole is not None:
                 keep.append(whole)
                 old.remove(whole)
@@ -969,6 +976,29 @@ def _read_manifest(folder: Path) -> Manifest:
     if len(data) > MANIFEST_MAX:
         raise _unreadable()
     return Manifest.parsed(data)
+
+
+def _gone(folder: Path, manifest: Manifest) -> tuple[str, ...]:
+    """What `manifest` names and the backup in `folder` has no more, by path: its catalogs, its
+    list of files, the folder they are in, its settings and its secrets. Two folders are listed and
+    no file is opened, so it costs next to nothing; one that can't be listed is told of by none."""
+    try:
+        held = {entry.name for entry in os.scandir(long_form(folder))}
+        named = {
+            SETTINGS: True,
+            SECRETS: manifest.secrets_sha256 is not None,
+            LISTING: manifest.listing_sha256 is not None,
+            FILES: manifest.files > 0,
+            CATALOGS: bool(manifest.catalogs),
+        }
+        gone = [name for name, is_named in named.items() if is_named and name not in held]
+        if CATALOGS in held:
+            there = {entry.name for entry in os.scandir(long_form(folder / CATALOGS))}
+            names = (f"{one.name}.sqlite" for one in manifest.catalogs)
+            gone += [f"{CATALOGS}/{name}" for name in names if name not in there]
+    except OSError:
+        return ()
+    return tuple(gone)
 
 
 def _size(path: Path) -> int:
