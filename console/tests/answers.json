@@ -19291,6 +19291,29 @@
         }
       ],
       "warnings": []
+    },
+    "names": {
+      "left": 0,
+      "lost": 0,
+      "over": 0,
+      "mark": "1.2.3",
+      "tables": [
+        {
+          "lake": "yard",
+          "name": "moves",
+          "columns": [
+            [
+              "id",
+              "int64"
+            ],
+            [
+              "moved_at",
+              "timestamp[us, tz=UTC]"
+            ]
+          ]
+        }
+      ],
+      "warnings": []
     }
   },
   "elsewhere": {

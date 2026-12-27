@@ -119,6 +119,9 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
 - `scripts/gen_plugin_readmes.py` rewrites each plugin's README above its notes markers from
   the plugin's files; `--check` names each README that is out of date and changes nothing.
 - `ruff format` also formats the Python blocks in Markdown files such as this one.
+- A test that stands still for three minutes is ended, with where each of its threads was. A
+  parallel run names it (`worker 'gw1' crashed while running …`) and goes on with the others; a
+  run without `-n` ends there. A stop in `pdb` has no limit.
 - pytest refuses a marker the project hasn't declared. The markers are `integration` (needs a
   disposable database or an installed driver), `e2e` (builds a real runtime, or starts a real
   JupyterLab on 127.0.0.1: `tests/e2e/`), the engine markers `oracle`, `postgres`, `sftp` and `ews`,

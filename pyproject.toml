@@ -117,6 +117,10 @@ packages = ["src/toft"]
 [tool.pytest.ini_options]
 testpaths = ["tests", "plugins"]
 addopts = "-ra --strict-markers --import-mode=importlib"
+# A test that stands still is ended after three minutes, which none needs, with where each thread
+# was: a parallel run names it and goes on, instead of standing still until CI takes its runner.
+faulthandler_timeout = 180
+faulthandler_exit_on_timeout = true
 markers = [
     "integration: needs a disposable database or an installed driver (not run in default CI)",
     "e2e: runs something real end to end: a runtime (builds a virtual environment), JupyterLab",

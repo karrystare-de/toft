@@ -453,11 +453,36 @@ def test_a_log_too_long_to_look_through_leaves_the_rest_unsaid(lakes, monkeypatc
 # -- the names that the console writes ---------------------------------------------------------
 
 
+CONSOLE_WORDS = Path(__file__).parents[3] / "console" / "src" / "editor" / "sqlwords.ts"
+
+
+def console_words(what: str) -> list[str]:
+    """DuckDB's `words`, `functions` or `reserved` in the page, with every engine's."""
+    text = CONSOLE_WORDS.read_text("utf-8")
+    parts = [text.split(at)[1] for at in ("const EVERY = {", "  duckdb: {")]
+    said = [part.split(f"{what}: `")[1].split("`")[0] for part in parts[what == "reserved" :]]
+    return " ".join(said).replace(",", " ").split()
+
+
+def test_what_the_console_offers_for_the_lakes_is_duckdb_s():
+    """A word that DuckDB has no more would be offered for a statement that can't run."""
+    with duckdb.connect() as con:
+        known = {
+            name
+            for (name,) in con.execute(
+                "SELECT keyword_name FROM duckdb_keywords() "
+                "UNION SELECT function_name FROM duckdb_functions() "
+                "UNION SELECT type_name FROM duckdb_types()"
+            ).fetchall()
+        }
+    offered = {*console_words("words"), *console_words("functions")}
+    assert len(offered) > 90 and offered - known == set()
+
+
 def test_the_console_quotes_every_word_that_duckdb_takes_for_no_alias():
     """A page writes `sales.orders` without quotes where that is a name. A word that DuckDB came to
     reserve since would make its first statement one that can't be read."""
-    page = Path(__file__).parents[3] / "console" / "src" / "screens" / "lakes" / "statement.ts"
-    quoted = set(page.read_text("utf-8").split("new Set(`")[1].split("`")[0].split())
+    quoted = {*console_words("reserved")}
     with duckdb.connect() as con:
         words = [
             word for (word,) in con.execute("SELECT keyword_name FROM duckdb_keywords()").fetchall()
@@ -465,6 +490,6 @@ def test_the_console_quotes_every_word_that_duckdb_takes_for_no_alias():
         for word in words:
             read = con.execute("SELECT json_serialize_sql(?)", [f'SELECT * FROM {word}."t@3"'])
             if json.loads(read.fetchone()[0])["error"]:
-                assert word in quoted, f"add `{word}` to TAKEN in {page.name}"
+                assert word in quoted, f"add `{word}` to {CONSOLE_WORDS.name}"
             after = con.execute("SELECT json_serialize_sql(?)", [f'SELECT * FROM "a".{word}'])
             assert not json.loads(after.fetchone()[0])["error"], word
