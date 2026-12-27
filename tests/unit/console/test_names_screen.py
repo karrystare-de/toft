@@ -231,6 +231,22 @@ def test_a_load_that_came_too_late_says_that_newer_names_are_kept(page, monkeypa
     assert told(page)["state"] == "none"
 
 
+def test_columns_that_could_not_be_read_are_no_failure_of_the_day_and_a_load_is(page, shop):
+    """The list in the box has said it, of a table that nobody asked for with a button."""
+
+    def failures() -> list[str]:
+        today = page.get("/api/levels/acme/today/failures").json()["failures"]
+        return [one["operation"] for one in today["runs"]]
+
+    orders = number(loaded(page), "orders")
+    shop.unlink()
+    assert over(page, post(page, "columns", table=orders))["status"] == "failed"
+    assert runs("db.load_columns") == ["dev"]  # it is in Runs
+    assert failures() == []
+    assert over(page, post(page, "load"))["status"] == "failed"
+    assert failures() == [LOAD]
+
+
 @pytest.mark.parametrize("name", ["files", "nobody", "@last", "own"])
 def test_what_is_no_profile_of_a_database_here_has_no_names(page, name):
     for reply in (

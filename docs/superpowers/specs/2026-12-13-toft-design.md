@@ -6138,14 +6138,30 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
   - **What is kept:** the schema, the name and the kind of each table and view; names and types of the columns
     of those that were asked about; when. Not kept: a row, a comment, a default, a key, a size, a setting of
     the profile. Where the login's own schema is called what its user is, as on Oracle, it is kept as "its
-    own" with no name. 100,000 tables at most, the login's own first, and the answer says when there are more.
+    own" with no name. On PostgreSQL a schema that is called as the login is, but is not the current one, is
+    kept by its name, as any schema *(accepted)*. 100,000 tables at most, the login's own first, and the
+    answer says when there are more. A name that can't be typed (with a line break in it, say) is left out,
+    and how many were is said, of tables and of the columns of one.
+  - **Synonyms and foreign tables are not among them** *(a wish)*. Many logins of an employer's Oracle are given
+    synonyms instead of tables. `db.list` has them, but a synonym may stand for a package as well, and what it
+    stands for is one more question to the server. PostgreSQL's foreign tables are in `db.list` neither.
   - **A name may be a secret itself** (a customer's, a project's). So no name is in a param, a report, an
     error, a log or run history: a table is asked about by its number, and a load says how many it read. What
     is forgotten or replaced is overwritten in the file.
   - **Whose names they are now.** The list has a digest of the profile's id, its platform and its settings. One
     that points to another server, database or login since is said to be `elsewhere`, and gives no name. A new
-    secret, a test of the profile, its environment and its classification change nothing of it. A profile that
-    is edited while its names are read gets none of them.
+    secret, a test of the profile, its environment and its classification change nothing of it.
+  - **A load that comes too late keeps nothing** *(call)*, ends well and says why (`NAMES_NOT_KEPT`): another one
+    that was planned later has kept its names, the profile points somewhere else by now, it was archived, or
+    the names were forgotten meanwhile. Two loads may overtake each other, from a terminal and a page or as
+    the profile is edited between them, and the last one to end is not the one with the newer names. So the job is
+    told which list there was as it was planned, and main compares, in the transaction that writes. The profile
+    is read just before that transaction, as a dispatch within one is refused. A load that began before any
+    names were kept knows of no list, so a forget meanwhile is nothing it could miss: it keeps its own.
+    Columns are kept only when their table has none newer.
+  - **Main takes nothing of the worker's file that it could not give again:** a name of half a letter, a number
+    that SQLite has no place for, a file that ends before its end. Those are `NAMES_NOT_WHOLE`, and the old
+    names stay.
   - **Columns are read when they are asked for,** one table at a time and once. Rejected: all of them with the
     load. 20,000 tables of 40 columns are 800,000 rows of a server's own catalog, and the owner writes a
     statement about three of them.
@@ -9477,6 +9493,17 @@ of the Scratch page and of a query's page, for the profile that is picked there.
 - **Forget them is one press** *(call)*, with no question and no Undo: a load has them again. The approved board
   had a menu "Names…" with both, and an Undo; two buttons say the same in one press less.
 - **The key is Alt+K** *(call)*. The board had Alt+L, which discards the edit on a query's page.
+- **A question is of the profile it was asked about.** When another profile is picked, a question that stands
+  goes, and one that is on its way is not asked: a yes to one never counts for another. What an answer does as it
+  comes is always for the profile that was asked about, whichever shows then.
+- **A cancel says so.** From the press on the line says "It is being cancelled…", as a worker may take 20 s to
+  stop, and no second press is taken. Then a notice says that it was cancelled and what is offered now, also in
+  another tab and after a reload. It is no failure. A screen reader hears that the names are read and how many
+  they were, and not each number on the way.
+- **The focus goes on.** When "Forget them" goes with the names, the button that loads them has it.
+- **Each first dot is a run in Runs** *(accepted)*, `db.load_columns`, as it asks a server something. Runs have no
+  mark for what a page asks by itself, and this adds none. One that failed is none of
+  Today's failures nor of the week's, as the list in the box has said it. A load that failed is.
 - **The first dot behind a table reads its columns.** The list opens at once and says "Reading the columns of
   orders…", and has them as they come. A dot tries once: after a failure the list says why, and Ctrl+Space
   there tries again. Nothing else reads columns: not a name that is typed, not a table in a FROM. So where one of
@@ -9486,6 +9513,14 @@ of the Scratch page and of a query's page, for the profile that is picked there.
   with their schema. Quotes stand only where the engine needs them: Oracle reads a plain name in capitals and
   PostgreSQL in small letters, so `"Orders"` and `orders` are two tables there, and a dot offers the columns of
   the one that the statement names. In SQLite they are one.
+  - What stands before a dot is read in the same way: `Sales.` is `sales`, and `"Sales".` is `Sales`. When no
+    schema is called so but for its case, its tables are offered with it (`"Sales".orders`), and taking one
+    writes the word before the dot anew *(call)*. Rejected: to offer nothing and say why, as the reader would then
+    type what the page knows.
+  - The name of the login's own schema on Oracle is not kept, so a schema that is written and is not among the
+    names is taken for that one: `toft_reader.orders o` has its columns behind `o.`.
+- **Nothing is there yet:** Ctrl+Space behind a dot says "The names of erp are not loaded. Alt+K loads them". A
+  dot alone says nothing.
 - **Production is asked about first,** for a load and for columns.
   - A dot is no question *(call)*: it comes in the middle of a word. The list says "Ctrl+Space asks before it
     reads the columns", and that opens the question. Rejected: to ask at the dot, as the next letters would answer

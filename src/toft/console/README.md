@@ -865,11 +865,13 @@ address for good, stop the console and delete `console.json`.
     profile its tables and views too, once you loaded their names.
   - **Load the names** (`Alt`+`K`), under the box, reads the names of the tables and views that the profile's
     login sees, once. The line then says how many there are and when they were read. Press it again after
-    something new was made: until the new names are all there, the old ones are offered, and **Cancel** leaves
-    them as they were. The columns of a table are read at your first dot behind it (`o.`), once: the list says
+    something new was made: until the new names are all there, the old ones are offered, and **Cancel**
+    (`Alt`+`C`) leaves them as they were; it may take a few seconds. The columns of a table are read at your first dot behind it (`o.`), once: the list says
     "Reading the columns of orders…" and has them a moment later. Nothing is read that you did not ask for.
+    Synonyms of Oracle and foreign tables of PostgreSQL are not among the names.
   - **The login's own tables** are offered by their name (`ORDERS`), the others with their schema
-    (`SALES.ORDERS`), and in quotes only where the database needs them.
+    (`SALES.ORDERS`), and in quotes only where the database needs them. Behind `sales.` you are offered
+    `"Sales".orders` when that is the only schema called so, and taking it writes both words.
   - **Production asks first,** before its names are loaded and before the columns of a table are read. A dot
     alone never reads production: the list says so, and `Ctrl`+`Space` there asks. On the Scratch page your
     yes is the one for its runs, for 30 minutes. On a query's page it is for names alone: each run still asks.

@@ -21,8 +21,8 @@ Plugin `toft-db` (import `toft_db`), module `db`.
 | `db.fetch_many` | runtime | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
 | `db.fetch_one` | runtime | S0 | Fetch the first row as a one-row table, then close the source. |
 | `db.forget_names` | main | S1 | Forget the names that are kept of a profile's tables and columns. |
-| `db.keep_columns` | main | S1 | Keep the columns a job read of one table. A list that is gone since keeps none. |
-| `db.keep_names` | main | S1 | Put the names a job read in the place of the profile's old ones. |
+| `db.keep_columns` | main | S1 | Keep the columns a job read of one table, unless it came too late. |
+| `db.keep_names` | main | S1 | Put the names a job read in the place of the profile's old ones, unless it came too late. |
 | `db.list` | runtime | S0 | List the objects at a profile's source: each one's schema, name and type. |
 | `db.load_columns` | runtime | S1 | Read the names and types of one table's columns, and keep them with the profile's names. |
 | `db.load_names` | runtime | S1 | Read the names of a profile's tables and views once, and keep them for the editor. |
@@ -80,7 +80,12 @@ Plugin `toft-db` (import `toft_db`), module `db`.
     no setting of the profile. Backups have them. Personal keeps none, and no copy and no promote takes them.
   - Nothing is read by itself, so a table that was made since is not there until you load the names again. A
     load that you stop, or that fails, leaves the names from before. At most 100,000 tables are kept, the
-    login's own first.
+    login's own first. A name that can't be typed, such as one with a line break, is left out, and the load
+    says how many were.
+  - Of two loads at once the newer names are kept, whichever ends last. A load keeps nothing, and says so,
+    when newer names came, when they were forgotten or when the profile points somewhere else since it began.
+  - Synonyms (Oracle) and foreign tables (PostgreSQL) are not among them. `toft db list erp` shows an Oracle
+    login its synonyms.
   - A profile that points to another server, database or login since has names that are no longer right: they
     are not shown, and `toft db names erp` says so. A new password or a test of the profile changes nothing.
   - `toft db forget-names erp` drops them. `toft db doctor` finds the names of a profile that is gone, and

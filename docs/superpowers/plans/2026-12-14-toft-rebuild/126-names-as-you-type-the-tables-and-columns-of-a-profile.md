@@ -36,3 +36,6 @@ step.
 - 2026-12-28, as it was built: the key is Alt+K, as Alt+L discards the edit on a query's page; "Forget them"
   is a button beside "Load them again" and no menu; a dot on production reads nothing and says that
   Ctrl+Space asks. The reasons stand in the design, "The names of a profile's tables".
+- 2026-12-28, after its review: a question goes with the profile it was asked about; of two loads the one that was
+  planned later is kept; a cancelled load is no failure. A wish that is left: the synonyms of Oracle and the
+  foreign tables of PostgreSQL are not among the names.
