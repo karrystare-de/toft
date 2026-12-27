@@ -12,7 +12,7 @@ from toft.core import level_backup, level_swap
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Handler
 from toft.session import Session
-from toft.testing import act_before
+from toft.testing import act_before, folder_link
 
 from .conftest import SECRET, back_up, failed, level, ok, restore, session, tree
 
@@ -95,6 +95,23 @@ def test_a_restore_that_fails_on_its_way_leaves_no_folder_behind(filled, name, g
         failed(restore(s, name), "LEVEL_IN_USE")
         assert not level().exists()
     monkeypatch.undo()
+
+
+def test_a_restore_is_refused_where_a_link_to_a_disk_that_is_not_there_stands(
+    filled, name, gone, tmp_path
+):
+    """The level would be made where the link leads, and hidden there once the disk is back."""
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    folder_link(level(), disk)
+    disk.rmdir()
+    with command(filled) as s:
+        for dry_run in (True, False):
+            error = failed(restore(s, name, dry_run=dry_run), "TENANT_FOLDER_BLOCKED")
+            assert str(level()) in str(error.hint)
+        assert os.path.lexists(level()) and not disk.exists()
+        level().rename(tmp_path / "link")
+        ok(restore(s, name))
 
 
 def test_while_it_runs_the_level_is_as_gone_as_before(filled, name, gone, monkeypatch):

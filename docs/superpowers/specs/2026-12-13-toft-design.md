@@ -8059,7 +8059,9 @@ whatever ends it.
   swap. So one that is killed leaves the level as missing as it was, and one that fails takes the folder
   away again. There are no secrets to set aside. What is set aside are the settings, from the tenant
   list, and `files/` when `catalogs/` alone was gone. No history is there as it begins, so its run is
-  written once it is back.
+  written once it is back. Where a link to a disk that is not there stands in the folder's
+  place, the restore is `TENANT_FOLDER_BLOCKED`: it would make the level where the link leads, and the
+  disk would hide it once it is back.
 - **The restore's own run** began in the history it replaces, so `carry_over` hands over the
   running runs of this very process (by its pid and its start: a pid is used again), and the
   restore ends in the new history. When today's history can't be read, that one run is in

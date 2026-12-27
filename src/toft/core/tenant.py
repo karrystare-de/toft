@@ -199,8 +199,8 @@ def level_missing(level: TenantContext) -> HandlerError:
         ErrorCategory.NOT_FOUND,
         MISSING,
         f"the {what} of {level.name} is not in TOFT_HOME",
-        f"Put it back where it was: {place}. If it is lost, restore a backup: toft --tenant "
-        f"{level.name} backup list shows them.",
+        f"Put it back where it was, or connect its disk: {place}. If it is lost, restore a backup: "
+        f"toft --tenant {level.name} backup list shows them.",
     )
 
 

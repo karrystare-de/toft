@@ -82,6 +82,7 @@ class Restore(BackupHandler):
         found = holders(self.context, request)
         if found and not p.dry_run:
             raise in_use(found)
+        level.refuse_blocked()
         level.room_to_restore(backup)
         report = self.report(backup, level, dry_run=p.dry_run)
         if p.dry_run or passphrase is None:

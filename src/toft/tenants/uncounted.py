@@ -14,8 +14,8 @@ LEFT_OUT = "ENTRIES_LEFT_OUT"
 _DOCTOR = "toft --tenant {level} doctor"
 # What helps, by the reason. A level that is not there refuses its own commands, so none is named.
 _WAYS = {
-    "LEVEL_MISSING": "Put its folder back where it was, or restore a backup of it: toft tenant "
-    "show {level} says where it goes, and how.",
+    "LEVEL_MISSING": "Put its folder back where it was, connect its disk, or restore a backup of "
+    "it: toft tenant show {level} says where it goes, and how.",
     "LEVEL_BEING_RESTORED": "Look again when the restore has ended. One that was cut short, the "
     f"next command there ends: {_DOCTOR}",
     "CATALOG_TOO_NEW": "A newer toft wrote it: upgrade toft to read it.",

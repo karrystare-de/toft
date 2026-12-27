@@ -5,6 +5,7 @@ anew, as that would be an empty level told as if the work in it had never been."
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,7 @@ from toft.core.errors import HandlerError
 from toft.core.level_swap import JOURNAL, RESTORE, State
 from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session
-from toft.testing import failed, make_tenants, ok, run_cli
+from toft.testing import failed, folder_link, make_tenants, ok, run_cli
 
 type Cli = Callable[..., tuple[int, str, str]]
 
@@ -98,6 +99,44 @@ def test_an_open_session_is_refused_from_the_moment_the_folder_goes(tmp_path):
         assert not catalogs.exists()
         (tmp_path / "away").rename(catalogs)
         assert ok(s.dispatch("work.list")).report["total"] == 1  # it goes on once it is back
+
+
+@pytest.mark.parametrize(
+    "gone",
+    [
+        "catalogs",
+        pytest.param(
+            "",
+            marks=pytest.mark.skipif(
+                sys.platform == "win32", reason="Windows keeps a folder with an open file in it"
+            ),
+        ),
+    ],
+)
+def test_a_session_that_closes_after_the_folder_went_makes_nothing_anew(tmp_path, gone):
+    make_tenants("acme")
+    with Session("acme") as s:
+        ok(s.dispatch("work.add", line="Call the bank"))
+        close_kept()
+        (level() / gone).rename(tmp_path / "away")
+        failed(s.dispatch("work.list"), "LEVEL_MISSING")
+    assert not (level() / gone).exists()
+
+
+def test_a_folder_that_leads_to_a_disk_that_is_not_there_is_missing(tmp_path, cli):
+    make_tenants("acme")
+    disk = tmp_path / "disk"
+    level().rename(disk)
+    folder_link(level(), disk)
+    code, _, _ = cli("--tenant", "acme", "work", "add", "Call the bank")
+    assert code == 0
+    close_kept()
+    disk.rename(tmp_path / "unplugged")
+    code, out, _ = cli("--tenant", "acme", "work", "list", "--json")
+    (error,) = json.loads(out)["errors"]
+    assert code != 0 and error["code"] == "LEVEL_MISSING"
+    assert "disk" in error["hint"] and says_where(error["hint"])
+    assert not disk.exists()
 
 
 # -- what still works, and names it ----------------------------------------------------------------

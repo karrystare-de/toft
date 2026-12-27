@@ -522,11 +522,12 @@ to a tenant: every tenant may read it. A personal session reaches no tenant's fo
 A tenant that toft lists and whose folder is not under `TOFT_HOME/tenants` any more (it was moved, a sync
 took it away, its disk is not there) is **missing, not empty**. Every call in it is refused with
 `LEVEL_MISSING`, in a terminal, a script, a notebook and the console, and toft makes no new folder in its
-place. Put the folder back where it was, and all goes on. The hint says where that is, and so do
+place. Put the folder back where it was, or connect its disk, and all goes on. The hint says where that is, and so do
 `toft tenant list`, `toft tenant show NAME` and `toft --tenant NAME doctor`, which still work.
 
 If the folder is lost, restore a backup, in a terminal: `toft --tenant NAME backup list`, then
-`toft --tenant NAME backup restore BACKUP`. That makes the folder again.
+`toft --tenant NAME backup restore BACKUP`. That makes the folder again. Where a link to a disk that is
+lost still stands, move it aside first (`TENANT_FOLDER_BLOCKED`): toft never takes your link away.
 
 It is the same when only the `catalogs` folder in it is gone. toft makes that folder with the tenant, so
 without it the tenant has lost what it knows of its files. The hint says then where that one goes. A new
@@ -543,7 +544,7 @@ When personal is missing, the lists of your other tenants leave out what is pers
 | `INVALID_PARAMS` | A display name over 200 characters, or with a line break or a character that does not show. | Pass a shorter one, or none. |
 | `TENANT_NAME_RESERVED` | `tenant.create personal`. | Pick another name. |
 | `TENANT_EXISTS` | The name is taken. | `toft tenant show NAME`, or another name. |
-| `TENANT_FOLDER_BLOCKED` | A link or a file is where one of the tenant's folders goes. | Move it aside, then create the tenant again. |
+| `TENANT_FOLDER_BLOCKED` | A link or a file is where one of the tenant's folders goes. | Move it aside, then create the tenant again, or restore it again. |
 | `TENANT_NOT_FOUND` | No tenant has that name. | The closest name and every tenant, or `toft tenant create NAME`. |
 | `PERSONAL_NOT_ARCHIVABLE` | `tenant.archive personal`. | Personal is never archived. |
 | `PERSONAL_HAS_ITS_COLOUR` | `tenant.set_colour personal`. | Change an employer tenant's colour. |
