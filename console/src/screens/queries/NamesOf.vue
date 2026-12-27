@@ -30,7 +30,11 @@ const name = computed(() => visible(props.of.name))
 const fixed = computed(() => notActive(props.level))
 const has = computed(() => kept.value?.state === 'kept' || kept.value?.state === 'elsewhere')
 const acting = computed(() => (!loading.value ? 'loadNames' : props.keyless ? undefined : 'stopReading'))
-const cannot = computed(() => (loading.value ? going.value?.run_id : !starting.value) ? loading.value ? null : fixed.value : 'It is being started')
+/** Why the button takes no press now. */
+const cannot = computed(() => {
+  if (loading.value ? !going.value?.run_id : starting.value) return 'It is being started'
+  return loading.value ? null : fixed.value
+})
 /** A yes to the names alone, which no other place of the page tells of. */
 const openUntil = computed(() => (props.runs || !props.of.production ? null : props.yeses.until(props.of.name)))
 const until = useUntil(() => question.value?.holds ?? null)
