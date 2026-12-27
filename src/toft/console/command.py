@@ -38,8 +38,8 @@ the same port at each start, and only a browser that was let in by its link. Whi
 taken it answers on another, and says so. Each link works once, and the terminal shows a fresh one
 when it was used. --tenant picks the level it opens at; the switcher in its page has every other.
 Its page is light or dark as the computer is, or as you pick at the foot of the menu. Ctrl-C stops
-it and closes its sessions; the jobs and the JupyterLab it started go on. A tab that was open goes on once
-you opened the link of the next start. More: src/toft/console/README.md.
+it and closes its sessions; the jobs and the JupyterLab it started go on. A tab that was open goes
+on once you opened the link of the next start. More: src/toft/console/README.md.
 """
 OPENED = "It is open in your browser. Ctrl-C stops it."
 IF_CLOSED = (
