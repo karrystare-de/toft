@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { matchesOf, placeOf } from '../src/found'
 import cases from './found.json'
+import pairs from './foundpairs.json'
 
 type Said = string | (string | [string, number])[]
 interface Case { what: string; typed: string; text: Said; snippet: string | null; line: number | null; letters: string | null }
@@ -21,9 +22,30 @@ describe('the place of a match', () => {
   })
 })
 
+it('is the server’s in random texts too, with letters that others part otherwise', () => {
+  type Pair = [text: string, typed: string, snippet: string | null, at: number | null, count: number]
+  let earlier = 0
+  for (const [text, typed, snippet, at, count] of pairs as unknown as Pair[]) {
+    const matches = matchesOf(text, typed)
+    const shown = JSON.stringify([text, typed])
+    expect(matches.map(({ from, to }) => to > from), shown).toEqual(Array.from({ length: count }, () => true))
+    if (snippet === null || at === null) continue
+    const nth = placeOf(text, matches, snippet)
+    const letters = nth === null ? Infinity : [...text.slice(0, matches[nth]?.from).normalize('NFC')].length
+    expect(letters, shown).toBeLessThanOrEqual(at)
+    if (letters < at) earlier += 1 // another place has the very same line: the first of them is as good
+  }
+  expect(earlier).toBeLessThan(5)
+})
+
 it('is a word from its start: what only ends so, or has it in its middle, is not found', () => {
   const text = 'Reorder the preorders. Orders, an order-by and the_orders.'
   expect(matchesOf(text, 'order').map(({ from, to }) => text.slice(from, to))).toEqual(['Orders', 'order', 'orders'])
+})
+
+it('is a long word too, though it is typed with marks of their own characters', () => {
+  const word = 'ệ'.repeat(100)
+  expect(matchesOf(`see ${word} there`, word.normalize('NFD'))).toEqual([{ from: 4, to: 104, word: 0 }])
 })
 
 describe('in a text that changed since', () => {

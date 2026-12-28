@@ -37,6 +37,18 @@ describe('what is lit', () => {
     const { view, there } = lighted('One.\r\n\r\nTwo.\r\nThe orders.\r\n', 'orders', 'One. Two. The **orders**. ')
     expect([there, lit(view), view.state.sliceDoc(view.state.selection.main.head)]).toEqual([true, ['orders'], 'orders.\n'])
   })
+  it('is the current one only where the cursor is before it, not behind', () => {
+    const { view } = lighted('The orders, and orders.\n', 'orders', null)
+    const current = () => [...view.dom.querySelectorAll('.cm-lit-now')].length
+    view.dispatch({ selection: { anchor: 4 } })
+    expect(current()).toBe(1)
+    view.dispatch({ selection: { anchor: 10 } })
+    expect([current(), heard.at(-1)]).toEqual([0, { count: 2, at: null }])
+  })
+  it('is none that has no letter: a text shows all the same', () => {
+    const { view } = lighted('Step 1\ufe0f\u20e3: load the harbour.\n', 'step 1', null)
+    expect(lit(view)).toEqual(['Step', '1\ufe0f\u20e3'])
+  })
   it('is lit in a text that is read-only too', () => {
     expect(lit(lighted(TEXT, 'years', null, { readOnly: true }).view)).toEqual(['years'])
   })
@@ -89,6 +101,25 @@ describe('while somebody types', () => {
     view.dispatch({ changes: { from: 29, insert: 'X' }, userEvent: 'input.type' }) // or|ders
     expect([lit(view), heard.at(-1)?.count]).toEqual([['Orders', 'orders'], 2])
     view.dispatch({ changes: { from: 0, to: 2 }, userEvent: 'delete' })
+    expect(lit(view)).toEqual(['orders'])
+  })
+  it('is lit again where a line was taken out and comes back', () => {
+    const { view } = lighted(TEXT, 'orders', null)
+    view.dispatch({ selection: { anchor: 20 } })
+    pressIn(view, 'Ctrl+Shift+K')
+    expect([lit(view), heard.at(-1)?.count]).toEqual([['Orders', 'orders'], 2])
+    pressIn(view, 'Ctrl+Z')
+    expect([lit(view), heard.at(-1)?.count]).toEqual([['Orders', 'orders', 'orders'], 3])
+    pressIn(view, 'Ctrl+Y')
+    expect(lit(view)).toEqual(['Orders', 'orders'])
+  })
+  it('is looked for anew in a text that somebody else wrote', () => {
+    const { view } = lighted('The orders.\n', 'orders', null)
+    editorNow()?.show('Now the orders, a new line of somebody else.\nAnd orders.\n')
+    expect([lit(view), heard.at(-1)]).toEqual([['orders', 'orders'], { count: 2, at: null }])
+    editorNow()?.show('Nothing.\n')
+    expect([lit(view), heard.at(-1)]).toEqual([[], { count: 0, at: null }]) // and the bar stays, until Esc
+    editorNow()?.show('The orders.\n')
     expect(lit(view)).toEqual(['orders'])
   })
   it('stays where another text shows all but a line of it', () => {

@@ -15,13 +15,14 @@ import { openWhenLoaded } from '../../editor/load'
 import type { Spot as Cursor } from '../../editor/starts'
 import { NO_TODO, type Todo } from '../../editor/ticks'
 import { useKey, usePartKeys } from '../../keys'
-import { INTO_TEXT, isTextAwaited, meant, noText, sinceLetter, toText } from '../../letters'
+import { INTO_TEXT, isTextAwaited, lastKey, meant, noText, sinceLetter, toText } from '../../letters'
 import { lazily } from '../../lazy'
 import { stepOf } from '../../looking'
 import { MOMENT } from '../../moment'
 import { attempt, tell } from '../../notices'
 import { going } from '../../shell/going'
 import { type Sought, soughtIn } from '../../sought'
+import { forgetFound } from '../../tabs'
 import { visible } from '../../text'
 import { useTextFind } from '../../textfind'
 import { useKept } from '../../visits'
@@ -99,33 +100,47 @@ const lit = shallowRef<Lit | null>(null)
 /** The words, and whether the line that was found is there; null once they are put out. */
 const by = shallowRef<{ text: string; isThere: boolean } | null>()
 useKept('found', by)
-const asked = by.value === undefined ? soughtIn(stepOf(router), props.keeper.id) : null
+let asked = by.value === undefined ? soughtIn(stepOf(router), props.keeper.id) : null
 function goToFound({ text, snippet }: Sought): void {
   if (!editor) return
   by.value = { text, isThere: editor.light(text, snippet) }
   staysInSight()
 }
+function putOut(): void {
+  by.value = null
+  forgetFound(router)
+}
 /** What still comes over the text (the bar, a design's sections) pushes it down: for a moment the page
- * goes along, until its reader goes on or takes hold of the page. */
-let coming: ResizeObserver | undefined
+ * goes along, until its reader goes on, takes hold of the page or looks at something else. */
+let stays: () => void = () => undefined
 function staysInSight(): void {
   const [page, at] = [box.value?.closest('.page'), editor?.place().cursor]
-  coming?.disconnect()
+  stays()
   if (!page) return
-  const until = performance.now() + 2000
-  const its = coming = new ResizeObserver(() => {
-    if (performance.now() > until || editor?.place().cursor !== at) its.disconnect()
-    else editor?.inSight()
+  const began = performance.now()
+  const its = new ResizeObserver(() => {
+    if (editor?.place().cursor === at && lastKey() < began) editor?.inSight()
+    else stays()
   })
+  const holds = new AbortController()
+  const end = window.setTimeout(() => { stays() }, 2000)
+  stays = () => {
+    its.disconnect()
+    holds.abort()
+    window.clearTimeout(end)
+  }
   its.observe(page)
-  for (const hold of ['wheel', 'pointerdown']) window.addEventListener(hold, () => { its.disconnect() }, { once: true, passive: true })
+  const { signal } = holds
+  for (const hold of ['wheel', 'pointerdown']) window.addEventListener(hold, () => { stays() }, { passive: true, signal })
+  window.document.addEventListener('visibilitychange', () => { stays() }, { signal })
 }
-onBeforeUnmount(() => coming?.disconnect())
+onBeforeUnmount(() => { stays() })
 onBeforeUnmount(router.afterEach(async (to, from, failed) => {
   if (failed || to.path !== from.path) return
   await nextTick() // the step it is at now has its own (`useKept`)
   const again = soughtIn(stepOf(router), props.keeper.id) // Ctrl+K found it anew
-  if (!again || !editor) return
+  if (!again) return
+  if (!editor) return void (asked = again) // its text is still on its way
   goToFound(again)
   editor.arrive()
 }))
@@ -135,10 +150,10 @@ useKey(() => 'find', find, { does: () => 'Find in the text', enabled: () => !fai
 /** Whether the reader asked for the text: with its key, or with what made it or opened it at a place. */
 let isAsked = false
 onMounted(async () => {
-  if (asked) toText()
   isAsked = props.first || !!props.heading || isTextAwaited('intoText')
-  // else it takes the cursor by itself, unless another field was asked for, as with F2
-  const comes = isAsked || (!props.readOnly && isAtStart() && ![...INTO_TEXT, 'find' as const].some(isTextAwaited))
+  // else it takes the cursor by itself, at what was found in one that is read-only too, unless another field was
+  // asked for, as with F2, or its reader went on meanwhile
+  const comes = isAsked || ((!props.readOnly || !!asked) && isAtStart() && ![...INTO_TEXT, 'find' as const].some(isTextAwaited))
   if (!comes && !isTextAwaited('find')) noText()
   try {
     editor = await openWhenLoaded(() => box.value && {
@@ -146,7 +161,7 @@ onMounted(async () => {
       place: place.value ?? undefined, start: { kept: placeKept(props.keeper.level, props.keeper.id, props.kept), log: props.log }, moved, typed() { props.keeper.typed(); leftOut.value = editor?.leftOut() ?? null },
       untaken: props.keeper.missed, follow: (target) => emit('follow', target), naming: namingFor(props.keeper.level, props.keeper.id),
       peeks: { look: lookingFor(props.keeper.level, props.keeper.id), none: noLook, shows: (is) => { peeks.value = is } },
-      lit(now) { lit.value = now; if (!now) by.value = null }, pageFinds: true,
+      lit(now) { lit.value = now; if (!now) putOut() }, pageFinds: true,
       sees: (links) => { sight.value = links },
       takes: (brought, spot, how) => { given.value = [...given.value, { ...brought, spot, how }] },
       asks(spot) { askedFor = spot; picker.value?.click() },
@@ -155,7 +170,7 @@ onMounted(async () => {
   } catch (error) {
     failure.value = failureOf(error)
   }
-  if (!editor) return noText()
+  if (!editor) return isTextAwaited('intoText') || isTextAwaited('find') ? meant() : noText() // it never comes
   const { text, show } = editor
   props.keeper.attach({ text, show: (other) => { show(other); leftOut.value = editor?.leftOut() ?? null } })
   leftOut.value = editor.leftOut()
@@ -246,8 +261,8 @@ defineExpose({ focus, goTo, goToSpot, swap, todo: () => editor?.todo() ?? null, 
     <p v-if="waiting.length" class="muted" role="status">{{ waiting.length === 1 ? '1 file waits' : `${waiting.length} files wait` }} for that, and then the text shows {{ waiting.length === 1 ? 'it' : 'them' }}.</p>
     <p v-if="open" class="muted small editor-foot">
       <template v-if="leftOut">{{ leftOut }} </template>
-      <template v-if="readOnly">Read-only here. Ctrl+F finds in the text, letter for letter, Ctrl+Enter opens the [[link]] the cursor is in, and Ctrl+Shift+Enter shows what it leads to, as the pointer on it does.</template>
-      <template v-else>Markdown, / puts in what you pick, and [[ links to anything by its name. Tab leaves the text (in a table press Esc first), Alt+E goes to it, and F1 shows its keys. Ctrl+F finds and replaces, letter for letter; what a search found is lit as that search finds it, in any case and without marks. Ctrl+Enter opens the [[link]] the cursor is in, and Ctrl+Shift+Enter shows what it leads to, as the pointer on it does. Paste or drop a file, and the text shows it.</template>
+      <template v-if="readOnly">Read-only here. Ctrl+F finds in the text what you type there with its marks, also in the middle of a word, in any case until you tick “match case”. Ctrl+Enter opens the [[link]] the cursor is in, and Ctrl+Shift+Enter shows what it leads to, as the pointer on it does.</template>
+      <template v-else>Markdown, / puts in what you pick, and [[ links to anything by its name. Tab leaves the text (in a table press Esc first), Alt+E goes to it, and F1 shows its keys. Ctrl+F finds and replaces what you type there with its marks, also in the middle of a word, in any case until you tick “match case”; what a search found is lit as that search finds it, from the start of a word, without marks too. Ctrl+Enter opens the [[link]] the cursor is in, and Ctrl+Shift+Enter shows what it leads to, as the pointer on it does. Paste or drop a file, and the text shows it.</template>
     </p>
   </section>
 </template>

@@ -56,14 +56,42 @@ describe('what stands there', () => {
   it('is not looked for by a single letter, nor by signs alone', async () => {
     const page = await home()
     await type(page, 'o')
+    expect(page.text).toContain('What stands in a text is looked for from two letters on')
     await type(page, '- …')
     expect([page.all('.in-texts').length, page.of('/documents/texts').length]).toEqual([0, 0])
+    await type(page, 'or')
+    expect(page.text).not.toContain('from two letters on')
   })
   it('is nothing in the trash, and the page says why', async () => {
     const page = await home({}, '?status=trashed')
     await type(page, 'orders')
     expect(page.of('/documents/texts')).toEqual([])
     expect(page.text).toContain('What stands in a text is not looked for in the trash')
+  })
+  it('is asked for again while it shows, and stops where a list does', async () => {
+    const page = await home({ [`${AT}/documents/texts`]: { documents: [text('A')], more: true } })
+    await type(page, 'orders')
+    const asked = () => page.of('/documents/texts').map(({ query }) => query.limit)
+    await later(30_100)
+    expect(asked()).toEqual(['50', '50'])
+    const more = () => page.all<HTMLButtonElement>('.in-texts button').find((one) => one.textContent?.includes('More found in texts'))
+    for (let button = more(); button; button = more()) await page.click(button)
+    expect(asked().at(-1)).toBe('1000')
+    expect(page.the('.in-texts', '').textContent).toContain('The list stops at 1000')
+  })
+  it('is counted by itself: the line beside the filter tells how many have it in their title', async () => {
+    const page = await home()
+    expect(page.the('[data-rest]', '').textContent).toContain('shown')
+    await type(page, 'orders')
+    expect(page.the('[data-rest]', '').textContent).toBe('1 by title')
+  })
+  it('says that the trash is empty only when it is', async () => {
+    const trash = (typed: string) => home({ [`${AT}/documents`]: { documents: [], more: false } }, `?status=trashed${typed}`)
+    expect((await trash('')).text).toContain('Nothing is in the trash')
+    close()
+    const page = await trash('&kind=note')
+    expect(page.text).toContain('Nothing in the trash matches these filters')
+    expect(page.text).not.toContain('Nothing is in the trash')
   })
 })
 
@@ -78,7 +106,7 @@ describe('when there is little or nothing', () => {
   it('says that no other text has it', async () => {
     const page = await home(texts())
     await type(page, 'orders')
-    expect(page.the('.in-texts', '').textContent).toContain('No other document has it in its text.')
+    expect(page.the('.in-texts', '').textContent).toContain('No other document has it in its text, where a word is found from its start on.')
     expect(page.all('.empty')).toEqual([])
   })
   it('says once that neither has it', async () => {
@@ -94,6 +122,7 @@ describe('when there is little or nothing', () => {
     expect(page.the('.in-texts .error', '').textContent).toContain('toft doctor --repair')
     expect([page.all('.error').length, page.all('tbody tr').length]).toEqual([1, 1]) // and nowhere else
     expect(page.text).not.toContain('No other document')
+    expect(page.the('.in-texts h2', '').textContent).not.toContain('Looking')
   })
   it('says that it waits, and that no title has it, before the texts are there', async () => {
     let tell: (answer: object) => void = () => undefined

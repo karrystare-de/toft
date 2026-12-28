@@ -47,6 +47,31 @@ def test_a_search_gives_ranked_documents_with_the_words_marked(s):
     assert found(s, "orders", limit=1) == ["Reload"]
 
 
+def test_a_word_may_stand_in_the_title_when_another_is_in_the_text(s, personal):
+    new(s, "Kafka topics", "Named by domain.\n\nRetention is seven days.", tags=["bus"])
+    new(s, "Both here", "The retention of a Kafka topic.")
+    new(s, "Kafka retention", "Kafka only.")
+    new(s, "Kafka", "Nothing of it.")
+    new(personal, "My Kafka", "A retention of my own.")
+    said = {one["title"]: one["snippet"] for one in
+            hits(s.dispatch("docs.search", text="retention kafka"))}  # fmt: skip
+    assert next(iter(said)) == "Both here"  # that has all of them in its text
+    assert set(said) == {"Both here", "Kafka topics", "Kafka retention", "personal:My Kafka"}
+    assert said["Kafka topics"] == "Named by domain. **Retention** is seven days."
+    # by any part of the title, as the list of documents has it, and by a start in the text
+    assert set(found(s, "afka reten", part=True)) == {"Kafka topics", "personal:My Kafka"}
+    # one that the list has by its title stands there alone
+    beyond = found(s, "retention kafka", beyond_titles=True)
+    assert set(beyond) == {"Both here", "Kafka topics", "personal:My Kafka"}
+    assert found(s, "retention kafka", tags=["bus"]) == ["Kafka topics"]
+    assert found(s, "retention kafka", level="personal") == ["personal:My Kafka"]
+    assert found(s, "retention kafka", limit=1) == ["Both here"]
+    # none of them in the text, or one nowhere
+    assert found(s, "kafka topics zebra") == found(s, "topics zebra") == []
+    ok(s.dispatch("docs.delete", doc="Kafka topics"))
+    assert "Kafka topics" not in found(s, "retention kafka")
+
+
 def test_any_case_and_any_accent_finds_a_word_and_syntax_is_only_text(s):
     new(s, "Vi", "Đơn hàng của khách\n\nError ORA-01031 in a_b")
     for text in ("hang", "HÀNG", "ora-01031", "a_b", 'hang" OR "zebra', "NEAR(hang)"):

@@ -551,7 +551,9 @@ address for good, stop the console and delete `console.json`.
   in a tenant. Filter by kind, stage, level, status, tag or part of the title, and sort by either
   heading. Two letters or more are looked for in the texts too: under the documents whose title has them stand
   those whose text has them, each with its line, and none stands in both. `↓` walks through both, and `Enter`
-  opens a text at that line. A draft is found once it is a version, and what is in the trash by its title alone.
+  opens a text at that line. A text is found by how a word begins, a title by any part of it; one that has some of
+  the words in its title and the others in its text is the last of those. A draft is found once
+  it is a version, and what is in the trash by its title alone.
   - **Save current view** (`Alt`+`E`) keeps the filters and the order by a name, over the list from then on; the
     one that shows can be pinned for Ctrl+K, or deleted. It is a view of Artifacts too, of documents alone.
   - Beside the list stand what is **Pinned** in this level, whatever it is, and what was **Opened last**.
@@ -625,7 +627,8 @@ address for good, stop the console and delete `console.json`.
   **Previous match** (`Shift`+`F3`) go around them, from anywhere on the page; `Esc` puts them out, and typing does
   not. A search finds the last version: when the line was changed since, the text stands at its start and the bar
   says so. The words are in no address, so another tab or a reload opens the document as always. `Ctrl`+`F` is the
-  text's own find, from wherever the focus is: it finds letter for letter, and replaces.
+  text's own find, from wherever the focus is. It finds what you type there with its marks, also in the middle of a
+  word, in any case until you tick "match case"; and it replaces.
 - **What toft puts in a text** is only what one of these keys asks for, and one `Ctrl`+`Z` takes it out:
   - `Enter` in a line of a list, a checklist or a quote starts the next one with the same signs: the next
     number, an open box. On an empty line of it, it ends the list, one level at a time. The numbers below

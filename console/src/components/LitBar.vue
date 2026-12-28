@@ -5,6 +5,7 @@ import { computed } from 'vue'
 import type { Lit } from '../editor/lit'
 import { MOST } from '../found'
 import { useKey } from '../keys'
+import { wordsOf } from '../marks'
 import { visible } from '../text'
 import KeyButton from './KeyButton.vue'
 import KeyHint from './KeyHint.vue'
@@ -22,8 +23,9 @@ const said = computed(() => {
   const { isThere, lit: { count, at } } = props
   const places = `${count === MOST ? 'the first ' : ''}${count.toLocaleString('en')} ${count === 1 ? 'place' : 'places'}`
   if (at !== null) return `${at.toLocaleString('en')} of ${places}`
-  if (isThere) return count ? places : 'in no place any more'
-  return `The line it was found by is not there any more, or was changed since: ${count ? `these words stand in ${places}` : 'none of these words is in the text now'}`
+  if (isThere) return count ? places : 'the places that it was found at were changed since'
+  const [stand, none] = wordsOf(props.text).length === 1 ? ['this word stands', 'this word is not in the text now'] : ['these words stand', 'none of these words is in the text now']
+  return `The line it was found by is not there any more, or was changed since: ${count ? `${stand} in ${places}` : none}`
 })
 const close = () => emit('close')
 useKey(() => (props.isUnder ? undefined : 'cancel'), close, { does: () => 'Put them out', spare: true, aside: true })

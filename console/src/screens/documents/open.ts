@@ -3,6 +3,7 @@
 // says so.
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { get, inLevel } from '../../api'
+import { isTextAwaited, meant, toText } from '../../letters'
 import { labelOf, notActive } from '../../levels'
 import { tell } from '../../notices'
 import { usePoll } from '../../poll'
@@ -66,8 +67,13 @@ export function useDocument({ level, id, isMine, hasCarried = () => false }: Ope
     return notActive(level) ?? (document.value?.read_only ? `${name} takes no changes now` : null)
   })
   useComing(() => !!failure.value || !!fixed.value)
+  watch(failure, (now) => { if (now && !keeper.value && isTextAwaited('find')) meant() })
   return {
     words, document, keeper, elsewhere, fixed, failure, now, personal, trashed, visit,
+    /** Whether its text is on its way: the page has the key of its find until then, which opens as it comes
+     * (`textfind.ts`). */
+    isOnItsWay: computed(() => !keeper.value && !failure.value),
+    findSoon: () => { toText('find') },
     title: computed(() => (document.value ? titleOf(document.value) : '')),
     /** It is not in the level (any more). What was typed here is still shown, when there is any. */
     gone: computed(() => (failure.value?.code === 'DOCUMENT_NOT_FOUND' ? failure.value : null)),

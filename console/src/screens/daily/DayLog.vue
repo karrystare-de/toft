@@ -10,6 +10,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { shortDay } from '../../days'
 import { focusIfLost, followLost } from '../../focus'
+import { useKey } from '../../keys'
 import { labelOf } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
 import { visible } from '../../text'
@@ -36,12 +37,13 @@ const props = defineProps<{ level: string; id: string; day: Day; look: () => Pro
 const first = wasMadeNow(props.id)
 let rewrites = 0 // the changes made here, now, that give it another text
 let own: number | undefined // the edit of the last one
-const { document, keeper, elsewhere, failure, now, title, gone, fixed, letGo } =
+const { document, keeper, elsewhere, failure, now, title, gone, fixed, letGo, isOnItsWay, findSoon } =
   useDocument({
     level: props.level, id: props.id,
     isMine: (edit) => rewrites > 0 || acts.isRewriting() || (edit !== undefined && edit === own),
     hasCarried: (edit) => (own !== undefined && edit < own) || acts.hasPut(edit),
   })
+useKey(() => (isOnItsWay.value ? 'find' : undefined), findSoon, { does: () => 'Find in the text' })
 const acts = useActs({ level: () => props.level, document, keeper, now })
 const follow = useFollow({
   level: () => props.level, id: () => props.id,

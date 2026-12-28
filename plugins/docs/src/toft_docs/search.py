@@ -1,6 +1,6 @@
 """`docs.search`: the documents whose last version holds the words that were typed, the best match
 first, each with the few words around them, from the level's search index and, from a tenant,
-personal's.
+personal's. After them come those whose text holds some of the words and whose title the others.
 
 The index knows words, and the artifacts module knows a document's kind, tags, stage and dates:
 the matches are asked of the index, and then the best of them of `artifacts.find`, more of them
@@ -30,7 +30,7 @@ from toft.core.search import (
 )
 from toft.dispatch import Outcome, Request
 from toft_docs.base import DocsHandler
-from toft_docs.catalog import Rank
+from toft_docs.catalog import DocsCatalog, Rank
 from toft_docs.documents import Documents
 from toft_docs.kinds import kind_named, kind_of
 from toft_docs.listing import levels_read
@@ -49,14 +49,17 @@ HIT = {
     "id": str,
 }
 type Hit = dict[str, Any]
+AFTER_ALL: Rank = (True, 0.0)  # after every match of the index: it ranks those below nothing
+WAYS = 14  # to part the words between title and text: all there are of four words
 
 
 class Search(DocsHandler):
     """Search the text of the documents for words, the best match first, with snippets.
 
     Each word must be in the last version of the text, in any case and with or without its marks
-    (doi soat finds Đối soát); what has the marks as you typed them comes first. docs list --title
-    finds one by its title. A document in the trash is not found, and an archived one is."""
+    (doi soat finds Đối soát); what has the marks as you typed them comes first. Behind those come
+    the ones that have some of the words in their text and the others in their title. docs list
+    --title finds one by its title alone. One in the trash is not found, and an archived one is."""
 
     name = "docs.search"
     params_cls = SearchParams
@@ -118,8 +121,42 @@ def level_hits(
                 break
         else:
             told = told if ranks else ()
+            for id_, row in parted(catalog, documents, p, kind, words, personal, set(ranks)):
+                if len(found) == p.limit:
+                    break
+                _, text = catalog.last(id_) or (0, "")
+                found.append((AFTER_ALL, hit(row, snippet_of(text, words, starts=p.part))))
     warnings += told
     return found
+
+
+def parted(
+    catalog: DocsCatalog,
+    documents: Documents,
+    p: SearchParams,
+    kind: str | None,
+    words: list[str],
+    personal: bool,
+    had: set[str],
+) -> Iterator[tuple[str, dict[str, Any]]]:
+    """The documents, but for those it `had`, whose text has some of the words and whose title has
+    the others: the note "Kafka topics" that says how long the retention is. Those that have the
+    most in their text come first, and of them the last changed."""
+    if len(words) < 2:
+        return
+    term = starting if p.part else phrase
+    each = [
+        {id_ for id_, _ in catalog.matching(fts_query(word, EXAMPLE, term=term), Typed([word]))}
+        for word in words
+    ]
+    lacking: dict[tuple[str, ...], list[str]] = {}
+    for id_ in set().union(*each) - had:
+        title = tuple(word for word, ids in zip(words, each, strict=True) if id_ not in ids)
+        lacking.setdefault(title, []).append(id_)
+    for title in sorted(lacking, key=lambda one: (len(one), one))[:WAYS]:
+        most = min(4 * p.limit, len(lacking[title]))  # `kept` may leave some of them out
+        rows, _ = kept(documents, p, kind, personal, lacking[title], " ".join(title), most)
+        yield from rows.items()
 
 
 def starting(word: str) -> str:
@@ -136,14 +173,21 @@ def growing(ids: list[str], size: int) -> Iterator[list[str]]:
 
 
 def kept(
-    documents: Documents, p: SearchParams, kind: str | None, personal: bool, ids: list[str]
+    documents: Documents,
+    p: SearchParams,
+    kind: str | None,
+    personal: bool,
+    ids: list[str],
+    title: str = "",
+    most: int | None = None,
 ) -> tuple[dict[str, dict[str, Any]], tuple[Issue, ...]]:
-    """Those of `ids` that the filters leave, as `artifacts.find` gives each, by their own id."""
+    """Those of `ids` that the filters leave, and whose title has the words of `title`, as
+    `artifacts.find` gives each, by their own id; at most `most`."""
     found = documents.context.dispatch(
         "artifacts.find",
         type=DOCUMENT,
         kind=kind,
-        name=PREFIX if personal else None,
+        name=(PREFIX if personal else "") + title or None,
         tags=p.tags or [],
         stage=p.stage,
         since=p.since,
@@ -152,7 +196,7 @@ def kept(
         unsorted=p.unsorted,
         status=p.status,
         level="personal" if personal or not from_tenant(documents.tenant) else "tenant",
-        limit=len(ids),
+        limit=len(ids) if most is None else most,
         wide=True,
         ids=ids,
     )

@@ -6,14 +6,17 @@ from __future__ import annotations
 import contextlib
 import itertools
 import json
+import os
 import random
 import shutil
 import sqlite3
 import sys
 import time
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -37,6 +40,7 @@ from toft.core.search import (
     phrase,
     search_words,
     snippet_of,
+    snippets,
 )
 from toft.core.search import pages as index_pages
 from toft.testing import damage_page
@@ -857,6 +861,61 @@ def test_a_snippet_is_what_the_console_finds_the_place_by(case):
     parts = [case["text"]] if isinstance(case["text"], str) else case["text"]
     text = "".join(part if isinstance(part, str) else part[0] * part[1] for part in parts)
     assert snippet_of(text, search_words(case["typed"], ""), starts=True) == case["snippet"]
+
+
+# Words and signs that a reader of letters may part otherwise than another one: marks that stand by
+# themselves, letters that fold to two, digits and figures of other scripts, the signs of a match.
+ODD_WORDS = (
+    "orders Orders_daily ORA-01555 customer_id 2026 1.5 a x İstanbul ısı straße STRASSE ẞ ﬁle Đối "
+    "đơn hàng soát Đo\u0302\u0301i ho\u00e0 ho\u0300a 한국어 \u1112\u1161\u11ab ガラス "
+    "カ\u3099ラス 👩‍💻 🇳🇴 שָׁלוֹם مَرْحَبًا ١٢٣ १२ Ⅷ ½ ² ΣΊΣΥΦΟΣ ς \u212b K e\u0301 \u0301 \u20dd "
+    "q\u0323\u0307 नमस्ते ภาษาไทย 中文 ǆ ŉ ΐ ﬃ Ⓐ 𝒜 𐐀 и\u0306 ł æ \u0e33 \u0675 a\u0344 "
+    "ὈΔΥΣΣΕΎΣ \u3164"
+)
+ODD_SIGNS = (
+    *(" ", " ", " ", "\n", "\r\n", "\r", "\t", "  ", ", ", ". ", "-", "_", "", "*", "**", "***"),
+    *(" *", "* ", "\ufe0f\u20e3 ", "\u094d", "\u00a0", "\u2028", "\u200b", "\u200d", "\u3000", "|"),
+    *("\x1c", "\x85", "…", "\u00ad", "# ", "`"),
+)
+PAIRS = Path(__file__).parents[3] / "console" / "tests" / "foundpairs.json"
+
+
+def random_pairs(chance: random.Random) -> Iterator[list[Any]]:
+    """Texts and what is typed, each with the line that a hit shows of it, how many letters stand
+    before that match, and how many matches there are."""
+
+    all_words = ODD_WORDS.split()
+
+    def word() -> str:
+        one = "".join(chance.choices(all_words, k=2 if chance.random() < 0.15 else 1))
+        if chance.random() < 0.2:
+            return unicodedata.normalize(chance.choice(["NFD", "NFC"]), one)
+        return chance.choice([one.upper(), one.lower(), one, one])
+
+    while True:
+        pool = [word() for _ in range(chance.randint(1, 8))]
+        text = "".join(
+            chance.choice(pool if chance.random() < 0.6 else [word()]) + chance.choice(ODD_SIGNS)
+            for _ in range(chance.choice([3, 10, 40]))
+        )
+        some = [chance.choice(pool) for _ in range(chance.randint(1, 3))]
+        typed = " ".join(one if chance.random() < 0.5 else one[:2] for one in some)
+        with contextlib.suppress(HandlerError):  # there may be no letter in it
+            words = search_words(typed, "")
+            found = snippets._matches(unicodedata.normalize("NFC", text), words, True)
+            at = snippets._best(found)[0][0] if found else None
+            yield [text, typed, snippet_of(text, words, starts=True), at, len(found)]
+
+
+def test_the_console_finds_the_same_place_in_random_texts():
+    """`console/tests/found.test.ts` finds each again. Write them again, once one is another, with
+    TOFT_WRITE_ANSWERS=1."""
+    said = list(itertools.islice(random_pairs(random.Random(138)), 200))
+    if os.environ.get("TOFT_WRITE_ANSWERS"):
+        whole = "[\n" + ",\n".join(json.dumps(row) for row in said) + "\n]\n"
+        PAIRS.write_text(whole, encoding="utf-8", newline="\n")
+    assert json.loads(PAIRS.read_text(encoding="utf-8")) == said
+    assert sum(snippet is not None for _, _, snippet, _, _ in said) > 130
 
 
 def test_a_name_is_marked_whole():

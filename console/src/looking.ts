@@ -62,11 +62,12 @@ export function placeOf({ path, query, fullPath }: RouteLocationNormalizedLoaded
 }
 
 /** Let a link to the address the page is at lead there without what was typed. The router goes
- * nowhere for the same address. One to another place in its text is the same step: Back leads out of it. */
+ * nowhere for the same address. One to another place in its text is the same step, in the same tab: Back leads
+ * out of it. */
 export function followAnew(router: Router): void {
   const push = router.push
   router.push = async (to) => {
-    const isWithin = typeof to === 'object' && !!to.state?.found && router.resolve(to).path === router.currentRoute.value.path
+    const isWithin = typeof to === 'object' && !!to.state?.found && to.state.tab === undefined && router.resolve(to).path === router.currentRoute.value.path
     const failure = await push(isWithin ? { ...to, replace: true } : to)
     if (!isNavigationFailure(failure, NavigationFailureType.duplicated)) return failure
     if (!isLooking(typedOn(router))) return failure

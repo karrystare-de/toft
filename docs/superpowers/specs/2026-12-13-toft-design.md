@@ -10147,29 +10147,44 @@ text; the document opens at that very line, and never says it is there when it i
   `đ` as `d`, from its start. The page works that out itself, by one table of cases that the server is held to as
   well (`console/tests/found.json`). It goes to the first place whose own line is, letter for letter, the line that
   the hit showed. *(A: the place where most of the words stand together, which may be another one than the reader
-  saw. B, taken.)*
+  saw. B, taken.)* When only what is near that line was changed, it is still there: the page takes the place whose
+  own line, up to its line ends, fits what was shown the furthest.
+- **The line that a hit shows** is of the place where the most different words stand within 120 letters; of several
+  such places the one where they stand the closest, and of those the first. So `the partition of the orders table`
+  shows the line that says that, and not a `the` in the paragraph before. This holds for every search that shows a
+  line (`toft.core.search.snippet_of`): of texts, queries, tasks, lookups and descriptions. It looks at the first
+  5,000 matches of a text, and the page counts as many.
+- **A word may stand in the title and another in the text.** `kafka retention` finds the note "Kafka topics" whose text
+  says "Retention is seven days". Such a one stands behind all whose text has every word, and shows the line of its
+  text (`docs.search`, and so the Search page, Ctrl+K and the Knowledge home).
 - **When that line is gone.** A search finds the last version, and what opens may be a draft that was typed on since.
   Then the text stands at its start, and a line over it says so, and in how many places the words stand now. It
   never goes to another place that has the word and passes for the line.
 - **Lit until Esc.** All places of the words are lit, and a bar over the text says by what it was found, which place
   of how many the cursor is at, and leads on with F3 and back with Shift+F3, around the end. They are the page's
   keys only while something is lit. A letter that is typed puts nothing out: a place whose own letters are
-  changed goes out by itself, and what is typed since is not lit. Esc closes a menu or a preview first, then
+  changed goes out by itself, and what is typed since is not lit. A step that is taken back or done again, and a text
+  that came from another window, are looked through anew, as what stood there may be back. Esc closes a menu or a preview first, then
   puts the places out, and only then is it the text's own again.
 - **The words are the reader's.** They go in no address, no title and nothing that the browser keeps: the step in
   the history has a number, and the page's memory has the words of it. So Back finds the text as it was left, with
   what was lit then. A tab that a middle click opens, and a page that was loaded anew, know nothing of it, and
-  open the document as from anywhere else. Ctrl+Enter and Alt+Enter open it at the line, as Enter does.
+  open the document as from anywhere else. Ctrl+Enter and Alt+Enter open it at the line, as Enter does. Once they
+  are put out, the page has them no more, wherever it goes from there: beside, to the other side, or in its tab.
+- **It takes nothing from somebody who went on.** The text takes the cursor as every other one does as its page opens:
+  not when its reader is in another field by then, or beside. The line and the lit words come all the same.
 - **Two finds, and the page says which is which.** What a search lights is found as the search finds it. Ctrl+F is
-  the text's own find: it finds letter for letter, as it replaces too, and as it opens it puts the other out.
+  the text's own find, as it replaces too: it finds what is typed there with its marks, also in the middle of a word,
+  in any case until "match case" is ticked. As it opens it puts the other out.
 - **The Knowledge home finds in texts too.** Under the documents whose title has what is typed stand those whose
   text has it, each with its line, the best match first. All filters hold for both, and none stands in both: the
   server leaves out, by the title filter's own rule, what the first list has or would have further down
   (`docs.search --beyond-titles`). It is one list for the arrows. Who presses Down waits for the titles, and for the
   texts only when no title has it. One letter is not looked for in texts, and nothing in the trash is: the page
-  says that. A damaged index is said there, and the titles stand. *(A: one list by how well each matches, as in
-  Ctrl+K. B, taken: this page is sorted by date or by title, and a text's rank fits neither.)* 5,000 documents
-  answer in 0.1 s.
+  says that, and that a text is found by how a word begins, where a title is by any part of it. A damaged index is said
+  there, and the titles stand. *(A: one list by how well each matches, as in Ctrl+K. B, taken: this page is sorted by
+  date or by title, and a text's rank fits neither.)* 5,000 documents of 4.5 kB answer in 0.1 s, and of 20 kB in 0.15 to
+  0.29 s.
 - **Ctrl+F goes into the text** from anywhere on the page, from a side panel too: on a document, a design, the daily
   log and a template. Of two texts side by side it is the one of the side with the focus; while neither has it, the
   one that had it last. A project's README, a SQL box, rows and a run's log keep their own find for while they

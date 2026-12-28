@@ -114,7 +114,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   cat kafka.md | toft docs save "Kafka naming" --text -
   toft docs show "Kafka naming"                 # --from-version 1 for an older text
   toft docs list --kind decision --title kafka  # --tags, --stage, --status archived|trashed
-  toft docs search "reload hours"               # each word is in the text; --kind, --since 7d
+  toft docs search "reload hours"               # in the text, or some in the title; --kind
   toft docs rename "Kafka naming" "Topic names" --dry-run   # which texts would say the new title
   toft docs versions "Kafka naming"
   toft docs name-version "Kafka naming" 2 "as sent"
@@ -315,7 +315,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   as the last one (`latest`) in the same change. The same text and name again adds nothing.
 - **Searching.** `docs.search` finds the documents whose text has every word you type, in any order
   and case and with or without its marks (`doi soat` finds `Đối soát`), each with the words around it.
-  What has the marks as you typed them comes first, then the best match. The filters
+  What has the marks as you typed them comes first, then the best match. Behind all of them come
+  the ones that have some of the words in their text and the others in their title: `kafka retention`
+  finds the note "Kafka topics" that says how long the retention is. The filters
   are those of `artifacts search` (`--kind`, `--tags`, `--stage`, `--level`, `--since`, `--before`,
   `--date`), and combine. `--part` takes each word as the start of one, as the console does while you
   type. It searches the last version of a text: a draft is found once it is a version, a document in
@@ -325,8 +327,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   searches personal's too. The index of a level from before toft found words without their marks is
   made again once, when the level is first opened: 100,000 documents take about a minute, and a
   terminal is told how far it is. An older toft can't open the level's documents afterwards. A damaged
-  page in the index from before stops none of it: that index stays in the file, unread. A word of
-  the title alone is for `docs list --title`, or `artifacts search`; the console's `Ctrl`+`K` shows
+  page in the index from before stops none of it: that index stays in the file, unread. Words of
+  the title alone are for `docs list --title`, or `artifacts search`; the console's `Ctrl`+`K` shows
   what both searches find in one list.
 - **`[[Name]]` in a text is a link** of type `mentions` to the artifact of that name, in any case. A
   version that is kept adds the links its text has names for, and drops those `docs` wrote for a

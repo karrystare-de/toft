@@ -7,7 +7,7 @@ import { keepers } from '../src/screens/documents/keeper'
 import { atWords, soughtIn } from '../src/sought'
 import { beside } from '../src/tabs'
 import { REAL } from './answers'
-import { addressesSeen, type Answers, close, keptByBrowser, later, open, settled, type ShownPage } from './page'
+import { addressesSeen, type Answers, type Asked, close, keptByBrowser, later, open, refused, settled, type ShownPage } from './page'
 
 /** The editor is loaded with the first text: until this is over, that is under way. */
 const loading = vi.hoisted(() => ({ until: Promise.resolve() }))
@@ -105,10 +105,12 @@ describe('from the Search page', () => {
     const shown = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { if (this.matches('.editor')) went += 1 })
     let went = 0
     const goes = () => { went = 0; grows(); return went }
+    let opened = 0
     const openIt = async () => {
       close() // which takes what stands in for the browser away
       vi.stubGlobal('ResizeObserver', Sizes)
       const page = await search()
+      await later(opened += 5000) // the clock begins anew with each page here, and the last key was of the one before
       await page.click(page.link('Retention'))
       await ready(page)
       return page
@@ -119,12 +121,30 @@ describe('from the Search page', () => {
     expect([goes(), goes()]).toEqual([0, 0]) // the reader went on
     for (const hold of ['wheel', 'pointerdown']) {
       page = await openIt()
+      expect(goes()).toBe(1)
       page.all('.editor')[0]?.dispatchEvent(new Event(hold, { bubbles: true, composed: true }))
       expect(goes(), hold).toBe(0)
     }
     await openIt()
+    expect(goes()).toBe(1)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(goes()).toBe(0) // and who comes back finds it as it was left
+    await openIt()
+    expect(goes()).toBe(1)
     await later(2001)
     expect(goes()).toBe(0) // and never for long
+    const listens = vi.spyOn(window, 'addEventListener')
+    page = await openIt()
+    const holds = listens.mock.calls.flatMap(([hold, , how]) => (hold === 'wheel' && typeof how === 'object' && how.signal ? [how.signal] : []))
+    expect(holds.map(({ aborted }) => aborted)).toEqual([false])
+    await page.click(page.the('.crumbs a', 'Knowledge base'))
+    expect([holds.map(({ aborted }) => aborted), all.filter(({ of }) => of.some((one) => one.matches('.page')))]).toEqual([[true], []]) // nothing keeps the page that was left
+    listens.mockRestore()
+    page = await openIt()
+    expect(goes()).toBe(1)
+    page.button('Versions').focus()
+    await page.press('Home')
+    expect(goes()).toBe(0) // which scrolls too
     shown.mockRestore()
   })
   it('goes on with F3 from anywhere on the page, and Esc puts them out', async () => {
@@ -159,14 +179,39 @@ describe('from the Search page', () => {
     const page = await search({}, TEXT.replace('for seven years', 'for five years'))
     await page.click(page.link('Retention'))
     await ready(page)
-    expect([lineOf(page), bar(page)]).toEqual(['# Keep', ['The line it was found by is not there any more, or was changed since: these words stand in 2 places']])
+    expect([lineOf(page), bar(page)]).toEqual(['# Keep', ['The line it was found by is not there any more, or was changed since: this word stands in 2 places']])
   })
   it('says that none of the words is in the text now', async () => {
     const page = await search({}, '# Keep\n\nNothing.\n')
     await page.click(page.link('Retention'))
     await ready(page)
-    expect(bar(page)).toEqual(['The line it was found by is not there any more, or was changed since: none of these words is in the text now'])
+    expect(bar(page)).toEqual(['The line it was found by is not there any more, or was changed since: this word is not in the text now'])
     expect(page.button('Next match').getAttribute('aria-disabled')).toBe('true')
+  })
+  it('says so of several words', async () => {
+    const page = await search({}, TEXT.replace('for seven years', 'for five years'))
+    await page.fill('Search everything', 'orders keep')
+    await later(700)
+    await page.click(page.link('Retention'))
+    await ready(page)
+    expect(bar(page)).toEqual(['The line it was found by is not there any more, or was changed since: these words stand in 4 places'])
+  })
+  it('goes to the line and brings the text in sight', async () => {
+    const [lines, texts] = [vi.spyOn(EditorView, 'scrollIntoView'), vi.spyOn(Element.prototype, 'scrollIntoView')]
+    const page = await search()
+    await page.click(page.link('Retention'))
+    await ready(page)
+    expect(lines).toHaveBeenCalledWith(editor(page).state.selection.main.head, { y: 'center' })
+    expect(texts.mock.contexts).toContain(page.all('.editor')[0])
+    vi.restoreAllMocks()
+  })
+  it('opens by the words that it was found by, not by those typed since', async () => {
+    const page = await search({ [`${AT}/search`]: ({ query }: Asked) => (query.text === 'orders' ? { artifacts: [hit()], more: false } : new Promise(() => undefined)) })
+    await page.fill('Search everything', 'orders of nobody')
+    await later(700) // it is looked for, and nothing came yet
+    await page.click(page.link('Retention'))
+    await ready(page)
+    expect(page.the('.lit-bar', '').textContent).toContain('Found by “orders”')
   })
   it('opens one that was found by its name alone where its cursor was', async () => {
     const page = await search({ [`${AT}/search`]: { artifacts: [hit({ snippet: 'Retention of **orders**', in_text: undefined })], more: false } })
@@ -180,6 +225,140 @@ describe('from the Search page', () => {
     await page.press('Alt+Enter')
     await ready(page)
     expect([location.pathname, page.all('.beside-page .editor').length, lineOf(page), lit(page)]).toEqual(['/l/acme/search', 1, 'We keep the orders for seven years.', ['orders', 'Orders']])
+  })
+})
+
+describe('whoever went on meanwhile', () => {
+  /** The document's answer, and its text, wait until this is called. */
+  function held(): { answers: Answers; come: () => void } {
+    let come = () => {}
+    const there = new Promise<void>((over) => { come = over })
+    const text = served()[`${AT}/documents/${ID}`]
+    return { answers: { [`${AT}/documents/${ID}`]: async () => { await there; return text } }, come: () => { come() } }
+  }
+  it('keeps the focus: a text beside opens at its line, lit, and takes no letter of theirs', async () => {
+    const { answers, come } = held()
+    const page = await search(answers)
+    page.link('Retention').focus()
+    await page.press('Alt+Enter')
+    const field = page.all('main input[type=search]')[0]
+    field?.focus()
+    come()
+    await ready(page)
+    await later(600)
+    expect(document.activeElement).toBe(field)
+    expect([lineOf(page), lit(page)]).toEqual(['We keep the orders for seven years.', ['orders', 'Orders']])
+  })
+  it('has the focus in it who did nothing since', async () => {
+    const { answers, come } = held()
+    const page = await search(answers)
+    page.link('Retention').focus()
+    await page.press('Alt+Enter')
+    come()
+    await ready(page)
+    await later(600)
+    expect(document.activeElement).toBe(page.all('.beside-page .editor')[0])
+  })
+  it('sees what they looked for last, also while the text of the first is on its way', async () => {
+    let there = () => {}
+    loading.until = new Promise<void>((over) => { there = over })
+    const second = '…te. Nothing of note. Nothing of note. We keep the orders for **seven** years. Nothing of note. Nothing of note. Nothing of not…'
+    const page = await search({ [`${AT}/search`]: ({ query }: Asked) => ({ artifacts: [hit(query.text === 'seven' ? { snippet: second } : {})], more: false }) })
+    await page.click(page.link('Retention'))
+    await settled()
+    await lookFor(page, 'seven')
+    await page.press('Enter')
+    await settled()
+    there()
+    await ready(page)
+    loading.until = Promise.resolve()
+    expect([lit(page), page.the('.lit-bar', '').textContent?.includes('Found by “seven”')]).toEqual([['seven'], true])
+  })
+  it.each(['Alt+E', 'Ctrl+F'])('has the page’s keys again when the text never comes, though %s was pressed for it', async (keys) => {
+    let fails: (why: Error) => void = () => undefined
+    loading.until = new Promise<void>((_, no) => { fails = no })
+    const page = await search()
+    await page.click(page.link('Retention'))
+    await settled()
+    expect(await taken(page, keys)).toBe(true) // it waits for the text, and what is typed next would be the text's
+    fails(new Error('gone'))
+    await later(50)
+    loading.until = Promise.resolve()
+    expect(page.all('.editor-side .error')).toHaveLength(1)
+    await page.press('G')
+    await page.press('K')
+    await settled()
+    expect(location.pathname).toBe('/l/acme/tasks')
+  })
+  it('leaves Ctrl+F to the browser then', async () => {
+    loading.until = Promise.reject(new Error('gone'))
+    loading.until.catch(() => undefined)
+    const page = await search()
+    await page.click(page.link('Retention'))
+    await later(50)
+    loading.until = Promise.resolve()
+    expect(page.all('.editor-side .error')).toHaveLength(1)
+    expect(await taken(page, 'Ctrl+F')).toBe(false)
+  })
+})
+
+it('takes the cursor to the line in a text that is read-only here too', async () => {
+  const theirs = served()[`${AT}/documents/${ID}`] as object
+  const page = await search({ [`${AT}/documents/${ID}`]: { ...theirs, level: 'personal', read_only: true } })
+  await page.click(page.link('Retention'))
+  await ready(page)
+  expect(editor(page).state.readOnly).toBe(true)
+  expect([lineOf(page), document.activeElement]).toEqual(['We keep the orders for seven years.', page.all('.editor')[0]])
+})
+
+describe('where it goes from there', () => {
+  it('has the words with it, beside and in another tab, until they are put out', async () => {
+    const page = await search()
+    await page.click(page.link('Retention'))
+    await ready(page)
+    await page.press('Alt+J')
+    await ready(page, 1)
+    expect([lineOf(page, 1), lit(page, 1)]).toEqual(['We keep the orders for seven years.', ['orders', 'Orders']])
+  })
+  it('has none any more, once they were put out: beside, with the sides swapped, and in its tab', async () => {
+    const page = await search()
+    await page.click(page.link('Retention'))
+    await ready(page)
+    await page.press('Escape')
+    await page.press('Alt+J')
+    await ready(page, 1)
+    expect([lit(page, 0), lit(page, 1), page.all('.lit-bar').length]).toEqual([[], [], 0])
+    await page.click(page.button('Swap sides'))
+    await ready(page, 1)
+    expect([lit(page, 0), lit(page, 1), page.all('.lit-bar').length]).toEqual([[], [], 0])
+  })
+  it('is still lit on this side when the other one puts them out', async () => {
+    const page = await search()
+    await page.click(page.link('Retention'))
+    await ready(page)
+    await page.press('Alt+J')
+    await ready(page, 1)
+    page.all('.editor')[1]?.focus()
+    await page.press('Escape')
+    expect([lit(page, 0).length, lit(page, 1)]).toEqual([2, []])
+    expect((window.history.state as { found?: string }).found).toBeTruthy()
+  })
+  it('is a step of its own in a tab of its own, and the same in this one', async () => {
+    const page = await search()
+    await page.click(page.link('Retention'))
+    await ready(page)
+    const steps = window.history.length
+    await page.click(page.button('Open this page in a new tab'))
+    await ready(page)
+    expect([window.history.length, lit(page).length]).toEqual([steps + 1, 2])
+  })
+  it('names what was found anew in each page that is loaded: no name of one before says anything', async () => {
+    const name = (to: ReturnType<typeof atWords>) => (typeof to === 'string' ? '' : to.state.found)
+    const before = name(atWords(HERE, { id: ID, text: 'orders', snippet: SNIPPET }))
+    vi.resetModules()
+    const { atWords: again } = await import('../src/sought')
+    const after = Array.from({ length: 40 }, (_, at) => name(again(HERE, { id: ID, text: `${at}`, snippet: SNIPPET })))
+    expect(after).not.toContain(before)
   })
 })
 
@@ -228,6 +407,14 @@ describe('from Ctrl+K', () => {
     await later(50)
     expect([lineOf(page), lit(page).length, window.history.length]).toEqual(['We keep the orders for seven years.', 2, steps])
   })
+  it('opens by the words that it was found by, not by those typed since', async () => {
+    const page = await open('/l/acme/knowledge', served(TEXT, { [`${AT}/search`]: ({ query }: Asked) => (query.text === 'orders' ? { artifacts: [hit()], more: false } : new Promise(() => undefined)) }))
+    await lookFor(page, 'orders')
+    await page.fill('Search and commands', 'orders keep')
+    await page.click(page.the('.palette-pick', 'Retention'))
+    await ready(page)
+    expect(page.the('.lit-bar', '').textContent).toContain('Found by “orders”')
+  })
   it('opens one whose name was typed where it was left, and shows no line of its text', async () => {
     const page = await open('/l/acme/tasks', served(TEXT, { [`${AT}/search`]: { artifacts: [hit({ name: 'Orders' })], more: false } }))
     await lookFor(page, 'orders')
@@ -272,6 +459,19 @@ describe('Ctrl+F', () => {
     await settled()
     expect(field()).toBe('search')
     loading.until = Promise.resolve()
+  })
+  it('waits for the answer too, and is no page’s that has none', async () => {
+    let come: (answer: object) => void = () => undefined
+    let page = await open(HERE, served(TEXT, { [`${AT}/documents/${ID}`]: () => new Promise((ok) => { come = ok }) }))
+    expect(page.all('.editor')).toEqual([])
+    expect(await taken(page, 'Ctrl+F')).toBe(true)
+    come(served()[`${AT}/documents/${ID}`] as object)
+    await ready(page)
+    await settled()
+    expect(field()).toBe('search')
+    close()
+    page = await open(HERE, served(TEXT, { [`${AT}/documents/${ID}`]: refused(404, 'DOCUMENT_NOT_FOUND', 'no such document', 'Look in the trash.') }))
+    expect(await taken(page, 'Ctrl+F')).toBe(false)
   })
   it('puts out what a search lit', async () => {
     const page = await search()

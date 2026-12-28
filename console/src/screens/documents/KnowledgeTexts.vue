@@ -51,12 +51,12 @@ const shown = computed(() => rows.value.filter(({ one }) => !above.value?.includ
 <template>
   <section class="in-texts stack" aria-label="In their text">
     <p v-if="above && !above.length && (loading || failure || shown.length)" class="muted">No title has it.</p>
-    <h2>In their text <span class="muted small" role="status">{{ loading ? 'Looking in the texts…' : shown.length ? `${shown.length}${more ? '+' : ''}, the best match first` : '' }}</span></h2>
+    <h2>In their text <span class="muted small" role="status">{{ loading && !failure ? 'Looking in the texts…' : shown.length ? `${shown.length}${more ? '+' : ''}, the best match first` : '' }}</span></h2>
     <ErrorBox v-if="failure" :issue="failure" />
     <template v-if="!loading && !failure && !shown.length && above">
-      <p v-if="above.length" class="muted">No other document has it in its text.</p>
+      <p v-if="above.length" class="muted">No other document has it in its text, where a word is found from its start on.</p>
       <EmptyState v-else title="No title and no text has that, with these filters">
-        <span>Try fewer words or the start of one, clear the filters, or look at other statuses: archived ones are left out until then.</span>
+        <span>In a text a word is found from its start on, in a title any part of it. Try fewer words or the start of one, clear the filters, or look at other statuses: archived ones are left out until then.</span>
       </EmptyState>
     </template>
     <article v-for="{ one, to } in shown" :key="one.id" :data-row="one.id" class="card result">

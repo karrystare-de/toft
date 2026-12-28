@@ -17,6 +17,7 @@ import StatusPill from '../../components/StatusPill.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
 import NeighboursGraph from '../../graph/NeighboursGraph.vue'
+import { useKey } from '../../keys'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
@@ -61,8 +62,9 @@ const name = computed(() => visible(labelOf(props.level)))
 
 const first = wasMadeNow(props.id)
 const heading = openedAt(props.id)
-const { words, document, keeper, elsewhere, failure, now, title, gone, personal, trashed, fixed, letGo, visit } =
+const { words, document, keeper, elsewhere, failure, now, title, gone, personal, trashed, fixed, letGo, isOnItsWay, findSoon, visit } =
   useDocument({ level: props.level, id: props.id, isMine: () => acts.isRewriting(), hasCarried: (edit) => acts.hasPut(edit) })
+useKey(() => (isOnItsWay.value ? 'find' : undefined), findSoon, { does: () => 'Find in the text' })
 useTitle(() => document.value && title.value)
 
 const acts = useActs({ level: () => props.level, document, keeper, now })

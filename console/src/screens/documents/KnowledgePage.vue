@@ -51,6 +51,8 @@ const isTrash = computed(() => filters.value.status === 'trashed')
 /** Whether what is typed is looked for in texts too: by one letter nearly all of them would have it. */
 const isWord = computed(() => (filters.value.title.match(/[\p{L}\p{N}]/gu)?.length ?? 0) > 1)
 const inTexts = computed(() => isWord.value && !isTrash.value)
+/** Whether anything but the status narrows the list. */
+const isPicky = computed(() => FILTERS.some((filter) => filter !== 'status' && filters.value[filter]))
 const text = typing('title')
 const textBox = useTemplateRef('textBox')
 useFilterKey(() => textBox.value)
@@ -147,7 +149,7 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
             <input ref="textBox" v-model="text" type="search" aria-label="Filter documents" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Filter by title or text">
             <KeyHint act="filter" />
           </label>
-          <span v-if="!loading" class="muted small" data-rest>{{ rows.length }}{{ total === null ? '' : ` of ${total}` }} shown</span>
+          <span v-if="!loading" class="muted small" data-rest>{{ rows.length }}{{ total === null ? '' : ` of ${total}` }} {{ inTexts ? 'by title' : 'shown' }}</span>
           <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
         </div>
         <ChoiceRow v-model="status" name="Status" act="status" :choices="STATUSES" chips />
@@ -186,6 +188,9 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
             </tbody>
           </table>
         </div>
+        <EmptyState v-else-if="!loading && !failure && isTrash && isPicky" title="Nothing in the trash matches these filters">
+          <span>Clear them to see all that waits there.</span>
+        </EmptyState>
         <EmptyState v-else-if="!loading && !failure && isTrash" title="Nothing is in the trash">
           <span>A document that is deleted waits here for 30 days, with its text and every version.</span>
         </EmptyState>
@@ -204,6 +209,7 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
           <span v-else class="muted">The list stops at {{ MOST }}: a filter finds the others.</span>
         </div>
         <KnowledgeTexts v-if="inTexts" :level="level" :filters="filters" :above="byTheirTitle" :is-more-above="more && !full" />
+        <p v-if="filters.title && !isWord && !isTrash" class="muted small">What stands in a text is looked for from two letters on: this finds titles.</p>
         <p v-if="isTrash && isWord" class="muted small">What stands in a text is not looked for in the trash: only titles are.</p>
         <p v-if="isTrash" class="muted small">A document goes for good 30 days after it was deleted, the next time the console starts or <TypedCommand :command="`--tenant ${level} docs gc`" /> runs.</p>
         <p v-else-if="inTenant" class="muted small">Personal documents are read-only inside a tenant.</p>
