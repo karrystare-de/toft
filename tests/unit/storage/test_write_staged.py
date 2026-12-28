@@ -311,7 +311,7 @@ def test_a_call_that_is_killed_leaves_a_note_that_write_file_reads(d, work, monk
 def test_a_part_goes_on_where_a_session_that_died_stopped(d, work, monkeypatch):
     """However many die in it: each finds what all before it moved."""
     sources = staged(d, *ABC.values())
-    for last in ("b.csv", "c.csv"):
+    for last in ("b.csv", "c.csv", "c.csv"):
         with monkeypatch.context() as patched:
             on_each_move(patched, ends_before(last))
             with pytest.raises(KeyboardInterrupt):
