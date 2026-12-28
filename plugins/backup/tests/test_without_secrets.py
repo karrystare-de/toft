@@ -552,6 +552,23 @@ def test_all_that_are_missing_can_be_taken_at_once(filled, name, secrets):
     assert secrets.entries[entry(filled, secrets, "erp")] == SECRET
 
 
+def test_a_dry_run_says_which_would_be_taken_and_which_replaced(filled, name, secrets):
+    ok(without(filled, name))
+    secrets.entries.pop(entry(filled, secrets, "crm"))
+    ok(filled.dispatch("vault.edit", name="erp", secret=NEWER))
+    before, profiles = dict(secrets.entries), ok(filled.dispatch("vault.list"))
+    said = ok(take(filled, name, dry_run=True))
+    assert (said["restored"], said["replaced"], said["kept_secrets"]) == (["crm"], [], ["erp"])
+    for profile, replaced in (("erp", ["erp"]), ("crm", [])):  # crm's is not there now
+        one = ok(take(filled, name, profile=profile, dry_run=True))
+        assert (one["dry_run"], one["profile"], one["replaced"]) == (True, profile, replaced)
+    failed(take(filled, name, profile="epr", dry_run=True), "SECRET_NOT_IN_BACKUP")
+    assert secrets.entries == before and ok(filled.dispatch("vault.list")) == profiles
+    assert ok(take(filled, name)) == {**said, "dry_run": False}
+    assert ok(take(filled, name, profile="erp"))["replaced"] == ["erp"]
+    assert ok(take(filled, name, profile="erp"))["replaced"] == []  # it has the very one now
+
+
 def test_a_secret_whose_profile_is_gone_is_told_for_what_it_is(filled, name, secrets):
     ok(without(filled, name))
     ok(filled.dispatch("vault.archive", name="erp"))

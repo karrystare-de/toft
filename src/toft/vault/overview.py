@@ -39,7 +39,7 @@ from toft.dispatch import (
 from toft.dispatch.needed_runs import NeedsRuns
 from toft.dispatch.profiles import NAMES_NOT_TOLD, NAMES_PROFILE
 from toft.vault.catalog import ProfileRow, VaultCatalog
-from toft.vault.handlers import NameParams, NoParams, VaultHandler
+from toft.vault.handlers import NAMED_BY, NameParams, NoParams, VaultHandler
 from toft.vault.profiles import check_settings, merged
 
 TEST = "vault.test"
@@ -204,7 +204,7 @@ class NeedsRunsOfTests(NeedsRuns):
 class NamedBy(_PageRead):
     """Tell what names a profile, and would fail without it: pipelines, presets, projects."""
 
-    name = "vault.named_by"
+    name = NAMED_BY
     params_cls = NameParams
 
     def on_handle(self, request: Request[NameParams]) -> Outcome:

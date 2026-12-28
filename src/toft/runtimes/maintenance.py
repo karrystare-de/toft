@@ -271,7 +271,13 @@ class Remove(Removing):
         seen = self.preview(row)
         note = f"removing it moves its files ({human_size(seen['bytes'])}) to the tenant's "
         note += f"trash, once the calls using it end; {GC_NOTE}"
-        return {"name": row.name, "scope": row.scope, "dry_run": True, **seen, "note": note}
+        has = {
+            "features": list(row.features),
+            "packages": list(row.packages),
+        }  # gone with its record
+        return {
+            "name": row.name, "scope": row.scope, "dry_run": True, **has, **seen, "note": note,
+        }  # fmt: skip
 
 
 def _stopped(cat: RuntimeCatalog, row: RuntimeRow, exc: BaseException, *, trashed: bool) -> None:

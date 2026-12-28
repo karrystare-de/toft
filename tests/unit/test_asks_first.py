@@ -358,7 +358,6 @@ def test_what_deletes_for_good_says_what_is_lost(handler):
     fields = describe(handler.params_cls)
     for f in fields:
         assert set(f.deletes_for_good) <= {value for value, _ in f.asks_first}
-    if handler.deletes_for_good is not None:
-        assert handler.asks_first
-        if "dry_run" not in {f.name for f in fields}:  # else its report has them: test_deleting
-            assert set(handler.deletes_for_good) <= {f.name for f in fields}
+    if handler.deletes_for_good is not None or any(f.deletes_for_good for f in fields):
+        assert "dry_run" in {f.name for f in fields}  # what it says of it: test_deleting
+        assert handler.asks_first or handler.deletes_for_good is None

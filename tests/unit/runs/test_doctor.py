@@ -209,4 +209,4 @@ def test_toft_doctor_gathers_it(s, home, capsys):
     run = left(home, ran(s))
     assert main(["--tenant", "acme", "doctor"]) == 5
     said = capsys.readouterr().out
-    assert "RUNS_INTERRUPTED" in said and run in said and REPAIR in said
+    assert "RUNS_INTERRUPTED" in said and run in said and REPAIR.removeprefix("toft ") in said

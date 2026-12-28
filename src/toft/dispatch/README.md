@@ -74,6 +74,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `tables` | The report's lists of records, each with its columns' Python types (`str`, `int`, `float`, `bool`): `{"nodes": {"id": str, ...}}`. A facade gives each as `Rows` whose `to_arrow()` has those typed columns even with no row (see `toft.api`). Default: none. |
 | `history_keys` | The report keys run history keeps, each when its value is a number, a yes/no or text of at most 200 characters (`HISTORY_TEXT_MAX`); `toft runs list --where KEY=VALUE` matches them. Default `()`: none (`vault.secret` names none, so its secret is never stored). |
 | `result_names` | The places in the result that hold a name, never a text of a source, a driver or a value the call was given: each the keys down to it, `*` for each item (`("report.steps.*.id", "report.writes.*.table", "metrics")`). What stands there is not redacted for a secret whose letters it holds, as toft reads it again; of a mapping there, that goes for its keys. Default `()`: none. |
+| `persons_words` | The report keys that hold what the person wrote (`dataset.show`: `("note",)`): the command line shows it as they wrote it. In every other `hint`, `fix`, `restore` and `note` it puts the level that was typed into each command of toft's. Default `()`: none. |
 | `warns_caller` | `True`: what it warns of is a warning of the call whose handler dispatched it too, whatever that handler does with the result, and also when it fails later. For an operation that is asked for its value alone, so that no caller has to hand its warnings on, or can forget to: `storage.path`, whose first use of a module's own scope makes it. Any other child's warnings are in its result, for its caller to hand on. Default `False`. |
 | `needs_tenant` | `False` only for the tenant commands, which run without a tenant (and refuse a tenant's Dispatcher). Default `True`. |
 | `value_required` | The hint for a call with no value, for an operation whose data comes only as the call's value (`dataset.write`'s rows). A top-level call with none is `VALUE_REQUIRED` once its params parse, before it plans or runs, with no run recorded; the CLI, which never has a value, refuses it before any prompt. A child call reaches the handler. Its facade method takes `value`. Default `None`. |
@@ -285,6 +286,7 @@ says how to fix it:
 |---|---|
 | `INVALID_RUNS_IN` | A handler's `runs_in` is not `main` or `runtime`. |
 | `INVALID_READS_ONLY` | A handler says `reads_only`, and is not S0 in main. |
+| `INVALID_DELETES_FOR_GOOD` | A handler says `deletes_for_good`, or a field of its params does, and there is no `dry_run` that says what would go, or no `asks_first` for the question. |
 | `INVALID_CHANGES_TENANT` | A handler of another module than the tenants module says `changes_tenant = False`, so that an archived tenant would run it. |
 | `INVALID_PLANNED_IN_MAIN` | A handler says `planned_in_main`, and runs in a runtime or opens a cursor; or it says `may_be_job` and is not `planned_in_main`. |
 | `INVALID_ENDS_WITH` | A handler has `ends_with` and is not `planned_in_main`, or names an operation of another module, one its module doesn't have, or one that can't be told: it must run in main, be no planned call itself and take the params `run` and `status`. |
@@ -406,13 +408,15 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   operation but a `reads_only` one says it, S0 too, or is listed in
   `tests/unit/test_asks_first.py` with why it needn't.
 - **`deletes_for_good`** says that nothing brings back what the call deletes, so that a command typed at
-  a terminal asks too (`toft.cli.deleting`, with the words of `asks_first`). Its value names the counts
-  and lists of the dry run's report that say what would go (`("items",)`): when all are empty, nobody is
-  asked. Without a dry run it names the params that make the call delete when they are given
-  (`backup.take_secret`: `("profile",)`). `()` is for one that always deletes. A field one of whose
-  values does so names the value (`"deletes_for_good": ("delete",)` in its metadata). An operation with an
-  `asks_first` that doesn't is listed in the same test, with why: its files go to the trash, it only
-  stops something, it is an edit.
+  a terminal asks too (`toft.cli.deleting`, with the words of `asks_first`). It has a `dry_run`, which refuses
+  what the call would refuse and says what would go: the person reads that above the question, and
+  what goes is what they read, since it runs again after a `y`. Its value names the lists of that report
+  that say so (`("items",)`): when all are empty, nobody is asked, and when they are others by then, the
+  person is shown them and asked again. So each names the things, not how many, and nothing in it ticks but an
+  `age`. `()` is for one that deletes the one thing it is given: all of the report says which. A field one of
+  whose values deletes names the value (`"deletes_for_good": ("delete",)` in its metadata). An operation
+  with an `asks_first` that doesn't delete for good is listed in the same test, with why: its files go
+  to the trash, it only stops something, it is an edit.
 - **`changes_with`** names the params that make an S0 operation change something, as the command
   line has them (`("--repair",)`): its tier says that it reads, so a screen says this too. A test
   (`tests/unit/console/test_tools_screen.py`) finds one that repairs, writes or asks first by a

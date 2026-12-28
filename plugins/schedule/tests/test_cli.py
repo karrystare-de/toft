@@ -43,7 +43,7 @@ def test_one_day_and_every_one(cli):
     ]  # fmt: skip
     code, _, err = cli("schedule", "update", "@last", "--on", "31 Dec", "--at", "9")
     argv = err.split("toft ")[-1].split()  # what the hint says does it
-    assert code != 0 and argv[:2] == ["schedule", "put-back"]
+    assert code != 0 and argv[:4] == ["--tenant", "acme", "schedule", "put-back"]
     assert cli(*argv)[0] == 0
     assert len(report(cli, "schedule", "list", "2026-12-21..2027-01-10")["entries"]) == 3
 

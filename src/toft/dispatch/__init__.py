@@ -7,7 +7,6 @@ from toft.dispatch.apply import apply_result
 from toft.dispatch.asking import (
     asked_first,
     deleted_for_good,
-    deleting_params,
     may_delete,
     operation_named,
 )
@@ -182,7 +181,6 @@ __all__ = [
     "connector_schema_handler",
     "cursor_not_found",
     "deleted_for_good",
-    "deleting_params",
     "failed_result",
     "is_doctor",
     "notes_of",

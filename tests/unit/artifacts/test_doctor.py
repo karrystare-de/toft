@@ -294,6 +294,6 @@ def test_toft_doctor_runs_it_and_lists_its_findings(s, capsys):
     doctors = {d["operation"]: d for d in json.loads(capsys.readouterr().out)["doctors"]}
     (warning,) = doctors["artifacts.doctor"]["warnings"]
     assert warning["code"] == "ARTIFACT_LINKS_BROKEN"
-    assert f"toft artifacts unlink {link}" in warning["hint"]
+    assert f"toft --tenant acme artifacts unlink {link}" in warning["hint"]
     assert main(["--tenant", "acme", "doctor"]) == 5
     assert "artifacts.doctor: found" in capsys.readouterr().out.splitlines()

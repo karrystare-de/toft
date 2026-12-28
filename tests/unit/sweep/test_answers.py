@@ -10,6 +10,7 @@ import pyarrow as pa
 import pytest
 
 from toft.api import facade_result, table_html
+from toft.cli.on_level import OnLevel
 from toft.cli.render import exit_code, json_text, render
 from toft.contracts import ExecutionResult
 from toft.dispatch import Returns
@@ -19,6 +20,20 @@ from .level import PLANTED, Place
 
 OPERATIONS = shown()
 COLOUR = re.compile(r"\x1b\[")
+COMMAND = re.compile(r"\btoft ([a-z][a-z-]*) ([a-z][a-z_-]*)")
+IN_LEVEL = {
+    (o.module, spelled)
+    for o in OPERATIONS
+    if o.needs_tenant
+    for name in [o.name.partition(".")[2]]
+    for spelled in (name, name.replace("_", "-"))
+}
+NO_HINT = {  # a command that is told of, for whoever reads it: nothing to type now
+    "docs.kinds": {("day", "week-finish")},
+    "docs.templates": {("day", "week-finish")},
+    "runtimes.plugins": {("runtimes", "plugins")},
+    "runtimes.show": {("runtimes", "reset"), ("runtimes", "install")},  # in the file it shows
+}
 FINDS = 5  # the exit code of a doctor that found something
 
 
@@ -47,7 +62,7 @@ def test_an_answer_is_the_same_wherever_it_is_read(level, place, capsys, info):
     typed = at.typed("--json", *words, capsys=capsys, tty=info.needs_terminal)
     assert typed.code in (0, FINDS), (typed.out, typed.err)
     printed = json.loads(typed.out)
-    result = typed.result.to_dict()
+    result = OnLevel("acme", OPERATIONS)(typed.result).to_dict()
     assert {**printed, "value": 0} == {**json.loads(json_text(result)), "value": 0}
     assert exit_code(typed.result) == typed.code
     render(typed.result, as_json=False, value=typed.value)
@@ -57,6 +72,8 @@ def test_an_answer_is_the_same_wherever_it_is_read(level, place, capsys, info):
     for said in (typed.out, typed.err, plain.out, plain.err, html, text):
         assert not COLOUR.search(said)
         assert PLANTED not in said and PASSPHRASE not in said
+    commands = {one for one in COMMAND.findall(typed.out + typed.err) if one in IN_LEVEL}
+    assert commands == NO_HINT.get(info.name, set())  # each other one has the level that was typed
     for file in level.changed():
         data = file.read_bytes()
         assert PLANTED.encode() not in data and PASSPHRASE.encode() not in data, file

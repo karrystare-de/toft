@@ -44,6 +44,7 @@ from toft.cli.flags import (
     is_bool,
     operation_flags,
 )
+from toft.cli.on_level import OnLevel
 from toft.cli.prompts import (
     ask_again,
     ask_for_more,
@@ -518,6 +519,8 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
     if info.value_required:  # the CLI never has a value: refused before a prompt or a session
         refused = value_required_error(info.name, info.value_required)
         return render(failed_result(info.name, refused), as_json=args.json, fields=fields)
+    # the tenant commands take none: their answers are about the tenant that they name
+    on_level = OnLevel(args.tenant if info.needs_tenant else None, ops)
     nested: _Nested | None = None
     said = fields  # what an error names by flag: none for one phrased for the CLI already
     ask = False
@@ -525,6 +528,7 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
         try:
             said = []  # what OPERATION's own command says of its words
             _take_globals(args, fields)  # they may say the tenant, for the runner
+            on_level = OnLevel(args.tenant if info.needs_tenant else None, ops)
             runner = runner_for(info.needs_tenant, args) if _of_kept(fields) else None
             nested = _nested(args, raw, fields, ops, runner)
             said = fields
@@ -549,23 +553,25 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
                     said = by_flags(said)
                 raw[nested.field.name] = _typed(nested, finder, ask=ask)
         except HandlerError as exc:
-            return render(failed_result(info.name, exc), as_json=args.json, fields=said)
+            failed = failed_result(info.name, exc)
+            return render(failed, as_json=args.json, fields=said, on_level=on_level)
         shown = fields
         if nested is not None:  # what the call says of its params names their flags too
             names = {f.name for f in fields}
             shown = [*fields, *(f for f in said if f.name not in names)]
-        result = _call(runner, info, raw, args)
+        result = _call(runner, info, raw, args, on_level)
         if ask and finder is not None and (again := asked_after(result, raw, fields, finder)):
-            result = _call(runner, info, again, args)
+            result = _call(runner, info, again, args, on_level)
         if ask and isinstance(runner, Session):  # somebody typed it
             worked_in(toft_home(), runner.context.name)
         if not info.needs_tenant and (ignored := _flags_ignored(args)) is not None:
             result = _with_warning(result, ignored)
         if info.returns is Returns.CURSOR:
-            return _fetched(runner, result, args.json, shown)
+            return _fetched(runner, result, args.json, shown, on_level)
         value = result.value if info.returns is not Returns.REPORT else None
         preview = info.returns is Returns.PREVIEW
-        return render(result, as_json=args.json, fields=shown, value=value, preview=preview)
+        how = {"fields": shown, "value": value, "preview": preview, "on_level": on_level}
+        return render(result, as_json=args.json, **how)
     finally:
         if finder is not None:
             finder.close()
@@ -574,7 +580,11 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
 
 
 def _call(
-    runner: Runner, info: OperationInfo, given: Mapping[str, Any], args: argparse.Namespace
+    runner: Runner,
+    info: OperationInfo,
+    given: Mapping[str, Any],
+    args: argparse.Namespace,
+    on_level: OnLevel,
 ) -> ExecutionResult:
     """The operation's result; of one that deletes for good, once a person at a terminal said yes to
     what it would delete (`held_back`)."""
@@ -584,7 +594,7 @@ def _call(
             given = runner.meant(info.name, given) if isinstance(runner, Session) else given
         except HandlerError as exc:
             return failed_result(info.name, exc)
-        if (instead := held_back(info, given, call)) is not None:
+        if (instead := held_back(info, given, call, on_level)) is not None:
             return instead
     return call(**given)
 
@@ -802,24 +812,29 @@ def _split_file_name(raw: dict[str, Any], fields: list[FieldInfo]) -> dict[str, 
 
 
 def _fetched(
-    runner: Runner, result: ExecutionResult, as_json: bool, fields: list[FieldInfo]
+    runner: Runner,
+    result: ExecutionResult,
+    as_json: bool,
+    fields: list[FieldInfo],
+    on_level: OnLevel,
 ) -> int:
     """A cursor (fetch-many) can't outlive the command: in a terminal it shows each batch
     and asks for more; with --json or outside a terminal it shows the first batch only.
     Either way it is closed here, so its run is finished."""
+    show = functools.partial(render, as_json=as_json, fields=fields, on_level=on_level)
     cursor = result.report.get("cursor") if result.ok else None
     if cursor is None or result.report.get("done", True):  # failed, or closed already
-        return render(result, as_json=as_json, fields=fields, value=result.value)
+        return show(result, value=result.value)
     if as_json or not interactive():
         final = runner.close_cursor(str(cursor))
         final = dataclasses.replace(final, warnings=(*result.warnings, *final.warnings))
-        return render(final, as_json=as_json, fields=fields, value=result.value)
-    render(result, as_json=False, fields=fields, value=result.value)
+        return show(final, value=result.value)
+    show(result, value=result.value)
     while not result.report.get("done", True):
         if not ask_for_more():
-            return issues(as_cli(runner.close_cursor(str(cursor)), fields))
+            return issues(as_cli(runner.close_cursor(str(cursor)), fields, on_level))
         result = runner.next_batch(str(cursor))
-        render(result, as_json=False, fields=fields, value=result.value if result.ok else None)
+        show(result, value=result.value if result.ok else None)
     return exit_code(result)
 
 

@@ -58,6 +58,9 @@ _CLASS_HELP = "Its data level: public, internal, confidential or restricted."
 # -- params -----------------------------------------------------------------------------------
 
 
+NAMED_BY = "vault.named_by"  # what would fail without a profile (`toft.vault.overview`)
+
+
 @dataclass(frozen=True, kw_only=True)
 class NameParams(Params):
     name: str = field(metadata=NAME_ARG)
@@ -71,6 +74,10 @@ class ArchiveParams(NameParams):
             "help": "Archive it only while it is the profile with this id (`id` of toft vault "
             "show): refused when another one has the name by now."
         },
+    )
+    dry_run: bool = field(
+        default=False,
+        metadata={"help": "Only say which profile it would be, and what names it."},
     )
 
 
@@ -656,6 +663,7 @@ class Archive(ProfileHandler):
     )
     deletes_for_good = ()
     safety_tier = "S1"
+    history_keys = ("name", "dry_run")
 
     def run(self, cat: VaultCatalog, p: ArchiveParams) -> Outcome:
         row = profiles.find(cat, p.name)
@@ -668,10 +676,15 @@ class Archive(ProfileHandler):
                 f"See what it is, then archive that: toft vault show {row.name} (in the "
                 "console, reload the page).",
             )
+        if p.dry_run:
+            named = self.context.dispatch(NAMED_BY, name=row.name)
+            report = {"dry_run": True, "id": row.id, **profiles.summary(row)}
+            report["used_by"] = named.report["named"]
+            return Outcome(report=report, warnings=tuple(named.warnings))
         when = profiles.timestamp()
         cat.update(row.id, archived_at=when, updated_at=when)
         warnings = (*self.archive_artifact(row), *self.delete_secret(row))
-        report = {"name": row.name, "id": row.id, "archived_at": when}
+        report = {"dry_run": False, "name": row.name, "id": row.id, "archived_at": when}
         return Outcome(report=report, warnings=warnings)
 
 

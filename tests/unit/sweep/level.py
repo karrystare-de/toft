@@ -27,7 +27,6 @@ from toft.cli.main import build_parser as _build_parser
 from toft.contracts import ExecutionResult
 from toft.core import jupyter
 from toft.core.ids import new_id
-from toft.core.personal import PERSONAL
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore, OperationInfo
 from toft.session import Session, TenantCommands, operations, reset_process
@@ -379,12 +378,12 @@ class Place:
         self.patch.setattr(projects, "spawn", RuntimesUv(sys.executable))
         self.call("runtimes.create", name="dev", features=["echo"]).raise_for_error()
 
-    def session(self) -> Session:
+    def session(self, level: str = "acme") -> Session:
         # `inline_session` has a stand-in for the runtimes, which has no list of the kits
         if self.operation.startswith(("runtimes.", "toolkit.")):
             vault = VaultConfig(secret_store=self.secrets, clipboard=MemoryClipboard())
-            return Session("acme", configs={"vault": vault})
-        return a_session("acme", self.secrets)
+            return Session(level, configs={"vault": vault})
+        return a_session(level, self.secrets)
 
     def call(self, operation: str, value: Any = None, /, **params: Any) -> ExecutionResult:
         info = next(o for o in operations() if o.name == operation)
@@ -429,9 +428,7 @@ class Place:
         main = importlib.import_module("toft.cli.main")
 
         def runner(needs_tenant: bool, args: Any) -> Any:
-            if needs_tenant and args.tenant == PERSONAL:
-                return a_session(PERSONAL, self.secrets)
-            return self.session() if needs_tenant else TenantCommands()
+            return self.session(args.tenant or "acme") if needs_tenant else TenantCommands()
 
         with self.patch.context() as patched:
             for module in (main, importlib.import_module("toft.cli.doctor")):

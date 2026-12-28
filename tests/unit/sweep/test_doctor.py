@@ -550,8 +550,12 @@ def test_what_it_finds_is_mended_by_the_command_it_names(which, well, capsys):
         its = given | {"new": given[f"new {plant.code}"]}
         for mend in plant.mends:
             command = mend.format(**its)
-            assert command in hints[plant.code]
-            offered = fixes_in(hints[plant.code], operations(), "acme", None)  # by the console
+            said = hints[plant.code]
+            if "--tenant" not in command:  # then it is the level that was looked at
+                command = command.replace("toft ", "toft --tenant acme ", 1)
+            assert command in said
+            on_a_screen = said.replace("toft --tenant acme ", "toft ")  # which names the level
+            offered = fixes_in(on_a_screen, operations(), "acme", None)
             assert words_of(command) in [words_of(str(fix.command)) for fix in offered], offered
             typed = command.replace(plant.instead[0], plant.instead[1].format(**its), 1)
             words = shlex.split(typed.replace("\\", "/"))[1:]

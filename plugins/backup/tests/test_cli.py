@@ -78,7 +78,7 @@ def test_an_empty_answer_names_the_way_without_the_passphrase(cli, typed):
     typed("")
     code, _, err = cli("backup", "restore", name, tty=True)
     assert code == 2 and "PASSPHRASE_REQUIRED" in err
-    assert f"toft backup restore {name} --without-secrets" in err
+    assert f"toft --tenant acme backup restore {name} --without-secrets" in err
 
 
 def test_a_restore_asks_once(cli, typed):

@@ -80,6 +80,10 @@ class ViewsParams(Params):
     sort: str | None = field(
         default=None, metadata={"help": "The column it sorts on; -COLUMN for newest first."}
     )
+    dry_run: bool = field(
+        default=False,
+        metadata={"help": "Only say what ACTION would do: of a view to delete, all that it holds."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -122,13 +126,12 @@ class Views(ArtifactsHandler):
             name = self.view_name(p)
             if p.action == "save":
                 return self.save(cat, name, p)
-            row = cat.view("view", name)
-            if row is None:
-                raise not_found(f"no saved view {fields.shown(name)}")
-            cat.drop_view(row.id)
-            return {"action": "delete", "name": name}
+            row = self.saved_view(cat, name)
+            if not p.dry_run:
+                cat.drop_view(row.id)
+            return {"action": "delete", "dry_run": p.dry_run, **held_by(row)}
         if p.action in ("pin", "unpin") and p.name is not None and p.id is None:
-            return self.pin_view(cat, self.view_name(p), p.action)
+            return self.pin_view(cat, self.view_name(p), p)
         if p.id is None:
             raise fields.invalid(
                 f"{p.action} takes an artifact",
@@ -136,33 +139,40 @@ class Views(ArtifactsHandler):
                 + ("" if p.action == "visit" else "; for a saved view, pass its NAME instead"),
             )
         left = cat.view("pin", p.id) if p.action == "unpin" else None
+        done = {"action": p.action, "dry_run": p.dry_run}
         if left is not None and levels.find(p.id) is None:  # personal's, which went without it
-            cat.drop_view(left.id)
-            return {"action": "unpin", "id": p.id, "name": GONE}
+            if not p.dry_run:
+                cat.drop_view(left.id)
+            return {**done, "id": p.id, "name": GONE}
         found = levels.resolve(p.id)
-        ref = found.ref
-        if p.action == "pin":
-            if cat.view("pin", ref) is None:
-                cat.add_view(row_for("pin", ref))
-        elif p.action == "unpin":
-            row = cat.view("pin", ref)
-            if row is None:
-                raise not_found(f"{found.label} is not pinned").of(found.called)
-            cat.drop_view(row.id)
-        else:
-            visit(cat, found)
-        return {"action": p.action, "id": ref, "name": found.name}
+        pinned = cat.view("pin", found.ref)
+        if p.action == "unpin" and pinned is None:
+            raise not_found(f"{found.label} is not pinned").of(found.called)
+        if not p.dry_run:
+            if p.action == "visit":
+                visit(cat, found)
+            elif p.action == "unpin":
+                cat.drop_view(pinned.id)
+            elif pinned is None:
+                cat.add_view(row_for("pin", found.ref))
+        return {**done, "id": found.ref, "name": found.name}
 
     @staticmethod
-    def pin_view(cat: ArtifactCatalog, name: str, action: str) -> Report:
+    def saved_view(cat: ArtifactCatalog, name: str) -> ViewRow:
+        """The saved view `name`; VIEW_NOT_FOUND, with the closest name, for none."""
         row = cat.view("view", name)
         if row is None:
             near = did_you_mean(name, [str(v.name) for v in cat.views("view")])
             raise not_found(f"no saved view {fields.shown(name)}", near).of(near)
-        if action == "unpin" and not row.pinned:
+        return row
+
+    def pin_view(self, cat: ArtifactCatalog, name: str, p: ViewsParams) -> Report:
+        row = self.saved_view(cat, name)
+        if p.action == "unpin" and not row.pinned:
             raise not_found(f"the view {fields.shown(name)} is not pinned")
-        cat.change_view(row.id, pinned=action == "pin")
-        return {"action": action, "name": name}
+        if not p.dry_run:
+            cat.change_view(row.id, pinned=p.action == "pin")
+        return {"action": p.action, "dry_run": p.dry_run, "name": name}
 
     @staticmethod
     def view_name(p: ViewsParams) -> str:
@@ -183,11 +193,11 @@ class Views(ArtifactsHandler):
         }
         with cat.transaction():
             old = cat.view("view", name)
-            if old is None:
+            if old is None and not p.dry_run:
                 cat.add_view(row_for("view", None, name=name, **values))
-            else:
+            elif old is not None and not p.dry_run:
                 cat.change_view(old.id, **values)
-        return {"action": "save", "name": name}
+        return {"action": "save", "dry_run": p.dry_run, "name": name, "replaced": old is not None}
 
 
 class Saved(Finding, Read):
@@ -266,18 +276,20 @@ def listed(levels: Levels) -> Report:
         return {**shown, "id": row.artifact, "at": row.updated_at, "gone": away}
 
     return {
-        "views": [
-            {
-                "name": v.name,
-                "filter": json.loads(v.filter),
-                "columns": json.loads(v.columns),
-                "sort": v.sort,
-                "pinned": v.pinned,
-            }
-            for v in cat.views("view")
-        ],
+        "views": [held_by(v) for v in cat.views("view")],
         "pins": [artifact(v) for v in cat.views("pin")],
         "recent": [artifact(v) for v in cat.views("recent")],
+    }
+
+
+def held_by(view: ViewRow) -> Report:
+    """All that a saved view holds."""
+    return {
+        "name": view.name,
+        "filter": json.loads(view.filter),
+        "columns": json.loads(view.columns),
+        "sort": view.sort,
+        "pinned": view.pinned,
     }
 
 

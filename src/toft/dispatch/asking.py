@@ -42,13 +42,6 @@ def may_delete(operation: OperationInfo) -> bool:
     return not operation.late and any(f.deletes_for_good for f in describe(operation.params_cls))
 
 
-def deleting_params(operation: OperationInfo) -> tuple[str, ...]:
-    """The params that make a call of `operation` delete for good, when one of them is given: of
-    one without a dry run, whose report would say it."""
-    has_dry_run = any(f.name == "dry_run" for f in describe(operation.params_cls))
-    return () if has_dry_run else operation.deletes_for_good or ()
-
-
 def deleted_for_good(operation: OperationInfo, given: Mapping[str, Any]) -> list[str]:
     """What the call of `operation` with the params `given`, as they were typed, deletes for good,
     a sentence each; nothing for a dry run, or for a value of a field that deletes nothing."""
@@ -58,9 +51,7 @@ def deleted_for_good(operation: OperationInfo, given: Mapping[str, Any]) -> list
     def deletes(f: FieldInfo, value: Any) -> bool:
         return value in f.deletes_for_good and given.get(f.name, f.default) == value
 
+    own = operation.asks_first if operation.deletes_for_good is not None else None
     fields = describe(operation.params_cls)
-    needs = deleting_params(operation)
-    always = operation.deletes_for_good is not None and not needs
-    own = operation.asks_first if always or any(given.get(name) for name in needs) else None
     of_fields = [text for f in fields for value, text in f.asks_first if deletes(f, value)]
     return [*([own] if own else []), *of_fields]

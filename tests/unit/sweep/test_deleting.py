@@ -11,11 +11,13 @@ import sys
 from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from operator import attrgetter
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from toft.cli.deleting import what_goes
 from toft.core import terminal
 from toft.core.ages import stamp
 from toft.core.params import describe
@@ -24,12 +26,13 @@ from toft.dispatch import may_delete
 
 from ..test_reads_only import contents
 from .calls import PASSPHRASE, shown
-from .level import PLANTED, Place, Typed
+from .level import PLANTED, WORD, Place, Typed
 from .test_dry_runs import OWN
 
 DELETES = [o for o in shown() if may_delete(o)]
-DRY = [o for o in DELETES if any(f.name == "dry_run" for f in describe(o.params_cls))]
-COUNTED = [o for o in DRY if o.deletes_for_good]  # those that may find nothing to delete
+COUNTED = [o for o in DELETES if o.deletes_for_good]  # those that may find nothing to delete
+LOOKS = [o for o in COUNTED if not any(f.required for f in describe(o.params_cls))]
+NAMES = attrgetter("name")
 QUESTION = "Delete for good? [y/N] "
 NOT_YES = ["n\n", "\n", "", "N\n", "yess\n", "ja\n", "y n\n", "1\n"]  # "": the end of the input
 # the params that make its own call one that deletes
@@ -52,12 +55,12 @@ def _two_backups(at: Place) -> None:
     at.call("backup.create", passphrase=PASSPHRASE).raise_for_error()
 
 
-def _old_runtime(at: Place) -> None:
-    at.call("runtimes.create", name="old", expires_after=1).raise_for_error()
+def _old_runtime(at: Place, name: str = "old") -> None:
+    at.call("runtimes.create", name=name, expires_after=1).raise_for_error()
     catalog = toft_home() / "tenants" / "acme" / "catalogs" / "runtimes.sqlite"
     with closing(sqlite3.connect(catalog)) as db, db:
         old = "2020-01-01T00:00:00+00:00"
-        db.execute("UPDATE runtimes SET expires_at = ? WHERE name = 'old'", (old,))
+        db.execute("UPDATE runtimes SET expires_at = ? WHERE name = ?", (old, name))
 
 
 def _old_runs(at: Place) -> None:
@@ -81,6 +84,78 @@ LEFT: dict[str, Callable[[Place], None]] = {
     "runs.gc": _old_runs,
     "runtimes.gc": _old_runtime,
 }
+
+
+# -- what a person reads above the question --------------------------------------------------------
+
+# of the call of each: what tells the person what they lose
+READS: dict[str, tuple[str, ...]] = {
+    "artifacts.views": ("name: mine", '"type":"document"'),
+    "backup.delete": ("name: acme-", "made_at: 2"),
+    "backup.prune": ("backups:\n", "  acme-"),
+    "backup.take_secret": ("name: acme-", "profile: crm", "replaced: crm"),
+    "docs.gc": (f"{WORD} deleted", "  deleted.txt "),  # a document's title, and a library file's
+    "lookups.remove": ("name: sizes", "values: 2", "description: Sizes."),
+    "runs.gc": ("  storage.list ",),
+    "runtimes.gc": ("  runtime  old   expired",),
+    "runtimes.remove": ("name: dev", "features: echo"),
+    "storage.gc": ("  sales  gone ",),
+    "vault.archive": ("name: bank", "platform: sftp", "has_secret: yes", "used_by: none"),
+}
+
+
+# -- somebody else, while the question stands there ------------------------------------------------
+
+
+def _another_in_the_trash(at: Place) -> None:
+    at.call("dataset.drop", table="sales.old").raise_for_error()
+
+
+def _another_document(at: Place) -> None:
+    at.call("docs.delete", doc=at.ids["ticked"]).raise_for_error()
+
+
+def _older_runs(at: Place) -> None:
+    for at_once in ("1", "2"):  # the last one stays
+        _done(at, "lookups.set", name="sizes", data=at_once)
+    with closing(sqlite3.connect(toft_home() / "tenants/acme/catalogs/runs.sqlite")) as db, db:
+        old = "2020-01-01T00:00:00.000+00:00"
+        given = "SET started_at = ?, finished_at = ? WHERE operation = 'lookups.set'"
+        db.execute(f"UPDATE runs {given}", (old, old))
+    _done(at, "runs.doctor", repair=True)
+
+
+def _another_old_runtime(at: Place) -> None:
+    _old_runtime(at, "older")
+
+
+# what makes other things go than the person was shown, and what it brings into the list
+MEANWHILE: dict[str, tuple[Callable[[Place], None], str]] = {
+    "artifacts.views": (
+        lambda at: _done(at, "artifacts.views", action="save", name="mine", filter={"type": "log"}),
+        '"type":"log"',
+    ),
+    "backup.prune": (lambda at: _done(at, "backup.create", passphrase=PASSPHRASE), "deleted: 3"),
+    "docs.gc": (_another_document, f"{WORD} plan"),
+    "lookups.remove": (lambda at: _done(at, "lookups.set", name="sizes", data=["L"]), "values: 1"),
+    "runs.gc": (_older_runs, "  lookups.set "),
+    "runtimes.gc": (_another_old_runtime, "  older "),
+    "runtimes.remove": (
+        lambda at: _done(at, "runtimes.install", name="dev", package=["requests"]),
+        "packages: requests",
+    ),
+    "storage.gc": (_another_in_the_trash, "  sales  old "),
+    "vault.archive": (
+        lambda at: _done(at, "vault.edit", name="bank", settings={"host": "db2.test"}),
+        "db2.test",
+    ),
+}
+# nobody can change what these delete: a backup is as it was made, and of a secret nothing is told
+AS_IT_WAS = {"backup.delete", "backup.take_secret"}
+
+
+def _done(at: Place, operation: str, **params: Any) -> None:
+    at.call(operation, **params).raise_for_error()
 
 
 class Person:
@@ -144,10 +219,10 @@ def changed(before: dict[str, Any]) -> set[str]:
     return {f for f in files if before.get(f) != after.get(f) and not OWN.search(f)}
 
 
-@pytest.mark.parametrize("info", DELETES, ids=lambda o: o.name)
+@pytest.mark.parametrize("info", DELETES, ids=NAMES)
 def test_only_a_yes_deletes(info, place, person):
     at, words = ready(place, info)
-    before, kept, dry = contents(), dict(at.secrets.entries), info in DRY
+    before, kept = contents(), dict(at.secrets.entries)
     had, old = len(runs_of(info.name)), old_runs()
     for says in NOT_YES:
         typed = person.types(at, *words, says=says)
@@ -156,23 +231,54 @@ def test_only_a_yes_deletes(info, place, person):
         assert typed.err.count(QUESTION) == 1
         assert "--confirm" in typed.result.errors[0].hint
     assert not changed(before) and at.secrets.entries == kept and old_runs() == old
-    assert runs_of(info.name, had) == [True] * len(NOT_YES) * dry  # nothing but the dry runs
+    assert runs_of(info.name, had) == [True] * len(NOT_YES)  # nothing but the dry runs
     sentence = info.asks_first or dict(_field(info).asks_first)["delete"]
     shown, _, _ = typed.err.partition(QUESTION)
     assert shown.rstrip().endswith(sentence)
-    assert shown.strip() != sentence.strip()  # what would go stands over it, or its name
-    assert PLANTED not in typed.err and PASSPHRASE not in typed.err
+    lacks = [text for text in READS[info.name] if text not in shown]
+    assert not lacks, shown
+    assert PLANTED not in typed.err and PASSPHRASE not in typed.err and "<redacted>" not in shown
     typed = person.types(at, *words, says=" YES \n")
     assert (typed.code, person.asked) == (0, 1), typed.err
     assert changed(before) or at.secrets.entries != kept or old_runs() < old
     assert runs_of(info.name, had)[-1] is False
 
 
+@pytest.mark.parametrize("info", [o for o in DELETES if o.name not in AS_IT_WAS], ids=NAMES)
+def test_what_goes_is_what_was_shown(info, place, person):
+    """Another goes than the person was shown: they are shown it, and asked again."""
+    at, words = ready(place, info)
+    change, brings = MEANWHILE[info.name]
+    had, left = len(runs_of(info.name)), [change]
+
+    def meanwhile() -> str:
+        if left:
+            left.pop()(at)
+            person.on(True)
+        return "y\n" if person.asked < 3 else "n\n"
+
+    typed = person.types(at, *words, says=meanwhile)
+    assert (typed.code, person.asked) == (0, 2), typed.err
+    first, again, _ = typed.err.split(QUESTION, 2)
+    assert brings not in first and brings in again and "while the question stood" in again
+    mine = runs_of(info.name, had)
+    assert mine.count(True) == 3 and mine[-1] is False
+
+
+@pytest.mark.parametrize("info", DELETES, ids=NAMES)
+def test_a_dry_run_says_twice_what_would_go(info, place):
+    """Nothing in it ticks: else each answer would be one to a list that changed."""
+    at, _ = ready(place, info)
+    given = {**at.params, **GIVEN.get(info.name, {}), "dry_run": True}
+    said = [what_goes(info, at.call(info.name, **given).raise_for_error()) for _ in range(2)]
+    assert said[0] == said[1] and any(said[0].values())
+
+
 def _field(info: Any) -> Any:
     return next(f for f in describe(info.params_cls) if f.deletes_for_good)
 
 
-@pytest.mark.parametrize("info", DELETES, ids=lambda o: o.name)
+@pytest.mark.parametrize("info", DELETES, ids=NAMES)
 def test_confirm_says_it_beforehand_and_a_pipe_is_asked_nothing(info, place, person):
     at, words = ready(place, info)
     had = len(runs_of(info.name))
@@ -186,7 +292,7 @@ def test_confirm_says_it_beforehand_and_a_pipe_is_asked_nothing(info, place, per
     assert runs_of(info.name, had)[-1] is False and QUESTION not in typed.err
 
 
-@pytest.mark.parametrize("info", DRY, ids=lambda o: o.name)
+@pytest.mark.parametrize("info", DELETES, ids=NAMES)
 def test_a_dry_run_is_asked_nothing(info, place, person):
     at, words = ready(place, info)
     before, had = contents(), len(runs_of(info.name))
@@ -198,11 +304,11 @@ def test_a_dry_run_is_asked_nothing(info, place, person):
 def test_what_may_find_nothing_to_delete_says_which_counts_tell_it():
     """One that is given no name looks for what may go. Without its counts it would ask about
     nothing, and drop out of the test below."""
-    looks = {o.name for o in DRY if not any(f.required for f in describe(o.params_cls))}
-    assert looks == {o.name for o in COUNTED}
+    found = {o.name for o in DELETES if not any(f.required for f in describe(o.params_cls))}
+    assert found - {"artifacts.views"} == {o.name for o in LOOKS}  # it deletes what it is told
 
 
-@pytest.mark.parametrize("info", COUNTED, ids=lambda o: o.name)
+@pytest.mark.parametrize("info", LOOKS, ids=NAMES)
 def test_with_nothing_to_delete_nobody_is_asked(info, empty_place, person):
     at = empty_place(info.name)
     words = [*info.name.replace("_", "-").split(".")]
@@ -288,14 +394,58 @@ def test_a_run_made_again_asks_once(place, person):
     assert (typed.code, person.asked) == (0, 1) and QUESTION not in typed.err
 
 
-def test_what_is_refused_is_refused_without_a_question(place, person):
-    at = place("backup.delete")
-    for words, code in (
-        (("backup", "delete", "nope"), "BACKUP_NOT_FOUND"),  # its dry run is refused
-        (("vault", "archive", "@last-run"), "NOT_AVAILABLE"),
-    ):
-        typed = person.types(at, "--tenant", "acme", *words)
+# a call of each that is refused whatever is answered. What takes no name can only be given wrong
+REFUSED: dict[str, list[tuple[tuple[str, ...], str]]] = {
+    "artifacts.views": [
+        (("delete", "nosuch"), "VIEW_NOT_FOUND"),
+        (("delete",), "INVALID_PARAMS"),
+        (("delete", "min"), "VIEW_NOT_FOUND"),
+    ],
+    "backup.delete": [(("nope",), "BACKUP_NOT_FOUND")],
+    "backup.prune": [],
+    "backup.take_secret": [
+        (("nope", "crm"), "BACKUP_NOT_FOUND"),
+        (("{backup}", "crm99"), "SECRET_NOT_IN_BACKUP"),
+        (("{backup}", "crm", "--passphrase", "another-one"), "EXPORT_NOT_DECRYPTED"),
+    ],
+    "docs.gc": [],
+    "lookups.remove": [
+        (("look99",), "LOOKUP_NOT_FOUND"),
+        (("personal:regions",), "PERSONAL_READ_ONLY"),
+        (("Not a name",), "INVALID_NAME"),
+    ],
+    "runs.gc": [(("--older-than", "1m"), "INVALID_PARAMS")],
+    "runtimes.gc": [],
+    "runtimes.remove": [
+        (("nope",), "RUNTIME_NOT_FOUND"),
+        (("default",), "DEFAULT_RESET_ONLY"),
+    ],
+    "storage.gc": [(("--older-than", "soon"), "INVALID_PARAMS")],
+    "vault.archive": [
+        (("crm99",), "PROFILE_NOT_FOUND"),
+        (("old_profile",), "PROFILE_ARCHIVED"),
+        (("bank", "--id", "01MAZ3VW4J9DXMJQVH2W56WEVQ"), "PROFILE_CHANGED"),
+        (("@last-run",), "NOT_AVAILABLE"),
+    ],
+}
+
+
+@pytest.mark.parametrize("info", DELETES, ids=NAMES)
+def test_what_is_refused_is_refused_without_a_question(info, place, person):
+    """A question about what isn't there, or won't be, teaches a person to say yes unread."""
+    at = place(info.name)
+    group, _, name = info.name.partition(".")
+    before, kept = contents(), dict(at.secrets.entries)
+    opens = ("--passphrase", PASSPHRASE) if info.name == "backup.take_secret" else ()
+    own = [(("acme", group, name, *words), code) for words, code in REFUSED[info.name]]
+    away = [w for w in at.words(**GIVEN.get(info.name, {})) if w not in ("--tenant", "acme")]
+    for (level, *words), code in [*own, (("put_away", *away), "TENANT_ARCHIVED")]:
+        words = [word.format(**at.ids) for word in words]
+        words += () if "--passphrase" in words else opens
+        typed = person.types(at, "--tenant", level, *words)
         assert (typed.result.errors[0].code, person.asked) == (code, 0), typed.err
+        assert typed.code != 0 and QUESTION not in typed.err
+    assert not changed(before) and at.secrets.entries == kept
 
 
 def test_what_was_asked_about_is_what_goes(place, person):
@@ -307,8 +457,8 @@ def test_what_was_asked_about_is_what_goes(place, person):
         return "y\n"
 
     typed = person.types(at, "--tenant", "acme", "vault", "archive", "@last", says=meanwhile)
-    asked = re.findall(r"^vault\.archive: (\w+)$", typed.err, re.MULTILINE)
-    assert asked == [typed.result.report["name"]] != ["newer"]
+    asked = re.findall(r"^name: (\w+)$", typed.err, re.MULTILINE)
+    assert set(asked) == {typed.result.report["name"]} != {"newer"} and person.asked == 1
     assert "newer" in [p["name"] for p in at.call("vault.list").report["profiles"]]
 
 
@@ -347,7 +497,7 @@ def test_the_readme_names_them_all():
     listed = re.search(r"^These ask: (.*?)\. The operation", readme, re.MULTILINE | re.DOTALL)
     assert listed is not None
     named = {" ".join(word.split()) for word in re.findall(r"`([^`]+)`", listed[1])}
-    given = {o.name: GIVEN.get(o.name, {}).get("action") for o in DELETES if not o.deletes_for_good}
+    given = {o.name: GIVEN.get(o.name, {}).get("action") for o in DELETES}
     assert named == {
         " ".join(filter(None, [o.name.replace(".", " ").replace("_", "-"), given.get(o.name)]))
         for o in DELETES

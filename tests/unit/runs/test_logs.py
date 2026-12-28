@@ -225,4 +225,4 @@ def test_cli_runs_log_prints_the_log_as_lines(s, capsys):
 def test_cli_runs_log_of_an_unknown_run_says_how_to_find_one(s, capsys):
     assert main(["--tenant", "acme", "runs", "log", "01JZZZ"]) == 3
     err = capsys.readouterr().err
-    assert "error RUN_NOT_FOUND" in err and "toft runs list" in err
+    assert "error RUN_NOT_FOUND" in err and "toft --tenant acme runs list" in err

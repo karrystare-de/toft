@@ -2,80 +2,106 @@
 about, and `--confirm` says yes beforehand. The operation says that it deletes
 (`Handler.deletes_for_good`), so no name of one stands here.
 
-Nobody else is asked: a pipe, a script whose input is one, CI, and a command that runs where
-nobody sees its console (Task Scheduler gives it one, where a question would wait for ever). Nor is
-Python, a job or the console, which make their calls without the command line."""
+Its dry run comes first. What that refuses is refused, with no question; what it would delete is
+shown; and it runs once more after the yes, so that what goes is what the person was shown.
+
+Who has a terminal is asked, and that is also a script that a person starts in one (`run.bat`) and
+a CI step or a tmux that has one of its own: those say `--confirm`. Nobody else is: a pipe, and a
+command that runs where nobody sees its console (Task Scheduler gives it one, where a question
+would wait for ever). Nor is Python, a job or the console, which make their calls without the
+command line."""
 
 from __future__ import annotations
 
-import dataclasses
 import sys
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from typing import Any
 
 from toft.cli.flags import CONFIRM
-from toft.cli.render import as_cli, issues, plain
+from toft.cli.render import OnLevel, as_cli, issues, plain
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import describe, parse
-from toft.core.redact import redact
+from toft.core.params import describe
 from toft.core.terminal import ask, interactive
-from toft.dispatch import OperationInfo, deleted_for_good, deleting_params, failed_result
+from toft.dispatch import OperationInfo, deleted_for_good, failed_result
+
+SHOWN = 20  # of each list, as many rows as stand above a question on one screen
+TICKS = "age"  # a record's `11s`, which is another at each look
 
 
 def confirm_help(info: OperationInfo) -> str:
     """The help of `--confirm`: when a terminal asks before `info`."""
-    fields = describe(info.params_cls)
     when = "a terminal asks first"
-    if values := [str(value) for f in fields for value in f.deletes_for_good]:
+    values = [str(value) for f in describe(info.params_cls) for value in f.deletes_for_good]
+    if values:
         when += f" before {' and '.join(values)}"
-    elif given := deleting_params(info):
-        when += f" when {' or '.join(name.upper() for name in given)} is given"
     return f"Delete without asking: {when}."
 
 
-def hidden(f: dataclasses.Field[Any]) -> bool:
-    """Whether run history keeps no value of the param, so that the question shows none either."""
-    return bool(f.metadata.get("secret") or f.metadata.get("unrecorded"))
+def what_goes(info: OperationInfo, seen: ExecutionResult) -> dict[str, Any]:
+    """Of a dry run's answer, what says which things would go: the lists that `info` names, or all
+    of it for one that deletes the one thing it is given."""
+    report = seen.own_report()
+    keys = info.deletes_for_good or report.keys()
+    return {key: _still(report.get(key)) for key in keys}
+
+
+def _still(value: Any) -> Any:
+    """`value` without what ticks."""
+    if isinstance(value, Mapping):
+        return {key: _still(one) for key, one in value.items() if key != TICKS}
+    if isinstance(value, list | tuple):
+        return [_still(one) for one in value]
+    return value
 
 
 def held_back(
-    info: OperationInfo, given: Mapping[str, Any], call: Callable[..., ExecutionResult]
+    info: OperationInfo,
+    given: Mapping[str, Any],
+    call: Callable[..., ExecutionResult],
+    on_level: OnLevel | None = None,
 ) -> ExecutionResult | None:
     """What stands in place of the call of `info` with the params `given` as they were typed: the
-    refusal of a person who did not say yes, or what stopped its dry run. None: it may run.
+    refusal of a person who did not say yes, or what stopped its dry run (`call`, with the
+    params). None: it may run, as it would delete nothing, or just what the person said yes to.
 
-    With a dry run, that runs first (`call`, with the params) and is shown, and nobody is asked
-    when it would delete nothing. All of it is on stderr: stdout is the result's."""
+    All of it is on stderr: stdout is the result's."""
     lost = deleted_for_good(info, given)
     if not lost or not interactive():
         return None
-    fields = describe(info.params_cls)
-    if any(f.name == "dry_run" for f in fields):
+    asked: dict[str, Any] | None = None  # what the person has said yes to
+    while True:
         seen = call(**{**given, "dry_run": True})
         if not seen.ok:
             return seen
-        if info.deletes_for_good and not any(seen.report.get(k) for k in info.deletes_for_good):
+        goes = what_goes(info, seen)
+        if goes == asked or not any(goes.values()):
             return None
-        shown = as_cli(seen, fields)
-        print(plain(shown.report, shown.own_report()), file=sys.stderr)
-        issues(shown)
-    else:
-        try:
-            parse(info.params_cls, given, from_cli=True)
-        except HandlerError:
-            return None  # the call says what is wrong with it
-        kept = {f.name for f in dataclasses.fields(info.params_cls) if not hidden(f)}
-        named = [f.name for f in fields if (f.positional or f.complete) and f.name in kept]
-        words = [str(given[name]) for name in named if name in given]
-        print(redact(" ".join([f"{info.name}:", *words])), file=sys.stderr)
-    print(*lost, sep="\n", file=sys.stderr)
-    if ask("Delete for good? [y/N] ").strip().lower() in ("y", "yes"):
-        return None
-    refused = HandlerError(
+        if asked is not None:
+            print("What would go changed while the question stood here. Now:", file=sys.stderr)
+        _show(as_cli(seen, describe(info.params_cls), on_level))
+        print(*lost, sep="\n", file=sys.stderr)
+        if ask("Delete for good? [y/N] ").strip().lower() not in ("y", "yes"):
+            return failed_result(info.name, _not_confirmed(info.name))
+        asked = goes
+
+
+def _show(shown: ExecutionResult) -> None:
+    """The dry run's answer as it is printed by itself, but for the rows of a list past `SHOWN`."""
+    lists = {key: v for key, v in shown.report.items() if isinstance(v, list | tuple)}
+    first = replace(shown, report={**shown.report, **{k: v[:SHOWN] for k, v in lists.items()}})
+    print(plain(first.report, first.own_report()), file=sys.stderr)
+    for key, rows in lists.items():
+        if (left := len(rows) - SHOWN) > 0:
+            print(f"and {left:,} more of {key}: --dry-run lists them all", file=sys.stderr)
+    issues(shown)
+
+
+def _not_confirmed(operation: str) -> HandlerError:
+    return HandlerError(
         ErrorCategory.PERMISSION,
         "NOT_CONFIRMED",
-        f"{info.name} was not confirmed",
+        f"{operation} was not confirmed",
         f"Nothing was deleted. Answer y to delete, or type the command with {CONFIRM}.",
     )
-    return failed_result(info.name, refused)

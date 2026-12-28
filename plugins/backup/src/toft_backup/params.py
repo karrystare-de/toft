@@ -101,6 +101,7 @@ class TakeSecretParams(Params):
             "ask": True,
         },
     )
+    dry_run: bool = _dry_run("take, and which secret it would replace")
 
 
 @dataclass(frozen=True, kw_only=True)

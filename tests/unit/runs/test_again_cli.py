@@ -122,7 +122,7 @@ def test_a_preset_of_a_tool_keeps_every_word_after_the_double_dash(s, toft_):
 def test_words_a_tool_takes_go_after_the_double_dash(s, toft_):
     first = order(s, "shop.tool")
     code, _, err = toft_("runs", "rerun", first, "--force")
-    assert code != 0 and f"toft runs rerun {first} NAME -- WORDS" in err
+    assert code != 0 and f"toft --tenant acme runs rerun {first} NAME -- WORDS" in err
 
 
 @pytest.mark.parametrize("words", [("--name",), ("--name", "--count", "4"), ("--params",)])
@@ -143,7 +143,7 @@ def test_a_flag_of_toft_with_no_value_is_refused_too(s, toft_):
 def test_a_flag_of_preset_save_after_the_operation_is_told_where_it_goes(s, toft_, words):
     code, _, err = toft_("runs", "preset_save", "daily", "shop.sign_in", "me", *words)
     assert code == 2 and "INVALID_ARGS" in err and "It lists" not in err
-    assert "toft runs preset_save --description DESCRIPTION NAME OPERATION" in err
+    assert "runs preset_save --description DESCRIPTION NAME OPERATION" in err
 
 
 @pytest.mark.parametrize(
@@ -324,7 +324,7 @@ def test_a_secret_is_not_asked_for_to_save_and_is_to_run(s, toft_, monkeypatch):
 def test_the_hint_of_a_name_that_is_taken_works_as_it_is_typed(s, toft_):
     ok(save(s))
     code, _, err = toft_("runs", "preset_save", "pens", "shop.order", "ink")
-    assert code != 0 and "toft runs preset_save --if-exists overwrite pens shop.order" in err
+    assert code != 0 and "runs preset_save --if-exists overwrite pens shop.order" in err
     words = ("--if-exists", "overwrite", "pens", "shop.order", "ink")
     code, _, err = toft_("runs", "preset_save", *words)
     assert code == 0, err

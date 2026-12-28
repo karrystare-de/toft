@@ -136,7 +136,7 @@ class Gc(Handler):
         "last ones stay, and so do those that something still needs."
     )
     # not `logs`: old ones go by themselves too, whenever a new one is kept
-    deletes_for_good = ("would_remove",)
+    deletes_for_good = ("goes",)
     params_cls = GcParams
     history_keys = ("removed", "would_remove", "older_than", "before", "logs", "size", "size_was")
     tables = {

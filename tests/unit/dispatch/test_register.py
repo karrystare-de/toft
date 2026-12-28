@@ -120,6 +120,41 @@ def test_only_the_tenants_module_says_that_it_never_changes_its_tenant():
     assert "changes_tenant" in e.hint
 
 
+@dataclass(frozen=True, kw_only=True)
+class Named(Params):
+    name: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class NamedOrDry(Named):
+    dry_run: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class ByValue(Params):
+    act: str = field(
+        default="show", metadata={"asks_first": {"drop": "Gone."}, "deletes_for_good": ("drop",)}
+    )
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"params_cls": Named, "asks_first": "It is gone.", "deletes_for_good": ()},
+        {"params_cls": NamedOrDry, "deletes_for_good": ()},  # it does not say what is lost
+        {"params_cls": ByValue},
+    ],
+)
+def test_what_deletes_for_good_can_say_first_what_would_go(said):
+    """A terminal shows its dry run above the question, and asks with its sentence."""
+    e = refused(ModuleSpec("y", ModuleConfig, (handler(**said),)), "INVALID_DELETES_FOR_GOOD")
+    assert "dry_run" in e.hint and "asks_first" in e.hint
+    whole = {"params_cls": NamedOrDry, "asks_first": "It is gone.", "deletes_for_good": ()}
+    Dispatcher(None, {}, NullRunStore()).register(
+        ModuleSpec("y", ModuleConfig, (handler(**whole),))
+    )
+
+
 def test_a_handler_of_another_module_is_refused():
     e = refused(ModuleSpec("z", ModuleConfig, (Echo,)), "HANDLER_MODULE_MISMATCH")
     assert "module = 'z'" in e.hint

@@ -798,6 +798,7 @@ class Show(DatasetHandler):
     params_cls = TableParams
     reads_only = True
     history_keys = ("table", "version", "rows")
+    persons_words = ("note",)
     tables = {"columns": {"name": str, "type": str}}  # a notebook's to_arrow(), typed
 
     def on_handle(self, request: Request) -> Outcome:

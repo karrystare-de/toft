@@ -52,6 +52,7 @@ class Annotate(DatasetHandler):
     safety_tier = "S1"
     asks_first = "A note the table has now is replaced, and toft keeps no copy of it."
     history_keys = ("table", "updated_at")
+    persons_words = ("note",)
 
     def on_handle(self, request: Request) -> Outcome:
         p: AnnotateParams = request.params

@@ -72,7 +72,7 @@ def test_a_taken_name_fails_with_a_command_that_works(run, personal):
     personal("greet", level="acme")
     code, out, err = run("--tenant", "acme", "use", "personal:greet")
     assert code != 0 and "error USE_NAME_TAKEN" in err
-    assert "toft use personal:greet --to greet-2" in err
+    assert "toft --tenant acme use personal:greet --to greet-2" in err
     assert used(run, "personal:greet", "--to", "greet-2")["name"] == "greet-2"
 
 

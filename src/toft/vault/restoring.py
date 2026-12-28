@@ -46,7 +46,11 @@ class RestoreSecretsParams(Params):
         metadata={"help": "Only this profile's, in place of whatever the store has for it."},
     )
     dry_run: bool = field(
-        default=False, metadata={"help": "Only open the export, and see that the store works."}
+        default=False,
+        metadata={
+            "help": "Only open the export, and see that the store works. For one profile, or "
+            "beside the export of the level as it was: say what the call would do, too."
+        },
     )
 
 
@@ -91,10 +95,11 @@ class RestoreSecrets(StoreHandler):
                 "alone or with the export of the level as it was.",
             )
         entries = self.entries(export, p.passphrase)
-        if p.profile is not None:
-            return self.take(entries, p.profile)
         if p.dry_run:
             self.refuse_unusable(entries)
+        if p.profile is not None:
+            return self.take(entries, p.profile, p.dry_run)
+        if p.dry_run and not isinstance(request.value, tuple):
             return Outcome(
                 report={
                     "dry_run": True,
@@ -105,7 +110,8 @@ class RestoreSecrets(StoreHandler):
                 }
             )
         known = self.entries(before, p.passphrase) if before else ()
-        return self.restore(entries, {e.id: e.secret for e in known if e.id is not None})
+        was = {e.id: e.secret for e in known if e.id is not None}
+        return self.restore(entries, was, p.dry_run)
 
     def entries(self, export: bytes, passphrase: str) -> tuple[portable.Entry, ...]:
         found = portable.read(export, passphrase).entries
@@ -132,8 +138,9 @@ class RestoreSecrets(StoreHandler):
             "kept": [e.name for e in other if e.id not in ours],
         }
 
-    def take(self, entries: tuple[portable.Entry, ...], name: str) -> Outcome:
-        """One profile's secret, in place of whatever the store has for it."""
+    def take(self, entries: tuple[portable.Entry, ...], name: str, dry_run: bool) -> Outcome:
+        """One profile's secret, in place of whatever the store has for it (`replaced`, when that
+        is another one)."""
         with_secret = {e.name: e for e in entries if e.secret is not None}
         entry = with_secret.get(name)
         if entry is None or entry.secret is None:
@@ -153,10 +160,12 @@ class RestoreSecrets(StoreHandler):
                     "the level has no longer the profile that the backup's secret belongs to",
                     "Add it again with toft vault add, or restore the backup first.",
                 )
-            self.store.set(self.service, row.id, entry.secret)
-            if not row.has_secret:
-                cat.update(row.id, has_secret=True)
-        return Outcome(report={"dry_run": False, "restored": [row.name]})
+            replaced = [row.name] if self.there(row.id) not in (None, entry.secret) else []
+            if not dry_run:
+                self.store.set(self.service, row.id, entry.secret)
+                if not row.has_secret:
+                    cat.update(row.id, has_secret=True)
+        return Outcome(report={"dry_run": dry_run, "restored": [row.name], "replaced": replaced})
 
     def refuse_unusable(self, entries: tuple[portable.Entry, ...]) -> None:
         """SECRET_STORE_UNUSABLE before anything is restored, when it would keep no secret."""
@@ -172,7 +181,10 @@ class RestoreSecrets(StoreHandler):
             )
 
     def restore(
-        self, entries: tuple[portable.Entry, ...], before: Mapping[str, str | None]
+        self,
+        entries: tuple[portable.Entry, ...],
+        before: Mapping[str, str | None],
+        dry_run: bool,
     ) -> Outcome:
         """Each secret under its profile's id, but over none that `before`, the secrets of the
         level as it was by their profiles' ids, does not have."""
@@ -194,7 +206,8 @@ class RestoreSecrets(StoreHandler):
                 try:
                     there = self.there(row.id)
                     if there in (None, before.get(row.id)):
-                        self.store.set(self.service, row.id, entry.secret)
+                        if not dry_run:
+                            self.store.set(self.service, row.id, entry.secret)
                         if there not in (None, entry.secret):
                             replaced.append(row.name)
                     elif there != entry.secret:
@@ -204,13 +217,15 @@ class RestoreSecrets(StoreHandler):
                 except HandlerError as exc:
                     errors.append(Issue(exc.code, f"{row.name}: {exc.message}", exc.hint))
                     continue
-                if not row.has_secret:
+                if not row.has_secret and not dry_run:
                     cat.update(row.id, has_secret=True)
                 if row.name not in kept:
                     restored.append(row.name)
             left = [row.name for row in cat.all() if row.has_secret and self.lacks(row.id)]
+        if dry_run:
+            left = [name for name in left if name not in restored]
         report = {
-            "dry_run": False,
+            "dry_run": dry_run,
             "profiles": len(entries),
             "restored": restored,
             "had": had,  # of those: the store had the very one

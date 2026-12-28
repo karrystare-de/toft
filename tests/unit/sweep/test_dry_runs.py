@@ -26,7 +26,6 @@ OWN_WORDS = "it runs what the project's owner wrote, with the words given to it"
 NO_DRY_RUN = {
     "artifacts.tag": UNDONE,
     "artifacts.untag": UNDONE,
-    "backup.take_secret": ONE_ASKED,
     "dataset.annotate": ONE_ASKED,
     "dataset.contract": ONE_ASKED,
     "day.seen": UNDONE,
@@ -34,7 +33,6 @@ NO_DRY_RUN = {
     "docs.delete": TRASHED,
     "docs.library_delete": TRASHED,
     "inbox.capture": "it makes one thing, and `keep` says which files it is",
-    "lookups.remove": ONE_ASKED,
     "lookups.set": ONE_ASKED,
     "notebook.stop": ONE_ASKED,
     "runs.cancel": ONE_ASKED,
@@ -48,7 +46,6 @@ NO_DRY_RUN = {
     "storage.run": OWN_WORDS,
     "storage.uv": OWN_WORDS,
     "tenant.promote": "it is one, unless it is told to go on",
-    "vault.archive": ONE_ASKED,
     "vault.edit": ONE_ASKED,
     "work.add": TAGS,
     "work.create": TAGS,

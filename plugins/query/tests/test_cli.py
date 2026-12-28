@@ -153,6 +153,6 @@ def test_a_draft_is_listed_read_and_thrown_away(cli, orders):
     assert code == 0 and made in out and half not in out, err
     assert half in cli("query", "typed", made)[1]
     code, out, err = cli("query", "draft", made, "--discard")  # which one it means
-    assert code != 0 and f"toft query typed {made}" in out + err and "--base 1" in out + err
+    assert code != 0 and f"query typed {made}" in out + err and "--base 1" in out + err
     assert report(cli, "query", "draft", made, "--discard", "--base", "1")["draft"] is False
     assert report(cli, "query", "drafts")["drafts"] == []

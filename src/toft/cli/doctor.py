@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from toft.cli.on_level import OnLevel
 from toft.cli.render import EXIT_PARTIAL, issue_lines, json_text, render
 from toft.cli.runners import runner_for
 from toft.contracts import ExecutionResult, Issue, Status
@@ -85,6 +86,8 @@ def doctor(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
         results = list(examine(doctors(ops), lambda needs_tenant: runner_for(needs_tenant, args)))
     except HandlerError as exc:
         return render(failed_result(DOCTOR, exc), as_json=args.json)
+    on_level = OnLevel(args.tenant, ops)
+    results = [r if isinstance(r, Skipped) else on_level(r) for r in results]
     results.sort(key=lambda r: r.operation)
     if args.json:
         print(json_text({"doctors": [r.to_dict() for r in results]}))

@@ -115,7 +115,7 @@ def test_search_prints_a_table_with_its_snippets(made, capsys):
     out = capsys.readouterr().out
     assert "first report" in out and "**report**" in out and "{" not in out
     assert main(["--tenant", "acme", "artifacts", "search", ""]) == 2
-    assert "toft artifacts search" in capsys.readouterr().err
+    assert "toft --tenant acme artifacts search" in capsys.readouterr().err
 
 
 def test_graph_prints_its_nodes_and_links_as_tables(made, capsys):
@@ -137,4 +137,4 @@ def test_doctor_prints_each_finding_with_its_fix(made, capsys):
     assert main(["--tenant", "acme", "artifacts", "doctor"]) == 0
     out = capsys.readouterr()
     said = out.out + out.err
-    assert "ARTIFACT_LINKS_BROKEN" in said and f"toft artifacts unlink {made['link']}" in said
+    assert "ARTIFACT_LINKS_BROKEN" in said and f"artifacts unlink {made['link']}" in said
