@@ -34,7 +34,7 @@ def test_the_first_steps_as_they_are_typed(cli, server):
     code, out, err = cli("vault", "test", "bank")
     assert code != 0 and "HOST_KEY_UNKNOWN" in err and KEY.fingerprint in err
     fix = f"vault edit bank --settings fingerprint={KEY.fingerprint}"
-    assert f"toft {fix}" in " ".join(err.split())
+    assert f"toft --tenant acme {fix}" in " ".join(err.split())
     assert cli(*fix.split())[0] == 0
     code, out, err = cli("vault", "test", "bank")
     assert code == 0 and "/home/ann" in out, err

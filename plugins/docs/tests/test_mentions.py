@@ -346,7 +346,7 @@ def test_toft_doctor_lists_it_and_exits_5(cli):
     cli("storage", "create", "orders", "--kind", "project")
     code, out, err = cli("doctor")
     assert code == 5 and "DOCUMENT_MENTIONS_STALE" in out + err
-    assert "toft docs doctor --repair" in out + err
+    assert "toft --tenant acme docs doctor --repair" in out + err
 
 
 def test_an_archived_tenant_is_told_and_not_changed(s):

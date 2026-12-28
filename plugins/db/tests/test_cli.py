@@ -74,7 +74,7 @@ def test_json_prints_the_result_contract(cli, profiles):
     code, out, err = cli("--json", "db", "show", "erp", "SCOTT.NOPE")
     (error,) = json.loads(out)["errors"]
     assert code != 0 and error["code"] == "OBJECT_NOT_FOUND"
-    assert "toft db list erp --schema SCOTT" in error["hint"]
+    assert "toft --tenant acme db list erp --schema SCOTT" in error["hint"]
 
 
 def test_a_missing_param_is_asked_for_in_a_terminal(cli, profiles, monkeypatch):

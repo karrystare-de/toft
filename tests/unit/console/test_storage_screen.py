@@ -17,6 +17,7 @@ from urllib.parse import quote
 import pytest
 
 from toft.cli.main import main
+from toft.cli.on_level import OnLevel
 from toft.console.doctors import Doctors, Look
 from toft.console.server import Limits
 from toft.contracts import ExecutionResult, Issue, Status
@@ -397,7 +398,9 @@ def test_a_temp_scope_that_stays_shows_with_its_problem_and_its_fix(
 
 @pytest.mark.parametrize("level", ["acme", "personal"])
 def test_doctor_finds_what_toft_doctor_finds(real, capsys, level):
+    """The same words, but for the level that the terminal's commands name, as it was typed."""
     faults()
+    typed = OnLevel(level, operations())
     said = doctored(real, level)
     capsys.readouterr()
     main(["--tenant", level, "doctor", "--json"])
@@ -406,7 +409,7 @@ def test_doctor_finds_what_toft_doctor_finds(real, capsys, level):
     for name, its in printed.items():
         mine = [i for i in said[name]["issues"] if i["kind"] != "note"]
         found = [*its["errors"], *its["warnings"]]
-        assert [(i["code"], i["message"], i["hint"]) for i in mine] == [
+        assert [(i["code"], i["message"], typed.text(i["hint"])) for i in mine] == [
             (i["code"], i["message"], i.get("hint") or "") for i in found
         ], name
     if level == "acme":

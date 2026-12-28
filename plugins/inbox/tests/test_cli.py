@@ -40,7 +40,7 @@ def test_a_missing_text_is_asked_for_in_a_terminal(cli, said, monkeypatch):
 
 def test_without_a_terminal_a_missing_text_says_what_to_type(cli, said):
     code, _, err = cli("capture")
-    assert code != 0 and 'toft capture "' in err and waiting(said) == []
+    assert code != 0 and 'toft --tenant acme capture "' in err and waiting(said) == []
 
 
 def test_a_file_needs_no_text(cli, tmp_path):

@@ -1010,10 +1010,8 @@ def test_the_cli_finishes_a_week_and_takes_it_back(cli):
     assert cli("work", "create", "Call Anna")[0] == 0
     code, out, err = cli("day", "week-finish")
     assert code != 0 and "1 open entry is neither planned nor dropped" in err
-    assert (
-        "hint: Plan a task (toft work set-due mon TASK, or a time block of the schedule about it)"
-        in err
-    )
+    plan = "toft --tenant acme work set-due mon TASK, or a time block of the schedule about it"
+    assert f"hint: Plan a task ({plan})" in err
     assert cli("work", "set-due", "mon", "Call Anna")[0] == 0
     code, out, err = cli("--json", "day", "week-finish", "--notes", "Mine.")
     assert code == 0, err
@@ -1024,7 +1022,7 @@ def test_the_cli_finishes_a_week_and_takes_it_back(cli):
     code, out, err = cli("day", "week")
     assert code == 0 and "Weekly review 2026-W52" in out and "{" not in out, out
     assert cli("day", "week-finish", "last")[0] == 0
-    assert "Look at it: toft day week 2026-W51" in cli("day", "week")[1]
+    assert "Look at it: toft --tenant acme day week 2026-W51" in cli("day", "week")[1]
     assert "{" not in cli("day", "week")[1]
     assert cli("day", "undo", report["undo"])[0] == 0
     assert json.loads(cli("--json", "day", "week")[1])["report"]["finished"] is None
@@ -1057,7 +1055,7 @@ def test_the_commands_of_the_hint_let_it_finish(cli):
         ("toft work set-due mon TASK", "Plan me"), ("toft work set-status dropped TASK", "Drop me"),
         ("toft inbox sort CAPTURE", "File me"), ("toft day week --parts open", ""),
     ):  # fmt: skip
-        assert said in hint
+        assert said.replace("toft ", "toft --tenant acme ") in hint
         argv = [thing if word in ("TASK", "CAPTURE") else word for word in said.split()[1:]]
         code, _, err = cli(*argv)
         assert code == 0, (argv, err)
