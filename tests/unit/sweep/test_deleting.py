@@ -72,6 +72,8 @@ def _old_runs(at: Place) -> None:
     at.call("runs.doctor", repair=True).raise_for_error()  # what changed what, by those days
 
 
+# the lists of a dry run's report that say what does not go
+STAYS = {"kept", "spared", "stays"}
 # what is done first, so that there is something to delete
 LEFT: dict[str, Callable[[Place], None]] = {
     "backup.prune": _two_backups,
@@ -267,6 +269,16 @@ def test_a_dry_run_says_twice_what_would_go(info, place):
     given = {**at.params, **GIVEN.get(info.name, {}), "dry_run": True}
     said = [what_goes(info, at.call(info.name, **given).raise_for_error()) for _ in range(2)]
     assert said[0] == said[1] and any(said[0].values())
+
+
+@pytest.mark.parametrize("info", COUNTED, ids=NAMES)
+def test_each_list_of_what_would_go_is_asked_about(info, place):
+    """Also when it alone has something: a library file goes as a document does."""
+    at, _ = ready(place, info)
+    given = {**at.params, **GIVEN.get(info.name, {}), "dry_run": True}
+    report = at.call(info.name, **given).raise_for_error().report
+    lists = {key for key, value in report.items() if isinstance(value, list | tuple)}
+    assert lists - STAYS == set(info.deletes_for_good)
 
 
 def _field(info: Any) -> Any:
