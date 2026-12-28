@@ -8972,6 +8972,7 @@ An idea is on E and not on I, as Edge keeps Alt+I for itself in a text *(call, t
 | Previous; next; the newest | Alt+P; Alt+F; Alt+N |
 | Show everything, after a part of it | Alt+E |
 | Columns; the other view of a list; let go of what is picked | Alt+O; Alt+B; Alt+C |
+| Open the filters, where the page has no room for them beside its list | Alt+F |
 | Filters: kind, type, status, stage, level, when | Alt+K, Alt+Y, Alt+U, Alt+S, Alt+L, Alt+W |
 
 Two acts with one key never stand on one page at the same time: one of them has no key there.

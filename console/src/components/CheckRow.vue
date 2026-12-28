@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // Several of a list, as check boxes: none ticked is all of them. The key of its act goes to the first.
-import { useId, useTemplateRef } from 'vue'
+import { inject, useId, useTemplateRef } from 'vue'
 import type { Act } from '../acts'
 import { useKey } from '../keys'
+import { SHOW_FILTERS } from '../pageroom'
 import { visible } from '../text'
 import type { Choice } from './ChoiceRow.vue'
 import KeyHint from './KeyHint.vue'
@@ -18,7 +19,11 @@ const chosen = defineModel<string[]>({ required: true })
 defineSlots<{ default?: (one: { choice: Choice }) => unknown }>()
 
 const box = useTemplateRef('box')
-useKey(() => props.act, () => box.value?.querySelector('input')?.focus(), { does: () => `To ${props.name.toLowerCase()}` })
+const show = inject(SHOW_FILTERS, null)
+useKey(() => props.act, async () => {
+  await show?.()
+  box.value?.querySelector('input')?.focus()
+}, { does: () => `To ${props.name.toLowerCase()}` })
 const toggle = (value: string) => {
   chosen.value = chosen.value.includes(value) ? chosen.value.filter((one) => one !== value) : [...chosen.value, value]
 }

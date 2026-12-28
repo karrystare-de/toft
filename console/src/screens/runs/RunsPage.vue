@@ -6,8 +6,10 @@ import { failureOf, get, inLevel } from '../../api'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
+import FiltersPlace from '../../components/FiltersPlace.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
+import PageFilters from '../../components/PageFilters.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -19,6 +21,7 @@ import { useFilterKey, useKey } from '../../keys'
 import { labelOf, pageIn } from '../../levels'
 import { useList } from '../../list'
 import { tell, tellFailure } from '../../notices'
+import { usePageRoom } from '../../pageroom'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
@@ -33,6 +36,7 @@ const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
 
 const { filters, filtered, clear, one, typing } = useFilters(PICKED, ['text'])
+const { narrow } = usePageRoom()
 const chosen = Object.fromEntries(FACETS.map((f) => [f.filter, one(f.filter)]))
 const started = one('started')
 const withChildren = one('children')
@@ -93,12 +97,13 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
     <RerunRun v-if="of" :level="level" :run-id="of" @done="done" />
     <RunsTabs :level="level" :runs="filtered ? undefined : total" />
     <div class="with-aside">
-      <aside aria-label="Filters">
+      <PageFilters :on="[...FACETS.map(({ filter }) => filters[filter]), filters.started]">
         <ChoiceRow
           v-for="{ filter, name: called, act } in FACETS" :key="filter" v-model="chosen[filter]!.value"
           :name="called" :act="act" :choices="choicesOf(filter, filters[filter], counts)"
         />
-      </aside>
+        <ChoiceRow v-if="narrow" v-model="started" name="Started" act="when" :choices="STARTED" />
+      </PageFilters>
       <div class="stack grow">
         <div class="row">
           <label class="field grow">
@@ -110,7 +115,8 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
             >
             <KeyHint act="filter" />
           </label>
-          <ChoiceRow v-model="started" name="Started" act="when" :choices="STARTED" chips />
+          <FiltersPlace />
+          <ChoiceRow v-if="!narrow" v-model="started" name="Started" act="when" :choices="STARTED" chips />
           <label class="check"><input ref="childrenBox" v-model="children" type="checkbox">Show child runs <KeyHint act="childRuns" /></label>
           <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
         </div>
@@ -143,7 +149,7 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
                 </td>
                 <td><TimeOf :at="run.started_at" /></td>
                 <td>{{ visible(run.duration ?? '–') }}</td>
-                <td>{{ visible(ranIn(run)) }}</td>
+                <td>{{ visible(ranIn(run)) }}<span v-if="run.environment" class="and-env">, {{ visible(run.environment) }}</span></td>
                 <td>{{ visible(run.environment ?? '–') }}</td>
                 <td><StartedFrom :of="run" /></td>
               </tr>

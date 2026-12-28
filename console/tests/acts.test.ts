@@ -37,7 +37,7 @@ const OTHERS: [row: string, ...acts: (keyof typeof SHARED)[]][] = [
   ['More actions', 'menu'], ['Copy the link;', 'copyLink', 'copyCall', 'copyText'], ['Add a link;', 'addLink', 'tag', 'initiative', 'pin'], ['Make a task', 'makeTask'], ['Set what was picked', 'setPicked'],
   ['Restore,', 'restore'], ['Compare,', 'compare'], ['Dry run,', 'dryRun'], ['Cancel what runs,', 'stop', 'stopReading'], ['Open its run;', 'openRun', 'openInCode'],
   ['Test code;', 'test', 'check'], ['Go on with mine;', 'mine', 'other', 'discard'], ['Save as a preset', 'savePreset'], ['Previous;', 'previous', 'next', 'newest'],
-  ['Show everything', 'everything'], ['Columns;', 'columns', 'view', 'pickNone'], ['Filters:', 'kind', 'type', 'status', 'stage', 'level', 'when'],
+  ['Show everything', 'everything'], ['Columns;', 'columns', 'view', 'pickNone'], ['Open the filters', 'showFilters'], ['Filters:', 'kind', 'type', 'status', 'stage', 'level', 'when'],
 ]
 
 describe('the keys', () => {

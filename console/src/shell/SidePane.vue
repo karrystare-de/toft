@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // The page beside the page: any page of the same level, with a history, a title and keys of its
-// own. The page's address is the other one's, so a reload leaves this one out.
+// own. The page's address is the other one's, so a reload leaves this one out. In a narrow window it is over
+// the page, or under it: `shows` says which, and is undefined where both show.
 import { computed, onBeforeUnmount, provide, ref, shallowReactive, shallowRef, useTemplateRef, watch } from 'vue'
 import {
   routeLocationKey, type RouteLocationNormalizedLoaded, type RouteLocationRaw, routerKey, RouterView, routerViewLocationKey, useRouter,
@@ -18,12 +19,12 @@ import { VISIT, type Visit } from '../visits'
 import AsLeft from './AsLeft.vue'
 import PageKeys from './PageKeys.vue'
 
-const props = defineProps<{ to: { place: Place } }>()
+const props = withDefaults(defineProps<{ to: { place: Place }; shows?: boolean }>(), { shows: undefined })
 const main = useRouter()
 const router = besideRouter()
 const { history } = router.options
 const box = useTemplateRef('box')
-const here = () => !!box.value?.contains(document.activeElement)
+const here = () => props.shows ?? !!box.value?.contains(document.activeElement)
 
 // steps back there are: the history in memory doesn't tell
 const steps = ref(0)
@@ -87,7 +88,7 @@ defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), toLast: () 
 </script>
 
 <template>
-  <section ref="box" class="beside-page" tabindex="-1" :aria-label="`Beside: ${name}`">
+  <section ref="box" class="beside-page" tabindex="-1" :inert="shows === false" :aria-label="`Beside: ${name}`">
     <PageKeys :here="here" bar>
       <div class="beside-bar">
         <KeyButton act="back" look="icon" small label="Back, on this side" :unavailable="steps ? null : 'Nothing to go back to'" @press="back">

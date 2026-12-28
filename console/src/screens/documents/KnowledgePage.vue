@@ -6,9 +6,11 @@ import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ChoiceRow, { type Choice } from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
+import FiltersPlace from '../../components/FiltersPlace.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageFilters from '../../components/PageFilters.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -126,12 +128,12 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
     </div>
     <NewDocument v-if="making" :level="level" :kinds="words.kinds" :kind="filters.kind" @cancel="making = false" />
     <div class="with-aside">
-      <aside aria-label="Filters">
+      <PageFilters :on="[filters.kind, filters.stage, filters.level, filters.tags]">
         <ChoiceRow v-model="kind" name="Kind" act="kind" :choices="kinds" />
         <ChoiceRow v-model="stage" name="Stage" act="stage" :choices="stages" />
         <ChoiceRow v-if="inTenant" v-model="ofLevel" name="Level" act="level" :choices="levels" />
         <TagChips :tags="tags" />
-      </aside>
+      </PageFilters>
       <div class="stack grow">
         <div class="row">
           <label class="field grow">
@@ -139,6 +141,7 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
             <input ref="textBox" v-model="text" type="search" aria-label="Filter documents" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Filter by title">
             <KeyHint act="filter" />
           </label>
+          <FiltersPlace />
           <span v-if="!loading" class="muted small" data-rest>{{ rows.length }}{{ total === null ? '' : ` of ${total}` }} shown</span>
           <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
         </div>

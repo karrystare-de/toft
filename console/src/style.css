@@ -235,12 +235,12 @@ td a:hover { color: var(--accent); text-decoration: underline; }
 td { color: var(--ink-2); overflow-wrap: anywhere; }
 .runs { min-width: 760px; table-layout: fixed; }
 .runs th:nth-child(1) { width: 11%; }
-.runs th:nth-child(2) { width: 28%; }
+.runs th:nth-child(2) { width: 26%; }
 .runs th:nth-child(3) { width: var(--moment); }
 .runs th:nth-child(4) { width: 9%; }
 .runs th:nth-child(5) { width: 11%; }
 .runs th:nth-child(7) { width: 14%; }
-.runs th:nth-child(6) { width: 11%; }
+.runs th:nth-child(6) { width: 13%; }
 .artifacts { min-width: 940px; table-layout: fixed; }
 .artifacts .col-name { width: 20.5%; }
 .artifacts .col-tags { width: 13%; }
@@ -1022,6 +1022,10 @@ span.held { color: var(--good-ink); } /* not a card that is picked up */
 .panes > * { flex: 1 1 0; min-width: 0; container-type: inline-size; }
 .beside-page { position: sticky; top: var(--header, 55px); align-self: flex-start; height: calc(100vh - var(--header, 55px)); overflow: auto; border-left: 2px solid var(--line-strong); background: var(--ground); }
 .beside-page:focus { outline: none; }
+@media (max-width: 999.98px) { /* the one is over the other */
+  .panes > .beside-page { flex: none; width: 100%; margin-left: -100%; z-index: 14; border-left: 0; overscroll-behavior: contain; }
+  .panes > .beside-page[inert] { visibility: hidden; }
+}
 .beside-page:focus-within { border-left-color: var(--accent); }
 .beside-bar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; height: var(--over); padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--side); }
 .beside-bar b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1207,7 +1211,6 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
   .template-preview { order: 1; flex-basis: 100%; }
 }
 @container (min-width: 761px) and (max-width: 860px) {
-  .with-aside:has(> .activity) > aside:first-child { width: 160px; }
   .documents { min-width: 540px; }
   .documents :is(th, td) { padding-inline: 7px; }
   .documents .col-title { width: 30%; }
@@ -1728,6 +1731,22 @@ main { --over: var(--header, 53px); --room: calc(100vh - var(--over)); }
   @container (min-width: 761px) {
     aside[aria-label=Filters] { position: sticky; top: calc(var(--over) + 12px); max-height: calc(var(--room) - 24px); overflow-y: auto; scrollbar-width: thin; }
   }
+}
+/* the filters of a page with no room for a column of them (`PageFilters.vue`) */
+.filters-place { display: contents; }
+:where(:has(> .filters-place)) { position: relative; }
+.filters-panel { position: absolute; top: 100%; right: 0; z-index: 25; width: 520px; max-width: 100%; max-height: 60vh; margin-top: 4px; padding: 10px; overflow: auto; scroll-margin: 0 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); box-shadow: 0 8px 24px var(--shade-soft); display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); align-items: start; gap: 12px 8px; }
+.filters-panel.is-left { right: auto; left: 0; }
+.filters-panel > * { min-width: 0; }
+:is(aside[aria-label=Filters], .filters-panel) .button.chip { height: auto; min-height: 22px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.filters-panel:focus { outline: none; } /* it has the focus only as something beside its choices is pressed */
+.filters-panel .check { padding: 0 8px; }
+.and-env { display: none; }
+@container (max-width: 800px) {
+  .runs { min-width: 600px; }
+  .runs th:nth-child(1) { width: 96px; } /* “succeeded” in one piece */
+  .runs :is(th, td):nth-child(6) { display: none; }
+  .and-env { display: inline; } /* beside where it ran */
 }
 :root:has(main [data-row]:focus-within), .beside-page:has([data-row]:focus-within) { overflow-anchor: none; } /* `rows.ts` keeps it in its place */
 

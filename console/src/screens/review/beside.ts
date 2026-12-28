@@ -4,6 +4,7 @@ import { onBeforeUnmount } from 'vue'
 import { ACTS } from '../../acts'
 import { matches } from '../../keys'
 import type { Place } from '../../looking'
+import { narrow } from '../../menu'
 import { rowOf } from '../../rows'
 import { beside } from '../../tabs'
 
@@ -26,7 +27,7 @@ export function useBeside(level: () => string, placeOf: (id: string) => Place | 
   const isMine = () => mine !== null && beside.value === mine.shown
   function pressed(event: KeyboardEvent): void {
     const row = event.target instanceof Element ? rowOf(event.target) : null
-    if (!row?.dataset.row || !matches(event, ACTS.openBeside)) return
+    if (!row?.dataset.row || narrow.value || !matches(event, ACTS.openBeside)) return // it opens in a tab there, as from any list
     event.preventDefault()
     show(row.dataset.row)
   }

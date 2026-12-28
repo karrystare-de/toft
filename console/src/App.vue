@@ -109,26 +109,35 @@ onUnmounted(forgetTabs)
 onUnmounted(followClock())
 onUnmounted(followFocus(router, () => main.value, () => present.value))
 
-// two pages side by side
+// two pages side by side, and in a narrow window the one over the other
 const inSide = () => !!side.value?.here()
+/** Whether the one beside is over the page, where only one of them fits. */
+const isOver = ref(false)
+watch(narrow, () => { isOver.value = inSide() }, { flush: 'sync' }) // as the focus is now
+/** Whether that one shows; undefined where both do. */
+const sideShows = computed(() => (narrow.value && beside.value ? isOver.value : undefined))
 async function openBeside(place: Place): Promise<void> {
   const isThere = inSide() // its page is left by the link that has the focus, and gives it on by itself
   beside.value = { level: level.value, place }
+  isOver.value = true
   await nextTick()
   if (!isThere) side.value?.focus({ preventScroll: true })
 }
 /** Go to the page, or to the one beside it: to the row it was left at, which it scrolls to when that is
  * out of sight, else to its start, where it scrolls nothing. */
-function toOther(aside: boolean): void {
+async function toOther(aside: boolean): Promise<void> {
+  isOver.value = aside
+  if (sideShows.value !== undefined) await nextTick() // nothing under the other one takes the focus
   if (!(aside ? side : mainRows).value?.toLast()) (aside ? side : main).value?.focus({ preventScroll: true })
 }
 const turnsMenu = '[data-turns-menu]' // the button in the menu, and the one of the header while that is not there
 followLost(() => folded.value || narrow.value, (had) => (had.matches(turnsMenu) && document.querySelector<HTMLElement>(turnsMenu)) || main.value)
 followLost(none, () => main.value) // the first tenant's day opened
-followLost(beside, () => ({ focus: () => toOther(false) })) // the side was closed by its own button
+watch(() => route.path, () => { if (sideShows.value) void toOther(false) }) // what the menu or Back opened is under it
+followLost(beside, () => ({ focus: () => void toOther(false) })) // the side was closed by its own button
 function toggleBeside(): void {
-  if (!beside.value) return void openBeside(placeOf(route, router))
-  if (inSide()) toOther(false)
+  if (!beside.value) return void openPicked(placeOf(route, router), 'beside')
+  if (inSide()) void toOther(false)
   beside.value = null
 }
 
@@ -175,11 +184,12 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside', press?
     if (kept) tell(kept.text, { hint: kept.hint })
   }))
   try {
-    if (where === 'beside' || (where === 'here' && fromSide)) return await openBeside(place)
-    if (where === 'tab') await openTab(router, place)
+    if ((where === 'beside' && !narrow.value) || (where === 'here' && fromSide)) return await openBeside(place)
+    if (where !== 'here') await openTab(router, place)
     else await router.push(place)
     await nextTick()
     if (!main.value?.contains(document.activeElement)) main.value?.focus({ preventScroll: true }) // a page may take the focus itself
+    if (where === 'beside') tell('Two pages do not fit beside each other here.', { hint: 'Under 1,000 px it opens in a tab.' })
   } finally {
     isThere?.()
   }
@@ -208,7 +218,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
 </script>
 
 <template>
-  <a class="skip" href="#main" @click.prevent="main?.focus()">Skip to the page</a>
+  <a class="skip" href="#main" @click.prevent="(sideShows ? side : main)?.focus()">Skip to the page</a>
   <SideNav v-if="!folded && !narrow" :level="level" />
   <MenuDrawer v-else-if="drawer" :level="level" :page="() => main" />
   <div class="beside" :inert="drawer || undefined">
@@ -218,7 +228,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
     />
     <TabStrip />
     <div class="panes">
-    <main id="main" ref="main" tabindex="-1">
+    <main id="main" ref="main" tabindex="-1" :inert="sideShows">
       <OlderPage />
       <NotAnswered />
       <LeftOut />
@@ -241,7 +251,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
         </section>
       </template>
     </main>
-    <SidePane v-if="start && !none && known && beside" ref="side" :key="beside.level ?? ''" :to="beside" />
+    <SidePane v-if="start && !none && known && beside" ref="side" :key="beside.level ?? ''" :to="beside" :shows="sideShows" />
     </div>
   </div>
   <LabFrames v-if="labs.size" :inert="drawer || undefined" />

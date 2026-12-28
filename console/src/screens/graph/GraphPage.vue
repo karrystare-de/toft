@@ -8,8 +8,10 @@ import type { Choice } from '../../components/ChoiceRow.vue'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
+import FiltersPlace from '../../components/FiltersPlace.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
+import PageFilters from '../../components/PageFilters.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { choicesFrom } from '../../counts'
 import { followLost } from '../../focus'
@@ -216,9 +218,10 @@ async function open(at: GraphNode): Promise<void> {
         >
         <KeyHint act="filter" />
       </label>
+      <FiltersPlace />
     </div>
     <div class="with-aside">
-      <aside aria-label="Filters">
+      <PageFilters :on="[filters.level, filters.kinds, filters.tags, filters.links, filters.linked]">
         <ChoiceRow v-if="inTenant" v-model="chosenLevel" name="Level" act="level" :choices="levels" />
         <p v-else class="muted small">Personal alone: what tenants hold is not shown.</p>
         <CheckRow v-if="kindChoices.length" v-model="kinds" name="Kind" act="kind" :choices="kindChoices">
@@ -230,7 +233,7 @@ async function open(at: GraphNode): Promise<void> {
         </CheckRow>
         <label class="check"><input type="checkbox" :checked="!!filters.linked" @change="toggleLinked">Hide those with no links <KeyHint act="unlinked" /></label>
         <KeyButton v-if="narrowing.length || wanted" act="clearFilters" @press="clear">Clear filters</KeyButton>
-      </aside>
+      </PageFilters>
       <div class="graph-side">
         <div class="stack graph-main">
           <div v-if="near && !gone" class="row">
