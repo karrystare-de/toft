@@ -121,6 +121,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   toft docs diff "Kafka naming"                 # its last change; `... 1 3` for any two
   toft docs save "Kafka naming" --from-version 1   # that text again, as a new version
   toft docs set-fields "Kafka naming" --fields status=accepted
+  toft docs new "Reload hours"
+  toft docs set-kind-many runbook "Kafka naming" "Reload hours" --dry-run   # many at once, in one change
   toft docs delete "Kafka naming"               # 30 days: toft docs restore "Kafka naming"
   ```
 
@@ -149,8 +151,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   own, so `artifacts.set_stage` changes it too). A field's value stays while the document is another
   kind, and is there again when it comes back. An archived document can be given another kind and
   stays archived; its new kind's first stage is set when `unarchive` shows it again.
-- **The kind of many.** `toft docs set-kind-many research "Lake costs" "Order feeds"` gives up to 200
-  documents one kind, in one change that one `docs undo` takes back within the hour. `--dry-run` says of
+- **The kind of many.** `docs set-kind-many`, with a kind and the documents, gives up to 200 of them that
+  kind, in one change that one `docs undo` takes back within the hour. `--dry-run` says of
   each what would change. A design, a daily log and a review keep their kind, as their dates and parts
   hang on it, and many can't become a design at once: do that one by one, with `set-kind`. Named by
   hand, all go through or none. With `--seen` (each id and its `updated` from `toft --json docs list`),
