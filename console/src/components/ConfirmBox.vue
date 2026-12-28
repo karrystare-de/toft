@@ -35,7 +35,9 @@ onBeforeUnmount(() => {
   clearTimeout(reading)
   const elsewhere = !inBox() && document.activeElement !== document.body
   closeBox(box.value)
-  if (!elsewhere) giveBack(before, toRow)
+  if (elsewhere) return
+  giveBack(before, toRow)
+  if (!props.over) before?.scrollIntoView?.({ block: 'nearest' }) // the page had scrolled to the question
 })
 </script>
 

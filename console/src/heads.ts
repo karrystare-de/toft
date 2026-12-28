@@ -1,7 +1,7 @@
 // What stays under the header while a list scrolls: the row that has the page's filter, and under it the head
 // of the table. `style.css` places them by three heights, and none is written there by hand: `--over`, what
 // stays over the page itself; `--filters`, that of the row, which goes on in a second line where it has no
-// room; and `--thead`, that of the table's own head
+// room; and `--thead`, that of the table's own head.
 //
 // Most tables stand in a box that scrolls sideways (`.scroll`), and a head goes with the nearest box that
 // scrolls at all. A browser that lets a box scroll one way, and only cut off the other, has the head go

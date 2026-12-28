@@ -1,6 +1,7 @@
 // Where the focus is after what had it is gone: a keyboard goes on from there.
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, ref } from 'vue'
+import ConfirmBox from '../src/components/ConfirmBox.vue'
 import FormBox from '../src/components/FormBox.vue'
 import { followLost, isNobodys } from '../src/focus'
 import { artifactOf, REAL } from './answers'
@@ -101,6 +102,26 @@ it('goes to the page as a box closes and what opened it is gone, unless the list
     expect(document.activeElement?.id, then).toBe(has)
     expect(isNobodys(), has).toBe(has === 'main') // a list that comes back later may still take it from the page
   }
+  app.unmount()
+  host.remove()
+})
+
+it.each([[true, 0], [false, 1]])('is shown where it is back, after a question that the page scrolled to, and moves nothing after one over the page (over: %s)', async (over, times) => {
+  const host = document.body.appendChild(document.createElement('div'))
+  const shown = ref(false)
+  const app = createApp(() => [h('button', { id: 'by' }, 'Go'), shown.value ? h(ConfirmBox, { title: 'Go?', keep: 'No', does: 'Yes', over }) : null])
+  app.mount(host)
+  const by = document.getElementById('by') as HTMLElement
+  const into = vi.fn()
+  by.scrollIntoView = into
+  by.focus()
+  const focus = vi.spyOn(by, 'focus')
+  shown.value = true
+  await nextTick()
+  shown.value = false
+  for (let i = 0; i < 6; i += 1) await nextTick()
+  expect(document.activeElement).toBe(by)
+  expect([focus.mock.calls, into.mock.calls]).toEqual([[[{ preventScroll: true }]], Array.from({ length: times }, () => [{ block: 'nearest' }])])
   app.unmount()
   host.remove()
 })
