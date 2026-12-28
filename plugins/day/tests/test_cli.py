@@ -107,7 +107,8 @@ def test_the_week_in_a_terminal(cli, clock: Clock):
     out = run(cli, "day", "week")
     for said in (
         "week: 2026-W52", "Call Anna", "to_decide: 2", "Load the orders", "2026-12-18",
-        "Get the grant", "Ask Bo about the lock", "Runbook", "Nothing failed", "toft --tenant acme work set-due",
+        "Get the grant", "Ask Bo about the lock", "Runbook", "Nothing failed",
+        "toft --tenant acme work set-due",
     ):  # fmt: skip
         assert said in out.replace("to decide", "to_decide"), said
     assert "{" not in out  # never a raw dict

@@ -1,6 +1,6 @@
 """One call of each operation that does what it is for, in the level that `level.py` fills. A read
-takes the call that `test_reads_only` has of it; every other is here, or in `NO_CALL` with why it
-has none. A new operation fails `test_calls.py` until it has one."""
+takes the call that `test_reads_only` has of it; every other is here. A new operation fails each
+test of the sweep until it has one, and is told so (`call_of`)."""
 
 from __future__ import annotations
 
@@ -292,6 +292,12 @@ def shown() -> list[OperationInfo]:
 def call_of(operation: str) -> dict[str, Any]:
     if operation in CALLS:
         return CALLS[operation]
+    assert operation in CASES, (
+        f"{operation} has no call yet, and the sweep makes one of each operation. Add its params: "
+        "to CASES in tests/unit/test_reads_only.py when it only reads (`reads_only`), else to "
+        "CALLS in tests/unit/sweep/calls.py. In braces is the id of a thing that the level has "
+        "(`filled_level` in tests/unit/sweep/level.py), such as {document}."
+    )
     case = CASES[operation]
     assert isinstance(case, dict), f"{operation}: {case}"
     return case

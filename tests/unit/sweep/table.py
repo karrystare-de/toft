@@ -15,9 +15,9 @@ from toft.core.params import FieldInfo, describe
 from toft.dispatch import OperationInfo, may_delete
 from toft.session import operations
 
-from ..test_asks_first import NO_QUESTION_FOR, NO_QUESTION_IN_A_TERMINAL
+from ..test_asks_first import NEEDS_NO_QUESTION, NO_QUESTION_FOR, NO_QUESTION_IN_A_TERMINAL
 from .calls import VALUES
-from .test_dry_runs import DRY, NO_DRY_RUN
+from .test_dry_runs import DRY, MAKES_ONE, NO_CHANGE, NO_DRY_RUN
 from .test_names import NAMES, NO_SHORTCUT, NOT_CLOSE, NOTHING_TO_OFFER
 from .test_params import BARE, NOT_COMPLETED, may_change
 
@@ -86,11 +86,15 @@ def notebook(o: OperationInfo) -> str:
 def dry_run(o: OperationInfo) -> str:
     if o.name in DRY_NAMES:
         return TESTED
-    if o.name in NO_DRY_RUN:
-        return NO_DRY_RUN[o.name]
-    if o.name not in CHANGES or o.safety_tier == "S0":
-        return "it changes nothing of a person's"
-    return "it makes or changes one thing, and takes nothing away"
+    if why := NO_DRY_RUN.get(o.name) or NO_CHANGE.get(o.name):
+        return why
+    if o.name not in CHANGES:
+        return "it changes nothing"  # test_reads_only.py
+    if any(f.name == "repair" for f in describe(o.params_cls)):
+        return "without `repair` it lists what that would mend, and changes nothing"
+    if any(f.name == "to" for f in describe(o.params_cls)) and o.safety_tier == "S0":
+        return "it reads rows; the table that `to` names is written once they are all read"
+    return MAKES_ONE if o.safety_tier != "S0" else "it only reads"
 
 
 def asks_first(o: OperationInfo) -> str:
@@ -104,7 +108,9 @@ def asks_first(o: OperationInfo) -> str:
         for f in describe(o.params_cls)
         for value, _ in f.asks_first
     ]
-    return "; ".join(dict.fromkeys(why)) or "it deletes nothing for good"
+    if why:
+        return "; ".join(dict.fromkeys(why))
+    return NEEDS_NO_QUESTION[o.name] if o.name in CHANGES else "it changes nothing"
 
 
 RULES: dict[str, Callable[[OperationInfo], str]] = {

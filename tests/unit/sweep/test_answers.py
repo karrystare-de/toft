@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
 import pyarrow as pa
 import pytest
@@ -74,6 +75,22 @@ def test_an_answer_is_the_same_wherever_it_is_read(level, place, capsys, info):
         assert PLANTED not in said and PASSPHRASE not in said
     commands = {one for one in COMMAND.findall(typed.out + typed.err) if one in IN_LEVEL}
     assert commands == NO_HINT.get(info.name, set())  # each other one has the level that was typed
+    assert typed.out.isascii()  # each other letter is written out, so none can colour anything
     for file in level.changed():
         data = file.read_bytes()
         assert PLANTED.encode() not in data and PASSPHRASE.encode() not in data, file
+
+
+@pytest.mark.parametrize("colour", ["\x1b[31m", "\x9b31m"])
+def test_a_colour_in_an_answer_is_shown_and_colours_nothing(place, capsys, colour):
+    """toft gives its own words none. This one is in a file: `--json` has it as JSON writes it, and
+    a person sees that it is there."""
+    at = place("files.fetch_all")
+    raw = Path(at.call("storage.path", scope="raw").report["path"])
+    (raw / "orders.csv").write_text(f"id,{colour}note\n1,{colour}red\n", "utf-8")
+    typed = at.typed("--json", *at.words(), capsys=capsys)
+    assert typed.code == 0 and typed.out.isascii() and "\x1b" not in typed.out
+    assert json.loads(typed.out)["value"] == [{"id": 1, f"{colour}note": f"{colour}red"}]
+    render(typed.result, as_json=False, value=typed.value)
+    for said in (capsys.readouterr().out, *in_a_cell(at, typed.result)[:1]):
+        assert colour not in said and said.count("31mred") == 1

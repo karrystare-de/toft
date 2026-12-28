@@ -1,6 +1,6 @@
 """Whatever an operation takes the name of: Tab offers the names there are, a name that nothing
-has is refused with what to do about it, and one with a letter too many gets the name that is
-meant."""
+has is refused with what to do about it and the exit code of what isn't there, and one with a letter
+too many gets the name that is meant."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from toft.cli.complete import LazyRunner, NameFinder
+from toft.cli.render import exit_code
 from toft.contracts import ExecutionResult
 from toft.core.ids import is_id
 from toft.core.params import FieldInfo, describe, list_type, type_text
@@ -97,6 +98,11 @@ NO_SHORTCUT = {
     "session": "toft.init takes `@last` as a token of its own",
     "waiting": "the Inbox gives each its id",
 }
+# what isn't there exits 3; these say something else of the name, and exit as that does
+NO_SUCH_WORD = ("KIND_UNKNOWN", "TEMPLATE_UNKNOWN", "PROFILE_PLATFORM_UNOWNED")
+WRONG_FORM = ("INVALID_NAME", "INVALID_PARAMS", "NOT_AN_ARCHIVE", "USE_NOT_PERSONAL")
+THERE_ALREADY = ("DOCUMENT_EXISTS", "FILE_EXISTS", "PROFILE_EXISTS")  # the first of the two made it
+EXITS = dict.fromkeys((*NO_SUCH_WORD, *WRONG_FORM), 2) | dict.fromkeys(THERE_ALREADY, 1)
 CHANGES = may_change()
 NAMES = [
     (o, f)
@@ -189,6 +195,8 @@ def faults(
         taken += [at.operation] * result.ok
         if result.ok and not result.warnings and why not in ACCEPTS:
             yield f"{name!r} is taken, and why is {why!r}"
+        if not result.ok and exit_code(result) != EXITS.get(code := result.errors[0].code, 3):
+            yield f"{name!r} exits {exit_code(result)}: {code}"
         for issue in (*result.errors, *result.warnings):
             if not issue.hint:
                 yield f"{name!r}: {issue.code} says not what to do"

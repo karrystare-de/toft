@@ -23,18 +23,25 @@ TAGS = "it changes one thing, whose tags it takes"
 TRASHED = "one thing goes to the trash, and its answer says how to put it back"
 TOOLS = "the tool's own words decide what it does, and it is asked first"
 OWN_WORDS = "it runs what the project's owner wrote, with the words given to it"
+MAKES_ONE = "it makes or changes the one thing that it names, and takes nothing away"
+CALLS_ANOTHER = "it makes the call of another operation, and takes that one's `dry_run`"
 NO_DRY_RUN = {
     "artifacts.tag": UNDONE,
+    "artifacts.unlink": UNDONE,
     "artifacts.untag": UNDONE,
     "dataset.annotate": ONE_ASKED,
     "dataset.contract": ONE_ASKED,
     "day.seen": UNDONE,
+    "db.forget_names": "it forgets what `db.load_names` reads again",
     "docs.add": TAGS,
     "docs.delete": TRASHED,
+    "docs.design_baseline": UNDONE,
+    "docs.design_remove_line": UNDONE,
     "docs.library_delete": TRASHED,
     "inbox.capture": "it makes one thing, and `keep` says which files it is",
     "lookups.set": ONE_ASKED,
     "notebook.stop": ONE_ASKED,
+    "query.draft": "`discard` throws away the one draft that it names, and says so itself",
     "runs.cancel": ONE_ASKED,
     "runtimes.download": "it only fetches, for later: nothing that is there changes",
     "schedule.create": TAGS,
@@ -50,6 +57,17 @@ NO_DRY_RUN = {
     "work.add": TAGS,
     "work.create": TAGS,
 }
+# the same of those that change nothing themselves (S0), and do more than read
+NO_CHANGE = {
+    "runs.preset_run": CALLS_ANOTHER,
+    "runs.rerun": CALLS_ANOTHER,
+    "sessions.finish": "it says of one session, whose process is gone, that it ended",
+    "storage.lint": OWN_WORDS,
+    "storage.open": "it opens the project in VS Code",
+    "storage.path": "it gives a path, and with `write` makes the folder that it is in",
+    "storage.test": OWN_WORDS,
+}
+TAKES_AWAY = re.compile(r"[._](gc|prune|delete|remove|reset|import|all|many|forget|unlink)(_|$)")
 # the files that a dry run may leave: the runs' and the sessions' history, and a project's temp
 # folder, where uv works out what would change on a copy
 OWN = re.compile(
@@ -71,11 +89,11 @@ SAID_OF_IT = {"dry_run", "note", "action", "seconds", "built_at"}  # of the call
 @pytest.mark.parametrize("info", DRY, ids=lambda o: o.name)
 def test_it_changes_nothing_and_says_what_then_happens(info, place):
     at = place(info.name)
-    before = contents()
+    before, secrets = contents(), dict(at.secrets.entries)
     said = at.run(dry_run=True).raise_for_error().to_dict()["report"]
     after = contents()
     changed = {f for f in {*before, *after} if before.get(f) != after.get(f) and not OWN.search(f)}
-    assert not changed
+    assert not changed and at.secrets.entries == secrets
     done = at.run(dry_run=False).raise_for_error().to_dict()["report"]
     wrong = [why for why in differs(said, done) if f"{info.name}.{why}" not in OTHERWISE]
     assert not wrong, (said, done)
@@ -95,16 +113,23 @@ def differs(said: Any, done: Any, at: str = "") -> Iterator[str]:
 
 
 def test_what_changes_several_things_or_takes_one_away_has_one():
-    takes_away = re.compile(r"\.(\w+_)?(gc|prune|delete|remove|reset|import|all|many)$")
     needs = {
         o.name
         for o in shown()
         if o.name in may_change() and (o.safety_tier != "S0" or o.asks_first)  # S0 keeps nothing
         if o.asks_first
-        or takes_away.search(o.name)
-        or any(list_type(f.type) or f.asks_first for f in describe(o.params_cls))
+        or TAKES_AWAY.search(o.name)
+        or any(
+            list_type(f.type) or f.asks_first or f.name in ("clear", "discard")
+            for f in describe(o.params_cls)
+        )
     }
     assert NO_DRY_RUN.keys() == needs - {o.name for o in DRY}
+
+
+def test_each_that_changes_nothing_is_of_the_first_tier():
+    tiers = {o.name: o.safety_tier for o in shown()}
+    assert {tiers[name] for name in NO_CHANGE} == {"S0"}
 
 
 def test_each_reason_is_of_a_field_there_is():

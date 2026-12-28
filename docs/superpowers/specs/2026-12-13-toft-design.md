@@ -11629,7 +11629,7 @@ names a person knows them by, not how many; of a long list the first 20 and how 
   now, which it replaces. Else it replaces none, and a question about nothing teaches a person to answer `y`
   unread. Not what goes to the trash or is kept, what is made again, what only stops, an edit, what
   another program does in its own words (`storage.git`), nor a value that says so itself
-  (`--if-exists overwrite`). A test puts each operation that has an `asks_first` in one of these groups.
+  (`--if-exists overwrite`, a doctor's `--repair`, `toft query draft ID --discard`). A test puts each operation that has an `asks_first` in one of these groups.
 - *Who.* Whoever has the terminal: that person, and a script that they start in it (`run.bat`, `run.sh`), a
   CI step or a `tmux` with a terminal of its own. toft can't tell those from the person, so they say
   `--confirm`. Never Python, a notebook, a pipe, a job, a child call or the console, which asks
