@@ -7652,7 +7652,7 @@
             {
               "code": "CONTRACT_FAILED",
               "message": "1 contract rule failed on sales.customers: rule 1 (unique): 1 violation",
-              "hint": "Nothing was written. The report's `verdicts` hold every rule's result and up to `sample_rows` violating rows each (--json; from Python, OperationError's .result.report). Check the table as it is now: toft dataset check sales.customers. Fix the rows, or set other rules: toft dataset contract sales.customers --rules-scope SCOPE --rules-file FILE.",
+              "hint": "Nothing was written. The report's `verdicts` hold every rule's result and up to `sample_rows` violating rows each (--json; from Python, OperationError's .result.report; in a notebook sys.last_value is that error). Check the table as it is now: toft dataset check sales.customers. Fix the rows, or set other rules: toft dataset contract sales.customers --rules-scope SCOPE --rules-file FILE.",
               "category": "CONFLICT"
             }
           ],
@@ -14013,7 +14013,7 @@
             "error": {
               "code": "CHECK_FAILED",
               "message": "step `sane` (check): 1 rule failed: rule 1 (not_null): 1 violation",
-              "hint": "Written before it, and kept: sales.copy version 0. The report's `verdicts` hold each rule's result and some of the rows that break it. Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on."
+              "hint": "Written before it, and kept: sales.copy version 0. The report's `verdicts` hold each rule's result and some of the rows that break it (--json; from Python, OperationError's .result.report; in a notebook sys.last_value is that error). Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on."
             }
           },
           "before": [],
@@ -14869,7 +14869,7 @@
             "error": {
               "code": "CHECK_FAILED",
               "message": "step `sane` (check): 1 rule failed: rule 1 (not_null): 1 violation",
-              "hint": "Written before it, and kept: sales.copy version 0. The report's `verdicts` hold each rule's result and some of the rows that break it. Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on."
+              "hint": "Written before it, and kept: sales.copy version 0. The report's `verdicts` hold each rule's result and some of the rows that break it (--json; from Python, OperationError's .result.report; in a notebook sys.last_value is that error). Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on."
             },
             "dry_run": false
           }
@@ -15279,7 +15279,7 @@
           {
             "code": "CHECK_FAILED",
             "message": "step `sane` (check): 1 rule failed: rule 1 (not_null): 1 violation",
-            "hint": "The report's `verdicts` hold each rule's result and some of the rows that break it. Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on.",
+            "hint": "The report's `verdicts` hold each rule's result and some of the rows that break it (--json; from Python, OperationError's .result.report; in a notebook sys.last_value is that error). Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on.",
             "field": null
           }
         ],

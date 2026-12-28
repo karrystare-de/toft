@@ -387,6 +387,12 @@ def test_an_unknown_flag_gets_the_closest_valid_flag(acme, run):
     assert "toft demo say --help" in err
 
 
+@pytest.mark.parametrize("given", [["--text", "hi"], ["--Text=hi"]])
+def test_a_word_given_as_a_flag_is_told_to_go_without_one(acme, run, given):
+    code, _, err = run("demo", "say", "--color", "red", *given)
+    assert code == 2 and "TEXT is given without a flag. Run: toft demo say --help" in err
+
+
 @pytest.mark.parametrize(
     "words",
     [

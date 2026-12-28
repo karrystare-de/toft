@@ -1332,4 +1332,7 @@ it('opens the document that was changed last from the navigation, and documents 
   expect(page.the('section.card', 'From this')).toBeTruthy()
   await page.press('Alt+L') // Alt+L is the level's, up there
   expect(page.the('section[aria-label=Links]', '').textContent).toContain('Pick what it links to')
+  close()
+  const none = await open('/l/acme/documents', { '/api/levels/acme/documents': { documents: [], found: 0 } })
+  expect([none.the('h1', '').textContent, none.text]).toEqual(['Document page', expect.stringContaining('No document to open yet')])
 })

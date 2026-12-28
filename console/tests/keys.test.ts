@@ -66,6 +66,12 @@ describe('keys', () => {
     expect(press({ key: 'Delete', code: 'Delete', on: field }).defaultPrevented).toBe(false)
     expect(refuse).not.toHaveBeenCalled()
   })
+  it('leaves Back and Forward to the browser where toft has no page to go to', () => {
+    const refuse = vi.fn(() => true)
+    for (const act of ['back', 'forward'] as const) on(act, vi.fn(), { enabled: () => false, refuse })
+    for (const key of ['ArrowLeft', 'ArrowRight']) expect(press({ key, code: key, altKey: true }).defaultPrevented).toBe(false)
+    expect(refuse).not.toHaveBeenCalled()
+  })
   it('shows the reason beside the button for a moment, until it can be pressed', async () => {
     vi.useFakeTimers()
     const now = reactive({ why: 'It needs a name' as string | null })

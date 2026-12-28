@@ -222,7 +222,10 @@ def test_each_step_that_stands_there_as_a_comment_runs_once_its_mark_is_off(jobs
                 cell = cell.replace(line, line.removeprefix("# "))
             dry = kernel.run(cell)
         assert [step["rows"] for step in dry.steps][-1] == (1 if comments[0] in lines else 2)
-        assert comments[1] not in lines or "day" in str(dry.steps[-1])
+        left = dry.steps[-1]["columns"]  # an example that is taken up leaves no other column out
+        assert left.keys() == {"id", "amount", "order_date"} | (
+            {"day"} if comments[1] in lines else set()
+        )
 
 
 def test_the_rule_stops_a_run_without_rows_once_its_level_is_out(jobs, orders):

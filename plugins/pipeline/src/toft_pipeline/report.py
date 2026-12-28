@@ -262,9 +262,10 @@ def check_failed(verdicts: Sequence[Verdict]) -> Issue | None:
     return Issue(
         CHECK_FAILED,
         f"{n} rule{'s' * (n != 1)} failed: {rule_places(verdicts, failed)}",
-        "The report's `verdicts` hold each rule's result and some of the rows that break it. "
-        "Fix the rows, or take them out in a step before this one. A rule with level='warn' lets "
-        "a run go on.",
+        "The report's `verdicts` hold each rule's result and some of the rows that break it "
+        "(--json; from Python, OperationError's .result.report; in a notebook sys.last_value is "
+        "that error). Fix the rows, or take them out in a step before this one. A rule with "
+        "level='warn' lets a run go on.",
         ErrorCategory.CONFLICT,
     )
 

@@ -436,6 +436,9 @@ const isAble = (one: Bound): boolean => isInReach(one) && (one.enabled?.() ?? tr
 const isInReach = (one: Bound): boolean =>
   viewOf(one).above >= (modals.at(-1)?.above ?? 0) && (one.view?.here?.() ?? true)
 
+/** Where toft has no page to go back to, the browser may: to where the console was opened from. */
+const BROWSER_GOES_ON: ReadonlySet<Bound['act']> = new Set(['back', 'forward'])
+
 function pressed(event: KeyboardEvent): void {
   if (event.defaultPrevented) return // what has the focus took it
   if (event.isComposing && event.keyCode === 229) return unheard(event) // an input method takes it
@@ -444,7 +447,7 @@ function pressed(event: KeyboardEvent): void {
   const its = bound.filter((one) => matches(event, keysOf(one)) && (one.inWord || !event.isComposing) && isInReach(one))
   const found = topOf(its.filter(isAble))
   if (!found) {
-    const cannot = topOf(its.filter((one) => one.refuse))
+    const cannot = topOf(its.filter((one) => one.refuse && !BROWSER_GOES_ON.has(one.act)))
     if (cannot && !isLeft(cannot) && cannot.refuse?.()) return event.preventDefault()
     // a page that saves with it can't now: the browser would save the page itself as a file
     if (matches(event, ACTS.keepVersion) && bound.some((one) => one.act === 'keepVersion')) event.preventDefault()

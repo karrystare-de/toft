@@ -4,7 +4,7 @@ import { EditorView, type KeyBinding, keymap } from '@codemirror/view'
 import { afterEach, expect, it, vi } from 'vitest'
 import { type Act, ACTS } from '../src/acts'
 import type * as Keys from '../src/keys'
-import { focusedNow, keysNow } from '../src/keys'
+import { ariaKeys, focusedNow, keysNow } from '../src/keys'
 import { meant } from '../src/letters'
 import { onTop } from '../src/modal'
 import { addresses } from './addresses'
@@ -122,6 +122,10 @@ const SAME: Record<string, string> = {
   'In the week Ctrl+Enter': 'it opens an entry in a tab', 'In the week Alt+Enter': 'it opens an entry beside', 'In the month Ctrl+Enter': 'the same', 'In the month Alt+Enter': 'the same', 'In the days Ctrl+Enter': 'the same', 'In the days Alt+Enter': 'the same',
   'In the week Tab': 'an entry that is picked up stays with who holds it',
 }
+/** Whether the grey button of the key shows why it can't be pressed now: that is what the key did. */
+function tells(page: ShownPage, keys: string): boolean {
+  return page.all('.button.told').some((one) => one.getAttribute('aria-keyshortcuts') === ariaKeys(keys) && !!one.querySelector('.tip[role=alert]')?.textContent?.trim())
+}
 /** What a text does with these is what the browser does, there: all of it, and the next one found. */
 const OWN = ['Ctrl+A', 'Ctrl+G', 'F3']
 it('no part of a page takes a key of an act, or of the browser, for something else', () => {
@@ -138,11 +142,14 @@ it.each(PARTS)('%s the page’s keys that the sheet says do their act, and it ta
   const said = groups.filter((one) => one.name !== name).flatMap(({ lines }) => lines.flatMap(({ keys, joined }) => (joined ? ['Alt+1'] : keys.split(' | ')))).filter((keys) => HOT.test(keys))
   expect(inside.length * said.length, 'keys of it, and of the page').toBeGreaterThan(0)
   const wrong = inside.filter((keys) => HOT.test(keys) && [...KEYS, ...BROWSERS].includes(keys) && !SAME[`${name} ${keys}`]).map((keys) => `${keys} is something else elsewhere`)
+  const taking: string[] = []
   for (const keys of [...KEYS, ...BROWSERS].filter((one) => !inside.includes(one))) {
     const { acts, taken } = pressing(sent(keys))
     if (said.includes(keys) && !(acts.length === 1 && ACTS[acts[0] as Act] === keys)) wrong.push(`${keys} does ${acts.join() || 'nothing'}`)
-    else if (taken && !acts.length && !OWN.includes(keys) && !SAME[`${name} ${keys}`]) wrong.push(`${keys} is taken, and does nothing of the page`)
+    else if (taken && !acts.length && !OWN.includes(keys) && !SAME[`${name} ${keys}`]) taking.push(keys)
   }
+  await settled() // all at once at the end: a card that is picked up is put down while one waits
+  wrong.push(...taking.filter((keys) => !tells(page, keys)).map((keys) => `${keys} is taken, and does nothing of the page`))
   expect(wrong).toEqual([])
 })
 

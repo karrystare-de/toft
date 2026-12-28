@@ -204,6 +204,8 @@ def _unrecognized(
         return message, f"`{VERSION}` goes right after toft: toft {VERSION}"
     if shown == ESCAPED:
         return _late_escaped()
+    if word := _as_a_word(info, shown):
+        return message, f"{word} is given without a flag. Run: {where} --help"
     near = []
     # a flag a field replaced (its `was`): no close spelling of a valid flag leads there
     renamed = None
@@ -266,6 +268,14 @@ def _takes_words(info: OperationInfo | None) -> bool:
     """Whether the operation has a positional field that takes several words."""
     fields = describe(info.params_cls) if info is not None else ()
     return any(f.positional and list_type(f.type) is not None for f in fields)
+
+
+def _as_a_word(info: OperationInfo | None, given: str) -> str | None:
+    """The positional word that somebody `given` its name as a flag means: `SQL` for `--sql`."""
+    fields = [f for f in describe(info.params_cls) if f.positional] if info is not None else []
+    spelled = given.lower().replace("_", "-")
+    flags = zip(fields, by_flags(fields), strict=True)
+    return next((flag(f) for f, named in flags if flag(named) == spelled), None)
 
 
 def _one_text(info: OperationInfo | None) -> str | None:

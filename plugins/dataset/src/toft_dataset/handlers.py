@@ -553,9 +553,9 @@ def _contract_failed(
                 f"{core_rules.rule_places(verdicts, failed)}",
                 "Nothing was written. The report's `verdicts` hold every rule's result and up "
                 "to `sample_rows` violating rows each (--json; from Python, OperationError's "
-                f".result.report). Check the table as it is now: toft dataset check {name}. "
-                "Fix the rows, or set other rules: toft dataset contract "
-                f"{name} --rules-scope SCOPE --rules-file FILE.",
+                ".result.report; in a notebook sys.last_value is that error). Check the table as "
+                f"it is now: toft dataset check {name}. Fix the rows, or set other rules: "
+                f"toft dataset contract {name} --rules-scope SCOPE --rules-file FILE.",
                 ErrorCategory.CONFLICT,
             ),
         ),
