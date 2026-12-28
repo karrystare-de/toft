@@ -27,6 +27,7 @@ from typing import Any
 import deltalake
 import pyarrow as pa
 import pytest
+from jupyter_client.manager import start_new_kernel
 
 import toft_dataset
 from toft.contracts import Status
@@ -681,6 +682,29 @@ def test_duckdb_draws_no_progress_bar(tmp_path):
     )
     assert done.returncode == 0, done.stderr
     assert done.stdout.split() == [b"[]"]
+
+
+@pytest.mark.parametrize("widgets", [False, True], ids=["as toft installs it", "with ipywidgets"])
+def test_a_cell_of_a_notebook_reads_the_lakes_and_draws_nothing(main, tmp_path, widgets):
+    """In a kernel DuckDB would draw its bar with ipywidgets. Without them it draws none, and
+    refuses every setting of the bar, the one that turns it off too."""
+    ok(write(main, "sales.orders", orders(2)))
+    if widgets:  # a stand-in: DuckDB only asks whether it can be loaded
+        (tmp_path / "ipywidgets.py").write_text("", encoding="utf-8")
+    bar = "SELECT current_setting('enable_progress_bar') AS bar, count(*) AS n FROM sales.orders"
+    cells = [
+        "import toft; s = toft.init(tenant='t')",
+        f"rows = s.dataset.fetch_all(sql={bar!r}).to_pylist()",
+        "assert rows == [{'bar': False, 'n': 2}], rows",
+    ]
+    manager, client = start_new_kernel(cwd=str(tmp_path))
+    try:
+        for cell in cells:
+            said = client.execute_interactive(cell, timeout=60, output_hook=lambda _: None)
+            assert said["content"]["status"] == "ok", said["content"]["evalue"]
+    finally:
+        client.stop_channels()
+        manager.shutdown_kernel(now=True)
 
 
 @pytest.fixture

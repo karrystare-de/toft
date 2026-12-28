@@ -480,7 +480,6 @@ def test_sandbox_statements_lock_duckdb_into_its_folders(tmp_path):
     got = sandbox_statements([temp, tmp_path / "other"], temp, [tmp_path / "it's.parquet"])
     assert got == [
         "SET TimeZone = 'UTC'",
-        "SET enable_progress_bar = false",
         "SET autoinstall_known_extensions = false",
         "SET autoload_known_extensions = false",
         f"SET temp_directory = '{temp / 'duckdb'}'",
@@ -505,6 +504,10 @@ def test_sandbox_statements_quote_a_path_with_a_quote():
     assert "SET allowed_directories = ['/data/O''Brien''s temp']" in [
         s.replace("\\", "/") for s in got
     ]
+
+
+# DuckDB is asked whether it would draw its progress bar, and told not to
+NO_BAR = ["SELECT current_setting('enable_progress_bar')", "SET enable_progress_bar = false"]
 
 
 class Opened:
@@ -538,7 +541,7 @@ class Opened:
 def test_a_sandboxed_connection_is_locked_in_before_the_caller_has_it(tmp_path):
     con = Opened()
     with contextlib.closing(sandboxed(lambda: con, tmp_path, [tmp_path])) as held:
-        assert con.ran == sandbox_statements([tmp_path], tmp_path) and not con.closed
+        assert con.ran == [*NO_BAR, *sandbox_statements([tmp_path], tmp_path)] and not con.closed
         held.execute("SELECT 1")
         assert con.ran[-1] == "SELECT 1"
     assert con.closed and not query_threads()
@@ -547,7 +550,8 @@ def test_a_sandboxed_connection_is_locked_in_before_the_caller_has_it(tmp_path):
 def test_a_connection_gives_its_errors_as_data_only_when_that_is_asked_for(tmp_path):
     con = Opened()
     with contextlib.closing(sandboxed(lambda: con, tmp_path, errors_as_data=True)):
-        assert con.ran == ["SET errors_as_json = true", *sandbox_statements([], tmp_path)]
+        locks = sandbox_statements([], tmp_path)
+        assert con.ran == ["SET errors_as_json = true", *NO_BAR, *locks]
 
 
 def test_an_error_that_comes_as_data_is_read_as_one_that_comes_in_words():
