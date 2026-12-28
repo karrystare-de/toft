@@ -7,8 +7,9 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import closing
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -22,10 +23,13 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.dispatch.needed_runs import NEEDS_RUNS, NeedsRuns
 from toft.modules import MODULES
 from toft.runs.catalog import RunCatalog
+from toft.runs.touching import TouchingParams, newest
 from toft.session import Session
 from toft.storage.catalog import OutdatedThen, StorageCatalog, TaskResult
+from toft.testing import make_tenants
 from toft_query.runs_needed import FETCHES as OF_QUERIES
 from toft_schedule import clock
+from toft_work.moved import ASKED_FOR, UPKEEP
 
 from .runs.test_cleaning import aged
 from .test_module_catalogs import CATALOGS
@@ -180,15 +184,22 @@ OF_NOW = {
 }  # fmt: skip
 
 
-def had(cat: RunCatalog, operation: str, report: dict[str, Any], **params: Any) -> str:
+def had(
+    cat: RunCatalog,
+    operation: str,
+    report: dict[str, Any],
+    *,
+    touched: Iterable[str] = (),
+    by: str | None = None,
+) -> str:
     """A run of the level's that went well, as history keeps it, which a job would take long to
-    make."""
+    make. It changed what it `touched`; `by`: the run that made it."""
     (row,) = cat.query("SELECT * FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1")
     body = {**json.loads(row["result_json"]), "report": report, "errors": []}
     row |= {
         "id": new_id(), "operation": operation, "module": operation.partition(".")[0],
-        "status": "success", "params_json": json.dumps(params), "result_json": json.dumps(body),
-        "artifacts_json": "[]", "parent_run_id": None, "preset": None,
+        "status": "success", "params_json": "{}", "result_json": json.dumps(body),
+        "artifacts_json": json.dumps(list(touched)), "parent_run_id": by, "preset": None,
     }  # fmt: skip
     marks = ", ".join("?" * len(row))
     cat.execute(f"INSERT INTO runs ({', '.join(row)}) VALUES ({marks})", tuple(row.values()))
@@ -283,3 +294,85 @@ def test_the_pages_show_after_it_what_they_showed_before(tmp_path, monkeypatch):
 
 def test_a_page_and_the_module_mean_the_same_fetches():
     assert sorted(FETCHES) == sorted(OF_QUERIES)
+
+
+# -- what moved last ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Told:
+    """A run as the rules of `runs.touching` tell it from another one."""
+
+    operation: str
+    report: dict[str, Any] = field(default_factory=dict)
+    by_another: bool = False  # a run made it, not a person
+
+
+def said(value: Any) -> Any:
+    """A value that the rule means: it may name some."""
+    return value[-1] if isinstance(value, list) else value
+
+
+def other_than(value: Any) -> list[Any]:
+    """Values that a rule which names `value` does not mean, as a report has them."""
+    if isinstance(value, list):
+        return ["other than these"]
+    if isinstance(value, str):
+        return [f"other than {value}"]
+    return [not value, value + 2]
+
+
+def rules() -> Iterator[tuple[str, Told, Told]]:
+    """For each thing that a rule tells by: a run that counts, and one that the rule leaves out."""
+    for pattern, report in UPKEEP.items():
+        operation = pattern.replace("*", "thing")
+        if not report:
+            yield pattern, Told("work.update"), Told(operation)
+            continue
+        out = {key: said(value) for key, value in report.items()}
+        as_bool = {key: bool(value) if value in (0, 1) else value for key, value in out.items()}
+        for key, value in report.items():
+            rest = {k: v for k, v in out.items() if k != key}
+            for left_out in (out, as_bool):
+                yield f"{pattern} without {key}", Told(operation, rest), Told(operation, left_out)
+                for other in other_than(value):
+                    counts = Told(operation, {**rest, key: other})
+                    yield f"{pattern}, {key} {other!r}", counts, Told(operation, left_out)
+    for operation in ASKED_FOR:
+        yield f"{operation} by a person", Told(operation), Told(operation, by_another=True)
+
+
+def moved_last(cat: RunCatalog, artifacts: Iterable[str]) -> dict[str, str]:
+    """The run that moved each of them last, as an initiative tells it."""
+    p = TouchingParams(artifacts={}, leave_out=UPKEEP, asked_for=list(ASKED_FOR))
+    return {artifact: run for artifact, run, _ in newest(cat, list(artifacts), p)}
+
+
+def test_what_moved_a_thing_last_is_the_same_after_it():
+    """Every rule by which the work plugin leaves a run out: one that counts, and then a later one
+    that does not count. `runs.gc` tells the two apart by what the rule tells them apart by. For a
+    new rule that it can't tell yet, it would delete the run that counts, and this fails."""
+    cases = {new_id(): each for each in rules()}
+    counts: dict[str, str] = {}
+    make_tenants("acme")
+    acme = TenantContext.at(toft_home(), "acme")
+    with Session("acme") as s:
+        s.dispatch("storage.create", scope="raw", kind="lake").raise_for_error()  # it changes
+    with RunCatalog.for_tenant(acme) as cat, cat.transaction():
+        above = had(cat, "thing.above", {})
+        for artifact, (_, one, _) in cases.items():
+            counts[artifact] = had(cat, one.operation, one.report, touched=[artifact])
+        for artifact, (_, _, out) in cases.items():
+            by = above if out.by_another else None
+            had(cat, out.operation, out.report, touched=[artifact], by=by)
+        for operation in {told.operation for _, *both in cases.values() for told in both}:
+            had(cat, operation, {})  # neither is the last run of its operation
+    aged(toft_home())
+    aged(toft_home(), 10, f"id <= '{max(counts.values())}'")
+    with RunCatalog.for_tenant(acme) as cat:
+        assert moved_last(cat, cases) == counts  # that is what the rules say
+    with Session("acme") as s:
+        s.dispatch("runs.gc").raise_for_error()
+    with RunCatalog.for_tenant(acme) as cat:
+        now = moved_last(cat, cases)
+    assert {cases[a][0]: now.get(a) for a in cases if now.get(a) != counts[a]} == {}

@@ -2084,7 +2084,7 @@ somebody says what it needs.
 | run history: a `MODULE.undo`'s `run_id` | "last moved" leaves out what was undone | the two go or stay together |
 | run history: `preset` | when a preset ran last | the preset's last run |
 | run history: `rerun_of` | "again" on a run's page | nothing: who follows it reads `RUN_NOT_FOUND`, and why |
-| run history: `touched` | what changed an artifact last, a promote's copies, how far an initiative moved | the last run of each operation that changed the artifact, but for one that was undone. One that says it changed nothing (`changed: 0`) stands for none before it |
+| run history: `touched` | what changed an artifact last, a promote's copies, how far an initiative moved | of each operation the last run that changed the artifact, but for one that was undone. A run stands for the ones before it that are alike in all that `runs.touching` tells runs apart by: whether another run made it, what its report says was none, so or not so (`changed: 0`), and its `mode`. So an append of no rows does not stand for the write before it. A test goes over every rule of the work plugin (`UPKEEP`, `ASKED_FOR`): a new one that gc can't tell fails there |
 | run history: a run's operation | `backup.doctor` (was this level ever backed up) | the last run of each operation, and the last that ended well |
 | `artifacts`: a link to `run:ID` | runs that the owner linked: an initiative's, a captured thought's | the run, as long as the link is there |
 | `artifacts`: a draft's `run_id` | whether the save of what was typed went well | the run, as long as the draft is there |

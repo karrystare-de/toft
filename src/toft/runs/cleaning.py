@@ -289,27 +289,35 @@ def _undone(cat: RunCatalog) -> dict[str, str]:
 
 # A dry run changed nothing
 _REAL = "(NOT json_valid(r.params_json) OR json_extract(r.params_json, '$.dry_run') IS NOT 1)"
-# What the report says was none or not so (`changed: 0`): such a run is no change to whoever asks
-# `runs.touching`, so it does not stand for the ones before it
-_NONE = (
-    "(SELECT group_concat(key) FROM json_each(CASE WHEN json_valid(r.result_json) "
-    "THEN r.result_json ELSE '{}' END, '$.report') WHERE atom = 0)"
+# What `runs.touching` tells runs of one operation apart by, as some are no change to who asks it:
+# whether another run made it, what its report says was none, so or not so (`changed: 0`), and how
+# it was done. A run stands for the ones before it that are alike in all of it, and for no other.
+# `tests/unit/test_runs_kept.py` holds this against each rule of the work plugin
+_HOW = "mode"
+_ALIKE = (
+    "r.operation || iif(r.parent_run_id IS NULL, '', ' by another') || ifnull("
+    "(SELECT group_concat(' ' || key || '=' || atom, '') FROM json_each("
+    "CASE WHEN json_valid(r.result_json) THEN r.result_json ELSE '{}' END, '$.report') "
+    f"WHERE atom IN (0, 1) OR key = '{_HOW}'), '')"
 )
 
 
 def _last_runs(cat: RunCatalog, undone: Collection[str]) -> set[str]:
     """The runs that history itself still needs: the last of each operation, and the last that
-    ended well; the last of each preset; and the last run of each operation that changed an
-    artifact, but for one that was undone."""
+    ended well; the last of each preset; and of the runs that changed an artifact, but for those
+    that were undone, the last of all that are `_ALIKE`."""
     last = cat.query(
         f"SELECT max(r.id) AS id FROM runs r WHERE {_REAL} "
         "GROUP BY r.operation, r.status = 'success' "
         "UNION SELECT max(id) FROM runs WHERE preset IS NOT NULL GROUP BY preset"
     )
     changed = cat.query(
-        "SELECT t.run_id AS id, max(t.at || t.run_id) FROM touched t JOIN runs r ON r.id = t.run_id"
-        f" WHERE {_REAL} AND r.id NOT IN (SELECT value FROM json_each(?))"
-        f" GROUP BY t.artifact, r.operation, {_NONE}",
+        # each run's result is read once, however many artifacts it changed
+        f"WITH told AS MATERIALIZED (SELECT r.id, {_ALIKE} AS alike FROM runs r"
+        " WHERE r.id IN (SELECT run_id FROM touched)"
+        f" AND {_REAL} AND r.id NOT IN (SELECT value FROM json_each(?)))"
+        " SELECT t.run_id AS id, max(t.at || t.run_id) FROM touched t"
+        " JOIN told ON told.id = t.run_id GROUP BY t.artifact, told.alike",
         (json.dumps(list(undone)),),
     )
     return {row["id"] for row in (*last, *changed)}
