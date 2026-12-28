@@ -22,6 +22,7 @@ from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.dispatch.needed_runs import NEEDS_RUNS, NeedsRuns
 from toft.modules import MODULES
+from toft.runs import latest
 from toft.runs.catalog import RunCatalog
 from toft.runs.touching import TouchingParams, newest
 from toft.session import Session
@@ -308,7 +309,10 @@ def test_the_pages_show_after_it_what_they_showed_before(tmp_path, monkeypatch):
         needed, before = ran_long_ago(ids)
         aged(toft_home(), where="finished_at IS NOT NULL")
         was = reports(ids)
-        with Session("acme") as s:
+        with monkeypatch.context() as patch, Session("acme") as s:
+            # a page looks at the newest runs of an operation alone, `runs.gc` at all of them: here
+            # each thing's last run is behind so many of another one's
+            patch.setattr(latest, "LOOKED_AT", 1)
             done = s.dispatch("runs.gc").raise_for_error()
         now = reports(ids)
         left = runs_of("acme")

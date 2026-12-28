@@ -9,7 +9,8 @@ taken for a no: a module that fails, and a catalog whose module isn't here, end 
 nothing deleted.
 
 **In parts**, each a transaction of its own with whole trees, so a killed gc leaves none half. The
-modules are asked again right before each: a run may have been linked to since."""
+modules are asked again right before each, as a run may have been linked to since: quickly, for what
+is added to their first answer, which went over the whole history."""
 
 from __future__ import annotations
 
@@ -144,12 +145,13 @@ class Gc(Handler):
         with RunCatalog.for_tenant(self.tenant) as cat:
             if (why := cat.touched_problem()) is not None:  # it says which runs are the last ones
                 raise _index_stale(why)
-            chosen = _chosen(cat, before, self.needed(cat))
+            needed = self.needed(cat)
+            chosen = _chosen(cat, before, needed)
             report |= {"size_was": human_size(cat.size()), **chosen.report()}
             if p.dry_run:
                 logs = _old_logs(cat, logs_before)
                 return Outcome(report={"would_remove": len(chosen.runs), "logs": logs, **report})
-            removed, failed = self.remove(cat, chosen.goes)
+            removed, failed = self.remove(cat, chosen.goes, needed)
             logs = _prune(cat, logs_before)
             cat.empty_log()
             said = None if failed else _smaller(cat)
@@ -161,12 +163,15 @@ class Gc(Handler):
             (failed,) if failed else (),
         )
 
-    def remove(self, cat: RunCatalog, trees: Sequence[Tree]) -> tuple[int, Issue | None]:
-        """Delete the trees, a part at a time: how many runs went, and what stopped it."""
+    def remove(
+        self, cat: RunCatalog, trees: Sequence[Tree], first: Mapping[str, str]
+    ) -> tuple[int, Issue | None]:
+        """Delete the trees, a part at a time: how many runs went, and what stopped it. `first`:
+        what was needed when they were chosen, over the whole history. That still is."""
         removed = 0
         for part in _parts(trees):
             try:
-                needed = self.needed(cat)  # as close to its delete as can be
+                needed = {**first, **self.needed(cat, whole=False)}  # right before its delete
                 ids = [run.id for tree in part if not _is_needed(tree, needed) for run in tree]
                 # first: a run without its link goes the next time, and a link without its run stays
                 self.context.dispatch("artifacts.forget_runs", runs=ids)
@@ -180,8 +185,9 @@ class Gc(Handler):
                 return removed, Issue(exc.code, message, hint, exc.category)
         return removed, None
 
-    def needed(self, cat: RunCatalog) -> dict[str, str]:
-        """The runs that a module needs, each with the module's name."""
+    def needed(self, cat: RunCatalog, *, whole: bool = True) -> dict[str, str]:
+        """The runs that a module needs, each with the module's name. `whole`: over all of the
+        history, which takes long to ask for each part."""
         modules = {spec.name: spec for spec in self.context.dispatcher.modules()}
         for name in catalog_names(cat.path.parent):
             if name not in modules:
@@ -191,7 +197,7 @@ class Gc(Handler):
             asks = f"{name}.{NEEDS_RUNS}"
             if asks not in {handler.name for handler in spec.handlers}:
                 continue
-            said = self.context.read(asks, check=False)
+            said = self.context.read(asks, check=False, whole=whole)
             if not said.ok:
                 raise _not_told(name, said.errors[0])
             found |= dict.fromkeys(said.report["runs"], name)

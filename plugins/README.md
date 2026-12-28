@@ -174,7 +174,7 @@ class NeedsRunsOfBoxes(NeedsRuns):
     module = "box"
 
     def needed(self) -> list[str]:
-        return self.last_runs(operations=["box.fetch_all"], key="id")  # asks runs.latest
+        return self.last_runs(operations=["box.fetch_all"], key="id")  # over the whole history
 ```
 
 What can't be read is an error, never left out: gc then deletes nothing. A plugin that uses the id for

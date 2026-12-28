@@ -2130,10 +2130,13 @@ back. *(call)* The other way was to keep every run of that plugin's own operatio
 that is not toft's own may need another module's runs, and nobody could say so. Who is done with a plugin
 moves its catalog away, which the hint says.
 
-**Between the question and the delete.** The modules are asked again right before each part is deleted,
-so what was linked while gc works stays. What is left are the few hundredths of a second from a module's
-answer to the end of that part. Who links an old run just then finds it `missing` on the initiative's
-page, and `RUN_NOT_FOUND` under the link, with the word that gc deleted it.
+**Between the question and the delete.** A page looks for the last run of each of its things among the
+newest 3,000 runs of an operation. gc looks at every run when it chooses, so a query that ran once,
+before 3,000 runs of others, keeps that run. The modules are asked again right before each part is
+deleted, quickly, and what they add to their first answer stays too: a run that was linked while gc
+works. What is left are the few hundredths of a second from a module's answer to the end of that part.
+Who links an old run just then finds it `missing` on the initiative's page, and `RUN_NOT_FOUND` under
+the link, with the word that gc deleted it.
 
 `--older-than` takes no less than an hour, as an undo still uses the runs of the last one.
 

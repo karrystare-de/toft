@@ -17,9 +17,9 @@ class NeedsRunsOfTables(NeedsRuns):
         yield from self.last_runs(
             operations=["dataset.write"], key="table_id", param="table", dry_runs=False
         )
-        checks = self.context.read(
-            "runs.latest", operations=["dataset.check"], key="checked_as", tell=["table", "version"]
-        ).report["latest"]
+        checks = self.latest(
+            operations=["dataset.check"], key="checked_as", tell=["table", "version"]
+        )["latest"]
         by_table: dict[str, list[tuple[int, str]]] = {}
         for run in checks:  # one for each version that was checked
             of = by_table.setdefault(run["report"]["table"], [])
