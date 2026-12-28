@@ -6,6 +6,7 @@ import { labelOf } from './levels'
 import { notice, show, tell, type Words } from './notices'
 import { closed, labs } from './screens/notebooks/frames'
 import { follow } from './screens/search/started'
+import { many } from './screens/tasks/tasks'
 import { areBack, asOfNow, type Change, changesFrom, doubt, inItsLevel, isAway, nextAfter, nextOf, ofRun, type Run, sayOf } from './undos'
 
 const LONGEST = 20_000 // ms that a press waits for a change that is being sent
@@ -71,6 +72,14 @@ async function askFor({ level, runs, sure }: Change): Promise<Record<string, unk
   return report ?? {}
 }
 
+/** What an undo of many says of them (`artifacts.undo`, `docs.undo`): how many are back. Null of any other. */
+function backAgain({ artifacts, documents, gone }: Record<string, unknown>): string | null {
+  const back = artifacts ?? documents
+  if (typeof back !== 'number' || typeof gone !== 'number') return null
+  const are = `${many(back, documents === undefined ? 'artifact' : 'document')} ${back === 1 ? 'is as it was' : 'are as they were'}.`
+  return gone ? `${are} ${many(gone, 'was', 'were')} removed for good since.` : are
+}
+
 const AGAIN = ['TYPED_SINCE', 'NOTEBOOK_OPEN'] // what would be lost was said: the next press is a yes to that
 /** What the next press is for once `change` is over. On a run's page (`Undo`) others may have been
  * made after it that this page has not heard of. */
@@ -93,6 +102,7 @@ async function takeBack(change: Change, press: 'Ctrl+Z' | 'Undo' = 'Ctrl+Z'): Pr
   try {
     let warnings: Issue[] = []
     let isLate = false // it was taken back the last time, and only the answer was lost
+    let are: string | null = null
     const more = await change.back(async () => {
       const said = await askFor(change).catch((error: unknown) => {
         isLate = !!change.asked && failureOf(error).code === UNDONE.code
@@ -100,12 +110,13 @@ async function takeBack(change: Change, press: 'Ctrl+Z' | 'Undo' = 'Ctrl+Z'): Pr
         return {}
       })
       warnings = warningsIn(said)
+      are = backAgain(said)
       return said
     })
     change.over = true
     change.asked = undefined
     areBack(its.runs)
-    const besides = typeof more === 'string' ? more : null
+    const besides = typeof more === 'string' ? more : are
     if (!isLate) {
       const on = words('Undone', besides, null, warnings)
       return show({ ...on(change.level), on })

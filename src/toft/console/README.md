@@ -103,7 +103,7 @@ address for good, stop the console and delete `console.json`.
   tab, `Alt`+`Enter` beside the page, `Esc` closes.
   **Pin** (`Alt`+`P`) on the page of a document, a query, a lake table, a pipeline, a task, a project, a file, a
   preset or an initiative puts it there, for the level you are in; **Unpin** takes it out again, and so does
-  Undo. One of Personal's can be pinned in a tenant.
+  Undo. One of Personal's can be pinned in a tenant. One that is in the trash says so in the list.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
   - *It looks deeper than names*, a moment after you stop typing (from two letters on): into the SQL of
     saved queries, into tasks (title and description, those left to do first) and into the columns of lake tables,
@@ -208,7 +208,8 @@ address for good, stop the console and delete `console.json`.
   bar at the foot: **Add tags** (`Alt`+`G`), **Remove tags**, **Kind** for documents, or **Archive** (`Del`).
   **See what would change** changes nothing. `Ctrl`+`Enter` in the bar makes the change, up to 200 at once, with one
   **Undo** for all. What another window changed or removed since you ticked it stays as it is, and the notice names it;
-  what is ticked and no longer in the list is not changed. **Select none** is `Alt`+`C`, and other filters untick all.
+  what is ticked and no longer in the list is not changed, and the bar says how many those are. **Select none** is
+  `Alt`+`C`, and other filters untick all.
 - **Tags** are offered while you type one, wherever that is: `perf` offers `oracle/performance`. The arrows go
   through them and `Enter` takes the one that is marked; with none marked, `Enter` makes the tag that you typed. A
   tag that is there already in other letters keeps its own: `Oracle` becomes `oracle`.

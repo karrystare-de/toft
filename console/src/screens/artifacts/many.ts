@@ -25,6 +25,8 @@ export interface Answer {
   changed: number
   unchanged: number
   left: number
+  /** Those that were put on or taken off, as the level spells them. */
+  tags?: string[]
   artifacts?: One[]
   documents?: One[]
 }
@@ -49,11 +51,11 @@ export function saidOf(what: What, answer: Answer, noun: Noun, to: string): stri
   const lines = linesOf(answer)
   const changed = lines.filter((one) => one.changes)
   const them = changed.length === 1 && changed[0] ? nameOf(changed[0]) : many(changed.length, noun)
-  const tags = tagsIn(to).map((tag) => `#${visible(tag)}`).join(', ')
+  const tags = (answer.tags ?? tagsIn(to)).map((tag) => `#${visible(tag)}`).join(', ')
   const said = {
     tag: `Tagged ${them} with ${tags} (artifacts.tag_many)`,
     untag: `Took ${tags} off ${them} (artifacts.untag_many)`,
-    kind: `${them} ${changed.length === 1 ? 'is' : 'are'} ${visible(to)} now (docs.set_kind_many)`,
+    kind: `Changed the kind of ${them} to ${visible(to)} (docs.set_kind_many)`,
     archive: `Archived ${them} (artifacts.archive_many)`,
   }[what]
   const same = answer.unchanged && changed.length ? ` ${many(answer.unchanged, 'was so already', 'were so already')}.` : ''

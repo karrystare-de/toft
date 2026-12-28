@@ -107,6 +107,17 @@ it('only what stands in a box that scrolls by itself forgets the header: all els
   }
   expect(boxes.filter(({ box, when }) => /^aside/.test(box) && !when)).toEqual([]) // beside a wide list only its filters do
 })
+it('the bar for what is ticked stays at the foot of the window, and no row and nothing in one stops under it', () => {
+  const of = (selector: string) => RULES.filter((rule) => rule.selector.startsWith(selector)).map(({ body }) => body).join()
+  expect(of('.many-bar')).toMatch(/position: sticky; bottom: 0;/)
+  expect(of(':where([data-row], main input[type=search])')).toContain('0 max(90px, var(--foot, 0px) + 12px);')
+  expect(of(':where(main, .beside-page) :where(a[href], button, input')).toContain('scroll-margin-bottom: var(--foot, 0px);')
+  expect(of('[data-foot] :is(a[href], button, input, select)')).toContain('scroll-margin: 0;')
+  expect(RULES.filter(({ selector, body }) => selector.includes('many-bar') && /scroll-margin/.test(body))).toEqual([]) // it is measured (`foot.ts`)
+})
+it('what the arrows marked in a list to pick from is seen in the reader’s own colours too', () => {
+  expect(RULES.find(({ when, selector }) => when.includes('forced-colors') && selector === '.palette-pick[aria-selected=true]')?.body).toContain('outline: 2px solid Highlight')
+})
 it('what Tab goes to stops clear of the header, the filter and the head of its table, by no number of a page’s own', () => {
   const [tab] = RULES.filter(({ selector }) => selector.startsWith(':where(main, .beside-page) :where(a[href], button, input'))
   expect(tab?.body).toContain('scroll-margin-top: calc(var(--over) + var(--filters, 0px) + var(--thead, 0px) + 10px);')

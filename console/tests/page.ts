@@ -358,6 +358,7 @@ export class ShownPage {
     if (answer === undefined) answer = NOTHING[name.replace(/^\/api\/levels\/[^/]+/, '')]
     if (answer === undefined) answer = this.drafts.answer(asked.path, asked.body as object ?? {})
     if (answer === undefined) answer = takenBack(asked)
+    if (answer === undefined && /^POST .*\/artifacts\/[^/]+\/visit$/.test(name)) answer = { pinned: false } // as every level answers
     if (answer === undefined) answer = refused(404, 'NOT_FOUND', `no answer for ${name}`, 'Add it.')
     const said = await (typeof answer === 'function' ? answer(asked) : answer)
     this.drafts.after(asked, said)

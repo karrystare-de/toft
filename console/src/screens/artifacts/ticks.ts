@@ -28,7 +28,7 @@ const says = (row: Row): string => JSON.stringify({ ...row, at: '' })
  * is ticked any more. */
 export function useTicks(rows: () => Row[], of: () => string) {
   const ticked = shallowRef<ReadonlyMap<string, Row>>(new Map())
-  useKept('ticked', ticked) // for who looks at one of them and comes back
+  useKept('ticked', ticked, true) // for who looks at one of them and comes back; in another order too
   const none = () => { ticked.value = new Map() }
   watch(of, none)
   watch(rows, (now) => {
@@ -41,6 +41,7 @@ export function useTicks(rows: () => Row[], of: () => string) {
     if (moved.length) ticked.value = new Map([...ticked.value, ...moved.map((row): [string, Row] => [row.id, row])])
   })
 
+  const tickedNow = shallowRef<{ id: string } | null>(null)
   const chosen = computed(() => rows().flatMap(({ id }) => ticked.value.get(id) ?? []))
   const isAll = computed(() => !!chosen.value.length && chosen.value.length === rows().length)
   function set(those: readonly Row[], on: boolean): void {
@@ -57,7 +58,13 @@ export function useTicks(rows: () => Row[], of: () => string) {
     /** How many are ticked, and don't show: nothing is done to them. */
     hidden: computed(() => ticked.value.size - chosen.value.length),
     has: (id: string) => ticked.value.has(id),
-    toggle: (row: Row) => { set([row], !ticked.value.has(row.id)) },
+    toggle: (row: Row) => {
+      const on = !ticked.value.has(row.id)
+      set([row], on)
+      if (on) tickedNow.value = { id: row.id }
+    },
+    /** The one that its reader ticked last, by itself. */
+    tickedNow,
     isAll,
     toggleAll: () => { set(rows(), !isAll.value) },
     none,

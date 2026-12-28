@@ -43,7 +43,8 @@ function rankOf(tag: string, typed: string): number | null {
   return best
 }
 
-const isSame = (one: string, other: string) => one.toLowerCase() === other.toLowerCase()
+const asCompared = (tag: string) => tag.normalize('NFC').toLowerCase()
+const isSame = (one: string, other: string) => asCompared(one) === asCompared(other)
 /** Those to offer for what is `typed`, the best first and then the most used; `had` are in the field already. */
 export function offered(known: readonly Known[], typed: string, had: readonly string[]): string[] {
   const words = folded(typed)

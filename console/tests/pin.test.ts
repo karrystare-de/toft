@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
 import { useVisit } from '../src/screens/artifacts/visit'
 import { SAMPLES } from './addresses'
+import { REAL } from './answers'
 import { saysOf } from './buttons'
 import { type Answers, type Asked, close, later, level as aLevel, open, refused, settled, START, undoneBy } from './page'
 
@@ -101,8 +102,46 @@ describe('Pin', () => {
     await later(1000)
     its.pins.delete(DOCUMENT)
     await page.press('Alt+P')
-    expect(notice(page)).toContain('that is not pinned')
+    expect(notice(page)).toContain('Nothing changed: it was so already.')
+    expect(notice(page)).not.toContain('that is not pinned')
     expect(says(page)).toBe('Pin')
+  })
+  it('is not known where the level did not say, and no Pin then', async () => {
+    const its = level(DOCUMENT)
+    const [page] = await show('documents/:id', its, { [VISIT]: refused(503, 'CATALOG_BUSY', 'it is busy', 'Try again.') })
+    expect([button(page).getAttribute('aria-disabled'), button(page).textContent]).toEqual(['true', expect.stringContaining('It is not known')])
+    await page.press('Alt+P')
+    expect(its.sent).toEqual([])
+  })
+  it('says the same on both sides of the window', async () => {
+    const its = level()
+    const [page] = await show('documents/:id', its, { [VISIT]: its.visit })
+    await page.press('Alt+J')
+    await settled()
+    const both = () => page.all('.button').map(saysOf).filter((words) => ['Pin', 'Unpin'].includes(words))
+    expect(both()).toEqual(['Pin', 'Pin'])
+    await page.press('Alt+P')
+    expect(both()).toEqual(['Unpin', 'Unpin'])
+    await page.press('Alt+Z')
+    expect(both()).toEqual(['Pin', 'Pin'])
+  })
+  it('stands at once in the list of the Knowledge home that the thing is beside', async () => {
+    const its = level()
+    const title = REAL.documents.document.title
+    const page = await open('/l/acme/knowledge', {
+      ...SAMPLES['documents/:id']?.answers, ...its.answers, [VISIT]: its.visit, [`${LEVEL}/artifacts/counts`]: { counts: [] }, [`${LEVEL}/documents/texts`]: { documents: [], more: false },
+      [`${LEVEL}/documents`]: { ...REAL.documents.list, documents: REAL.documents.list.documents.slice(0, 1).map((one) => ({ ...one, id: DOCUMENT, title })) },
+      [`${LEVEL}/views`]: () => ({ views: [], recent: [], pins: [...its.pins].map((id) => ({ id, type: 'document', name: 'It', status: 'active', kind: 'note', at: '2026-12-22T09:00:00+00:00' })) }),
+    })
+    const pinned = () => page.all('aside.activity .recent a').map((one) => one.textContent)
+    page.link(title).focus()
+    await page.press('Alt+Enter')
+    await settled()
+    expect([pinned(), says(page)]).toEqual([[], 'Pin'])
+    await page.click(button(page))
+    expect([pinned(), says(page)]).toEqual([['It'], 'Unpin'])
+    await page.press('Alt+Z')
+    expect([pinned(), says(page)]).toEqual([[], 'Pin'])
   })
   it('changes once for two quick presses', async () => {
     const its = level()

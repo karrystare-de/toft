@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // One change to all that is ticked in a list: tags put on or taken off, another kind, the archive. It stays at
 // the foot of the window while the list goes on under it, and stands after the list: so no row moves away from
-// under its reader as the first one is ticked.
-import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
+// under its reader as the first one is ticked. It stands as long as anything is ticked, in sight or not.
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { inLevel, post } from '../../api'
 import { useChanges } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
+import { useFoot } from '../../foot'
 import { useOverPage, useOwnKeys } from '../../keys'
 import { attempt } from '../../notices'
 import { rowOf, toRow } from '../../rows'
@@ -16,10 +17,13 @@ import KindSelect from './KindSelect.vue'
 import { type Answer, bodyOf, calledIn, linesOf, type Noun, saidOf, saidOfOne, type What } from './many'
 import { tagsIn } from './tagged'
 import TagField from './TagField.vue'
-import { MOST_AT_ONCE, type Ticks } from './ticks'
+import { MOST_AT_ONCE, type Row, type Ticks } from './ticks'
 
 const props = defineProps<{ level: string; ticks: Ticks; noun: Noun; then: () => Promise<unknown> }>()
 const { chosen, hidden } = props.ticks
+/** Whether the bar stands: what is ticked and doesn't show is said too. */
+const stands = computed(() => chosen.value.length + hidden.value > 0)
+const noneShows = computed(() => (chosen.value.length ? null : 'None that is ticked shows here'))
 const what = ref<Exclude<What, 'archive'>>('tag')
 const [tags, kind] = [ref(''), ref('')]
 const to = computed(() => (what.value === 'kind' ? kind.value : tags.value))
@@ -47,13 +51,20 @@ watch(noKind, (why) => { if (why && what.value === 'kind') what.value = 'tag' })
 const { change, making } = useChanges(() => props.level, () => props.then())
 const { asking, looking, unlessUsed } = useUnlessUsed(() => props.level)
 const tooMany = computed(() => (chosen.value.length > MOST_AT_ONCE ? `At most ${MOST_AT_ONCE} at once` : null))
-const busy = computed(() => tooMany.value ?? looking.value ?? making.value)
+const busy = computed(() => noneShows.value ?? tooMany.value ?? looking.value ?? making.value)
 const missing = computed(() => {
   if (what.value === 'kind') return kind.value ? null : 'Pick a kind first'
   return tagsIn(tags.value).length ? null : 'Type a tag first'
 })
 
 const bar = useTemplateRef('bar')
+useFoot(() => bar.value)
+/** One that is ticked with the mouse at the foot of the window would lie under the bar. */
+watch(props.ticks.tickedNow, async (one) => {
+  await nextTick()
+  const rows = bar.value?.closest('.page')?.querySelectorAll<HTMLElement>('[data-row]') ?? []
+  ;[...rows].find(({ dataset }) => dataset.row === one?.id)?.scrollIntoView?.({ block: 'nearest' })
+})
 /** Ctrl+Enter opens a row in a tab, and does this only while its reader is in the bar. */
 const isIn = ref(false)
 let cameFrom: string | undefined // the row that its reader was at
@@ -75,8 +86,8 @@ async function none(): Promise<void> {
   if (page) await goingOn(page)
 }
 /** Do it to those that show. Those that were left as they are stay ticked, and the notice says which. */
-async function give(does: What, value: string): Promise<void> {
-  const [those, page] = [chosen.value, bar.value?.contains(document.activeElement) ? bar.value.closest('.page') : null]
+async function give(does: What, value: string, those: readonly Row[] = chosen.value): Promise<void> {
+  const page = bar.value?.contains(document.activeElement) ? bar.value.closest('.page') : null
   let left: string[] = []
   const done = await change<Answer>(['many', does], bodyOf(does, those, value), (answer) => {
     left = linesOf(answer).filter(({ why }) => why).map(({ id }) => id)
@@ -88,17 +99,34 @@ async function give(does: What, value: string): Promise<void> {
   if (page) await goingOn(page)
 }
 const go = () => { if (!busy.value && !missing.value) void give(what.value, to.value) }
-const archive = () => void unlessUsed(chosen.value, chosen.value.length === 1 ? 'Archive it' : 'Archive them', () => give('archive', ''))
+/** It may ask first, or look for a while: what it is about is what was ticked at the press. */
+function archive(): void {
+  const those = chosen.value
+  void unlessUsed(those, those.length === 1 ? 'Archive it' : 'Archive them', async () => {
+    await give('archive', '', those)
+    isAfter.value = true
+  })
+}
 
 useOwnKeys()
-useOverPage(() => (chosen.value.length ? 'remove' : null)) // of the view that is open
+/** Del was for the rows, and a second one is no press on the view that found them: until its reader goes
+ * somewhere else, by a key or the mouse. */
+const isAfter = ref(false)
+useOverPage(() => (stands.value || isAfter.value ? 'remove' : null)) // of the view that is open
+const ELSEWHERE = ['focusin', 'pointerdown'] as const
+const elsewhere = () => { isAfter.value = false }
+onMounted(() => { for (const how of ELSEWHERE) document.addEventListener(how, elsewhere) })
+onBeforeUnmount(() => { for (const how of ELSEWHERE) document.removeEventListener(how, elsewhere) })
 </script>
 
 <template>
-  <section v-if="chosen.length" ref="bar" class="many-bar" data-foot aria-label="Change several" @focusin="came" @focusout="isIn = false">
+  <section v-if="stands" ref="bar" class="many-bar" data-foot aria-label="Change several" @focusin="came" @focusout="isIn = false">
     <div class="row">
-      <b role="status">{{ counted(chosen.length, noun) }} selected</b>
-      <span v-if="hidden" class="muted small">{{ hidden }} more {{ hidden === 1 ? 'stays ticked, but does not show: it is' : 'stay ticked, but do not show: they are' }} not changed.</span>
+      <b v-if="chosen.length" role="status">{{ counted(chosen.length, noun) }} selected</b>
+      <b v-else role="status">{{ counted(hidden, noun) }} {{ hidden === 1 ? 'is ticked, and does not show here' : 'are ticked, and none of them shows here' }}</b>
+      <span v-if="tooMany" class="small">{{ tooMany }}: untick {{ chosen.length - MOST_AT_ONCE }} first.</span>
+      <span v-if="hidden && chosen.length" class="muted small">{{ hidden }} more {{ hidden === 1 ? 'stays ticked, but does not show: it is' : 'stay ticked, but do not show: they are' }} not changed.</span>
+      <span v-else-if="hidden" class="muted small">Only what shows is changed. Another order, or more rows, may have {{ hidden === 1 ? 'it' : 'them' }}.</span>
       <div class="segments" role="group" aria-label="What to change">
         <KeyButton act="tag" small look="segment" :current="what === 'tag'" @press="turnTo('tag')">Add tags</KeyButton>
         <KeyButton alike small look="segment" :current="what === 'untag'" @press="turnTo('untag')">Remove tags</KeyButton>
@@ -112,8 +140,8 @@ useOverPage(() => (chosen.value.length ? 'remove' : null)) // of the view that i
         v-else ref="field" :key="what" v-model="tags" several up :level="level" :among="what === 'untag' ? theirs : null" :maxlength="400"
         :label="what === 'tag' ? 'Tags to add, with commas between' : 'Tags to remove, with commas between'" placeholder="oracle/performance, reload" @enter="go"
       />
-      <KeyButton alike small :unavailable="missing ?? tooMany" @press="ask">See what would change</KeyButton>
-      <KeyButton v-bind="isIn ? { act: 'doIt' as const } : { alike: true as const }" look="main" small :unavailable="missing ?? busy" @press="go">{{ what === 'tag' ? 'Tag' : what === 'untag' ? 'Untag' : 'Change' }} {{ counted(would?.changed ?? chosen.length, noun) }}</KeyButton>
+      <KeyButton alike small :unavailable="noneShows ?? missing ?? tooMany" @press="ask">See what would change</KeyButton>
+      <KeyButton v-bind="isIn ? { act: 'doIt' as const } : { alike: true as const }" look="main" small :unavailable="noneShows ?? missing ?? busy" @press="go">{{ what === 'tag' ? 'Tag' : what === 'untag' ? 'Untag' : 'Change' }} {{ counted(would?.changed ?? chosen.length, noun) }}</KeyButton>
       <KeyButton act="remove" small :unavailable="busy" @press="archive">Archive {{ counted(chosen.length, noun) }}</KeyButton>
     </div>
     <div v-if="would" class="stack" role="status">

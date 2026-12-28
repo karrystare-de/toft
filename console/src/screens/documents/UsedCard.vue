@@ -9,7 +9,7 @@ import StatusPill from '../../components/StatusPill.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { inWords, visible } from '../../text'
 import { isToldBy, openIn } from '../artifacts/address'
-import { openedOf, pinnedOf } from '../artifacts/saved'
+import { openedOf, pinnedOf, stateOf } from '../artifacts/saved'
 import type { Kept, Saved } from '../artifacts/shapes'
 import { tellVisit } from '../artifacts/visit'
 
@@ -36,7 +36,8 @@ const told = (one: Kept) => { if (isToldBy(props.level, one)) tellVisit(props.le
             <span class="row tight muted small">
               <LevelDot v-if="isPersonals(one)" personal said />{{ visible(one.kind ?? inWords(one.type)) }}
               <template v-if="!isPinned">· <TimeOf :at="one.at" /></template>
-              <StatusPill v-if="one.status !== 'active'" :status="one.status" />
+              <span v-if="one.gone" class="pill">{{ stateOf(one) }}</span>
+              <StatusPill v-else-if="one.status !== 'active'" :status="one.status" />
             </span>
           </li>
         </ul>

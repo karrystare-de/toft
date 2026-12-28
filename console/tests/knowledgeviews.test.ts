@@ -75,6 +75,20 @@ describe('the views of the Knowledge home', () => {
     expect(notice(page)).toContain('Nothing was saved: Artifacts has a view mine already, of other things. Take another name.')
     expect(page.the('input[aria-label="The view’s name"]', '')).toBeTruthy() // it is still there to be changed
   })
+  it('and so it is however the name’s marks are written: the level writes them one way', async () => {
+    const { answers } = keeping([view('caf\u00e9', { filter: { type: 'scope' } })])
+    const page = await home(answers, '?kind=idea')
+    await save(page, 'cafe\u0301')
+    expect(page.of('/views/save', 'POST')).toEqual([])
+    expect(notice(page)).toContain('Artifacts has a view caf\u00e9 already')
+  })
+  it('are counted as this list shows them: without the trash, which Artifacts’ list has', async () => {
+    const page = await home(keeping([]).answers)
+    expect(page.of('/views').at(-1)?.query).toMatchObject({ counted: 'true', trash: 'false' })
+    close()
+    const other = await open('/l/acme/artifacts', keeping([]).answers)
+    expect(other.of('/views').at(-1)?.query).not.toHaveProperty('trash')
+  })
   it.each([['?status=trashed', 'A view finds nothing in the trash'], ['', 'Pick a filter or an order first: this is the whole list']])('are none of what no view can say (%s)', async (at, why) => {
     const page = await home({}, at)
     const button = page.button('Save current view')
@@ -138,6 +152,14 @@ describe('beside the list', () => {
     const [rust, archived] = page.all('aside.activity li')
     expect(rust?.querySelector('a')?.getAttribute('href')).toBe('/l/acme/documents/personal%3AP')
     expect([rust?.textContent?.includes('Personal'), archived?.textContent?.includes('archived')]).toEqual([true, true])
+  })
+  it('stands one that is in the trash with that word, which Ctrl+K has too', async () => {
+    const page = await home(kept([thing('D', { status: 'archived', gone: true }), thing('S', { type: 'scope', status: 'archived', gone: true })]))
+    const said = page.all('aside.activity li').map((one) => one.textContent?.replace(/\s+/g, ' ').trim())
+    expect(said).toEqual([expect.stringMatching(/ in the trash$/), expect.stringMatching(/ gone$/)])
+    await page.press('Ctrl+K')
+    await settled()
+    expect(page.the('[role=option]', 'Thing D').textContent).toContain('in the trash')
   })
   it('stands how to pin one while nothing is', async () => {
     const page = await home(kept([], [thing('A')]))

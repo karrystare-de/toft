@@ -91,7 +91,7 @@ const { now: count } = usePoll({
   got: (answer) => { whole.value = answer },
   every: () => 30_000,
 })
-const saved = useSaved(props.level)
+const saved = useSaved(props.level, false) // the trash is a list of its own here
 const { saved: used } = saved
 const byTheirTitle = () => (loading.value ? null : rows.value.map(({ id }) => id))
 const total = computed(() => (counts.value.length ? countIn(counts.value, 'total') : null))
@@ -170,7 +170,7 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
           <table class="documents">
             <thead>
               <tr>
-                <th v-if="!isTrash" scope="col" class="tick"><input type="checkbox" :checked="ticks.isAll.value" :disabled="!tickable.length" aria-label="Select every document shown" @change="ticks.toggleAll()"></th>
+                <th v-if="!isTrash" scope="col" class="tick"><input type="checkbox" :data-del="ticks.chosen.value.length ? 'row' : undefined" :checked="ticks.isAll.value" :disabled="!tickable.length" aria-label="Select every document shown" @change="ticks.toggleAll()"></th>
                 <th scope="col" class="col-title" :aria-sort="byTitle ? 'ascending' : undefined"><KeyButton alike look="head" @press="sortBy('title')">Title<span v-if="byTitle" aria-hidden="true">â†‘</span></KeyButton></th>
                 <th scope="col" class="col-kind">Kind</th>
                 <th scope="col" class="col-state">Stage or status</th>

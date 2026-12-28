@@ -171,7 +171,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
           <table class="artifacts">
             <thead>
               <tr>
-                <th scope="col" class="tick"><input type="checkbox" :checked="ticks.isAll.value" :disabled="!tickable.length" aria-label="Select every artifact shown" @change="ticks.toggleAll()"></th>
+                <th scope="col" class="tick"><input type="checkbox" :data-del="ticks.chosen.value.length ? 'row' : undefined" :checked="ticks.isAll.value" :disabled="!tickable.length" aria-label="Select every artifact shown" @change="ticks.toggleAll()"></th>
                 <th v-for="[column, label] in heads" :key="column" scope="col" :class="`col-${column}`" :aria-sort="sorted(column)">
                   <template v-if="UNSORTED.has(column)">{{ label }}</template>
                   <KeyButton v-else alike look="head" @press="sortBy(column)">

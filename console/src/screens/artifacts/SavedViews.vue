@@ -56,9 +56,10 @@ async function done(): Promise<void> {
   saveButton.value?.focus()
 }
 async function saveNow(name: string): Promise<void> {
-  const before = (await ask().then(({ views: there }) => there).catch(() => all.value)).find((view) => view.name === name)
+  const its = name.normalize('NFC').trim() // as the level writes it
+  const before = (await ask().then(({ views: there }) => there).catch(() => all.value)).find((view) => view.name === its)
   // its reader can't see here what would be lost
-  if (before && !takes(before)) return tell(`Nothing was saved: Artifacts has a view ${name} already, of other things. Take another name.`)
+  if (before && !takes(before)) return tell(`Nothing was saved: Artifacts has a view ${its} already, of other things. Take another name.`)
   if (!await change('save', { name, ...props.viewNow() }, `Saved the view ${name}${before ? ' again' : ''}`)) return
   await done()
   await now()

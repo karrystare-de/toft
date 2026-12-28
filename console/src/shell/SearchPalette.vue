@@ -28,7 +28,7 @@ import { usePicker } from '../picker'
 import { usePoll } from '../poll'
 import { visible } from '../text'
 import { isToldBy, openIn, opensInPersonal } from '../screens/artifacts/address'
-import { openedOf, pinnedOf } from '../screens/artifacts/saved'
+import { openedOf, pinnedOf, stateOf } from '../screens/artifacts/saved'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
 import { tellVisit } from '../screens/artifacts/visit'
 import { placeOf } from '../screens/documents/views'
@@ -165,9 +165,9 @@ const counts = useAcross(
 /** What a person may type who looks for the sheet of keys. */
 const KEYS_LIKE = 'keys of this page, keyboard, shortcuts, help, f1'
 const plain = (text: string): Piece[] => [{ text, hit: false }]
-const artifactPick = (group: string, one: { id: string; name: string; type: string; status: string; kind: string | null }): Pick => ({
+const artifactPick = (group: string, one: { id: string; name: string; type: string; status: string; kind: string | null; gone?: boolean }): Pick => ({
   key: `${group} ${one.id}`, label: marked(one.name, inNames.value),
-  hint: [one.kind ?? one.type, one.status === 'active' ? '' : one.status, opensInPersonal(props.level, one) ? 'opens in Personal' : ''].filter(Boolean).join(' · '),
+  hint: [one.kind ?? one.type, stateOf(one), opensInPersonal(props.level, one) ? 'opens in Personal' : ''].filter(Boolean).join(' · '),
   to: openIn(props.level, one), used: isToldBy(props.level, one) ? one.id : undefined,
 })
 const operationPick = ({ name, help, in: runsIn }: Operation): Pick => ({

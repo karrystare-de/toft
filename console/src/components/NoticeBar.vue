@@ -5,6 +5,7 @@
 // no key.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { focusIfLost } from '../focus'
+import { footMoved } from '../foot'
 import { isTyping, useKey, useKeysAnywhere } from '../keys'
 import { onTop } from '../modal'
 import { actNow, hide, hold, notice } from '../notices'
@@ -100,6 +101,7 @@ function look(): void {
     if (notice.value) giveWay()
   })
 }
+watch(footMoved, look)
 onMounted(() => { for (const what of WHEN) document.addEventListener(what, look) })
 onBeforeUnmount(() => { for (const what of WHEN) document.removeEventListener(what, look) })
 </script>

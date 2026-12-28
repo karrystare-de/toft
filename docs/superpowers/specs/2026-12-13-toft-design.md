@@ -10235,8 +10235,12 @@ else. Pressed again, as **Unpin**, it takes that back.
   as the button itself turns. B, taken: Alt+P was another key's on four of these pages, so a hand that is used to
   that one has to be told what it did.)*
 - **The page asks nothing more for it.** The visit that every page tells of anyway answers whether the thing is pinned.
-- **A thing in the trash keeps its pin,** and has it when it comes back; one that is gone for good has none.
-- **A log and a weekly summary have none.** They are found by their day, and Alt+P goes to the day before there.
+- **A thing in the trash keeps its pin,** and has it when it comes back; one that is gone for good has none. The lists of
+  pins say "in the trash" of it, not that it is archived, which it is too.
+- **The daily log and the weekly review have none:** a day is found by its date, and Alt+P goes to the day before there.
+  The document that a log is has one on its own page, as any document.
+- **It says the same everywhere at once:** on both sides of the window, and in the list of the Knowledge home beside it.
+  When the level did not say whether the thing is pinned, the button says that it is not known, and does nothing.
 - **What had Alt+P on such a page moved:** "Query it" is on Alt+N, a preview's "Go into it" and "Real size" on Alt+E.
   The unlinked mentions share Alt+B with the backlinks: it goes to the backlinks, and from them to the unlinked ones.
   *(A: a key of its own. A document's page has none left. B, taken: the two are a pair, and one key walks both.)*
@@ -10256,6 +10260,8 @@ else. Pressed again, as **Unpin**, it takes that back.
 - **One list and one view find the same documents,** in the same order. The page makes the one of the other, and a
   table of cases holds the server to it (`console/tests/documentviews.json`). So Personal's documents stand by their
   own titles in a list by title, and no longer all of them under "p".
+- **Its number is of what its list shows.** So one view may say 4 here and 8 on Artifacts, whose list has what is in the
+  trash among the archived.
 - **The trash is no view, and neither is the whole list.** A name that a view of other things has already is refused
   here, as nobody could see what would be replaced.
 
@@ -10264,16 +10270,20 @@ with one for all that are listed: Space ticks the row with the focus. What is ti
 archived; documents get another kind. Each is one operation, one run and one Undo, for up to 200.
 
 - **It is done to what its reader sees ticked, and to nothing else.** What is ticked and not in the list any more is not
-  changed, and the bar says how many those are. Other filters untick all; another order, and a look at one of them and
-  back, untick none.
+  changed, and the bar says how many those are. It stands as long as anything is ticked: when none of that shows, it
+  says so, and has nothing to press but Select none. Other filters untick all; another order, and a look at one of them
+  and back, untick none. A change is of what was ticked at the press, also when toft looks or asks something first.
 - **Each goes to the server as it was seen.** One that got another name, kind or tag meanwhile, went to the trash or is
   gone is left as it is and named in the notice, and the others change. It stays ticked as it is now, and what was typed
-  stays too: the same press does it. A document whose text alone was changed is still the one that was ticked.
+  stays too: the same press does it. A document whose text alone was changed is still the one that was ticked, once the
+  list has the change (it is read every ten seconds): one that was changed elsewhere since then is left, and named.
 - **The bar stands behind the list and stays at the foot of the window.** *(A: a card over the table, as in Tasks. B,
   taken: no row moves from under the pointer as the first is ticked, and the last row can be ticked with the bar in
-  sight.)* A notice stands at the top while it is there, as it would lie over its buttons.
-- **Del archives them,** while the focus is in a ticked row or on nothing. In a row that is not ticked it does
-  nothing, and a view that is open has no Del then. It asks nothing, as it has an Undo, but for a query that a
+  sight.)* A notice stands at the top while it is there, as it would lie over its buttons, and goes there when the bar
+  comes after it. A row that is ticked at the foot of the window scrolls clear of the bar.
+- **Del archives them,** while the focus is in a ticked row, on the box that ticks all, or on nothing. In a row that is
+  not ticked it does nothing, and a view that is open has no Del then: nor for a second press, when the first took all
+  that the view found, until its reader goes somewhere else. It asks nothing, as it has an Undo, but for a query that a
   pipeline runs. *(A: Archive as one more choice, with the button that does it. B, taken.)*
 - **Ctrl+Enter makes the change while the focus is in the bar.** In a row it opens that one in a tab, as in every list.
 - **What can't be ticked says why:** Personal's in a tenant, and all of an archived level. The trash has no ticks, as each
@@ -10290,6 +10300,10 @@ Inbox, for files that are added.
 - **None is marked by itself.** The arrows go to one and Enter takes it, so Enter alone makes the new tag that was typed
   though another one begins so. *(A: the first is marked. B, taken: `ora` would become `oracle` unseen.)*
 - **One tag has one spelling:** `Oracle` typed where `oracle` is there becomes that one, in sight, before it is saved.
+  The server does it too, part by part (`Oracle/new` becomes `oracle/new`), and the notice says what was saved: the
+  field knows the hundred tags that most things have, and none while they are asked for. That is so for the tags of a
+  thing that is there. What makes a thing with tags (a document, a file, a capture that is sorted) saves them as they
+  come, and so does `artifacts tag` in a terminal unless it is told `--as-known`.
 - To take tags off many, only those that one of them has are offered.
 
 **An outline stands beside a long text** *(calls, ticket 138)*, of a document, a design and a day's log: its headings by
@@ -10323,14 +10337,15 @@ day's log. F8 turns it on and off, also inside the text.
 - **Its way out is in sight:** "Leave focus mode", or F8. Esc in the text, or in a field, is that one's own as
   everywhere; outside them Esc leaves too. *(A: a second Esc in the text leaves. B, taken: an Esc too many, as after a
   find, would take the text's look away from who types.)* Ctrl+\ asks for the menu, so it leaves as well, and the
-  menu is open then.
-- **It is of the window,** so of both texts of two pages side by side. It stays from one text to the next, as by
+  menu is open then. In a narrow window the menu opens over the page instead: there it comes over the text and goes
+  again, and focus mode stays.
+- **It is of the window,** so of both texts of two pages side by side, or of the one that shows in a narrow window. It stays from one text to the next, as by
   Ctrl+K or a link, and ends with a page that has no text. The other keys work as ever.
 - **It is kept nowhere:** a reload shows the whole page. *(A: kept as the look of a list is. B, taken: a page without
   its menu is a surprise to who did not ask for it today.)*
 - **The line of the cursor stays where it was** on the text's box as the box gets another size; with the cursor out of
-  sight, the first line that shows does. The text has all the height that is left, so the page itself doesn't scroll. The lines are as wide as a page of a book lets them be, however wide the
-  window is.
+  sight, the first line that shows does. The text has all the height that is left, so the page itself doesn't scroll.
+  The lines are as wide as a page of a book lets them be, however wide the window is.
 
 **Two texts beside each other** *(calls, ticket 138)* are two pages side by side, as any two are: Alt+J, or Alt+Enter on
 a row or in Ctrl+K. Each has its own keys, saved line, versions and find, and those of the side with the focus work. A link in
@@ -10344,6 +10359,8 @@ a text opens on its own side. Swapping sides takes what was typed along.
 - **Two tabs of the browser are still two writers:** both texts are kept as versions there, and the page asks.
 - **What concerns both is said once:** that the text was changed elsewhere, or that a name in it is another one now. The
   question of which text goes on stands on both, and either answers it.
+- **In a narrow window one of the two shows,** and Alt+V changes them, as with any two pages. The other keeps its text, its
+  cursor and what is typed; both show again once the window is wide.
 - Two documents are compared by eye. "Compare" is of two versions of one.
 
 **What a document can do** *(calls, ticket 139)*. Nothing of this happens because a document was opened,

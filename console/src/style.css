@@ -264,8 +264,6 @@ td { color: var(--ink-2); overflow-wrap: anywhere; }
 .many-bar .tag-field, .many-bar select { flex: 1 1 200px; max-width: 420px; }
 .many-bar .would { max-height: min(200px, 26vh); overflow: auto; }
 .many-bar .button .tip { top: auto; bottom: calc(100% + 6px); }
-.page:has(.many-bar) [data-row] { scroll-margin-bottom: 130px; }
-.page:has(.many-bar .would) [data-row] { scroll-margin-bottom: 380px; }
 .scopes { min-width: 780px; table-layout: fixed; }
 .scopes th:nth-child(1) { width: 26%; }
 .scopes th:nth-child(2), .scopes th:nth-child(3) { width: 9%; }
@@ -745,6 +743,9 @@ a.log-day:hover { border-color: var(--line-hover); }
 .palette-pick { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; cursor: pointer; }
 .palette-pick:hover { background: var(--tint); color: var(--ink); }
 .palette-pick[aria-selected=true] { background: var(--picked); }
+@media (forced-colors: active) { /* no background of the page's shows then */
+  .palette-pick[aria-selected=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
 .palette-pick.is-old { opacity: .6; }
 .palette-last { border-top: 1px solid var(--line-soft); border-radius: 0; padding: 8px 16px; }
 .palette-last .palette-label { -webkit-line-clamp: 2; }
@@ -1773,8 +1774,9 @@ aside.sort-card { position: sticky; top: calc(var(--over) + var(--filters, 0px) 
 
 /* the row that has the focus */
 /* clear of what stays over it (`heads.ts`), and of a notice; so is a filter, and all else that Tab goes to */
-:where(main, .beside-page) :where(a[href], button, input, select, textarea, summary, [tabindex]) { scroll-margin-top: calc(var(--over) + var(--filters, 0px) + var(--thead, 0px) + 10px); }
-:where([data-row], main input[type=search]) { scroll-margin: calc(var(--over) + var(--filters, 0px) + var(--thead, 0px) + 10px) 0 90px; }
+:where(main, .beside-page) :where(a[href], button, input, select, textarea, summary, [tabindex]) { scroll-margin-top: calc(var(--over) + var(--filters, 0px) + var(--thead, 0px) + 10px); scroll-margin-bottom: var(--foot, 0px); }
+:where([data-row], main input[type=search]) { scroll-margin: calc(var(--over) + var(--filters, 0px) + var(--thead, 0px) + 10px) 0 max(90px, var(--foot, 0px) + 12px); }
+[data-foot] :is(a[href], button, input, select) { scroll-margin: 0; } /* they stay themselves (`foot.ts`) */
 tr[data-row]:is(:focus-visible, :has(:focus-visible)) > *, [data-row]:not(tr):is(:focus-visible, :has(:focus-visible)) { background: var(--tint); }
 /* what stays over a list */
 main { --over: var(--header, 53px); --room: calc(100vh - var(--over)); }

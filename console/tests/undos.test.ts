@@ -1,7 +1,9 @@
 // Undo for an hour: which change a press takes back, what it says, and what keeps one from going.
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { effectScope, shallowRef } from 'vue'
 import { Failure, post } from '../src/api'
 import { openEditor } from '../src/editor/editor'
+import { useFoot } from '../src/foot'
 import { attempt, changed, hide, tell } from '../src/notices'
 import { undoRun } from '../src/undoing'
 import { changedSince, inPage, type Listed, takenBack } from '../src/undos'
@@ -12,7 +14,7 @@ const text = (page: ShownPage) => page.all('.notice').map((one) => one.textConte
 
 /** The console, with the changes that it lists of each level, the newest first; `back` has the runs
  * that were taken back, in order. */
-const world = { of: {} as Record<string, Listed[]>, back: [] as string[], made: 0 }
+const world = { of: {} as Record<string, Listed[]>, back: [] as string[], made: 0, says: {} as object }
 let page: ShownPage
 async function shown(answers: Answers = {}, address = '/l/acme/runs'): Promise<ShownPage> {
   Object.assign(world, { of: { acme: [], borealis: [] }, back: [], made: 0 })
@@ -20,18 +22,18 @@ async function shown(answers: Answers = {}, address = '/l/acme/runs'): Promise<S
   return (page = await open(address, { ...lists, ...answers }))
 }
 const UNDONE = () => ({ undone_before: true, warnings: [] })
-interface More { level?: string; operation?: string; about?: string | null; undoable?: boolean }
+interface More { level?: string; operation?: string; about?: string | null; others?: number; undoable?: boolean }
 /** Something is changed in a level, by any page: the console lists it, and takes it back. */
-function change({ level = 'acme', operation = 'artifacts.tag', about = 'sales', undoable = true }: More = {}): Listed {
+function change({ level = 'acme', operation = 'artifacts.tag', about = 'sales', others = 0, undoable = true }: More = {}): Listed {
   const run = `R${(world.made += 1)}`
-  const one = { run_id: run, operation, about, undoable, at: new Date(Date.now() + world.made).toISOString() }
+  const one = { run_id: run, operation, about, others, undoable, at: new Date(Date.now() + world.made).toISOString() }
   world.of[level] = [one, ...(world.of[level] ?? [])]
   page.answers[`POST /api/levels/${level}/changes/${run}/undo`] = ({ body }: Asked) => {
     const all = [run, ...(body as { with?: string[] }).with ?? []]
     if (all.every((one) => world.back.join(' ').split(' ').includes(one))) return UNDONE()
     world.back.push(all.join(' '))
     world.of[level] = (world.of[level] ?? []).filter(({ run_id }) => !all.includes(run_id))
-    return {}
+    return world.says
   }
   return one
 }
@@ -102,6 +104,25 @@ describe('Ctrl+Z and Alt+Z', () => {
     changed('Made a design, and linked it.', takenBack({ runs_made: runs }))
     await page.press('Ctrl+Z')
     expect(world.back).toEqual(['R2 R1'])
+  })
+  it('say of many how many are as they were, and how many are gone for good', async () => {
+    await shown()
+    for (const [more, words] of [
+      [{ artifacts: 6, gone: 0 }, '6 artifacts are as they were.'], [{ artifacts: 1, gone: 2 }, '1 artifact is as it was. 2 were removed for good since.'],
+      [{ documents: 5, gone: 1 }, '5 documents are as they were. 1 was removed for good since.'],
+    ] as const) {
+      world.says = more
+      make('Changed many.')
+      await page.press('Ctrl+Z')
+      expect(text(page)).toContain(`Undone: Changed many. ${words}`)
+    }
+    world.says = {}
+  })
+  it('name one of many that a page without words for it changed, and how many more', async () => {
+    await shown()
+    change({ operation: 'artifacts.tag_many', about: 'Note 28', others: 5 })
+    await page.press('Ctrl+Z')
+    expect(text(page)).toContain('Undone: artifacts.tag_many of Note 28 and 5 more')
   })
   it('take back what is about a tenant itself, in no level', async () => {
     await shown({ 'POST /api/tenants/changes/T1/undo': () => { world.back.push('T1'); return {} } }, '/global')
@@ -884,6 +905,32 @@ describe('a notice', () => {
       expect(isUp()).toBe(true)
     } finally {
       foot.remove()
+    }
+  })
+  it('gives way to a bar that comes under it, or grows, with no key and no press on the page', async () => {
+    const page = await shown()
+    const at = (top: number) => ({ top, bottom: top + 30, left: 0, right: 500 }) as DOMRect
+    let foot = 800 // under the notice
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.matches('.notice') ? at(this.parentElement?.classList.contains('up') ? 60 : 690) : at(this.matches('[data-foot]') ? foot : -900)
+    })
+    const bar = document.body.appendChild(document.createElement('section'))
+    bar.dataset.foot = ''
+    const scope = effectScope()
+    const its = shallowRef<HTMLElement | null>(null)
+    scope.run(() => { useFoot(() => its.value) })
+    const isUp = () => page.the('.notice-place', '').classList.contains('up')
+    try {
+      tell('Copied')
+      await settled()
+      expect(isUp()).toBe(false)
+      foot = 700
+      its.value = bar
+      await settled()
+      expect(isUp()).toBe(true)
+    } finally {
+      scope.stop()
+      bar.remove()
     }
   })
   it('gives way to the line that is typed in, not to the whole editor, and stays where it went', async () => {

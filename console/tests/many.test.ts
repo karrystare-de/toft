@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Answer } from '../src/screens/artifacts/many'
 import { REAL } from './answers'
+import { keeping, view } from './keptviews'
 import { type Answers, type Asked, close, focused, later, open, refused, settled, type ShownPage, undoneBy } from './page'
 
 const { documents: DOCS } = REAL
@@ -81,6 +82,27 @@ describe('what is ticked', () => {
     expect(notice(page)).toContain('Tagged “Two” with #q4')
     expect(document.activeElement?.closest('tr')?.dataset.row).toBe('Two')
   })
+  it('is brought clear of the bar when it was ticked at the foot of the window, with the mouse too', async () => {
+    const page = await show(serving(three()))
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.many-bar') ? 96 : 0 })
+    const seen: [string | undefined, string][] = []
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, how) {
+      seen.push([this.dataset.row, page.the('.page', '').style.getPropertyValue('--foot')])
+      expect(how).toMatchObject({ block: 'nearest' })
+    }
+    try {
+      await tick(page, 'Select Three')
+      expect(seen).toEqual([['Three', '96px']])
+      await tick(page, 'Select every document shown') // these are not one place to go to
+      await tick(page, 'Select One')
+      expect(seen).toHaveLength(1)
+      await page.press('Alt+C')
+      expect(page.the('.page', '').style.getPropertyValue('--foot')).toBe('')
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+      vi.restoreAllMocks()
+    }
+  })
   it('is none of them any more with Select none, whose reader is at their row again', async () => {
     const page = await show(serving(three()))
     page.link('Two').focus()
@@ -108,6 +130,15 @@ describe('what is ticked', () => {
     await later(100)
     expect(ticked(page)).toEqual(['Two'])
   })
+  it('and so it is when they had put the list in another order first', async () => {
+    const page = await show(serving(three()))
+    await tick(page, 'Select Two')
+    await page.click(page.the('thead button', 'Title'))
+    await page.click(page.the('.crumbs a, nav a', 'Vault'))
+    window.history.back()
+    await later(100)
+    expect(ticked(page)).toEqual(['Two'])
+  })
   it('can’t be what is Personal’s, nor anything in a level that takes no changes, nor what is in the trash', async () => {
     let page = await show(serving([...three(), doc('personal:Mine', { id: 'personal:P', level: 'personal' })]))
     const mine = page.the('input[type=checkbox]', 'Mine') as HTMLInputElement
@@ -124,11 +155,13 @@ describe('what is ticked', () => {
     await tick(page, 'Select every document shown')
     await page.fill(TAGS, 'q4')
     expect(page.the('.many-bar button', 'Tag 201 documents').textContent).toContain('At most 200 at once')
+    expect(page.the('.many-bar [role=status]', '').parentElement?.textContent).toContain('At most 200 at once: untick 1 first.')
     await page.press('Ctrl+Enter')
     await page.click(page.the('.many-bar button', 'Archive 201 documents'))
     expect(level.did).toEqual([])
     await tick(page, 'Select D7 ')
     await page.press('Ctrl+Enter')
+    expect(page.text).not.toContain('At most 200 at once: untick')
     expect(level.did.map(({ body }) => (body.ids as string[]).length)).toEqual([200])
   })
 })
@@ -172,15 +205,35 @@ describe('while the list is read again', () => {
     expect(level.did[0]?.body).toMatchObject({ ids: ['Two'], seen: { Two: 'T5' } })
     expect(notice(page)).toContain('Tagged “Two”')
   })
-  it('the last one that went leaves its reader in the list, and what was typed goes nowhere', async () => {
+  it('the last one that went leaves the bar, which says so and changes nothing', async () => {
     const level = serving(three())
     const page = await show(level)
-    await tick(page, 'Select Two')
+    page.link('Two').focus()
+    await page.press(' ')
+    await page.press('Alt+G')
+    await page.fill(TAGS, 'q4')
     level.turn((line) => (line.id === 'Two' ? null : line))
     await again()
-    expect(bar(page)).toEqual([])
-    await page.press('Ctrl+Enter')
+    expect(bar(page)).toEqual(['1 document is ticked, and does not show here'])
+    for (const keys of ['Ctrl+Enter', 'Delete']) await page.press(keys)
+    page.link('One').focus()
+    await page.press('Delete', document.body)
     expect(level.did).toEqual([])
+    for (const name of ['See what would change', 'Tag 0 documents', 'Archive 0 documents']) expect(page.the('.many-bar button', name).textContent).toContain('None that is ticked shows here')
+    level.turn((line) => (line.id === 'One' ? { ...line, id: 'Two', title: 'Two' } : line)) // it is there again
+    await again()
+    expect([ticked(page), bar(page)]).toEqual([['Two'], ['1 document selected']])
+    await page.press('Alt+C')
+    expect(bar(page)).toEqual([])
+  })
+  it('those that another order puts further down stay ticked, and the bar with them', async () => {
+    const lines = three()
+    const level = serving(lines)
+    const page = await show(level)
+    for (const name of ['One', 'Two']) await tick(page, `Select ${name}`)
+    level.turn((line) => (line.id === 'Three' ? line : null))
+    await page.click(page.the('thead button', 'Title'))
+    expect([ticked(page), bar(page)]).toEqual([[], ['2 documents are ticked, and none of them shows here']])
   })
 })
 
@@ -219,7 +272,29 @@ describe('what is done to them', () => {
     await page.fill('The kind for all of them', 'decision')
     await page.press('Ctrl+Enter')
     expect(level.did).toEqual([{ what: 'kind', body: { docs: ['One', 'Two', 'Three'], seen: { One: 'T1', Two: 'T1', Three: 'T1' }, kind: 'decision' } }])
-    expect(notice(page)).toContain('3 documents are decision now (docs.set_kind_many).')
+    expect(notice(page)).toContain('Changed the kind of 3 documents to decision (docs.set_kind_many).')
+  })
+  it('says the tags as they were saved, not as they were typed', async () => {
+    const level = serving(three(), { [`POST ${AT}/many/tag`]: { changed: 1, unchanged: 0, left: 0, tags: ['orders/New'], artifacts: [{ id: 'Two', name: 'Two', was: '', tags: 'orders/New', changes: true, why: null }], ...undoneBy() } })
+    const page = await show(level)
+    await tick(page, 'Select Two')
+    await page.fill(TAGS, 'Orders/New')
+    await page.press('Ctrl+Enter')
+    expect(notice(page)).toContain('Tagged “Two” with #orders/New')
+  })
+  it('is made with Ctrl+Enter in the bar alone: in a row that opens it in a tab', async () => {
+    const level = serving(three())
+    const page = await show(level)
+    await tick(page, 'Select Two')
+    await page.press('Alt+G')
+    await page.fill(TAGS, 'q4')
+    page.the('input[type=search]', '').focus()
+    await settled()
+    await page.press('Ctrl+Enter')
+    page.link('One').focus()
+    await page.press('Ctrl+Enter')
+    expect(level.did).toEqual([])
+    expect(page.all('.open-tabs a, .open-tabs button').length).toBeGreaterThan(0)
   })
   it('puts them away with Del, in a row that is ticked and in no other', async () => {
     const level = serving(three())
@@ -234,6 +309,31 @@ describe('what is done to them', () => {
     expect(notice(page)).toContain('Archived “Two” (artifacts.archive_many).')
     await page.press('Alt+Z')
     expect(page.all('.documents tbody tr')).toHaveLength(3)
+  })
+  it('puts them all away with Del, right after the box of the head ticked them', async () => {
+    const level = serving(three())
+    const page = await show(level)
+    const all = page.the('input[type=checkbox]', 'Select every document shown')
+    all.focus()
+    await page.press('Delete') // none is ticked
+    await page.click(all)
+    await page.press('Delete')
+    expect(level.did.map(({ body }) => body.ids)).toEqual([['One', 'Two', 'Three']])
+  })
+  it('and no second Del is of the view that found them', async () => {
+    const level = serving(three())
+    const { kept, answers } = keeping([view('all here', { filter: { type: 'document', kind: 'note', level: 'all' } })])
+    const page = await open('/l/acme/knowledge?kind=note', { ...level.answers, ...answers })
+    await tick(page, 'Select every document shown')
+    await page.press('Delete', document.body)
+    expect(level.did).toHaveLength(1)
+    await later(1000)
+    await page.press('Delete', document.body)
+    expect([...kept.keys()]).toEqual(['all here'])
+    page.button('Delete it').focus() // who goes to it means it
+    await settled()
+    await page.press('Delete')
+    expect([...kept.keys()]).toEqual([])
   })
   it('says first what would change, of those that are ticked then', async () => {
     const level = serving(three(), {}, { Three: 'in the trash' })
@@ -296,13 +396,29 @@ describe('on Artifacts', () => {
       [`${AT}/pipelines/uses`]: { pipelines: [], may: [], contracts: null, said: ['The pipeline nightly runs it.'] },
       [`POST ${AT}/many/archive`]: ({ body }: Asked) => { taken.push(body); return { changed: 2, unchanged: 0, left: 0, artifacts: [], ...undoneBy() } },
     })
-    await tick(page, 'Select every artifact shown')
-    await page.press('Delete', document.body)
+    const all = page.the('input[type=checkbox]', 'Select every artifact shown')
+    await page.click(all)
+    all.focus()
+    await page.press('Delete')
     expect(page.the('[role=alertdialog]', '').textContent).toContain('The pipeline nightly runs it.')
     expect(taken).toEqual([])
     await later(1000)
     await page.press('Enter')
     expect(taken).toEqual([{ ids: ['orders_late', 'sales'], seen: { orders_late: 'T1', sales: 'T1' } }])
+  })
+  it('archives what was ticked at the press, and nothing that is ticked while its pipelines are looked for', async () => {
+    const [taken, looked]: [unknown[], (() => void)[]] = [[], []]
+    const page = await list([line('q0', { type: 'query' }), line('q1', { type: 'query' })], {
+      [`${AT}/pipelines/uses`]: () => new Promise((ok) => { looked.push(() => ok({ pipelines: [], may: [], contracts: null, said: [] })) }),
+      [`POST ${AT}/many/archive`]: ({ body }: Asked) => { taken.push(body); return { changed: 1, unchanged: 0, left: 0, artifacts: [], ...undoneBy() } },
+    })
+    await tick(page, 'Select q1')
+    await page.press('Delete', document.body)
+    await tick(page, 'Select q0')
+    looked.forEach((ok) => { ok() })
+    await settled()
+    expect(taken).toEqual([{ ids: ['q1'], seen: { q1: 'T1' } }])
+    expect(ticked(page)).toEqual(['q0'])
   })
   it('says what the server’s own answers say', async () => {
     const { artifacts } = REAL.artifacts
