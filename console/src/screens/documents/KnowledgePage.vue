@@ -24,6 +24,7 @@ import { inWords, visible } from '../../text'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import { countIn, scopeOf } from '../artifacts/filters'
+import ManyBar from '../artifacts/ManyBar.vue'
 import { askCounts } from '../artifacts/ready'
 import { useSaved } from '../artifacts/saved'
 import SavedViews from '../artifacts/SavedViews.vue'
@@ -31,6 +32,7 @@ import type { ArtifactCount } from '../artifacts/shapes'
 import TagChips from '../artifacts/TagChips.vue'
 import { useTags } from '../artifacts/tags'
 import TagsCell from '../artifacts/TagsCell.vue'
+import { type Row, useTicks } from '../artifacts/ticks'
 import { useDocumentChanges } from './changes'
 import KnowledgeTexts from './KnowledgeTexts.vue'
 import NewDocument from './NewDocument.vue'
@@ -116,8 +118,16 @@ const tags = useTags(
 const byTitle = computed(() => filters.value.sort === 'title')
 const sortBy = (sort: string) => void pick({ sort })
 
+/** Why one can't be ticked. What waits in the trash is brought back one by one. */
+const fixed = (line: Line): string | null =>
+  (line.level === 'personal' && inTenant.value ? `Personal‚Äôs is read-only in ${name.value}` : notActive(props.level))
+const asRow = (line: Line): Row => ({ id: line.id, type: 'document', name: titleOf(line), kind: line.kind, status: line.status, stage: line.state, tags: line.tags, at: line.updated })
+const tickable = computed(() => (isTrash.value ? [] : rows.value.filter((line) => !fixed(line)).map(asRow)))
+const ticks = useTicks(() => tickable.value, () => JSON.stringify({ ...filters.value, sort: null }))
+
 const making = ref(false)
-const { changeOf, makingOf } = useDocumentChanges(() => props.level, () => Promise.all([now(), count()]))
+const lookAgain = () => Promise.all([now(), count()])
+const { changeOf, makingOf } = useDocumentChanges(() => props.level, lookAgain)
 const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `‚Äú${line.title}‚Äù is back (docs.restore).`, back: ['delete'], left: { status: 'active' } }))
 </script>
 
@@ -157,6 +167,7 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `‚
           <table class="documents">
             <thead>
               <tr>
+                <th v-if="!isTrash" scope="col" class="tick"><input type="checkbox" :checked="ticks.isAll.value" :disabled="!tickable.length" aria-label="Select every document shown" @change="ticks.toggleAll()"></th>
                 <th scope="col" class="col-title" :aria-sort="byTitle ? 'ascending' : undefined"><KeyButton alike look="head" @press="sortBy('title')">Title<span v-if="byTitle" aria-hidden="true">‚Üë</span></KeyButton></th>
                 <th scope="col" class="col-kind">Kind</th>
                 <th scope="col" class="col-state">Stage or status</th>
@@ -167,7 +178,8 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `‚
               </tr>
             </thead>
             <tbody>
-              <tr v-for="line in rows" :key="line.id" :data-row="line.id">
+              <tr v-for="line in rows" :key="line.id" :data-row="line.id" :data-del="ticks.has(line.id) ? 'row' : undefined">
+                <td v-if="!isTrash" class="tick"><input type="checkbox" :checked="ticks.has(line.id)" :disabled="!!fixed(line)" :title="fixed(line) ?? undefined" :aria-label="`Select ${visible(titleOf(line))}`" @change="ticks.toggle(asRow(line))"></td>
                 <td>
                   <div class="named">
                     <LevelDot :personal="line.level === 'personal'" />
@@ -208,6 +220,7 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `‚
           <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More documents</KeyButton>
           <span v-else class="muted">The list stops at {{ MOST }}: a filter finds the others.</span>
         </div>
+        <ManyBar :level="level" :ticks="ticks" noun="document" :then="lookAgain" />
         <KnowledgeTexts v-if="inTexts" :level="level" :filters="filters" :above="byTheirTitle" :is-more-above="more && !full" />
         <p v-if="filters.title && !isWord && !isTrash" class="muted small">What stands in a text is looked for from two letters on: this finds titles.</p>
         <p v-if="isTrash && isWord" class="muted small">What stands in a text is not looked for in the trash: only titles are.</p>

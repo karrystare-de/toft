@@ -22,7 +22,7 @@ describe('the list', () => {
     expect(asked(page)).toEqual({ level: 'all', limit: '50' })
     expect(names(page)).toEqual(REAL.artifacts.artifacts.map((one) => one.name))
     const heads = page.all('th').map((e) => e.textContent?.replace(/[↑↓]|Enter/g, '').trim())
-    expect(heads).toEqual(['Name', 'Type', 'Kind', 'Stage', 'Status', 'Classification', 'Tags', 'Links', 'Updated'])
+    expect(heads).toEqual(['', 'Name', 'Type', 'Kind', 'Stage', 'Status', 'Classification', 'Tags', 'Links', 'Updated'])
     const sales = page.the('tbody tr', 'broken link')
     expect(sales.textContent).toContain('sales')
     expect(sales.textContent).toContain('building')

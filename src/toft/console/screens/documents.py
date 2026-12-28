@@ -269,6 +269,11 @@ def _changing(operation: str, takes: tuple[str, ...] = (), body: int = 0) -> Rou
     return Route("POST", path, answer, takes=takes, body=body)
 
 
+def set_kind_many(asked: Action) -> Report:
+    """One kind for the documents that a list ticks: this one's, and that of artifacts."""
+    return asked.do("docs.set_kind_many", **asked.given)
+
+
 ROUTES = (
     Route(
         "GET",
@@ -284,6 +289,7 @@ ROUTES = (
         apart=True,
     ),
     Route("GET", "documents/words", words),
+    Route("POST", "many/kind", set_kind_many, takes=("kind", "docs", "seen", "dry_run")),
     Route("GET", "documents/{id}", document, takes=("from_version", "unless_edit"), exact=True),
     Route("GET", "documents/{id}/versions", versions, takes=("limit",)),
     Route("GET", "documents/{id}/diff", diff, takes=("a", "b", "context")),

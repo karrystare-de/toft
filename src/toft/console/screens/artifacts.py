@@ -11,6 +11,7 @@ from toft.console.screens.base import Action, Asked, Report, Route, limit_of, li
 from toft.core.params import describe as params_of
 
 RUNS = 10  # runs an artifact's page shows
+MANY = ("ids", "seen", "dry_run")  # what each change to many takes
 FILTERS = (
     *("type", "kind", "tags", "level", "stage", "since", "before", "date"),
     *("name", "exact", "text", "status", "unsorted", "broken"),
@@ -103,6 +104,21 @@ def unlink(asked: Action) -> Report:
     return asked.do("artifacts.unlink", link_id=asked.path["link_id"])
 
 
+# -- many at once, as the lists tick them ----------------------------------------------------------
+
+
+def tag_many(asked: Action) -> Report:
+    return asked.do("artifacts.tag_many", **asked.given)
+
+
+def untag_many(asked: Action) -> Report:
+    return asked.do("artifacts.untag_many", **asked.given)
+
+
+def archive_many(asked: Action) -> Report:
+    return asked.do("artifacts.archive_many", **asked.given)
+
+
 # -- saved views, pins and recent artifacts --------------------------------------------------------
 
 
@@ -140,6 +156,9 @@ ROUTES = (
     Route("POST", "artifacts/{id}/status", status, takes=("status", "superseded_by")),
     Route("POST", "artifacts/{id}/link", link, takes=("type", "target")),
     Route("POST", "links/{link_id}/unlink", unlink),
+    Route("POST", "many/tag", tag_many, takes=("tags", *MANY)),
+    Route("POST", "many/untag", untag_many, takes=("tags", *MANY)),
+    Route("POST", "many/archive", archive_many, takes=MANY),
     Route("GET", "views", saved, takes=("counted",)),
     Route("POST", "views/save", save_view, takes=("name", "filter", "columns", "sort")),
     Route("POST", "views/delete", delete_view, takes=("name",)),

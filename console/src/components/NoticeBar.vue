@@ -79,10 +79,12 @@ function typedAt(): DOMRect | null {
 }
 function giveWay(): void {
   const [typed, mine] = [typedAt(), box.value?.querySelector('.notice')?.getBoundingClientRect()]
-  if (!typed || !mine) return
-  const over = typed.bottom > mine.top && typed.top < mine.bottom && typed.right > mine.left && typed.left < mine.right
+  if (!mine) return
+  const isOver = (one: DOMRect) => one.bottom > mine.top && one.top < mine.bottom && one.right > mine.left && one.left < mine.right
+  // the buttons that stay at the foot of the window: it would hide what they do next
+  if ([...document.querySelectorAll('[data-foot]')].some((one) => isOver(one.getBoundingClientRect()))) up.value = true
   // to the other end from what is typed in: one as tall as the page would send it to and fro with each letter
-  if (over) up.value = typed.top + typed.bottom > window.innerHeight
+  else if (typed && isOver(typed)) up.value = typed.top + typed.bottom > window.innerHeight
 }
 watch(notice, async (now) => {
   typing.value = isTyping()

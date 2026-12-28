@@ -13,6 +13,9 @@ const LONGEST = 200 // letters: a longer word is not looked for
 export const MOST = 5000
 /** How much of a match, and of the text around it, the server's line keeps, in letters. */
 const [MATCH, AROUND, NEAR, HIGHLIGHT] = [40, 60, 120, '**']
+/** So many letters and digits of a line, beside the words that were found, tell it from another one. Of 6,000
+ * lines of toft's own texts, 1 in 60 has fewer: such a one is known by what stands near it alone. */
+const ENOUGH = 10
 const SPACES = /[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g // as Python has them
 
 /** The words of what was typed, as the server's `search_words` reads them, each as its parts. */
@@ -118,10 +121,16 @@ function around(snippet: string): [string[], string[]] {
   return [letters(before).reverse(), letters(snippet.slice(before.length + its.length + 2 * HIGHLIGHT.length))]
 }
 
+/** The letters and digits of what two lines share, beside the words that were found: they alone tell a line. */
+function telling(side: readonly string[], agree: number): number {
+  const plain = side.slice(0, agree).join('').split(HIGHLIGHT).filter((_, nth) => nth % 2 === 0)
+  return plain.join('').match(/[\p{L}\p{N}]/gu)?.length ?? 0
+}
+
 /** Which of `matches` it is that a hit showed as `snippet`: the first with the very same line. When none has it,
  * something near it was changed since, and the line that it stands in may still be there letter for letter: it
- * is the one whose own line fits what was shown the furthest. Null when none does, as another place that only
- * holds the word is not what was seen. */
+ * is the one whose own line fits what was shown the furthest. Null when none does, or only one that says too
+ * little to tell (`ENOUGH`), as another place that only holds the word is not what was seen. */
 export function placeOf(text: string, matches: readonly Match[], snippet: string): number | null {
   const its = partsOf(snippet)[1]
   if (!its) return null
@@ -136,7 +145,8 @@ export function placeOf(text: string, matches: readonly Match[], snippet: string
   for (const nth of same) {
     const [itsBefore, itsAfter] = around(lineAt(text, matches, nth, ownLine(text, matches[nth] as Match)))
     const [back, on] = [shared(itsBefore, before), shared(itsAfter, after)]
-    if (back !== null && on !== null && back + on > (best?.letters ?? -1)) best = { nth, letters: back + on }
+    if (back === null || on === null || telling(itsBefore, back) + telling(itsAfter, on) < ENOUGH) continue
+    if (back + on > (best?.letters ?? -1)) best = { nth, letters: back + on }
   }
   return best?.nth ?? null
 }

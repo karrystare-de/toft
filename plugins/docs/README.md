@@ -159,7 +159,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   one that was changed or went to the trash meanwhile is left as it is and named (`DOCUMENTS_LEFT`),
   and the rest goes through. The undo leaves what you did since: a stage that you set, and text that
   you wrote in place of the new kind's template. Tag and archive many with `toft artifacts tag_many` and
-  `archive_many`, which take documents like all else.
+  `archive_many`, which take documents like all else. In the console, tick them in the Knowledge home.
 - **Your own templates.** What a new document of a kind starts from can be changed, in each level for
   itself:
 

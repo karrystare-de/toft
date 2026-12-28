@@ -3,6 +3,7 @@
 // the browser keeps.
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { isTextAwaited } from '../src/letters'
 import { keepers } from '../src/screens/documents/keeper'
 import { atWords, soughtIn } from '../src/sought'
 import { beside } from '../src/tabs'
@@ -332,6 +333,21 @@ describe('where it goes from there', () => {
     await ready(page, 1)
     expect([lit(page, 0), lit(page, 1), page.all('.lit-bar').length]).toEqual([[], [], 0])
   })
+  it('has none any more in its tab either, when its reader comes back from another one', async () => {
+    const page = await search()
+    await page.click(page.link('Retention'))
+    await ready(page)
+    await page.press('Escape')
+    await page.click(page.button('Open this page in a new tab'))
+    await ready(page)
+    expect(page.all('.open-tab')).toHaveLength(2)
+    await page.press('Alt+PageUp')
+    await ready(page)
+    expect([page.all('.open-tab').map((one) => one.classList.contains('on')), lit(page), page.all('.lit-bar').length]).toEqual([[true, false], [], 0])
+    await page.press('Alt+J') // from there it goes on as any other page
+    await ready(page, 1)
+    expect([lit(page, 1), page.all('.lit-bar').length]).toEqual([[], 0])
+  })
   it('is still lit on this side when the other one puts them out', async () => {
     const page = await search()
     await page.click(page.link('Retention'))
@@ -472,6 +488,25 @@ describe('Ctrl+F', () => {
     close()
     page = await open(HERE, served(TEXT, { [`${AT}/documents/${ID}`]: refused(404, 'DOCUMENT_NOT_FOUND', 'no such document', 'Look in the trash.') }))
     expect(await taken(page, 'Ctrl+F')).toBe(false)
+  })
+  it('gives the page its keys back when the answer it waits for is that there is none', async () => {
+    let come: (answer: object) => void = () => undefined
+    const page = await open(HERE, served(TEXT, { [`${AT}/documents/${ID}`]: () => new Promise((ok) => { come = ok }) }))
+    await page.press('Ctrl+F')
+    expect(isTextAwaited('find')).toBe(true)
+    come(refused(404, 'DOCUMENT_NOT_FOUND', 'no such document', 'Look in the trash.'))
+    await settled()
+    expect(isTextAwaited('find')).toBe(false)
+  })
+  it('waits for the answer of the daily log too', async () => {
+    let come: (answer: object) => void = () => undefined
+    const page = await open('/l/acme/daily', { ...served(), [`${AT}/daily/today`]: DAILY.offered, [`POST ${AT}/artifacts/${LOG}/visit`]: {}, [`${AT}/documents/${LOG}`]: () => new Promise((ok) => { come = ok }) })
+    expect(page.all('.editor')).toEqual([])
+    expect(await taken(page, 'Ctrl+F')).toBe(true)
+    come({ ...DOCS.document, id: LOG, kind: 'daily log', text: '## Log\n\nOne.\n' })
+    await ready(page)
+    await settled()
+    expect(field()).toBe('search')
   })
   it('puts out what a search lit', async () => {
     const page = await search()

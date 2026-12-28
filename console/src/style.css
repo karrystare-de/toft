@@ -234,6 +234,15 @@ td { color: var(--ink-2); overflow-wrap: anywhere; }
 .artifacts .col-links { width: 5.5%; }
 .artifacts .col-updated_at, .artifacts .col-created_at { width: var(--moment); }
 .artifacts td .muted { white-space: nowrap; }
+.artifacts .tick, .documents .tick { width: 34px; }
+.artifacts .tick input, .documents .tick input { display: block; margin: 0; }
+/* one change to all that is ticked: it stands after the list and stays at the foot, so no row moves as it comes */
+.many-bar { position: sticky; bottom: 0; z-index: 10; display: flex; flex-direction: column; gap: 8px; padding: 10px 14px; border: 1px solid var(--accent-line); border-radius: 8px; background: var(--paper); box-shadow: 0 -6px 18px var(--shade-soft); }
+.many-bar .tag-field, .many-bar select { flex: 1 1 200px; max-width: 420px; }
+.many-bar .would { max-height: min(200px, 26vh); overflow: auto; }
+.many-bar .button .tip { top: auto; bottom: calc(100% + 6px); }
+.page:has(.many-bar) [data-row] { scroll-margin-bottom: 130px; }
+.page:has(.many-bar .would) [data-row] { scroll-margin-bottom: 380px; }
 .scopes { min-width: 780px; table-layout: fixed; }
 .scopes th:nth-child(1) { width: 26%; }
 .scopes th:nth-child(2), .scopes th:nth-child(3) { width: 9%; }
@@ -447,6 +456,8 @@ table.tasks { min-width: 700px; table-layout: fixed; }
 .links:last-child .link-type { background: var(--dry-soft); color: var(--dry-ink); }
 .broken, .problem { color: var(--bad); font-size: 12px; }
 .picker { position: relative; }
+.picker.up .picker-list { top: auto; bottom: calc(100% + 4px); }
+.tag-field { display: inline-block; min-width: 230px; }
 .picker-list { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; width: 340px; max-width: 80vw; max-height: 300px; overflow: auto; padding: 4px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); box-shadow: 0 8px 24px var(--shade-soft); }
 
 /* tenants */
@@ -540,10 +551,10 @@ table.tasks { min-width: 700px; table-layout: fixed; }
 
 /* a document */
 .documents { min-width: 640px; table-layout: fixed; }
-.documents .col-title { width: 33%; }
+.documents .col-title { width: 30%; }
 .documents .col-kind, .documents .col-state { width: 13%; }
 .documents .col-tags { width: 15%; }
-.documents .col-links { width: 7%; }
+.documents .col-links { width: 9%; }
 .documents .col-updated { width: var(--moment); }
 .documents td .muted { white-space: nowrap; }
 aside.activity { width: 240px; }

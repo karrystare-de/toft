@@ -202,6 +202,14 @@ address for good, stop the console and delete `console.json`.
   are there from the start: all, building, lake tables, changed this week, and broken links. A view is
   `toft artifacts views`, so the command line has it as well. A date is an age (7 days), so that a
   saved view means the same tomorrow. A list stops at 1,000.
+  **Tick** several (`Space` in a row, or the box over the list for all that show) and change them at once in the
+  bar at the foot: **Add tags** (`Alt`+`G`), **Remove tags**, **Kind** for documents, or **Archive** (`Del`).
+  **See what would change** changes nothing. `Ctrl`+`Enter` in the bar makes the change, up to 200 at once, with one
+  **Undo** for all. What another window changed or removed since you ticked it stays as it is, and the notice names it;
+  what is ticked and no longer in the list is not changed. **Select none** is `Alt`+`C`, and other filters untick all.
+- **Tags** are offered while you type one, wherever that is: `perf` offers `oracle/performance`. The arrows go
+  through them and `Enter` takes the one that is marked; with none marked, `Enter` makes the tag that you typed. A
+  tag that is there already in other letters keeps its own: `Oracle` becomes `oracle`.
 - **An artifact's page** has what it is, its links both ways, and the runs that touched it. Tag it,
   describe it, move its stage, archive or supersede it, link or unlink it: each is a run, and
   **Undo** takes back that one change, or says that it was changed again since. `Ctrl`+`Z` and the run's
@@ -556,6 +564,8 @@ address for good, stop the console and delete `console.json`.
   it is a version, and what is in the trash by its title alone.
   - **Save current view** (`Alt`+`E`) keeps the filters and the order by a name, over the list from then on; the
     one that shows can be pinned for Ctrl+K, or deleted. It is a view of Artifacts too, of documents alone.
+  - Tick several documents to tag, archive or give them a kind at once, as in Artifacts. A design keeps its kind,
+    and so do a log and a week's review.
   - Beside the list stand what is **Pinned** in this level, whatever it is, and what was **Opened last**.
   - **New document** (`Alt`+`N`) makes one from its kind's template and opens it, for an initiative of the level
     if you pick one.
@@ -1672,6 +1682,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET /api/calls`, `POST /api/calls/seen` | none: the calls that the pages started, in every level, that run or that ended and no page has shown (`ids`: those that one has shown now). Of an error it says the code alone: the page may be of another level |
 | `GET …/graph` | `artifacts.graph` with its counts: at most 500 artifacts and the newest 4,000 links between them (`more_links` says that they have more); with `id`, its neighbours to a `depth` |
 | `GET …/screens/SCREEN`, `POST` the same | `artifacts.screen`: what the screen was `kept` with, but for what is `gone` since, which it says (`artifacts.find`, `artifacts.named`, `docs.kinds` or `docs.design_list` tell), and the `names` of ids. `artifacts.keep_screen` for what `changed`. The menu's groups are the screen `menu`, and what every level shares is Personal's `everywhere`. No run |
+| `POST …/many/WHAT` | One change to all that a list ticks, each as the page saw it: `tag`, `untag` and `archive` are `artifacts.tag_many`, `artifacts.untag_many` and `artifacts.archive_many`, `kind` is `docs.set_kind_many`. With `dry_run`, what it would do |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` |
 | `GET …/runs/RUN_ID/rerun`, `POST` the same | `runs.kept` for the form; `runs.rerun`, once it is valid and, where it asks, confirmed |
 | `GET …/runs/RUN_ID` (its `asks_for`), `…/command` | `runs.kept`: the call as a command |

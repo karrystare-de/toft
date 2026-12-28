@@ -51,7 +51,9 @@ interface View {
 }
 const VIEW: InjectionKey<View> = Symbol('the view whose keys these are')
 const SHELL: View = { above: 0 }
-const OVER: InjectionKey<ShallowRef<Act | null>> = Symbol('the act that something over the page has the key of')
+type Over = ReadonlyMap<object, Act>
+const OVER: InjectionKey<ShallowRef<Over>> = Symbol('the acts that what stands over the page has the keys of')
+const NONE_OVER: Over = new Map()
 const own = new WeakMap<ComponentInternalInstance, View>() // `inject` gives a component its parent's
 const modals: View[] = [] // those that are open, the last one on top
 let dialogs = 1 // the last one that opened is above the others
@@ -141,7 +143,7 @@ export function useKeysAnywhere(): void {
 export function usePageKeys(here: () => boolean, page: boolean): void {
   const view = { above: 1, here, page }
   provide(VIEW, view)
-  provide(OVER, shallowRef(null))
+  provide(OVER, shallowRef(NONE_OVER))
   const me = getCurrentInstance()
   if (me) own.set(me, view)
 }
@@ -149,15 +151,16 @@ export function usePageKeys(here: () => boolean, page: boolean): void {
 /** What stands over a page, as what it hides, has the key of `act` while it says so: a button of the page
  * that does the same has none then, and shows none. */
 export function useOverPage(act: () => Act | null): void {
-  const over = inject(OVER, shallowRef(null))
-  watch(act, (now) => { over.value = now }, { immediate: true })
-  onBeforeUnmount(() => { over.value = null })
-  provide(OVER, shallowRef(null)) // its own button has it
+  const [over, me] = [inject(OVER, shallowRef(NONE_OVER)), {}]
+  const say = (now: Act | null) => { over.value = new Map([...[...over.value].filter(([one]) => one !== me), ...(now ? [[me, now] as const] : [])]) }
+  watch(act, say, { immediate: true })
+  onBeforeUnmount(() => { say(null) })
+  provide(OVER, shallowRef(NONE_OVER)) // its own button has it
 }
 /** The act that a button has the key of: none while something over its page has that. */
 export function useActOf(act: () => Act | undefined): ComputedRef<Act | undefined> {
   const over = inject(OVER, null)
-  return computed(() => (over?.value && over.value === act() ? undefined : act()))
+  return computed(() => ([...over?.value.values() ?? []].some((one) => one === act()) ? undefined : act()))
 }
 
 /** What is in this component has its keys only while `here` says so too: a part of a page that is

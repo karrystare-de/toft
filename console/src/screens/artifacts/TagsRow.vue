@@ -1,15 +1,12 @@
 <script setup lang="ts">
 // The tags of an artifact, on one line: each can be taken off, and one more put on.
-import { nextTick, ref, shallowRef, useTemplateRef } from 'vue'
+import { nextTick, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
-import { get, inLevel } from '../../api'
 import type { Changes } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
 import { focusIfLost } from '../../focus'
-import { attempt } from '../../notices'
 import { visible } from '../../text'
 import NameForm from './NameForm.vue'
-import type { ArtifactCount } from './shapes'
 
 const props = defineProps<{
   level: string; id: string; tags: string[]; fixed: string | null; changes: Changes
@@ -18,19 +15,11 @@ const props = defineProps<{
 }>()
 const tagging = ref(false)
 const tagButton = useTemplateRef('tagButton')
-const known = shallowRef<string[]>([])
 
 async function close(): Promise<void> {
   tagging.value = false
   await nextTick()
   tagButton.value?.focus()
-}
-async function start(): Promise<void> {
-  tagging.value = true
-  await attempt(async () => {
-    const { counts } = await get<{ counts: ArtifactCount[] }>(inLevel(props.level, 'artifacts', 'counts'), { level: 'all', status: 'all' })
-    known.value = counts.filter(({ filter, value }) => filter === 'tag' && value && !props.tags.includes(value)).map(({ value }) => value ?? '')
-  })
 }
 async function tag(text: string): Promise<void> {
   const name = text.replace(/^#/, '')
@@ -51,7 +40,7 @@ async function untag(name: string): Promise<void> {
       <KeyButton v-if="!fixed" alike look="bare" :label="`Remove the tag ${visible(name)}`" :unavailable="changes.makingOf(`#${name}`)" @press="untag(name)">×</KeyButton>
     </span>
     <span v-if="!tags.length && !tagging" class="muted">none</span>
-    <NameForm v-if="tagging" label="A tag; it may be nested: orders/daily" does="Add tag" :suggestions="known" :maxlength="100" @save="tag" @cancel="close" />
-    <KeyButton v-else ref="tagButton" act="tag" small :unavailable="fixed" @press="start">Tag</KeyButton>
+    <NameForm v-if="tagging" label="A tag; it may be nested: orders/daily" does="Add tag" :tag-of="level" :had="tags" :maxlength="100" @save="tag" @cancel="close" />
+    <KeyButton v-else ref="tagButton" act="tag" small :unavailable="fixed" @press="tagging = true">Tag</KeyButton>
   </div>
 </template>

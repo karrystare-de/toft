@@ -7,6 +7,7 @@ import { inLevel, post } from '../../api'
 import { useOneAtATime } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
+import { useActOf } from '../../keys'
 import { notActive } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
 import { visible } from '../../text'
@@ -45,6 +46,8 @@ async function change(what: string, body: object, said: string): Promise<boolean
 }
 
 const { alone, making } = useOneAtATime()
+/** Del is the open view's, unless rows are ticked: then it is theirs, wherever the focus is. */
+const deletes = useActOf(() => 'remove')
 const naming = ref(false)
 const saveButton = useTemplateRef('saveButton')
 async function done(): Promise<void> {
@@ -81,12 +84,12 @@ const deleted = (view: View) => alone(() => remove(view))
     <KeyButton v-for="{ view, artifacts } in ready" :key="view.name" class="ready" alike look="chip" :current="shows(view)" @press="emit('pick', view)">
       {{ view.name }} <span v-if="artifacts !== null" class="count">{{ artifacts }}</span>
     </KeyButton>
-    <KeyButton v-for="view in views" :key="view.name" alike look="chip" :current="view === open" :data-del="view === open || undefined" @press="emit('pick', view)">
+    <KeyButton v-for="view in views" :key="view.name" alike look="chip" :current="view === open" :data-del="deletes && view === open || undefined" @press="emit('pick', view)">
       <span class="chip-name">{{ visible(view.name) }}</span> <span v-if="view.pinned" class="hidden">pinned</span> <span class="count">{{ view.artifacts ?? '?' }}</span>
     </KeyButton>
     <NameForm v-if="naming" label="The view’s name" does="Save view" @save="(name) => alone(() => saveNow(name))" @cancel="done" />
     <KeyButton v-else ref="saveButton" act="saveView" look="chip" :unavailable="notActive(level) ?? whyNot" @press="naming = true"><ShapeIcon shape="plus" />Save current view</KeyButton>
-    <span v-if="open && !naming" class="row tight" data-del>
+    <span v-if="open && !naming" class="row tight" :data-del="!!deletes || undefined">
       <KeyButton act="pin" look="chip" :unavailable="making" @press="pinned(open)">{{ open.pinned ? 'Unpin' : 'Pin' }} {{ visible(open.name) }}</KeyButton>
       <KeyButton act="remove" look="chip" :unavailable="making" @press="deleted(open)">Delete it</KeyButton>
     </span>

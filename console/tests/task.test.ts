@@ -183,7 +183,8 @@ describe('a task’s page', () => {
     const details = page.the('section[aria-label=Details]', '')
     expect([...details.querySelectorAll('.tag')].map((e) => said(e).split(/[\s×]/)[0])).toEqual(['#erp', '#dba'])
     await page.press('Alt+G')
-    expect([...details.querySelectorAll('datalist option')].map((e) => e.getAttribute('value'))).toEqual(['lake'])
+    await page.press('ArrowDown') // those there are, but for the ones it has
+    expect([...details.querySelectorAll('[role=option]')].map((e) => e.textContent)).toEqual(['#lake'])
     await page.fill('A tag; it may be nested: orders/daily', 'lake')
     await page.press('Enter')
     await later(1000) // a second press at once does nothing

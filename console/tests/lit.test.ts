@@ -1,9 +1,18 @@
 // The places that hold the words a text was found by, in its editor: which are lit, where the cursor goes,
 // and what becomes of them as somebody types (`editor/lit.ts`).
 import { EditorView } from '@codemirror/view'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Lit } from '../src/editor/lit'
+import type * as Found from '../src/found'
 import { editorNow, now, opened, pressIn, putIn, useEditors } from './hands'
+
+/** Places with no letter, which are given with those that are found: `found.ts` gives none by itself. */
+const none = vi.hoisted((): Found.Match[] => [])
+vi.mock('../src/found', async (its) => {
+  const real = await its<typeof Found>()
+  return { ...real, matchesOf: (...given: Parameters<typeof real.matchesOf>) => [...none, ...real.matchesOf(...given)] }
+})
+afterEach(() => { none.length = 0 })
 
 useEditors()
 const TEXT = 'Orders first.\n\nWe keep the orders for seven years.\n\nNo reorder of orders_daily.\n'
@@ -45,9 +54,14 @@ describe('what is lit', () => {
     view.dispatch({ selection: { anchor: 10 } })
     expect([current(), heard.at(-1)]).toEqual([0, { count: 2, at: null }])
   })
-  it('is none that has no letter: a text shows all the same', () => {
+  it('is a digit with the marks of its own too', () => {
     const { view } = lighted('Step 1\ufe0f\u20e3: load the harbour.\n', 'step 1', null)
     expect(lit(view)).toEqual(['Step', '1\ufe0f\u20e3'])
+  })
+  it('is none that has no letter, should one ever be found: a text shows all the same', () => {
+    none.push({ from: 3, to: 3, word: 0 })
+    const { view } = lighted(TEXT, 'years', null)
+    expect([lit(view), heard.at(-1)]).toEqual([['years'], { count: 1, at: null }])
   })
   it('is lit in a text that is read-only too', () => {
     expect(lit(lighted(TEXT, 'years', null, { readOnly: true }).view)).toEqual(['years'])

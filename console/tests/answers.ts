@@ -3,6 +3,7 @@
 // types.
 import type { Counts } from '../src/counts'
 import type { GraphAnswer } from '../src/graph/shapes'
+import type { Answer as ManyAnswer } from '../src/screens/artifacts/many'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
 import type { Carried, Day, Started as LogStarted } from '../src/screens/daily/shapes'
 import type { Offered } from '../src/screens/designs/initiatives'
@@ -72,6 +73,7 @@ interface Real {
   elsewhere: Record<From, Told<Deep> & Warned> & { closest: Pick<Hits, 'artifacts'> & Warned }
   graph: { level: GraphAnswer & Warned; near: GraphAnswer & Warned }
   views: Saved & Warned
+  at_once: Record<'tag' | 'untag' | 'archive', ManyAnswer & Warned>
   operations: Operation[]
   forms: Record<keyof typeof answers.forms, Told<Omit<Form, 'fields'>> & { fields: object[] }>
   begun: Record<keyof typeof answers.begun, Begun & Warned>
@@ -140,6 +142,7 @@ interface Real {
     words: DocumentWords & Warned
     list: Documents & Warned
     texts: FoundInTexts & Warned
+    kind_many: ManyAnswer & Warned
     trash: Documents & Warned
     document: Document & Warned
     same: Document & Warned

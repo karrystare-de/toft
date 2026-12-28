@@ -10148,7 +10148,9 @@ text; the document opens at that very line, and never says it is there when it i
   well (`console/tests/found.json`). It goes to the first place whose own line is, letter for letter, the line that
   the hit showed. *(A: the place where most of the words stand together, which may be another one than the reader
   saw. B, taken.)* When only what is near that line was changed, it is still there: the page takes the place whose
-  own line, up to its line ends, fits what was shown the furthest.
+  own line, up to its line ends, fits what was shown the furthest. At least ten letters or digits of it, beside
+  the words that were found, have to be the same: a line that is only `orders` fits any hit for that word. So a line
+  that says less is found while what is near it is as it was, and is called gone after that.
 - **The line that a hit shows** is of the place where the most different words stand within 120 letters; of several
   such places the one where they stand the closest, and of those the first. So `the partition of the orders table`
   shows the line that says that, and not a `the` in the paragraph before. This holds for every search that shows a
@@ -10223,6 +10225,39 @@ else. Pressed again, as **Unpin**, it takes that back.
   own titles in a list by title, and no longer all of them under "p".
 - **The trash is no view, and neither is the whole list.** A name that a view of other things has already is refused
   here, as nobody could see what would be replaced.
+
+**One change to all that is ticked** *(calls, ticket 138)*. The Knowledge home and Artifacts have a tick in each row,
+with one for all that are listed: Space ticks the row with the focus. What is ticked gets tags, loses tags, or is
+archived; documents get another kind. Each is one operation, one run and one Undo, for up to 200.
+
+- **It is done to what its reader sees ticked, and to nothing else.** What is ticked and not in the list any more is not
+  changed, and the bar says how many those are. Other filters untick all; another order, and a look at one of them and
+  back, untick none.
+- **Each goes to the server as it was seen.** One that got another name, kind or tag meanwhile, went to the trash or is
+  gone is left as it is and named in the notice, and the others change. It stays ticked as it is now, and what was typed
+  stays too: the same press does it. A document whose text alone was changed is still the one that was ticked.
+- **The bar stands behind the list and stays at the foot of the window.** *(A: a card over the table, as in Tasks. B,
+  taken: no row moves from under the pointer as the first is ticked, and the last row can be ticked with the bar in
+  sight.)* A notice stands at the top while it is there, as it would lie over its buttons.
+- **Del archives them,** while the focus is in a ticked row or on nothing. In a row that is not ticked it does
+  nothing, and a view that is open has no Del then. It asks nothing, as it has an Undo, but for a query that a
+  pipeline runs. *(A: Archive as one more choice, with the button that does it. B, taken.)*
+- **Ctrl+Enter makes the change while the focus is in the bar.** In a row it opens that one in a tab, as in every list.
+- **What can't be ticked says why:** Personal's in a tenant, and all of an archived level. The trash has no ticks, as each
+  thing there is brought back by itself. Queries, Library and Pipelines have none either: what is to be changed at once
+  is ticked in Artifacts, with the type as a filter. *(A: the ticks on each of them. B, taken: they show other rows
+  between those of the level, and the same change is one filter away.)*
+
+**A tag is offered while it is typed** *(calls, ticket 138)*, wherever one is: on a page, for what is ticked, in the
+Inbox, for files that are added.
+
+- **By how it begins, by what is behind a `/`, or by a word of it,** in any case and without marks: `perf` offers
+  `oracle/performance`. Those that begin so stand first, then those that most things have. One that the thing has, or
+  that is in the field already, is not offered; neither is one that nothing has any more.
+- **None is marked by itself.** The arrows go to one and Enter takes it, so Enter alone makes the new tag that was typed
+  though another one begins so. *(A: the first is marked. B, taken: `ora` would become `oracle` unseen.)*
+- **One tag has one spelling:** `Oracle` typed where `oracle` is there becomes that one, in sight, before it is saved.
+- To take tags off many, only those that one of them has are offered.
 
 **What a document can do** *(calls, ticket 139)*. Nothing of this happens because a document was opened,
 read or saved: each needs a press on that very thing.

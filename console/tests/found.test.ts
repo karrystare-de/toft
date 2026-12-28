@@ -72,6 +72,15 @@ describe('in a text that changed since', () => {
       expect(place(`${LONG}${now}\n${LONG}`)).toBe(null)
     expect(place(`${LONG}We keep nothing.\n`)).toBe(null)
   })
+  it('is no short line that only fits as far as it goes', () => {
+    const shown = 'Loads. the **orders** table is loaded at six each day Ask Lan. '
+    for (const now of ['orders', 'orders table', 'the orders', '- orders', '**orders**', 'the orders table i', 'orders orders orders orders'])
+      expect(place(`Its page.\n${now}\nAsk Bo.`, shown), now).toBe(null)
+    // nor by the other words that were found: they are what any line has that was found
+    expect(place('Its page.\norders and deliveries', 'the **orders** and **deliveries** are kept', 'orders deliveries')).toBe(null)
+    expect(place('Its page.\nthe orders table is\nAsk Bo.', shown)).toEqual([2, 5]) // ten letters: just enough
+    expect(place('Loads.\nthe orders table is loaded at six each day\nAsk Bo.', shown)).toEqual([2, 5])
+  })
   it('is the line also where a long one was cut to be shown', () => {
     const long = `${'word '.repeat(40)}orders ${'then '.repeat(40)}`
     const shown = `…${'word '.repeat(12).slice(1)}**orders** ${'then '.repeat(12).slice(0, 58)}…`
@@ -80,7 +89,7 @@ describe('in a text that changed since', () => {
     expect(place(`Another.\n${long.replace('then', 'and')}\nAnother.`, shown)).toBe(null)
   })
   it('is one of a word with signs of its own beside it', () => {
-    expect(place('Above.\n2*orders*3 and *so*\nBelow.', 'Was. 2***orders***3 and *so* Under. ')).toEqual([2, 3])
+    expect(place('Above.\n2*orders*3 and *so on*, daily\nBelow.', 'Was. 2***orders***3 and *so on*, daily Under. ')).toEqual([2, 3])
   })
 })
 

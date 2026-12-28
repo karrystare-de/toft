@@ -213,6 +213,10 @@ def artifacts_of(browser: Browser, s: Session) -> dict[str, Any]:
         "matches": get("search/matches?text=sales&part=true"),
         "graph": {"level": get("graph?limit=500"), "near": get(f"graph?id={sales}&limit=60")},
         "views": get("views?counted=true"),
+        "at_once": {
+            what: browser.post(f"/api/{at}/many/{what}", {**body, "dry_run": True}).json()
+            for what, body in many_changes(sales, old).items()
+        },
         "operations": [one for one in get("commands")["operations"] if one["name"] in FORMS],
         "forms": {operation: get(f"commands/{operation}") for operation in (*FORMS, *OF_BACKUPS)},
         "begun": {
@@ -225,6 +229,17 @@ def artifacts_of(browser: Browser, s: Session) -> dict[str, Any]:
                 browser, begin(browser, "storage.show", "k2", scope="sale").json()["started"]
             ),
         },
+    }
+
+
+def many_changes(sales: str, old: str) -> dict[str, dict[str, Any]]:
+    """What is asked of several that a list ticks: one of them has the tag, and one is gone."""
+    gone = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
+    asked = {"ids": [old, sales, gone], "seen": {gone: "2026-12-28T08:00:00Z"}}
+    return {
+        "tag": {**asked, "tags": ["orders"]},
+        "untag": {**asked, "tags": ["orders"]},
+        "archive": asked,
     }
 
 
@@ -565,6 +580,10 @@ def documents(browser: Browser) -> dict[str, Any]:
         "list": get(""),
         "texts": get("/texts?text=seven"),
         "trash": get("?status=trashed"),
+        "kind_many": browser.post(
+            "/api/levels/acme/many/kind",
+            {"docs": [doc, naming["id"], old], "seen": {old: "x"}, "kind": "note", "dry_run": True},
+        ).json(),
         "document": get(f"/{doc}"),
         "same": get(f"/{doc}?unless_edit={aside['edit']}"),
         "trashed": get(f"/{old}"),

@@ -863,6 +863,29 @@ describe('a notice', () => {
     await settled()
     expect(page.the('.notice-place', '').classList.contains('up')).toBe(false)
   })
+  it('gives way to the buttons that stay at the foot of the window, as they come and while they stay', async () => {
+    const page = await shown()
+    const at = (top: number) => ({ top, bottom: top + 30, left: 0, right: 500 }) as DOMRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.matches('.notice') ? at(this.parentElement?.classList.contains('up') ? 60 : 690) : at(this.matches('[data-foot]') ? 700 : -900)
+    })
+    const isUp = () => page.the('.notice-place', '').classList.contains('up')
+    tell('Copied')
+    await settled()
+    expect(isUp()).toBe(false)
+    const foot = document.body.appendChild(document.createElement('section'))
+    foot.dataset.foot = ''
+    try {
+      foot.dispatchEvent(new Event('input', { bubbles: true })) // a row was ticked
+      await settled()
+      expect(isUp()).toBe(true)
+      tell('Copied again')
+      await settled()
+      expect(isUp()).toBe(true)
+    } finally {
+      foot.remove()
+    }
+  })
   it('gives way to the line that is typed in, not to the whole editor, and stays where it went', async () => {
     const page = await shown()
     const box = document.body.appendChild(document.createElement('div'))

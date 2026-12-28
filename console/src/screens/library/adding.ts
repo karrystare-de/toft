@@ -126,6 +126,3 @@ export function useAdding(level: string) {
 }
 export type Adding = ReturnType<typeof useAdding>
 
-/** Tags as they are typed, with commas between them. */
-export const tagsIn = (text: string): string[] =>
-  [...new Set(text.split(',').map((tag) => tag.trim().replace(/^#/, '')).filter(Boolean))]

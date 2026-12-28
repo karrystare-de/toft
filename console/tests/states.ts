@@ -54,6 +54,13 @@ export function leave(): void {
 }
 const click = (page: ShownPage, name: string) => page.click(page.button(name))
 
+/** Documents to tick, two of the level's own, and what the server says of a change to them all. */
+const TICKED: Answers = {
+  ...SAMPLES.knowledge?.answers, [`${AT}/artifacts/counts`]: { counts: [{ filter: 'tag', value: 'q3', artifacts: 2 }] },
+  [`POST ${AT}/many/kind`]: ({ body }: Asked) => ({ ...REAL.documents.kind_many, ...((body as { dry_run?: boolean }).dry_run ? {} : undoneBy()) }),
+  ...Object.fromEntries((['tag', 'untag', 'archive'] as const).map((what) => [`POST ${AT}/many/${what}`, () => ({ ...REAL.at_once[what], ...undoneBy() })])),
+}
+
 // -- one of each
 const CAPTURE: Answers = {
   [`POST ${AT}/inbox/line`]: { title: 'Call Anna fri', read: [], left: [{ what: 'day', words: 'fri', value: '2026-12-25' }], read_on: '2026-12-22' },
@@ -389,6 +396,15 @@ export const FURTHER: State[] = [
   { name: 'a template saved without a section that toft reads', address: '/l/acme/templates/decision', answers: () => ({ ...aTemplate, [`POST ${AT}/templates/decision/save`]: () => ({ ...REAL.templates.warned, version: REAL.templates.page.version, ...undoneBy() }) }), go: async (page) => { await write(page, ' '); await page.press('Ctrl+S'); await later(600); page.button('Close what the save said') } },
   { name: 'a template with a fill-in that there is not', address: '/l/acme/templates/decision', answers: () => ({ ...aTemplate }), go: async (page) => { await write(page, '{{titel}}'); await page.press('Ctrl+S') } },
   { name: 'captures that are ticked', address: '/l/acme/inbox', answers: FILES_IT, go: (page) => page.click(page.the('label.check', 'Select all')) },
+  { name: 'documents that are ticked', address: '/l/acme/knowledge', answers: TICKED, go: (page) => page.click(page.the('input[type=checkbox]', 'Select every document shown')) },
+  { name: 'a tag typed for documents that are ticked', address: '/l/acme/knowledge', answers: TICKED, go: async (page) => { await page.click(page.the('input[type=checkbox]', 'Select every document shown')); await page.press('Alt+G'); await page.fill('Tags to add, with commas between', 'q'); await page.press('ArrowDown') } },
+  { name: 'what a change to all that is ticked would do', address: '/l/acme/knowledge', answers: TICKED, go: async (page) => {
+    await page.click(page.the('input[type=checkbox]', 'Select every document shown'))
+    await page.click(page.the('.many-bar .segments button', 'Kind'))
+    await page.fill('The kind for all of them', 'note')
+    await click(page, 'See what would change')
+  } },
+  { name: 'artifacts that are ticked, of an open view', address: '/l/acme/artifacts', typed: { text: 'x' }, answers: { ...TICKED, ...SAMPLES.artifacts?.answers }, go: (page) => page.click(page.the('input[type=checkbox]', 'Select every artifact shown')) },
   { name: 'a capture that has a kind to pick', address: '/l/acme/inbox', answers: FILES_IT, go: () => undefined },
   { name: 'a sort of the queue that has none left', address: '/l/acme/review-queue?why=stale', answers: QUEUE_OF_ONE, go: () => undefined },
   { name: 'a question of the queue', address: '/l/acme/review-queue', answers: QUEUE_OF_ONE, go: async (page) => { await page.press(' ') } },
@@ -401,7 +417,7 @@ export const FURTHER: State[] = [
  * the focus goes in it; none where it has the focus already. */
 export const PARTS: [name: string, state: string, box: string][] = [
   ['On a row', 'runs', '[data-row] a'], ['On a row', 'a task of what comes next', ''], ['In the rows', 'the rows of a query', '[role=grid]'], ['In the rows', 'a word that is looked for in the rows', ''],
-  ['In the log', 'runs/:runId', '[role=log]'], ['In the log', 'words that are looked for in a log', ''],
+  ['In the log', 'runs/:runId', '[role=log]'], ['In the log', 'words that are looked for in a log', ''], ['In the tags', 'a tag typed for documents that are ticked', '.tag-field input'],
   ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
   ['In the week', 'schedule', '.timetable a'], ['In the week', 'an entry that is picked up with the keys', ''], ['In the month', '/l/acme/schedule?when=2026-12', '.month a'], ['In the question', 'an hour for a task', '.set-aside button'],
   ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'], ['In the text', 'templates/:name', '.editor'], ['In the text', 'a file in quick capture', '.capture-text'],
