@@ -48,6 +48,7 @@ function served(more: Answers = {}): Answers {
         has[id] = { ...one(), title: (body as { to: string }).to }
         return { changed: 0, ...undoneBy() }
       },
+      [`POST ${AT}/${id}/place`]: ({ body }: Asked) => { has[id] = { ...one(), place: body as Document['place'] }; return {} },
       [`POST ${AT}/${id}/aside`]: { mine: 7, theirs: 8, edit: 9 },
       [`${AT}/${id}/versions`]: DOCS.versions,
       [`${AT}/${id}/diff`]: DOCS.diff,
@@ -240,6 +241,105 @@ describe('one document on both sides', () => {
     type(page, 0, ' On.')
     await later(3000)
     expect([has.NEW?.text, has[ONE]?.text, text(page, 1)]).toEqual(['# One\n\nFirst line.\nMine. On.', '# One\n\nFirst line.\n', '# One\n\nFirst line.\n'])
+  })
+})
+
+/** The server says what `path` is only once this is called. */
+function heldBack(page: ShownPage, path: string): () => void {
+  const { [path]: answers } = page.answers
+  let come = (): void => undefined
+  const comes = new Promise<void>((now) => { come = () => { now() } })
+  page.answers[path] = async (asked: Asked): Promise<unknown> => { await comes; return typeof answers === 'function' ? answers(asked) : answers }
+  return come
+}
+const cursor = (page: ShownPage, at: number) => editor(page, at).state.selection.main.head
+
+describe('a second side takes over what the first one knows', () => {
+  it('the place of the cursor, also of one that didn’t rest yet, and before anything is answered', async () => {
+    const page = await open(`/l/acme/documents/${ONE}`, served())
+    await there(page, 1)
+    editor(page, 0).dispatch({ selection: { anchor: 12 } })
+    heldBack(page, `${AT}/${ONE}`)
+    beside.value = { level: 'acme', place: `/l/acme/documents/${ONE}` }
+    await there(page)
+    expect([cursor(page, 1), titles(page)]).toEqual([12, ['One', 'One']])
+  })
+  it('that nothing can be typed in it, before anything is answered', async () => {
+    for (const [is, why] of [[{ status: 'trashed' }, 'It is in the trash'], [{ level: 'personal', read_only: true }, 'Personal’s is read-only']] as const) {
+      const answers = served()
+      has[ONE] = { ...has[ONE] as Kept, ...is }
+      const page = await open(`/l/acme/documents/${ONE}`, answers)
+      await there(page, 1)
+      heldBack(page, `${AT}/${ONE}`)
+      beside.value = { level: 'acme', place: `/l/acme/documents/${ONE}` }
+      await there(page)
+      expect([0, 1].map((at) => editor(page, at).state.readOnly)).toEqual([true, true])
+      expect(page.all('.beside-page').map((one) => one.textContent)).toEqual([expect.stringContaining(why)])
+      beside.value = null
+      close()
+    }
+  })
+  it('and so does a page that is opened again while its text is not kept yet', async () => {
+    const busy = () => refused(503, 'STORE_BUSY', 'the store is busy', 'Wait.')
+    const page = await open(`/l/acme/documents/${ONE}`, served({ [`POST ${AT}/${ONE}/draft`]: busy, [`POST ${AT}/${ONE}/save`]: busy }))
+    await there(page, 1)
+    type(page, 0, 'More.')
+    editor(page, 0).dispatch({ selection: { anchor: 12 } })
+    await page.press('Alt+3')
+    heldBack(page, `${AT}/${ONE}`)
+    expect(page.all('.editor')).toEqual([])
+    beside.value = { level: 'acme', place: `/l/acme/documents/${ONE}` }
+    await there(page, 1)
+    expect([text(page, 0), cursor(page, 0), titles(page).at(-1)]).toEqual(['# One\n\nFirst line.\nMore.', 12, 'One'])
+  })
+  it('two that change sides stand where they stood', async () => {
+    const page = await both(TWO)
+    editor(page, 0).dispatch({ selection: { anchor: 12 } })
+    editor(page, 1).dispatch({ selection: { anchor: 9 } })
+    for (const [names, places] of [[['Two', 'One'], [9, 12]], [['One', 'Two'], [12, 9]]] as const) {
+      await page.click(page.button('Swap sides'))
+      await vi.waitFor(async () => { await there(page); expect(titles(page)).toEqual(names) }, { timeout: 5000 })
+      expect([0, 1].map((at) => cursor(page, at))).toEqual(places)
+    }
+  })
+})
+
+describe('an address that names a document by something else than its id', () => {
+  const PLAN = '/l/acme/documents/Plan'
+  /** Which text `Plan` is: by its title, or as `@last` is. */
+  let is = ONE
+  const named = (): Answers => {
+    is = ONE
+    const answers = served()
+    return Object.assign(answers, { [`${AT}/Plan`]: (asked: Asked) => (answers[`${AT}/${is}`] as (of: Asked) => unknown)(asked) })
+  }
+  it('has one keeper of its text, whatever is typed as it is asked again, and goes on with that document', async () => {
+    const page = await open(PLAN, named())
+    await there(page, 1)
+    const [its] = keepers
+    for (let i = 0; i < 5; i += 1) {
+      type(page, 0, `${i}`)
+      await later(2600)
+    }
+    is = TWO // another one is the last now
+    await later(6000)
+    type(page, 0, '!')
+    await later(3000)
+    expect([text(page, 0), has[ONE]?.text, has[TWO]?.edit]).toEqual(['# One\n\nFirst line.\n01234!', '# One\n\nFirst line.\n01234!', 1])
+    expect([keepers.size, [...keepers][0] === its, titles(page)]).toEqual([1, true, ['One']])
+  })
+  it('is the same text as the document beside it under its id, and says once that it was changed elsewhere', async () => {
+    const page = await open(PLAN, named())
+    await there(page, 1)
+    beside.value = { level: 'acme', place: `/l/acme/documents/${ONE}` }
+    await there(page)
+    type(page, 0, 'Left.')
+    type(page, 1, ' Right.')
+    await later(3000)
+    expect([keepers.size, texts(page), has[ONE]?.text]).toEqual([1, Array(2).fill('# One\n\nFirst line.\nLeft. Right.'), '# One\n\nFirst line.\nLeft. Right.'])
+    has[ONE] = { ...has[ONE] as Kept, text: 'Theirs.\n', edit: 50 }
+    await later(6000)
+    expect([texts(page), notices(page).match(/was changed elsewhere/g)?.length]).toEqual([['Theirs.\n', 'Theirs.\n'], 1])
   })
 })
 

@@ -160,7 +160,7 @@ onMounted(async () => {
   try {
     editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
-      place: place.value ?? undefined, start: { kept: placeKept(props.keeper.level, props.keeper.id, props.kept), log: props.log }, moved, typed(made) { props.keeper.typed(mine, made); leftOut.value = editor?.leftOut() ?? null },
+      place: place.value ?? undefined, start: { kept: props.keeper.spot() ?? placeKept(props.keeper.level, props.keeper.id, props.kept), log: props.log }, moved, typed(made) { props.keeper.typed(mine, made); leftOut.value = editor?.leftOut() ?? null },
       untaken(is) { props.keeper.missed(is, mine) }, follow: (target) => emit('follow', target), naming: namingFor(props.keeper.level, props.keeper.id),
       peeks: { look: lookingFor(props.keeper.level, props.keeper.id), none: noLook, shows: (is) => { peeks.value = is } },
       lit(now) { lit.value = now; if (!now) putOut() }, pageFinds: true,
@@ -173,8 +173,8 @@ onMounted(async () => {
     failure.value = failureOf(error)
   }
   if (!editor) return isTextAwaited('intoText') || isTextAwaited('find') ? meant() : noText() // it never comes
-  const { text, show, echo, leftOut: isLeftOut } = editor
-  mine = { text, show(other) { show(other); leftOut.value = isLeftOut() }, echo(made) { echo(made); leftOut.value = isLeftOut() } }
+  const { text, show, echo, spot, leftOut: isLeftOut } = editor
+  mine = { text, spot, show(other) { show(other); leftOut.value = isLeftOut() }, echo(made) { echo(made); leftOut.value = isLeftOut() } }
   props.keeper.attach(mine)
   leftOut.value = editor.leftOut()
   open.value = true

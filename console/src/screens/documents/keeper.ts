@@ -18,6 +18,7 @@ import { shallowReactive } from 'vue'
 import { Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
 import { tellFailure } from '../../notices'
 import type { Typed } from '../../editor/exact'
+import type { Spot } from '../../editor/starts'
 import { failing } from '../../poll'
 import { atClose, bytesOf, type Closing, inTime, isNotRun, pauseAfter } from '../../sending'
 import { type Piece, pieceOf } from './piece'
@@ -54,6 +55,8 @@ export interface Editing {
   show: (text: string) => void
   /** Do the change that another one with the same text made. */
   echo?: (made: Typed) => void
+  /** Where its cursor is. */
+  spot?: () => Spot
 }
 export interface State {
   /** Of its document: another once `keepAsNew` made one. */
@@ -93,6 +96,11 @@ export interface Keeper extends Closing {
   readonly id: string
   /** The text, also while no page shows it. */
   text: () => string
+  /** What the document was as it last said so to any page, but for its text: what another page of it goes by
+   * until it has its own answer. */
+  about: () => Document
+  /** Where the cursor is in it, or was as its last editor closed. */
+  spot: () => Spot | null
   /** How often the writer changed it, for who asks whether they did since. */
   changes: () => number
   /** Which change of the text it knows (`edit`), to ask for a later one only. */
@@ -152,7 +160,8 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     id: first.id, ended: false, elsewhere: false,
     phase: 'kept', failure: null, stuck: false, untaken: false, apart: null, keptAt: null, renames: 0, carries: 0, carriesSince: 0, latest: first.latest, draft: first.draft,
   })
-  let { title } = first
+  let about: Document = { ...first, text: null }
+  let spot: Spot | null = null // where the cursor was in the last editor that closed
   const open = new Map<object, Editing | null>() // the pages and the editors of it
   let editor: Editing | null = null // the one that was typed in last
   const untaken = new Set<Editing>() // the ones that hold not all that was typed in them
@@ -403,7 +412,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   function leaveApart({ mine, theirs }: Aside) {
     tellFailure({
       code: ELSEWHERE.code,
-      message: `“${title}” was changed elsewhere meanwhile: your text is its version ${mine}, and it goes on with the other one, version ${theirs}`,
+      message: `“${about.title}” was changed elsewhere meanwhile: your text is its version ${mine}, and it goes on with the other one, version ${theirs}`,
       hint: 'Open it to compare the two, or to bring yours back.',
     })
     me.drop()
@@ -422,10 +431,12 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     Object.assign(state, { phase: 'kept', failure: null, stuck: false, apart: null })
   }
   const named = (failure: Failure | null, what: string): Issue =>
-    ({ code: failure?.code ?? '', message: `“${title}” ${what}: ${failure?.message}`, hint: failure?.hint })
+    ({ code: failure?.code ?? '', message: `“${about.title}” ${what}: ${failure?.message}`, hint: failure?.hint })
 
   const me: Keeper = {
     writer, state, level, text,
+    about: () => about,
+    spot: () => editor?.spot?.() ?? spot,
     get id() { return state.id },
     ended: () => state.ended,
     changes: () => typedNo,
@@ -465,7 +476,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     },
     seen(now) {
       if (now.id !== state.id) return false // it goes on as a new one
-      title = now.title
+      about = { ...now, text: null }
       if (now.text === null || now.edit <= known.edit || turns || isChanged() || maybe !== null || state.apart) return false
       const isOther = now.text !== known.text
       follows(now, now.text)
@@ -519,7 +530,11 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       const [its, no] = taken()
       const made = await asked<Made>('new', { title: called, kind, text: its, ...besides }, inLevel(level, 'documents', 'new'))
       state.id = made.id
-      title = made.title
+      // a document of this level that can be written: whatever the one before it was
+      about = {
+        ...about, tags: [], fields: {}, description: null, place: null, ...besides, id: made.id, title: made.title, kind,
+        level: level === 'personal' ? 'personal' : 'tenant', read_only: false, status: 'active', restore_by: null,
+      }
       follows({ edit: made.edit, latest: made.version }, its)
       goesOn(no)
       state.keptAt = Date.now()
@@ -528,6 +543,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     leave(by) {
       if (left) return
       last = text()
+      if (by) spot = open.get(by)?.spot?.() ?? spot
       if (by) open.delete(by)
       else open.clear()
       if (!by || by === editor) editor = [...open.values()].find((one) => one) ?? null

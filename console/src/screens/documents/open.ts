@@ -22,16 +22,20 @@ interface Opening {
   /** Whether lines were carried over on this page, or taken out, after the document's `edit`. */
   hasCarried?: (edit: number) => boolean
 }
-/** The pages that have a document open. One may be open twice, and both show one text (`keeper.ts`). */
-const openings = new Set<Opening>()
+/** The pages that have a document open, and the id of that. One may be open twice, and both show one text
+ * (`keeper.ts`). */
+const openings = new Map<Opening, string>()
 export function useDocument(opening: Opening) {
-  const { level, id } = opening
-  const ofIt = () => [...openings].filter((one) => one.level === level && one.id === id)
+  const { level } = opening
+  /** The document that this page is of. Its address may name it by something else, its title or `@last`: it is by
+   * its id from the first answer on, whatever has that name then. */
+  const id = (): string => openings.get(opening) ?? opening.id
+  const ofIt = () => [...openings.keys()].filter((one) => one.level === level && openings.get(one) === id())
   const isMine = (edit?: number) => ofIt().some((one) => one.isMine(edit))
   const hasCarried = (edit: number) => ofIt().some((one) => one.hasCarried?.(edit))
   /** Of what both would say, one does. */
   const says = () => ofIt()[0] === opening
-  openings.add(opening)
+  openings.set(opening, opening.id)
   const words = useDocumentWords(level)
   /** What it is now, but for its text: that is the keeper's. */
   const document = shallowRef<Document | null>(null)
@@ -42,14 +46,17 @@ export function useDocument(opening: Opening) {
     keeper.value = its
   }
   /** A text a page was left with, and that is not kept yet, is there before any answer, as is the one of
-   * another page that has it open. */
-  take(findKeeper(level, id) ?? null)
-  const its = () => (keeper.value?.id === id && !keeper.value.ended() ? keeper.value : null)
+   * another page that has it open. What the document is comes with it: whether it can be changed, and where
+   * its cursor was. */
+  take(findKeeper(level, id()) ?? null)
+  if (keeper.value) document.value = keeper.value.about()
+  const its = () => (keeper.value?.id === id() && !keeper.value.ended() ? keeper.value : null)
   const { failure, now } = usePoll<Document>({
-    ask: (signal) => get(inLevel(level, 'documents', id), { unless_edit: its()?.edit() }, signal),
+    ask: (signal) => get(inLevel(level, 'documents', id()), { unless_edit: its()?.edit() }, signal),
     got(answer) {
+      openings.set(opening, answer.id)
       document.value = { ...answer, text: null }
-      if (!its()) take(findKeeper(level, id) ?? keepText({ level, document: answer, versionAfter: () => words.value.settings.version_after_s }))
+      if (!its()) take(findKeeper(level, id()) ?? keepText({ level, document: answer, versionAfter: () => words.value.settings.version_after_s }))
       const text = keeper.value
       // who only reads here just gets the text
       if (!text?.seen(answer) || isMine(answer.edit) || text.state.keptAt === null) return
@@ -65,7 +72,7 @@ export function useDocument(opening: Opening) {
   })
   // on the other side its text was let go, or goes on as another document's: this one has the document's again
   watch(() => keeper.value?.state.ended, (over) => { if (over) void letGo() }, { flush: 'sync' })
-  watch(() => keeper.value?.state.id, (now_, was) => { if (now_ && was && now_ !== id) void now() })
+  watch(() => keeper.value?.state.id, (now_, was) => { if (now_ && was && now_ !== id()) void now() })
   watch(() => keeper.value?.state.keptAt, () => { if (keeper.value) keeper.value.state.elsewhere = false })
   watch(() => keeper.value?.state.renames, (now, was) => {
     if (!now || was === undefined || !says() || isMine() || keeper.value?.state.keptAt === null) return
