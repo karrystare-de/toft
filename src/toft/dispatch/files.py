@@ -774,6 +774,12 @@ class FileSource(ReadOptions, _FilePlace):
                 "toft), not both.",
             )
         if self.outside is None and (self.scope is None or self.name is None):
+            if self.scope is not None and _is_path(self.scope):  # what a person types first
+                raise _invalid(
+                    "`scope` is the path of a file",
+                    "Give a path outside toft as `outside` (on the command line: --outside PATH); "
+                    "for a file in storage give its scope, then its name.",
+                )
             raise _invalid(
                 "no file is named",
                 "Give scope and name (a file in storage), or outside (a path outside toft).",
@@ -792,6 +798,12 @@ class FileSource(ReadOptions, _FilePlace):
         named = self.name if self.name is not None else self.outside
         text = named.given if isinstance(named, OutsidePath) else named
         return format_of(text) if text else None
+
+
+def _is_path(scope: str) -> bool:
+    """Whether what was given as a scope is a file's path: none has a drive, a backslash, a root or
+    the extension of a format."""
+    return bool(re.match(r"[A-Za-z]:|[~/]", scope)) or "\\" in scope or format_of(scope) is not None
 
 
 def _is_default(value: Config) -> bool:

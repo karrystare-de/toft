@@ -614,7 +614,8 @@ class Fetch:
     def compile(self, label: str, lines: Sequence[str], *, online_first: bool) -> list[Requirement]:
         """The requirements resolved for this system, with hashes: from the store first (no
         network when it holds them), or from the index first when asked for newer releases.
-        Only a conflict stops the other attempt."""
+        Only a conflict stops the other attempt. What the store lacks before the index was
+        asked is no error to show: each first install would begin with one."""
         if not lines:
             return []
         src, out = self.scratch / f"{label}.in", self.scratch / f"{label}.txt"
@@ -624,7 +625,8 @@ class Fetch:
         said: dict[bool, Ran] = {}  # offline (the store) or not (the index) -> how it failed
         for offline in (False, True) if online_first else (True, False):
             words = base + (self.uv.offline if offline else [])
-            ran = self.uv.run(words, cwd=self.scratch, index=not offline)
+            quiet = offline and not online_first
+            ran = self.uv.run(words, cwd=self.scratch, index=not offline, quiet=quiet)
             if ran.code == 0:
                 return read_requirements(out)
             failed = self.fail(ran, "pip compile")

@@ -95,3 +95,9 @@ def test_the_current_session_reads_and_writes_tables_with_no_runtime():
         assert toft.dataset["sales.orders"].equals(orders())
         assert toft.dataset.fetch_all(table="sales.orders@0").equals(orders())
         assert ok(s.dispatch("runtimes.list")).report["runtimes"] == []
+
+
+def test_a_write_with_the_rows_beside_the_table_is_told_their_name(s):
+    """`write("sales.orders", rows)` is what a person types first: the rows are `value`."""
+    with pytest.raises(TypeError, match=r"write\(table=\.\.\., value=\.\.\.\)"):
+        s.dataset.write("sales.orders", orders())

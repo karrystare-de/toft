@@ -73,6 +73,7 @@ const weekOf = (told: WeekTold, week = 'this'): Answers => ({
   [`POST ${AT}/review/${told.done.week}/finish`]: () => ({ ...REAL.weekly.finish, ...undoneBy() }),
 })
 /** A day whose first task is about a preset; it is run, and ends well. */
+const AWAY = refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.')
 const RUNS_ONE: Answers = {
   ...A_DAY, [`${AT}/today/tasks`]: { ...DAYS.whole.tasks, tasks: { ...DAYS.whole.tasks.tasks, due: DAYS.whole.tasks.tasks.due.slice(3) } },
   [`${AT}/presets/scopes/run`]: madeOf('whole'), [`POST ${AT}/presets/scopes/run`]: { started: 'C1', asks: [], problems: [] },
@@ -355,6 +356,11 @@ export const FURTHER: State[] = [
   { name: 'a job of today that has the focus', address: '/l/acme/today', answers: A_DAY, go: (page) => { page.all('[data-rows=running] a')[0]?.focus() } },
   { name: 'a job of today that is to be cancelled', address: '/l/acme/today', answers: A_DAY, go: (page) => click(page, 'Cancel…') },
   { name: 'a preset that a task of today is about', address: '/l/acme/today', answers: RUNS_ONE, go: (page) => click(page, 'Run…: preset scopes') },
+  // a box over a page that got no answer: it has a **Try again** of its own, as it covers the page's
+  { name: 'a preset’s form that can’t be read now', address: '/l/acme/today', answers: { ...RUNS_ONE, [`${AT}/presets/scopes/run`]: AWAY }, go: (page) => click(page, 'Run…: preset scopes') },
+  { name: 'Personal’s things that can’t be read now', address: '/l/acme/today', answers: { ...A_DAY, [`${AT}/today/start`]: REAL.start_here.empty, [`${AT}/use/theirs`]: AWAY }, go: (page) => page.press('Alt+G') },
+  { name: 'an entry that can’t be read now', address: `/l/acme/schedule/${SCHEDULES.entry.about.id}`, answers: { ...SCHEDULED, [`${AT}/schedule/${encodeURIComponent(SCHEDULES.entry.about.id)}`]: AWAY }, go: () => undefined },
+  { name: 'a revision that can’t be read now, in the form that runs it', address: '/l/acme/pipelines/nightly', answers: { ...SAMPLES['pipelines/:name']?.answers, [PIPE]: ({ query: { rev } }: Asked) => (rev ? AWAY : { ...NIGHTLY, latest: NIGHTLY.latest + 1 }) }, go: (page) => page.press('Alt+R') },
   { name: 'what is told to others of a day', address: '/l/acme/today', answers: { ...A_DAY, [`${AT}/today/update`]: REAL.today.update }, go: (page) => page.press('Alt+B') },
   { name: 'an update with nothing to tell', address: '/l/acme/today', answers: { ...A_DAY, [`${AT}/today/update`]: { ...REAL.today.update, update: { ...REAL.today.update.update, waiting: [], next: [] } } }, go: (page) => page.press('Alt+B') },
   { name: 'an update that can’t be read', address: '/l/acme/today', answers: { ...A_DAY, [`${AT}/today/update`]: refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.') }, go: (page) => page.press('Alt+B') },

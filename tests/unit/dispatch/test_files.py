@@ -83,6 +83,22 @@ def test_a_file_source_needs_a_scope_and_a_name_or_an_outside_path():
         assert (e.code, e.category) == ("INVALID_PARAMS", ErrorCategory.INVALID_INPUT), bad
 
 
+@pytest.mark.parametrize(
+    "path",
+    ["C:/data/a.csv", r"..\data\a.csv", "/data/a", "~/a", "a.csv", "raw/orders.csv", "a.XLSX"],
+)
+def test_a_path_given_as_the_scope_is_told_where_it_goes(path):
+    """`toft files fetch_all orders.csv` is what a person types first: the path is no scope."""
+    error = refused(FileSource(scope=path).check)
+    assert (error.code, error.message) == ("INVALID_PARAMS", "`scope` is the path of a file")
+    assert "--outside PATH" in error.hint and "its scope, then its name" in error.hint
+
+
+@pytest.mark.parametrize("scope", ["raw", "work/hr", "v1.2", "personal:raw"])
+def test_a_scope_alone_names_no_file(scope):
+    assert refused(FileSource(scope=scope).check).message == "no file is named"
+
+
 def test_a_file_in_a_folder_is_named_by_dir_and_the_hint_says_so():
     e = refused(FileSource(scope="raw", name="2026/a.csv").check)
     assert "dir=" in e.hint and "DIR/NAME" in e.hint

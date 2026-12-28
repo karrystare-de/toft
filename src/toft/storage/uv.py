@@ -896,6 +896,7 @@ class Runner(Protocol):
         tail: deque[str] | None = None,
         stdout: IO[bytes] | None = None,
         keeps: str | None = None,
+        quiet: bool = False,
     ) -> int: ...
 
 

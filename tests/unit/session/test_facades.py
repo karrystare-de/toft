@@ -119,6 +119,17 @@ def sessions_recorded(home: Path) -> int:
 # -- signatures, docstrings and results --------------------------------------------------------
 
 
+def test_a_value_without_its_name_is_told_the_name_and_not_repeated(home):
+    """The command line takes SCOPE SOURCE so, and Python's own words name neither."""
+    with Session("acme") as s:
+        with pytest.raises(TypeError) as raised:
+            s.storage.copy_in("raw", "C:/in/hunter2.csv")
+        assert str(raised.value) == (
+            "copy_in() takes its values by name: copy_in(scope=..., source=...). "
+            "help(copy_in) says what each is"
+        )
+
+
 def test_a_facade_method_has_the_params_as_its_keyword_only_signature(home):
     s = toft.init()
     sig = inspect.signature(s.probe.note)

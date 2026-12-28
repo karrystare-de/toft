@@ -67,8 +67,8 @@ def _rows_of(method: Callable[..., Any], key: str, returns: str) -> Callable[...
     """`method`, giving its report's `key` (a table it declares: `Rows` that keep the
     call's result) instead of the whole report."""
 
-    def rows(**params: Any) -> Any:
-        return method(**params)[key]
+    def rows(*given: Any, **params: Any) -> Any:
+        return method(*given, **params)[key]
 
     rows.__signature__ = inspect.signature(method).replace(  # type: ignore[attr-defined]
         return_annotation="toft.api.rows.Rows"
@@ -89,10 +89,9 @@ def _table_first(write: Callable[..., Any]) -> Callable[..., Any]:
     """`write`, taking the table first too: `write("sales.orders", value=table)`."""
 
     def method(*args: Any, **params: Any) -> Any:
-        if args:
-            (table,) = args  # one: the rest of a write's params are named
-            params = {"table": table, **params}
-        return write(**params)
+        if len(args) == 1:  # the rest of a write's params are named, as the refusal says
+            return write(**{"table": args[0], **params})
+        return write(*args, **params)
 
     shown = inspect.signature(write)
     table_first = [

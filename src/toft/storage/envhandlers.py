@@ -211,10 +211,11 @@ class EnvHandler[P: Params](StorageHandler):
         tail: deque[str] | None = None,
         stdout: IO[bytes] | None = None,
         keeps: str | None = None,
+        quiet: bool = False,
     ) -> int:
         keeps = keeps or self._goes_on
         return projects.spawn_hiding(
-            self.context, root, argv, env, tail=tail, stdout=stdout, keeps=keeps
+            self.context, root, argv, env, tail=tail, stdout=stdout, keeps=keeps, quiet=quiet
         )
 
 

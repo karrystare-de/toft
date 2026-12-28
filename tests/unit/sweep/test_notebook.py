@@ -53,6 +53,16 @@ def test_a_method_says_what_it_takes_and_a_wrong_name_what_is_meant(module, empt
             wrong += [f"{o.name}: its docstring lacks {f}" for f in fields if f"{f}:" not in text]
             if name not in dir(group):
                 wrong.append(f"{o.name}: Tab does not offer it")
+            if all(p.kind is p.KEYWORD_ONLY for p in takes.values()):
+                # the command line takes the first ones without their names
+                with pytest.raises(TypeError) as bare:
+                    method("hunter2")
+                first = next(
+                    (p for p in takes if takes[p].default is inspect.Parameter.empty), None
+                )
+                named = f"{name}({first or next(iter(takes))}=...)" if takes else "takes no values"
+                if named not in str(bare.value) or "hunter2" in str(bare.value):
+                    wrong.append(f"{o.name}: a value without its name is told {bare.value}")
             typed = name.rstrip("_") + name.rstrip("_")[-1]
             with pytest.raises(AttributeError) as told:
                 getattr(group, typed)

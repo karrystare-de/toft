@@ -133,7 +133,9 @@ def facade_method(info: OperationInfo, run: Run) -> Callable[..., Any]:
     fields = describe(info.params_cls)
     operation = info.name
 
-    def method(**params: Any) -> Any:
+    def method(*given: Any, **params: Any) -> Any:
+        if given:
+            raise TypeError(_by_name(method, len(given)))
         return run(operation, **params)
 
     signature, lines = parameters(fields), help_lines(fields)
@@ -154,6 +156,21 @@ def facade_method(info: OperationInfo, run: Run) -> Callable[..., Any]:
         )
     method.__doc__ = head + ("\n\nParameters:\n" + "\n".join(lines) if lines else "")
     return method
+
+
+def _by_name(method: Callable[..., Any], given: int) -> str:
+    """What to type instead of `given` values without a name: the command line takes some so, and
+    Python's own words name none. A value is never repeated: it may be a secret."""
+    takes = inspect.signature(method).parameters.values()
+    needed = [p.name for p in takes if p.default is inspect.Parameter.empty]
+    names = [*needed, *(p.name for p in takes if p.name not in needed)]
+    if not names:
+        return f"{method.__name__}() takes no values"
+    shown = ", ".join(f"{name}=..." for name in names[:given])
+    return (
+        f"{method.__name__}() takes its values by name: {method.__name__}({shown}). "
+        f"help({method.__name__}) says what each is"
+    )
 
 
 def _returns(info: OperationInfo, writes: bool) -> Any:

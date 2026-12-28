@@ -178,7 +178,11 @@ def find_scope(
         "SCOPE_NOT_FOUND",
         f"no scope {name!r}",
         (f"Did you mean `{near[0]}`? " if near else "")
-        + ("See them all: toft storage list" if names else f"Run: toft storage create {name}"),
+        + (
+            f"See them all: toft storage list, or make it: toft storage create {name}"
+            if names
+            else f"Run: toft storage create {name}"
+        ),
     )
 
 
