@@ -120,6 +120,8 @@ def test_a_pin_of_personals_says_so_when_what_it_names_is_gone(home):
         assert pin["id"] == f"personal:{theirs}"
         assert (pin["type"], pin["status"], pin["kind"]) == ("-", "missing", None)
         gone = {"action": "unpin", "id": f"personal:{theirs}", "name": "(gone)", "dry_run": False}
+        said = views(s, action="unpin", id=f"personal:{theirs}", dry_run=True)
+        assert said == {**gone, "dry_run": True}  # and it is there yet, for the next call
         # or it would stay for good
         assert views(s, action="unpin", id=f"personal:{theirs}") == gone
         assert ok(s.read("artifacts.saved"))["pins"] == []

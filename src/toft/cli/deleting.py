@@ -19,7 +19,7 @@ from dataclasses import replace
 from typing import Any
 
 from toft.cli.flags import CONFIRM
-from toft.cli.render import OnLevel, as_cli, issues, plain
+from toft.cli.render import ToLevel, as_cli, issues, plain
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import describe
@@ -60,7 +60,7 @@ def held_back(
     info: OperationInfo,
     given: Mapping[str, Any],
     call: Callable[..., ExecutionResult],
-    on_level: OnLevel | None = None,
+    on_level: ToLevel | None = None,
 ) -> ExecutionResult | None:
     """What stands in place of the call of `info` with the params `given` as they were typed: the
     refusal of a person who did not say yes, or what stopped its dry run (`call`, with the

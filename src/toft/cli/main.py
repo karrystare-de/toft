@@ -57,6 +57,7 @@ from toft.cli.render import (
     EXIT_INTERRUPTED,
     EXIT_OTHER,
     EXIT_TERMINATED,
+    ToLevel,
     as_cli,
     exit_code,
     issues,
@@ -519,8 +520,12 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
     if info.value_required:  # the CLI never has a value: refused before a prompt or a session
         refused = value_required_error(info.name, info.value_required)
         return render(failed_result(info.name, refused), as_json=args.json, fields=fields)
-    # the tenant commands take none: their answers are about the tenant that they name
-    on_level = OnLevel(args.tenant if info.needs_tenant else None, ops)
+
+    def on_level(answer: ExecutionResult) -> ExecutionResult:
+        # read by then, as the words after an operation may name the tenant too. The tenant commands
+        # take none: their answers are about the tenant that they name
+        return OnLevel(args.tenant if info.needs_tenant else None, ops)(answer)
+
     nested: _Nested | None = None
     said = fields  # what an error names by flag: none for one phrased for the CLI already
     ask = False
@@ -528,7 +533,6 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
         try:
             said = []  # what OPERATION's own command says of its words
             _take_globals(args, fields)  # they may say the tenant, for the runner
-            on_level = OnLevel(args.tenant if info.needs_tenant else None, ops)
             runner = runner_for(info.needs_tenant, args) if _of_kept(fields) else None
             nested = _nested(args, raw, fields, ops, runner)
             said = fields
@@ -584,7 +588,7 @@ def _call(
     info: OperationInfo,
     given: Mapping[str, Any],
     args: argparse.Namespace,
-    on_level: OnLevel,
+    on_level: ToLevel,
 ) -> ExecutionResult:
     """The operation's result; of one that deletes for good, once a person at a terminal said yes to
     what it would delete (`held_back`)."""
@@ -816,7 +820,7 @@ def _fetched(
     result: ExecutionResult,
     as_json: bool,
     fields: list[FieldInfo],
-    on_level: OnLevel,
+    on_level: ToLevel,
 ) -> int:
     """A cursor (fetch-many) can't outlive the command: in a terminal it shows each batch
     and asks for more; with --json or outside a terminal it shows the first batch only.

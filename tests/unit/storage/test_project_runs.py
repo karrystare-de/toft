@@ -332,6 +332,8 @@ def test_a_sync_that_changes_nothing_is_not_shown(d, uv_says, capsys):
         ("packages", " - fx", " - six==1.17.0\n + six==1.17.0\n - fx"),  # the same one, once more
         ("packages", "Resolved", "Using CPython 3.12.10\nCreating virtual environment\nResolved"),
         ("packages", "Resolved", "warning: Failed to hardlink files\nResolved"),
+        ("packages", " - fx", " ~ six==1.17.0\n - fx"),  # ... in one line
+        ("packages", " - fx", "   Building six==1.17.0\n - fx"),  # it may take minutes
         ("packages", " - fx", f" - parts==0.1.0 {HERE}\n - fx"),  # a member that is gone
         ("itself", " + fx", f" + parts==0.1.0 {HERE}\n + fx"),  # ... or new
         ("itself", " + fx==0.1.0", " + fx==0.2.0"),

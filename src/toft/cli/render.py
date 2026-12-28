@@ -91,11 +91,11 @@ def _flagged(issue: Issue, fields: Sequence[FieldInfo]) -> Issue:
     return dataclasses.replace(issue, message=flagify(issue.message, fields), hint=hint)
 
 
-type OnLevel = Callable[[ExecutionResult], ExecutionResult]  # `toft.cli.on_level`
+type ToLevel = Callable[[ExecutionResult], ExecutionResult]  # `toft.cli.on_level`
 
 
 def as_cli(
-    result: ExecutionResult, fields: Sequence[FieldInfo], on_level: OnLevel | None = None
+    result: ExecutionResult, fields: Sequence[FieldInfo], on_level: ToLevel | None = None
 ) -> ExecutionResult:
     """`result` with every params error naming the CLI's flags (`--n`, not `n`), and each command
     in it on the level that was typed (`on_level`), for the plain output and `--json` alike."""
@@ -197,7 +197,7 @@ def render(
     fields: Sequence[FieldInfo] = (),
     value: pyarrow.Table | None = None,
     preview: bool = False,
-    on_level: OnLevel | None = None,
+    on_level: ToLevel | None = None,
 ) -> int:
     """Print a result, its warnings and its errors; its exit code. With `as_json` stdout gets
     the result contract and nothing else. Params errors name the CLI's flags either way.

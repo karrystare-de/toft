@@ -125,6 +125,19 @@ def test_words_a_tool_takes_go_after_the_double_dash(s, toft_):
     assert code != 0 and f"toft --tenant acme runs rerun {first} NAME -- WORDS" in err
 
 
+def test_a_tenant_that_is_named_last_is_in_the_hint_too(home, s, capsys, monkeypatch):
+    """A second preset of the name is refused, and what replaces it is typed as it stands there."""
+    first = order(s, "shop.tool")
+    save = ("runs", "preset_save", "pens", "shop.order", "pen", "--tenant", "acme")
+    run_cli(save, capsys, monkeypatch, tty=False)
+    for words, says in (
+        (save, "preset_save --if-exists overwrite pens shop.order"),
+        (("runs", "rerun", first, "--force", "--tenant", "acme"), f"rerun {first} NAME -- WORDS"),
+    ):
+        code, _, err = run_cli(words, capsys, monkeypatch, tty=False)
+        assert code != 0 and f"toft --tenant acme runs {says}" in err
+
+
 @pytest.mark.parametrize("words", [("--name",), ("--name", "--count", "4"), ("--params",)])
 def test_a_flag_with_no_value_is_refused(s, toft_, words):
     first = order(s)
