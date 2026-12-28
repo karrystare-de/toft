@@ -1368,6 +1368,13 @@ class ReadyTask:
     secrets: tuple[str, ...]
 
 
+# operations of storage on a project that a person takes for a task: `storage run fx add six`
+ITS_COMMANDS = frozenset(
+    ("add", "build", "command", "git", "lock", "open", "outdated", "remove", "sync", "upgrade")
+    + ("uv",)
+)
+
+
 def _task_command(scope: str, task: str | None, tasks: Mapping[str, str]) -> str:
     """The command of project task `task`: TASK_REQUIRED without one (the hint names them),
     TASK_NOT_FOUND for a name the project lacks (with the closest one and the line to add)."""
@@ -1389,12 +1396,13 @@ def _task_command(scope: str, task: str | None, tasks: Mapping[str, str]) -> str
     if task in tasks:
         return tasks[task]
     near = difflib.get_close_matches(task, list(tasks), n=1)
+    own = f"`{task}` is a command of its own: toft storage {task} {scope}. "
     line = f"{task} = {scopes.toml_str(template.DEFAULT_TASKS.get(task, 'COMMAND'))}"
     raise HandlerError(
         ErrorCategory.NOT_FOUND,
         "TASK_NOT_FOUND",
         f"{scope} has no task {task!r}",
-        (f"Did you mean `{near[0]}`? " if near else "")
+        (own if task in ITS_COMMANDS else f"Did you mean `{near[0]}`? " if near else "")
         + f"Its tasks: {names}. To add it, put this line under [tool.toft.tasks] in its "
         f"{PYPROJECT}: {line}. A project made before the template had it gets the default "
         f"tasks with toft storage project_update {scope}.",

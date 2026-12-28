@@ -20,6 +20,7 @@ import pytest
 import toft
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.cli import main
+from toft.core.params import describe
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
@@ -162,6 +163,15 @@ def test_an_unknown_task_suggests_the_closest_and_the_line_to_add(d, project, sp
     edit_pyproject(project, 'lint = "ruff check ."\n', "")
     e = err(d.dispatch("storage.lint", scope="p"), "TASK_NOT_FOUND")
     assert 'lint = "ruff check ."' in e.hint  # a default task's own line
+    assert not spawned.calls
+
+
+def test_a_command_taken_for_a_task_is_named(d, project, spawned):
+    takes = {h.name.removeprefix("storage."): h.params_cls for h in STORAGE.handlers}
+    for name in projects.ITS_COMMANDS:
+        assert describe(takes[name])[0].name == "scope"
+        e = err(d.dispatch("storage.run", scope="p", task=name), "TASK_NOT_FOUND")
+        assert e.hint.startswith(f"`{name}` is a command of its own: toft storage {name} p. ")
     assert not spawned.calls
 
 

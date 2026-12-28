@@ -1196,7 +1196,8 @@ def test_outdated_lists_installed_and_newest_versions(d, project, fake):
     fake.writes["pip list"] = json.dumps(OUTDATED).encode()
     report = ok(d.dispatch("storage.outdated", scope="p"))
     assert fake.argvs == [
-        ["pip", "list", "--python", str(python), "--outdated", "--format", "json"]
+        ["pip", "list", "--python", str(python), "--outdated", "--exclude-editable", "--format"]
+        + ["json"]
     ]
     assert report == {
         "scope": "p",
