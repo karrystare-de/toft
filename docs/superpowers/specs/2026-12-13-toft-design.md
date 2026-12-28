@@ -9250,10 +9250,11 @@ criteria of the tickets that were still open.
     nothing typed in it is lost.
   - **The filter's row and the head of a table stay** under the header, by the browser's own `position: sticky`. The
     table's box cuts off what is over its height (`overflow-y: clip`) and scrolls sideways alone; a browser that can't do
-    both is found by trying it once, and there the head goes up with its rows. With 5,000 rows a
-    frame takes 6 ms at the median, as before, and 73 to 91 ms for the slowest twentieth (71 before). Moving the head by a
-    script was tried and refused: 90 ms at the median, and a pixel behind. The line that counts the rows goes up with them, not as in the mockup *(call)*: each line that stays
-    takes one from the list. In a window under 480 px high only the header stays.
+    both is found by trying it once, and there the head goes up with its rows. With 5,000 rows a frame takes 6 ms
+    at the median, as before, and 73 to 91 ms for the slowest twentieth (71 before). Moving the head by a script was
+    tried and refused: 90 ms at the median, and a pixel behind. The line that counts the rows goes up with them,
+    not as in the mockup: each line that stays takes one from the list. In a window under 480 px high only the
+    header stays.
 - **Colours have names** *(ticket 131)*, all in one file of the console, each with what it is for, and a
   test refuses one that is written out anywhere else. Near-equal ones became one name. A text has a
   contrast of 4.5 to 1 on its ground, and a sign 3 to 1, in both looks. The dark look gives the same names
