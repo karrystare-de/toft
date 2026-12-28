@@ -10,13 +10,13 @@ import { type Answers, type Asked, close, later, open, refused, settled } from '
 afterEach(close)
 const AWAY = 'the disk is away'
 
-/** `answers`, of which each question gets none until `back()`. */
-function away(answers: Answers) {
+/** `answers`, of which each question gets none until `back()`, or only that it is `refused`. */
+function away(answers: Answers, by = () => refused(500, 'DISK_AWAY', AWAY, 'Look at the disk.')) {
   let isAway = true
   const asked = new Set<string>()
   const without = Object.entries(answers).map(([name, answer]) => [name, name.startsWith('POST ') ? answer : (question: Asked) => {
     if (isAway) asked.add(name)
-    if (isAway) return refused(500, 'DISK_AWAY', AWAY, 'Look at the disk.')
+    if (isAway) return by()
     return typeof answer === 'function' ? (answer as (of: Asked) => unknown)(question) : answer
   }])
   return { answers: Object.fromEntries(without) as Answers, asked, back: () => { isAway = false } }
@@ -36,11 +36,24 @@ it.each(addresses)('$address: says why it has no answer, and asks again at one p
   // under a box no key of the page works: one that asks for nothing is left first
   if (page.all('dialog').length && !box) await page.press('Escape')
   server.back()
-  await page.press('Alt+T')
+  const button = page.the(box ? 'dialog button' : 'main button', 'Try again')
+  button.focus()
+  await page.click(button)
   await settled()
+  // the button goes, and the focus is on what came in its place
+  expect(document.activeElement).not.toBe(document.body)
+  if (box) expect(page.the('dialog', '').contains(document.activeElement)).toBe(true)
   expect(page.the(box ? 'dialog' : 'main', '').textContent).not.toContain(AWAY)
   // what no sample answers has the button to itself
   if (!page.text.includes('no answer for') && !box) expect(again(page)).toHaveLength(0)
+})
+
+it.each(addresses)('$address: offers nothing where what it asked was refused', async ({ address, typed, answers }) => {
+  const server = away(answers, () => refused(404, 'NOT_THERE', 'there is no such thing', 'Look at the list.'))
+  const page = await open(address, server.answers, typed)
+  await vi.dynamicImportSettled()
+  await settled()
+  if (server.asked.size) expect(again(page)).toHaveLength(0)
 })
 
 it('a box over the page that asks once for what it shows has a way to ask again of its own', () => {

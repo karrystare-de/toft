@@ -37,7 +37,9 @@ interface Poll<T> {
  * once (`shell/NotAnswered.vue`): a component needn't, and none fails unseen. */
 export const failing = shallowReactive(new Map<object, Failing>())
 export interface Failing {
-  failure: Failure; now: () => Promise<void>
+  failure: Failure
+  /** Ask it again; none for what the server refused, as it would refuse it again. */
+  now?: () => Promise<void>
   /** What was typed and is on this page only, while no page shows it. */
   typed?: Unkept
 }
@@ -101,7 +103,7 @@ export function usePoll<T>({ ask, got, every, whenShown, soon, turn, key, own }:
     going = false
     answered = error ? -Infinity : performance.now()
     failure.value = error
-    if (error && !own) failing.set(me, { failure: error, now })
+    if (error && !own) failing.set(me, { failure: error, now: error.passing ? now : undefined })
     else failing.delete(me)
     if (error?.passing && own) failingHere.set(me, { failure: error, now })
     else failingHere.delete(me)

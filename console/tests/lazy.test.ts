@@ -22,7 +22,7 @@ const Page: FunctionalComponent<{ of: string }> = ({ of }) => h('p', `the page o
 Page.props = ['of']
 const lost = () => Promise.reject(new TypeError('Failed to fetch'))
 const said = () => [...failing.values()].map(({ failure: { code, message, hint } }) => `${code} ${message}. ${hint ?? ''}`)
-const again = async () => { for (const { now } of [...failing.values()]) await now(); await nextTick() } // as the shell's Try again does
+const again = async () => { for (const { now } of [...failing.values()]) await now?.(); await nextTick() } // as the shell's Try again does
 
 it('says that it is on its way only when that takes a moment, and then is the page, with its props', async () => {
   let done: (page: Component) => void = () => undefined

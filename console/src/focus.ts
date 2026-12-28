@@ -29,6 +29,28 @@ export function followGone(what: () => HTMLElement | null): void {
   })
 }
 
+/** For a button that goes by its press, as **Try again** does and the last **Show more**: the focus goes to
+ * what came in its place, the first thing after what stood before it, or to that. When nothing stood before
+ * it, a box has it in its first field, and a page at its start. Call what this returns as it is pressed. */
+export function followPressed(button: () => HTMLElement | null): () => void {
+  let [before, box]: (HTMLElement | null | undefined)[] = []
+  const inBox = () => [...box?.querySelectorAll<HTMLElement>(TAKES) ?? []]
+  const follows = (one: HTMLElement, what: HTMLElement) => !!(what.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING)
+  onBeforeUnmount(() => { if (button() !== document.activeElement) box = null })
+  onUnmounted(async () => {
+    for (let i = 0; i < 2; i += 1) await nextTick() // who shows it may know better
+    if (!box?.isConnected) return
+    const start = before?.isConnected ? before : null
+    const field = box.matches('dialog') ? box.querySelector<HTMLElement>('input, textarea, select') : null
+    focusIfLost(start ? inBox().find((one) => follows(one, start) && !start.contains(one)) ?? start : field ?? box)
+  })
+  return () => {
+    const it = button()
+    box = it?.closest<HTMLElement>('dialog, main')
+    before = inBox().findLast((one) => it && follows(it, one))
+  }
+}
+
 /** Give the focus to `to`, part of a page that was just opened, when the reader is still at the page's
  * start. A page the browser loaded has no start yet: it puts the focus where it was. */
 export function focusFrom(to: HTMLElement | null | undefined): void {

@@ -5,6 +5,7 @@
 // while it has the focus; one in each row (`in-row`) has its act's key while its row has the focus.
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { type Act, ACTS } from '../acts'
+import { followPressed } from '../focus'
 import { ariaKeys, useActOf, useKey } from '../keys'
 import { useRead } from '../moment'
 import KeyHint from './KeyHint.vue'
@@ -48,8 +49,11 @@ const keys = computed(() => act.value && ACTS[act.value])
 const rowKeys = computed(() => props.inRow && ACTS[props.inRow])
 const keyInTip = computed(() => props.tip || !!props.label)
 const isRead = useRead(() => props.act, () => !props.unavailable)
+const pressed = followPressed(() => button.value)
 const press = () => {
-  if (!props.unavailable && isRead()) emit('press')
+  if (props.unavailable || !isRead()) return
+  if (props.act === 'tryAgain' || props.act === 'showMore') pressed()
+  emit('press')
 }
 /** Its key was pressed while it can't be: the tip with the reason shows for a moment, as it does under the mouse. */
 const isTold = ref(false)
