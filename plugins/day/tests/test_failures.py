@@ -6,7 +6,7 @@ import pytest
 
 from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.runs import failing
+from toft.runs import cleaning, failing
 from toft.runs.failing import Failures
 
 from .conftest import ok, ran, refused, rows, runs, show
@@ -283,3 +283,24 @@ def test_how_many_are_to_be_looked_at_leaves_out_what_ran_well_since(s, clock, m
     monkeypatch.setattr(failing, "_ran_well", lambda cat, rows: {first: well})
     said = failures(s)
     assert (said["total"], said["to_look_at"]) == (2, 1)
+
+
+def test_a_clean_up_of_the_history_leaves_the_failures_that_show(s, clock, monkeypatch):
+    """`runs.gc` asks `day.needs_runs`: a failure that nobody saw is not to go in silence, and one
+    that ran well since is not to come back."""
+    monkeypatch.setattr(cleaning, "utc_now", clock)
+    seen = ran(s, clock, hours=1)
+    visit(s, clock)
+    clock.later(days=5)
+    missed, well = ran(s, clock, days=4), ran(s, clock, "success", days=4)
+    ran(s, clock, days=2), ran(s, clock, "success", days=2)  # the last ones of the operation
+    rows("runs", "UPDATE runs SET rerun_of = ? WHERE id = ?", missed, well)
+    when = "(SELECT p.finished_at FROM runs p WHERE p.id = runs.parent_run_id)"
+    children = f"UPDATE runs SET started_at = {when}, finished_at = {when}"
+    rows("runs", f"{children} WHERE parent_run_id IS NOT NULL")
+    before = failures(s, wide=True)
+    assert [one["ran_well"] is not None for one in before["runs"]] == [False, True]
+    assert ok(s.dispatch("runs.gc", older_than="1d"))["removed"] == 2
+    assert failures(s, wide=True) == before
+    left = {id_ for (id_,) in rows("runs", "SELECT id FROM runs")}
+    assert {missed, well} <= left and seen not in left

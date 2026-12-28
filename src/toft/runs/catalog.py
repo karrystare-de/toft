@@ -304,6 +304,15 @@ class RunCatalog(Catalog):
                 )
                 self.take_rows(today, "runs", mine, (RUNNING, os.getpid(), own_start()))
 
+    def deleted_before(self) -> str | None:
+        """The moment up to which `runs.gc` deleted old runs; None when it never did."""
+        row = self.one(
+            "SELECT max(json_extract(result_json, '$.report.before')) AS before FROM runs "
+            "WHERE operation = 'runs.gc' AND json_valid(result_json) "
+            "AND json_extract(result_json, '$.report.removed') > 0"
+        )
+        return row["before"] if row else None
+
     def preset(self, artifact: str) -> PresetRow | None:
         return self.one("SELECT * FROM presets WHERE id = ?", (artifact,), row=PresetRow)
 

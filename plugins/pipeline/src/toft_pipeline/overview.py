@@ -22,6 +22,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import PREFIX, personal_part, read_levels
 from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch.needed_runs import NeedsRuns
 from toft.dispatch.profiles import NamesProfile, Naming, Unread
 from toft_pipeline.catalog import LastRun, PipelineCatalog, RunRow
 from toft_pipeline.inputs import IN_PERSONAL, UNREAD, Inputs, inputs_of
@@ -143,6 +144,20 @@ class NamesProfileOfPipelines(NamesProfile):
                     yield Naming("pipeline", one.name.name)
                 elif None in told:
                     yield Unread("pipeline", one.name.name)
+
+
+class NeedsRunsOfPipelines(NeedsRuns):
+    """Tell each pipeline's last run, which its page leads to."""
+
+    name = "pipeline.needs_runs"
+    module = "pipeline"
+
+    def needed(self) -> list[str]:
+        catalog = PipelineCatalog.existing(SavedPipelines(self.context).tenant)
+        if catalog is None:
+            return []
+        with catalog:
+            return catalog.runs_needed()
 
 
 def _is_personals(line: PipelineLine) -> bool:

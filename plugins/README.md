@@ -162,6 +162,25 @@ steps, say) tells the vault so: it lists a subclass of `toft.dispatch.profiles.N
 What it can't read (a pipeline of a newer toft, say) it gives as `Unread`, never leaves out: the
 page then says that not everything could be read, and which.
 
+**Keeping a run's id.** `toft runs gc` deletes old runs for good. A plugin that keeps the id of a run
+and follows it later, or shows how the last run of each of its things went, lists a subclass of
+`toft.dispatch.needed_runs.NeedsRuns` as `<module>.needs_runs`; its `needed()` gives their whole ids:
+
+```python
+class NeedsRunsOfBoxes(NeedsRuns):
+    """Tell the last fetch of each box, which its page shows."""
+
+    name = "box.needs_runs"
+    module = "box"
+
+    def needed(self) -> list[str]:
+        return self.last_runs(operations=["box.fetch_all"], key="id")  # asks runs.latest
+```
+
+What can't be read is an error, never left out: gc then deletes nothing. A plugin that uses the id for
+its undo alone needs none, as gc takes no run of the last hour. `tests/unit/test_runs_kept.py` lists
+every column that holds a run's id; a new one fails there until it has a line.
+
 **Using a profile.** `plan()` calls `planner.profile(params.profile)`: main resolves the
 profile, puts its secret in the ticket and adds the engine feature. The job asks the same two
 questions, `self.context.dispatch("vault.resolve", name=...)` and `"vault.secret"`, and gets the

@@ -10,7 +10,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import is_id, made_at
 from toft.core.params import Params
 from toft.dispatch import Dispatcher, Handler, HandlerContext, Outcome, Request
 from toft.dispatch.jobs import JobReport
@@ -129,9 +131,26 @@ def find(cat: RunCatalog | None, run_id: str, *, elsewhere: bool = False) -> Run
         ErrorCategory.NOT_FOUND,
         "RUN_NOT_FOUND",
         f"no run {key} in this tenant",
-        ELSEWHERE
-        if elsewhere
-        else "See the recent runs: toft runs list (or name the last one: @last-run).",
+        _deleted(cat, key)
+        or (
+            ELSEWHERE
+            if elsewhere
+            else "See the recent runs: toft runs list (or name the last one: @last-run)."
+        ),
+    )
+
+
+def _deleted(cat: RunCatalog | None, key: str) -> str | None:
+    """That the run whose whole id is `key` may have been deleted; None for one that is newer than
+    what `runs.gc` deleted."""
+    if cat is None or not is_id(key):
+        return None
+    before = cat.deleted_before()
+    if before is None or stamp(made_at(key)) >= before:
+        return None
+    return (
+        f"It is from {local_time(stamp(made_at(key)))}. toft runs gc deleted the runs from before "
+        f"{local_time(before)}, but for those that something still needed."
     )
 
 

@@ -148,7 +148,8 @@ def _rows(cat: RunCatalog, ids: list[str]) -> list[ListedRow]:
         (json.dumps(ids),),
         row=ListedRow,
     )
-    return sorted(rows, key=lambda row: ids.index(row.id))
+    place = {run_id: at for at, run_id in enumerate(ids)}
+    return sorted(rows, key=lambda row: place[row.id])
 
 
 def _ran_well(cat: RunCatalog, rows: Sequence[ListedRow]) -> dict[str, Report]:

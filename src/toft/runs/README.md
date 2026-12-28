@@ -14,6 +14,7 @@ uv run toft --tenant acme runs cancel RUN_ID         # stop a running job
 uv run toft --tenant acme runs rerun @last-run       # make that call again
 uv run toft --tenant acme runs preset_save daily-raw storage.list --kind folder
 uv run toft --tenant acme runs preset_run daily-raw  # that call, whenever you want it
+uv run toft --tenant acme runs gc --dry-run          # which old runs could go, and why others stay
 ```
 
 ```python
@@ -252,6 +253,30 @@ A child call made from a thread an operation starts belongs to that operation's 
 what the thread writes while the child runs is caught; anything else such a thread writes,
 and a child process writing to the file descriptor itself, reaches the terminal only.
 
+## Cleaning up
+
+History keeps every run until you say otherwise. `toft runs gc` deletes old ones for good:
+
+```sh
+uv run toft --tenant acme runs gc --dry-run          # what would go, and what stays and why
+uv run toft --tenant acme runs gc                    # what ended more than 90 days ago
+uv run toft --tenant acme runs gc --older-than 30d   # at least 1h: an undo uses the last hour
+```
+
+A run goes with its child runs and their logs, or not at all. However old they are, these stay:
+
+- a run that has no end: it still runs, or it was cut short;
+- the last run of each operation, and the last that went well; the last run of each preset, pipeline
+  and saved query; the last test of each profile; how the last write and check of each table went;
+- the last run of each operation that changed an artifact, so an initiative still knows what moved it;
+- a run that you linked to something, one that a project's page shows as its last result, and a
+  failure on Today that you have not seen.
+
+A module that can't say which runs it needs ends it before anything is deleted. So does the catalog
+of a plugin that is not installed (`RUNS_NEEDED_UNKNOWN`). It deletes a part at a time, so other calls
+go on meanwhile, and one that is killed half way leaves no half run: start it again. Then the file is
+made smaller, when that is worth it.
+
 ## Config
 
 `RunsConfig` sets how logs are kept; pass it to the session:
@@ -277,6 +302,7 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `runs.preset_run NAME` | its operation's | Runs a preset; the operation's own flags after NAME take the place of what it saved. `--saved-at` refuses one that was saved again since. |
 | `runs.presets` | S0 | The presets by name: the tenant's, then personal's, each with its operation, what it is about, the params it asks for each time (`asks_for`; none for one that can't run now), each param whose saved value the operation takes no longer (`wrong`) and its last run at this level (`last_run`, `last_run_at`, `last_status`; none for personal's, seen from a tenant). |
 | `runs.preset_show NAME` | S0 | One preset: its params, and those it asks for each time, with why. |
+| `runs.gc` | S1 | Deletes old runs for good (see "Cleaning up"). `--older-than` (`90d`); `--dry-run` says how many would go (`goes`, by operation), and what stays and why (`stays`). It prunes logs older than `keep_log_days` too. |
 | `runs.latest(operations, key, param=None, dry_runs=True, tell=[])` | S0, hidden | For each value that the runs of these operations kept under `key`, the newest of those runs (one that runs now, or the one that ended last; one that was interrupted counts from when it began), the operation it is a child of, the run that handed it its work (`handed_by`), the codes of its errors, and what it kept under the keys `tell` names: when each saved query last ran, or how each table's last write went, in one read. With `param`, also the newest run of each value of that param among those that kept nothing under `key` (cancelled as they began, failed, or made by an older toft), apart in `by_param`. `dry_runs=False` leaves out those called with `dry_run`. It looks at the newest 3,000 runs of each operation, so it takes under 0.1 s over 200,000; `since` says from when on that was, and is null when it was all of them. |
 | `runs.makers(runs)` | S0, hidden | What made each of these runs (whole ids): the operation of the run it is a part of and what that was about, such as a pipeline's name, or else what opened its session, and the notebook. One read for all: a lake table's versions name a run each. A run that history lost is left out. |
 | `runs.touching(artifacts, leave_out={}, tell=[], limit=1)` | S0, hidden | For each group of artifacts (`artifacts`: a key of the caller's, with their ids), the last runs that changed one of them, with which: what moved last in an initiative. Only runs that change things count (no S0), and none that was a dry run or was undone since (a `MODULE.undo` that names it). `leave_out` names the operations that don't count, `*` for any part (`{"*.rename": {}}`), or only those of their runs whose report says all that is named (`{"*": {"changed": 0}}`: nothing changed; a list: one of its values). `asked_for` names those of them that count when they were asked for by themselves, and not when another run made them. A child run tells what it changed, and its parent the rest. From a tenant, `personal:ID` is looked up in personal's history. A level's history that can't be read is left out, and a warning names it and the command that mends it. It takes as long over 400,000 runs as over 10,000: a few hundred artifacts take under 0.05 s. |
@@ -346,10 +372,12 @@ latest run ids and `@last-run`.
 
 | Code | When | Hint |
 |---|---|---|
-| `RUN_NOT_FOUND` | No run has that id, or starts with it. | `toft runs list`, or `@last-run`; from `s.personal`, `s.runs.list(level="personal")`. |
+| `RUN_NOT_FOUND` | No run has that id, or starts with it. | `toft runs list`, or `@last-run`; from `s.personal`, `s.runs.list(level="personal")`. Of a run that `runs gc` may have deleted, that. |
+| `RUNS_NEEDED_UNKNOWN` | `runs gc` in a level that has the catalog of a plugin that is not installed: nobody can say which runs it still needs. | Install the plugin again, or move its catalog away. |
+| `HISTORY_KEEPS_SIZE` | A warning: `runs gc` deleted the runs, and the file is as large as before, as another program has it or much of it stays. New runs use the room. | Run it again later, or delete more. |
 | `RUN_ID_AMBIGUOUS` | Several runs start with it; the message lists them. | Type more of the id. |
 | `NO_RUNS` | `@last-run` before any run is recorded; from `s.personal`, any read that finds none. | Run an operation first, or pass an id; from `s.personal`, `s.runs.list(level="personal")`. |
-| `INVALID_PARAMS` | A bad filter: `--since`, `--where`, `--before`, `--limit`, or `--failed` with another `--status`; or both `--after` and `--before` for a log. | An example of each. |
+| `INVALID_PARAMS` | A bad filter: `--since`, `--where`, `--before`, `--limit`, or `--failed` with another `--status`; both `--after` and `--before` for a log; or less than an hour for `runs gc`. | An example of each. |
 | `RUN_STILL_RUNNING` | `runs rerun` of a run that has not ended. | Wait for it, or `toft runs cancel RUN_ID`. |
 | `RERUN_REFUSED` | A run or a preset whose call would not be the same one here: a child run, another level or environment, a cursor, an operation only toft calls. | Where or how to make it. |
 | `PARAMS_CHANGED` | The operation no longer takes a param the call had. | See its `--help`, and make the call itself. |
@@ -367,6 +395,10 @@ latest run ids and `@last-run`.
 | `NOT_CANCELLABLE` | `runs cancel` of a call whose program would leave something half changed: a runtime's reset or install, a build, a format, a git checkout. The message says which. | Wait: it ends by itself. Follow it: `toft runs log RUN_ID`. |
 
 ## For module authors
+
+A module that keeps a run's id and follows it later, or shows how the last run of each of its things
+went, tells `runs.gc` so: it lists a subclass of `toft.dispatch.needed_runs.NeedsRuns` as
+`<module>.needs_runs`. The plugins' README, "Keeping a run's id", has the rest.
 
 An operation that should never be a run sets `recorded = False` (its recorded child runs hang
 under the nearest recorded run). One whose report keys are worth filtering on names them in

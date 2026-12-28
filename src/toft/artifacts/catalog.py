@@ -991,6 +991,14 @@ class ArtifactCatalog(IndexedCatalog):
         found = self._links("source_id = ? AND type = ? AND target = ?", (source_id, type_, target))
         return found[0] if found else None
 
+    def runs_named(self) -> list[str]:
+        """The runs that a link leads to, or that save what was typed (a draft), by their ids."""
+        rows = self.query(
+            "SELECT substr(target, 5) AS run_id FROM links WHERE target >= 'run:' "
+            "AND target < 'run;' UNION SELECT run_id FROM drafts WHERE run_id IS NOT NULL"
+        )
+        return [row["run_id"] for row in rows]
+
     def links_starting(self, prefix: str) -> list[LinkRow]:
         """The links whose id starts with `prefix` (upper case)."""
         return self._links("substr(id, 1, ?) = ?", (len(prefix), prefix))

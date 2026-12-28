@@ -329,8 +329,8 @@ and triggers.
 - **Mixing projects into runtimes.** Projects keep their behaviour (`storage.run`, approved
   secrets, the Makefile-like interface of "Projects"). They never install from the package
   store.
-- **A warm worker pool.** Each call starts a fresh worker process. A warm worker is a later
-  option if start-up time hurts (see "Left to the builder").
+- **A warm worker pool.** Each call starts a fresh worker process. It was measured, and is not worth
+  what it costs (see "How long a start takes").
 - **toft access from a project.** A project can't dispatch toft operations, reach a catalog
   or the keyring, or receive a secret except through a run toft starts.
 - **A plugin or kit inside a project.** Processors run in main or in runtimes only.
@@ -2043,47 +2043,70 @@ after it.
 ### Cleaning up run history *(ticket 99)*
 
 `toft runs gc` deletes old runs for good. Nothing deletes one by itself: only their logs go after
-`keep_log_days`, as before. It takes the runs of its own level, with `--older-than` (90 days unless
-said otherwise), says with `--dry-run` what would go and what stays and why, and asks first.
+`keep_log_days`, as before. It takes the runs of its own level that ended longer ago than
+`--older-than` (90 days unless said otherwise), says with `--dry-run` what would go and what stays and
+why, and asks first.
 
-**Who keeps the id of a run, and what each needs of it.** Everything else that names a run was
-looked up before gc was written:
+**Who keeps the id of a run, and what each needs of it.** `tests/unit/test_runs_kept.py` holds this
+list against the columns of every catalog, by their names, and against a level that has something of
+everything, by the ids that lie in it. So a new module can't be forgotten: its column fails there until
+somebody says what it needs.
 
 | who keeps it | what for | what it needs of the run |
 |---|---|---|
 | run history: `parent_run_id`, `handed_by` | the tree of a call, and a cursor that a query handed over | a tree goes whole or stays whole |
-| run history: a `MODULE.undo`'s `run_id` | "last moved" leaves out what was undone | it stays as long as the run that it undid |
+| run history: a `MODULE.undo`'s `run_id` | "last moved" leaves out what was undone | the two go or stay together |
 | run history: `preset` | when a preset ran last | the preset's last run |
-| run history: `rerun_of` | "again" on a run's page | nothing: who follows it reads `RUN_NOT_FOUND` |
-| run history: `touched` | who changed an artifact last, a promote's copies, how far an initiative moved | the last run of each operation that changed the artifact, but for one that was undone |
-| run history: a run's operation | `backup.doctor` (was this level ever backed up), a run's usual time | the last run of each operation, and the last that ended well |
+| run history: `rerun_of` | "again" on a run's page | nothing: who follows it reads `RUN_NOT_FOUND`, and why |
+| run history: `touched` | what changed an artifact last, a promote's copies, how far an initiative moved | the last run of each operation that changed the artifact, but for one that was undone. One that says it changed nothing (`changed: 0`) stands for none before it |
+| run history: a run's operation | `backup.doctor` (was this level ever backed up) | the last run of each operation, and the last that ended well |
 | `artifacts`: a link to `run:ID` | runs that the owner linked: an initiative's, a captured thought's | the run, as long as the link is there |
 | `artifacts`: a draft's `run_id` | whether the save of what was typed went well | the run, as long as the draft is there |
-| `inbox`: `changes`, with the runs of their steps | a capture or a sorting that was ended halfway | the run and its children, as long as the row is there |
-| `pipeline`: its index of runs | each pipeline's runs, with their steps and writes | each pipeline's last run; of the others the index says enough by itself |
+| `pipeline`: its index of runs | each pipeline's runs, with their steps and writes | each pipeline's last run, and one whose end the index was not told; of the others the index says enough by itself |
 | `query`: none, it asks `runs.latest` | when each query ran last, and how | each query's last run |
 | `vault`: none, it asks `runs.latest` | how each profile's last test went | that test |
-| `dataset`: the commits in a table's own log | which run wrote each version | each table's last write and last check; an older version keeps its time and operation |
+| `dataset`: the commits in a table's own log | which run wrote each version | each table's last write, and its last check by its contract; an older version keeps its time and operation |
+| `day`: none, it asks `runs.failures` | Today's failures, after a time away as far back as that | those that the owner has not seen, and the run that went well since |
 | `storage`: `project_results`, `project_outdated` | a project's last results | those runs |
-| `sessions`: `jobs` | a job that nobody has told the end of yet | nothing more: its run has no end yet, so it stays |
-| `day`: `seen`, `weeks`, `ticks`; `docs`, `work`, `schedule`, `artifacts`, the settings of a tenant: `changes`; `docs`, `work`, `schedule`: `begun` | undo, and what a kill left | nothing: the id is only a key there, and an undo ends after an hour |
-| `console`, in memory | undo in a page | nothing after an hour |
+| `sessions`: `jobs` | a job that nobody was told the end of | nothing more: its run has no end yet, so it stays |
+| `day`: `seen` | the failures that need not show again | nothing: one that is gone does not |
+| `schedule`: an entry's `edit` | whether another change came between | nothing: it is only compared |
+| `docs`: `starts`, `carried`, `question_ticks`; `schedule`, `work`: `begun` | what a kill left half done, and which lines came from where | nothing: the id is only a key there |
+| `artifacts`, `day`, `docs`, `inbox`, `schedule`, `work`, a tenant's settings, the console's memory: what a change replaced | undo | nothing: an undo ends after an hour, and gc takes no run of the last one |
+
+**No level keeps the id of another one's run**, so gc asks its own level alone. A tenant changes nothing
+of personal's, so none of personal's catalogs can name a run of the tenant's. What the tenant reads of
+personal's is a run in its own history. A link to a run is looked up in the level's own history, and
+`personal:run:ID` is refused. A promote makes its copy through personal's own operations, whose run is in
+personal's history and has no parent. A tenant's initiative that holds one of personal's things asks
+personal's history what moved it last, and that run stays, as the last that changed the thing. Global
+keeps nothing.
 
 **The approaches.**
 - A: gc has the whole list and looks into each module's catalog. It would import them, which no module
   may do.
 - B: each module that needs runs says which, in a hidden `<module>.needs_runs`, found by its name as
   a doctor is; run history knows only its own reasons. *(call)* **Chosen.** A plugin of the future says
-  it in a few lines (`toft.dispatch.runlog.NeedsRuns`).
+  it in a few lines (`toft.dispatch.needed_runs.NeedsRuns`).
 - C: gc keeps every row and empties its params and result. It loses as much, as nobody can tell any more
   what a run did, and saves only half of the room.
 
-**What always stays.** A tree of runs goes only when all of it began and ended before the moment that is
-asked for, and when none of these holds for any run in it:
+**What always stays.** A tree of runs goes only when all of it ended before the moment that is asked
+for, and when none of these holds for any run in it:
 - it has no end yet. It may go on, or its process was killed: `runs.doctor` tells the two apart;
-- it is one of the last runs that the table names, or a module needs it. A module that can't say (its
-  catalog is damaged, or a newer toft wrote it) ends gc with that error, and nothing goes;
-- it undid a run that stays.
+- it is one of the last runs that the table names, or a module needs it.
+
+**When it can't be known, nothing goes.** A module that can't say what it needs (its catalog is damaged,
+or a newer toft wrote it) ends gc with its error. So does a catalog in the level whose module is not here
+(`RUNS_NEEDED_UNKNOWN`): a plugin that was taken out can't be asked, and needs its runs when it comes
+back. *(call)* The other way was to keep every run of that plugin's own operations and go on. But a plugin
+that is not toft's own may need another module's runs, and nobody could say so. Who is done with a plugin
+moves its catalog away, which the hint says.
+
+**Between the question and the delete.** The modules are asked again right before each part is deleted,
+so what was linked while gc works stays. What is left are the few hundredths of a second from a module's
+answer to the end of that part. Who links an old run just then finds it `missing` on the initiative's
+page, and `RUN_NOT_FOUND` under the link, with the word that gc deleted it.
 
 `--older-than` takes no less than an hour, as an undo still uses the runs of the last one.
 
@@ -2105,13 +2128,13 @@ The incremental way needs a `VACUUM` once for every catalog that is there alread
 all pages from then on. *(call)* So gc runs a `VACUUM`, only when a fifth of the file or more is free and
 at least 1 MB, and only when 128 MB or less stay: a write waits 5 s for a lock, and history of 1 GB
 would hold it longer. It is done in memory, so that no copy of the history lies in the computer's temp
-folder. When something else has the catalog, or more stays, a warning says that the file keeps its size.
+folder. When something else has the catalog, or more stays, the warning `HISTORY_KEEPS_SIZE` says so.
 Run history is the one catalog that may be vacuumed: nothing refers to its rows by their number, as the
 search indexes of `artifacts` and `docs` do.
 
-**What is said afterwards.** `runs.latest` told since when history was looked at, so that a page doesn't
-say "never" of a query that ran before. After a gc that is the moment up to which it deleted. And
-`RUN_NOT_FOUND` says so of a run from before it.
+`toft runs gc` itself, over that history in a level that has nothing else, three times: `--dry-run` 1.8 s
+(at worst 1.8), the clean-up of 75,345 runs 13.5 s (14.4), of which some 10 s go into asking the modules
+again before each of its 151 parts. Another program's write waited 270 ms at most.
 
 ## Runtimes
 
@@ -11719,6 +11742,62 @@ The owner's decisions are marked *(owner)* where they apply; the hard-to-reverse
   console and its 34 screens; the knowledge base, design space and work tracking; the
   catalogs; what is not in v1; and the build order. Each is marked *(owner)* in its section.
 
+## How long a start takes *(measured in ticket 99)*
+
+Each program was started seven times after a first one that does not count, on a home with a tenant and
+a SQLite table and a CSV file of 1,000 rows each. The middle of the seven, and the worst in brackets,
+in milliseconds. The old code is main at 3807b5d0d.
+
+The owner's computer (Windows 11, Ryzen 7 6800H, 16 threads, Defender on), with nothing else running:
+
+| | before | after |
+|---|---|---|
+| `toft --version` | 3,622 (3,827) | 327 (387) |
+| `toft runs list`, which starts no worker | 3,627 (3,803) | not measured again |
+| `toft db fetch_all SQL` | 5,763 (5,944) | 4,180 (4,238) |
+| `toft files fetch_all SMALL.csv` | 5,812 (5,922) | 4,606 (4,654) |
+| in an open session: `db.fetch_all` | 1,975 (2,021) | 1,073 (1,156) |
+| in an open session: `files.fetch_all` | 2,059 (2,231) | 1,392 (1,443) |
+| in an open session: `runs.list` | 48 (49) | 45 (54) |
+| import toft and open a session | 2,941 | 2,566 |
+| `toft console` until its first page is read | 3,185 (3,336) | not measured again |
+
+CI's runners, both codes in turns on the same runner, each twice; the second turn is shown:
+
+| | Ubuntu, before | after | Windows, before | after | macOS, before | after |
+|---|---|---|---|---|---|---|
+| `toft --version` | 1,211 | 55 | 1,991 | 117 | 1,722 | 87 |
+| `toft runs list` | 1,227 | 1,236 | 2,023 | 1,912 | 1,476 | 1,372 |
+| `toft db fetch_all SQL` | 1,935 | 1,595 | 3,100 | 2,437 | 2,252 | 1,779 |
+| `toft files fetch_all SMALL.csv` | 1,964 | 1,759 | 3,304 | 2,786 | 2,235 | 1,969 |
+| in an open session: `db.fetch_all` | 650 | 327 | 1,105 | 525 | 700 | 463 |
+| in an open session: `files.fetch_all` | 678 | 477 | 1,197 | 827 | 806 | 603 |
+| `toft console` until its first page is read | 1,184 | 1,187 | 1,910 | 1,890 | 1,276 | 1,052 |
+
+**What made the difference.** A worker imported all of toft's own modules, which took more than half of
+a short call. It now imports those that its ticket names, and `toft --version` imports none. What is
+left of a call in an open session on the owner's computer (992 ms with a clock at each step): the worker
+from its ticket to its result 737, of which about 100 are Python's own start; choosing and holding the
+runtime 41; writing the job down 35; starting the process 31; the call's temp scope 44; the plan 20; the
+job's end 14. Of the start of the CLI, 1,235 ms go into importing the plugins, 784 into toft's own modules
+and 431 into its core.
+
+**No warm worker pool** *(call)*. A worker that waits with everything imported would save 0.6 to 0.7 s of a
+call on the owner's computer, by the steps above; no pool was built to see. That is about two minutes on
+a day with 200 such calls. Against that:
+- each waiting worker holds 32 MB of memory, and 42 to 47 MB with pyarrow and a driver's plugin in it,
+  and there would be one or more for each runtime;
+- a worker runs one ticket and ends. That is why no call finds what another one left: a changed
+  setting of a library, an open connection, a password in memory. A pool would have to give that up, or
+  start as many processes as now, only earlier;
+- a runtime that is changed, reset or removed while a worker waits in it is a new case for each lock
+  that keeps a runtime from changing under a call;
+- a waiting worker is left over when its kernel is killed, and somebody has to end it.
+
+What could still be had without one: importing the CLI's plugins only when a command names them, which
+would save up to 1.2 s of each command in a terminal and nothing of a session's calls. It needs each
+plugin's list of operations without its import, and was left.
+
 ## Left to the builder
 
 - Exact `Params` field names beyond those named here. For ported operations, follow the old
@@ -11730,9 +11809,6 @@ The owner's decisions are marked *(owner)* where they apply; the hard-to-reverse
   test.
 - How much of each module's earlier code and tests is reused as a starting point.
 - Which operations of each plugin run in main, following the rule under "What runs where".
-- Whether a warm worker pool is worth it: measure start-up time first (a cold `db.fetch_all`
-  with pyarrow and the driver imported, and a `files.fetch_all` of a small CSV) and keep the
-  numbers.
 - How `dataset.fetch_*(sql=...)` builds its views over many lakes: as on main.
 - File formats and format options beyond those named.
 - The order in which kits get the interface (the most used first).
@@ -11747,6 +11823,8 @@ The owner's decisions are marked *(owner)* where they apply; the hard-to-reverse
 - The `docs` catalog's layout (versions, the FTS5 index), and the idle time that cuts a version.
 
 Decided during the build (these were left to the builder, and are now settled):
+- **Whether a warm worker pool is worth it:** no. The numbers and the reasons are under "How long a
+  start takes".
 - **The names of the hidden count operations behind the global view:** `<module>.tally` (see "The
   global view").
 - **Whether to rename `StorageConfig.max_unpack_bytes`:** it is `max_copy_bytes` (see

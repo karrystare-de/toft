@@ -443,6 +443,11 @@ class StorageCatalog(Catalog):
             for row in self.query(sql)
         }
 
+    def runs_named(self) -> list[str]:
+        """The runs that gave the results the projects show, by their ids."""
+        sql = "SELECT run_id FROM project_results UNION SELECT run_id FROM project_outdated"
+        return [row["run_id"] for row in self.query(sql)]
+
     def every_debug_port(self) -> dict[str, int]:
         """`debug_port` of every project that has one, by its scope's id."""
         found = self.query("SELECT scope_id, port FROM project_ports")

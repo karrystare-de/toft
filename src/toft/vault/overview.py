@@ -36,12 +36,14 @@ from toft.dispatch import (
     Whereabouts,
     WhereaboutsParams,
 )
+from toft.dispatch.needed_runs import NeedsRuns
 from toft.dispatch.profiles import NAMES_NOT_TOLD, NAMES_PROFILE
 from toft.vault.catalog import ProfileRow, VaultCatalog
 from toft.vault.handlers import NameParams, NoParams, VaultHandler
 from toft.vault.profiles import check_settings, merged
 
 TEST = "vault.test"
+LAST_TESTS = {"operations": [TEST], "key": "name", "param": "name"}  # of `runs.latest`
 LOST = "SECRET_UNAVAILABLE"  # what a call is refused with when the keyring has no entry
 
 
@@ -171,7 +173,7 @@ def _moment(text: str) -> datetime:
 def _last_tests(context: HandlerContext) -> dict[str, LastTest] | None:
     """The newest test of each profile, by its name in lower case; a failed one is found by its
     param, as it kept no report. None when the history can't be read: a page has its other facts."""
-    found = context.read("runs.latest", check=False, operations=[TEST], key="name", param="name")
+    found = context.read("runs.latest", check=False, **LAST_TESTS)
     if not found.ok:
         return None
     newest: dict[str, LastTest] = {}
@@ -187,6 +189,16 @@ def _last_tests(context: HandlerContext) -> dict[str, LastTest] | None:
         if name not in newest or _moment(newest[name].started_at) < _moment(test.started_at):
             newest[name] = test
     return newest
+
+
+class NeedsRunsOfTests(NeedsRuns):
+    """Tell the last test of each profile, which its page shows."""
+
+    name = "vault.needs_runs"
+    module = "vault"
+
+    def needed(self) -> list[str]:
+        return self.last_runs(**LAST_TESTS)
 
 
 class NamedBy(_PageRead):
@@ -293,4 +305,6 @@ class WhereIs(_PageRead):
         return Outcome(report={"id": id_, **at.report()})
 
 
-HANDLERS: tuple[type[Handler], ...] = (Overview, NamedBy, Forms, CheckSettings, WhereIs)
+HANDLERS: tuple[type[Handler], ...] = (
+    Overview, NamedBy, NeedsRunsOfTests, Forms, CheckSettings, WhereIs,
+)  # fmt: skip

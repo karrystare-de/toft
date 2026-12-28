@@ -20,6 +20,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, with why it can't run if so. |
 | `pipeline.named` | main | S0 | Say what a pipeline's document names, and write it with a level's own names (hidden). |
 | `pipeline.names_profile` | main | S0 | Tell the pipelines whose latest revision connects with a vault profile. |
+| `pipeline.needs_runs` | main | S0 | Tell each pipeline's last run, which its page leads to. |
 | `pipeline.new` | main | S1 | Make the notebook of a new pipeline: its source, a place for steps, a rule and a table. |
 | `pipeline.new_look` | main | S0 | Say what `pipeline.new` would refuse of some answers, and what is known of them. |
 | `pipeline.overview` | main | S0 | Tell of each pipeline what a page that lists them shows. |
