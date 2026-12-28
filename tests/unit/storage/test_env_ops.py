@@ -19,7 +19,6 @@ import sys
 import time
 import tomllib
 import venv
-from collections import deque
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -161,7 +160,7 @@ class FakeUv:
         self.hooks: dict[str, Callable[[Call], None]] = {}
 
     def __call__(
-        self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None, quiet=False
+        self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None, show=None
     ) -> int:
         if self.real is not None and str(argv[0]) != self.exe:
             return self.real(argv, cwd=cwd, env=env, hide=hide, tail=tail, stdout=stdout)
@@ -175,8 +174,7 @@ class FakeUv:
         scrubber = Scrubber(hide)  # as spawn shows a line
         for raw in said.splitlines(keepends=True):
             line = scrubber.scrub(raw)
-            if not quiet:
-                sys.stderr.write(line)
+            (show or sys.stderr.write)(line)
             if tail is not None:
                 tail.append(line)
         return code
@@ -840,11 +838,11 @@ def test_a_first_download_shows_no_error_of_the_try_from_the_store(d, uv, capsys
     assert "Request failed after 3 retries" in capsys.readouterr().err  # the index's words are
 
 
-def test_a_quiet_program_is_heard_and_not_shown(tmp_path, capsys):
-    said: deque[str] = deque()
+def test_who_asks_for_a_program_s_words_has_them_and_not_the_terminal(tmp_path, capsys):
+    said: list[str] = []
     argv = [sys.executable, "-c", "import sys; print('one'); print('two', file=sys.stderr)"]
     env = dict(os.environ)
-    assert projects.spawn(argv, cwd=tmp_path, env=env, tail=said, quiet=True) == 0
+    assert projects.spawn(argv, cwd=tmp_path, env=env, show=said.append) == 0
     assert sorted(line.strip() for line in said) == ["one", "two"]
     assert capsys.readouterr().err == ""
     projects.spawn(argv, cwd=tmp_path, env=env)

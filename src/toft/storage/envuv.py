@@ -84,11 +84,10 @@ class _Exited(Exception):
 
 class _Kept:
     """The runner `run_uv` starts uv with, keeping the end of what uv said (`text`), which
-    tells what a failure means; a path too long to start it is PATH_TOO_LONG. `quiet`: what uv
-    says is kept alone, and not shown."""
+    tells what a failure means; a path too long to start it is PATH_TOO_LONG."""
 
-    def __init__(self, runner: uv.Runner, quiet: bool = False) -> None:
-        self.runner, self.quiet = runner, quiet
+    def __init__(self, runner: uv.Runner, show: uv.Show | None = None) -> None:
+        self.runner, self.show = runner, show
         self.text = ""
 
     def spawn_in(
@@ -100,12 +99,11 @@ class _Kept:
         tail: deque[str] | None = None,
         stdout: IO[bytes] | None = None,
         keeps: str | None = None,
-        quiet: bool = False,
+        show: uv.Show | None = None,
     ) -> int:
-        quiet = quiet or self.quiet
         try:
             code = self.runner.spawn_in(
-                root, argv, env, tail=tail, stdout=stdout, keeps=keeps, quiet=quiet
+                root, argv, env, tail=tail, stdout=stdout, keeps=keeps, show=self.show
             )
         except OSError as exc:
             if path_too_long(exc):
@@ -157,7 +155,7 @@ class EnvUv:
         project = self.project
         if pip:
             project = replace(project, env={**project.env, **pip_variables(project.env, index)})
-        kept = _Kept(self.runner, quiet)
+        kept = _Kept(self.runner, (lambda _: None) if quiet else None)
         try:
             code = uv.run_uv(kept, project, list(words), _Exited, index=index, cwd=cwd)
         except _Exited as exc:  # uv names files by their whole path: no user's name in it

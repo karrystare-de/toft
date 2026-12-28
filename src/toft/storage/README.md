@@ -852,9 +852,11 @@ Promote takes a project to personal as text, without its git history. Two parts 
 folder and venv; the words after the task are passed on. toft first runs its own sync,
 `uv sync --python VERSION --project ROOT`, with the version from the project's
 `.python-version` (`3.12` or `3.12.4`; anything else, or no file, is `BAD_PROJECT`), then
-`uv run --no-sync --project ROOT -- COMMAND`. While `pyproject.toml`, `uv.lock` and `.python-version`
-are as the venv was made from them, what uv says of that sync isn't shown: the task's own output
-comes first. A sync that fails is `SYNC_FAILED`, shown with uv's last words, and no task runs.
+`uv run --no-sync --project ROOT -- COMMAND`. A sync that changes nothing isn't shown, though uv says
+some sixteen lines of it (it takes the project itself out and puts it in again): the task's own output
+comes first. As soon as it does anything else, all of uv's words are shown, as they come: a package
+that goes in or out, a new `uv.lock`, a warning. A sync that fails is `SYNC_FAILED`, below all that uv
+said, and no task runs.
 `lint` (S0), `format` (S1; `--check` is passed to the task) and `test` (S0) run their tasks
 the same way: `toft storage test SCOPE -- -k name`. Every word after `--` goes to the task,
 options too, and toft's own flags work anywhere before it:

@@ -14,6 +14,7 @@ import venv
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -55,7 +56,9 @@ class Recorder:
     sync_exit_code: int = 0
     output: tuple[str, ...] = ()  # the lines every other call shows
 
-    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None) -> int:
+    def __call__(
+        self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None, show=None
+    ) -> int:
         keeps = waits_for.keywords["keeps"]  # of `HandlerContext.waits_for`
         self.calls.append(Spawned(list(argv), Path(cwd), dict(env), tuple(hide), keeps))
         if argv[1] in SYNC_STEPS:
@@ -255,40 +258,103 @@ def test_a_sync_that_fails_is_sync_failed_and_runs_no_task(d, project, spawned):
     assert "code 2" in e.message and "above" in e.hint
 
 
-def test_uv_says_nothing_before_a_task_while_nothing_changed(d, project, monkeypatch, capsys):
-    """A sync takes the project itself out and in again, sixteen lines before each test run. What
-    changes a venv is told, and so is a sync that somebody asked for, and one that fails."""
-    real_spawn, code = projects.spawn, [0]
+HERE = "(from file:///D:/work/fx)"
+# uv 0.13's own words before a task, when nothing changed: by the step of toft's sync
+WORDS = {
+    "packages": f"""\
+Resolved 40 packages in 1ms
+Uninstalled 1 package in 3ms
+ - fx==0.1.0 {HERE}
+""",
+    "backend": """\
+Resolved 7 packages in 8ms
+Installed 2 packages in 53ms
+ + hatchling==1.33.0
+ + pathspec==1.1.1
+""",
+    "itself": f"""\
+   Building fx @ file:///D:/work/fx
+      Built fx @ file:///D:/work/fx
+Prepared 1 package without build isolation in 709ms
+Uninstalled 2 packages in 70ms
+Installed 1 package in 12ms
+ + fx==0.1.0 {HERE}
+ - hatchling==1.33.0
+ - pathspec==1.1.1
+""",
+}
+
+
+@pytest.fixture
+def uv_says(monkeypatch, project) -> dict[str, Any]:
+    """uv that says WORDS, or what a test puts there; `failing` is the step that fails, and `lock`
+    is written by the first one."""
+    real_spawn, says = projects.spawn, {**WORDS, "failing": None, "lock": None}
 
     def uv(argv, *, cwd, env, **kwargs):
-        say = f"print('uv {argv[1]}'); raise SystemExit({code[0]})"
-        return real_spawn([sys.executable, "-c", say], cwd=cwd, env=env, **kwargs)
-
-    def told(operation: str) -> list[str]:
-        capsys.readouterr()
-        result = d.dispatch(operation, scope="p")
-        assert result.ok != bool(code[0])
-        return [
-            line.split()[1] for line in capsys.readouterr().err.splitlines() if line[:3] == "uv "
-        ]
+        own = "--no-build-isolation" in argv
+        step = {"sync": "itself" if own else "packages", "pip": "backend"}.get(argv[1], "task")
+        if step == "packages" and says["lock"]:
+            (project / "uv.lock").write_text(says["lock"], "utf-8")
+        said = says.get(step, "the task's own words\n")
+        code = (
+            f"import sys; print({said!r}, end=''); sys.exit({2 if step == says['failing'] else 0})"
+        )
+        return real_spawn([sys.executable, "-c", code], cwd=cwd, env=env, **kwargs)
 
     monkeypatch.setattr(projects, "spawn", uv)
-    venv = project / ".venv"
-    packages = venv / ("Lib" if sys.platform == "win32" else "lib/python3.12") / "site-packages"
-    assert told("storage.test") == ["sync", "pip", "sync", "run"]  # there is no venv yet
-    packages.mkdir(parents=True)
-    for name in ("pyproject.toml", "uv.lock", ".python-version"):
-        (project / name).touch()
-        os.utime(project / name, (1_000, 1_000))
-    os.utime(packages, (2_000, 2_000))
-    assert told("storage.test") == ["run"]
-    assert told("storage.sync") == ["sync", "pip", "sync"]
-    for name in ("pyproject.toml", "uv.lock", ".python-version"):
-        os.utime(project / name, (3_000, 3_000))
-        assert told("storage.test") == ["sync", "pip", "sync", "run"], name
-        os.utime(project / name, (1_000, 1_000))
-    code[0] = 2
-    assert told("storage.test") == ["sync"]  # what went wrong is shown
+    return says
+
+
+def words_before(d, capsys, operation: str = "storage.test") -> str:
+    """What is shown of a sync, before the task's own words."""
+    capsys.readouterr()
+    d.dispatch(operation, scope="p")
+    return capsys.readouterr().err.partition("the task's own words")[0]
+
+
+def test_a_sync_that_changes_nothing_is_not_shown(d, uv_says, capsys):
+    """uv says sixteen lines of it before each run of a task. Who asks for a sync is told."""
+    assert words_before(d, capsys) == ""
+    assert words_before(d, capsys, "storage.sync") == "".join(WORDS.values())
+    # what builds the project may stand in for a package of its own for a while
+    uv_says["backend"] += " - packaging==24.0\n + packaging==26.1\n"
+    uv_says["itself"] += " - packaging==26.1\n + packaging==24.0\n"
+    assert words_before(d, capsys) == ""
+
+
+@pytest.mark.parametrize(
+    ("step", "was", "now"),
+    [
+        # half a venv, as a sync that was killed leaves it, or a member's new dependency
+        ("packages", " - fx", " + pytest==9.1.0\n - fx"),
+        ("packages", " - fx", " - six==1.17.0\n - fx"),
+        ("packages", "Resolved", "Using CPython 3.12.10\nCreating virtual environment\nResolved"),
+        ("packages", "Resolved", "warning: Failed to hardlink files\nResolved"),
+        ("packages", " - fx", f" - parts==0.1.0 {HERE}\n - fx"),  # a member that is gone
+        ("itself", " + fx", f" + parts==0.1.0 {HERE}\n + fx"),  # ... or new
+        ("itself", " + fx==0.1.0", " + fx==0.2.0"),
+        ("itself", " - pathspec==1.1.1\n", ""),
+    ],
+)
+def test_a_sync_that_changes_something_is_shown_whole(d, uv_says, capsys, step, was, now):
+    uv_says[step] = uv_says[step].replace(was, now, 1)
+    assert words_before(d, capsys) == "".join(uv_says[step] for step in WORDS)
+
+
+def test_a_sync_that_writes_another_lock_is_shown(d, uv_says, capsys):
+    uv_says["lock"] = "version = 1\n"
+    assert words_before(d, capsys) == "".join(WORDS.values())
+    assert words_before(d, capsys) == ""
+
+
+@pytest.mark.parametrize("failing", WORDS)
+def test_a_sync_that_fails_is_shown_from_its_first_line(d, uv_says, capsys, failing):
+    """The error says that uv's full output is above."""
+    uv_says["failing"] = failing
+    uv_says[failing] += "".join(f"  note {n}\n" for n in range(60)) + "error: no such package\n"
+    until = [*WORDS][: [*WORDS].index(failing) + 1]
+    assert words_before(d, capsys) == "".join(uv_says[step] for step in until)
 
 
 INDEX = {

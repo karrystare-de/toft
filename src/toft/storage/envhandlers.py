@@ -17,7 +17,7 @@ from toft.core.checkout import split_feature
 from toft.core.packages import plain_packages
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
-from toft.storage import envgc, envs, projects, scopes
+from toft.storage import envgc, envs, projects, scopes, uv
 from toft.storage.base import StorageHandler
 from toft.storage.catalog import read_catalog
 from toft.storage.writing import invalid_params
@@ -211,11 +211,11 @@ class EnvHandler[P: Params](StorageHandler):
         tail: deque[str] | None = None,
         stdout: IO[bytes] | None = None,
         keeps: str | None = None,
-        quiet: bool = False,
+        show: uv.Show | None = None,
     ) -> int:
         keeps = keeps or self._goes_on
         return projects.spawn_hiding(
-            self.context, root, argv, env, tail=tail, stdout=stdout, keeps=keeps, quiet=quiet
+            self.context, root, argv, env, tail=tail, stdout=stdout, keeps=keeps, show=show
         )
 
 

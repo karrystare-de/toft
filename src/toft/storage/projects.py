@@ -442,7 +442,7 @@ def spawn(
     waits_for: Callable[
         [Callable[[], None]], contextlib.AbstractContextManager[None]
     ] = contextlib.nullcontext,
-    quiet: bool = False,
+    show: uv.Show | None = None,
 ) -> int:
     """Run `argv` (a list, never a shell string) in `cwd` with exactly `env`, and give its
     exit code. Its output, stdout and stderr together, is copied to toft's stderr line by
@@ -451,10 +451,10 @@ def spawn(
     through core's `Scrubber` first: every text in `hide` (in its encoded forms too) and
     whatever looks like a secret is replaced. `tail` keeps the last lines shown, for an
     error to quote; with `stdout` (a file), the program's stdout goes there instead, as data
-    for toft to read, and only its stderr is shown. With `quiet` nothing is, and `tail` alone has
-    it: a try whose failure is no error to the reader. `waits_for`: told how to end the program
-    while it runs (`HandlerContext.waits_for`). Ctrl-C ends it too, with what it started."""
-    scrubber, program = Scrubber(hide), procs.Together()
+    for toft to read, and only its stderr is shown. `show` has each line in the terminal's place,
+    to show it or not. `waits_for`: told how to end the program while it runs
+    (`HandlerContext.waits_for`). Ctrl-C ends it too, with what it started."""
+    scrubber, program, say = Scrubber(hide), procs.Together(), show or sys.stderr.write
     with waits_for(program.end):
         try:
             process = program.start(
@@ -477,8 +477,7 @@ def spawn(
             try:
                 for raw in shown:
                     line = scrubber.scrub(raw)
-                    if not quiet:
-                        sys.stderr.write(line)
+                    say(line)
                     if tail is not None:
                         tail.append(line)
             except BaseException:
@@ -497,7 +496,7 @@ def spawn_hiding(
     stdout: IO[bytes] | None = None,
     secrets: Sequence[str] = (),
     keeps: str | None = None,
-    quiet: bool = False,
+    show: uv.Show | None = None,
 ) -> int:
     """`spawn` for a handler's call: its output hides the values of the index and proxy
     variables in `env` and the `secrets` it was given, and so do the call's log and run
@@ -508,7 +507,7 @@ def spawn_hiding(
         context.mark_secret(text)
     waits_for = functools.partial(context.waits_for, keeps=keeps)
     given: dict[str, Any] = {"tail": tail, "stdout": stdout, "waits_for": waits_for}
-    return spawn(argv, cwd=cwd, env=env, hide=hide, **given, **({"quiet": True} if quiet else {}))
+    return spawn(argv, cwd=cwd, env=env, hide=hide, **given, **({"show": show} if show else {}))
 
 
 def git_variables(tenant: TenantContext, row: ScopeRow, root: Path) -> dict[str, str]:
@@ -1229,12 +1228,12 @@ class ProjectHandler(StorageHandler):
         stdout: IO[bytes] | None = None,
         secrets: Sequence[str] = (),
         keeps: str | None = None,
-        quiet: bool = False,
+        show: uv.Show | None = None,
     ) -> int:
         """Run `argv` in the project's folder `root` with exactly `env` (`spawn_hiding`),
         hiding the `secrets` it was given too. `keeps`: why it can't be cancelled."""
         given: dict[str, Any] = {"tail": tail, "stdout": stdout, "secrets": secrets}
-        return spawn_hiding(self.context, root, argv, env, **given, keeps=keeps, quiet=quiet)
+        return spawn_hiding(self.context, root, argv, env, **given, keeps=keeps, show=show)
 
     def approved_secrets(self, row: ScopeRow, settings: Settings) -> dict[str, str]:
         """What project `row` asks for under `[tool.toft.secrets]` (variable prefix -> vault
@@ -1320,7 +1319,7 @@ class ProjectHandler(StorageHandler):
         # before a sync
         secrets = self.secret_variables(wanted)
         project = self.prepare(row, scopes.checked_folder(self.tenant, row.name))
-        uv.sync(self, project, quiet=uv.is_settled(project))
+        uv.sync(self, project, quiet=True)
         env = {**project.env, **settings.env, **secrets}
         return ReadyTask(command, project, env, hidden_secrets(secrets, wanted))
 
