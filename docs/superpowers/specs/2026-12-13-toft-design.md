@@ -2040,6 +2040,79 @@ after it.
   links the table to itself before it ends, which Ctrl-C waits for (`unbroken`) *(ticket 85)*.
 - A pipeline's dry run is labelled `dry_run` and never counted as a real run (see "Execution").
 
+### Cleaning up run history *(ticket 99)*
+
+`toft runs gc` deletes old runs for good. Nothing deletes one by itself: only their logs go after
+`keep_log_days`, as before. It takes the runs of its own level, with `--older-than` (90 days unless
+said otherwise), says with `--dry-run` what would go and what stays and why, and asks first.
+
+**Who keeps the id of a run, and what each needs of it.** Everything else that names a run was
+looked up before gc was written:
+
+| who keeps it | what for | what it needs of the run |
+|---|---|---|
+| run history: `parent_run_id`, `handed_by` | the tree of a call, and a cursor that a query handed over | a tree goes whole or stays whole |
+| run history: a `MODULE.undo`'s `run_id` | "last moved" leaves out what was undone | it stays as long as the run that it undid |
+| run history: `preset` | when a preset ran last | the preset's last run |
+| run history: `rerun_of` | "again" on a run's page | nothing: who follows it reads `RUN_NOT_FOUND` |
+| run history: `touched` | who changed an artifact last, a promote's copies, how far an initiative moved | the last run of each operation that changed the artifact, but for one that was undone |
+| run history: a run's operation | `backup.doctor` (was this level ever backed up), a run's usual time | the last run of each operation, and the last that ended well |
+| `artifacts`: a link to `run:ID` | runs that the owner linked: an initiative's, a captured thought's | the run, as long as the link is there |
+| `artifacts`: a draft's `run_id` | whether the save of what was typed went well | the run, as long as the draft is there |
+| `inbox`: `changes`, with the runs of their steps | a capture or a sorting that was ended halfway | the run and its children, as long as the row is there |
+| `pipeline`: its index of runs | each pipeline's runs, with their steps and writes | each pipeline's last run; of the others the index says enough by itself |
+| `query`: none, it asks `runs.latest` | when each query ran last, and how | each query's last run |
+| `vault`: none, it asks `runs.latest` | how each profile's last test went | that test |
+| `dataset`: the commits in a table's own log | which run wrote each version | each table's last write and last check; an older version keeps its time and operation |
+| `storage`: `project_results`, `project_outdated` | a project's last results | those runs |
+| `sessions`: `jobs` | a job that nobody has told the end of yet | nothing more: its run has no end yet, so it stays |
+| `day`: `seen`, `weeks`, `ticks`; `docs`, `work`, `schedule`, `artifacts`, the settings of a tenant: `changes`; `docs`, `work`, `schedule`: `begun` | undo, and what a kill left | nothing: the id is only a key there, and an undo ends after an hour |
+| `console`, in memory | undo in a page | nothing after an hour |
+
+**The approaches.**
+- A: gc has the whole list and looks into each module's catalog. It would import them, which no module
+  may do.
+- B: each module that needs runs says which, in a hidden `<module>.needs_runs`, found by its name as
+  a doctor is; run history knows only its own reasons. *(call)* **Chosen.** A plugin of the future says
+  it in a few lines (`toft.dispatch.runlog.NeedsRuns`).
+- C: gc keeps every row and empties its params and result. It loses as much, as nobody can tell any more
+  what a run did, and saves only half of the room.
+
+**What always stays.** A tree of runs goes only when all of it began and ended before the moment that is
+asked for, and when none of these holds for any run in it:
+- it has no end yet. It may go on, or its process was killed: `runs.doctor` tells the two apart;
+- it is one of the last runs that the table names, or a module needs it. A module that can't say (its
+  catalog is damaged, or a newer toft wrote it) ends gc with that error, and nothing goes;
+- it undid a run that stays.
+
+`--older-than` takes no less than an hour, as an undo still uses the runs of the last one.
+
+**How it deletes.** In parts of 500 runs, each a transaction of its own with whole trees, their logs and
+their rows in `touched`. So a killed gc leaves whole trees, and the next one goes on. Then it empties
+SQLite's write-ahead log, which held what was deleted. No catalog version is needed for any of it.
+
+**How the file gets smaller.** SQLite uses the room of deleted rows again, but does not give it back.
+For 100,000 made-up runs of a year (112 MB), all but the last 90 days deleted, on the owner's computer:
+
+| | takes | another program's write waits at most |
+|---|---|---|
+| delete in one transaction | 1.6 s | 1,380 ms |
+| delete in parts of 500 | 2.6 s | 460 ms |
+| then `VACUUM`: 112 MB become 30 MB | 0.5 s | 410 ms |
+| then incremental, 500 pages at a time | 0.1 s | 50 ms |
+
+The incremental way needs a `VACUUM` once for every catalog that is there already, and keeps a list of
+all pages from then on. *(call)* So gc runs a `VACUUM`, only when a fifth of the file or more is free and
+at least 1 MB, and only when 128 MB or less stay: a write waits 5 s for a lock, and history of 1 GB
+would hold it longer. It is done in memory, so that no copy of the history lies in the computer's temp
+folder. When something else has the catalog, or more stays, a warning says that the file keeps its size.
+Run history is the one catalog that may be vacuumed: nothing refers to its rows by their number, as the
+search indexes of `artifacts` and `docs` do.
+
+**What is said afterwards.** `runs.latest` told since when history was looked at, so that a page doesn't
+say "never" of a query that ran before. After a gc that is the moment up to which it deleted. And
+`RUN_NOT_FOUND` says so of a run from before it.
+
 ## Runtimes
 
 A runtime-bound call goes: main plans it, storage gives it a temp scope, the runtimes module
