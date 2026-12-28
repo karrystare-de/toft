@@ -55,7 +55,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from toft.contracts import ExecutionResult, Issue, Ticket
+from toft.contracts import ExecutionResult, Issue, Status, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_session
 from toft.dispatch.apply import Progress
@@ -150,13 +150,17 @@ def keep_effects(
     context: HandlerContext, ticket_id: str
 ) -> Callable[[Mapping[int, ExecutionResult]], None]:
     """What keeps what the effects of the job gave, once they are applied (`Progress.keep`)."""
+    left: dict[int, ExecutionResult] = {}  # what could not be kept yet: it goes with the next
 
     def keep(results: Mapping[int, ExecutionResult]) -> None:
-        texts = tuple(json.dumps(result.to_dict(), default=str) for result in results.values())
+        left.update(results)
+        texts = tuple(json.dumps(result.to_dict(), default=str) for result in left.values())
         # not kept, it only matters if this session dies too: never why the job fails
-        context.dispatch(
-            EFFECTS_APPLIED, check=False, ticket_id=ticket_id, place=min(results), results=texts
+        said = context.dispatch(
+            EFFECTS_APPLIED, check=False, ticket_id=ticket_id, place=min(left), results=texts
         )
+        if said.status is Status.SUCCESS:
+            left.clear()
 
     return keep
 

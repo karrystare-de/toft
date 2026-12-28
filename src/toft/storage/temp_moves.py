@@ -40,7 +40,7 @@ class Moves:
         self.on = row is not None and row.moving is not None
         kept = json.loads(row.moving or "{}") if row is not None else {}
         self.kept: dict[str, Any] = kept["files"] if kept.get("way") == self.way else {}
-        noted_to, report = kept.get("each", {}).get(staged.relative, (None, None))
+        noted_to, report = _each(kept).get(staged.relative, (None, None))
         if noted_to == to:
             self.kept = {"": report}
 
@@ -64,11 +64,13 @@ class Moves:
 class Notes:
     """The moves of a part of a job's files, each from its staged file to its place in a scope. All
     of a part are noted before the first is made, those of a session that died in the middle of
-    this one included: none of the part was told yet."""
+    this one included: none of the part was told yet. Those of the part before stay beside them, as
+    what became of it may not be kept yet; not those of all, which would be written again for each
+    part."""
 
     def __init__(self, cat: StorageCatalog | None, tenant: TenantContext) -> None:
         self._cat, self._tenant = cat, tenant
-        self._left: dict[str, dict[str, Any]] = {}  # by temp scope: what was noted before
+        self._left: dict[str, dict[str, Any]] = {}  # by temp scope: the row's notes before
         self._ours: dict[str, dict[str, Any]] = {}  # what this one notes
 
     def moved(self, staged: ScopedPath, to: ScopedPath, where: str) -> dict[str, Any] | None:
@@ -76,9 +78,8 @@ class Notes:
         `where` (`SCOPE:PATH`); None for one that is still to be moved."""
         if staged.scope not in self._left:
             row = None if self._cat is None else self._cat.temp(staged.scope)
-            noted = json.loads(row.moving or "{}") if row is not None else {}
-            self._left[staged.scope] = noted.get("each", {})
-        noted_to, report = self._left[staged.scope].get(staged.relative, (None, None))
+            self._left[staged.scope] = json.loads(row.moving or "{}") if row is not None else {}
+        noted_to, report = _each(self._left[staged.scope]).get(staged.relative, (None, None))
         if noted_to != where or not left_for(staged, to):
             return None
         self.add(staged, where, report)
@@ -88,7 +89,14 @@ class Notes:
         self._ours.setdefault(staged.scope, {})[staged.relative] = (where, dict(report))
 
     def keep(self) -> None:
-        """Keep the notes, in place of any there."""
+        """Keep the notes, in place of any there but the last part's."""
         with StorageCatalog.for_tenant(self._tenant) as cat, cat.transaction():
             for scope, each in self._ours.items():
-                cat.moving(scope, json.dumps({"each": each}))
+                before = self._left[scope].get("each", {})
+                cat.moving(scope, json.dumps({"each": each, "before": before}))
+
+
+def _each(noted: Mapping[str, Any]) -> dict[str, Any]:
+    """The moves that `Notes` noted, by the name of the staged file: of a part and the one before
+    it."""
+    return {**noted.get("before", {}), **noted.get("each", {})}

@@ -29,6 +29,7 @@ import toft_echo
 from toft import testing
 from toft.cli.main import main
 from toft.contracts import ExecutionResult, RuntimeResult, Ticket
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.paths import FILES
 from toft.core.processes import Liveness, liveness
 from toft.core.tenant import TenantContext, toft_home
@@ -863,6 +864,49 @@ def dying_before(name: str) -> Iterator[None]:
     with pytest.MonkeyPatch.context() as patched:
         ends_at(patched, name, Died)
         yield
+
+
+@contextlib.contextmanager
+def not_kept_once() -> Iterator[None]:
+    """What the job's first writes gave can't be kept: another program holds the catalog."""
+    real, refused = SessionsCatalog.keep_effects, []
+
+    def keep(self: SessionsCatalog, *given: Any) -> None:
+        if not refused:
+            refused.append(given)
+            raise HandlerError(ErrorCategory.CONFLICT, "CATALOG_BUSY", "held")
+        real(self, *given)
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(SessionsCatalog, "keep_effects", keep)
+        yield
+
+
+@pytest.mark.parametrize("size", [100, 25], ids=["parts of two files", "parts of 25 bytes"])
+@pytest.mark.parametrize("last", ["2.csv", "3.csv", "4.csv", "5.csv"])
+def test_files_whose_end_was_not_kept_are_found_when_the_kernel_dies_too(
+    box, monkeypatch, last, size
+):
+    """Both at once: history of the first part is lost, and the kernel is killed in a later one."""
+    monkeypatch.setattr(apply, "PART", 2 if size == 100 else 100)
+    monkeypatch.setattr(apply, "PART_BYTES", size)
+    whole = {f"{n}.csv": f"{n}" * 10 for n in range(6)}
+    remote = next(m for m in box._specs if m.name == "remote")
+    remote.handlers[0].box.files = {name: text.encode() for name, text in whole.items()}
+
+    @contextlib.contextmanager
+    def dies() -> Iterator[None]:
+        with not_kept_once(), dying_before(last):
+            yield
+
+    run_id = killed_as_it_applied(box, dies, "remote.download", name="*.csv", to_scope="raw")
+    assert files() == {name: text for name, text in whole.items() if name < last}
+    (collected,) = finish_left_jobs(box)
+    assert (collected["status"], codes(shown(box, run_id))) == ("success", [])
+    assert [(row["to_name"], row["action"]) for row in collected["files"]] == [
+        (name, "written") for name in whole
+    ]
+    assert files() == whole
 
 
 def test_a_job_that_ends_each_session_that_finishes_it_is_given_up(box, monkeypatch):

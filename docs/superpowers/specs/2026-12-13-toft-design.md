@@ -1602,7 +1602,9 @@ writes one. Main calls it as it applies the effects of a job; it is hidden, and 
 - **Killed in the middle of a part.** Before the first file is moved, the moves of all of them are noted
   on the temp scope's row, with what the report says of each: one write to the catalog for the part. The
   session that finishes the job tells by it which files were moved, whether it writes a part or a file
-  alone, and carries the notes on until the part is told.
+  alone, and carries the notes on until the part is told. The notes of the part before stay beside them:
+  what became of it may not be kept yet, as another program held the `sessions` catalog. It is then kept
+  with the next part.
 - Report: `files` (what `write_file` reports, for each), `written_count`, `skipped_count`, `bytes`. Run
   history keeps the three numbers, and in the params where each file went and where it came from: the
   download's own run keeps no row for each file.
