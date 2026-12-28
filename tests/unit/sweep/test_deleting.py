@@ -195,6 +195,13 @@ def test_a_dry_run_is_asked_nothing(info, place, person):
     assert not changed(before) and runs_of(info.name, had) == [True]
 
 
+def test_what_may_find_nothing_to_delete_says_which_counts_tell_it():
+    """One that is given no name looks for what may go. Without its counts it would ask about
+    nothing, and drop out of the test below."""
+    looks = {o.name for o in DRY if not any(f.required for f in describe(o.params_cls))}
+    assert looks == {o.name for o in COUNTED}
+
+
 @pytest.mark.parametrize("info", COUNTED, ids=lambda o: o.name)
 def test_with_nothing_to_delete_nobody_is_asked(info, empty_place, person):
     at = empty_place(info.name)
