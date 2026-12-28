@@ -167,11 +167,9 @@ def older_deleted(cat: RunCatalog | None, since: str | None = None) -> str | Non
     return None if gone is None else _said(gone)
 
 
-def no_runs(message: str, hint: str, *, elsewhere: bool = False) -> HandlerError:
-    """NO_RUNS: nothing recorded here; read from a tenant session, where they are."""
-    return HandlerError(
-        ErrorCategory.NOT_FOUND, "NO_RUNS", message, ELSEWHERE if elsewhere else hint
-    )
+def no_runs(message: str, hint: str) -> HandlerError:
+    """NO_RUNS: nothing recorded here."""
+    return HandlerError(ErrorCategory.NOT_FOUND, "NO_RUNS", message, hint)
 
 
 class Read(Handler):
@@ -208,5 +206,5 @@ class Read(Handler):
         """`runs` as the report; from personal read from a tenant session, none is NO_RUNS
         naming where they are."""
         if not runs and self.elsewhere:
-            raise no_runs("personal's own history holds no such run", "", elsewhere=True)
+            raise no_runs("personal's own history holds no such run", ELSEWHERE)
         return {"runs": runs}
