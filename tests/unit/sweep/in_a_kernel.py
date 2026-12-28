@@ -19,7 +19,7 @@ from toft.core.errors import HandlerError
 from toft.notebook import machine
 from toft.storage import temp_sweep
 
-from ..conftest import FakeMachine, ProcessWatch
+from ..conftest import FakeMachine, watched
 from .calls import VALUES
 from .level import Level, Place, stand_ins
 
@@ -50,7 +50,8 @@ class Notebook:
         patch.setattr(temp_sweep, "clock", lambda: 0.0)
         self.stands.callback(machine.use, machine.use(FakeMachine()))
         self.stands.enter_context(stand_ins(patch, self.level.folder))
-        at = self.at = Place(self.level, operation, patch, ProcessWatch)
+        watch = self.stands.enter_context(watched())
+        at = self.at = Place(self.level, operation, patch, watch)
         patch.setattr(session, "Session", lambda tenant, *_, **__: at.session(tenant))
         if source:
             return source
