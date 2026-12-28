@@ -8,7 +8,7 @@ capable model is fixed until a full pass finds nothing, before the final PR goes
 
 **Blocked by:** Every other ticket (01–98)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Build order", "Quality of life", "Console QoL", "Doctor", "Tests", "Left to the
 builder", "Anti-goals"
