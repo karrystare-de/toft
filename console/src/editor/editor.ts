@@ -230,6 +230,7 @@ const forNobody = EditorView.updateListener.of(({ view }) => {
   for (const field of view.dom.querySelectorAll('.cm-panels input')) field.setAttribute('autocomplete', 'one-time-code')
 })
 
+const AROUND = 90 // px, some lines: what comes over a text after it opened pushes the line of its cursor down
 /** Where Tab goes, for who can't see the line under the text. */
 const tabDoes = (language: string, isFixed: boolean): string => {
   if (language !== 'sql') return 'Tab leaves the text. In a table it goes to the next cell: there press Esc, then Tab'
@@ -269,7 +270,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
         fixed.of(fixedBy(readOnly)), untaken(missed), heads?.extension ?? [],
       ],
     }),
-    scrollTo: place ? EditorView.scrollIntoView(within(place.top), { y: 'start', yMargin: 0 }) : cursor ? EditorView.scrollIntoView(cursor) : undefined, // no further than it must: the page's head shows
+    scrollTo: place ? EditorView.scrollIntoView(within(place.top), { y: 'start', yMargin: 0 }) : cursor ? EditorView.scrollIntoView(cursor, { yMargin: AROUND }) : undefined, // no further than it must: the page's head shows
   })
   chooses?.(chosenNow(view.state))
   function notOwn(change: TransactionSpec): void {

@@ -100,7 +100,9 @@ it('opens at its cursor without scrolling further than it must, so that the head
   try {
     const box = document.body.appendChild(document.createElement('div'))
     editor = openEditor({ box, text: 'one\ntwo', name: 'Text of today', readOnly: false, typed: () => undefined, untaken: () => undefined, follow: () => undefined, start: { kept: { line: 2, letter: 1 } } })
-    expect(asked.mock.calls).toEqual([[5]]) // `y: 'center'` scrolled the page too, past its own head
+    // `y: 'center'` scrolled the page too, past its own head. Some lines under it: what comes over the text later
+    // pushes it down, and at the very bottom it went out of sight
+    expect(asked.mock.calls).toEqual([[5, { yMargin: 90 }]])
   } finally {
     asked.mockRestore()
   }

@@ -10362,7 +10362,7 @@ a text opens on its own side. Swapping sides takes what was typed along.
   *(A: each side has a text of its own, as two windows have. It asked "which text goes on?" of who typed on both within
   a few seconds. B, taken: nobody writes against themselves.)* A day's log and that log opened as a document are one text too.
 - **The second side knows what the first one does,** before the server answers it: it opens where the cursor is there,
-  and what can't be typed in on one side can't on the other.
+  that line in sight with some under it, and what can't be typed in on one side can't on the other.
 - **A letter is kept before the other side hears of it.** Should that one's editor break, it is given the whole text; if
   that fails too, the saved line says so until it has the text or is closed.
 - **Alt+V goes back into the text** that its reader left on that side, as it goes back to the row of a list.
