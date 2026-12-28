@@ -32,6 +32,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, Outcome, Request
 from toft.dispatch.needed_runs import NEEDS_RUNS
 from toft.runs.catalog import MIB, RunCatalog, RunsConfig, at_of, log_cutoff, utc_now
+from toft.runs.doctor import index_stale
 from toft.runs.reading import Report, invalid
 
 AT_LEAST = timedelta(hours=1)  # an undo uses the runs of the last hour
@@ -141,8 +142,10 @@ class Gc(Handler):
         report = {"older_than": p.older_than, "before": before}
         logs_before = log_cutoff(now, cast(RunsConfig, self.context.config).keep_log_days)
         with RunCatalog.for_tenant(self.tenant) as cat:
+            if (why := cat.touched_problem()) is not None:  # it says which runs are the last ones
+                raise _index_stale(why)
             chosen = _chosen(cat, before, self.needed(cat))
-            report |= {"size_was": human_size(_size(cat)), **chosen.report()}
+            report |= {"size_was": human_size(cat.size()), **chosen.report()}
             if p.dry_run:
                 logs = _old_logs(cat, logs_before)
                 return Outcome(report={"would_remove": len(chosen.runs), "logs": logs, **report})
@@ -150,7 +153,7 @@ class Gc(Handler):
             logs = _prune(cat, logs_before)
             cat.empty_log()
             said = None if failed else _smaller(cat)
-            report |= {"logs": logs, "size": human_size(_size(cat))}
+            report |= {"logs": logs, "size": human_size(cat.size())}
         return Outcome(
             Status.PARTIAL if failed else Status.SUCCESS,
             {"removed": removed, **report},
@@ -191,6 +194,16 @@ class Gc(Handler):
                 raise _not_told(name, said.errors[0])
             found |= dict.fromkeys(said.report["runs"], name)
         return found
+
+
+def _index_stale(why: str) -> HandlerError:
+    found = index_stale(why)
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        found.code,
+        f"{found.what}. So no run was deleted",
+        f"{found.fix}. Then run this again.",
+    )
 
 
 def _not_here(name: str) -> HandlerError:
@@ -347,21 +360,12 @@ def _prune(cat: RunCatalog, before: str) -> int:
 # -- the file's size ----------------------------------------------------------------------------
 
 
-def _pragma(cat: RunCatalog, name: str) -> int:
-    (row,) = cat.query(f"PRAGMA {name}")
-    return int(next(iter(row.values())))
-
-
-def _size(cat: RunCatalog) -> int:
-    return _pragma(cat, "page_count") * _pragma(cat, "page_size")
-
-
 def _smaller(cat: RunCatalog) -> Issue | None:
     """Give the room of deleted rows back to the disk, when that is worth it; why not, when it was
     and could not be done. SQLite uses the room again by itself, so nothing is lost then."""
-    page, free = _pragma(cat, "page_size"), _pragma(cat, "freelist_count")
-    left = _size(cat) - free * page
-    if free * page < MIB or free * page < FREE * _size(cat):
+    page, free = cat.pragma("page_size"), cat.pragma("freelist_count")
+    left = cat.size() - free * page
+    if free * page < MIB or free * page < FREE * cat.size():
         return None
     if left > MOST_LEFT:
         why = f"{human_size(left)} of history stay, and to write them anew keeps toft waiting"

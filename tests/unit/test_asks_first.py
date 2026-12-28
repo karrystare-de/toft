@@ -182,6 +182,8 @@ NEEDS_NO_QUESTION |= {
     "runs.preset_save": "only an overwrite loses something, and that asks",
     "runs.rerun": ASKS_FOR_IT,
     "query.doctor": "its repair makes the search index again, and reads in revisions no row names",
+    "runs.doctor": "its repair ends runs whose process is gone and makes an index anew, and "
+    "deletes only logs that no run has",
     "sessions.doctor": ENDS_GONE,
     "sessions.finish": ENDS_GONE,
     "storage.lint": OWN_TASK,

@@ -11533,6 +11533,21 @@ time, and the others go on without it.
   secrets are not all back, what a cut-short backup left, a level that no whole backup of the last seven
   days would bring back (`BACKUP_OLD`), and backups on the disk that the level itself is on
   (`BACKUP_SAME_DISK`) (see "Backup").
+- **`runs.doctor`** *(ticket 99)*: what is out of step in a level's run history. It takes 0.4 s over
+  100,000 runs.
+  - `RUNS_INTERRUPTED`: runs whose process is gone and that nobody will end: a command that was killed
+    has no session that is finished later. `--repair` ends them as `sessions.finish` would, and what keeps
+    how its runs end is told. A run ends when the last one that it made did, or else as it began, not
+    now: Today would show it as new, and `runs.gc` would keep it for another 90 days. A run of an open
+    session is no finding, nor one of a job whose end is still to be told: a session ends those.
+  - `RUNS_LOG_ORPHANED`: logs without a run. The other way round is no finding *(call)*: a run whose log is
+    gone was pruned, by a shorter `keep_log_days` maybe, `runs.log` says so, and nothing could mend it.
+  - `RUNS_INDEX_STALE`: `touched`, which stands for an index of which run changed what, is not what the
+    runs say. Run history has no search index, so `SEARCH_INDEX_STALE` is not among its codes. `runs.gc`
+    looks first and refuses, as this index says which runs are the last ones.
+  - `RUNS_HISTORY_LARGE`: more than 256 MB, with the clean-up that would take something.
+  - A run that goes on for more than a day is a note *(call)*: debox counted it, and a doctor that ends
+    with exit code 5 for each long job is not looked at any more.
 - **`runtimes.doctor`:** each runtime's first problem (half-removed, expired, unused, broken,
   stale, unpinned packages) and the store's size (see "Settled when it was built (Task 16b)").
 - **Projects** whose template is missing parts, with the `project_update` command.

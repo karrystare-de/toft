@@ -277,6 +277,20 @@ of a plugin that is not installed (`RUNS_NEEDED_UNKNOWN`). It deletes a part at 
 go on meanwhile, and one that is killed half way leaves no half run: start it again. Then the file is
 made smaller, when that is worth it.
 
+## The doctor
+
+`toft runs doctor` looks at the history of its level and changes nothing; `--repair` mends what it can.
+`toft doctor` and the console's Doctor page run it with the others.
+
+| Finding | What it is | What `--repair` does |
+|---|---|---|
+| `RUNS_INTERRUPTED` | Runs that never got an end, as their process was killed, and no session is left to give them one: a command's, above all. | Ends them as interrupted, at the last time they were seen. |
+| `RUNS_LOG_ORPHANED` | Logs whose run is gone. | Deletes them. |
+| `RUNS_INDEX_STALE` | The index of which run changed what lacks some, or has too many. `runs gc` deletes nothing until it is mended, as the index says which runs are the last ones. | Makes it anew from the runs. |
+| `RUNS_HISTORY_LARGE` | The history takes more than 256 MB. | Nothing: `toft runs gc` deletes old runs, and only you can say so. |
+
+`RUN_GOES_ON` is a note, not a finding: a run that goes on for more than a day may have to.
+
 ## Config
 
 `RunsConfig` sets how logs are kept; pass it to the session:
@@ -303,6 +317,7 @@ made smaller, when that is worth it.
 | `runs.presets` | S0 | The presets by name: the tenant's, then personal's, each with its operation, what it is about, the params it asks for each time (`asks_for`; none for one that can't run now), each param whose saved value the operation takes no longer (`wrong`) and its last run at this level (`last_run`, `last_run_at`, `last_status`; none for personal's, seen from a tenant). |
 | `runs.preset_show NAME` | S0 | One preset: its params, and those it asks for each time, with why. |
 | `runs.gc` | S1 | Deletes old runs for good (see "Cleaning up"). `--older-than` (`90d`); `--dry-run` says how many would go (`goes`, by operation), and what stays and why (`stays`). It prunes logs older than `keep_log_days` too. |
+| `runs.doctor` | S0 | Lists what is out of step in the history (see "The doctor"); `--repair` mends it. |
 | `runs.latest(operations, key, param=None, dry_runs=True, tell=[])` | S0, hidden | For each value that the runs of these operations kept under `key`, the newest of those runs (one that runs now, or the one that ended last; one that was interrupted counts from when it began), the operation it is a child of, the run that handed it its work (`handed_by`), the codes of its errors, and what it kept under the keys `tell` names: when each saved query last ran, or how each table's last write went, in one read. With `param`, also the newest run of each value of that param among those that kept nothing under `key` (cancelled as they began, failed, or made by an older toft), apart in `by_param`. `dry_runs=False` leaves out those called with `dry_run`. It looks at the newest 3,000 runs of each operation, so it takes under 0.1 s over 200,000; `since` says from when on that was, and is null when it was all of them. |
 | `runs.makers(runs)` | S0, hidden | What made each of these runs (whole ids): the operation of the run it is a part of and what that was about, such as a pipeline's name, or else what opened its session, and the notebook. One read for all: a lake table's versions name a run each. A run that history lost is left out. |
 | `runs.touching(artifacts, leave_out={}, tell=[], limit=1)` | S0, hidden | For each group of artifacts (`artifacts`: a key of the caller's, with their ids), the last runs that changed one of them, with which: what moved last in an initiative. Only runs that change things count (no S0), and none that was a dry run or was undone since (a `MODULE.undo` that names it). `leave_out` names the operations that don't count, `*` for any part (`{"*.rename": {}}`), or only those of their runs whose report says all that is named (`{"*": {"changed": 0}}`: nothing changed; a list: one of its values). `asked_for` names those of them that count when they were asked for by themselves, and not when another run made them. A child run tells what it changed, and its parent the rest. From a tenant, `personal:ID` is looked up in personal's history. A level's history that can't be read is left out, and a warning names it and the command that mends it. It takes as long over 400,000 runs as over 10,000: a few hundred artifacts take under 0.05 s. |
@@ -374,6 +389,7 @@ latest run ids and `@last-run`.
 |---|---|---|
 | `RUN_NOT_FOUND` | No run has that id, or starts with it. | `toft runs list`, or `@last-run`; from `s.personal`, `s.runs.list(level="personal")`. Of a run that `runs gc` may have deleted, that. |
 | `RUNS_NEEDED_UNKNOWN` | `runs gc` in a level that has the catalog of a plugin that is not installed: nobody can say which runs it still needs. | Install the plugin again, or move its catalog away. |
+| `RUNS_INDEX_STALE` | `runs gc` while the index of which run changed what is out of step. | `toft runs doctor --repair`, then again. |
 | `HISTORY_KEEPS_SIZE` | A warning: `runs gc` deleted the runs, and the file is as large as before, as another program has it or much of it stays. New runs use the room. | Run it again later, or delete more. |
 | `RUN_ID_AMBIGUOUS` | Several runs start with it; the message lists them. | Type more of the id. |
 | `NO_RUNS` | `@last-run` before any run is recorded; from `s.personal`, any read that finds none. | Run an operation first, or pass an id; from `s.personal`, `s.runs.list(level="personal")`. |
