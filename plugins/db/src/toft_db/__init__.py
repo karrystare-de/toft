@@ -4,11 +4,12 @@ profile's tables and columns can be kept in the tenant, for an editor to offer."
 
 from __future__ import annotations
 
-from toft.dispatch import ModuleSpec
+from toft.dispatch import ModuleSpec, NameSource
 from toft_db.catalog import NamesCatalog
 from toft_db.configs import DbConfig
 from toft_db.handlers import HANDLERS
 from toft_db.names import NAME_HANDLERS
+from toft_db.params import OBJECT
 from toft_db.platforms import CONNECTORS
 
 MODULE = ModuleSpec(
@@ -17,6 +18,7 @@ MODULE = ModuleSpec(
     (*HANDLERS, *NAME_HANDLERS),
     connector_configs=dict(CONNECTORS),
     catalog=NamesCatalog,
+    names={OBJECT: NameSource("db.object_names", key="objects", given=("profile",), typed="typed")},
 )
 
 __all__ = ["MODULE"]

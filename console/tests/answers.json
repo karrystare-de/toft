@@ -6148,9 +6148,11 @@
           "secret": false,
           "confirm": false,
           "asked": false,
-          "names": false,
-          "names_need": [],
-          "names_typed": false,
+          "names": true,
+          "names_need": [
+            "profile"
+          ],
+          "names_typed": true,
           "stood_in_by": []
         },
         {

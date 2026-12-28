@@ -229,10 +229,22 @@ def test_of_several_that_have_it_the_first_active_one_swaps_or_the_one_that_is_n
 
 def test_one_named_to_swap_with_that_has_not_the_colour_is_refused(tenants, create):
     create("acme", "beta", "cobalt")
-    for other in ("cobalt", "acme", "nobody", "personal"):
+    for other in ("cobalt", "acme", "personal"):
         e = err(tenants.dispatch(SET, name="acme", colour="brown", swap_with=other))
         assert e.code == "COLOUR_NOT_THERE" and "brown" in e.message, other
     assert colours(tenants) == {"acme": "blue", "beta": "brown", "cobalt": "teal"}
+
+
+@pytest.mark.parametrize("colour", ["brown", "blue", "olive"], ids=["taken", "its own", "free"])
+def test_one_named_to_swap_with_that_is_not_there_is_named_with_the_closest(
+    tenants, create, colour
+):
+    create("acme", "beta", "cobalt")
+    before = colours(tenants)
+    e = err(tenants.dispatch(SET, name="acme", colour=colour, swap_with="cobolt", dry_run=True))
+    assert e.code == "TENANT_NOT_FOUND" and "'cobolt'" in e.message
+    assert "Did you mean `cobalt`?" in e.hint
+    assert colours(tenants) == before
 
 
 def test_a_colour_that_only_a_later_toft_has_shuts_nobody_out(tenants, create):
@@ -296,6 +308,8 @@ def test_a_change_stands_in_the_history_of_its_tenant_and_names_no_other(create,
         refused = err(d.dispatch(SET, name="acme", colour="blue", swap_with="quokkabank"))
         assert refused.code == "COLOUR_NOT_THERE" and "toft tenant list" in str(refused.hint)
         assert not [name for name in others if name in f"{refused.message} {refused.hint}"]
+        absent = err(d.dispatch(SET, name="acme", colour="blue", swap_with="zanzibarr"))
+        assert absent.code == "TENANT_NOT_FOUND" and "zanzibar" in absent.hint
         for wrong in ({"colour": "zanzibar"}, {"colour": "blue", "swap": "zanzibar"}):
             assert err(d.dispatch(SET, name="acme", **wrong)).code == "INVALID_PARAMS"
         with monkeypatch.context() as patched:

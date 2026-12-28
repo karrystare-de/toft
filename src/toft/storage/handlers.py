@@ -385,8 +385,12 @@ class ListScopes(StorageHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: ListParams = request.params
+        warnings: tuple[Issue, ...] = ()
         with read_catalog(self.tenant) as cat:
-            return Outcome(report={"scopes": scopes.list_scopes(cat, p.kind, p.status, p.under)})
+            listed = scopes.list_scopes(cat, p.kind, p.status, p.under)
+            if p.under is not None and not listed:
+                warnings = scopes.group_not_there(cat, p.under)
+        return Outcome(report={"scopes": listed}, warnings=warnings)
 
 
 class Mark(StorageHandler):

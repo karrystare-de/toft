@@ -123,11 +123,19 @@ def table_html(table: pyarrow.Table) -> str:
 def show_tables(shell: Any) -> None:
     """Have the notebook of `shell`, an IPython one, show an Arrow table as `table_html` does. A
     fetch returns one, which is its schema and its columns as text otherwise. What the notebook's
-    owner chose for tables before stays."""
+    owner chooses for tables stays, before this and after it. pyarrow is named, not loaded."""
     formatters = getattr(getattr(shell, "display_formatter", None), "formatters", None) or {}
-    shows = formatters.get("text/html")
-    if shows is not None and shows.for_type_by_name("pyarrow.lib", "Table") is None:
-        shows.for_type_by_name("pyarrow.lib", "Table", table_html)
+    shows, place = formatters.get("text/html"), ("pyarrow.lib", "Table")
+    if shows is None or shows.for_type_by_name(*place) is not None:
+        return
+
+    def shown(table: Any) -> str | None:
+        # IPython moves this one from its names to its types as it is first used, and would no
+        # longer look at a name that the owner gives it then
+        theirs = shows.deferred_printers.get(place)
+        return str(theirs(table)) if theirs is not None else table_html(table)
+
+    shows.for_type_by_name(*place, shown)
 
 
 def pandas() -> Any:

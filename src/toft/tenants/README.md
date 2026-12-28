@@ -140,12 +140,13 @@ toft tenant set-colour acme brown     # another colour; Tab completes their name
 - **A colour that another tenant has is swapped with it**, in one step: the report says with which
   (`swapped_with`). When several have it, the active one with the lowest number swaps, or the one that
   `--swap-with` names. To swap them back, give both that the report said, its `was` and its
-  `swapped_with`: `toft tenant set-colour acme blue --swap-with beta`.
+  `swapped_with`: `toft tenant set-colour acme blue --swap-with beta`. A tenant that is not there is
+  `TENANT_NOT_FOUND`, with the closest name.
 - A later toft may have more colours. This one lists a tenant with such a colour by the colour's name,
   and the console draws it in grey.
 - Personal has a colour of its own that no tenant can have (`PERSONAL_HAS_ITS_COLOUR`).
 - The tenant's own run history, which its backups have too, says which colour it got and had, and
-  never which other tenant was part of it. While `TOFT_TENANT` is set, a colour that another tenant has is `TENANT_LOCKED`.
+  never which other tenant was part of it, nor which there are when a name was mistyped. While `TOFT_TENANT` is set, a colour that another tenant has is `TENANT_LOCKED`.
 - **A backup has both**, in its `backup.json`. A restore gives the tenant the number and colour it
   had, and says what changes (`NUMBER_CHANGED`: another key opens it from then on; `COLOUR_CHANGED`),
   its dry run too. It takes neither from another tenant: when one has it by then, or this toft does

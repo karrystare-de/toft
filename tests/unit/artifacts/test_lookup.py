@@ -208,6 +208,25 @@ def test_recent_lists_what_the_latest_runs_touched(s):
     assert got.ok and got.artifacts == ()
 
 
+def test_recent_takes_a_list_of_types_as_a_person_types_one(s):
+    a, b = reg(s, "first"), reg(s, "second", "note")
+    for types in ("report, note", "report ,note,", " note,report "):
+        recent = ok(s.dispatch("artifacts.recent", type=types))["artifacts"]
+        assert {r["id"] for r in recent} == {a, b}, types
+    for nothing in (",", " "):
+        err(s.dispatch("artifacts.recent", type=nothing), "INVALID_PARAMS")
+
+
+def test_a_type_that_no_module_here_has_is_not_said_to_be_none_at_all(s):
+    """The module may not be there: a runtime has only those of the plugins its call uses. In main
+    a plugin that does not load stops every command, and its error names the plugin."""
+    reg(s, "first")
+    for op in ("artifacts.recent", "artifacts.find"):
+        e = err(s.dispatch(op, type="pipeline"), "INVALID_PARAMS")
+        assert e.message == "no module registers the artifact type 'pipeline'"
+        assert "report" in e.hint and "toft artifacts types" in e.hint
+
+
 def test_related_shows_both_directions_and_follows_links(s):
     a, b, c = reg(s, "a"), reg(s, "b"), reg(s, "c", "note")
     ok(s.dispatch("artifacts.link", source=a, type="derived_from", target=b))

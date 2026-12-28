@@ -385,14 +385,21 @@ class Cache(CatalogHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: CacheParams = request.params
-        root = self._own_folder(CACHE).os_path_to_write()
+        there = self._is_there(CACHE)
         with toft_kit() as api:
             report: dict[str, Any] = {}
-            if p.clean is not None and not p.dry_run:
-                report["removed_bytes"] = self._clean(api, p.clean, root)
-            info = api.cache_info(root)
+            if there:
+                root = self._own_folder(CACHE).os_path_to_write()
+                if p.clean is not None and not p.dry_run:
+                    report["removed_bytes"] = self._clean(api, p.clean, root)
+                info = api.cache_info(root)
+                del info["path"]
+            else:
+                parts = [{"name": part, "entries": [], "bytes": 0} for part in api.CACHE_PARTS]
+                info = {"parts": parts, "bytes": 0}
+                if p.clean is not None and not p.dry_run:
+                    report["removed_bytes"] = 0
         info["folder"] = f"{MODULE}:{CACHE}"
-        del info["path"]
         if p.clean is not None and p.dry_run:
             parts = [part for part in info["parts"] if p.clean in ("all", part["name"])]
             report |= {"dry_run": True, "would_remove_bytes": sum(part["bytes"] for part in parts)}

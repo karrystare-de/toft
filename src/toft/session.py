@@ -1533,6 +1533,7 @@ class _HistoryOfNamed:
     def finished(
         self, result: ExecutionResult, *, log: RunLog | None = None, at: datetime | None = None
     ) -> None:
+        result = _naming_no_other(result)
         # each is let go of last: the Dispatcher tries once more when it could not be written
         if (whole := self._at_its_end.get(result.run_id)) is not None:
             run, store = whole
@@ -1551,6 +1552,23 @@ class _HistoryOfNamed:
         self._at_its_end.pop(run_id, None)
         if (kept := self._of_run.pop(run_id, None)) is not None:
             kept.cancelled(run_id, reason, log=log, at=at)
+
+
+def _naming_no_other(result: ExecutionResult) -> ExecutionResult:
+    """`result` as a tenant's history keeps it: a TENANT_NOT_FOUND tells the caller the closest
+    name and every tenant there is, and here it says only that a tenant was not there."""
+    if all(e.code != "TENANT_NOT_FOUND" for e in result.errors):
+        return result
+    said = "a tenant that the command named does not exist"
+    return dataclasses.replace(
+        result,
+        errors=tuple(
+            dataclasses.replace(e, message=said, hint="toft tenant list shows them.")
+            if e.code == "TENANT_NOT_FOUND"
+            else e
+            for e in result.errors
+        ),
+    )
 
 
 def _may_record(name: str) -> bool:

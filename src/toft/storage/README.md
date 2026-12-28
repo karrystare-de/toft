@@ -33,7 +33,8 @@ toft storage trash archive/q3 --dry-run
 Each row holds the scope's kind, status (`open`, `done` or `archived`), classification
 (`public`, `internal`, `confidential` or `restricted`), purpose, owner, and when it was
 created and last changed; `list` shows them and filters by `--kind`, `--status` and
-`--under` (a group: whole segments, so `--under wor` is not `work`). A scope's kind is set
+`--under` (a group: whole segments, so `--under wor` is not `work`). A group that no scope is
+in, of any kind, lists none and warns with the closest name (`GROUP_NOT_FOUND`). A scope's kind is set
 when it is created and never changes (`KIND_FIXED`). A name in use is `SCOPE_EXISTS`, whose
 hint offers free names (`work-2, work-3, work-4`); a rename or move into one says the
 commands that take a free name. A folder already at the new scope's place is taken over, and

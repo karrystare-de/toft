@@ -5997,6 +5997,7 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
 | `db.load_names(profile)`: a job | runtime | S1 | profile; defers `db.keep_names` | |
 | `db.load_columns(profile, table)`: a job, `table` a number that `db.names` gives | runtime | S1 | profile; defers `db.keep_columns` | |
 | `db.names(profile, since=None, table=None)` | main | S0 | none | |
+| `db.object_names(profile, typed="")`: hidden, reads only: the kept names that Tab offers for `show`'s `object` and `download`'s `objects`. It asks no server, and makes and upgrades no catalog | main | S0 | none | |
 | `db.forget_names(profile)` | main | S1 | none | |
 | `db.doctor(repair=False)` | main | S0 | none | |
 | `db.sqlite(profile, database, verb, schema=None, pattern=None, object=None, sql=None, binds={})`: hidden, child-only | runtime | S0 | none | |

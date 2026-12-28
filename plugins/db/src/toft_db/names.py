@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue
@@ -34,6 +36,7 @@ from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import from_tenant
 from toft.core.shell import word
+from toft.core.sql_text import ORACLE, POSTGRES, SQLITE
 from toft.dispatch import Handler, Outcome, Request, refuse_changes
 from toft.dispatch.progress import write_progress
 from toft.dispatch.values import temp_scope
@@ -67,6 +70,7 @@ from toft_db.params import (
     LoadNamesParams,
     NamesDoctorParams,
     NamesParams,
+    ObjectNamesParams,
     WhoseNamesParams,
 )
 from toft_db.platforms import platform_of
@@ -78,6 +82,14 @@ if TYPE_CHECKING:
 MOST_TABLES = 100_000  # of one profile, its own schema's first
 LONGEST_NAME = 200  # no database but SQLite allows a longer one
 LONGEST_TYPE = 100
+MOST_OFFERED = 1_000  # that Tab takes at once
+# a name that needs no quotes: Oracle reads one as upper case, PostgreSQL as lower case, and
+# SQLite finds it in any
+_PLAIN = {
+    ORACLE: re.compile(r"[A-Z][A-Z0-9_$#]*"),
+    POSTGRES: re.compile(r"[a-z_][a-z0-9_$]*"),
+    SQLITE: re.compile(r"[A-Za-z_][A-Za-z0-9_$]*"),
+}
 NAMES_FILE = "names.jsonl"  # in the job's temp scope
 COLUMNS_FILE = "columns.json"
 KEEP_NAMES = "db.keep_names"
@@ -103,8 +115,8 @@ class NamesHandler(Handler):
     module = MODULE_NAME
     safety_tier = "S0"
 
-    def whose(self, profile: str) -> Whose:
-        """The profile `profile`, as it is now. NAMES_NOT_AT_PERSONAL at Personal, and
+    def database(self, profile: str) -> Mapping[str, Any]:
+        """What `vault.show` says of the profile `profile`. NAMES_NOT_AT_PERSONAL at Personal, and
         NOT_A_DATABASE_PROFILE for one that can have none."""
         tenant = self.context.tenant
         assert tenant is not None  # every operation here needs one
@@ -119,6 +131,11 @@ class NamesHandler(Handler):
             )
         shown = self.context.read("vault.show", name=profile).report
         platform_of(profile, shown)
+        return shown
+
+    def whose(self, profile: str) -> Whose:
+        """The profile `profile`, as it is now; refused as `database` refuses it."""
+        shown = self.database(profile)
         return Whose(shown["id"], points_at(shown))
 
     def whose_now(self, profile: str) -> Whose | None:
@@ -244,6 +261,46 @@ def _names_changed(profile: str, number: int) -> HandlerError:
         f"the names that are kept of profile {profile!r} have no table {number}",
         "They were loaded again or forgotten since, or the profile points somewhere else now. See "
         f"what is kept: toft db names {word(profile)}",
+    )
+
+
+class ObjectNames(NamesHandler):
+    """List the names that are kept of a profile's tables, for completion, as a call takes them.
+
+    It only looks: no server is asked, and no catalog is made or brought up to date."""
+
+    name = "db.object_names"
+    params_cls = ObjectNamesParams
+    reads_only = True
+    hidden = True
+    history_keys = ()
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: ObjectNamesParams = request.params
+        shown, tenant = self.database(p.profile), self.context.tenant
+        assert tenant is not None  # `database` refuses a call without one
+        kept = NamesCatalog.existing(replace(tenant, read_only=True))
+        found: list[tuple[str, ...]] = []
+        if kept is not None:
+            with kept as cat:
+                held = cat.of(shown["id"])
+                if held is not None and held.points_at == points_at(shown):
+                    found = cat.starting(held.id, p.typed.replace('"', ""), MOST_OFFERED)
+        plain = _PLAIN[shown["platform"]]
+        names = [_to_type(parts, plain, p.typed) for parts in found]
+        return Outcome(report={"objects": [{"name": name} for name in names]})
+
+
+def _to_type(parts: tuple[str, ...], plain: re.Pattern[str], typed: str) -> str:
+    """A table's name as a call takes it: each part quoted that the database would read as
+    another, and when none is, in the case it was `typed` in so far, as either finds it."""
+    if all(plain.fullmatch(part) for part in parts):
+        name = ".".join(parts)
+        cases = (name, name.lower(), name.upper())
+        return next((one for one in cases if one.startswith(typed)), name)
+    quoted = ('"' + part.replace('"', '""') + '"' for part in parts)
+    return ".".join(
+        part if plain.fullmatch(part) else q for part, q in zip(parts, quoted, strict=True)
     )
 
 
@@ -707,6 +764,7 @@ NAME_HANDLERS: tuple[type[Handler], ...] = (
     LoadNames,
     LoadColumns,
     Names,
+    ObjectNames,
     ForgetNames,
     WhoseNames,
     KeepNames,

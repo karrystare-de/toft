@@ -423,7 +423,8 @@ class Recent(Read):
         `NameSource.where` says so); None for any (an `artifact` field)."""
         if p.type:
             known = known_types(self.context.dispatcher)
-            return {checked_type(t.strip(), known) for t in p.type.split(",")}
+            asked = [t.strip() for t in p.type.split(",") if t.strip()]
+            return {checked_type(t, known) for t in asked or [p.type]}
         if p.of is None:
             return None
         holder = lister(self.context.dispatcher, p.of)

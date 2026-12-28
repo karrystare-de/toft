@@ -76,8 +76,6 @@ def test_it_changes_nothing_and_says_what_then_happens(info, place):
     said = at.run(dry_run=True).raise_for_error().to_dict()["report"]
     after = contents()
     changed = {f for f in {*before, *after} if before.get(f) != after.get(f) and not OWN.search(f)}
-    if info.name == "toolkit.cache":  # the first look makes the toolkit's own scope, empty
-        changed -= {f"tenants/acme/catalogs/{of}.sqlite" for of in ("artifacts", "storage")}
     assert not changed
     done = at.run(dry_run=False).raise_for_error().to_dict()["report"]
     wrong = [why for why in differs(said, done) if f"{info.name}.{why}" not in OTHERWISE]

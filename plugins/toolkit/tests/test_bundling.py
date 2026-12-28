@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import shutil
 import sys
 import zipfile
 from pathlib import Path
@@ -72,17 +73,20 @@ def test_a_dry_run_says_what_the_real_call_would(s, to):
     assert ok(again).report["would_write"] == dry["would_write"]
 
 
-@pytest.mark.parametrize(
-    ("operation", "asked"),
-    [("toolkit.bundle", {"names": ["sqlite"]}), ("toolkit.cache", {})],
-    ids=["bundle", "cache"],
-)
-def test_the_first_use_tells_that_the_folders_scope_has_no_artifact(
-    s, monkeypatch, operation, asked
-):
+def test_the_first_use_tells_that_the_folders_scope_has_no_artifact(s, monkeypatch):
     told = scope_not_registered(monkeypatch)
-    told(ok(s.dispatch(operation, **asked)), "toolkit")
+    told(ok(s.dispatch("toolkit.bundle", names=["sqlite"])), "toolkit")
     assert ok(s.dispatch("toolkit.cache")).warnings == ()  # its folder is there by now
+
+
+@pytest.mark.parametrize("asked", [{}, {"clean": "all"}, {"clean": "uv", "dry_run": True}])
+def test_a_look_into_a_cache_that_is_not_there_makes_nothing(s, asked):
+    report = ok(s.dispatch("toolkit.cache", **asked)).report
+    assert report["bytes"] == 0 and report["folder"] == "toolkit:cache"
+    assert [(p["name"], p["entries"]) for p in report["parts"]] == [
+        (name, []) for name in ("uv", "python", "wheels", "instantclient")
+    ]
+    assert "toolkit" not in [r["name"] for r in ok(s.dispatch("storage.list")).report["scopes"]]
 
 
 def test_a_dry_run_makes_no_scope(s):
@@ -121,9 +125,9 @@ def test_a_cached_uv_that_another_program_holds_is_busy(s, releases):
 
 
 def lay(s, relative: str) -> None:
-    """A file at `relative` of the toolkit's own scope, which `toolkit.cache` makes."""
-    ok(s.dispatch("toolkit.cache"))
-    (folder(s, "toolkit") / "cache").rmdir()
+    """A file at `relative` of the toolkit's own scope, which its first bundle makes."""
+    ok(s.dispatch("toolkit.bundle", names=["sqlite"]))
+    shutil.rmtree(folder(s, "toolkit") / relative, ignore_errors=True)
     put(s, relative, b"mine", scope="toolkit")
 
 

@@ -81,6 +81,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "day.week": {"wide": True},
     "db.connector_schema": {"platform": "oracle"},
     "db.names": {"profile": "app"},
+    "db.object_names": {"profile": "app"},
     "db.screen": {"sql": "SELECT 1", "platform": "oracle"},
     "db.whose_names": "a child of db.load_names, which the plugin's own tests run",
     "docs.backlinks": {"of": "{document}", "sources": ["{document}"]},
