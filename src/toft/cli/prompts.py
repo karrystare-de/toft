@@ -20,7 +20,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import Why
 from toft.core.params import FieldInfo, cli_mismatch
 from toft.core.private_keys import begins, ends, ends_private_key
-from toft.core.terminal import hidden_lines, is_terminal
+from toft.core.terminal import hidden_lines, is_seen, is_terminal
 from toft.dispatch import OPERATION_NAMES
 
 MAX_KEY_LINES = 400  # an RSA key of 16,384 bits has some 200
@@ -30,8 +30,9 @@ CONFIRM_TRIES = 3  # pairs a `confirm` field may be typed in before the command 
 
 
 def interactive() -> bool:
-    """Whether to ask for what is missing: stdin and stdout are both a terminal."""
-    return is_terminal(sys.stdin) and is_terminal(sys.stdout)
+    """Whether to ask for what is missing: stdin and stdout are both a terminal, and somebody
+    sees it (Task Scheduler gives a command one where a question would wait for ever)."""
+    return is_terminal(sys.stdin) and is_terminal(sys.stdout) and is_seen()
 
 
 def ask_for_more() -> bool:

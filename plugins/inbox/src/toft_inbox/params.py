@@ -36,7 +36,8 @@ class DetailsParams(Params):
         "A file's title (default: its name). Any other has its first line's."
     )
     about: str | None = _words(
-        "What it is about: a run (run:ID) or an artifact's id. It is linked to that."
+        "What it is about: a run (run:ID) or an artifact's id. It is linked to that.",
+        complete="artifact",
     )
     confirm: bool = field(
         default=False,
@@ -137,14 +138,17 @@ class SortParams(Params):
     initiative: str | None = _words(
         "The initiative they belong to from now on: its name or its id.", complete="initiative"
     )
-    about: str | None = _words("Link them to this too: a run (run:ID) or an artifact's id.")
+    about: str | None = _words(
+        "Link them to this too: a run (run:ID) or an artifact's id.", complete="artifact"
+    )
     title: str | None = _words("What to call it from now on: a document, or the task it becomes.")
     due: str | None = _words(
         "The day it is due, when it becomes a task: fri, 24 Dec or 2026-12-24; none: no day. "
         "Default: the day its title ends in, as it was meant when it was captured."
     )
     tags: list[str] | None = _words(
-        "Its tags from now on, in place of those it has (comma-separated, or repeated; '': none)."
+        "Its tags from now on, in place of those it has (comma-separated, or repeated; '': none).",
+        complete="tag",
     )
     suggested: bool = field(
         default=False,

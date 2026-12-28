@@ -30,6 +30,13 @@ class NameParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class RemoveParams(NameParams):
+    dry_run: bool = field(
+        default=False, metadata={"help": "Only say which lookup would be deleted."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class CopyParams(Params):
     name: str = field(
         metadata={

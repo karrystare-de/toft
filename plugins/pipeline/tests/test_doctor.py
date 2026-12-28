@@ -209,4 +209,4 @@ def test_toft_doctor_gathers_it(lakes, capsys):
     keep(lakes, ("lake", {"table": "sales.gone"}), write("sales.a"))
     assert main(["--tenant", "t", "doctor"]) == 5
     said = capsys.readouterr().out
-    assert CANT in said and "toft pipeline show p" in said
+    assert CANT in said and "toft --tenant t pipeline show p" in said

@@ -8,7 +8,7 @@ Both read a step's file too, however many rows it has and however wide they are,
 of it at a time (`parquet_reader`).
 
 An interval or a duration is said in one form everywhere rows show (`length_text`,
-`lengths_said`).
+`lengths_said`), and a value that Python has no type for is a text there (`values`).
 
 Light: pyarrow is imported when it is used."""
 
@@ -146,6 +146,51 @@ def lengths_said(value: Any) -> Any:
 
 def _signed(n: int, like: int) -> int:
     return -n if like < 0 else n
+
+
+# -- cells that Python has no value for ----------------------------------------------------------
+
+
+def values(column: pa.Array | pa.ChunkedArray) -> list[Any]:
+    """Python's value of each cell; where it has none, a text: of a moment to the nanosecond, one
+    past its calendar (9999-12-31 in +07:00) or in a zone that nobody knows, and of a text that is
+    not UTF-8. Inside a list or a struct too, so that one such value hides no other."""
+    import pyarrow as pa
+
+    try:
+        return column.to_pylist()
+    except (ValueError, OverflowError, LookupError, pa.ArrowException):
+        chunks = column.chunks if isinstance(column, pa.ChunkedArray) else [column]
+        return [_value(chunk.slice(n, 1)) for chunk in chunks for n in range(len(chunk))]
+
+
+def _value(one: pa.Array) -> Any:
+    """The value of an array's only cell, or the text that stands for it."""
+    import pyarrow as pa
+    import pyarrow.compute
+
+    t = one.type
+    try:
+        return one[0].as_py()
+    except (ValueError, OverflowError, LookupError, pa.ArrowException):
+        if pa.types.is_dictionary(t):
+            return _value(one.dictionary_decode())
+        if pa.types.is_run_end_encoded(t):
+            return _value(pa.compute.run_end_decode(one))
+        if pa.types.is_struct(t):
+            return {f.name: _value(part) for f, part in zip(t, one.flatten(), strict=True)}
+        if pa.types.is_map(t):  # its pairs, as `as_py` gives them
+            return [tuple(pair.values()) for pair in values(one[0].values)]
+        if is_list(t):
+            return values(one[0].values)
+        if pa.types.is_duration(t):
+            return duration_text(one.cast(pa.int64())[0].as_py() * _NANOSECONDS[t.unit])
+        if pa.types.is_string(t) or pa.types.is_large_string(t) or pa.types.is_string_view(t):
+            return bytes(one[0].as_buffer()).decode("utf-8", "backslashreplace")
+        return one.to_string(skip_new_lines=True)[1:-1]  # `[9999-12-31 23:59:59.000000Z]`
+
+
+_NANOSECONDS = {"s": 10**9, "ms": 10**6, "us": 10**3, "ns": 1}
 
 
 # -- a Parquet file, a few rows at a time -------------------------------------------------------

@@ -463,4 +463,4 @@ def test_the_cli_lists_and_shows_them_as_json(d, files, capsys, monkeypatch):
     code, refused = run("storage", "show", "runtimes")
     (error,) = refused["errors"]
     assert code != 0 and error["code"] == "SCOPE_NOT_FOUND"
-    assert "toft storage list --under runtimes" in error["hint"]
+    assert "toft --tenant acme storage list --under runtimes" in error["hint"]

@@ -334,7 +334,9 @@ class Outdated(PackageHandler):
 
     def act(self, p: ScopeParams, project: uv.Project, first: None) -> dict[str, Any]:
         python = self.venv_python(project)
-        words = ["pip", "list", "--python", str(python), "--outdated", "--format", "json"]
+        # the project itself is in its venv, editable: the index may have a stranger's of its name
+        words = ["pip", "list", "--python", str(python), "--outdated", "--exclude-editable"]
+        words += ["--format", "json"]
         failed = partial(uv.uv_failed, project.scope, "pip list --outdated")
         return {"packages": _outdated(self.uv_json(project, words, failed)), "exit_code": 0}
 

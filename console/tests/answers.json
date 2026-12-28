@@ -459,7 +459,7 @@
           {
             "code": "SCOPE_NOT_FOUND",
             "message": "no scope 'nowhere'",
-            "hint": "See them all: toft storage list",
+            "hint": "See them all: toft storage list, or make it: toft storage create nowhere",
             "category": "NOT_FOUND"
           }
         ],
@@ -2447,7 +2447,7 @@
         {
           "code": "SCOPE_NOT_FOUND",
           "message": "no scope 'sale'",
-          "hint": "Did you mean `sales`? See them all: toft storage list",
+          "hint": "Did you mean `sales`? See them all: toft storage list, or make it: toft storage create sale",
           "over": true,
           "field": null
         }
@@ -3918,7 +3918,7 @@
         },
         {
           "name": "lookups.remove",
-          "help": "Remove a lookup; its report is what it held.",
+          "help": "Remove a lookup; its report is what it held, a dry run's what there is of it.",
           "tier": "S1",
           "does": "loses",
           "changes_with": [],
@@ -6149,9 +6149,11 @@
           "secret": false,
           "confirm": false,
           "asked": false,
-          "names": false,
-          "names_need": [],
-          "names_typed": false,
+          "names": true,
+          "names_need": [
+            "profile"
+          ],
+          "names_typed": true,
           "stood_in_by": []
         },
         {
@@ -7651,7 +7653,7 @@
             {
               "code": "CONTRACT_FAILED",
               "message": "1 contract rule failed on sales.customers: rule 1 (unique): 1 violation",
-              "hint": "Nothing was written. The report's `verdicts` hold every rule's result and up to `sample_rows` violating rows each (--json; from Python, OperationError's .result.report). Check the table as it is now: toft dataset check sales.customers. Fix the rows, or set other rules: toft dataset contract sales.customers --rules-scope SCOPE --rules-file FILE.",
+              "hint": "Nothing was written. The report's `verdicts` hold every rule's result and up to `sample_rows` violating rows each (--json; from Python, OperationError's .result.report; in a notebook sys.last_value is that error). Check the table as it is now: toft dataset check sales.customers. Fix the rows, or set other rules: toft dataset contract sales.customers --rules-scope SCOPE --rules-file FILE.",
               "category": "CONFLICT"
             }
           ],
@@ -14012,7 +14014,7 @@
             "error": {
               "code": "CHECK_FAILED",
               "message": "step `sane` (check): 1 rule failed: rule 1 (not_null): 1 violation",
-              "hint": "Written before it, and kept: sales.copy version 0. The report's `verdicts` hold each rule's result and some of the rows that break it. Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on."
+              "hint": "Written before it, and kept: sales.copy version 0. The report's `verdicts` hold each rule's result and some of the rows that break it (--json; from Python, OperationError's .result.report; in a notebook sys.last_value is that error). Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on."
             }
           },
           "before": [],
@@ -14868,7 +14870,7 @@
             "error": {
               "code": "CHECK_FAILED",
               "message": "step `sane` (check): 1 rule failed: rule 1 (not_null): 1 violation",
-              "hint": "Written before it, and kept: sales.copy version 0. The report's `verdicts` hold each rule's result and some of the rows that break it. Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on."
+              "hint": "Written before it, and kept: sales.copy version 0. The report's `verdicts` hold each rule's result and some of the rows that break it (--json; from Python, OperationError's .result.report; in a notebook sys.last_value is that error). Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on."
             },
             "dry_run": false
           }
@@ -15278,7 +15280,7 @@
           {
             "code": "CHECK_FAILED",
             "message": "step `sane` (check): 1 rule failed: rule 1 (not_null): 1 violation",
-            "hint": "The report's `verdicts` hold each rule's result and some of the rows that break it. Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on.",
+            "hint": "The report's `verdicts` hold each rule's result and some of the rows that break it (--json; from Python, OperationError's .result.report; in a notebook sys.last_value is that error). Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on.",
             "field": null
           }
         ],
@@ -15849,7 +15851,7 @@
           {
             "code": "LAKE_NOT_FOUND",
             "message": "no lake has the alias 'nowhere'",
-            "hint": "See the lakes and their aliases with: toft storage list --kind lake",
+            "hint": "See the lakes and their aliases with: toft storage list --kind lake. One in the trash comes back: toft storage trash-list",
             "category": "INVALID_INPUT",
             "param": "table",
             "use": [
@@ -19038,7 +19040,7 @@
       "error": {
         "code": "SCOPE_NOT_FOUND",
         "message": "no scope 'scn'",
-        "hint": "See them all: toft storage list",
+        "hint": "See them all: toft storage list, or make it: toft storage create scn",
         "over": true
       }
     },
@@ -19867,7 +19869,7 @@
           "secret": false,
           "confirm": false,
           "asked": false,
-          "names": false,
+          "names": true,
           "names_need": [],
           "names_typed": false,
           "stood_in_by": []

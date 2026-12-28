@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from toft.core.errors import HandlerError
 from toft.dispatch.apply import apply_result
-from toft.dispatch.asking import asked_first, operation_named
+from toft.dispatch.asking import (
+    asked_first,
+    deleted_for_good,
+    may_delete,
+    operation_named,
+)
 from toft.dispatch.connectors import connector_schema_handler, platform_owner
 from toft.dispatch.dispatcher import (
     CLI_COMMANDS,
@@ -175,6 +180,7 @@ __all__ = [
     "cancelled_run",
     "connector_schema_handler",
     "cursor_not_found",
+    "deleted_for_good",
     "failed_result",
     "is_doctor",
     "notes_of",
@@ -190,6 +196,7 @@ __all__ = [
     "safe_name",
     "scrubbed",
     "ticket_params",
+    "may_delete",
     "moved_hint",
     "operation_named",
     "value_required_error",

@@ -9,10 +9,19 @@ import json
 import math
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from toft.api import cell, heading, is_records, is_table, table_text, text_table, visible
+from toft.api import (
+    cell,
+    heading,
+    is_records,
+    is_table,
+    table_rows,
+    table_text,
+    text_table,
+    visible,
+)
 from toft.cli.flags import flag
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.arrow import lengths_said
@@ -49,7 +58,7 @@ def flagify(text: str, fields: Sequence[FieldInfo]) -> str:
     by_name = {f.name: f for f in fields}
     text = re.sub(
         r"--([a-z0-9_]+)",
-        lambda m: f"--{by_name[m[1]].cli_name.replace('_', '-')}" if m[1] in by_name else m[0],
+        lambda m: flag(by_name[m[1]]) if m[1] in by_name else m[0],
         text,
     )
     text = re.sub(
@@ -82,9 +91,15 @@ def _flagged(issue: Issue, fields: Sequence[FieldInfo]) -> Issue:
     return dataclasses.replace(issue, message=flagify(issue.message, fields), hint=hint)
 
 
-def as_cli(result: ExecutionResult, fields: Sequence[FieldInfo]) -> ExecutionResult:
-    """`result` with every params error naming the CLI's flags (`--n`, not `n`), for the
-    plain output and `--json` alike."""
+type ToLevel = Callable[[ExecutionResult], ExecutionResult]  # `toft.cli.on_level`
+
+
+def as_cli(
+    result: ExecutionResult, fields: Sequence[FieldInfo], on_level: ToLevel | None = None
+) -> ExecutionResult:
+    """`result` with every params error naming the CLI's flags (`--n`, not `n`), and each command
+    in it on the level that was typed (`on_level`), for the plain output and `--json` alike."""
+    result = result if on_level is None else on_level(result)
     return dataclasses.replace(
         result,
         warnings=tuple(_flagged(w, fields) for w in result.warnings),
@@ -182,17 +197,18 @@ def render(
     fields: Sequence[FieldInfo] = (),
     value: pyarrow.Table | None = None,
     preview: bool = False,
+    on_level: ToLevel | None = None,
 ) -> int:
     """Print a result, its warnings and its errors; its exit code. With `as_json` stdout gets
     the result contract and nothing else. Params errors name the CLI's flags either way.
     `value` is a fetched table: plain output shows it instead of the report, or after it when
     it is a `preview`, and JSON adds its rows as `value` (readers ignore a field they do not
     know), a length of time in the words that plain output has."""
-    result = as_cli(result, fields)
+    result = as_cli(result, fields, on_level)
     if as_json:
         data = result.to_dict()
         if value is not None:
-            data["value"] = lengths_said(value.to_pylist())
+            data["value"] = lengths_said(table_rows(value))
         print(json_text(data))
         return exit_code(result)
     report, shape = result.report, result.own_report()

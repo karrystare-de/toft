@@ -386,7 +386,9 @@ def _failure(count: int, rules: str) -> Issue:
         "RULE_FAILED",
         f"{count} rule{'s' * (count != 1)} failed: {rules}",
         "The report's `verdicts` hold every rule's result and up to `sample_rows` violating "
-        "rows each in `sample` (toft dataset check ... --json); fix the data, or the rule.",
+        "rows each in `sample` (toft dataset check ... --json; from Python, "
+        "OperationError's .result.report; in a notebook sys.last_value is that error); fix the "
+        "data, or the rule.",
         ErrorCategory.CONFLICT,
     )
 

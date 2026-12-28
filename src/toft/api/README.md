@@ -109,8 +109,10 @@ g.links.to_arrow()  # id, source, type, target, written_by
 
 A fetch returns the table itself: `s.<module>.fetch_all(...)` and `fetch_one(...)` give a
 `pyarrow.Table` (their signatures say so), and a `TRUNCATED` fetch warns and returns the rows
-it read. `fetch_all(to="alias.table")` writes the rows instead and returns the write's report
-as an `Item`, so its signature says `pyarrow.Table | Item` and its help says when each
+it read. In a notebook that `toft.init()` was called in, it shows as an HTML table of its first
+50 rows (`show_tables`), and an Arrow table that toft did not make does too. A formatter that you
+set for tables yourself stays. `fetch_all(to="alias.table")` writes the rows instead and returns
+the write's report as an `Item`, so its signature says `pyarrow.Table | Item` and its help says when each
 comes back (a generated method has no overloads). `fetch_many(...)` returns a `Cursor`, which works like a DB-API cursor
 (`src/toft/dispatch/README.md`, "Fetch verbs and cursors"):
 
@@ -148,6 +150,12 @@ ends with the hint, so a notebook's traceback shows how to fix it:
 OperationError: INVALID_PARAMS: SomeParams: unknown parameter `nmae`
 hint: Did you mean `name`? Valid parameters: name.
 ```
+
+Above it a cell shows your own lines alone, also those of a function of yours that toft called, and
+none of toft's: they say nothing of what to mend. An error that isn't toft's looks as ever, and a
+handler that you or a library set (`set_custom_exc`, rich) stays yours. All of toft's lines are there for a bug (`INTERNAL`), after `%xmode Verbose`
+and in `%debug`. The error itself is `sys.last_value`, so `sys.last_value.result.report` is what the
+failed call reported.
 
 `raise_or_warn(result, stacklevel=...)` raises it for a failed result and warns about each
 warning of any other.

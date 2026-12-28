@@ -43,6 +43,7 @@ from toft_lookups.params import (
     DoctorParams,
     ListParams,
     NameParams,
+    RemoveParams,
     SearchParams,
     SetParams,
 )
@@ -201,8 +202,8 @@ class Copy(LookupHandler):
                 ErrorCategory.INVALID_INPUT,
                 "INVALID_PARAMS",
                 "lookups.copy copies one of personal's lookups, named personal:NAME, into a tenant",
-                "From a tenant session: toft lookups copy personal:NAME (--to NAME names the "
-                "copy).",
+                "Copy it in the tenant that needs it: toft --tenant TENANT lookups copy "
+                "personal:NAME (--to NAME names the copy).",
             )
         target = self.lookup(p.to or source.name)
         if target.personal:
@@ -289,13 +290,14 @@ def around(row: LookupRow, words: list[str]) -> str:
 
 
 class Remove(LookupHandler):
-    """Remove a lookup; its report is what it held."""
+    """Remove a lookup; its report is what it held, a dry run's what there is of it."""
 
     name = "lookups.remove"
     asks_first = "The lookup is deleted, and toft keeps no copy of it."
-    params_cls = NameParams
+    deletes_for_good = ()
+    params_cls = RemoveParams
     safety_tier = "S1"
-    history_keys = ("name",)
+    history_keys = ("name", "dry_run")
 
     def on_handle(self, request: Request) -> Outcome:
         at = self.lookup(request.params.name)
@@ -307,8 +309,10 @@ class Remove(LookupHandler):
             row = catalog.entry(at.name)
             if row is None:
                 raise not_found(at, catalog.names())
+            if request.params.dry_run:
+                return Outcome(report={"dry_run": True, **what_it_has(row, at)})
             catalog.drop(at.name)
-        return Outcome(report=entry_report(row, at))
+        return Outcome(report={"dry_run": False, **entry_report(row, at)})
 
 
 def entry_report(row: LookupRow, at: LevelName) -> dict[str, Any]:
@@ -321,6 +325,14 @@ def entry_report(row: LookupRow, at: LevelName) -> dict[str, Any]:
         "updated_at": row.updated_at,
         "derived_from": row.derived_from,
     }
+
+
+def what_it_has(row: LookupRow, at: LevelName) -> dict[str, Any]:
+    """A lookup without its value: how many there are in it, and how large it is."""
+    said = entry_report(row, at)
+    value = said.pop("value")
+    many = len(value) if isinstance(value, dict | list) else 1
+    return {**said, "values": many, "bytes": row.bytes, "size": human_size(row.bytes)}
 
 
 def line(row: LookupRow, personal: bool) -> dict[str, Any]:

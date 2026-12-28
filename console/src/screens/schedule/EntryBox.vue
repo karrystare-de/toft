@@ -301,7 +301,7 @@ const own = computed(() => found.value?.days ?? [])
   <FormBox :title="visible(head)" class="entry-form" @cancel="leave">
     <template #title><LevelDot :personal="level === 'personal' || (!!found && isPersonals(found))" said /> {{ visible(head) }} <span class="muted small">{{ visible(labelOf(found && isPersonals(found) ? 'personal' : level)) }}</span></template>
     <template v-if="failure">
-      <ErrorBox :issue="failure" />
+      <ErrorBox :issue="failure"><KeyButton v-if="failure.passing" act="tryAgain" small @press="look">Try again</KeyButton></ErrorBox>
       <DraftLine v-if="draft.text" :draft="draft" opens="" alone />
     </template>
     <p v-else-if="!isOpen" class="muted">Asking for the entry…</p>

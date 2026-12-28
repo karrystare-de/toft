@@ -11,11 +11,12 @@ from dataclasses import dataclass
 
 from toft.core.config import union_members
 from toft.core.params import GLOBAL_FLAG_NAMES, FieldInfo, is_option_block
-from toft.dispatch import OperationInfo
+from toft.dispatch import OperationInfo, may_delete
 
 HELP = "--help"
 VERSION = "--version"  # the top level's only
 PASS_ON = "--"  # every word after it goes to the tool an operation passes words on to
+CONFIRM = "--confirm"  # yes to what `cli.deleting` asks: the command line's own, no param
 
 
 @dataclass(frozen=True)
@@ -41,7 +42,10 @@ TENANT = GlobalFlag(
     in_tenant=True,
 )
 ENVIRONMENT = GlobalFlag(
-    "environment", "environment, e.g. dev or prod (default: TOFT_ENVIRONMENT)", in_tenant=True
+    "environment",
+    "environment, e.g. dev or prod (default: TOFT_ENVIRONMENT)",
+    complete="environment",
+    in_tenant=True,
 )
 JSON = GlobalFlag("json", "print the result contract as JSON", takes_value=False)
 GLOBALS = (TENANT, ENVIRONMENT, JSON)
@@ -94,10 +98,13 @@ def by_flags(fields: Iterable[FieldInfo]) -> list[FieldInfo]:
     return [dataclasses.replace(f, positional=False) if f.positional else f for f in fields]
 
 
-def operation_flags(info: OperationInfo, fields: Iterable[FieldInfo]) -> list[str]:
+def operation_flags(
+    info: OperationInfo, fields: Iterable[FieldInfo], *, own: bool = False
+) -> list[str]:
     """Every flag an operation's command takes: its fields' (`--no-x` too for a bool), then
-    the global flags it takes and --help."""
-    out: list[str] = []
+    the global flags it takes and --help. In its `own` command, not after another operation's name,
+    `--confirm` too when it can delete for good."""
+    out: list[str] = [CONFIRM] if own and may_delete(info) else []
     for f in fields:
         if not f.positional:
             out += [flag(f), "--no-" + flag(f)[2:]] if is_bool(f) else [flag(f)]

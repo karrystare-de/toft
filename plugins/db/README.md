@@ -28,6 +28,7 @@ Plugin `toft-db` (import `toft_db`), module `db`.
 | `db.load_names` | runtime | S1 | Read the names of a profile's tables and views once, and keep them for the editor. |
 | `db.names` | main | S0 | Show the names of a profile's tables that are kept, with the day they were read. |
 | `db.needs_runs` | main | S0 | Tell the runs of the last texts that ran on a profile: only history has these texts. |
+| `db.object_names` | main | S0 | List the names that are kept of a profile's tables, for completion, as a call takes them. |
 | `db.probe` | runtime | S0 | Test a profile: log in, run one trivial call and say what the login may do. |
 | `db.screen` | main | S0 | Say whether a text only reads: READ_ONLY_SQL for one that shows it does more. |
 | `db.show` | runtime | S0 | Show one object of a profile's source: its type, its columns and its DDL as text. |
@@ -74,7 +75,8 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   columns and DDL. A quoted part keeps its case: `toft db show shop '"Sales"."Leads"'`.
   Reports name things; they never read a row.
 - **Names for the editor.** `toft db load-names erp` reads the names of the tables and views that the
-  login sees, once, and the tenant keeps them: the console's SQL boxes offer them as you type.
+  login sees, once, and the tenant keeps them: the console's SQL boxes offer them as you type, and Tab
+  does after `toft db show erp` and `toft db download erp --objects`. Tab itself asks no server.
   - It says how many it read, and never which. `toft db names erp` shows them, with the day they were read;
     `toft db load-columns erp --table 12` reads the columns of the table with that number there.
   - Only names and types are kept, in the tenant's `catalogs/db.sqlite`: no row, no comment, no default and

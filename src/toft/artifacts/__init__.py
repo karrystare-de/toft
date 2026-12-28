@@ -79,6 +79,8 @@ MODULE = ModuleSpec(
         "artifact": NameSource("artifacts.names", key="artifacts"),
         "artifact_type": NameSource("artifacts.types", key="types", field="type"),
         "artifact_kind": NameSource("artifacts.graph_filters", key="kinds", field="kind"),
+        "tag": NameSource("artifacts.graph_filters", key="tags", field="tag"),
+        "view": NameSource("artifacts.saved", key="views"),
         "link_type": NameSource("artifacts.graph_filters", key="link_types", field="type"),
     },
     shortcuts={"@last": Shortcut(LAST, last_artifact)},

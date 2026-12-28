@@ -96,7 +96,7 @@ class NameFinder:
             {
                 f"{r[source.field]}{source.suffix}"
                 for r in records
-                if source.field in r and all(r.get(k) == v for k, v in wanted)
+                if r.get(source.field) is not None and all(r.get(k) == v for k, v in wanted)
             }
         )
 
@@ -205,7 +205,7 @@ def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) 
         beside = BESIDE.get(rest[0])
         if beside is not None and (names := beside.offered(prev)):
             return names
-        offered = _for_operation(short, rest[1:], cur, prev, ops, finder)
+        offered = _for_operation(short, rest[1:], cur, prev, ops, finder, own=True)
         return [*offered, *beside.FLAGS] if beside is not None and cur.startswith("-") else offered
     if rest[0] not in tree:
         return []
@@ -215,7 +215,7 @@ def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) 
     info = tree[rest[0]].get(rest[1].replace("-", "_"))
     if info is None:
         return []
-    return _for_operation(info, rest[2:], cur, prev, ops, finder)
+    return _for_operation(info, rest[2:], cur, prev, ops, finder, own=True)
 
 
 def _for_operation(
@@ -227,11 +227,13 @@ def _for_operation(
     finder: NameFinder,
     *,
     again: bool = False,
+    own: bool = False,
 ) -> list[str]:
     """What Tab offers for `cur` in operation `info`'s command, `after` being the words
     typed after its name (the global flags left out). After a `params_of` field's operation
     (explain's OPERATION), the words are that operation's: its flags and its values. `again`:
-    they are those of a kept call, where each positional word has a flag too."""
+    they are those of a kept call, where each positional word has a flag too. `own`: it is that
+    operation's own command."""
     fields = describe(info.params_cls)
     nests = {f.params_of: f for f in fields if f.params_of}
     flags = by_flags(fields) if again else fields
@@ -271,7 +273,7 @@ def _for_operation(
     if prev in valued:
         return _completions(valued[prev], finder, known, cur)
     if cur.startswith("-"):  # before `--`, an option is toft's
-        return operation_flags(info, flags)
+        return operation_flags(info, flags, own=own)
     if used == len(positional) or positional[used].rest:
         return []  # a word passed on is the tool's
     return [c for c in _completions(positional[used], finder, known, cur) if c not in listed]

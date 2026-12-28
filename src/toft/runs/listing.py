@@ -13,11 +13,13 @@ from dataclasses import dataclass, field
 from functools import cache
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core.ages import parse_moment, stamp
+from toft.core.errors import did_you_mean
 from toft.core.params import Params
 from toft.core.personal import personal_part
 from toft.core.search import folded_words
-from toft.dispatch import OPERATION_NAMES, Level, NameSource, OpenedBy
+from toft.dispatch import OPERATION_NAMES, Dispatcher, Level, NameSource, OpenedBy
 from toft.runs.catalog import (
     LIVE,
     RUNNING,
@@ -260,6 +262,41 @@ def narrowing(p: RunFilters, status: str | None) -> list[Clause]:
 # -- the list -------------------------------------------------------------------------------------
 
 
+FINDS_NOTHING = "FILTER_FINDS_NOTHING"
+
+
+def _nothing_has(cat: RunCatalog, dispatcher: Dispatcher, p: RunFilters) -> tuple[Issue, ...]:
+    """Which filter of `p`, that found no run, has a name that nothing here has, with the closest
+    one: a mistyped name looks like an operation that never ran."""
+    modules = dispatcher.modules()
+    operations = {h.name for m in modules for h in m.handlers}
+    begins = not p.exact
+    named = {
+        "operation": (
+            "operation",
+            "an operation that begins with" if begins else "the operation",
+            operations,
+        ),
+        "module": ("module", "the module", {m.name for m in modules}),
+        "in_environment": ("environment", "the environment", {NONE}),
+        "runtime": ("runtime", "the runtime", {MAIN}),
+    }
+    said: list[Issue] = []
+    for name, (column, what, known) in named.items():
+        wanted = getattr(p, name)
+        if wanted is None or wanted == NONE:
+            continue
+        rows = cat.query(f"SELECT DISTINCT {column} AS one FROM runs WHERE {column} IS NOT NULL")
+        names = known | {str(row["one"]) for row in rows}
+        prefix = begins and name == "operation"
+        if any(one.startswith(wanted) if prefix else one == wanted for one in names):
+            continue
+        see = "toft runs list --all" if name == "operation" else "toft runs counts --all"
+        hint = f"{did_you_mean(wanted, names)} What there is: {see}".lstrip()
+        said.append(Issue(FINDS_NOTHING, f"no run here is of {what} {wanted!r}", hint))
+    return tuple(said)
+
+
 class ListRuns(Read):
     """List runs, newest first, with status and duration.
 
@@ -267,6 +304,9 @@ class ListRuns(Read):
 
     name = "runs.list"
     params_cls = ListParams
+
+    def warnings(self, cat: RunCatalog, p: ListParams, report: Report) -> tuple[Issue, ...]:
+        return () if report["runs"] else _nothing_has(cat, self.context.dispatcher, p)
 
     def run(self, cat: RunCatalog | None, p: ListParams) -> Report:
         refuse_below_one(p.limit)
@@ -383,6 +423,10 @@ class CountRuns(Read):
 
     name = "runs.counts"
     params_cls = RunFilters
+
+    def warnings(self, cat: RunCatalog, p: RunFilters, report: Report) -> tuple[Issue, ...]:
+        found = report["counts"][0]["runs"]
+        return () if found else _nothing_has(cat, self.context.dispatcher, p)
 
     def run(self, cat: RunCatalog | None, p: RunFilters) -> Report:
         status = status_wanted(p)

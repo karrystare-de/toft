@@ -86,8 +86,8 @@ class _Kept:
     """The runner `run_uv` starts uv with, keeping the end of what uv said (`text`), which
     tells what a failure means; a path too long to start it is PATH_TOO_LONG."""
 
-    def __init__(self, runner: uv.Runner) -> None:
-        self.runner = runner
+    def __init__(self, runner: uv.Runner, show: uv.Show | None = None) -> None:
+        self.runner, self.show = runner, show
         self.text = ""
 
     def spawn_in(
@@ -99,9 +99,12 @@ class _Kept:
         tail: deque[str] | None = None,
         stdout: IO[bytes] | None = None,
         keeps: str | None = None,
+        show: uv.Show | None = None,
     ) -> int:
         try:
-            code = self.runner.spawn_in(root, argv, env, tail=tail, stdout=stdout, keeps=keeps)
+            code = self.runner.spawn_in(
+                root, argv, env, tail=tail, stdout=stdout, keeps=keeps, show=self.show
+            )
         except OSError as exc:
             if path_too_long(exc):
                 raise too_long("uv can't start") from None
@@ -135,17 +138,24 @@ class EnvUv:
         return ["--python", sys.executable, "--no-python-downloads"]
 
     def run(
-        self, words: Sequence[str], *, cwd: Path, index: bool = False, pip: bool = False
+        self,
+        words: Sequence[str],
+        *,
+        cwd: Path,
+        index: bool = False,
+        pip: bool = False,
+        quiet: bool = False,
     ) -> Ran:
         """uv `words` in folder `cwd`; main's index variables only with `index` (a step that
         may go online), and pip's own variables too with `pip` (a download through pip). It
         reads no config file (`UV_NO_CONFIG=1`, from the clean variables): a user's uv.toml
         (prereleases, lowest versions, exclude-newer, an index) would move a runtime away
-        from the lock. A project's own `[tool.uv]` still applies."""
+        from the lock. A project's own `[tool.uv]` still applies. `quiet`: uv's words are not
+        shown, for a try that may well fail and has another after it."""
         project = self.project
         if pip:
             project = replace(project, env={**project.env, **pip_variables(project.env, index)})
-        kept = _Kept(self.runner)
+        kept = _Kept(self.runner, (lambda _: None) if quiet else None)
         try:
             code = uv.run_uv(kept, project, list(words), _Exited, index=index, cwd=cwd)
         except _Exited as exc:  # uv names files by their whole path: no user's name in it

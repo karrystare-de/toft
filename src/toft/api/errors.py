@@ -5,10 +5,9 @@ from __future__ import annotations
 
 import sys
 import warnings
-from types import FrameType
 
 from toft.contracts import ExecutionResult
-from toft.core.errors import ErrorCategory, HandlerError, Place
+from toft.core.errors import ErrorCategory, HandlerError, Place, is_toft
 
 
 class OperationError(HandlerError):
@@ -63,14 +62,6 @@ def _caller(stacklevel: int) -> int:
     """How many frames above the function that asks the call was made: `stacklevel`, and past
     toft's own. It is the outermost one when there are fewer: `atexit` calls with none above."""
     frame, level = sys._getframe(1), 0
-    while frame.f_back is not None and (level < stacklevel or _is_toft(frame)):
+    while frame.f_back is not None and (level < stacklevel or is_toft(frame)):
         frame, level = frame.f_back, level + 1
     return level
-
-
-def _is_toft(frame: FrameType) -> bool:
-    """Whether its code is toft's, or a plugin's: a package `toft_...` with a `MODULE`, which a
-    person's own `toft_report` has none of."""
-    package = str(frame.f_globals.get("__name__", "")).partition(".")[0]
-    plugin = package.startswith("toft_") and hasattr(sys.modules.get(package), "MODULE")
-    return package == "toft" or plugin

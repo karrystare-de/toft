@@ -280,6 +280,20 @@ def test_each_module_tells_what_of_its_own_names_the_profile():
         assert read(s, "vault.named_by", name="other")["total"] == 0
 
 
+def test_a_dry_run_of_an_archive_says_what_would_fail_without_the_profile():
+    kept = (Naming("pipeline", "daily"), Unread("pipeline", "broken"))
+    with session(modules=(keeping(*kept),)) as s:
+        add_profile(s, "erp", "echo", secret=SECRET)
+        result = s.dispatch("vault.archive", name="ERP", dry_run=True)
+        said = ok(result)
+        assert (said["name"], said["platform"], said["has_secret"]) == ("erp", "echo", True)
+        assert said["used_by"] == [{"type": "pipeline", "name": "daily"}] and said["dry_run"]
+        assert [w.code for w in result.warnings] == ["NAMES_NOT_TOLD"]
+        assert SECRET not in str(result) and ok(s.dispatch("vault.list"))["profiles"]
+        other = s.dispatch("vault.archive", name="erp", id="another", dry_run=True)
+        failed(other, "PROFILE_CHANGED")
+
+
 def test_a_long_list_is_cut_and_says_how_many_there_are():
     kept = [Naming("preset", f"p{n:04}") for n in range(NAMED_SHOWN + 7)]
     with session(modules=(keeping(*kept),)) as s:

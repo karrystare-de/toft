@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, ref } from 'vue'
 import ConfirmBox from '../src/components/ConfirmBox.vue'
 import FormBox from '../src/components/FormBox.vue'
+import KeyButton from '../src/components/KeyButton.vue'
 import { followLost, isNobodys } from '../src/focus'
 import { artifactOf, REAL } from './answers'
 import { type Answers, close, focused, open } from './page'
@@ -122,6 +123,20 @@ it.each([[true, 0], [false, 1]])('is shown where it is back, after a question th
   for (let i = 0; i < 6; i += 1) await nextTick()
   expect(document.activeElement).toBe(by)
   expect([focus.mock.calls, into.mock.calls]).toEqual([[[{ preventScroll: true }]], Array.from({ length: times }, () => [{ block: 'nearest' }])])
+  app.unmount()
+  host.remove()
+})
+
+it('is in the first field of a box whose Try again was pressed, where nothing stood before that button', async () => {
+  const [isAway, host] = [ref(true), document.body.appendChild(document.createElement('div'))]
+  const again = () => h(KeyButton, { act: 'tryAgain', onPress: () => { isAway.value = false } }, () => 'Try again')
+  const app = createApp(() => h('dialog', { open: true, tabindex: -1 }, isAway.value ? [again()] : [h('button', 'Look at it'), h('input')]))
+  app.mount(host)
+  const button = host.querySelector('button')
+  button?.focus()
+  button?.click()
+  for (let i = 0; i < 6; i += 1) await nextTick()
+  expect(document.activeElement).toBe(host.querySelector('input'))
   app.unmount()
   host.remove()
 })

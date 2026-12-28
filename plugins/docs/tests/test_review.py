@@ -572,7 +572,7 @@ def test_the_command_line_lists_and_ticks(cli):
     code, out, err = cli("docs", "tick-question", "Orders", "3")
     assert code == 0, err
     code, _, err = cli("docs", "tick-question", "Orders", "3")
-    assert code != 0 and "toft docs review" in err
+    assert code != 0 and "toft --tenant acme docs review" in err
     code, out, err = cli("docs", "still-right", "Orders")
     assert code == 0, err
 

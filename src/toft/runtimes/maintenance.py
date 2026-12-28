@@ -256,6 +256,7 @@ class Remove(Removing):
         "The runtime goes to the trash, and its artifact and record with it. No call puts it "
         "back: make it again with toft runtimes create."
     )
+    deletes_for_good = ()
     params_cls = RemoveParams
     safety_tier = "S2"
     history_keys = ("name", "dry_run", "trash_id", "bytes")
@@ -270,7 +271,13 @@ class Remove(Removing):
         seen = self.preview(row)
         note = f"removing it moves its files ({human_size(seen['bytes'])}) to the tenant's "
         note += f"trash, once the calls using it end; {GC_NOTE}"
-        return {"name": row.name, "scope": row.scope, "dry_run": True, **seen, "note": note}
+        has = {
+            "features": list(row.features),
+            "packages": list(row.packages),
+        }  # gone with its record
+        return {
+            "name": row.name, "scope": row.scope, "dry_run": True, **has, **seen, "note": note,
+        }  # fmt: skip
 
 
 def _stopped(cat: RuntimeCatalog, row: RuntimeRow, exc: BaseException, *, trashed: bool) -> None:
@@ -416,6 +423,7 @@ class Gc(GcRules, Removing):
         "The runtimes that are expired, unused or orphaned are removed, and the wheels none "
         "uses. A dry run lists them."
     )
+    deletes_for_good = ("items",)
     params_cls = GcParams
     history_keys = ("dry_run", "removed", "bytes")
     tables = {

@@ -34,6 +34,7 @@ from toft_docs.documents import (
     past_restoring,
     restore_by,
 )
+from toft_docs.library_catalog import LibraryRow
 from toft_docs.linking import linked_to
 from toft_docs.params import DocParams, GcParams, RestoreParams
 from toft_docs.titles import activate, first_stage, put_away, rename
@@ -173,36 +174,62 @@ class Gc(DocsChange):
         f"Each document deleted more than {TRASH_DAYS} days ago goes for good, with its versions, "
         "and each library file with its stored file."
     )
+    deletes_for_good = ("documents", "library")
+    tables = {
+        "documents": {"id": str, "title": str, "deleted_at": str},
+        "library": {"id": str, "title": str, "bytes": int, "size": str, "deleted_at": str},
+    }
 
     def change(self, request: Request[GcParams]) -> Outcome:
-        documents, dry_run = self.documents, request.params.dry_run
-        before = past_restoring()
-        warnings: list[Issue] = []
-        if dry_run:
-            catalog = documents.catalog()
-            old = []
-            if catalog is not None:
-                with catalog:
-                    old = catalog.library_trashed_before(before)
-            files, size = len(old), sum(row.bytes for row in old)
-        else:
-            files, size = library_trash.empty(documents, before, warnings)
-        done = self.of_documents(dry_run)
+        if request.params.dry_run:
+            return Outcome(report=self.would_go())
+        documents, warnings = self.documents, list[Issue]()
+        files, size = library_trash.empty(documents, past_restoring(), warnings)
+        done = self.of_documents()
         report = {**done.report, "files": files, "size": human_size(size)}
         return replace(done, report=report, warnings=(*warnings, *done.warnings))
 
-    def of_documents(self, dry_run: bool) -> Outcome:
+    def would_go(self) -> dict[str, Any]:
+        """What a run would delete, by its titles: nobody knows a document by a number."""
+        catalog, before = self.documents.catalog(), past_restoring()
+        documents: dict[str, DocumentRow] = {}
+        library: list[LibraryRow] = []
+        if catalog is not None:
+            with catalog:
+                documents = catalog.documents(catalog.trashed_before(before))
+                library = catalog.library_trashed_before(before)
+        titles = self.documents.titles([*documents, *(row.id for row in library)])
+        return {
+            "deleted": len(documents),
+            "dry_run": True,
+            "documents": [
+                {"id": id_, "title": titles.get(id_), "deleted_at": row.trashed_at}
+                for id_, row in documents.items()
+            ],
+            "library": [
+                {
+                    "id": row.id,
+                    "title": titles.get(row.id),
+                    "bytes": row.bytes,
+                    "size": human_size(row.bytes),
+                    "deleted_at": row.trashed_at,
+                }
+                for row in library
+            ],
+            "files": len(library),
+            "size": human_size(sum(row.bytes for row in library)),
+        }
+
+    def of_documents(self) -> Outcome:
         documents = self.documents
         catalog = documents.catalog()
         if catalog is None:
-            return Outcome(report={"deleted": 0, "dry_run": dry_run})
+            return Outcome(report={"deleted": 0, "dry_run": False})
         gone, before = 0, past_restoring()
         warnings: list[Issue] = []
         errors: tuple[Issue, ...] = ()
         with catalog:
             old = catalog.trashed_before(before)
-            if dry_run:
-                return Outcome(report={"deleted": len(old), "dry_run": True})
             try:
                 # with none too: each clears the words that an earlier one left
                 for some in list(batched(old, AT_ONCE)) or [()]:

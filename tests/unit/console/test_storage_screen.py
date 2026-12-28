@@ -17,6 +17,7 @@ from urllib.parse import quote
 import pytest
 
 from toft.cli.main import main
+from toft.cli.on_level import OnLevel
 from toft.console.doctors import Doctors, Look
 from toft.console.server import Limits
 from toft.contracts import ExecutionResult, Issue, Status
@@ -24,7 +25,7 @@ from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.scoped_paths import ScopedPath
-from toft.core.tenant import toft_home
+from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session, operations
 
 from ..storage.test_paths import BAD_NAMES, ESCAPES
@@ -397,7 +398,9 @@ def test_a_temp_scope_that_stays_shows_with_its_problem_and_its_fix(
 
 @pytest.mark.parametrize("level", ["acme", "personal"])
 def test_doctor_finds_what_toft_doctor_finds(real, capsys, level):
+    """The same words, but for the level that the terminal's commands name, as it was typed."""
     faults()
+    typed = OnLevel(level, operations())
     said = doctored(real, level)
     capsys.readouterr()
     main(["--tenant", level, "doctor", "--json"])
@@ -406,13 +409,30 @@ def test_doctor_finds_what_toft_doctor_finds(real, capsys, level):
     for name, its in printed.items():
         mine = [i for i in said[name]["issues"] if i["kind"] != "note"]
         found = [*its["errors"], *its["warnings"]]
-        assert [(i["code"], i["message"], i["hint"]) for i in mine] == [
+        assert [(i["code"], i["message"], typed.text(i["hint"])) for i in mine] == [
             (i["code"], i["message"], i.get("hint") or "") for i in found
         ], name
     if level == "acme":
         assert said["storage.doctor"]["state"] == "found"
         fixes = [i["fixes"][0]["command"] for i in said["storage.doctor"]["issues"]]
         assert fixes == [f"toft --tenant acme storage mark --alias {n} {n}" for n in ("dwh", "erp")]
+
+
+def test_a_lake_in_the_trash_is_a_note_with_its_command_and_no_finding(real):
+    """toft doctor exits 0 with it, so the page counts nothing either, and offers what it names."""
+    from toft_dataset.catalog import DatasetCatalog, Key
+
+    make(erp="lake")
+    with Session("acme", record=False) as session:
+        lake = session.dispatch("storage.show", scope="erp").raise_for_error().report["id"]
+        with DatasetCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as catalog:
+            catalog.set_note(Key(lake, "orders"), "kept", stamp(datetime.now(UTC)))
+        away = session.dispatch("storage.trash", scope="erp").raise_for_error().report["trash_id"]
+    said = doctored(real)["dataset.doctor"]
+    (note,) = said["issues"]
+    assert (said["state"], note["kind"], note["code"]) == ("ok", "note", "LAKE_IN_TRASH")
+    command = f"toft --tenant acme storage restore {away}"
+    assert [fix["command"] for fix in note["fixes"]] == [command]
 
 
 def test_doctor_runs_when_it_is_asked_and_is_a_recorded_run_as_in_a_terminal(real):

@@ -18,7 +18,7 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
 | `lookups.doctor` | main | S0 | List what is out of step in the level's lookups, each with its fix; --repair fixes it. |
 | `lookups.get` | main | S0 | Get a lookup: its value, tags and description. |
 | `lookups.list` | main | S0 | List the lookups by name: the tenant's, then, from a tenant, personal's (personal:NAME). |
-| `lookups.remove` | main | S1 | Remove a lookup; its report is what it held. |
+| `lookups.remove` | main | S1 | Remove a lookup; its report is what it held, a dry run's what there is of it. |
 | `lookups.search` | main | S0 | Search the lookups' names, descriptions, tags and values for words, the best first. |
 | `lookups.set` | main | S1 | Keep a JSON value under a name, made, or changed where it differs. |
 | `lookups.tally` | main | S0 | Count the level's lookups (modules only). |
@@ -47,7 +47,7 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
   toft lookups get currency
   toft lookups list --tag fx                   # names, tags, sizes; `get` gives a value
   toft lookups search VND                      # a name first, then tags, descriptions, values
-  toft lookups remove codes
+  toft lookups remove codes                    # for good: a terminal says what is in it, and asks
   ```
 
   ```python

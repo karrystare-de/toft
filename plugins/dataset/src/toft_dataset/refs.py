@@ -161,15 +161,15 @@ def find_lake(rows: Sequence[Mapping[str, Any]], alias: str) -> Mapping[str, Any
             return row
     aliases = sorted(str(row["alias"]) for row in rows if row.get("alias"))
     if aliases:
-        where = f"See the lakes and their aliases with: {LIST_LAKES}"
+        where = f"See the lakes and their aliases with: {LIST_LAKES}."
     else:
-        where = "This tenant has no lake yet; make one with: toft storage create NAME --kind lake"
+        where = "This tenant has no lake; make one with: toft storage create NAME --kind lake."
     near = did_you_mean(alias, aliases)
     raise HandlerError(
         ErrorCategory.NOT_FOUND,
         "LAKE_NOT_FOUND",
         f"no lake has the alias {alias!r}",
-        f"{near} {where}".lstrip(),
+        f"{near} {where} One in the trash comes back: toft storage trash-list".lstrip(),
     )
 
 

@@ -21,7 +21,7 @@ _A_PERMISSION = "allow_classification"  # of `Pipeline.run`, beside the values
 STEPS = """\
 rows = rows.trim()
 # rows = rows.filter("amount > 0")
-# rows = rows.map({"day": "cast(order_date, 'date')"})"""
+# rows = rows.add({"day": "cast(order_date, 'date')"})"""
 RULES = 'rows = rows.check([{"type": "row_count", "min": 1, "level": "warn"}])'
 
 

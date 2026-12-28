@@ -23,7 +23,7 @@ uv run toft vault edit erp --settings host=db2 --settings old_key=null   # null 
 uv run toft vault edit erp --secret -                                    # a new secret
 uv run toft --environment prod vault test erp   # its plugin connects, in a prod session
 uv run toft vault copy erp         # its secret on the clipboard for 30 seconds, shown nowhere
-uv run toft vault archive erp      # no call can use it; the name is free again
+uv run toft vault archive erp      # no call can use it; the name is free again. A terminal says what names it, and asks
 uv run toft vault doctor           # what is wrong, each with the command that fixes it
 ```
 
@@ -75,7 +75,7 @@ run and asks the keyring nothing:
 - `check_settings`: whether settings that are typed may be kept, by the rule below.
 
 Every profile is an artifact of type `profile`, so a name argument takes `@last` (the profile
-added or changed last) and Tab completes the names. Names are compared without case, as
+added or changed last) and Tab completes the names, and the environments there are. Names are compared without case, as
 artifacts compare theirs: with `erp` active, `vault add Erp` is `PROFILE_EXISTS` naming
 `erp`, `vault show ERP` shows `erp`, and an import's `ERP` is a conflict.
 

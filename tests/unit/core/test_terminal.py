@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from toft.core import terminal
-from toft.core.terminal import hidden_lines, is_seen, is_terminal
+from toft.core.terminal import hidden_lines, interactive, is_seen, is_terminal
 
 
 def test_a_stream_with_no_handle_is_a_terminal_when_it_says_so(monkeypatch):
@@ -87,6 +87,32 @@ def test_every_line_of_a_paste_is_read_and_none_is_shown():
     ],
 )
 def test_a_console_that_nobody_sees_is_told_from_a_terminal(monkeypatch, window, on_a_screen, seen):
+    for name in ("TERM_PROGRAM", "TERMINAL_EMULATOR"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(terminal, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(terminal, "_console_window", lambda: window)
+    monkeypatch.setattr(terminal, "_is_on_a_screen", lambda: on_a_screen)
+    assert is_seen() is seen
+    monkeypatch.setattr(terminal, "is_terminal", lambda _: True)
+    monkeypatch.setattr(terminal, "sys", SimpleNamespace(platform="win32", stdin=0, stderr=0))
+    assert interactive() is seen  # a question nobody sees would wait for ever
+
+
+@pytest.mark.parametrize(
+    ("said", "window", "on_a_screen", "seen"),
+    [
+        (("TERM_PROGRAM", "mintty"), ("ConsoleWindowClass", False), True, True),  # Git Bash's
+        (("TERMINAL_EMULATOR", "JetBrains-JediTerm"), ("ConsoleWindowClass", False), True, True),
+        (("TERM_PROGRAM", "another"), ("ConsoleWindowClass", False), True, False),
+        (("TERM_PROGRAM", "mintty"), ("ConsoleWindowClass", False), False, False),
+        (("TERM_PROGRAM", "mintty"), ("", False), True, False),  # a program started it without one
+    ],
+)
+def test_the_hidden_console_of_winpty_is_somebodys(monkeypatch, said, window, on_a_screen, seen):
+    """winpty copies what stands in it to a terminal that is no console, which names itself."""
+    for name in ("TERM_PROGRAM", "TERMINAL_EMULATOR"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(*said)
     monkeypatch.setattr(terminal, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(terminal, "_console_window", lambda: window)
     monkeypatch.setattr(terminal, "_is_on_a_screen", lambda: on_a_screen)
@@ -98,7 +124,8 @@ def test_a_command_that_windows_starts_without_a_window_is_seen_by_nobody(tmp_pa
     said = tmp_path / "said"
     code = (
         "import pathlib, sys\n"
-        "from toft.core.terminal import interactive, is_seen\n"
+        "from toft.core.terminal import interactive, is_seen, is_terminal\n"
+        "assert is_terminal(sys.stdin) and is_terminal(sys.stderr)\n"
         "pathlib.Path(sys.argv[1]).write_text(f'{interactive()} {is_seen()}')"
     )
     subprocess.run(
@@ -106,7 +133,7 @@ def test_a_command_that_windows_starts_without_a_window_is_seen_by_nobody(tmp_pa
         creationflags=subprocess.CREATE_NO_WINDOW,
         check=True,
     )
-    assert said.read_text() == "True False"
+    assert said.read_text() == "False False"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="not Windows' consoles")

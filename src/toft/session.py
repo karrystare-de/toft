@@ -72,7 +72,14 @@ from typing import Any, Protocol
 
 import toft
 from toft import modules
-from toft.api import CursorSteps, Facade, command_groups, facade_result, raise_or_warn
+from toft.api import (
+    CursorSteps,
+    Facade,
+    command_groups,
+    facade_result,
+    raise_or_warn,
+    show_tables,
+)
 from toft.contracts import ExecutionResult, Issue
 from toft.core.catalog import brief_waits
 from toft.core.config import ModuleConfig
@@ -182,13 +189,16 @@ def _shown(value: Any) -> str:
     return str(value)
 
 
+def _shell() -> Any:
+    """IPython's shell when this process is one of its own, else None."""
+    get_ipython = getattr(sys.modules.get("IPython"), "get_ipython", None)
+    return get_ipython() if get_ipython is not None else None
+
+
 def notebook_path() -> str | None:
     """The notebook this kernel runs, when the kernel can tell: VS Code names it in the
     kernel's namespace, JupyterLab in a variable the kernel sets. None for a script."""
-    ipython = sys.modules.get("IPython")
-    get_ipython = getattr(ipython, "get_ipython", None)
-    shell = get_ipython() if get_ipython is not None else None
-    found = (getattr(shell, "user_ns", None) or {}).get(VS_CODE_NOTEBOOK)
+    found = (getattr(_shell(), "user_ns", None) or {}).get(VS_CODE_NOTEBOOK)
     if isinstance(found, str) and found:
         return found
     return os.environ.get(JUPYTERLAB_NOTEBOOK) or None
@@ -747,6 +757,14 @@ class Session(_Facades):
         through `dispatch`: NOT_A_READ for one that does not say it only reads
         (`Handler.reads_only`), an S0 one that ends something (`sessions.finish`) included."""
         return self._call(operation, None, params, from_cli=from_cli, personal=False, quiet=True)
+
+    def meant(self, operation: str, params: Mapping[str, Any]) -> dict[str, Any]:
+        """`params` with each shortcut word (`@last`) as the name it stands for now: what a person
+        is asked about is then what the call takes, whatever is opened meanwhile. NOT_AVAILABLE
+        for a word that names nothing."""
+        level = functools.partial(self._call_plain, personal=False)
+        info = self._ops.get(operation)
+        return resolve_shortcuts(info, params, level, self._shortcuts, self._ops)
 
     def _call(
         self,
@@ -1523,6 +1541,7 @@ class _HistoryOfNamed:
     def finished(
         self, result: ExecutionResult, *, log: RunLog | None = None, at: datetime | None = None
     ) -> None:
+        result = _naming_no_other(result)
         # each is let go of last: the Dispatcher tries once more when it could not be written
         if (whole := self._at_its_end.get(result.run_id)) is not None:
             run, store = whole
@@ -1541,6 +1560,23 @@ class _HistoryOfNamed:
         self._at_its_end.pop(run_id, None)
         if (kept := self._of_run.pop(run_id, None)) is not None:
             kept.cancelled(run_id, reason, log=log, at=at)
+
+
+def _naming_no_other(result: ExecutionResult) -> ExecutionResult:
+    """`result` as a tenant's history keeps it: a TENANT_NOT_FOUND tells the caller the closest
+    name and every tenant there is, and here it says only that a tenant was not there."""
+    if all(e.code != "TENANT_NOT_FOUND" for e in result.errors):
+        return result
+    said = "a tenant that the command named does not exist"
+    return dataclasses.replace(
+        result,
+        errors=tuple(
+            dataclasses.replace(e, message=said, hint="toft tenant list shows them.")
+            if e.code == "TENANT_NOT_FOUND"
+            else e
+            for e in result.errors
+        ),
+    )
 
 
 def _may_record(name: str) -> bool:
@@ -1694,6 +1730,7 @@ def init(
         if previous is not None:
             previous.close()
     session._works_here()
+    show_tables(_shell())
     return session
 
 

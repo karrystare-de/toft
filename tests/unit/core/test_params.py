@@ -832,6 +832,16 @@ def test_cli_list_fields_take_several_values():
     err({"table": "t", "ids": ["1", "2"]})  # words become numbers only from the CLI
 
 
+def test_a_list_without_a_flag_is_hinted_as_words():
+    @dataclass(frozen=True, kw_only=True)
+    class Pages(Params):
+        pages: tuple[int, ...] = field(default=(), metadata={"positional": True})
+
+    with pytest.raises(HandlerError) as raised:
+        parse(Pages, {"pages": ["1", "x"]}, from_cli=True)
+    assert "once per value (each int): list the words. " in raised.value.hint
+
+
 def test_cli_mapping_with_int_values_is_still_one_json_object():
     e = err({"table": "t", "opts": "x"}, from_cli=True)
     assert "--opts KEY=VALUE" in e.hint and "--opts '{" in e.hint

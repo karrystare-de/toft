@@ -48,6 +48,7 @@ it.each(addresses)('$address: every button shows its key, no key is twice, a let
   const page = await all(address, answers, typed)
   const buttons = page.all('button')
   expect(buttons.length).toBeGreaterThan(5)
+  expect(page.all('main h1').length, 'titles of the page').toBe(1)
   for (const button of buttons) expect(button.querySelector('kbd'), button.textContent ?? '').not.toBeNull()
   expect(oddTimes(document.body, path === 'runs/:runId'), 'a moment is shown by TimeOf').toEqual([])
   const keys = keysOf(page)

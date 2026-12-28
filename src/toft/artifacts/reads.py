@@ -12,7 +12,7 @@ from typing import Any, Literal
 from toft.artifacts import fields
 from toft.artifacts.base import ID, ArtifactsHandler, Report, lister
 from toft.artifacts.catalog import SHOWN, ArtifactStatus, Filter, LinkRow, Sort
-from toft.artifacts.filters import TYPE, FilterParams, Narrow, known_types
+from toft.artifacts.filters import TYPE, FilterParams, Narrow, checked_type, known_types
 from toft.artifacts.levels import (
     RUN,
     UNREAD,
@@ -23,7 +23,7 @@ from toft.artifacts.levels import (
     as_seen,
     is_run,
 )
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import ErrorCategory, did_you_mean
 from toft.core.params import Params
 from toft.core.personal import PREFIX
 from toft.core.search import check_limit, folded_words
@@ -180,6 +180,8 @@ class Get(Read):
         if p.id:
             found = levels.resolve(p.id)
         elif p.name:
+            if p.type is not None:
+                checked_type(p.type, known_types(self.context.dispatcher))
             found = self.by_name(levels, p.type, p.name)
         else:
             raise fields.invalid(
@@ -202,12 +204,13 @@ class Get(Read):
         levels.stop_if_left_out(at)
         rows = at.catalog.named(fields.name_key(at.key), type_) if at.catalog else []
         if not rows:
-            raise HandlerError(
+            near = did_you_mean(at.key, at.catalog.names()) if at.catalog else ""
+            raise fields.Naming(
                 ErrorCategory.NOT_FOUND,
                 "ARTIFACT_NOT_FOUND",
                 f"no {type_ or 'artifact'} named {fields.shown(name)}",
-                "Find them: toft artifacts find --name PART",
-            )
+                f"{near} Find them: toft artifacts find --name PART".lstrip(),
+            ).of(near)
         active = [r for r in rows if r.status == "active"]
         if len(active) > 1 and any(r.shared_name for r in active):  # the newest is a guess
             raise ambiguous(active, name, level=PREFIX if at.personal else "")
@@ -419,7 +422,9 @@ class Recent(Read):
         module lists there (`project` of storage's, `work_task` of the work plugin's: its
         `NameSource.where` says so); None for any (an `artifact` field)."""
         if p.type:
-            return {t.strip() for t in p.type.split(",")}
+            known = known_types(self.context.dispatcher)
+            asked = [t.strip() for t in p.type.split(",") if t.strip()]
+            return {checked_type(t, known) for t in asked or [p.type]}
         if p.of is None:
             return None
         holder = lister(self.context.dispatcher, p.of)

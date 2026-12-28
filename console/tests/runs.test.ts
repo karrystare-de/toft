@@ -153,9 +153,12 @@ describe('a long list', () => {
     })
     expect(ids(page)).toEqual(['E', 'D'])
     await page.press('Alt+M')
-    await page.press('Alt+M')
+    const older = page.button('Older runs')
+    older.focus()
+    await page.click(older)
     expect(ids(page)).toEqual(['E', 'D', 'C', 'B', 'A'])
     expect(page.text).not.toContain('Older runs')
+    expect(document.activeElement?.getAttribute('href')).toBe('/l/acme/runs/A') // the first that came
     first = [row('F'), row('E')]
     await later(5000)
     expect(ids(page)).toEqual(['F', 'E', 'D', 'C', 'B', 'A'])

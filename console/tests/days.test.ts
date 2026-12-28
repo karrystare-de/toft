@@ -166,7 +166,7 @@ describe('the days above Run', () => {
     await page.fill('scope', '@yesterday')
     await typed()
     expect(said(page)).toBe('The days of its date words can’t be read now: the level is busy. Try again. It starts once they stand here.')
-    expect(page.all('.not-answered')).toEqual([]) // said once, where the reader is
+    expect(page.all('.not-answered .error')).toEqual([]) // said once, where the reader is
     await page.press('Ctrl+Enter')
     expect(starts(page).map(({ days }) => days)).toEqual([undefined])
     expect(page.of('/started/S1')).toEqual([])

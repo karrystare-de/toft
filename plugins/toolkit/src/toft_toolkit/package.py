@@ -60,6 +60,15 @@ def _refusal(exit_code: int, code: str, message: str, hint: str) -> HandlerError
     return HandlerError(category, code, _NOT_KEPT.get(code, message), hint)
 
 
+def _not_a_folder(name: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "NOT_A_FOLDER",
+        f"{MODULE}:{name} is a file, and the toolkit's folder belongs there",
+        f"Move the file away: toft storage show {MODULE} says which folder it is in.",
+    )
+
+
 class CatalogHandler(Handler):
     """The base of the toolkit's own operations: the checkout's kits, and where they are."""
 
@@ -96,10 +105,16 @@ class CatalogHandler(Handler):
         try:
             folder.mkdir(parents=True, exist_ok=True)
         except FileExistsError:
-            raise HandlerError(
-                ErrorCategory.CONFLICT,
-                "NOT_A_FOLDER",
-                f"{MODULE}:{name} is a file, and the toolkit's folder belongs there",
-                f"Move the file away: toft storage show {MODULE} says which folder it is in.",
-            ) from None
+            raise _not_a_folder(name) from None
         return folder
+
+    def _is_there(self, name: str) -> bool:
+        """Whether the toolkit's own scope and its folder `name` are made: a look makes neither.
+        NOT_A_FOLDER when a file lies there."""
+        seen = self.context.dispatch("storage.path", check=False, scope=MODULE, relative=name)
+        if not seen.ok and seen.errors[0].code == "SCOPE_NOT_FOUND":
+            return False
+        folder = seen.raise_for_error().value
+        if folder.is_file():
+            raise _not_a_folder(name)
+        return bool(folder.is_dir())

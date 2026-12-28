@@ -9,8 +9,8 @@ import json
 from collections.abc import Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, overload
 
-from toft.core.arrow import lengths_said
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.arrow import lengths_said, values
+from toft.core.errors import ErrorCategory, HandlerError, with_names
 
 if TYPE_CHECKING:
     import pyarrow
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 HTML_ROWS = 50  # a notebook shows at most this many rows, and says how many more there are
 TEXT_WIDTH = 40  # a plain table cuts a longer cell
+HTML_WIDTH = 200  # ... and so does a notebook's table of fetched rows, which has more room
 # a declared column's Python type, as Arrow types it (`Handler.tables`); a list is of strings,
 # and a dict (keyed by names a call chooses, so with no fixed fields) is compact JSON text, as a
 # list of records is in a column declared so
@@ -64,6 +65,11 @@ def _clip(text: str, width: int = TEXT_WIDTH) -> str:
     return text if len(text) <= width else text[: width - 1] + "…"
 
 
+def _short(value: Any, width: int = TEXT_WIDTH) -> str:
+    """`cell`, cut to `width`; of a text of megabytes only what is shown is looked at."""
+    return _clip(cell(value[: width + 1] if isinstance(value, str | bytes) else value), width)
+
+
 def columns(rows: Sequence[Mapping[str, Any]]) -> list[str]:
     """Every key of the records, in the order they first appear."""
     return list(dict.fromkeys(k for r in rows for k in r))
@@ -80,7 +86,7 @@ def text_table(rows: Sequence[Mapping[str, Any]], header: Sequence[str] | None =
     (default: the records' keys), so a table with no rows still shows them."""
     cols = list(header) if header is not None else columns(rows)
     names = [_clip(heading(c)) for c in cols]
-    body = [[_clip(cell(r.get(c))) for c in cols] for r in rows]
+    body = [[_short(r.get(c)) for c in cols] for r in rows]
     widths = [max([len(n), *(len(b[i]) for b in body)]) for i, n in enumerate(names)]
     return "\n".join(
         "  ".join(v.ljust(w) for v, w in zip(line, widths, strict=True)).rstrip()
@@ -88,11 +94,18 @@ def text_table(rows: Sequence[Mapping[str, Any]], header: Sequence[str] | None =
     )
 
 
+def table_rows(table: pyarrow.Table) -> list[dict[str, Any]]:
+    """An Arrow table's rows, as `to_pylist` gives them; a value that Python has no type for is a
+    text (`toft.core.arrow.values`)."""
+    cells = zip(*map(values, table.columns), strict=True)
+    return [dict(zip(table.column_names, row, strict=True)) for row in cells]
+
+
 def table_text(table: pyarrow.Table, limit: int | None = None) -> str:
     """A fetched Arrow table as a plain table: its first `limit` rows (all by default) and
     how many more there are; with no rows, its columns and `(no rows)`."""
     shown = table if limit is None else table.slice(0, limit)
-    rows = shown.to_pylist()
+    rows = table_rows(shown)
     if not table.column_names:
         return "(no rows)"
     text = text_table(rows, table.column_names)
@@ -111,6 +124,33 @@ def html_table(header: Sequence[str], body: Sequence[Sequence[Any]], more: int =
     if more:
         out.append(f"<p>… {more} more rows</p>")
     return "\n".join(out)
+
+
+def table_html(table: pyarrow.Table) -> str:
+    """The first HTML_ROWS rows of an Arrow table, as a notebook shows them, each cell cut at
+    HTML_WIDTH: what is shown stays in the notebook's file."""
+    shown = table.slice(0, HTML_ROWS)
+    cells = ([_short(v, HTML_WIDTH) for v in values(column)] for column in shown.columns)
+    body = list(zip(*cells, strict=True))
+    return html_table(table.column_names, body, table.num_rows - shown.num_rows)
+
+
+def show_tables(shell: Any) -> None:
+    """Have the notebook of `shell`, an IPython one, show an Arrow table as `table_html` does. A
+    fetch returns one, which is its schema and its columns as text otherwise. What the notebook's
+    owner chooses for tables stays, before this and after it. pyarrow is named, not loaded."""
+    formatters = getattr(getattr(shell, "display_formatter", None), "formatters", None) or {}
+    shows, place = formatters.get("text/html"), ("pyarrow.lib", "Table")
+    if shows is None or shows.for_type_by_name(*place) is not None:
+        return
+
+    def shown(table: Any) -> str | None:
+        # IPython moves this one from its names to its types as it is first used, and would no
+        # longer look at a name that the owner gives it then
+        theirs = shows.deferred_printers.get(place)
+        return str(theirs(table)) if theirs is not None else table_html(table)
+
+    shows.for_type_by_name(*place, shown)
 
 
 def pandas() -> Any:
@@ -210,7 +250,7 @@ class Item(_Table, Mapping[str, Any]):
         try:
             return data[name]
         except KeyError:
-            raise AttributeError(f"no field {name!r}; fields: {', '.join(data)}") from None
+            raise AttributeError(with_names(f"no field {name!r}.", name, data, "Fields")) from None
 
     def __dir__(self) -> list[str]:
         return [*super().__dir__(), *self._data]
@@ -241,14 +281,22 @@ class Item(_Table, Mapping[str, Any]):
 
     def _records(self) -> list[dict[str, Any]]:
         if self._tables:
-            listed = ", ".join(f".{k}.to_arrow()" for k in self._tables)
+            listed = ", ".join(f"{_reached(k)}.to_arrow()" for k in self._tables)
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "RESULT_HAS_TABLES",
-                f"this result holds {len(self._tables)} tables, which make no single row",
+                f"this result holds {many} tables, which make no single row"
+                if (many := len(self._tables)) > 1
+                else "this result holds a table, which is more than a row",
                 f"Take one table: {listed} (or .to_pandas()).",
             )
         return [dict(self._data)]
+
+
+def _reached(key: str) -> str:
+    """How a cell reaches the field `key` of an item: `.nodes`, and `["items"]`, as a mapping has
+    a method of that name."""
+    return f'["{key}"]' if key.startswith("_") or hasattr(Item, key) else f".{key}"
 
 
 class Previewed(Item):
@@ -266,7 +314,7 @@ class Previewed(Item):
         return self._preview
 
     def to_pandas(self) -> Any:
-        return None if self._preview is None else pandas().DataFrame(self._preview.to_pylist())
+        return None if self._preview is None else pandas().DataFrame(table_rows(self._preview))
 
     def __repr__(self) -> str:
         report = super().__repr__()
@@ -274,12 +322,7 @@ class Previewed(Item):
 
     def _repr_html_(self) -> str:
         report = super()._repr_html_()
-        if self._preview is None:
-            return report
-        names = self._preview.column_names
-        rows = self._preview.slice(0, HTML_ROWS).to_pylist()
-        body = [[r.get(c) for c in names] for r in rows]
-        return f"{report}\n{html_table(names, body, self._preview.num_rows - len(rows))}"
+        return report if self._preview is None else f"{report}\n{table_html(self._preview)}"
 
 
 class Rows(_Table, Sequence[dict[str, Any]]):

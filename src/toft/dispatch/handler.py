@@ -493,6 +493,15 @@ class Handler(ABC):
     # sentence: the console asks with it before it runs one. Each S2 operation says it; a
     # field whose one value does so says it for that value (`Params`: asks_first)
     asks_first: ClassVar[str | None] = None
+    # it deletes for good, so a person who types it at a terminal is asked too (`toft.cli.deleting`,
+    # with `asks_first`). Its names are the lists of its dry run's report that say what would go:
+    # nobody is asked when all are empty. (): it always deletes the one thing it is given, and the
+    # whole report says which. None: it never does. A field whose one value does so says it
+    # (`deletes_for_good` in its metadata)
+    deletes_for_good: ClassVar[tuple[str, ...] | None] = None
+    # the keys of its report that hold what the person wrote (a table's `note`): nothing of toft's
+    # is put into it where the answer is shown
+    persons_words: ClassVar[tuple[str, ...]] = ()
     # an S0 operation that changes something only when it is asked to: by which params, as the
     # command line has them (`--repair`). Its tier says that it reads, so a screen says this too
     changes_with: ClassVar[tuple[str, ...]] = ()
@@ -585,6 +594,8 @@ class OperationInfo:
     returns: Returns = Returns.REPORT
     value_required: str | None = None  # `Handler.value_required`: the CLI refuses it itself
     asks_first: str | None = None  # `Handler.asks_first`: a screen asks before it runs it
+    deletes_for_good: tuple[str, ...] | None = None  # `Handler`'s: a typed command asks too
+    persons_words: tuple[str, ...] = ()  # `Handler`'s: shown as they were written
     needs_terminal: bool = False  # `Handler.needs_terminal`: no screen runs it
     needs_level_alone: bool = False  # `Handler.needs_level_alone`: the console steps aside
     more_help: str = ""  # what `--help` says after `help` (`Handler.full_help`)

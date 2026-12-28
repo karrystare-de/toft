@@ -1,5 +1,8 @@
 """`artifacts.doctor`: what is out of step in a level's artifacts, each with how to fix it.
 
+- SEARCH_INDEX_STALE: the search index is missing, a trigger that keeps it in step is gone,
+  it is damaged (FTS5's integrity check fails), or it holds other text than the artifacts (a
+  VACUUM renumbered their rows, say); repair makes it again from them.
 - ARTIFACT_ORPHANED: an active scope artifact whose scope is gone.
 - ARTIFACT_MISSING: a scope with no artifact (registering it failed, and so did the undo).
 - ARTIFACT_STALE: a scope whose artifact has another name or classification (a rename or a
@@ -9,9 +12,6 @@
 - ARTIFACT_SUPERSEDER_GONE: an artifact superseded by one that is gone (removed).
 - ARTIFACT_LINKS_BROKEN: a link whose target is gone. A live scope's id is alive, even when
   its artifact is missing: repair registers that again under the same id.
-- SEARCH_INDEX_STALE: the search index is missing, a trigger that keeps it in step is gone,
-  it is damaged (FTS5's integrity check fails), or it holds other text than the artifacts (a
-  VACUUM renumbered their rows, say); repair makes it again from them.
 - CATALOG_OUTDATED: from a tenant, personal's catalog is older than this toft, so every read
   leaves personal out. Only a personal session can bring it up to date (`UPGRADE`): repair
   can't, and a link to a personal artifact is never taken for broken meanwhile.
@@ -19,12 +19,12 @@
   so. Only the owner can put it back.
 
 A plain run changes nothing: it lists what it found, which is what `--repair` would change.
-`--repair` fixes each finding on its own, in the order above (an orphan archived frees its
-name for the scope that needs it), and reports how each went; one that fails leaves the rest
-fixed, and the run partial. A scope's artifact is registered and brought in step by storage
-(`storage.sync_artifact`), as only storage changes it. `--repair` is refused where any change
-is: in an archived tenant and on personal read from a tenant. Links to runs are left alone:
-a run's history is the runs module's to keep."""
+`--repair` fixes each finding on its own, in the order above (what mends the others writes to the
+index, and an orphan archived frees its name for the scope that needs it), and reports how each
+went; one that fails leaves the rest fixed, and the run partial. A scope's artifact is registered
+and brought in step by storage (`storage.sync_artifact`), as only storage changes it. `--repair` is
+refused where any change is: in an archived tenant and on personal read from a tenant. Links to runs
+are left alone: a run's history is the runs module's to keep."""
 
 from __future__ import annotations
 
@@ -50,25 +50,25 @@ GONE = "gone"  # why storage archived an artifact: its scope went
 class Action(StrEnum):
     """What `--repair` does for a finding, in the order it does them."""
 
+    REINDEX = "reindex"  # the search index out of step with the rows: each other one writes to it
     ARCHIVE = "archive"  # an orphaned scope artifact
     REGISTER = "register"  # a missing one, through storage
     SYNC = "sync"  # a stale one, through storage
     ACTIVATE = "activate"  # a scope's, archived because its scope went, the scope back
     CLEAR = "clear"  # a superseded_by that names nothing
     UNLINK = "unlink"  # a broken link
-    REINDEX = "reindex"  # the search index out of step with the rows
     UPGRADE = "upgrade"  # personal's catalog, older than this toft: a personal session's
     PUT_BACK = "put_back"  # personal's folder, which is gone: the owner's
 
 
 CODES = {
+    Action.REINDEX: "SEARCH_INDEX_STALE",
     Action.ARCHIVE: "ARTIFACT_ORPHANED",
     Action.REGISTER: "ARTIFACT_MISSING",
     Action.SYNC: "ARTIFACT_STALE",
     Action.ACTIVATE: "ARTIFACT_INACTIVE",
     Action.CLEAR: "ARTIFACT_SUPERSEDER_GONE",
     Action.UNLINK: "ARTIFACT_LINKS_BROKEN",
-    Action.REINDEX: "SEARCH_INDEX_STALE",
     Action.UPGRADE: "CATALOG_OUTDATED",
     Action.PUT_BACK: MISSING,
 }

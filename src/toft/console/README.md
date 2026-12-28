@@ -47,6 +47,9 @@ time to close them: they show as open until they expire, or until **Finish now**
 tab that was open goes on too: open the link of the new start in the same browser. Until then what you
 typed stays in the tab, and it says that the console does not answer.
 
+**A page that got no answer** says why, and **Try again** (`Alt`+`T`) at its top asks for all of it
+again. Most of a page is also asked again by itself, some seconds later.
+
 While the port is taken, the console answers on another one, says why in the terminal and on the page,
 and tries the first one again at its next start. A second console of the same home does that. For another
 address for good, stop the console and delete `console.json`.
@@ -1234,7 +1237,8 @@ address for good, stop the console and delete `console.json`.
   you ran says how it goes. A fix that can be taken back has **Undo**. A command that does nothing
   but answer (`toft storage show erp`, a dry run) has no Run: a terminal shows the answer. A word in
   capitals (`NAME`) is yours to put in. A finding whose command can't be made out still shows, with
-  its fix in words. A doctor that takes over 15 s shows as running, and the others go on. It never
+  its fix in words. What a doctor only mentions stands below them, with its commands, and counts as no
+  finding: a lake in the trash, say, with the command that brings it back. A doctor that takes over 15 s shows as running, and the others go on. It never
   runs by itself. What the last look found stands beside the screen in the navigation.
 - **Backups** lists the level's backups with their size and what they hold, and says where they
   go and how many are kept. Only the logins in one are encrypted: whoever can read the folder can read
@@ -1905,7 +1909,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `backs.py` | What takes back a change whose module keeps nothing of it, and what the console remembers for that. |
 | `leaving.py` | What a page sent as it closed and could not be kept at once: tried again until it is. |
 | `transfers.py` | Files that go through the console: one that a page sends, and one that it is given. |
-| `tidy.py` | `docs.gc` as the console starts, in a thread of its own: looked at first, and a run only where something goes. |
+| `tidy.py` | `docs.gc` as the console starts, in a thread of its own: looked at first, and a run only where something goes. With `TOFT_TENANT`, in that tenant alone. |
 | `screens/` | What each screen may ask: its routes. |
 | `pages.py` | The built page, read once at the start and answered by exact path; and the look that is written into it. |
 | `look.py` | Which look a page gets, before it is drawn. |

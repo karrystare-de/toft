@@ -163,7 +163,12 @@ class MoveParams(Params):
     scope: str = field(metadata=SCOPE_FIELD)
     under: str = field(
         default="",
-        metadata={"help": "The group to move it into (default: the top level).", "ask": False},
+        metadata={
+            "help": "The group to move it into (default: the top level).",
+            "ask": False,
+            "complete": "scope",
+            "makes": True,
+        },
     )
     dry_run: bool = field(default=False, metadata={"help": "Only say what would change."})
 
@@ -380,8 +385,12 @@ class ListScopes(StorageHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: ListParams = request.params
+        warnings: tuple[Issue, ...] = ()
         with read_catalog(self.tenant) as cat:
-            return Outcome(report={"scopes": scopes.list_scopes(cat, p.kind, p.status, p.under)})
+            listed = scopes.list_scopes(cat, p.kind, p.status, p.under)
+            if p.under is not None and not listed:
+                warnings = scopes.group_not_there(cat, p.under)
+        return Outcome(report={"scopes": listed}, warnings=warnings)
 
 
 class Mark(StorageHandler):
@@ -530,6 +539,7 @@ class Gc(StorageHandler):
 
     name = "storage.gc"
     asks_first = "What has been in the trash longer than older_than is deleted for good."
+    deletes_for_good = ("items",)
     params_cls = GcParams
     history_keys = ("total_bytes", "dry_run")
 

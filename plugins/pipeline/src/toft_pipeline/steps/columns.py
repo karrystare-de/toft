@@ -250,6 +250,18 @@ def _known(args: CastArgs, inputs: tuple[Columns, ...]) -> Columns:
     return same_columns(args, inputs)
 
 
+def _of_a_comma(name: str, held: str, made_: str) -> str:
+    """How a text such as `409,83` becomes a number, for the hint of a cast that failed: files of
+    much of the world have a comma there."""
+    if held != "VARCHAR" or not made_.startswith(("DECIMAL", "DOUBLE")) or not name.isidentifier():
+        return ""
+    made = f"cast(replace({name}, ',', '.'), '{made_.lower()}')"
+    step = f'{{"{name}": "{made}"}}'
+    return (
+        f" Texts with a decimal comma (1,50) become numbers in an `add` step in its place: {step}."
+    )
+
+
 def _cast(args: CastArgs, inputs: tuple[Input, ...]) -> Compiled:
     (rows,) = inputs
     parts, columns = Parts(rows), {}
@@ -268,7 +280,8 @@ def _cast(args: CastArgs, inputs: tuple[Input, ...]) -> Compiled:
             error = parts.error(
                 "CAST_FAILED",
                 f"{where}: a value can't be made {made_}",
-                'To make each such value null instead, give the step on_error="null".',
+                'To make each such value null instead, give the step on_error="null".'
+                + _of_a_comma(name, held, made_),
             )
             cast = f"CASE WHEN {value} IS NOT NULL AND {cast} IS NULL THEN {error} ELSE {cast} END"
         columns[name] = cast

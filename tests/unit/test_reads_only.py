@@ -85,6 +85,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "day.week": {"wide": True},
     "db.connector_schema": {"platform": "oracle"},
     "db.names": {"profile": "app"},
+    "db.object_names": {"profile": "app"},
     "db.screen": {"sql": "SELECT 1", "platform": "oracle"},
     "db.whose_names": "a child of db.load_names, which the plugin's own tests run",
     "docs.backlinks": {"of": "{document}", "sources": ["{document}"]},
@@ -268,7 +269,7 @@ def filled_level(folder: Path) -> Iterator[dict[str, str]]:
     with pytest.MonkeyPatch.context() as mp, watched() as watch:
         use_level_in(folder, mp)
         mp.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
-        with _filled(folder, job_starter(folder, watch)) as ids:
+        with filling(folder, job_starter(folder, watch)) as ids:
             yield ids
 
 
@@ -305,7 +306,7 @@ def other_level(tmp_path_factory) -> Iterator[Path]:
 
 
 @contextmanager
-def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator[dict[str, str]]:
+def filling(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator[dict[str, str]]:
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="acme").raise_for_error()
         words = {"name": "acme", "words": ["Contoso"]}

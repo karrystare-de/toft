@@ -143,7 +143,8 @@ class DraftParams(Writing):
         },
     )
     discard: bool = field(
-        default=False, metadata={"help": "Throw the draft away, instead of a text."}
+        default=False,
+        metadata={"help": "Throw the draft away, for good and unasked, instead of a text."},
     )
     after: int | None = field(
         default=None,

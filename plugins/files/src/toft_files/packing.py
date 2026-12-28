@@ -54,6 +54,7 @@ from toft_files.sources import (
     close_names,
     is_link,
     named,
+    no_folder,
     patterned,
     refuse_lake,
     too_long,
@@ -470,7 +471,7 @@ def _no_folder(root: ScopedPath, scope: str, folder: str) -> HandlerError:
         ErrorCategory.NOT_FOUND,
         "FILE_NOT_FOUND",
         f"no folder {folder} in {scope}",
-        f"To list its files and folders: {_list_hint(scope)}",
+        f"{no_folder(root)}To list its files and folders: {_list_hint(scope)}",
     )
 
 

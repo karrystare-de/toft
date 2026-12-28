@@ -169,6 +169,58 @@ def test_postgres_gives_its_own_schema_by_name(s, shop, postgres):
     assert [c["name"] for c in orders["columns"]] == ["id", "amount", "order"]
 
 
+def for_tab(s, profile: str, typed: str = "") -> list[str]:
+    found = s.read("db.object_names", profile=profile, typed=typed)
+    return [one["name"] for one in ok(found).report["objects"]]
+
+
+def test_tab_offers_the_names_that_are_kept_as_a_call_takes_them(s, erp, shop, oracle, postgres):
+    ok(s.dispatch("db.load_names", profile=erp))
+    ok(s.dispatch("db.load_names", profile=shop))
+    assert for_tab(s, erp) == ["DEPT", "EMP", "EMP_V", "SALES.ORDERS"]
+    # Oracle reads a name without quotes as upper case, so it is offered as it is typed
+    assert for_tab(s, erp, "em") == ["emp", "emp_v"] and for_tab(s, erp, "EM") == ["EMP", "EMP_V"]
+    assert for_tab(s, erp, "sales.o") == ["sales.orders"]
+    assert for_tab(s, shop) == ["order_totals", "orders", 'sales."Leads"']
+    assert for_tab(s, shop, 'sales."Le') == ['sales."Leads"'] and for_tab(s, shop, "x_") == []
+    for profile, name in ((erp, "emp"), (shop, "orders"), (shop, 'sales."Leads"')):
+        ok(s.dispatch("db.show", profile=profile, object=name))
+
+
+def test_a_quote_in_a_name_is_doubled_and_the_own_schema_comes_first(s, local, app_db):
+    odd = '"sizes 5"""'  # as SQL writes the name `sizes 5"`
+    with closing(sqlite3.connect(app_db)) as conn:
+        conn.execute(f"CREATE TABLE {odd} (id INTEGER)")
+    ok(s.dispatch("db.load_names", profile=local))
+    assert for_tab(s, local, "sizes") == [odd]
+    assert ok(s.dispatch("db.show", profile=local, object=odd)).report["name"] == 'sizes 5"'
+    with closing(sqlite3.connect(catalog_file())) as con, con:
+        con.execute("UPDATE tables SET own = 0, schema = 'audit' WHERE name = 'big'")
+    assert for_tab(s, local) == ["orders", odd, "audit.big"]
+
+
+def test_tab_asks_no_server_and_makes_no_catalog(s, erp, oracle, app_db):
+    assert for_tab(s, erp) == [] and not catalog_file().exists()
+    ok(s.dispatch("db.load_names", profile=erp))
+    asked = len(oracle.connections)
+    with closing(sqlite3.connect(catalog_file())) as con:
+        before = list(con.iterdump())
+    assert for_tab(s, erp, "EMP") == ["EMP", "EMP_V"]
+    assert len(oracle.connections) == asked > 0
+    ok(s.dispatch("vault.edit", name=erp, settings={"dsn": "db2:1521/ORCL"}))
+    assert for_tab(s, erp) == []  # they are of the place it pointed at then
+    with closing(sqlite3.connect(catalog_file())) as con:
+        assert list(con.iterdump()) == before
+
+
+def test_a_run_of_it_keeps_neither_what_was_typed_nor_a_name(s, erp, oracle):
+    ok(s.dispatch("db.load_names", profile=erp))
+    ran = s.dispatch("db.object_names", profile=erp, typed="EMP_")
+    assert [one["name"] for one in ok(ran).report["objects"]] == ["EMP_V"]
+    told = str(ok(s.dispatch("runs.show", run_id=ran.run_id)).to_dict())
+    assert "db.object_names" in told and "EMP_" not in told
+
+
 def test_a_schema_named_as_the_login_is_not_kept(s, shop, postgres):
     postgres.schema = "app"
     postgres.relations = [("app", "mine", "r"), ("sales", "Leads", "r")]

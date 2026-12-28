@@ -1,6 +1,6 @@
 """What the console does by itself as it starts: `docs.gc`, which deletes for good the documents
 and library files whose 30 days in the trash are over, of personal and of each tenant that is not
-archived.
+archived; with `TOFT_TENANT`, of its tenant alone, as the others are out of reach.
 
 It has a thread and sessions of its own, once the console answers, so nobody waits for it. It
 looks first, which leaves nothing in the level: only where the time of one is over does it make
@@ -20,6 +20,7 @@ from contextlib import closing, contextmanager
 from toft.console.levels import Calls, OpenCommands, OpenSession, bug
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
+from toft.core.tenant import locked_tenant
 from toft.core.terminal import unattended
 
 GC = "docs.gc"
@@ -98,7 +99,12 @@ class Tidy:
     def _levels(self) -> list[str]:
         with self._open(self._open_commands()) as commands:
             listed = commands.dispatch("tenant.list").raise_for_error().report["tenants"]
-        return [level["name"] for level in listed if level["status"] != "archived"]
+        held_to = locked_tenant()
+        return [
+            level["name"]
+            for level in listed
+            if level["status"] != "archived" and held_to in (None, level["name"])
+        ]
 
     def _empty(self, level: str) -> Issue | None:
         """Delete them; why some stayed, when it says so."""

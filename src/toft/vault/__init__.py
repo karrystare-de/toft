@@ -26,6 +26,7 @@ NAMES = {
         "artifacts.find", key="artifacts", params={"type": ARTIFACT_TYPE, "limit": 10_000}
     ),
     "platform": NameSource("vault.platforms", key="platforms"),
+    "environment": NameSource("vault.list", key="profiles", field="environment"),
 }
 
 MODULE = ModuleSpec(

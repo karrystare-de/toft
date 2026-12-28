@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
-from toft_dataset.doctor.lakes import Finding, ReadLake, Trash
+from toft_dataset.doctor.lakes import Finding, ReadLake, Trash, TrashedLake
 
 REPAIR = "toft dataset doctor --repair"
 LEFT = "left as it is"  # what a repair says of what came back, or changed, meanwhile
@@ -19,22 +19,36 @@ _FOLDER_HELD = {
 }
 
 
-def held_lakes(lakes: Sequence[ReadLake], found: Sequence[Finding], trash: Trash) -> dict[str, str]:
+def apart(
+    found: Sequence[Finding], lakes: Sequence[ReadLake], trash: Trash
+) -> tuple[list[Finding], dict[TrashedLake, list[Finding]]]:
+    """The findings, and apart from them those that wait for a lake in the trash, by that lake:
+    what a repair would change, of a lake whose restore brings its tables back to it. Nothing is
+    wrong with them, and no repair gets to see one. What it would not change stays a finding."""
+    here = {lake.lake_id for lake in lakes}
+    left: list[Finding] = []
+    waiting: dict[TrashedLake, list[Finding]] = {}
+    for f in found:
+        ids = sorted(set(f.lakes or ()) - here) if f.fix is not None else ()
+        away = [lake for lake in map(trash.lake, ids) if lake is not None]
+        for lake in away:
+            waiting.setdefault(lake, []).append(f)
+        if not away:
+            left.append(f)
+    return left, waiting
+
+
+def held_lakes(lakes: Sequence[ReadLake], found: Sequence[Finding]) -> dict[str, str]:
     """The lakes whose findings are not repaired, by scope id, each with why: a folder that
     is missing (moved away, it may come back with its tables) or can't be read (what is in
-    it is not known), or a lake in the trash (its restore brings them back)."""
+    it is not known)."""
     alias = {lake.lake_id: lake.alias for lake in lakes}
-    held = {
+    return {
         lake_id: f"The folder of lake {alias[lake_id]} {_FOLDER_HELD[f.issue.code]}"
         for f in found
         if f.issue.code in _FOLDER_HELD
         for lake_id in f.lakes or ()
     }
-    for lake_id in {i for f in found if f.fix is not None for i in f.lakes or ()} - set(alias):
-        away = trash.lake(lake_id)
-        if away is not None:
-            held[lake_id] = away.why()
-    return held
 
 
 def without_repair(f: Finding, held: Mapping[str, str]) -> Finding:

@@ -379,9 +379,10 @@ class TakeSecret(BackupHandler):
         "The secret that the OS keyring has for the profile now is replaced, and can't be had "
         "back. Without a profile, only those that have none get the backup's."
     )
+    deletes_for_good = ("replaced",)
     params_cls = TakeSecretParams
     safety_tier = "S2"
-    history_keys = ("name", "profile")
+    history_keys = ("name", "profile", "dry_run")
 
     def on_handle(self, request: Request[TakeSecretParams]) -> Outcome:
         p = request.params
@@ -396,16 +397,20 @@ class TakeSecret(BackupHandler):
                 "They stayed in the OS keyring of the computer it was on. Take a secret from "
                 "another backup: toft backup list.",
             )
+        opened = {"passphrase": passphrase, "dry_run": p.dry_run}
+        report: dict[str, Any] = {"name": backup.name, "dry_run": p.dry_run}
         if p.profile is not None:
-            self.context.dispatch(SECRETS, blob, passphrase=passphrase, profile=p.profile)
-            return Outcome(report={"name": backup.name, "profile": p.profile})
+            got = self.context.dispatch(SECRETS, blob, **opened, profile=p.profile)
+            return Outcome(
+                report={**report, "profile": p.profile, "replaced": got.report["replaced"]}
+            )
         # beside no other export: what the keyring has is then newer for all toft knows, and stays
-        got = self.context.dispatch(SECRETS, (blob, b""), check=False, passphrase=passphrase)
+        got = self.context.dispatch(SECRETS, (blob, b""), check=False, **opened)
         if not got.report:
-            return Outcome(got.status, {"name": backup.name}, got.warnings, got.errors)
+            return Outcome(got.status, report, got.warnings, got.errors)
         taken = [n for n in got.report["restored"] if n not in got.report["had"]]
         kept = got.report["kept"]
-        report = {"name": backup.name, "restored": taken, "kept_secrets": kept}
+        report |= {"restored": taken, "replaced": [], "kept_secrets": kept}
         said = [w for w in got.warnings if w.code != NO_PROFILE]  # its words are a restore's
         said += [*_no_profile(got.report["no_profile"]), *_kept(kept, backup.name, restored=True)]
         return Outcome(got.status, report, tuple(said), got.errors)

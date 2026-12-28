@@ -151,7 +151,7 @@ it('of two pages in a narrow window the one under the other is not seen', () => 
 })
 it('a list in the header is as high as the window has room for, and scrolls; the tip of its button is gone', () => {
   expect(RULES.find(({ selector }) => selector === 'header .pop-list')?.body).toMatch(/max-height: calc\(100vh - var\(--header, 53px\) - 4px\); overflow-y: auto;/)
-  const [shows, hides] = ['.button:hover .tip, .button:focus-visible .tip', '.button[aria-expanded=true]:has(+ .pop-list) > .tip'].map((one) => RULES.findIndex(({ selector }) => selector === one))
+  const [shows, hides] = ['.button:hover .tip, .button:focus-visible .tip, .button.told .tip', '.button[aria-expanded=true]:has(+ .pop-list) > .tip'].map((one) => RULES.findIndex(({ selector }) => selector === one))
   expect(shows).toBeGreaterThan(0)
   expect(hides).toBeGreaterThan(shows as number)
   expect(RULES[hides as number]?.body).toContain('display: none;')

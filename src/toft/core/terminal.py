@@ -6,6 +6,7 @@ how a secret of one line or many is read there (`hidden_lines`)."""
 from __future__ import annotations
 
 import getpass
+import os
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -44,24 +45,38 @@ def unattended() -> Iterator[None]:
 
 def interactive() -> bool:
     """Whether a person is at a terminal to answer: stdin and stderr both are one
-    (`is_terminal`: on Windows a console, never `< NUL`). A script, CI or a notebook is
-    never asked, so it never hangs; nor is a call made for somebody else (`unattended`)."""
-    return not _elsewhere.get() and is_terminal(sys.stdin) and is_terminal(sys.stderr)
+    (`is_terminal`: on Windows a console, never `< NUL`), and somebody can see it (`is_seen`). A
+    script, CI, a scheduled command or a notebook is never asked, so it never hangs; nor is a call
+    made for somebody else (`unattended`)."""
+    if _elsewhere.get():
+        return False
+    return is_terminal(sys.stdin) and is_terminal(sys.stderr) and is_seen()
 
 
 def is_seen() -> bool:
-    """Whether somebody can see the terminal that `interactive` found. Windows gives a program a
+    """Whether somebody can see the terminal that `is_terminal` found. Windows gives a program a
     console also where nobody looks: for Task Scheduler, a service, or one that was started
     hidden. A terminal's own (Windows Terminal, VS Code, SSH) is hidden too, behind the terminal,
-    and says so by its kind. True wherever that can't be told, and on Linux and macOS: what runs
-    by itself has no terminal there."""
+    and says so by its kind. winpty's is a hidden one of the old kind, so there the terminal says
+    it, by its name. True wherever that can't be told, and on Linux and macOS: what runs by itself
+    has no terminal there."""
     if sys.platform != "win32":
         return True
     kind, is_shown = _console_window()
-    return kind == _BEHIND_A_TERMINAL or (is_shown and _is_on_a_screen())
+    if kind == _BEHIND_A_TERMINAL:
+        return True
+    return (is_shown or (kind == _OF_OLD and _has_winpty())) and _is_on_a_screen()
 
 
 _BEHIND_A_TERMINAL = "PseudoConsoleWindow"
+_OF_OLD = "ConsoleWindowClass"
+
+
+def _has_winpty() -> bool:
+    """Whether the terminal is one where a console program runs in winpty: Git Bash's own window
+    (mintty), and that of JetBrains' programs."""
+    emulator = os.environ.get("TERMINAL_EMULATOR", "")
+    return os.environ.get("TERM_PROGRAM") == "mintty" or emulator.startswith("JetBrains")
 
 
 def ask(question: str) -> str:

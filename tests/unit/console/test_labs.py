@@ -190,7 +190,16 @@ def lab_running(**fields: Any) -> Iterator[FakeLab]:
         lab.port = listener.getsockname()[1]
         server.add_socket(listener)
         ended, loop = asyncio.Event(), asyncio.get_running_loop()
-        lab.stop = lambda: loop.is_closed() or loop.call_soon_threadsafe(ended.set)
+
+        def stop() -> None:
+            """Ends it and waits until it has: its socket would take one more request till then,
+            and cut it off, where a test means one that nobody answers."""
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(ended.set)
+            thread.join(START_S)
+            assert not thread.is_alive()
+
+        lab.stop = stop
         ready.set()
         await ended.wait()
         server.stop()
@@ -203,7 +212,6 @@ def lab_running(**fields: Any) -> Iterator[FakeLab]:
         yield lab
     finally:
         lab.stop()
-        thread.join(START_S)
 
 
 @pytest.fixture

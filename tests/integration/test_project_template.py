@@ -42,13 +42,16 @@ def passes(result) -> dict:
 
 
 @pytest.mark.parametrize("kind", ["library", "script", "benchmark"])
-def test_a_new_project_passes_its_own_checks_straight_away(d, kind):
+def test_a_new_project_passes_its_own_checks_straight_away(d, kind, capsys):
     report = passes(
         d.dispatch("storage.create", scope="new", kind="project", project={"kind": kind})
     )
     assert report["first_commit"]
     passes(d.dispatch("storage.lint", scope="new"))
+    assert "Creating virtual environment" in capsys.readouterr().err
     passes(d.dispatch("storage.format", scope="new", check_=True))
+    shown = capsys.readouterr().err  # the sync before it changed nothing: uv's own words for that
+    assert "packages in" not in shown and "file://" not in shown  # are held back
     passes(d.dispatch("storage.test", scope="new"))
     if kind == "benchmark":
         passes(d.dispatch("storage.run", scope="new", task="bench"))

@@ -199,6 +199,7 @@ def test_what_verify_finds_is_a_partial_result(s, tmp_path):
 def test_the_cache_is_in_the_toolkits_scope(s, monkeypatch, tmp_path):
     monkeypatch.setenv("TOFT_KIT_CACHE", str(tmp_path / "kits-own"))  # `kit`'s, not toft's
     assert ok(s.dispatch("toolkit.cache")).report["bytes"] == 0
+    ok(s.dispatch("toolkit.bundle", names=["sqlite"]))  # its first write makes the scope
     put(s, "cache/wheels/a.whl", b"12345", scope="toolkit")
     put(s, "cache/uv/uv", b"123", scope="toolkit")
 
@@ -241,6 +242,13 @@ def test_doctor_is_offline_and_writes_nothing(s, monkeypatch):
     ]  # its scope is made when a bundle needs it
     asked = ok(s.dispatch("toolkit.doctor", network=True))
     assert {w.code for w in asked.warnings} == {"NOT_REACHED"} and len(asked.warnings) == 3
+
+
+def test_without_git_the_doctor_notes_it_and_finds_nothing(s, monkeypatch):
+    monkeypatch.setattr("toft_toolkit.catalog.shutil.which", lambda name: None)
+    res = ok(s.dispatch("toolkit.doctor"))
+    (note,) = res.report["notes"]
+    assert note["code"] == "GIT_MISSING" and "PATH" in note["message"] and res.warnings == ()
 
 
 def test_doctor_names_a_kit_no_runtime_can_install(kits, start):

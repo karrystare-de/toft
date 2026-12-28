@@ -69,14 +69,6 @@ class TrashedLake:
     scope: str
     trash_id: str
 
-    def why(self) -> str:
-        """What its findings' hints say: how the lake comes back, or when it is gone."""
-        return (
-            f"Its lake {self.scope} (scope id {self.lake_id}) is in the trash: restore it "
-            f"(toft storage restore {self.trash_id}), or wait until the trash is emptied (toft "
-            "storage gc); then run the doctor again."
-        )
-
 
 class Trash:
     """The trash as the doctor reads it once (`storage.trash_list`): its items' ids, the lakes

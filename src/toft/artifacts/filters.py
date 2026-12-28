@@ -35,6 +35,7 @@ class FilterParams(Params):
         default_factory=list,
         metadata={
             "help": "Has all these tags, in any case (oracle also finds oracle/performance).",
+            "complete": "tag",
             "unrecorded": True,
         },
     )
@@ -65,6 +66,17 @@ def known_types(dispatcher: Dispatcher) -> list[str]:
     return sorted({t for m in dispatcher.modules() for t in m.artifact_types})
 
 
+def checked_type(type_: str, types: Collection[str]) -> str:
+    """`type_`, which a module declares: INVALID_PARAMS, with the closest, when none does."""
+    if type_ in types:
+        return type_
+    raise fields.invalid(
+        f"no module registers the artifact type {fields.shown(type_)}",
+        f"{did_you_mean(type_, types)} The types: {', '.join(types)} "
+        "(toft artifacts types).".lstrip(),
+    )
+
+
 @dataclass(frozen=True)
 class Narrow:
     """A filter, checked: `filter` what the catalog narrows on (every status), its kind in any
@@ -85,12 +97,8 @@ class Narrow:
                 "Leave out --level, or pass --level personal; a tenant's artifacts are read "
                 "in its own session (toft --tenant NAME ...).",
             )
-        if p.type is not None and p.type not in types:
-            raise fields.invalid(
-                f"no module registers the artifact type {fields.shown(p.type)}",
-                f"{did_you_mean(p.type, types)} The types: {', '.join(types)} "
-                "(toft artifacts types).".lstrip(),
-            )
+        if p.type is not None:
+            checked_type(p.type, types)
         return cls(
             filter=Filter(
                 type=p.type,

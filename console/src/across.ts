@@ -2,20 +2,25 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { failureOf, get, inLevel, warningsOf } from './api'
 import { start } from './levels'
+import { failingHere } from './poll'
 
 /** What to ask of a level, for a line about it. It may `say` what it knows while the rest comes. */
 export type CountLevel = (level: string, signal: AbortSignal, say: (text: string) => void) => Promise<string>
 
 /** What each level says to `ask`, asked anew when `asked` changes (null: not at all). All at once,
- * so a busy level holds up no other; a level that can't say it all says why. */
+ * so a busy level holds up no other; a level that can't say it all says why, and the shell's **Try
+ * again** asks it once more. */
 export function useAcross(ask: CountLevel, asked: () => string | null, pause = 0) {
   const said = ref<Record<string, string>>({})
   let mine: AbortController[] = []
+  let failed: object[] = []
   let timer: number | undefined
   function stop(): void {
     clearTimeout(timer)
     for (const one of mine) one.abort()
+    for (const one of failed) failingHere.delete(one)
     mine = []
+    failed = []
   }
   onBeforeUnmount(stop)
 
@@ -27,7 +32,12 @@ export function useAcross(ask: CountLevel, asked: () => string | null, pause = 0
     try {
       text = [await ask(level, one.signal, say), ...warningsOf(one.signal).map(({ message }) => message)].join(' · ')
     } catch (error) {
-      text = failureOf(error).message
+      const failure = failureOf(error)
+      text = failure.message
+      if (failure.passing && !one.signal.aborted) {
+        failed.push(one)
+        failingHere.set(one, { failure, now: () => { failingHere.delete(one); say('…'); return askOne(level) } })
+      }
     }
     say(text)
   }

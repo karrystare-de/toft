@@ -153,7 +153,7 @@ def test_a_draft_dry_runs_and_saves_nothing(cli):
     ("argv", "said", "hint"),
     [
         (("--document", "{}"), "only dry runs", "p.save()"),
-        (("p", "--document", "{}", "--dry-run"), "not both", "toft pipeline list"),
+        (("p", "--document", "{}", "--dry-run"), "not both", "toft --tenant acme pipeline list"),
         (("p", "--rows", "5"), "`--rows` is for a dry run", "`--dry-run`"),
         (("p", "--rows", "0", "--dry-run"), "`--rows` must be 1 or more", "how many rows"),
         (("p", "--rows", "-1", "--dry-run"), "`--rows` must be 1 or more", "how many rows"),

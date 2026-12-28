@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import difflib
+import functools
 import io
 import re
 import signal
@@ -26,8 +27,10 @@ from toft.api import command_groups
 from toft.cli.bash_line import read_line
 from toft.cli.commands import BESIDE, SHORT, TOP_COMMANDS, Beside, meant, short_for, top_command
 from toft.cli.complete import LazyRunner, NameFinder, complete
+from toft.cli.deleting import confirm_help, held_back
 from toft.cli.escaped import ESCAPED, unescaped
 from toft.cli.flags import (
+    CONFIRM,
     GLOBALS,
     HELP,
     JSON,
@@ -41,6 +44,7 @@ from toft.cli.flags import (
     is_bool,
     operation_flags,
 )
+from toft.cli.on_level import OnLevel
 from toft.cli.prompts import (
     ask_again,
     ask_for_more,
@@ -53,6 +57,7 @@ from toft.cli.render import (
     EXIT_INTERRUPTED,
     EXIT_OTHER,
     EXIT_TERMINATED,
+    ToLevel,
     as_cli,
     exit_code,
     issues,
@@ -66,12 +71,12 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import given_again
 from toft.core.params import FieldInfo, describe, list_type, pairs_type, parse, parse_part
 from toft.core.tenant import toft_home, worked_in
-from toft.core.terminal import is_seen
 from toft.dispatch import (
     OperationInfo,
     Returns,
     cancelled_run,
     failed_result,
+    may_delete,
     moved_hint,
     value_required_error,
 )
@@ -81,6 +86,7 @@ from toft.session import Session, operations
 OWN = "own_"  # ... of a command's own field, given after the operation whose params it takes
 SEEN_AT = "saved_at"  # the field that says which save of a preset was read (`runs.kept`)
 BY_NAME = "named_"  # ... of a word of a kept call, given by its flag
+CONFIRMED = "confirmed"  # argparse dest of --confirm, the command line's own, no param
 PREFIX = "p_"  # argparse dest of a field, so fields never clash with the global flags
 MOST_CHOICES = 40  # an error lists at most so many: with more, only the help does
 REST = "rest_of_operation"  # argparse dest of the words after a `params_of` field's operation
@@ -171,7 +177,7 @@ def _unknown_args(
     where = " ".join(x for x in ("toft", args.command, getattr(args, "op", None)) if x)
     group = command_groups(ops).get(args.command) if args.command else None
     if info is not None:
-        valid = operation_flags(info, describe(info.params_cls))
+        valid = operation_flags(info, describe(info.params_cls), own=True)
     elif group is not None:
         valid = [*(g.spelled for g in globals_of(group.values())), HELP]
     elif (command := top_command(args.command)) is not None:
@@ -200,6 +206,8 @@ def _unrecognized(
         return message, f"`{VERSION}` goes right after toft: toft {VERSION}"
     if shown == ESCAPED:
         return _late_escaped()
+    if word := _as_a_word(info, shown):
+        return message, f"{word} is given without a flag. Run: {where} --help"
     near = []
     # a flag a field replaced (its `was`): no close spelling of a valid flag leads there
     renamed = None
@@ -262,6 +270,14 @@ def _takes_words(info: OperationInfo | None) -> bool:
     """Whether the operation has a positional field that takes several words."""
     fields = describe(info.params_cls) if info is not None else ()
     return any(f.positional and list_type(f.type) is not None for f in fields)
+
+
+def _as_a_word(info: OperationInfo | None, given: str) -> str | None:
+    """The positional word that somebody `given` its name as a flag means: `SQL` for `--sql`."""
+    fields = [f for f in describe(info.params_cls) if f.positional] if info is not None else []
+    spelled = given.lower().replace("_", "-")
+    flags = zip(fields, by_flags(fields), strict=True)
+    return next((flag(f) for f, named in flags if flag(named) == spelled), None)
 
 
 def _one_text(info: OperationInfo | None) -> str | None:
@@ -408,6 +424,8 @@ def _add_operation(
 ) -> None:
     def fill(op: argparse.ArgumentParser) -> None:
         _fill(op, info)
+        if may_delete(info):
+            op.add_argument(CONFIRM, dest=CONFIRMED, action="store_true", help=confirm_help(info))
         if beside is not None:
             beside.add_arguments(op)
 
@@ -502,6 +520,12 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
     if info.value_required:  # the CLI never has a value: refused before a prompt or a session
         refused = value_required_error(info.name, info.value_required)
         return render(failed_result(info.name, refused), as_json=args.json, fields=fields)
+
+    def on_level(answer: ExecutionResult) -> ExecutionResult:
+        # read by then, as the words after an operation may name the tenant too. The tenant commands
+        # take none: their answers are about the tenant that they name
+        return OnLevel(args.tenant if info.needs_tenant else None, ops)(answer)
+
     nested: _Nested | None = None
     said = fields  # what an error names by flag: none for one phrased for the CLI already
     ask = False
@@ -533,28 +557,50 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
                     said = by_flags(said)
                 raw[nested.field.name] = _typed(nested, finder, ask=ask)
         except HandlerError as exc:
-            return render(failed_result(info.name, exc), as_json=args.json, fields=said)
+            failed = failed_result(info.name, exc)
+            return render(failed, as_json=args.json, fields=said, on_level=on_level)
         shown = fields
         if nested is not None:  # what the call says of its params names their flags too
             names = {f.name for f in fields}
             shown = [*fields, *(f for f in said if f.name not in names)]
-        result = runner.dispatch(info.name, from_cli=True, **raw)
+        result = _call(runner, info, raw, args, on_level)
         if ask and finder is not None and (again := asked_after(result, raw, fields, finder)):
-            result = runner.dispatch(info.name, from_cli=True, **again)
-        if ask and isinstance(runner, Session) and is_seen():  # somebody typed it
+            result = _call(runner, info, again, args, on_level)
+        if ask and isinstance(runner, Session):  # somebody typed it
             worked_in(toft_home(), runner.context.name)
         if not info.needs_tenant and (ignored := _flags_ignored(args)) is not None:
             result = _with_warning(result, ignored)
         if info.returns is Returns.CURSOR:
-            return _fetched(runner, result, args.json, shown)
+            return _fetched(runner, result, args.json, shown, on_level)
         value = result.value if info.returns is not Returns.REPORT else None
         preview = info.returns is Returns.PREVIEW
-        return render(result, as_json=args.json, fields=shown, value=value, preview=preview)
+        how = {"fields": shown, "value": value, "preview": preview, "on_level": on_level}
+        return render(result, as_json=args.json, **how)
     finally:
         if finder is not None:
             finder.close()
         if runner is not None:
             runner.close()
+
+
+def _call(
+    runner: Runner,
+    info: OperationInfo,
+    given: Mapping[str, Any],
+    args: argparse.Namespace,
+    on_level: ToLevel,
+) -> ExecutionResult:
+    """The operation's result; of one that deletes for good, once a person at a terminal said yes to
+    what it would delete (`held_back`)."""
+    call = functools.partial(runner.dispatch, info.name, from_cli=True)
+    if may_delete(info) and not getattr(args, CONFIRMED):
+        try:
+            given = runner.meant(info.name, given) if isinstance(runner, Session) else given
+        except HandlerError as exc:
+            return failed_result(info.name, exc)
+        if (instead := held_back(info, given, call, on_level)) is not None:
+            return instead
+    return call(**given)
 
 
 @dataclass
@@ -770,24 +816,29 @@ def _split_file_name(raw: dict[str, Any], fields: list[FieldInfo]) -> dict[str, 
 
 
 def _fetched(
-    runner: Runner, result: ExecutionResult, as_json: bool, fields: list[FieldInfo]
+    runner: Runner,
+    result: ExecutionResult,
+    as_json: bool,
+    fields: list[FieldInfo],
+    on_level: ToLevel,
 ) -> int:
     """A cursor (fetch-many) can't outlive the command: in a terminal it shows each batch
     and asks for more; with --json or outside a terminal it shows the first batch only.
     Either way it is closed here, so its run is finished."""
+    show = functools.partial(render, as_json=as_json, fields=fields, on_level=on_level)
     cursor = result.report.get("cursor") if result.ok else None
     if cursor is None or result.report.get("done", True):  # failed, or closed already
-        return render(result, as_json=as_json, fields=fields, value=result.value)
+        return show(result, value=result.value)
     if as_json or not interactive():
         final = runner.close_cursor(str(cursor))
         final = dataclasses.replace(final, warnings=(*result.warnings, *final.warnings))
-        return render(final, as_json=as_json, fields=fields, value=result.value)
-    render(result, as_json=False, fields=fields, value=result.value)
+        return show(final, value=result.value)
+    show(result, value=result.value)
     while not result.report.get("done", True):
         if not ask_for_more():
-            return issues(as_cli(runner.close_cursor(str(cursor)), fields))
+            return issues(as_cli(runner.close_cursor(str(cursor)), fields, on_level))
         result = runner.next_batch(str(cursor))
-        render(result, as_json=False, fields=fields, value=result.value if result.ok else None)
+        show(result, value=result.value if result.ok else None)
     return exit_code(result)
 
 

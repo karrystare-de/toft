@@ -75,7 +75,7 @@ def test_a_line_is_ticked_by_what_the_day_lists_and_its_words_are_said(cli):
     text = "## Plan\n\n- [ ] [[Load the ledger]] before ten\n"
     run(cli, "docs", "save", "Daily log 2026-12-21", "--text", text)
     out = run(cli, "today", "log")
-    (asks,) = re.findall(r"toft (day tick \d+ [0-9a-f]{6})\b", out)
+    (asks,) = re.findall(r"toft (?:--tenant acme )?(day tick \d+ [0-9a-f]{6})\b", out)
     out = run(cli, *asks.split())
     assert "Load the ledger before ten" in out and "title: Load the ledger" in out
     assert "undo: " in out
@@ -107,7 +107,8 @@ def test_the_week_in_a_terminal(cli, clock: Clock):
     out = run(cli, "day", "week")
     for said in (
         "week: 2026-W52", "Call Anna", "to_decide: 2", "Load the orders", "2026-12-18",
-        "Get the grant", "Ask Bo about the lock", "Runbook", "Nothing failed", "toft work set-due",
+        "Get the grant", "Ask Bo about the lock", "Runbook", "Nothing failed",
+        "toft --tenant acme work set-due",
     ):  # fmt: skip
         assert said in out.replace("to decide", "to_decide"), said
     assert "{" not in out  # never a raw dict

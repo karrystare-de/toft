@@ -33,6 +33,40 @@ def test_a_view_is_saved_listed_and_deleted(s):
     assert "toft artifacts views" in e.hint
 
 
+def test_deleting_a_view_says_all_it_held_and_a_dry_run_what_it_holds(s):
+    held = {"name": "weekly", "filter": {"type": "report"}, "columns": ["name"], "sort": "-name"}
+    views(s, action="save", **held)
+    said = views(s, action="delete", name="weekly", dry_run=True)
+    assert said == {"action": "delete", "dry_run": True, **held, "pinned": False}
+    assert len(views(s)["views"]) == 1
+    for dry_run in (True, False):
+        gone = s.dispatch("artifacts.views", action="delete", name="weekyl", dry_run=dry_run)
+        assert "Did you mean `weekly`?" in err(gone, "VIEW_NOT_FOUND").hint
+    assert views(s, action="delete", name="weekly") == {**said, "dry_run": False}
+    assert views(s)["views"] == []
+
+
+def test_a_dry_run_of_each_action_changes_nothing_and_says_what_then_happens(s):
+    a, b = reg(s, "a"), reg(s, "b")
+    views(s, action="save", name="old")
+    views(s, action="pin", id=b)
+    for given in (
+        {"action": "save", "name": "new", "filter": {"type": "report"}},
+        {"action": "save", "name": "old", "filter": {"type": "report"}},
+        {"action": "pin", "name": "old"},
+        {"action": "unpin", "name": "old"},
+        {"action": "pin", "id": a},
+        {"action": "unpin", "id": b},
+        {"action": "visit", "id": a},
+    ):
+        before = views(s)
+        said = views(s, **given, dry_run=True)
+        assert views(s) == before
+        assert views(s, **given) == {**said, "dry_run": False} and views(s) != before
+    e = err(s.dispatch("artifacts.views", action="unpin", id=b, dry_run=True), "VIEW_NOT_FOUND")
+    assert "not pinned" in e.message
+
+
 def test_a_view_is_checked_before_it_is_saved(s):
     e = err(s.dispatch("artifacts.views", action="save", name="v", filter={"tpye": "report"}),
             "INVALID_PARAMS")  # fmt: skip
@@ -85,7 +119,9 @@ def test_a_pin_of_personals_says_so_when_what_it_names_is_gone(home):
         (pin,) = ok(s.read("artifacts.saved"))["pins"]
         assert pin["id"] == f"personal:{theirs}"
         assert (pin["type"], pin["status"], pin["kind"]) == ("-", "missing", None)
-        gone = {"action": "unpin", "id": f"personal:{theirs}", "name": "(gone)"}
+        gone = {"action": "unpin", "id": f"personal:{theirs}", "name": "(gone)", "dry_run": False}
+        said = views(s, action="unpin", id=f"personal:{theirs}", dry_run=True)
+        assert said == {**gone, "dry_run": True}  # and it is there yet, for the next call
         # or it would stay for good
         assert views(s, action="unpin", id=f"personal:{theirs}") == gone
         assert ok(s.read("artifacts.saved"))["pins"] == []
@@ -116,7 +152,7 @@ def test_views_are_per_level(home):
 def test_a_view_can_be_pinned_and_comes_first(s):
     for name in ("a", "b", "c"):
         views(s, action="save", name=name)
-    assert views(s, action="pin", name="c") == {"action": "pin", "name": "c"}
+    assert views(s, action="pin", name="c") == {"action": "pin", "name": "c", "dry_run": False}
     views(s, action="pin", name="c")  # again: nothing changes
     assert [(v["name"], v["pinned"]) for v in views(s)["views"]] == [
         ("c", True), ("a", False), ("b", False),

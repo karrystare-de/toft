@@ -19,7 +19,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.classification import Classification
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.names import free_names, validate_scope_name
 from toft.core.paths import (
@@ -178,7 +178,11 @@ def find_scope(
         "SCOPE_NOT_FOUND",
         f"no scope {name!r}",
         (f"Did you mean `{near[0]}`? " if near else "")
-        + ("See them all: toft storage list" if names else f"Run: toft storage create {name}"),
+        + (
+            f"See them all: toft storage list, or make it: toft storage create {name}"
+            if names
+            else f"Run: toft storage create {name}"
+        ),
     )
 
 
@@ -930,6 +934,19 @@ def list_scopes(
         kept = {row.name: row.discard_problem for row in cat.temps(kept=True)}
         return [{**row, "discard_problem": kept.get(row["name"])} for row in listed]
     return listed
+
+
+def group_not_there(cat: StorageCatalog | None, under: str) -> tuple[Issue, ...]:
+    """That no scope is in the group `under`, of any kind or status, with the closest group or
+    scope; nothing when one is."""
+    under = validate_scope_name(under.rstrip("/"))
+    names = [] if cat is None else cat.names()
+    parts = [name.split("/") for name in names]
+    groups = {"/".join(of[:depth]) for of in parts for depth in range(1, len(of) + 1)}
+    if under in groups:
+        return ()
+    hint = f"{did_you_mean(under, sorted(groups))} See every scope: toft storage list".lstrip()
+    return (Issue("GROUP_NOT_FOUND", f"no scope is called {under!r} or is in that group", hint),)
 
 
 def mark(

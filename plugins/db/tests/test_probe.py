@@ -45,7 +45,7 @@ def test_offline_every_hint_names_the_one_command_to_download(s, erp, cli, no_dr
     assert code != 0 and error["code"] == "DRIVER_MISSING"
     assert error["hint"].startswith(
         'A runtime gets "db[oracle]" for a profile on oracle: download it while online '
-        '(toft runtimes download "db[oracle]") and run the call again.'
+        '(toft --tenant acme runtimes download "db[oracle]") and run the call again.'
     )
 
 
@@ -130,7 +130,7 @@ def test_vault_test_on_the_command_line(cli, oracle):
     code, out, err = cli("--json", "vault", "test", "erp")
     error = json.loads(out)["errors"][0]
     assert code != 0 and error["code"] == "NO_SECRET", out + err  # added without one
-    assert "toft vault edit erp --secret -" in error["hint"]
+    assert "toft --tenant acme vault edit erp --secret -" in error["hint"]
 
 
 @pytest.mark.parametrize(

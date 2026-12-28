@@ -390,6 +390,30 @@ describe('Doctor', () => {
     expect(page.all('.note')).toHaveLength(1)
     expect(page.text).toContain('found 1,')
   })
+  it('shows a note with its command, which can be run, and counts it nowhere', async () => {
+    const restore = { command: 'toft --tenant acme storage restore T1', operation: 'storage.restore', level: 'acme', values: { trash_id: 'T1' },
+      fill: [], only_answers: false, changes: true, folder: false, checkout: false }
+    const note = { kind: 'note', code: 'LAKE_IN_TRASH', message: 'lake work/hr is in the trash', hint: 'Restore it: toft storage restore T1.', fixes: [restore] }
+    const looked = (...issues: object[]) => ({ ...LOOK, doctors: [{ operation: 'dataset.doctor', state: 'ok', seconds: null, issues, more: 0 }] })
+    let look = looked(note)
+    const page = await open('/l/acme/storage/doctor', doctored({
+      ...started('storage.restore', () => ({ ended: true })), [`${AT}/doctor`]: () => ({ look }), [`POST ${AT}/doctor`]: () => { look = looked(); return { look } },
+    }))
+    expect(page.all('.finding')).toHaveLength(0)
+    expect(page.the('.doctors', '').textContent).toMatch(/dataset\s*clean/)
+    expect(page.text).toContain('found nothing')
+    expect(page.the('nav a', 'Storage, Doctor and backups').querySelector('.badge')).toBeNull()
+    const its = page.the('.note', 'lake work/hr is in the trash')
+    expect(its.querySelector('code')?.textContent).toBe(restore.command)
+    buttonIn(its, 'Run').focus()
+    await page.click(buttonIn(its, 'Run'))
+    await later(500)
+    await page.press('Ctrl+Enter')
+    await later(6000)
+    expect(page.of('/commands/storage.restore/start', 'POST')).toHaveLength(1)
+    expect(page.all('.note')).toHaveLength(0)
+    expect(focused()).toMatch(/^Run Doctor again/) // the note went, and the focus with it
+  })
   it('has its findings beside the screen in the navigation, wherever its reader is in the level', async () => {
     let look: object | null = LOOK
     const page = await open('/l/acme/runs', { [`${AT}/doctor`]: () => ({ look }), '/api/levels/borealis/storage/doctor': { look: null } })

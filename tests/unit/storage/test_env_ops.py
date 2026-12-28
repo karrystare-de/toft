@@ -159,7 +159,9 @@ class FakeUv:
         self.locked: list[str] | None = None  # the wheels a runtime's lock names (None: all)
         self.hooks: dict[str, Callable[[Call], None]] = {}
 
-    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None) -> int:
+    def __call__(
+        self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None, show=None
+    ) -> int:
         if self.real is not None and str(argv[0]) != self.exe:
             return self.real(argv, cwd=cwd, env=env, hide=hide, tail=tail, stdout=stdout)
         keeps = waits_for.keywords["keeps"] if waits_for else None  # `HandlerContext.waits_for`
@@ -172,7 +174,7 @@ class FakeUv:
         scrubber = Scrubber(hide)  # as spawn shows a line
         for raw in said.splitlines(keepends=True):
             line = scrubber.scrub(raw)
-            sys.stderr.write(line)
+            (show or sys.stderr.write)(line)
             if tail is not None:
                 tail.append(line)
         return code
@@ -821,6 +823,30 @@ def test_env_download_resolves_from_the_store_first_unless_refresh(d, uv):
     ok(rt(d, "env_download", store=STORE, features=["echo"], refresh=True))
     first = next(c for c in uv.calls[calls:] if c.cmd == "pip compile")
     assert "--offline" not in first.argv  # the index first, for newer releases
+
+
+def test_a_first_download_shows_no_error_of_the_try_from_the_store(d, uv, capsys):
+    """The store lacks what is downloaded for the first time: that is why the index is asked."""
+    make_envs(d)
+    ok(rt(d, "env_download", store=STORE, features=["echo"]))
+    asked = [("--offline" in c.argv) for c in uv.calls if c.cmd == "pip compile"]
+    assert asked[:2] == [True, False]
+    assert "No solution found" not in capsys.readouterr().err
+    uv.network = NETWORK
+    e = err(rt(d, "env_download", store=STORE, packages=["requests"]), "PACKAGES_UNAVAILABLE")
+    assert "requests" in e.message  # what the store lacks, which was not shown
+    assert "Request failed after 3 retries" in capsys.readouterr().err  # the index's words are
+
+
+def test_who_asks_for_a_program_s_words_has_them_and_not_the_terminal(tmp_path, capsys):
+    said: list[str] = []
+    argv = [sys.executable, "-c", "import sys; print('one'); print('two', file=sys.stderr)"]
+    env = dict(os.environ)
+    assert projects.spawn(argv, cwd=tmp_path, env=env, show=said.append) == 0
+    assert sorted(line.strip() for line in said) == ["one", "two"]
+    assert capsys.readouterr().err == ""
+    projects.spawn(argv, cwd=tmp_path, env=env)
+    assert "two" in capsys.readouterr().err
 
 
 def test_a_download_pip_refuses_for_its_hash_is_hash_mismatch(d, uv, store_root):

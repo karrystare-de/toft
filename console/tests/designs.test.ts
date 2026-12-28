@@ -405,6 +405,7 @@ it('opens the design that was changed last', async () => {
   close()
   const none = await show('/l/acme/design', {})
   expect(none.text).toContain('No design to open yet')
+  expect(none.the('h1', '').textContent).toBe('Design page')
 })
 
 it('shows its stage, its baseline, its sections and its checklist around the text', async () => {

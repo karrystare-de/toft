@@ -37,7 +37,9 @@ interface Poll<T> {
  * once (`shell/NotAnswered.vue`): a component needn't, and none fails unseen. */
 export const failing = shallowReactive(new Map<object, Failing>())
 export interface Failing {
-  failure: Failure; now: () => Promise<void>
+  failure: Failure
+  /** Ask it again; none for what the server refused, as it would refuse it again. */
+  now?: () => Promise<void>
   /** What was typed and is on this page only, while no page shows it. */
   typed?: Unkept
 }
@@ -47,6 +49,10 @@ export interface Unkept {
   /** Let it go; what has it again. */
   letGo: () => () => Promise<void>
 }
+
+/** Those whose component shows its failure itself (`own`), where asking again may get an answer. The
+ * shell says nothing of them again, and has the one way to ask them all. */
+export const failingHere = shallowReactive(new Map<object, Failing>())
 
 /** What the answers on the page said besides, by poll: shown the same way (`shell/LeftOut.vue`). */
 export const warned = shallowReactive(new Map<object, Issue[]>())
@@ -97,8 +103,10 @@ export function usePoll<T>({ ask, got, every, whenShown, soon, turn, key, own }:
     going = false
     answered = error ? -Infinity : performance.now()
     failure.value = error
-    if (error && !own) failing.set(me, { failure: error, now })
+    if (error && !own) failing.set(me, { failure: error, now: error.passing ? now : undefined })
     else failing.delete(me)
+    if (error?.passing && own) failingHere.set(me, { failure: error, now })
+    else failingHere.delete(me)
     // a level that said it was busy did no work for the question, and may be free any moment
     const work = error?.code === 'LEVEL_BUSY' ? 0 : REST * (performance.now() - began)
     rests = performance.now() + Math.max(Math.min(work, soon?.() ? REST_WHEN_SOON : LONGEST_REST), error ? AFTER_FAILURE : 0)
@@ -136,6 +144,7 @@ export function usePoll<T>({ ask, got, every, whenShown, soon, turn, key, own }:
     clearTimeout(timer)
     asked?.abort()
     failing.delete(me)
+    failingHere.delete(me)
     warned.delete(me)
     polls.delete(me)
   })

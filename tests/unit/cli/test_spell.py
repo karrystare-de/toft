@@ -54,6 +54,27 @@ class Takes(Handler):
 INFO: OperationInfo = _operation_info(Takes)
 
 
+@dataclass(frozen=True, kw_only=True)
+class PacksParams(Params):
+    scope: str = field(metadata={"help": "A scope.", "positional": True})
+    dir: str = field(
+        default="", metadata={"help": "A folder.", "positional": True, "complete": "scope_path"}
+    )
+    names: tuple[str, ...] = field(metadata={"help": "Names.", "positional": True})
+
+
+class Packs(Handler):
+    """Take a folder that may be left out before names that may not, as `files.pack` does."""
+
+    name = "demo.packs"
+    module = "demo"
+    safety_tier = "S0"
+    params_cls = PacksParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome()
+
+
 def words_of(line: str) -> list[str]:
     """The words of a line, by the rules every shell shares: bare, '...', "..."."""
     found = re.findall(r"""'([^']*)'|"([^"]*)"|(\S+)""", line)
@@ -112,6 +133,12 @@ def test_a_placeholder_has_no_place_after_words_that_begin_with_a_dash():
     with pytest.raises(HandlerError) as refused:
         command(INFO, {"name": "-a"}, ["password"])
     assert refused.value.code == "NO_COMMAND"
+
+
+def test_a_folder_left_out_before_the_names_is_the_scopes_top_folder():
+    packs, given = _operation_info(Packs), {"scope": "raw", "names": ["a.csv"]}
+    assert command(packs, given) == "demo packs raw '.' a.csv"
+    assert command(packs, {**given, "dir": "in"}) == "demo packs raw in a.csv"
 
 
 def test_a_value_the_cli_reads_as_another_is_never_written():

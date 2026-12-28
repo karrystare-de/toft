@@ -19,6 +19,7 @@ PROFILE = {
     "positional": True,
     "complete": "profile",
 }
+OBJECT = "db_object"  # the `complete` type of a table's or a view's name in a profile's database
 _CALL_HELP = (
     "{platform} connector values for this call only, over the profile's own, e.g. "
     "{example}; ignored for a profile on another platform."
@@ -87,6 +88,7 @@ class ShowParams(Params):
             "help": "The object: NAME, in the login's own schema, or SCHEMA.NAME; quote a "
             'name to keep its case ("Orders").',
             "positional": True,
+            "complete": OBJECT,
         }
     )
     oracle: Mapping[str, Any] = _call_values("oracle")
@@ -127,7 +129,8 @@ class DownloadParams(SourceParams, DownloadInto):
         default=(),
         metadata={
             "help": "The objects whose DDL to write (format sql), each NAME or SCHEMA.NAME: one "
-            "file each, {object}.sql (the object as named here) unless to_name says otherwise."
+            "file each, {object}.sql (the object as named here) unless to_name says otherwise.",
+            "complete": OBJECT,
         },
     )
     format: DownloadFormat = field(
@@ -213,6 +216,18 @@ class NamesParams(Params):
     )
     table: int | None = field(
         default=None, metadata={"help": "One table alone, by its `number` in the answer."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ObjectNamesParams(Params):
+    profile: str = field(metadata=PROFILE)
+    typed: str = field(
+        default="",
+        metadata={
+            "help": "Only the names that start so, in any case, with or without their schema.",
+            "unrecorded": True,  # a table's name may be a secret
+        },
     )
 
 

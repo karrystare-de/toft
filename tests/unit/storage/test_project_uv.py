@@ -73,7 +73,9 @@ class FakeUv:
     writes: dict[str, bytes] = field(default_factory=lambda: {"python list": PYTHONS})
     does: dict[str, Callable[[Call], None]] = field(default_factory=dict)
 
-    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None) -> int:
+    def __call__(
+        self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None, show=None
+    ) -> int:
         keeps = waits_for.keywords["keeps"]  # of `HandlerContext.waits_for`
         call = Call(list(argv), Path(cwd), dict(env), tuple(hide), keeps)
         self.calls.append(call)
@@ -1196,7 +1198,8 @@ def test_outdated_lists_installed_and_newest_versions(d, project, fake):
     fake.writes["pip list"] = json.dumps(OUTDATED).encode()
     report = ok(d.dispatch("storage.outdated", scope="p"))
     assert fake.argvs == [
-        ["pip", "list", "--python", str(python), "--outdated", "--format", "json"]
+        ["pip", "list", "--python", str(python), "--outdated", "--exclude-editable", "--format"]
+        + ["json"]
     ]
     assert report == {
         "scope": "p",

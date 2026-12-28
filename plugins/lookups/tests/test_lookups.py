@@ -234,6 +234,19 @@ def test_remove_deletes_one(s):
     assert value_of(s, "branch") == {"001": 10}
 
 
+def test_a_dry_run_says_which_lookup_would_go_and_how_much_is_in_it(s):
+    put(s, "currency", CURRENCY, tags=["money"])
+    put(s, "rate", 7)
+    said = ok(s.dispatch("lookups.remove", name="currency", dry_run=True)).report
+    assert said["dry_run"] is True and "value" not in said  # it may be 1 MiB
+    assert (said["name"], said["values"], said["tags"]) == ("currency", len(CURRENCY), ["money"])
+    assert ok(s.dispatch("lookups.remove", name="rate", dry_run=True)).report["values"] == 1
+    assert value_of(s, "currency") == CURRENCY
+    for dry_run in (True, False):
+        gone = s.dispatch("lookups.remove", name="currencies", dry_run=dry_run)
+        assert "currency" in refused(gone, "LOOKUP_NOT_FOUND").errors[0].hint
+
+
 def test_a_value_given_as_json_text_is_read_as_json(s):
     put(s, "fx", '{"704": "VND"}', json_value=True)
     assert value_of(s, "fx") == {"704": "VND"}

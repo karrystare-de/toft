@@ -12,9 +12,11 @@ refused, whatever a later uv adds. The option lists are uv 0.13's, for the comma
 
 from __future__ import annotations
 
+import contextlib
 import os
 import posixpath
 import re
+import sys
 import tomllib
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -884,6 +886,9 @@ class Project:
         return self.row.name
 
 
+type Show = Callable[[str], object]  # what is done with each line that a program says
+
+
 class Runner(Protocol):
     """What starts a process in a project, hiding the network secrets of its variables."""
 
@@ -896,6 +901,7 @@ class Runner(Protocol):
         tail: deque[str] | None = None,
         stdout: IO[bytes] | None = None,
         keeps: str | None = None,
+        show: Show | None = None,
     ) -> int: ...
 
 
@@ -947,6 +953,7 @@ def run_uv(
     index: bool = True,
     cwd: Path | None = None,
     keeps: str | None = None,
+    held: Unchanged | None = None,
 ) -> int:
     """uv with `words` in the project (or in folder `cwd`, a runtime's call that reads the
     checkout or works in the package store): toft's own uv call, so it alone gets main's
@@ -954,7 +961,8 @@ def run_uv(
     raised, with uv's reason (`reason`, redacted). With `cwd` too, the credential take-back
     still watches the project's own files (`project.files`): what uv writes in `cwd` is
     not watched. `keeps`: why it can't be cancelled. One that was ended part way leaves no
-    package half installed."""
+    package half installed. `held` has what uv says, until it does something that matters: a line
+    says so, or uv.lock is another one after it, or uv failed."""
     given = index_variables() if index else {}
     refuse_index_tokens(given)
     env = {**project.env, **given}
@@ -963,7 +971,13 @@ def run_uv(
     where = project.root if cwd is None else cwd
     try:
         code = runner.spawn_in(
-            where, [project.uv, *words], env, tail=tail, stdout=stdout, keeps=keeps
+            where,
+            [project.uv, *words],
+            env,
+            tail=tail,
+            stdout=stdout,
+            keeps=keeps,
+            show=held,
         )
     except Exception:
         raise
@@ -971,6 +985,8 @@ def run_uv(
         if cwd is None:
             unbroken(halfway.drop_half_installed)(project.files / VENV)
         raise
+    if held is not None and (code != 0 or any(_read(project.files / f) != kept[f] for f in kept)):
+        held.let_out()
     _take_back_credentials(project, kept, index_credentials(env), code)
     if code != 0:
         raise failed(code, redact(reason("".join(tail)), network_secrets(env)))
@@ -1049,8 +1065,75 @@ def _take_back_credentials(
     )
 
 
+class Unchanged:
+    """What uv says of a sync that changes nothing: some sixteen lines before each run of a task,
+    since the project itself is taken out of its venv and put in again, and so are the packages
+    that build it. They are held back, and the first line that says anything else lets out all
+    that was held, and what comes after it as it comes."""
+
+    # `Resolved 40 packages in 1ms`, `   Building fx @ file:///...`
+    _COUNTS = re.compile(
+        r"(Resolved|Audited|Checked|Prepared|Installed|Uninstalled) \d+ packages?"
+        r"( without build isolation)? in "
+    )
+    _BUILDS = re.compile(r"\s+(Building|Built) \S+ @ file:///")
+    _MOVES = re.compile(r" (?P<how>[-+~]) (?P<package>\S+==\S+(?P<local> \(from file:///.*\))?)$")
+
+    def __init__(self) -> None:
+        self._held: list[str] | None = []  # None: something changed, and all is shown
+        self._out: set[str] = set()  # a package that is gone for now, or here for now
+        self._here: set[str] = set()
+        self._building = False
+
+    def __call__(self, line: str) -> None:
+        if self._held is None:
+            sys.stderr.write(line)
+            return
+        self._held.append(line)
+        if not self._says_nothing(line.rstrip()):
+            self.let_out()
+
+    def let_out(self) -> None:
+        """Show what was held, and all that comes."""
+        held, self._held = self._held, None
+        sys.stderr.write("".join(held or ()))
+
+    @contextlib.contextmanager
+    def for_a_while(self) -> Iterator[None]:
+        """What goes in or out now is what builds the project, which is taken back again."""
+        self._building = True
+        yield
+        self._building = False
+
+    def ended(self) -> None:
+        """The sync is over: what went and did not come back was a change."""
+        if self._out or self._here:
+            self.let_out()
+
+    def _says_nothing(self, line: str) -> bool:
+        if not line or self._COUNTS.match(line) or self._BUILDS.match(line):
+            return True
+        if (moved := self._MOVES.match(line)) is None:
+            return False
+        package, passing = moved["package"], self._building or moved["local"] is not None
+        if moved["how"] == "~":  # out and in at once
+            return passing
+        back, away = (self._here, self._out) if moved["how"] == "-" else (self._out, self._here)
+        if package in back:
+            back.remove(package)
+            return True
+        if passing and (self._building or moved["how"] == "-"):
+            away.add(package)
+            return True
+        return False
+
+
 def sync(
-    runner: Runner, project: Project, *, with_backends: Callable[[], object] | None = None
+    runner: Runner,
+    project: Project,
+    *,
+    with_backends: Callable[[], object] | None = None,
+    quiet: bool = False,
 ) -> int:
     """toft's own `uv sync` on the project's Python (`.python-version`, which UV_NO_CONFIG=1
     makes uv skip): what makes and syncs a project's venv, `storage.sync`'s and the one
@@ -1062,21 +1145,30 @@ def sync(
     a step fails. Two things still run with the variables (see the design's "Network
     settings"): a dependency's build from an sdist, and a project's own build to lock it
     when its metadata is dynamic. `with_backends` runs while the backends are in the venv,
-    before the last step drops them (`storage.build`)."""
+    before the last step drops them (`storage.build`). `quiet`: uv's words are shown only when
+    something changed (`Unchanged`), or failed."""
     base = ["sync", "--python", project.python, "--project", str(project.root)]
 
     def failed(code: int, why: str) -> UvFailed:
         return sync_failed(project.scope, code, why)
 
-    run_uv(runner, project, [*base, "--no-install-local"], failed)
+    held = Unchanged() if quiet else None
+    run_uv(runner, project, [*base, "--no-install-local"], failed, held=held)
     if project.build_requires:
         python = str(project.root / VENV / template.venv_python())
         backend = ["pip", "install", "--python", python, *project.build_requires]
-        run_uv(runner, project, backend, failed)
+        if held is None:
+            run_uv(runner, project, backend, failed)
+        else:
+            with held.for_a_while():
+                run_uv(runner, project, backend, failed, held=held)
     if with_backends is not None:
         with_backends()
     offline = [*base, "--frozen", "--offline", "--no-build-isolation"]
-    return run_uv(runner, project, offline, failed, index=False)
+    code = run_uv(runner, project, offline, failed, index=False, held=held)
+    if held is not None:
+        held.ended()
+    return code
 
 
 # -- uv's reason -----------------------------------------------------------------------------

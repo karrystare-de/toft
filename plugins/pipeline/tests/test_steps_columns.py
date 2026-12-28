@@ -3,9 +3,11 @@ a direct function, and what is refused as the pipeline is written."""
 
 from __future__ import annotations
 
+import ast
 import datetime as dt
 import json
 import math
+import re
 from decimal import Decimal
 from typing import Any
 
@@ -155,6 +157,21 @@ def test_cast_of_a_value_that_does_not_go(lakes, type_, bad):
     got = same(lakes, table, "cast", columns={"c": type_}, on_error="null")
     assert got.column("c").to_pylist() == [None, None, None]
     assert got.column("n").to_pylist() == [1, 2, 3]
+
+
+def test_a_failed_cast_says_how_a_decimal_comma_becomes_a_number(lakes):
+    """Half the world writes 409,83: the step that the hint gives is run as it is written."""
+    table = pa.table({"amount": ["409,83", None], "due day": ["1,5", "2"]})
+    for error in both_refuse(lakes, table, "cast", columns={"amount": "decimal(12,2)"}):
+        (step,) = re.findall(r"`add` step in its place: (\{.*\})\.$", error.hint)
+    got = same(lakes, table, "add", columns=ast.literal_eval(step))
+    assert got["amount"].to_pylist() == [Decimal("409.83"), None]
+    for columns in ({"amount": "integer"}, {"due day": "double"}):  # no name an expression can say
+        for error in both_refuse(lakes, table, "cast", columns=columns):
+            assert "comma" not in error.hint
+    numbers = pa.table({"amount": [1234]})  # it has no comma: it is too large
+    for error in both_refuse(lakes, numbers, "cast", columns={"amount": "decimal(3,0)"}):
+        assert "comma" not in error.hint
 
 
 MOMENTS = {

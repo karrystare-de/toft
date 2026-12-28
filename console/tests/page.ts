@@ -524,6 +524,12 @@ export async function open(address: string, answers: Answers = {}, typed: Record
   return page
 }
 
+/** Go to another page of the console, as a link does. */
+export async function goTo(address: string): Promise<void> {
+  await router?.push(address)
+  await settled()
+}
+
 /** After each test, which fails when the page threw something. */
 export function close(): void {
   if (shown) shown.isClosed = true

@@ -14,7 +14,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pyarrow as pa
 import pytest
+from IPython.core.formatters import DisplayFormatter
 
 import toft
 from toft.contracts import ErrorCategory
@@ -305,6 +307,20 @@ def test_the_notebook_is_recorded_when_vs_code_names_it(home, monkeypatch):
     monkeypatch.setenv("JPY_SESSION_NAME", "elsewhere.ipynb")  # the kernel's own namespace wins
     toft.init()
     assert records(home)[0]["notebook"] == "C:/work/orders.ipynb"
+
+
+def test_a_fetched_table_shows_as_html_in_a_notebook(home, monkeypatch):
+    shell = SimpleNamespace(user_ns={}, display_formatter=DisplayFormatter())
+    monkeypatch.setitem(sys.modules, "IPython", SimpleNamespace(get_ipython=lambda: shell))
+    table = pa.table([[1, 2], ["<b>", None]], names=["id", "id"])  # a join may name two alike
+    shows = shell.display_formatter.formatters["text/html"]
+    assert shows(table) is None
+    toft.init()
+    assert "<tr><th>id</th><th>id</th></tr>\n<tr><td>1</td><td>&lt;b&gt;</td></tr>" in shows(table)
+    assert "… 10 more rows" in shows(pa.table({"n": range(60)}))
+    shows.for_type(pa.Table, lambda table: "mine")
+    toft.init()
+    assert shows(table) == "mine"
 
 
 def test_a_notebook_is_worked_in_and_a_script_is_not(home, monkeypatch):

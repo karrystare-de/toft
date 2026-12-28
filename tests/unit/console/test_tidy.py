@@ -71,6 +71,20 @@ def test_what_is_long_in_the_trash_goes_as_the_console_starts():
     assert runs_of("beta") == [] and runs_of("gone") == []
 
 
+def test_a_console_that_is_held_to_one_tenant_empties_that_one_alone(monkeypatch):
+    """With `TOFT_TENANT` the other levels are out of its reach, and nobody is told of a fault."""
+    make_tenants("acme", "beta")
+    for level in ("personal", "acme", "beta"):
+        trashed_long_ago(level)
+    with monkeypatch.context() as held:
+        held.setenv("TOFT_TENANT", "acme")
+        with over_own_sessions(tidies=True) as browser:
+            went(browser.console)
+            assert browser.console.tidy.failed == {}
+            assert in_trash(browser, "acme") == 1  # personal's, which a tenant shows too
+    assert runs_of("acme") == [GC] and runs_of("personal") == runs_of("beta") == []
+
+
 def test_the_librarys_trash_goes_too_where_no_document_waits():
     make_tenants("acme")
     with Session("personal", opened_by="script") as s:

@@ -16,8 +16,9 @@ import CallBox from '../search/CallBox.vue'
 import { useLook } from './doctor'
 import { findingsOf, goesOn, howMany, moduleOf, notesOf } from './look'
 import FindingCard from './FindingCard.vue'
+import FixLines from './FixLines.vue'
 import { useScopes } from './scopes'
-import type { Doctor, Fix } from './shapes'
+import type { Doctor, Finding, Fix } from './shapes'
 import StorageHead from './StorageHead.vue'
 
 const props = defineProps<{ level: string }>()
@@ -48,18 +49,20 @@ const slow = computed(() => !!look.value && !look.value.going && doctors.value.s
 const FIRST = 20
 const shown = ref(FIRST)
 watch(() => [filters.value.of, look.value?.at], () => { shown.value = FIRST })
-/** Each finding, with what it is known by in the next look too: what it says, and the which-th
+/** Each of them, with what it is known by in the next look too: what it says, and the which-th
  * that says it. */
-const findings = computed(() => {
+function named(of: (doctor: Doctor) => Finding[]) {
   const met = new Map<string, number>()
-  return picked.value.flatMap((each) => findingsOf(each).map((finding) => {
+  return picked.value.flatMap((each) => of(each).map((finding) => {
     const says = `${each.operation} ${finding.code} ${finding.message}`
     met.set(says, (met.get(says) ?? 0) + 1)
-    return { finding, doctor: each.operation, key: `${says} ${met.get(says)}` }
+    return { finding, doctor: each, key: `${says} ${met.get(says)}` }
   }))
-})
+}
+const findings = computed(() => named(findingsOf))
+const notes = computed(() => named(notesOf))
 
-/** How it goes with the fix of a card that was run from here, until Doctor has looked again. */
+/** How it goes with the fix of a card or a note that was run from here, until Doctor has looked again. */
 const fixes = shallowReactive(new Map<string, string>())
 const fixing = shallowRef<{ fix: Fix; key: string; then: () => Promise<void> } | null>(null)
 function fixIt(fix: Fix, key: string): void {
@@ -71,10 +74,10 @@ function fixIt(fix: Fix, key: string): void {
   fixing.value = { fix, key, then }
 }
 
-// a card goes when it is mended, and may take the focus with it: the one in its place has it then
+// a card or a note goes when it is mended, and may take the focus with it: the one in its place has it
 const list = useTemplateRef('list')
-const cards = () => [...list.value?.querySelectorAll<HTMLElement>('.finding') ?? []]
-watch(findings, async () => {
+const cards = () => [...list.value?.querySelectorAll<HTMLElement>('.finding, .page > .note') ?? []]
+watch([findings, notes], async () => {
   const at = cards().findIndex((card) => card.contains(document.activeElement))
   if (at < 0) return
   await nextTick()
@@ -109,12 +112,13 @@ const left = computed(() => picked.value.reduce((sum, { more }) => sum + more, 0
         </ul>
       </section>
       <ChoiceRow v-if="choices.length > 1" v-model="of" name="Doctor" act="kind" :choices="choices" chips />
-      <FindingCard v-for="{ finding, doctor: its, key } in findings.slice(0, shown)" :key="key" :level="level" :doctor="its" :finding="finding" :state="fixes.get(key)" @run="fixIt($event, key)" />
+      <FindingCard v-for="{ finding, doctor: its, key } in findings.slice(0, shown)" :key="key" :level="level" :doctor="its.operation" :finding="finding" :state="fixes.get(key)" @run="fixIt($event, key)" />
       <div v-if="findings.length > shown" class="row"><KeyButton act="showMore" @press="shown += 100">More findings</KeyButton><span class="muted small">{{ shown }} of {{ findings.length }} shown</span></div>
       <p v-if="left && findings.length <= shown" class="muted">{{ left }} more: <TypedCommand :command="`--tenant ${level} doctor`" /> lists them all.</p>
-      <template v-for="each in picked" :key="each.operation">
-        <p v-for="(note, at) in notesOf(each)" :key="at" class="note"><span class="mono">{{ moduleOf(each) }}</span> <SaidWords :text="note.message" /><template v-if="note.hint"> <SaidWords :text="note.hint" /></template></p>
-      </template>
+      <section v-for="{ finding: note, doctor: its, key } in notes" :key="key" class="note" tabindex="-1" :aria-label="`${note.code} of ${its.operation}`">
+        <p><span class="mono">{{ moduleOf(its) }}</span> <SaidWords :text="note.message" /><template v-if="note.hint"> <SaidWords :text="note.hint" /></template> <span v-if="fixes.has(key)" class="pill is-running">{{ fixes.get(key) }}</span></p>
+        <FixLines :level="level" :fixes="note.fixes" @run="fixIt($event, key)" />
+      </section>
       <EmptyState v-if="!findings.length && !going" :title="`Doctor found nothing in ${name}`"><span>Run it again after a change.</span></EmptyState>
     </template>
     <EmptyState v-else-if="known" :title="`Doctor has not looked at ${name} yet`">

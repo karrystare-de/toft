@@ -13,11 +13,13 @@ import time
 import tracemalloc
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from toft.core import ids
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.scoped_paths import ScopedPath
 from toft.dispatch.files import NAMES_FOLD_CASE
 from toft.testing import on_each_move
 from toft_files import listing, packing
@@ -164,7 +166,10 @@ def test_a_name_holding_a_bracket_is_unpacked_and_packed(s, work):
     assert temp_scopes(s) == []
 
 
-def test_pack_a_name_that_matches_nothing_is_not_found(s, work):
+def test_pack_a_name_that_matches_nothing_is_not_found(s, work, monkeypatch):
+    def unreadable(path: ScopedPath) -> Any:
+        raise PermissionError(13, "denied")
+
     put(s, "in/orders.csv", SECRET)
     e = refused(s, pack(s, "in", "orders.csv", "ordres.csv"), "FILE_NOT_FOUND", work)
     assert "in/ordres.csv" in e.message and "`orders.csv`" in e.hint
@@ -172,6 +177,15 @@ def test_pack_a_name_that_matches_nothing_is_not_found(s, work):
     assert "in/*.parquet" in e.message
     e = refused(s, pack(s, "nowhere", "a.csv"), "FILE_NOT_FOUND", work)
     assert "no folder nowhere in raw" in e.message
+    assert e.hint.startswith("It has no folder `nowhere`. To list ")
+    e = refused(s, pack(s, "inn/2026/12", "a.csv"), "FILE_NOT_FOUND", work)
+    assert e.hint.startswith("It has no folder `inn`. Did you mean `in`? ")
+    with (
+        monkeypatch.context() as m
+    ):  # what is beside it can't be read: it is not there all the same
+        m.setattr(ScopedPath, "iterdir", unreadable)
+        e = refused(s, pack(s, "inn", "a.csv"), "FILE_NOT_FOUND", work)
+        assert e.hint.startswith("It has no folder `inn`. To list ")
     (folder(s) / "in" / "empty").mkdir()
     e = refused(s, pack(s, "in", "empty"), "FILE_NOT_FOUND", work)
     assert "nothing to pack" in e.message

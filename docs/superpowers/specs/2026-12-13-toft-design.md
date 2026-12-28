@@ -1997,7 +1997,8 @@ after it.
   elsewhere. What would not be the same call is refused with what to do instead: a child run, a
   cursor, a run of another level or environment, a param the operation lost. A call that
   deletes, stops or replaces something asks first (`asks_first`), whoever makes it again, and a
-  yes is for one call *(ticket 68)*. It has the day of the run it repeats, for each date word; a
+  yes is for one call *(ticket 68)*. A command typed for the first time asks in a terminal only when it deletes
+  for good ("Quality of life"). It has the day of the run it repeats, for each date word; a
   record with a word and no day asks for the day, as today's would be a guess *(ticket 128)*.
   The console's **Change and run again** *(ticket 127)* always opens that form, filled in, and starts
   nothing by itself *(call)*: it stands beside Re-run and at each of an operation's last runs, with no
@@ -2076,7 +2077,9 @@ after it.
 `toft runs gc` deletes old runs for good. Nothing deletes one by itself: only their logs go after
 `keep_log_days`, as before. It takes the runs of its own level that ended longer ago than
 `--older-than` (90 days unless said otherwise). `--dry-run` says what would go, or plainly that nothing
-would, and what stays and why. The console asks before it deletes. A terminal does not yet.
+would, and what stays and why. The console asks before it deletes, and so does a terminal ("A command
+that deletes for good asks first"). Nobody is asked when only old logs would go, as those go by
+themselves too.
 
 **Who keeps the id of a run, and what each needs of it.** `tests/unit/test_runs_kept.py` holds this
 list against the columns of every catalog, by their names, and against a level that has something of
@@ -5440,14 +5443,30 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
   at the limit): `ARTIFACT_TRASH_GONE` (archived,
   tagged `trash-<id>`, none of its trash items left), `ALIAS_ORPHAN` and
   `ALIAS_ORPHAN_AMBIGUOUS`.
-- **A lake in the trash** *(final review; ticket 34)*. A finding whose lake is not among the
-  active lakes looks for the lake's scope id in `storage.trash_list` (its rows carry
-  `scope_id`). One it finds is a lake in the trash: the finding is listed without its repair
-  (`CONTRACT_ORPHAN`, `ALIAS_ORPHAN` and any other repairable finding of that lake), and the
-  hint says to restore the lake (`toft storage restore <trash_id>`) or to wait
-  until the trash is emptied. One it does not find is a lake gone for good: the hint says so
-  and the repair removes or archives as before. (debox asked `artifacts.get` for the scope's
-  artifact, which toft keeps, archived, after the trash is emptied.)
+- **A lake in the trash** *(final review; ticket 34; a note since 2026-12-28, ticket 99)*. A finding
+  whose lake is not among the active lakes looks for the lake's scope id in `storage.trash_list`
+  (its rows carry `scope_id`). One it does not find is a lake gone for good: the hint says so and the
+  repair removes or archives. One it finds is a lake in the trash, whose restore brings its tables
+  back to their notes, contracts and artifacts. All that a repair would change of such a lake
+  (`CONTRACT_ORPHAN`, `ENTRY_TRASH_GONE`, `ALIAS_ORPHAN`, `ARTIFACT_TRASH_GONE`) is one note,
+  `LAKE_IN_TRASH`: the lake's name and scope id, how many tables' notes or contracts and how many
+  artifacts wait for it, and the command that brings it back (`toft storage restore <trash_id>`). Two
+  lakes of one name are two notes; one that nothing waits for has none; `--lake` for another lake
+  says nothing of it. No repair is given any of it. Once the trash is emptied, each is a finding again,
+  with its repair.
+  - *What it was, and why it changed.* Until ticket 99 each was a finding without its repair, whose
+    hint said to restore the lake or to wait until the trash is emptied. So `toft doctor` exited 5 for
+    as long as the trash kept `sales` (7 days), with several findings and nothing for the owner to do.
+    Exit code 5 says that there is something to do, so what waits is a note, as a run that has gone on
+    for over a day is.
+  - *What stays a finding* is what has something to do that isn't about the trash:
+    `CONTRACT_TARGET_GONE` of a live table whose contract names a table of the lake (every write to it
+    is refused until the lake is back or the contract is set again). `CONTRACT_UNREADABLE` and
+    `CONTRACT_RULE_CONSTANT` are looked for in active lakes only, as `toft dataset contract` reaches no
+    table in the trash: such a contract is one of those the note counts, and a finding once the lake is
+    back.
+  (debox asked `artifacts.get` for the scope's artifact, which toft keeps, archived, after the trash
+  is emptied.)
 - **An artifact's lake.** `artifacts.register` takes `tags`, and a write's or a restore's
   register tags the artifact `lake-<scope id>` in the same call. A `lake-` or `trash-` tag is
   toft's only when an id follows the dash (`toft.core.ids.is_id`: trash ids and scope ids
@@ -6167,6 +6186,7 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
 | `db.load_names(profile)`: a job | runtime | S1 | profile; defers `db.keep_names` | |
 | `db.load_columns(profile, table)`: a job, `table` a number that `db.names` gives | runtime | S1 | profile; defers `db.keep_columns` | |
 | `db.names(profile, since=None, table=None)` | main | S0 | none | |
+| `db.object_names(profile, typed="")`: hidden, reads only: the kept names that Tab offers for `show`'s `object` and `download`'s `objects`. It asks no server, and makes and upgrades no catalog | main | S0 | none | |
 | `db.forget_names(profile)` | main | S1 | none | |
 | `db.doctor(repair=False)` | main | S0 | none | |
 | `db.sqlite(profile, database, verb, schema=None, pattern=None, object=None, sql=None, binds={})`: hidden, child-only | runtime | S0 | none | |
@@ -8897,11 +8917,19 @@ criteria come from this text and its mockup.
   only: a reload leaves the page the owner is on *(call, ticket 47)*. A tab is of one level: a step
   into another level is taken in the tab that was last open there, or in a new one, and the key of a
   level goes to that tab as it was left *(ticket 135)*.
+- **A key that can't do its act now says why** *(ticket 99)*: its button is grey, and shows the reason beside
+  it for five seconds, as it does under the mouse. A letter or Del that is meant for what is typed says nothing.
+  Back and Forward go on to the browser then: it may have the page that the console was opened from.
+- **A page that got no answer says why, and one press asks again** *(ticket 99)*: **Try again** (Alt+T)
+  asks for all that the page has no answer to, also what a part of the page says itself where the reader
+  is, and a level that Global got no count of. It is not there for what the server refused, as it would
+  refuse it again. A box over the page has one of its own. The button goes with the answer, and the focus is
+  then on what came in its place, as it is where the last rows of a list came by **Show more**.
 - Every run form is built from the operation's typed params (`params.describe`,
   `Dispatcher.operations`), with the same defaults, prompts and validation as the CLI. A run
   again and a preset use that form too, filled in *(ticket 68)*. A
   call that deletes, stops or replaces something says so and asks first (the operation's
-  `asks_first`), and each call runs in a session of its own, so a long one holds up nothing
+  `asks_first`; a terminal asks for less, "Quality of life"), and each call runs in a session of its own, so a long one holds up nothing
   *(call, ticket 47)*. An operation of tier S2 asks twice *(owner, ticket 67)*, wherever the console
   starts it: from its form, a preset or a run. The second yes is on another key than the first
   *(call, ticket 101)*.
@@ -11586,10 +11614,75 @@ terminal, `--json` everywhere, shell completion, `@last` / `@last-run`, notebook
 - the console: "Console QoL" and the editor's features ("The editor"). The console's forms
   give the same defaults, prompts and hints as the CLI.
 
+**A command that deletes for good asks first *(owner, 2026-12-28, ticket 99)*.** A person who types one at a
+terminal sees what would go (its dry run's answer: each such operation has one), then what is lost (the
+operation's `asks_first`), then `Delete for good? [y/N]`. Only `y` or `yes` is a yes: anything else, an empty
+line and the end of the input are `NOT_CONFIRMED` (exit 4), and nothing ran but the dry run. When the dry
+run is refused, that is the answer, and when it finds nothing to delete, nobody is asked. What goes is what
+was shown: after the yes the dry run is made once more, and when something else would go by then (a backup was
+made while the question stood there), the person is shown that and asked again. So it says which things, by the
+names a person knows them by, not how many; of a long list the first 20 and how many more.
+- *Which.* The operation says it (`deletes_for_good`), so the command line has no list: `storage.gc`,
+  `docs.gc`, `runs.gc`, `runtimes.gc`, `runtimes.remove` (its files go to the trash, but which plugins
+  and packages it had goes with its record), `backup.prune`, `backup.delete`, `lookups.remove`, `vault.archive`,
+  `artifacts.views` for `delete`, and `backup.take_secret` when it is given a profile that has another secret
+  now, which it replaces. Else it replaces none, and a question about nothing teaches a person to answer `y`
+  unread. Not what goes to the trash or is kept, what is made again, what only stops, an edit, what
+  another program does in its own words (`storage.git`), nor a value that says so itself
+  (`--if-exists overwrite`, a doctor's `--repair`, `toft query draft ID --discard`). A test puts each operation that has an `asks_first` in one of these groups.
+- *Who.* Whoever has the terminal: that person, and a script that they start in it (`run.bat`, `run.sh`), a
+  CI step or a `tmux` with a terminal of its own. toft can't tell those from the person, so they say
+  `--confirm`. Never Python, a notebook, a pipe, a job, a child call or the console, which asks
+  by itself. For all of them nothing changed: no refusal, no other exit code. `runs.rerun` and a preset
+  ask as they did, once.
+- *A console that nobody sees* is no terminal: Task Scheduler gives a command one, and a question there
+  would wait for ever. winpty's is hidden too and is somebody's: Git Bash's window (mintty) and JetBrains'
+  terminals run a console program in it, and say their names. In mintty without winpty a program has pipes
+  alone, so there nobody is asked. That holds for all that toft asks. `runs.rerun` and `storage.approve_secrets` refuse
+  there (`CONFIRM_REQUIRED`), a missing param is refused, and a large `copy-in` goes on, each as from a
+  pipe.
+- *`--confirm`* says yes beforehand. It is the command line's own, no param: in the help and on Tab of these
+  commands alone. What toft itself tells a person to type leaves it out, so that it asks.
+- *Why not before.* The console asked and a terminal didn't, since a command is typed out where a button is
+  one press. But the net for a slip is the trash, an Undo or an older version, and what these delete has
+  none of the three.
+
+**A command that toft names works as it stands *(ticket 99)*.** An operation writes its hint without
+knowing which level was typed: `toft lookups doctor --repair`. After `toft --tenant personal doctor` that
+mended the employer's lookups, found nothing there and exited 0; with two tenants it was `TENANT_REQUIRED`. So
+where the command line prints an answer, or gives it as `--json`, each command in a hint, a doctor's `fix`, a
+way back (`restore`) and a note gets the `--tenant` that was typed. toft knows a command by its own list of
+operations, not by the word toft. One that names its level stays as it is, as do those that take none
+(`toft tenant ...`, `--help`) and what the person wrote (`Handler.persons_words`: a table's note). Without
+a `--tenant` nothing is added: the same command takes the same level again. The console and a notebook have
+the hint as it was written: a page says its level beside it, and a session is of one.
+
+**A refusal in a cell is short *(ticket 99)*.** A notebook shows the person's own lines down to the call,
+the message and the hint. It showed five of toft's functions between them, forty lines in which the two
+that matter stood last. The error keeps its whole traceback: `%xmode Verbose`, `%debug` and a script have
+it, and a bug (`INTERNAL`) always shows it. toft sets no handler: IPython asks the error itself, so an
+error of another kind looks as ever, and a handler that somebody set, earlier or later, stays theirs.
+
+**A fetched table shows its rows in a cell *(ticket 99)*,** where pyarrow would show its schema and its
+columns as text: the first 50 rows, each cell cut at 200 characters, as all of it stays in the notebook's file.
+A value that Python has no type for (a moment to the nanosecond, 9999-12-31 in +07:00, a zone nobody knows, a
+text that is not UTF-8) is the text that Arrow has for it, there, in the terminal, in `--json` and in the
+console's grid (`toft.core.arrow.values`): one such value takes no other from sight. `to_arrow()` and a file
+have it as it is.
+
+A filter by a tag that nothing has (`--tag`) finds nothing and doesn't warn *(ticket 99)*: history keeps
+no tag, so toft can't tell a mistyped one from one whose last holder is gone. For artifacts Tab offers
+those there are.
+A filter of `runs list` and `runs counts` by an operation, a module, an environment or a runtime does
+warn when it finds nothing and no run has the name (`FILTER_FINDS_NOTHING`, with the closest one):
+history keeps these, and an empty list reads as if nothing ever ran.
+
 ## Doctor
 
 `toft doctor` runs the doctors and lists each finding with the command that fixes it. It
-exits 5 when it finds anything. The console's Doctor screen shows the same findings: both gather
+exits 5 when it finds anything. What a doctor only mentions, as there is nothing to do or it is no
+fault, is a note in its report: it is shown with its command, here and in the console, and counts as no
+finding. The console's Doctor screen shows the same findings: both gather
 them with one function (`cli/doctor.examine`). *(Ticket 49:)* there it runs when the owner asks, never
 at a poll, in workers beside the page. A doctor that is not done in 15 s shows as running with its
 time, and the others go on without it.

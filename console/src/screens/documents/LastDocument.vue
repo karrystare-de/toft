@@ -24,6 +24,7 @@ usePoll<Found>({
 
 <template>
   <section class="page">
+    <h1>Document page</h1>
     <EmptyState v-if="none" title="No document to open yet">
       <span>This opens the document that was changed last. The Knowledge home makes the first one.</span>
       <RouterLink class="button main" :to="pageIn(level, 'knowledge')">Knowledge home</RouterLink>

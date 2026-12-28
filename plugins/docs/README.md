@@ -562,7 +562,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   versions, its draft and its links; its title is free meanwhile. `restore` brings it back, and
   under another title with `--as` when the title was taken. After that `restore` is
   `RESTORE_TOO_LATE`; the text can be read until `toft docs gc` deletes it for good, from the
-  file too, an hour later at the earliest, so it never overtakes a restore. No search finds a
+  file too, an hour later at the earliest, so it never overtakes a restore (a terminal says which, and
+  asks). No search finds a
   document in the trash (`toft docs search`, `toft artifacts search`, the console's Ctrl+K). The
   console runs `docs gc` each time it starts, in personal and each tenant that is not archived;
   without it nothing does, and `toft doctor` says in a note how many wait for it. `archive` only

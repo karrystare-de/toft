@@ -33,7 +33,8 @@ toft storage trash archive/q3 --dry-run
 Each row holds the scope's kind, status (`open`, `done` or `archived`), classification
 (`public`, `internal`, `confidential` or `restricted`), purpose, owner, and when it was
 created and last changed; `list` shows them and filters by `--kind`, `--status` and
-`--under` (a group: whole segments, so `--under wor` is not `work`). A scope's kind is set
+`--under` (a group: whole segments, so `--under wor` is not `work`). A group that no scope is
+in, of any kind, lists none and warns with the closest name (`GROUP_NOT_FOUND`). A scope's kind is set
 when it is created and never changes (`KIND_FIXED`). A name in use is `SCOPE_EXISTS`, whose
 hint offers free names (`work-2, work-3, work-4`); a rename or move into one says the
 commands that take a free name. A folder already at the new scope's place is taken over, and
@@ -513,6 +514,8 @@ toft storage trash                     # what is in it, oldest first (or: toft s
 toft storage gc --only ID --older-than 0s   # empty that entry alone
 ```
 
+At a terminal `gc` shows what would go and asks before it deletes; `--confirm` leaves the question out.
+
 A scope's artifact is archived while the scope is in the trash, and only its restore makes it active
 again: `toft artifacts set-status ID active` is `ARTIFACT_TRASHED`, with the restore's command as its
 hint. (`storage.whereabouts` tells artifacts where a scope is, by its id.)
@@ -849,8 +852,11 @@ Promote takes a project to personal as text, without its git history. Two parts 
 folder and venv; the words after the task are passed on. toft first runs its own sync,
 `uv sync --python VERSION --project ROOT`, with the version from the project's
 `.python-version` (`3.12` or `3.12.4`; anything else, or no file, is `BAD_PROJECT`), then
-`uv run --no-sync --project ROOT -- COMMAND`. A sync that fails is `SYNC_FAILED`, and no task
-runs.
+`uv run --no-sync --project ROOT -- COMMAND`. A sync that changes nothing isn't shown, though uv says
+some sixteen lines of it (it takes the project itself out and puts it in again): the task's own output
+comes first. As soon as it does anything else, all of uv's words are shown, as they come: a package
+that goes in or out, a new `uv.lock`, a warning. A sync that fails is `SYNC_FAILED`, below all that uv
+said, and no task runs.
 `lint` (S0), `format` (S1; `--check` is passed to the task) and `test` (S0) run their tasks
 the same way: `toft storage test SCOPE -- -k name`. Every word after `--` goes to the task,
 options too, and toft's own flags work anywhere before it:
@@ -938,7 +944,7 @@ toft storage uv work/fx -- export -o requirements.txt
 | `sync SCOPE` | S1 | toft's own sync, the same one a task runs first (see "The project's code never sees the index") |
 | `lock SCOPE` | S1 | `uv lock` |
 | `upgrade SCOPE [PKG...]` | S1 | `uv lock --upgrade` (or `--upgrade-package PKG` each), then toft's sync. `--dry-run` as for `add` |
-| `outdated SCOPE` | S0 | `uv pip list --outdated` on the project's venv (`VENV_MISSING` before a sync) |
+| `outdated SCOPE` | S0 | `uv pip list --outdated` on the project's venv (`VENV_MISSING` before a sync), without the project itself: the index may have another's package of its name |
 | `python_pin SCOPE PYTHON` | S1 | `uv python pin PYTHON` (`3.13` or `3.13.1`; uv refuses one outside `requires-python`), then toft's sync. A version no Python answers, installed or to download, is `PYTHON_NOT_FOUND` before anything changes; a sync that fails puts the old pin back |
 | `uv SCOPE ARGS...` | S1 | any uv command that stays on the project (below) |
 

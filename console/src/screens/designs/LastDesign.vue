@@ -23,6 +23,7 @@ usePoll<Library>({
 
 <template>
   <section class="page">
+    <h1>Design page</h1>
     <EmptyState v-if="none" title="No design to open yet">
       <span>This opens the design that was changed last. A new one starts from a template.</span>
       <RouterLink class="button main" :to="pageIn(level, 'designs', 'new')">New design</RouterLink>

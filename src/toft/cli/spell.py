@@ -42,6 +42,7 @@ def command(
     values that were dropped). `hard`: see `command_line`."""
     fields = [f for f in describe(info.params_cls) if f.name not in asks_for or f.name in params]
     given = {f.name: params[f.name] for f in fields if said(f, params)}
+    given |= _top_folders([f for f in fields if f.positional], given)
     group, _, verb = info.name.partition(".")
     words = [
         *_of_toft(TENANT.spelled, tenant),
@@ -78,6 +79,14 @@ def said(f: FieldInfo, params: Mapping[str, Any]) -> bool:
     if f.name not in params:
         return False
     return f.required or as_declared(params[f.name], f.type) != as_declared(f.default, f.type)
+
+
+def _top_folders(fields: Sequence[FieldInfo], given: Mapping[str, Any]) -> dict[str, str]:
+    """`.`, the scope's top folder, for each folder that is left out before a word that is not:
+    `toft files pack raw . a.csv`."""
+    last = max((i for i, f in enumerate(fields) if f.name in given), default=0)
+    left_out = (f for f in fields[:last] if f.name not in given)
+    return {f.name: "." for f in left_out if f.complete == "scope_path" and f.default == ""}
 
 
 def _placeholder(f: FieldInfo) -> str:

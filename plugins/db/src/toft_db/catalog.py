@@ -167,6 +167,18 @@ class NamesCatalog(Catalog):
             row=KeptTable.from_db,
         )
 
+    def starting(self, list_id: int, typed: str, most: int) -> list[tuple[str, ...]]:
+        """The names of at most `most` tables, its own first: NAME of one of its own, SCHEMA and
+        NAME of another. Written with a dot between them they start with `typed`, in any case."""
+        schema = "CASE own WHEN 1 THEN NULL ELSE schema END"
+        rows = self.query(
+            f"SELECT {schema} AS schema, name FROM tables WHERE list = ?1 AND "
+            f"lower(substr(coalesce({schema} || '.', '') || name, 1, length(?2))) = lower(?2) "
+            "ORDER BY own DESC, schema, name LIMIT ?3",
+            (list_id, typed, most),
+        )
+        return [tuple(part for part in (r["schema"], r["name"]) if part) for r in rows]
+
     def table(self, list_id: int, number: int) -> KeptTable | None:
         """The table `number` of the list; None for any other number, however large."""
         if not 0 < number <= LARGEST:

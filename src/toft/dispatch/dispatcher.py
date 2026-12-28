@@ -2205,6 +2205,8 @@ def _operation_info(handler: type[Handler]) -> OperationInfo:
         needs_terminal=handler.needs_terminal,
         needs_level_alone=handler.needs_level_alone,
         asks_first=handler.asks_first,
+        deletes_for_good=handler.deletes_for_good,
+        persons_words=handler.persons_words,
     )
 
 
@@ -2738,6 +2740,26 @@ def _check_handler(h: type[Handler], module: str) -> None:
         )
     if not has_late_params(h):  # late ones are held to it as they are read
         refuse_reserved_params(h.name, h.params_cls)
+        _check_deletes(h)
+
+
+def _check_deletes(h: type[Handler]) -> None:
+    """INVALID_DELETES_FOR_GOOD unless a person can be told first what one that deletes for good
+    would delete, and be asked with the sentence that says what is lost."""
+    fields = dataclasses.fields(h.params_cls)
+    own = h.deletes_for_good is not None
+    if not own and not any("deletes_for_good" in f.metadata for f in fields):
+        return
+    if "dry_run" in {f.name for f in fields} and (h.asks_first or not own):
+        return
+    raise _internal(
+        "INVALID_DELETES_FOR_GOOD",
+        f"handler {h.__name__} says that it deletes for good, and has no `dry_run` or no "
+        "`asks_first`",
+        "Give its params a `dry_run` that refuses what the call refuses and says what would go, "
+        "and say in `asks_first` what is lost: a person who types it is shown the one and asked "
+        "with the other.",
+    )
 
 
 def _field_names(params_cls: type[Params]) -> set[str]:

@@ -161,8 +161,10 @@ def test_fetch_all_sql_queries_the_lakes_from_the_cli(tenant, run):
         code, out, _ = run("--json", "dataset", verb)
         (problem,) = json.loads(out)["errors"]
         assert code != 0 and problem["code"] == "TABLE_OR_SQL"
-        assert f"toft dataset {verb} --sql 'SELECT * FROM sales.orders'" in problem["hint"]
-        assert f"toft dataset {verb} sales.orders" in problem["hint"]
+        assert (
+            f"toft --tenant t dataset {verb} --sql 'SELECT * FROM sales.orders'" in problem["hint"]
+        )
+        assert f"toft --tenant t dataset {verb} sales.orders" in problem["hint"]
 
 
 def test_an_interval_is_said_in_words_in_the_terminal_and_in_json(tenant, run):

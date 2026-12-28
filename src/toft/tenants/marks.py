@@ -23,6 +23,7 @@ from toft.core.tenant import (
     TenantRecord,
     locked_out,
     locked_tenant,
+    tenant_not_found,
 )
 from toft.tenants.service import Report, find, opened, reachable, report_of
 
@@ -45,7 +46,12 @@ def set_colour(
         catalog.transaction() if dry_run else catalog.changing(),
     ):
         was = find(catalog, name)
-        have = [r for r in catalog.records() if r.colour == colour and r.name != name]
+        records = catalog.records()
+        have = [r for r in records if r.colour == colour and r.name != name]
+        names = [r.name for r in records]
+        # held to one tenant, it says nothing of which others there are
+        if swap_with is not None and swap_with not in names and not locked_tenant():
+            raise tenant_not_found(swap_with, names)
         other = None if was.colour == colour else _to_swap_with(name, colour, have, swap_with)
         if was.colour != colour and not dry_run:
             catalog.set_colour(name, colour)

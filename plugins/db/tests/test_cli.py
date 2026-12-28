@@ -45,6 +45,15 @@ def test_profile_names_complete_with_last(cli, profiles):
     ]  # fmt: skip
 
 
+def test_the_names_that_are_kept_complete_an_object(cli, profiles):
+    assert complete(cli, "db", "show", "local", "") == []  # none is kept, and none is read
+    assert cli("db", "load-names", "erp")[0] == 0
+    assert complete(cli, "db", "show", "erp", "") == ["DEPT", "EMP", "EMP_V", "SALES.ORDERS"]
+    assert complete(cli, "db", "show", "erp", "emp") == ["emp", "emp_v"]
+    assert complete(cli, "db", "download", "erp", "--objects", "sales.") == ["sales.orders"]
+    assert complete(cli, "db", "show", "nobody", "") == []
+
+
 def test_last_is_the_profile_added_or_changed_last(cli, profiles):
     code, out, err = cli("--json", "db", "probe", "@last")
     assert code == 0, out + err
@@ -65,7 +74,7 @@ def test_json_prints_the_result_contract(cli, profiles):
     code, out, err = cli("--json", "db", "show", "erp", "SCOTT.NOPE")
     (error,) = json.loads(out)["errors"]
     assert code != 0 and error["code"] == "OBJECT_NOT_FOUND"
-    assert "toft db list erp --schema SCOTT" in error["hint"]
+    assert "toft --tenant acme db list erp --schema SCOTT" in error["hint"]
 
 
 def test_a_missing_param_is_asked_for_in_a_terminal(cli, profiles, monkeypatch):

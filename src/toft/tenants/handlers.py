@@ -420,8 +420,8 @@ class PromoteHere(Handler):
                 ErrorCategory.INVALID_INPUT,
                 "PROMOTE_FROM_TENANT",
                 "this is personal, where promote takes things",
-                f"Run it in the tenant that has them: toft --tenant NAME tenant promote THING. "
-                f"{WHAT_QUALIFIES}",
+                "Run it in the tenant that has them: toft --tenant NAME tenant promote THING. "
+                + WHAT_QUALIFIES.replace("toft artifacts", "toft --tenant NAME artifacts"),
             )
         return Promote(self.context).run(
             p.items,

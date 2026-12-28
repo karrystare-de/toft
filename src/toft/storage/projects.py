@@ -442,6 +442,7 @@ def spawn(
     waits_for: Callable[
         [Callable[[], None]], contextlib.AbstractContextManager[None]
     ] = contextlib.nullcontext,
+    show: uv.Show | None = None,
 ) -> int:
     """Run `argv` (a list, never a shell string) in `cwd` with exactly `env`, and give its
     exit code. Its output, stdout and stderr together, is copied to toft's stderr line by
@@ -450,9 +451,10 @@ def spawn(
     through core's `Scrubber` first: every text in `hide` (in its encoded forms too) and
     whatever looks like a secret is replaced. `tail` keeps the last lines shown, for an
     error to quote; with `stdout` (a file), the program's stdout goes there instead, as data
-    for toft to read, and only its stderr is shown. `waits_for`: told how to end the program
-    while it runs (`HandlerContext.waits_for`). Ctrl-C ends it too, with what it started."""
-    scrubber, program = Scrubber(hide), procs.Together()
+    for toft to read, and only its stderr is shown. `show` has each line in the terminal's place,
+    to show it or not. `waits_for`: told how to end the program while it runs
+    (`HandlerContext.waits_for`). Ctrl-C ends it too, with what it started."""
+    scrubber, program, say = Scrubber(hide), procs.Together(), show or sys.stderr.write
     with waits_for(program.end):
         try:
             process = program.start(
@@ -475,7 +477,7 @@ def spawn(
             try:
                 for raw in shown:
                     line = scrubber.scrub(raw)
-                    sys.stderr.write(line)
+                    say(line)
                     if tail is not None:
                         tail.append(line)
             except BaseException:
@@ -494,6 +496,7 @@ def spawn_hiding(
     stdout: IO[bytes] | None = None,
     secrets: Sequence[str] = (),
     keeps: str | None = None,
+    show: uv.Show | None = None,
 ) -> int:
     """`spawn` for a handler's call: its output hides the values of the index and proxy
     variables in `env` and the `secrets` it was given, and so do the call's log and run
@@ -503,7 +506,8 @@ def spawn_hiding(
     for text in hide:
         context.mark_secret(text)
     waits_for = functools.partial(context.waits_for, keeps=keeps)
-    return spawn(argv, cwd=cwd, env=env, hide=hide, tail=tail, stdout=stdout, waits_for=waits_for)
+    given: dict[str, Any] = {"tail": tail, "stdout": stdout, "waits_for": waits_for}
+    return spawn(argv, cwd=cwd, env=env, hide=hide, **given, **({"show": show} if show else {}))
 
 
 def git_variables(tenant: TenantContext, row: ScopeRow, root: Path) -> dict[str, str]:
@@ -1224,12 +1228,12 @@ class ProjectHandler(StorageHandler):
         stdout: IO[bytes] | None = None,
         secrets: Sequence[str] = (),
         keeps: str | None = None,
+        show: uv.Show | None = None,
     ) -> int:
         """Run `argv` in the project's folder `root` with exactly `env` (`spawn_hiding`),
         hiding the `secrets` it was given too. `keeps`: why it can't be cancelled."""
-        return spawn_hiding(
-            self.context, root, argv, env, tail=tail, stdout=stdout, secrets=secrets, keeps=keeps
-        )
+        given: dict[str, Any] = {"tail": tail, "stdout": stdout, "secrets": secrets}
+        return spawn_hiding(self.context, root, argv, env, **given, keeps=keeps, show=show)
 
     def approved_secrets(self, row: ScopeRow, settings: Settings) -> dict[str, str]:
         """What project `row` asks for under `[tool.toft.secrets]` (variable prefix -> vault
@@ -1315,7 +1319,7 @@ class ProjectHandler(StorageHandler):
         # before a sync
         secrets = self.secret_variables(wanted)
         project = self.prepare(row, scopes.checked_folder(self.tenant, row.name))
-        uv.sync(self, project)
+        uv.sync(self, project, quiet=True)
         env = {**project.env, **settings.env, **secrets}
         return ReadyTask(command, project, env, hidden_secrets(secrets, wanted))
 
@@ -1363,6 +1367,13 @@ class ReadyTask:
     secrets: tuple[str, ...]
 
 
+# operations of storage on a project that a person takes for a task: `storage run fx add six`
+ITS_COMMANDS = frozenset(
+    ("add", "build", "command", "git", "lock", "open", "outdated", "remove", "sync", "upgrade")
+    + ("uv",)
+)
+
+
 def _task_command(scope: str, task: str | None, tasks: Mapping[str, str]) -> str:
     """The command of project task `task`: TASK_REQUIRED without one (the hint names them),
     TASK_NOT_FOUND for a name the project lacks (with the closest one and the line to add)."""
@@ -1384,12 +1395,13 @@ def _task_command(scope: str, task: str | None, tasks: Mapping[str, str]) -> str
     if task in tasks:
         return tasks[task]
     near = difflib.get_close_matches(task, list(tasks), n=1)
+    own = f"`{task}` is a command of its own: toft storage {task} {scope}. "
     line = f"{task} = {scopes.toml_str(template.DEFAULT_TASKS.get(task, 'COMMAND'))}"
     raise HandlerError(
         ErrorCategory.NOT_FOUND,
         "TASK_NOT_FOUND",
         f"{scope} has no task {task!r}",
-        (f"Did you mean `{near[0]}`? " if near else "")
+        (own if task in ITS_COMMANDS else f"Did you mean `{near[0]}`? " if near else "")
         + f"Its tasks: {names}. To add it, put this line under [tool.toft.tasks] in its "
         f"{PYPROJECT}: {line}. A project made before the template had it gets the default "
         f"tasks with toft storage project_update {scope}.",

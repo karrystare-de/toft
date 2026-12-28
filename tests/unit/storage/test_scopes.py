@@ -206,6 +206,33 @@ def test_scope_name_params_refuse_paths_too(d):
 # -- show, list -------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("under", "near"),
+    [("wrok", "work"), ("work/q", "work/q3"), ("erp/", None), ("zzz", None)],
+)
+def test_a_group_that_nobody_is_in_says_so_with_the_closest(d, under, near):
+    for name in ("work/q3/raw", "work/q3/clean", "solo"):
+        ok(d.dispatch("storage.create", scope=name))
+    listed = d.dispatch("storage.list", under=under)
+    assert ok(listed)["scopes"] == []
+    (said,) = listed.warnings
+    assert said.code == "GROUP_NOT_FOUND" and repr(under.rstrip("/")) in said.message
+    assert "toft storage list" in said.hint
+    assert ("Did you mean" in said.hint) is (near is not None)
+    if near is not None:
+        assert f"Did you mean `{near}`?" in said.hint
+
+
+def test_a_group_with_no_scope_of_the_kind_asked_for_is_no_wrong_name(d):
+    ok(d.dispatch("storage.create", scope="work/q3"))
+    itself = d.dispatch("storage.list", under="work/q3", kind="lake")  # the name of a scope
+    assert ok(itself)["scopes"] == [] and itself.warnings == ()
+    for narrowed in ({"kind": "lake"}, {"status": "archived"}, {"kind": "temp"}):
+        listed = d.dispatch("storage.list", under="work", **narrowed)
+        assert ok(listed)["scopes"] == [] and listed.warnings == ()
+    assert d.dispatch("storage.list", kind="lake").warnings == ()
+
+
 def test_show_gives_the_row_and_with_size_its_bytes(d, files):
     ok(d.dispatch("storage.create", scope="work", classification="confidential"))
     (files / "work/raw").mkdir()
