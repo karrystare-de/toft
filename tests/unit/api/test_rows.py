@@ -80,12 +80,29 @@ def test_a_declared_table_has_typed_columns_even_empty_or_all_none():
     assert isinstance(one, Rows) and one.to_arrow().num_columns == 3
 
 
+def test_an_item_holding_one_table_names_it():
+    item = wrap(result({"level": "acme", "nodes": []}), {"nodes": GRAPH["nodes"]})
+    with pytest.raises(HandlerError, match="holds a table, which is more than a row") as caught:
+        item.to_arrow()
+    assert "Take one table: .nodes.to_arrow() (" in (caught.value.hint or "")
+
+
+def test_a_table_named_as_a_mapping_s_method_is_named_as_it_is_reached():
+    """`runtimes gc` gives `items`: `.items` is what each mapping has, and no table."""
+    item = wrap(result({"items": [{"id": "a"}], "kept": 1}), {"items": {"id": str}})
+    with pytest.raises(HandlerError) as caught:
+        item.to_arrow()
+    assert 'Take one table: ["items"].to_arrow() (' in (caught.value.hint or "")
+    assert item["items"].to_arrow().to_pylist() == [{"id": "a"}]
+
+
 def test_an_item_holding_tables_names_them_instead_of_one_arrow_row():
     item = wrap(result({"nodes": [], "links": []}), GRAPH)
     for convert in (item.to_arrow, item.to_pandas):
         with pytest.raises(HandlerError) as caught:
             convert()
         assert caught.value.code == "RESULT_HAS_TABLES"
+        assert "holds 2 tables" in caught.value.message
         assert ".nodes.to_arrow()" in (caught.value.hint or "") and ".links" in caught.value.hint
 
 

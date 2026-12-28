@@ -80,6 +80,9 @@ def shortcut(o: OperationInfo) -> str:
 
 
 def notebook(o: OperationInfo) -> str:
+    """Whether a cell of a real kernel shows its answer and gives it to Arrow (test_kernel.py)."""
+    if o.needs_terminal:
+        return "it opens an editor in the terminal: a cell refuses it, and says so"  # there too
     return TESTED if o.needs_tenant else "a command without a tenant: no session has it"
 
 

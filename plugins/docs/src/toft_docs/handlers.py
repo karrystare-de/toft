@@ -392,7 +392,7 @@ class KindsList(DocsRead):
     Both as this level has them: `own` says which fields its own template adds."""
 
     name = "docs.kinds"
-    tables = {"kinds": {"name": str, "about": str, "fields": list, "template": str, "dated": bool}}
+    tables = {"kinds": {"name": str, "about": str, "fields": dict, "template": str, "dated": bool}}
 
     def on_handle(self, request: Request) -> Outcome:
         templates = templates_in(self.documents)

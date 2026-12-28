@@ -281,14 +281,22 @@ class Item(_Table, Mapping[str, Any]):
 
     def _records(self) -> list[dict[str, Any]]:
         if self._tables:
-            listed = ", ".join(f".{k}.to_arrow()" for k in self._tables)
+            listed = ", ".join(f"{_reached(k)}.to_arrow()" for k in self._tables)
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "RESULT_HAS_TABLES",
-                f"this result holds {len(self._tables)} tables, which make no single row",
+                f"this result holds {many} tables, which make no single row"
+                if (many := len(self._tables)) > 1
+                else "this result holds a table, which is more than a row",
                 f"Take one table: {listed} (or .to_pandas()).",
             )
         return [dict(self._data)]
+
+
+def _reached(key: str) -> str:
+    """How a cell reaches the field `key` of an item: `.nodes`, and `["items"]`, as a mapping has
+    a method of that name."""
+    return f'["{key}"]' if key.startswith("_") or hasattr(Item, key) else f".{key}"
 
 
 class Previewed(Item):
