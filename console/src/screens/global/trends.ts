@@ -103,7 +103,7 @@ export const MEASURES: readonly Measure[] = [
     parts: (one) => apart(one.runs, one.failed, (all, failed) => [all - failed, failed]),
     most: (n) => runs(number(n), n), note: 'Failed is every run that failed, also one that ran well later. Job time is how long the runs took, added up.',
     least: '“≥” leaves out jobs that were killed or still run: nobody knows how long they worked.',
-    unknown: '“?” is what can’t be read now, or the time of such jobs alone.',
+    unknown: '“?” is what can’t be read now, days whose runs were deleted (toft runs gc), or the time of such jobs alone.',
     rows: [
       { of: 'runs', name: 'Runs', say: runs },
       { of: 'failed', name: 'Failed', bad: true, say: (told) => `${told} failed` },

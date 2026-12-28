@@ -69,7 +69,12 @@ def artifact(asked: Asked) -> Report:
 
 def runs(asked: Asked) -> Report:
     listed = asked.read("runs.list", artifact=asked.path["id"], wide=True, all=True, limit=RUNS + 1)
-    return {"runs": listed["runs"][:RUNS], "more": len(listed["runs"]) > RUNS}
+    runs = listed["runs"]
+    return {
+        "runs": runs[:RUNS],
+        "more": len(runs) > RUNS,
+        "deleted": listed.get("deleted"),  # there may have been more
+    }
 
 
 def visit(asked: Action) -> Report:

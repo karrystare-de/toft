@@ -6,6 +6,7 @@ from datetime import datetime
 
 from toft.dispatch import Daily, Span, Tallied, Tally, TallyHandler
 from toft.runs.catalog import RUNNING, RunCatalog
+from toft.runs.gone import deleted_since
 
 FAILED = "failed"
 # a run that ended by itself. One whose process was killed gets its end from who found it, maybe
@@ -20,7 +21,8 @@ class TallyRuns(TallyHandler):
     a run called is no run of its own. Time is told of the runs in a runtime, on the days they
     worked. One that was killed or still runs has none that is known: it counts by itself, on the
     day it began. The tenant commands are no work in the level (to show it, to archive it), so none
-    of them is its last run; and of a run that was killed only its beginning is known."""
+    of them is its last run; and of a run that was killed only its beginning is known. A day
+    whose runs were deleted (`runs.gc`) is not known."""
 
     name = "runs.tally"
     module = "runs"
@@ -51,6 +53,7 @@ class TallyRuns(TallyHandler):
                 f"SELECT max(coalesce(iif(status IN {ENDED}, finished_at, NULL), started_at)) AS at"
                 " FROM runs WHERE module != 'tenant'"
             )
+            gone = deleted_since(catalog, span.begins)
         worked = [0.0] * len(span)
         for job in jobs:
             begin, end = map(datetime.fromisoformat, (job["started_at"], job["finished_at"]))
@@ -64,6 +67,12 @@ class TallyRuns(TallyHandler):
             Daily.JOB_SECONDS: [round(seconds) for seconds in worked],
             Daily.JOBS_UNTIMED: span.counted(job["started_at"] for job in untimed),
         }
+        if gone is not None:  # nobody knows how many there were of these days
+            last_of_them = span.day_of(gone.before)
+            daily = {
+                name: [None if day <= last_of_them else n for day, n in enumerate(each)]
+                for name, each in daily.items()
+            }
         return Tally({}, daily, first and first["at"], last and last["at"])
 
 

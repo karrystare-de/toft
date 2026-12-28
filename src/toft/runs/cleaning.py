@@ -34,6 +34,7 @@ from toft.dispatch import Handler, Outcome, Request
 from toft.dispatch.needed_runs import NEEDS_RUNS
 from toft.runs.catalog import MIB, RunCatalog, RunsConfig, at_of, log_cutoff, utc_now
 from toft.runs.doctor import index_stale
+from toft.runs.gone import GC, OLDER_THAN
 from toft.runs.reading import Report, invalid
 
 AT_LEAST = timedelta(hours=1)  # an undo uses the runs of the last hour
@@ -48,10 +49,10 @@ NO_END = "it has no end: it still runs, or it was cut short (toft runs doctor)"
 @dataclass(frozen=True, kw_only=True)
 class GcParams(Params):
     older_than: str = field(
-        default="90d",
+        default=OLDER_THAN,
         metadata={
-            "help": "Delete runs that ended longer ago than this, e.g. 30d or 365d (default 90d, "
-            "at least 1h)."
+            "help": "Delete runs that ended longer ago than this, e.g. 30d or 365d (default "
+            f"{OLDER_THAN}, at least 1h)."
         },
     )
     dry_run: bool = field(
@@ -112,7 +113,7 @@ class Gc(Handler):
     history gets smaller, when that is worth it. A module that can't say what it needs ends it, and
     nothing goes."""
 
-    name = "runs.gc"
+    name = GC
     module = "runs"
     safety_tier = "S1"
     full_help = True

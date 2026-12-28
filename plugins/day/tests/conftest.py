@@ -19,6 +19,7 @@ from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
+from toft.runs import cleaning
 from toft.session import Session
 from toft.testing import TenantCli, inline_session, tenant_cli
 from toft_work.catalog import WorkCatalog
@@ -191,3 +192,13 @@ def ran(s: Session, clock: Clock, status: str = "failed", **ago: float) -> str:
         status, ended, ended, run_id,
     )  # fmt: skip
     return run_id
+
+
+def clean_up(s: Session, clock: Clock, monkeypatch: pytest.MonkeyPatch, older_than: str) -> int:
+    """How many runs of tenant t went: `runs.gc`, by the test's clock."""
+    monkeypatch.setattr(cleaning, "utc_now", clock)
+    # what `ran` made has its children now
+    when = "(SELECT p.finished_at FROM runs p WHERE p.id = runs.parent_run_id)"
+    children = f"UPDATE runs SET started_at = {when}, finished_at = {when}"
+    rows("runs", f"{children} WHERE parent_run_id IS NOT NULL")
+    return int(ok(s.dispatch("runs.gc", older_than=older_than))["removed"])

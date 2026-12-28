@@ -275,6 +275,9 @@ A run goes with its child runs and their logs, or not at all. However old they a
 A pipeline links each table it writes to its run. Such a link of toft's own goes with the run; one that
 you make holds the run.
 
+Afterwards, a list of runs that ends in the time that was cleaned says so (`deleted`), and so do the
+weekly review and Global: nobody knows any more what failed then.
+
 A module that can't say which runs it needs ends it before anything is deleted. So does the catalog
 of a plugin that is not installed (`RUNS_NEEDED_UNKNOWN`). It deletes a part at a time, so other calls
 go on meanwhile, and one that is killed half way leaves no half run: start it again. Then the file is
@@ -308,7 +311,7 @@ made smaller, when that is worth it.
 
 | Operation | Tier | What it does |
 |---|---|---|
-| `runs.list` | S0 | Top-level runs, newest first, with status, start, duration, how many child runs and the parent. Filters below. |
+| `runs.list` | S0 | Top-level runs, newest first, with status, start, duration, how many child runs and the parent. Filters below. `deleted`: where the list ends, older runs were deleted (`runs gc`), and when. |
 | `runs.counts` | S0 | How many runs each filter would leave: `total`, and for `status`, `module`, `in_environment`, `runtime` and `opened_by` each value with its runs. Takes the filters below but `--before`, `--wide` and `--limit`; a filter's own counts leave that filter out. |
 | `runs.show RUN_ID` | S0 | One run: what it was about, its params, result, artifacts and child runs as a tree (each level indented, with what it was about and where it ran); `job` says it is a running job, `can_cancel` that `runs cancel` stops it (a running job, or a call of this process that waits for a program), and `progress`, there only when such a job says it, what it has done so far (a pipeline's steps). `usually_takes` is there for a run that goes on: the middle of the last ten runs of its operation about the same thing (dry runs by themselves), from the third on, and not when more than a third of them took under half or over twice as long. |
 | `runs.log RUN_ID` | S0 | The run's log, live for a running job and for a call this process runs, with how many bytes it wrote and how many were cut, or a note saying why there is none. `--after`, `--before` and `--limit` read a part. |

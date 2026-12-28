@@ -3,11 +3,13 @@ can't say. What the pages show before and after it is `tests/unit/test_runs_kept
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +18,7 @@ import pytest
 from toft import modules
 from toft.artifacts.catalog import ArtifactCatalog, LinkRow
 from toft.contracts import ErrorCategory, Status
+from toft.core.ages import parse_moment, stamp
 from toft.core.catalog import Catalog
 from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
@@ -24,6 +27,9 @@ from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.dispatch.needed_runs import NeedsRuns
 from toft.runs import cleaning
 from toft.runs.catalog import RunCatalog
+from toft.runs.gone import deleted as deleted_from
+from toft.runs.reading import local_time
+from toft.testing import tally_of
 
 from .conftest import OkParams, err, ok, rows, show
 
@@ -456,9 +462,83 @@ def test_a_run_that_is_gone_is_said_to_be(s, home):
     assert "toft runs gc" not in err(s.dispatch("runs.show", run_id=old[:-1] + "B")).hint
     gc(s)
     why = err(s.dispatch("runs.show", run_id=old))
-    assert why.code == "RUN_NOT_FOUND" and "toft runs gc deleted" in why.hint
+    assert why.code == "RUN_NOT_FOUND" and "deleted on" in why.hint and "toft runs gc" in why.hint
     assert "toft runs gc" not in err(s.dispatch("runs.show", run_id=new_id())).hint
     assert "toft runs gc" not in err(s.dispatch("runs.show", run_id="01JAAA")).hint
+
+
+def deleted(s, read: str, **params: Any) -> str | None:
+    return ok(s.read(read, **params)).get("deleted")
+
+
+def test_a_list_that_ends_says_that_older_runs_were_deleted(s, home):
+    ran(s), ran(s)
+    aged(home)
+    new = ran(s)
+    assert deleted(s, "runs.list") is None and deleted(s, "runs.counts") is None
+    assert gc(s)["removed"] == 2
+    said = deleted(s, "runs.list")
+    assert said is not None and "toft runs gc" in said
+    (cleaned,) = rows(home, "SELECT * FROM runs WHERE operation = 'runs.gc'")
+    before = json.loads(cleaned["result_json"])["report"]["before"]
+    assert local_time(before) in said and local_time(cleaned["finished_at"]) in said
+    for empty in ({"operation": "no.such"}, {"before": ids(home)[0]}, {"since": "200d"}):
+        assert ok(s.read("runs.list", **empty)).keys() == {"runs", "deleted"}
+        assert deleted(s, "runs.list", **empty) == said
+    # a page that has older ones after it, a time that lies behind what went, and what never goes
+    assert deleted(s, "runs.list", limit=1) is None
+    assert deleted(s, "runs.list", since="1d") is None
+    assert deleted(s, "runs.list", status="running") is None
+    assert deleted(s, "runs.counts") == said and deleted(s, "runs.counts", since="1d") is None
+    assert new in ids(home)
+
+
+def test_failures_of_a_time_whose_runs_were_deleted_say_so(s, home):
+    failed = s.dispatch("probe.fail", token="x").run_id
+    s.dispatch("probe.fail", token="x")
+    aged(home)
+    since = stamp(datetime.now(UTC) - timedelta(days=200))
+    assert ok(s.read("runs.failures", since=since))["deleted"] is None
+    gc(s)
+    said = ok(s.read("runs.failures", since=since))
+    assert said["total"] == 1 and "toft runs gc" in said["deleted"] and failed not in ids(home)
+    later = stamp(datetime.now(UTC) - timedelta(days=30))
+    assert deleted(s, "runs.failures", since=later) is None
+
+
+@pytest.mark.parametrize("status", ["running", "cancelled"])
+def test_after_a_clean_up_that_was_stopped_runs_may_be_gone(s, home, status):
+    """It has no report. What it was to delete, its params say."""
+    ran(s)
+    with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat:
+        gone = ok(s.dispatch("runs.gc", older_than="30d"))
+        assert gone["removed"] == 0 and deleted_from(cat) is None
+        cat.execute(
+            "UPDATE runs SET status = ?, result_json = NULL WHERE operation = 'runs.gc'", (status,)
+        )
+        found = deleted_from(cat)
+        assert found is not None
+        assert timedelta(0) <= parse_moment(gone["before"], "x") - parse_moment(
+            found.before, "x"
+        ) < timedelta(seconds=5)  # fmt: skip
+        cat.execute("UPDATE runs SET status = 'failed'")  # it says that nothing went
+        assert deleted_from(cat) is None
+
+
+def test_the_global_view_does_not_know_a_day_whose_runs_were_deleted(s, home):
+    today = datetime.now().astimezone().date()
+    days = str(today - timedelta(days=101)), str(today)
+    ran(s), ran(s)
+    aged(home)
+    ran(s)
+    assert tally_of(s, "runs", *days)["daily"]["runs"].count(None) == 0
+    gc(s)
+    daily = tally_of(s, "runs", *days)["daily"]
+    for name, numbers in daily.items():  # 90 days are known: those since then
+        assert numbers[:12] == [None] * 12 and None not in numbers[12:], name
+    assert daily["runs"][-1] == 2  # and the clean-up's own
+    before = tally_of(s, "runs", days[0], str(today - timedelta(days=95)))["daily"]
+    assert all(numbers == [None] * 7 for numbers in before.values())
 
 
 def test_personal_is_not_cleaned_from_a_tenant(s):

@@ -71,6 +71,17 @@ describe('an artifact’s page', () => {
     expect([...runs.querySelectorAll('tbody a')].map((a) => a.getAttribute('href'))).toEqual(REAL.touched.runs.map((run) => `/l/acme/runs/${run.run_id}`))
     expect(page.link('All in Runs and jobs').getAttribute('href')).toBe(`/l/acme/runs?artifact=${ID}&children=1`)
   })
+  it('says that runs that touched it were deleted, and never that none did', async () => {
+    const deleted = 'The runs from before 2026-09-29 14:03:00 were deleted on 2026-12-28 15:20:00 (toft runs gc).'
+    for (const runs of [REAL.touched.runs, []]) {
+      const page = await show({ [`${AT}/runs`]: { runs, more: false, deleted } })
+      expect(card(page, 'Runs that touched it').textContent).toContain(deleted)
+      expect(page.text).not.toContain('No run of this level has touched it')
+      close()
+    }
+    const page = await show({ [`${AT}/runs`]: { runs: [], more: false, deleted: null } })
+    expect(page.text).toContain('No run of this level has touched it')
+  })
   it('is among the recent ones from then on', async () => {
     const page = await show()
     expect(page.of('/visit', 'POST')).toHaveLength(1)

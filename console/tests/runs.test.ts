@@ -56,6 +56,20 @@ describe('the list of runs', () => {
     expect(page.text).toContain('No runs in acme yet')
     expect(page.text).toContain('toft --tenant acme storage list')
   })
+  it('that ends, or has none, says that older ones were deleted', async () => {
+    const gone = 'The runs from before 2026-09-29 14:03:00 were deleted on 2026-12-28 15:20:00 (toft runs gc), but for those that something still needed.'
+    let answer: unknown = { runs: [row('A')], more: true }
+    const page = await open('/l/acme/runs?status=failed', { [RUNS]: () => answer, [COUNTS]: { ...counts(3), deleted: gone } })
+    expect(page.text).not.toContain(gone)
+    for (const runs of [[row('A')], []]) {
+      answer = { runs, more: false }
+      await later(5000)
+      expect(page.text).toContain(gone)
+      expect(page.text.includes('No run matches these filters')).toBe(!runs.length)
+    }
+    close()
+    expect((await open('/l/acme/runs', { [RUNS]: answer, [COUNTS]: counts(0) })).text).not.toContain('deleted')
+  })
   it('shows an error with its hint, and keeps what it had', async () => {
     let answer: unknown = { runs: [row('A')], more: false }
     const page = await open('/l/acme/runs', { [RUNS]: () => answer })

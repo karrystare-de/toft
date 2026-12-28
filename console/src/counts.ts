@@ -9,6 +9,8 @@ export interface Count {
 }
 export interface Counts {
   counts: Count[]
+  /** That older runs were deleted, and when: a sentence of the server's. */
+  deleted?: string | null
 }
 
 export const countOf = (counts: Count[], filter: string, value: string | null = null): number =>

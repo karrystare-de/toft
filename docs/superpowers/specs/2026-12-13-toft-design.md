@@ -2162,6 +2162,24 @@ folder. When something else has the catalog, or more stays, the warning `HISTORY
 Run history is the one catalog that may be vacuumed: nothing refers to its rows by their number, as the
 search indexes of `artifacts` and `docs` do.
 
+**What is said of a time whose runs were deleted.** After a clean-up, "none" may mean "none left". So
+who reads the runs of a time that lies before what went says that they were deleted, and when, and never
+"nothing" or 0. The moment is read from the clean-ups in the history itself (`toft.runs.gone`): the last
+one that deleted a run always stays, and one that was stopped counts too, as a part of its runs may be
+gone. Every reader of run history is one of these:
+
+| who reads | after a clean-up |
+|---|---|
+| `runs.list`, `runs.counts`, `runs.failures`; Runs and jobs, and an artifact's "Runs that touched it" | `deleted` says so, when the list ends and its time begins before what went |
+| `day.week`, its page, the review's document | the same in place of "Nothing failed"; the number of failures is "not all known", and in Global's list of weeks "not known" |
+| `runs.tally`: the runs, failures and job time of each day in Global | such a day is `?` |
+| `runs.show`, `runs.log`, a link to a run | `RUN_NOT_FOUND`, and why |
+| `runs.makers`: who wrote a version of a table | an older version shows its run's id alone |
+| the pipeline's page | all its real runs, from its own index; of the dry ones, those that are left |
+| `runs.latest`, `runs.presets`, `runs.touching`, `runs.recent`, `backup.doctor`, a level's last run: "never ran", "never tested", "not moved yet", `@last-run` | true as before, as the last run of each stays |
+| Today's failures, a project's last results | true as before: `day.needs_runs` and `storage.needs_runs` keep them |
+| what still runs, what ended in the last hour, undo | true as before: gc takes none of them |
+
 `toft runs gc` itself, over that history in a level that has nothing else, three times: `--dry-run` 1.8 s
 (at worst 1.8), the clean-up of 75,345 runs 13.5 s (14.4), of which some 10 s go into asking the modules
 again before each of its 151 parts. Another program's write waited 270 ms at most.

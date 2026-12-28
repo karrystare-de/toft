@@ -169,7 +169,7 @@ const cannot = computed(() => {
           </tbody>
         </table>
       </div>
-      <p v-if="past.more" class="muted small" data-rest>The last {{ past.copies.length }}. The run history of {{ name }} has every promote.</p>
+      <p v-if="past.more" class="muted small" data-rest>The last {{ past.copies.length }}. The run history of {{ name }} has the ones before, as far as it goes back.</p>
     </section>
     <div class="pick-bar">
       <span class="grow" role="status">
