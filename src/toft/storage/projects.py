@@ -36,6 +36,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import unbroken
 from toft.core.params import Params
 from toft.core.paths import is_within, real_path
+from toft.core.programs import AS_SAID
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import (
@@ -446,27 +447,31 @@ def spawn(
 ) -> int:
     """Run `argv` (a list, never a shell string) in `cwd` with exactly `env`, and give its
     exit code. Its output, stdout and stderr together, is copied to toft's stderr line by
-    line, each text in `hide` shown as `***`, so it reaches the terminal and the run's log,
-    and `--json` keeps stdout for the result. Nothing is read from stdin. Each line goes
-    through core's `Scrubber` first: every text in `hide` (in its encoded forms too) and
-    whatever looks like a secret is replaced. `tail` keeps the last lines shown, for an
-    error to quote; with `stdout` (a file), the program's stdout goes there instead, as data
-    for toft to read, and only its stderr is shown. `show` has each line in the terminal's place,
-    to show it or not. `waits_for`: told how to end the program while it runs
-    (`HandlerContext.waits_for`). Ctrl-C ends it too, with what it started."""
+    line, each text in `hide` shown as `<redacted>`, so it reaches the terminal and the run's
+    log, and `--json` keeps stdout for the result. Nothing is read from stdin. Each line goes
+    through core's `Scrubber` first: every text in `hide` (in its encoded forms, and by its
+    lines too) and whatever looks like a secret is replaced. `tail` keeps the last lines shown,
+    for an error to quote; with `stdout` (a file), the program's stdout goes there instead, as
+    data for toft to read, and only its stderr is shown. `show` has each line in the terminal's
+    place, to show it or not. `waits_for`: told how to end the program while it runs
+    (`HandlerContext.waits_for`). Ctrl-C ends it too, with what it started.
+
+    A Python in there writes UTF-8 (the one variable added to `env`), as it does in a terminal:
+    into a pipe it would write Windows' own encoding, and end with an error at a letter that this
+    lacks. What another program writes in that encoding is read as that."""
     scrubber, program, say = Scrubber(hide), procs.Together(), show or sys.stderr.write
     with waits_for(program.end):
         try:
             process = program.start(
                 argv,
                 cwd=cwd,
-                env=dict(env),
+                env={**env, "PYTHONIOENCODING": "utf-8"},
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE if stdout is None else stdout,
                 stderr=subprocess.STDOUT if stdout is None else subprocess.PIPE,
                 text=True,
                 encoding="utf-8",
-                errors="replace",
+                errors=AS_SAID,
             )
         except FileNotFoundError:
             hint = "Check that it is still installed, then retry."

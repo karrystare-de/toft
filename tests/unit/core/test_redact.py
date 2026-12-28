@@ -16,6 +16,7 @@ import pytest
 from toft.core.redact import (
     CONNECTION_STRING,
     MAX_SPAN,
+    REDACT_MIN,
     REDACTED,
     Scrubber,
     StreamScrubber,
@@ -1073,6 +1074,67 @@ def test_the_forms_of_a_value_are_all_there_whatever_is_in_it(value):
     wanted = {value, repr(value)[1:-1], json.dumps(value)[1:-1], quote(value, safe="")}
     wanted |= {json.dumps(value, ensure_ascii=False)[1:-1], quote_plus(value)}
     assert forms(value) == wanted | {unquote(value), unquote_plus(value)}
+
+
+# -- a secret that a text shows a part at a time ----------------------------------------------
+
+BODY = [f"{letter}b3BlbnNzaC1r/ZXktdjEAAAAA+Bm5v{letter * 30}" for letter in "ABCDE"]
+KEY = "\n".join(
+    ["-----BEGIN OPENSSH PRIVATE KEY-----", *BODY, "-----END OPENSSH PRIVATE KEY-----", ""]
+)
+WALLET = "first-Quibblefen 6\r\nsecond-Quibblefen 7\r\n"
+
+
+@pytest.mark.parametrize("secret", [KEY, WALLET, KEY.replace("\n", "\r\n")])
+@pytest.mark.parametrize("before", ["", "2026-12-29 INFO ", "E   | "])
+def test_each_line_of_a_secret_is_one_where_it_is_shown_alone(secret, before):
+    """Output is shown as it comes, a line at a time, and a log writes a time before each. (The line
+    end behind a key's first line goes with it.)"""
+    scrubber = Scrubber([secret])
+    for line in secret.splitlines():
+        assert scrubber.scrub(f"{before}{line}\n").rstrip() == f"{before}{REDACTED}"
+    stream, said = StreamScrubber(lambda: [secret]), ""
+    for line in secret.splitlines():
+        said += stream.feed(f"{before}{line}\n") + stream.idle()
+    said += stream.finish()
+    assert REDACTED in said and [line for line in secret.splitlines() if line in said] == []
+
+
+def test_a_short_line_of_a_secret_stays_where_it_is_alone():
+    """It may be any text's: `{`, `yes`, the end of a key."""
+    scrubber = Scrubber(["name: x\nyes\n{\nsecond-Quibblefen 7"])
+    assert scrubber.scrub("yes, it is {x}: second-Quibblefen 7") == f"yes, it is {{x}}: {REDACTED}"
+
+
+def test_the_passwords_in_a_json_secret_are_secrets_too():
+    """A program prints what it took out of it. A name, a kind and an address stay readable."""
+    service = {
+        "type": "service_account",
+        "user": "report_reader",
+        "url": "https://api.example.com/v2/token",
+        "password": "Hollerbusch",
+        "private_key": KEY,
+        "key_id": "9f8e7d6c5b4a39281706f5e4d3c2b1a0",
+        "logins": [{"token": "Größe-4411"}, {"port": 1521, "none": None}],
+    }
+    for secret in (json.dumps(service), json.dumps(service, indent=2, ensure_ascii=False)):
+        scrubber = Scrubber([secret])
+        for word in ("Hollerbusch", "Größe-4411", service["key_id"], *BODY):
+            assert scrubber.scrub(f"it is {word}!") == f"it is {REDACTED}!"
+        plain = "report_reader asks https://api.example.com/v2/token on 1521 as service_account"
+        assert scrubber.scrub(plain) == plain
+
+
+@pytest.mark.parametrize("text", ["{not json", "[1, 2", "[" * 50_000, '"alone"', "{}", "[]"])
+def test_a_secret_that_only_looks_like_json_is_one_all_the_same(text):
+    assert Scrubber([text]).scrub(f"a {text} b") == f"a {REDACTED} b" or len(text) < REDACT_MIN
+
+
+def test_a_long_text_is_a_secret_only_whole():
+    """A bound text of a megabyte is no secret of several lines: its lines are not looked for."""
+    text = "".join(f"line number {n} of a long text\n" for n in range(40_000))
+    assert Scrubber([text]).scrub("line number 7 of a long text") == "line number 7 of a long text"
+    assert Scrubber([text]).scrub(f"a {text}b") == f"a {REDACTED}b"
 
 
 # -- a value that a text shows in part ---------------------------------------------------------

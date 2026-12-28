@@ -7009,6 +7009,17 @@ separation)*.
 its approved secrets. It records the exit code and fails with `TASK_FAILED` when the task
 does. Secrets the project asks for must be approved first (`SECRET_NOT_APPROVED`).
 
+- **What a task prints arrives as it is** *(mend `what-a-task-prints`)*. toft reads it through a
+  pipe, and a Python on Windows writes a pipe in Windows' own encoding: `Xin chào, tiếng Việt`
+  ended a task with a `UnicodeEncodeError` that ran well in a terminal. So a Python among what toft
+  starts there writes UTF-8 (`PYTHONIOENCODING`, for its three streams alone: how it opens a file
+  stays its own). What another program writes in Windows' encoding is read as that.
+- **No line of a secret does** *(the same)*. A secret of several lines (a private key) is hidden by
+  its lines too, for the terminal and the log show a program's words line by line, often with
+  something before each. Of a JSON secret each password in it is one, by its name or its look. A
+  line of fewer than 8 characters stays: it may be any text's. So it is wherever toft hides a
+  secret: `toft.core.redact`, `parts`.
+
 ### Storage as the Makefile *(owner)*
 
 Main runs everything a project needs through storage, so code in the project never needs
