@@ -5,9 +5,25 @@
 
 export interface Piece { text: string; hit: boolean }
 
-/** The server's snippet, whose matches stand between `**`s. */
+/** The server's snippet taken apart: what stands before its first match, that match, what stands before the
+ * next one, and so on. Its matches stand between `**`s, and beside one the text may have a `*` of its own
+ * (`***orders***` is that word in italics): a match begins and ends with no such sign, so the last two
+ * before it are the snippet's, and the first two after it. */
+export function partsOf(snippet: string): string[] {
+  const parts: string[] = []
+  const opens = /\*\*(?!\*)/g
+  let at = 0
+  for (let open = opens.exec(snippet); open; open = opens.exec(snippet)) {
+    const end = snippet.indexOf('**', opens.lastIndex)
+    if (end < 0) break
+    parts.push(snippet.slice(at, open.index), snippet.slice(opens.lastIndex, end))
+    opens.lastIndex = at = end + 2
+  }
+  return [...parts, snippet.slice(at)]
+}
+/** The server's snippet, with its matches marked. */
 export const piecesOf = (snippet: string): Piece[] =>
-  snippet.split('**').map((text, at) => ({ text, hit: at % 2 === 1 })).filter(({ text }) => text)
+  partsOf(snippet).map((text, at) => ({ text, hit: at % 2 === 1 })).filter(({ text }) => text)
 
 const isPlain = (text: string): boolean => /^[\0-\x7f]*$/.test(text)
 const OTHERS: Partial<Record<string, string>> = { đ: 'd', ß: 'ss', ς: 'σ' }

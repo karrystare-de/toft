@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import json
+import random
 import shutil
 import sqlite3
 import sys
@@ -742,6 +743,51 @@ def test_a_snippet_marks_the_words_a_text_holds_where_most_of_them_are_near():
     assert found is not None
     assert "**WHERE** **region** = :r AND **day**" in found and "SELECT" not in found
     assert snippet_of(sql, ["nothing"]) is None and snippet_of("", ["x"]) is None
+
+
+def test_a_snippet_is_of_the_place_where_the_most_of_the_words_stand_the_closest():
+    before = "The load is due at the end of the month, as the owners of them said. "
+    line = "Today the partition of the orders table is locked. "
+    typed = ["the", "partition", "of", "the", "orders", "table"]
+    found = snippet_of(before + line + before, typed, starts=True)
+    assert found is not None
+    assert found.split(HIGHLIGHT)[1] == "partition"  # and no small word long before it
+    assert "**partition** **of** **the** **orders** **table** is locked" in found
+    # as many of the words in both: where they are closer, and not the first
+    far, near = "Orders are put, day by day, in a partition. ", "A partition of orders. "
+    found = snippet_of(far + "Nothing of note. " * 9 + near, ["orders", "partition"])
+    assert found is not None and found.endswith("A **partition** of **orders**. ")
+    # of two such places, and of all that hold one word alone, the first, however long the word is
+    assert snippet_of("Orders_daily, ord", ["ord"], starts=True) == "**Orders**_daily, **ord**"
+    twice = snippet_of("One a b. " + "x " * 90 + "Two a b.", ["a", "b"])
+    assert twice is not None and twice.startswith("One **a** **b**.")
+
+
+def test_the_place_of_a_snippet_is_the_one_that_a_look_at_every_two_of_them_finds():
+    rng = random.Random(138)
+    for _ in range(400):
+        said = rng.choices(["a", "bb", "ccc", "x", "xx", "x" * 30, "x" * 130], k=rng.randint(1, 60))
+        found = [
+            (sum(len(one) + 1 for one in said[:at]), word)
+            for at, word in enumerate(said)
+            if word in ("a", "bb", "ccc")
+        ]
+        places = [
+            (-len({word for _, word in found[i : j + 1]}), found[j][0] - found[i][0], found[i][0])
+            for i in range(len(found))
+            for j in range(i, len(found))
+            if i == j or found[j][0] + len(found[j][1]) <= found[i][0] + 120
+        ]
+        shown = snippet_of(" ".join(said), ["a", "bb", "ccc"])
+        if not places:
+            assert shown is None
+            continue
+        most, closest, start = min(places)
+        assert shown is not None
+        first = next(word for at, word in found if at == start)
+        assert shown.split(HIGHLIGHT)[1] == first, (said, most, closest)
+        before = " ".join(said)[:start]
+        assert shown.split(HIGHLIGHT)[0] == (before if len(before) <= 60 else "…" + before[-59:])
 
 
 @pytest.mark.parametrize(

@@ -6,6 +6,7 @@ from __future__ import annotations
 import itertools
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Iterable, Sequence
 
 from toft.core.search.words import WORD, folded, places
@@ -17,15 +18,17 @@ MATCH_CHARS = 40
 AROUND_CHARS = 60
 CUT = "…"
 NEAR_CHARS = 120  # `snippet_of` shows the matches this near to the first one it shows
-_MOST_MATCHES = 1000  # and looks for the best place among this many
+# and looks for the best place among this many. The console finds that place again in the text that
+# opens, so it counts as many (`MOST` in `console/src/found.ts`): `tests/found.json` holds both
+_MOST_MATCHES = 5000
 _LONGEST = 200  # a longer word is not looked for
 _SPACES = re.compile(r"\s+")
 
 
 def snippet_of(text: str, words: Iterable[str], *, starts: bool = False) -> str | None:
     """`text` around those of `words` it holds, each marked and at most `MATCH_CHARS` long, with at
-    most `AROUND_CHARS` of text around each, on one line: from the first match that has the most
-    other words near it. None when it holds none. A word is read as the search index reads it
+    most `AROUND_CHARS` of text around each, on one line: from where the most of the words stand
+    near each other (`_best`). None when it holds none. A word is read as the search index reads it
     (`folded`), and matches whole words only (`orders_daily` is two in a row); with `starts`, also
     a word that starts so. What is marked is the text's own word, with the marks its letters have,
     in NFC. A `**` the text has itself (`**bold**`) is left out: it would read as a match.
@@ -33,17 +36,11 @@ def snippet_of(text: str, words: Iterable[str], *, starts: bool = False) -> str 
     For a text of any length: FTS5's own `snippet()` takes a time that grows with the square of
     the matches in one row (40,000 of them: 7 s)."""
     text = unicodedata.normalize("NFC", text)
-    found = _matches(text, words, starts)
+    found = _best(_matches(text, words, starts))
     if not found:
         return None
-
-    def near(i: int) -> list[_Match]:
-        end = found[i][0] + NEAR_CHARS
-        return list(itertools.takewhile(lambda m: m[1] <= end or m == found[i], found[i:]))
-
-    best = max(range(len(found)), key=lambda i: len({term for *_, term in near(i)}))
-    at = max(found[best][0] - 2 * AROUND_CHARS, 0)
-    parts = _parted(text, near(best), at, 2 * AROUND_CHARS)
+    at = max(found[0][0] - 2 * AROUND_CHARS, 0)
+    parts = _parted(text, found, at, 2 * AROUND_CHARS)
     return _bounded([_one_line(part) for part in parts])
 
 
@@ -58,6 +55,40 @@ def highlighted(text: str, words: Iterable[str], *, starts: bool = False) -> str
 
 
 type _Match = tuple[int, int, int | None]  # where it starts and ends, and which of the words it is
+
+
+def _best(found: Sequence[_Match]) -> Sequence[_Match]:
+    """Those of `found` that stand within `NEAR_CHARS` of each other where the most different words
+    do. Of several such places it is the one where these words stand the closest, so that a small
+    word long before them (`the`) doesn't lead there; of those the first. It looks at each match
+    once or twice, as a long text may hold thousands."""
+    counts: Counter[int | None] = Counter()
+    ends: list[int] = []  # of each match, the first after it that is too far from it
+    most = 0  # different words in one place
+    for start, *_, term in found:
+        end = ends[-1] if ends else 0
+        while end < len(found) and (end == len(ends) or found[end][1] <= start + NEAR_CHARS):
+            counts[found[end][2]] += 1
+            end += 1
+        ends.append(end)
+        most = max(most, len(counts))
+        _without(counts, term)
+    counts.clear()
+    best, closest, end = 0, None, 0
+    for at, (start, *_, term) in enumerate(found):
+        while end < ends[at] and len(counts) < most:
+            counts[found[end][2]] += 1
+            end += 1
+        if len(counts) == most and (closest is None or found[end - 1][0] - start < closest):
+            best, closest = at, found[end - 1][0] - start
+        _without(counts, term)
+    return found[best : ends[best]] if found else ()
+
+
+def _without(counts: Counter[int | None], term: int | None) -> None:
+    counts[term] -= 1
+    if not counts[term]:
+        del counts[term]
 
 
 def _parted(text: str, found: Iterable[_Match], at: int, after: int) -> list[str]:
@@ -85,7 +116,15 @@ def _matches(text: str, words: Iterable[str], starts: bool) -> list[_Match]:
         return []
     matches = list(itertools.islice(pattern.finditer(plain, first), _MOST_MATCHES))
     place = places(text) if matches else ()
-    return [(place[m.start()], place[m.end()], m.lastindex) for m in matches]
+    return [(place[m.start()], _end(text, place[m.end()]), m.lastindex) for m in matches]
+
+
+def _end(text: str, at: int) -> int:
+    """`at`, where a word's last letter ends, or where the marks that belong to that letter do:
+    `folded` keeps those that are not Latin's (a vowel of Hindi), and a word is only letters."""
+    while at < len(text) and unicodedata.category(text[at])[0] == "M":
+        at += 1
+    return at
 
 
 def _one_line(part: str) -> str:

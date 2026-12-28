@@ -27,17 +27,43 @@ it('is a word from its start: what only ends so, or has it in its middle, is not
 })
 
 describe('in a text that changed since', () => {
-  const was = `${LONG}We keep the orders for seven years.\n${LONG}`
-  const snippet = (CASES.find(({ what }) => what === 'one word, once') as Case).snippet as string
-  it('is where the same words stand, and not where others were written before them', () => {
-    const now = `# Load\n\nOrders are loaded at six.\n${LONG}# Load\n\nThe orders of a day.\n`
-    const matches = matchesOf(now, 'orders')
-    expect(matches).toHaveLength(2)
-    expect(placeOf(now, matches, snippet)).toBe(null) // the line before it is another by now
-    expect(placeOf(now.replace(`${LONG}# Load`, '# Load'), matches, snippet)).toBe(null)
+  const line = 'We keep the orders for seven years, and the orders of a year in one file.'
+  const snippet = '…ing of note is said here. We keep the **orders** for seven years, and the **orders** of a year in one file. Nothing of note is said here. Nothing…'
+  /** The line of `text` where the hit is, and its letter in it. */
+  const place = (text: string, shown = snippet, typed = 'orders') => {
+    const matches = matchesOf(text, typed)
+    const at = matches[placeOf(text, matches, shown) ?? -1]?.from
+    return at === undefined ? null : [lineAt(text, at), at - text.lastIndexOf('\n', at - 1)]
+  }
+  it('is the very line while it stands there, whatever is written near it', () => {
+    expect(place(`${LONG}${line}\n${LONG}`)).toEqual([21, 13])
+    expect(place(`${LONG}${line}\nAsk Lan about it.\n${LONG}`)).toEqual([21, 13])
+    expect(place(`${LONG}${line}`)).toEqual([21, 13]) // and what was under it is gone
+    expect(place(`Orders are loaded at six.\r\n\r\nThe keep.\r\n${line}\r\nOrders again.`)).toEqual([4, 13])
+    expect(place(`Its orders\n\n${line}`)).toEqual([3, 13]) // one that has nothing else says little: the line does
+  })
+  it('is the first of several that fit as well', () => {
+    expect(place(`One.\n${line}\nTwo.\n${line}\n`)).toEqual([2, 13])
   })
   it('is nowhere when what was shown is no longer said so', () => {
-    const now = was.replace('We keep the orders', 'We drop the orders')
-    expect(placeOf(now, matchesOf(now, 'orders'), '…ing of note is said here. We keep the **orders** for seven years. Nothing of note is said here. Nothing…')).toBe(null)
+    for (const now of ['We drop the orders for seven years, and the orders of a year in one file.', 'We keep the orders for six years.', line.replace('orders for', 'Orders for'), '# Orders'])
+      expect(place(`${LONG}${now}\n${LONG}`)).toBe(null)
+    expect(place(`${LONG}We keep nothing.\n`)).toBe(null)
   })
+  it('is the line also where a long one was cut to be shown', () => {
+    const long = `${'word '.repeat(40)}orders ${'then '.repeat(40)}`
+    const shown = `…${'word '.repeat(12).slice(1)}**orders** ${'then '.repeat(12).slice(0, 58)}…`
+    expect(place(long, shown)).toEqual([1, 201])
+    expect(place(`Another.\n${long}\nAnother.`, shown)).toEqual([2, 201])
+    expect(place(`Another.\n${long.replace('then', 'and')}\nAnother.`, shown)).toBe(null)
+  })
+  it('is one of a word with signs of its own beside it', () => {
+    expect(place('Above.\n2*orders*3 and *so*\nBelow.', 'Was. 2***orders***3 and *so* Under. ')).toEqual([2, 3])
+  })
+})
+
+it('ends with the marks of its last letter, and is never empty', () => {
+  const text = '1\ufe0f\u20e3 \u0928\u092e\u0938\u094d\u0924\u0947 \u0e44\u0e17\u0e22 s\u0301\u0301, \u0301'
+  const matches = matchesOf(text, '1 \u0928\u092e\u0938\u094d\u0924\u0947 \u0e44 s')
+  expect(matches.map(({ from, to }) => text.slice(from, to))).toEqual(['1\ufe0f\u20e3', '\u0928\u092e\u0938\u094d\u0924\u0947', '\u0e44\u0e17\u0e22', 's\u0301\u0301'])
 })
