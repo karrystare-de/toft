@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import KeyButton from '../components/KeyButton.vue'
 import KeyHint from '../components/KeyHint.vue'
+import ShapeIcon from '../components/ShapeIcon.vue'
 import { screenIn } from '../goto'
-import { start } from '../levels'
-import { leave, leftOpen } from '../menu'
+import { leave, leftOpen, narrow, turnMenu } from '../menu'
 import { GLOBAL, type Group, GROUPS, RUNS, screenAt, STORAGE } from '../screens'
-import { askFound, foundIn } from './findings'
+import { foundIn } from './findings'
 import LookSwitch from './LookSwitch.vue'
 import { going, saidOf } from './going'
 import { running } from './running'
@@ -34,19 +35,25 @@ function turn(group: Group, { currentTarget }: Event): void {
   leave(props.level, group.name, opens, group.open)
   box.open = opens
 }
-watch(() => start.value?.levels.find(({ name }) => name === props.level)?.name, (level) => {
-  if (level && !foundIn.has(level)) void askFound(level)
-}, { immediate: true })
 const found = computed(() => (props.level ? foundIn.get(props.level) : 0))
+
+/** It scrolls by itself: the screen one is on is in sight in it. */
+const nav = useTemplateRef('nav')
+const reveal = () => nav.value?.querySelector('[aria-current=page]')?.scrollIntoView?.({ block: 'nearest' })
+onMounted(reveal)
+watch(open, () => nextTick(reveal))
 </script>
 
 <template>
-  <nav aria-label="toft console" :class="{ lit: going !== null }">
+  <nav ref="nav" aria-label="toft console" :class="{ lit: going !== null }">
     <div class="brand">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <rect x="2" y="2" width="20" height="20" rx="6" /><path d="M7 9h10M7 13h6M7 17h8" />
       </svg>
-      <b>toft</b><span class="muted">console</span>
+      <b>toft</b><span class="muted grow">console</span>
+      <KeyButton act="foldMenu" look="icon" small :label="narrow ? 'Close the menu' : 'Fold the menu'" data-turns-menu @press="turnMenu">
+        <ShapeIcon shape="menu" />
+      </KeyButton>
     </div>
     <details v-for="group in groups" :key="group.name" :open="isOpen(group)">
       <summary @click.prevent="turn(group, $event)">{{ group.name }}<span class="count">{{ group.screens.length }}</span></summary>

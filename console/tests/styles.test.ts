@@ -67,9 +67,9 @@ it('the row that has the focus is marked, stops clear of what stays in sight ove
 it('nothing makes the page wider than the window: no long name in the header, no long word in a text, no hidden name in the head of a table that scrolls', () => {
   // seen in Edge: each of the three gave the whole page a bar to scroll sideways with
   expect(css).toMatch(/\nbody \{[^}]*overflow-wrap: break-word;/)
-  const pick = /\n\.segments > \.level-pick \{([^}]*)\}/.exec(css)?.[1]
-  for (const one of ['height: auto;', 'min-height: 26px;', 'white-space: normal;', 'overflow-wrap: anywhere;']) expect(pick).toContain(one)
-  for (const name of ['running', 'button\\.level']) expect(css).toMatch(new RegExp(`\\n\\.${name} \\{[^}]*overflow-wrap: anywhere;`))
+  expect(css).toMatch(/\n\.button\.level \{[^}]*overflow-wrap: anywhere;/)
+  // the header is one line: a name is cut off in it, and the row of levels is not there when it has no room
+  for (const one of [/\n\.running \{[^}]*min-width: 0;/, /\n\.running > :last-child \{ overflow: hidden; text-overflow: ellipsis; \}/, /\n\.one-level \{ max-width: 210px; \}/, /\n\.one-level > \.level-name \{ overflow: hidden; text-overflow: ellipsis;/, /\nheader > \.segments\.unseen \{[^}]*height: 0;[^}]*overflow: hidden;/]) expect(css).toMatch(one)
   // `.hidden` is laid out from the nearest box with a position: the box that scrolls has none, as what a button in it opens reaches over its edge
   expect(css).toMatch(/\n\.scroll th:has\(> \.hidden\) \{ position: relative; \}/)
   expect(css).not.toMatch(/\n\.scroll \{[^}]*position:/)

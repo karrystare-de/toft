@@ -15,7 +15,7 @@ import { onceLeft } from './modal'
 import { firstLevel, labelOf, levelNamed, loadStart, notActive, pageIn, start } from './levels'
 import { withLook } from './look'
 import { type Place, placeOf } from './looking'
-import { folded } from './menu'
+import { drawer, folded, narrow } from './menu'
 import { show, tell } from './notices'
 import { useOneLines } from './onelines'
 import { useOtherTabs } from './othertabs'
@@ -31,6 +31,7 @@ import AsLeft from './shell/AsLeft.vue'
 import GoTo from './shell/GoTo.vue'
 import KeysHelp from './shell/KeysHelp.vue'
 import LeftOut from './shell/LeftOut.vue'
+import MenuDrawer from './shell/MenuDrawer.vue'
 import NoLevel from './shell/NoLevel.vue'
 import NotAnswered from './shell/NotAnswered.vue'
 import OlderPage from './shell/OlderPage.vue'
@@ -121,7 +122,8 @@ async function openBeside(place: Place): Promise<void> {
 function toOther(aside: boolean): void {
   if (!(aside ? side : mainRows).value?.toLast()) (aside ? side : main).value?.focus({ preventScroll: true })
 }
-followLost(folded, () => main.value)
+const turnsMenu = '[data-turns-menu]' // the button in the menu, and the one of the header while that is not there
+followLost(() => folded.value || narrow.value, (had) => (had.matches(turnsMenu) && document.querySelector<HTMLElement>(turnsMenu)) || main.value)
 followLost(none, () => main.value) // the first tenant's day opened
 followLost(beside, () => ({ focus: () => toOther(false) })) // the side was closed by its own button
 function toggleBeside(): void {
@@ -133,7 +135,11 @@ function toggleBeside(): void {
 // Ctrl+K
 const searching = ref(false)
 let fromSide = false
-function search(): void {
+async function search(): Promise<void> {
+  if (drawer.value) {
+    drawer.value = false
+    await nextTick() // the page has the focus again, and its keys
+  }
   fromSide = inSide()
   searching.value = true
 }
@@ -158,7 +164,7 @@ function wayBack(aside: boolean): () => boolean {
 /** Open what was picked: where the reader is, in a new tab, or beside. The focus goes with it. `press`: the
  * button to press there, which is no way to go when the page here has it. */
 async function openPicked(place: Place, where: 'here' | 'tab' | 'beside', press?: Wanted): Promise<void> {
-  searching.value = false
+  searching.value = drawer.value = false
   meant() // Enter in the list picked it
   if (press) await nextTick() // the box is gone, and the page has the focus again
   if (press && where === 'here' && pressNow(press)) return
@@ -203,8 +209,9 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
 
 <template>
   <a class="skip" href="#main" @click.prevent="main?.focus()">Skip to the page</a>
-  <SideNav v-if="!folded" :level="level" />
-  <div class="beside">
+  <SideNav v-if="!folded && !narrow" :level="level" />
+  <MenuDrawer v-else-if="drawer" :level="level" :page="() => main" />
+  <div class="beside" :inert="drawer || undefined">
     <TopBar
       v-if="start" :level="level" :known="known" @search="search" @capture="capture" @beside="toggleBeside"
       @other="toOther(!inSide())"
@@ -216,7 +223,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
       <NotAnswered />
       <LeftOut />
       <template v-if="start">
-        <PageKeys v-if="none || known" ref="mainRows" :here="() => !inSide()" :pane="() => main">
+        <PageKeys v-if="none || known" ref="mainRows" :here="() => !inSide() && !drawer" :pane="() => main">
           <AsLeft />
           <NoLevel v-if="none" v-model:open="making" />
           <!-- made anew for each tab, level and page, so nothing of one stays for another -->
@@ -237,7 +244,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
     <SidePane v-if="start && !none && known && beside" ref="side" :key="beside.level ?? ''" :to="beside" />
     </div>
   </div>
-  <LabFrames v-if="labs.size" />
+  <LabFrames v-if="labs.size" :inert="drawer || undefined" />
   <SearchPalette v-if="searching && start" :level="known ? level : null" :aside="fromSide" @close="searching = false" @keys="showKeys" @do="doHere" @open="openPicked" />
   <GoTo v-if="start" :level="level" @open="(place) => { fromSide = inSide(); void openPicked(place, 'here') }" />
   <KeysHelp ref="help" :level="level" :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />

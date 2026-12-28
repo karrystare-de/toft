@@ -42,12 +42,14 @@ main:focus, .confirm:focus { outline: none; }
 kbd { white-space: nowrap; text-transform: none; letter-spacing: 0; font: 10.5px/1.5 var(--mono); padding: 0 5px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; background: var(--paper); color: var(--ink-2); }
 
 /* the navigation */
-nav { flex: none; width: 232px; padding: 12px 8px 24px; border-right: 1px solid var(--line); background: var(--side); display: flex; flex-direction: column; gap: 10px; }
+nav { position: sticky; top: 0; flex: none; align-self: flex-start; width: 232px; height: 100vh; overflow-y: auto; scrollbar-width: thin; padding: 12px 8px 24px; border-right: 1px solid var(--line); background: var(--side); display: flex; flex-direction: column; gap: 10px; }
+nav > * { flex: none; }
+nav .tip { left: auto; right: 0; } /* the menu cuts off what reaches over its edge */
 .brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px 6px; font-size: 15px; }
-.brand svg { width: 22px; height: 22px; }
+.brand > svg { width: 22px; height: 22px; }
 .brand rect { fill: var(--ink); }
-.brand path { stroke: var(--on-ink); stroke-width: 2; stroke-linecap: round; }
-.brand .muted { font-size: 11.5px; }
+.brand > svg path { stroke: var(--on-ink); stroke-width: 2; stroke-linecap: round; }
+.brand .muted { flex: 1; font-size: 11.5px; }
 summary { padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); cursor: pointer; }
 summary .count { float: right; font-size: 11px; letter-spacing: 0; }
 details[open] summary .count { display: none; }
@@ -62,12 +64,27 @@ details[open] summary .count { display: none; }
 .go-key { flex: none; min-width: 14px; margin-left: auto; text-align: center; font: 10.5px/1.5 var(--mono); color: var(--muted); white-space: nowrap; }
 .badge + .go-key { margin-left: 0; }
 .lit .go-key { padding: 0 4px; border-radius: 4px; background: var(--ink); color: var(--on-ink); }
+/* over the page, in a window that has no room for it beside (`menu.ts`) */
+.menu-over { position: fixed; inset: 0; z-index: 45; background: var(--veil); }
+.menu-over > nav { width: 264px; max-width: 86%; height: 100%; border-right: 0; box-shadow: 0 0 40px var(--shade); overscroll-behavior: contain; }
 
 /* the header */
 .beside { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 24px; border-bottom: 3px solid var(--tone, var(--line)); background: var(--paper); }
+header { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px; padding: 10px 24px; border-bottom: 3px solid var(--tone, var(--line)); background: var(--paper); } /* one line: `TopBar.vue` */
+header > * { flex: none; }
+header > .row { flex-wrap: nowrap; }
+.button.no-room { display: none; } /* its key works all the same */
+.to-menu .badge { position: absolute; top: -7px; right: -7px; }
 .segments { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 7px; background: var(--side); }
-.running { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
+header > .segments { flex-wrap: nowrap; }
+header > .segments > * { flex: none; }
+header > .segments.unseen { position: absolute; inset: 0 0 auto; height: 0; padding: 0; overflow: hidden; visibility: hidden; } /* as wide as it would be (`LevelSwitch.vue`) */
+.one-level { max-width: 210px; }
+.one-level > .level-name { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.one-level > .tip { width: max-content; max-width: min(340px, 60vw); white-space: normal; overflow-wrap: anywhere; }
+.one-level[aria-expanded=true] > .tip { display: none; } /* its list is there */
+.running { flex: 0 1 auto; min-width: 0; margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); text-decoration: none; white-space: nowrap; }
+.running > :last-child { overflow: hidden; text-overflow: ellipsis; }
 .running:hover { text-decoration: underline; }
 
 /* buttons */
@@ -82,7 +99,7 @@ header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; 
 .button.icon { width: 30px; height: 30px; padding: 0; justify-content: center; stroke: none; }
 .button.search { flex: 1 1 145px; min-width: 0; max-width: 460px; height: 32px; background: var(--ground); color: var(--muted); }
 .button.search .grow { overflow: hidden; text-align: left; text-overflow: ellipsis; }
-@media (min-width: 1001px) and (max-width: 1560px) { .button.search .and-more { display: none; } } /* so that the header is one row beside the levels */
+.segments:not(.unseen) ~ .search .and-more { display: none; } /* beside the levels it has no room for it */
 .button.segment { height: 26px; padding: 0 12px; border: 0; background: none; color: var(--ink-2); }
 .button.segment:hover { background: var(--hover-side); }
 .button.segment[aria-current=true] { background: var(--paper); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px var(--shade-soft); }
@@ -130,7 +147,7 @@ header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; 
 .level-square.plain { min-width: 10px; width: 10px; height: 10px; padding: 0; border-radius: 3px; }
 .level-square.tone-global { background: none; box-shadow: inset 0 0 0 1.5px var(--tone); color: var(--ink); forced-color-adjust: auto; }
 .level-name, a.level-name:hover { color: var(--tone, inherit); }
-.segments > .level-pick { height: auto; min-height: 26px; padding: 0 8px; gap: 6px; text-align: left; white-space: normal; overflow-wrap: anywhere; } /* one of 100 letters goes on in a second line */
+.segments > .level-pick { padding: 0 8px; gap: 6px; }
 .segments > .level-pick:hover:not([aria-current=true]) { background: var(--ground); }
 
 /* what a button opens under itself, over the page */
@@ -144,7 +161,7 @@ header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; 
 .pop-list > .button:hover { background: var(--hover); }
 .pop-list > .button[aria-current=true] { background: var(--picked); box-shadow: none; }
 .pop-list > .button > .level-name { overflow: hidden; text-overflow: ellipsis; color: inherit; }
-.pop-list > .button > .muted { margin-left: auto; }
+.pop-list > .button > .muted, .pop-list > .level-pick > .level-name + .keys { margin-left: auto; }
 .pop-list :focus-visible { outline-offset: -2px; }
 
 /* a page */
@@ -1165,10 +1182,6 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
 .copying progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .log-foot { padding: 6px 12px; border-top: 1px solid var(--line-soft); font-size: 11.5px; }
 
-@media (max-width: 1000px) {
-  #app { flex-direction: column; }
-  nav { width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
-}
 @container (max-width: 760px) {
   .with-aside { flex-direction: column; align-items: stretch; }
   aside, aside:is(.commands, .of-operation) { width: auto; }

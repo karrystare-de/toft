@@ -3,12 +3,14 @@
 // nothing is made by the Enter that picks one, and what a form asks for, it asks here too. One that has no
 // `press` only opens its page.
 // To add one, give its line here: `tests/begins.test.ts` holds each to its page.
+import { ACTS } from './acts'
 import { draftOf } from './drafts'
 import { single } from './goto'
-import { type Wanted } from './keys'
+import { shownKeys, type Wanted } from './keys'
 import { notActive, pageIn } from './levels'
 import { type Look, look as now, LOOKS, pick } from './look'
 import { folded } from './marks'
+import { turnMenu } from './menu'
 import type { Words } from './notices'
 import { takeNote } from './screens/inbox/capturing'
 import { newOf } from './screens/queries/keeper'
@@ -58,10 +60,15 @@ export const BEGINS: readonly Begin[] = [
   { name: 'New tenant', path: 'tenants', press: add('New tenant'), hint: 'a form', thing: 'tenant', also: `${MAKE} level`, isAnywhere: true },
 ]
 const ALSO: Record<Look, string> = { '': 'system automatic appearance', light: 'day bright white appearance', dark: 'night black appearance' }
-/** Not begun but done, in Global too: another look of the console (`look.ts`). */
-const LOOKING: readonly (Begin & { look: Look })[] = LOOKS.map(({ look, label }) => ({
-  look, name: `Look: ${label.toLowerCase()}`, hint: 'for all levels', thing: `look ${look} mode theme`, alone: look, also: ALSO[look],
-}))
+/** Not begun but done, in Global too: another look of the console (`look.ts`), and the menu, whose key some
+ * keyboards have only with AltGr. */
+const DONE: readonly (Begin & { does: () => void; isCalledToo?: readonly string[]; isNow?: () => boolean })[] = [
+  ...LOOKS.map(({ look, label }) => ({
+    name: `Look: ${label.toLowerCase()}`, hint: 'for all levels', thing: `look ${look} mode theme`, alone: look, also: ALSO[look],
+    does: () => pick(look), isCalledToo: ['look', 'theme'], isNow: () => look === now.value,
+  })),
+  { name: 'Fold or open the menu', hint: shownKeys(ACTS.foldMenu).join('+'), thing: 'menu', alone: 'menu', also: 'navigation sidebar drawer hide show close', does: turnMenu },
+]
 
 /** One as Ctrl+K lists it. */
 export interface Beginning {
@@ -93,9 +100,9 @@ export function beginsLike(words: readonly string[], level: string | null): Begi
     : single(typed) === alone)
   const near = ({ isCalled, isNamed }: Beginning) => (isCalled ? 2 : isNamed ? 1 : 0)
   const isLike = (one: Begin) => names(one) || asked.every((word) => has(`${folded(one.name)} ${one.thing} ${one.also}`, word))
-  const looks = LOOKING.filter(isLike).map((one): Beginning => ({
-    name: one.name, hint: one.look === now.value ? `${one.hint} · on now` : one.hint, why: null, begin: () => pick(one.look),
-    isCalled: folded(one.name).startsWith(typed), isNamed: names(one) || ['look', 'theme'].includes(single(typed)),
+  const done = DONE.filter(isLike).map((one): Beginning => ({
+    name: one.name, hint: one.isNow?.() ? `${one.hint} · on now` : one.hint, why: null, begin: one.does,
+    isCalled: folded(one.name).startsWith(typed), isNamed: names(one) || !!one.isCalledToo?.includes(single(typed)),
   }))
   return BEGINS.filter((one) => level !== null || one.isAnywhere || one === NOTE)
     .filter(isLike)
@@ -108,7 +115,7 @@ export function beginsLike(words: readonly string[], level: string | null): Begi
         hint: level === null ? `${hint}, from Personal` : hint, why: level === null || isAnywhere || isPage ? null : notActive(level),
       }
     })
-    .concat(looks)
+    .concat(done)
     .sort((a, b) => near(b) - near(a))
 }
 

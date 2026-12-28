@@ -1,18 +1,17 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import KeyButton from '../components/KeyButton.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
 import { openLevel } from '../goto'
-import { type Level, levelNamed, start } from '../levels'
+import { levelNamed, start } from '../levels'
 import { capturing } from '../screens/inbox/capturing'
 import { placeOf } from '../looking'
-import { fold, folded } from '../menu'
+import { drawer, folded, narrow, turnMenu } from '../menu'
 import { beside, openTab } from '../tabs'
-import { visible } from '../text'
 import { toneOf } from '../tones'
-import ArchivedLevels from './ArchivedLevels.vue'
-import LevelButton from './LevelButton.vue'
+import { askFound, foundIn } from './findings'
+import LevelSwitch from './LevelSwitch.vue'
 import RunningNow from './RunningNow.vue'
 
 const props = defineProps<{ level: string | null; known: boolean }>()
@@ -22,26 +21,48 @@ const route = useRoute()
 
 const back = ref(false)
 const forward = ref(false)
-const look = () => {
+const step = () => {
   back.value = !!window.history.state?.back
   forward.value = !!window.history.state?.forward
 }
-look()
-router.afterEach(look)
+step()
+router.afterEach(step)
 
 const levels = computed(() => start.value?.levels ?? [])
-const isArchived = ({ status }: Level) => status !== 'active'
-/** Those that stand in the row: an archived one only while it is open. */
-const inRow = computed(() => levels.value.filter((one) => !isArchived(one) || one.name === props.level))
-const archived = computed(() => levels.value.filter(isArchived))
 const go = (level: string | null) => openLevel(router, level, props.level)
+
+// the menu says it beside its screen, and the button of a menu that is not there says it for it
+watch(() => levelNamed(props.level ?? '')?.name, (level) => {
+  if (level && !foundIn.has(level)) void askFound(level)
+}, { immediate: true })
+const found = computed(() => (props.level ? foundIn.get(props.level) : 0))
+
+// It is one line: what it has no room for says less, or stands behind one button (`LevelSwitch`). A button
+// that does not show at all keeps its key.
+const [SHORT, SHORTER, LEAST] = [1190, 700, 640] // px
+const box = useTemplateRef('box')
+const width = ref(Infinity) // until it is known
+const look = () => { width.value = box.value?.offsetWidth || Infinity }
+// in the next frame: what changes the header while it is measured is an error of the page
+const sized = new ResizeObserver(() => { requestAnimationFrame(look) })
+onMounted(() => {
+  look()
+  if (box.value) sized.observe(box.value)
+})
+onUnmounted(() => sized.disconnect())
+const isShort = computed(() => width.value <= SHORT)
+const isShorter = computed(() => width.value <= SHORTER)
+const noRoom = computed(() => ({ 'no-room': width.value <= LEAST }))
 </script>
 
 <template>
-  <header :class="toneOf(level === null ? null : levelNamed(level))">
+  <header ref="box" :class="toneOf(level === null ? null : levelNamed(level))">
     <div class="row tight">
-      <KeyButton act="foldMenu" look="icon" :label="folded ? 'Open the menu' : 'Fold the menu'" @press="fold(!folded)">
-        <ShapeIcon shape="menu" />
+      <KeyButton
+        v-if="narrow || folded" act="foldMenu" look="icon" class="to-menu" :label="found ? `Menu, ${found} found by Doctor` : 'Menu'"
+        :aria-expanded="narrow ? drawer : undefined" data-turns-menu @press="turnMenu"
+      >
+        <ShapeIcon shape="menu" /><span v-if="found" class="badge">{{ found }}</span>
       </KeyButton>
       <KeyButton act="back" look="icon" label="Back" :unavailable="back ? null : 'Nothing to go back to'" @press="router.back()">
         <ShapeIcon shape="back" />
@@ -49,28 +70,22 @@ const go = (level: string | null) => openLevel(router, level, props.level)
       <KeyButton act="forward" look="icon" label="Forward" :unavailable="forward ? null : 'Nothing to go forward to'" @press="router.forward()">
         <ShapeIcon shape="forward" />
       </KeyButton>
-      <KeyButton act="newTab" look="icon" label="Open this page in a new tab" @press="openTab(router, placeOf(route, router))">
+      <KeyButton act="newTab" look="icon" :class="noRoom" label="Open this page in a new tab" @press="openTab(router, placeOf(route, router))">
         <ShapeIcon shape="tab" />
       </KeyButton>
-      <KeyButton act="beside" look="icon" :on="!!beside" :label="beside ? 'Close the page beside' : 'Open this page beside it too'" @press="emit('beside')">
+      <KeyButton act="beside" look="icon" :class="noRoom" :on="!!beside" :label="beside ? 'Close the page beside' : 'Open this page beside it too'" @press="emit('beside')">
         <ShapeIcon shape="beside" />
       </KeyButton>
       <KeyButton v-if="beside" act="otherSide" small @press="emit('other')">Other side</KeyButton>
     </div>
-    <div class="segments" role="group" aria-label="Level">
-      <LevelButton v-for="one in inRow" :key="one.name" :of="one" in-row :current="one.name === level" @go="go">
-        <span v-if="isArchived(one)" class="muted">{{ visible(one.status) }}</span>
-      </LevelButton>
-      <ArchivedLevels v-if="archived.length" :levels="archived" :current="level" @go="go" />
-      <LevelButton :of="null" in-row :current="level === null" @go="go" />
-    </div>
+    <LevelSwitch :levels="levels" :level="level" :width="width" @go="go" />
     <KeyButton act="search" look="search" @press="emit('search')">
       <ShapeIcon shape="search" /><span class="grow">Search<span class="and-more"> and commands</span></span>
     </KeyButton>
-    <KeyButton act="capture" anywhere :key-when="() => !capturing" :unavailable="!levels.length ? 'There is no level yet. Make a tenant first' : known ? null : 'There is no such level'" @press="emit('capture')">
-      <ShapeIcon shape="plus" />Capture
+    <KeyButton act="capture" anywhere :look="isShorter ? 'icon' : 'plain'" :label="isShort ? 'Capture' : undefined" :key-when="() => !capturing" :unavailable="!levels.length ? 'There is no level yet. Make a tenant first' : known ? null : 'There is no such level'" @press="emit('capture')">
+      <ShapeIcon shape="plus" /><template v-if="!isShorter">Capture</template>
     </KeyButton>
-    <RunningNow v-if="level && known" :key="level" :level="level" />
-    <RouterLink v-else-if="!level" class="running" to="/global">Global shows counts only</RouterLink>
+    <RunningNow v-if="level && known" :key="level" :level="level" :few="isShort" :fewer="isShorter" />
+    <RouterLink v-else-if="!level" class="running" to="/global" aria-label="Global shows counts only"><span>{{ isShort ? 'Counts only' : 'Global shows counts only' }}</span></RouterLink>
   </header>
 </template>
