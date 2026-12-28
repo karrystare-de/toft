@@ -114,7 +114,7 @@ export interface Keeper extends Closing {
   /** The writer changed the text, in the editor `by`: the others do what was `made` there. */
   typed: (by?: Editing, made?: Typed) => void
   /** The editor `by` holds not all that was typed in it; or, after that, it does. */
-  missed: (is: boolean, by?: Editing) => void
+  missed: (is: boolean, by: Editing | undefined) => void
   /** What the document is now: its text is shown if it is a newer one, and nothing here waits.
    * True when it took the place of the one in the editor, and it says more than another title
    * in its links (`State.renames`). */
@@ -468,7 +468,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       }
       if (by) for (const one of open.values()) if (one && one !== by) goesTo(one, () => by.text(), made)
     },
-    missed(is, by = editor ?? undefined) {
+    missed(is, by) {
       if (!by) return
       if (is) untaken.add(by)
       else untaken.delete(by)

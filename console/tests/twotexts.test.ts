@@ -3,7 +3,8 @@
 import { undo } from '@codemirror/commands'
 import { EditorView } from '@codemirror/view'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { hide } from '../src/notices'
+import { watch } from 'vue'
+import { hide, notice } from '../src/notices'
 import { keepers } from '../src/screens/documents/keeper'
 import type { Document } from '../src/screens/documents/shapes'
 import { beside } from '../src/tabs'
@@ -241,6 +242,65 @@ describe('one document on both sides', () => {
     type(page, 0, ' On.')
     await later(3000)
     expect([has.NEW?.text, has[ONE]?.text, text(page, 1)]).toEqual(['# One\n\nFirst line.\nMine. On.', '# One\n\nFirst line.\n', '# One\n\nFirst line.\n'])
+    await page.click(page.link('Knowledge home'))
+    await later(3000)
+    expect([...keepers].map(({ id }) => id)).toEqual([ONE]) // the new one's ended with its page: the other side has left it
+  })
+  it('says once that a link of it has another name', async () => {
+    const page = await both(ONE)
+    type(page, 0, 'More.')
+    await later(3000)
+    const told: string[] = []
+    const stop = watch(notice, (now) => { if (now) told.push(now.text) }, { flush: 'sync' })
+    has[ONE] = { ...has[ONE] as Kept, text: 'By [[Two]].\n', edit: 50, renamed: true }
+    await later(6000)
+    stop()
+    expect([texts(page), told]).toEqual([Array(2).fill('By [[Two]].\n'), [expect.stringContaining('has another title now')]])
+  })
+})
+
+describe('a task that is made of a line on one side', () => {
+  const LINE = '- [ ] Ask Ana'
+  const LINKED = `${LINE} [[task:Ask Ana|task]]`
+  /** The text with that line, and its key pressed on the right side: the server has made it, and says so once told. */
+  async function making(): Promise<[page: ShownPage, says: () => Promise<void>]> {
+    let come = (): void => undefined
+    const comes = new Promise<void>((now) => { come = () => { now() } })
+    const page = await both(ONE, { [`POST ${AT}/${ONE}/make_task`]: async () => {
+      const was = has[ONE] as Kept
+      has[ONE] = { ...was, text: was.text.replace(LINE, LINKED), edit: was.edit + 1 }
+      const { edit } = has[ONE]
+      await comes
+      return { ...REAL.in_text.task_made, task_title: 'Ask Ana', due: null, edit, ...undoneBy() }
+    } })
+    type(page, 1, LINE)
+    await later(3000)
+    editor(page, 1).focus()
+    editor(page, 1).contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: '>', keyCode: 190, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
+    await settled()
+    expect(has[ONE]?.text).toContain(LINKED)
+    return [page, async () => { come(); await settled() }]
+  }
+  it('is no change from elsewhere for the other side, that has the text before its answer', async () => {
+    const [page, says] = await making()
+    await later(6000)
+    expect([texts(page), notices(page)]).toEqual([Array(2).fill(`# One\n\nFirst line.\n${LINKED}`), expect.not.stringContaining('elsewhere')])
+    await says()
+    expect(page.text).not.toContain('hanged elsewhere')
+  })
+  it('nor is its link, that comes into what is typed on the other side', async () => {
+    const [page, says] = await making()
+    page.answers[`POST ${AT}/${ONE}/draft`] = ({ body }: Asked) => {
+      const { text: typed, base } = body as { text: string; base: number }
+      const was = has[ONE] as Kept
+      expect(base).toBeLessThan(was.edit)
+      has[ONE] = { ...was, text: typed.replace(LINE, LINKED), edit: was.edit + 1, draft: true }
+      return { ...DOCS.drafted, edit: was.edit + 1, draft: true, latest: was.latest, text: has[ONE].text, renamed: false }
+    }
+    type(page, 0, ' too')
+    await says()
+    await later(3000)
+    expect([texts(page), page.text.includes('elsewhere')]).toEqual([Array(2).fill(`# One\n\nFirst line.\n${LINKED} too`), false])
   })
 })
 
@@ -278,6 +338,16 @@ describe('a second side takes over what the first one knows', () => {
       beside.value = null
       close()
     }
+  })
+  it('and that since the first one was opened, not as it was then', async () => {
+    const page = await open(`/l/acme/documents/${ONE}`, served())
+    await there(page, 1)
+    has[ONE] = { ...has[ONE] as Kept, status: 'trashed' }
+    await later(6000)
+    heldBack(page, `${AT}/${ONE}`)
+    beside.value = { level: 'acme', place: `/l/acme/documents/${ONE}` }
+    await there(page)
+    expect([0, 1].map((at) => editor(page, at).state.readOnly)).toEqual([true, true])
   })
   it('and so does a page that is opened again while its text is not kept yet', async () => {
     const busy = () => refused(503, 'STORE_BUSY', 'the store is busy', 'Wait.')

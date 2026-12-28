@@ -10319,7 +10319,10 @@ their words, each as far in as the headings it stands under, whatever its level 
   moves as headings are typed.
 - **It is one stop for the keyboard.** Alt+Q goes to its field; some words of a heading and Enter go there, or the
   arrows walk from the heading the reader is under. It never takes the focus by itself, and after Enter or a press the
-  cursor is in the text.
+  cursor is in the text, behind the words of the heading, as it is after a link to a section. *(A: before its `##`, as
+  that link had it. B, taken: what is typed at once would make it no heading any more.)*
+- **It goes there within the text.** A heading near the end has no more text under it to come to the top: it stands
+  further down then, and the page around the text doesn't move, but for as much as the line needs to show.
 - **Its headings are those that a `[[name#section]]` finds** (`toft_docs.headings`): one in a block of code is none, one
   that is underlined is one, and of two with the same words each goes to its own. One is read 0.3 s after the last
   letter. Past 500, words find the others. In a narrow window or beside another page it stands under the text, as every
@@ -10333,7 +10336,9 @@ day's log. F8 turns it on and off, also inside the text.
   help under the text.
 - **What stays says what its reader must know:** the title with the sign of its level, whether the text is saved, "Save
   version", a failure, the question about two texts, that the document is in the trash, a notice with its Undo, and
-  the words that a search lit. Something that needs an answer is never behind it.
+  the words that a search lit. Something that needs an answer is never behind it. Why a text can't be typed in, an
+  archived tenant's say, stands beside "Version 3", as what else says so is hidden; and the word on a paragraph that is
+  too long to be shown formatted stays under the text.
 - **Its way out is in sight:** "Leave focus mode", or F8. Esc in the text, or in a field, is that one's own as
   everywhere; outside them Esc leaves too. *(A: a second Esc in the text leaves. B, taken: an Esc too many, as after a
   find, would take the text's look away from who types.)* Ctrl+\ asks for the menu, so it leaves as well, and the
@@ -10343,8 +10348,8 @@ day's log. F8 turns it on and off, also inside the text.
   Ctrl+K or a link, and ends with a page that has no text. The other keys work as ever.
 - **It is kept nowhere:** a reload shows the whole page. *(A: kept as the look of a list is. B, taken: a page without
   its menu is a surprise to who did not ask for it today.)*
-- **The line of the cursor stays where it was** on the text's box as the box gets another size; with the cursor out of
-  sight, the first line that shows does. The text has all the height that is left, so the page itself doesn't scroll.
+- **The line of the cursor stays where it was** on the text's box as the box gets another size, on both sides, whichever
+  key turns it; with the cursor out of sight, the first line that shows does. The text has all the height that is left, so the page itself doesn't scroll.
   The lines are as wide as a page of a book lets them be, however wide the window is.
 
 **Two texts beside each other** *(calls, ticket 138)* are two pages side by side, as any two are: Alt+J, or Alt+Enter on
@@ -10356,6 +10361,11 @@ a text opens on its own side. Swapping sides takes what was typed along.
   on either makes the one version. Each side keeps its own cursor, the lines it shows and what Ctrl+Z takes back there.
   *(A: each side has a text of its own, as two windows have. It asked "which text goes on?" of who typed on both within
   a few seconds. B, taken: nobody writes against themselves.)* A day's log and that log opened as a document are one text too.
+- **The second side knows what the first one does,** before the server answers it: it opens where the cursor is there,
+  and what can't be typed in on one side can't on the other.
+- **A letter is kept before the other side hears of it.** Should that one's editor break, it is given the whole text; if
+  that fails too, the saved line says so until it has the text or is closed.
+- **Alt+V goes back into the text** that its reader left on that side, as it goes back to the row of a list.
 - **Two tabs of the browser are still two writers:** both texts are kept as versions there, and the page asks.
 - **What concerns both is said once:** that the text was changed elsewhere, or that a name in it is another one now. The
   question of which text goes on stands on both, and either answers it.

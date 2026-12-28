@@ -78,15 +78,13 @@ const marksToo = invertedEffects.of((tr) => {
   const places = goneWith(tr)
   return places.length ? [again.of({ places, back: tr.changes.invertedDesc })] : []
 })
-/** Whether marks went with the last change of its reader's own. Such a one is a step of its own: joined with
- * another, `back` would not be what takes the two of them back. */
+/** Whether marks went with the last change of its reader's own. The next one is a step of its own then: with
+ * that in the same step, `back` would not be what takes the two of them back. */
 const wentLast = StateField.define<boolean>({
   create: () => false,
   update: (was, tr) => (tr.docChanged && tr.annotation(Transaction.addToHistory) !== false ? goneWith(tr).length > 0 : was),
 })
-const steps = history({
-  joinToEvent: (tr, isBeside) => isBeside && !tr.startState.field(wentLast) && !goneWith(tr).length,
-})
+const steps = history({ joinToEvent: (tr, isBeside) => isBeside && !tr.startState.field(wentLast) })
 
 /** Of a long text only a part is drawn, with a gap above it. When the browser adds several lines at
  * once (an IME, dictation, a program that types for you), CodeMirror 6.44.5 reads all of the page

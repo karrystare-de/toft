@@ -41,7 +41,8 @@ for finding words, with or without marks
   `editor/sight.ts`, and what changes the size of a text's box goes through `stayPut`, so that the cursor's
   line stays. A link to a hit is made with `atWords` (`sought.ts`), and the server and the page find its
   line by one rule (`console/tests/found.json`). One document on both sides has one keeper (`keeper.ts`):
-  ask it, never the editor, for the text that is typed. A new page of a thing takes its Pin from `PinButton`
+  ask it, never the editor, for the text that is typed, and `about()` for what the document is before a page of
+  it has an answer. A new page of a thing takes its Pin from `PinButton`
   and `useVisit`. What stands at the foot of the window calls `useFoot` (`foot.ts`), and rows and notices
   keep clear of it.
 - 2026-12-28, not done here: a query found by its SQL, a task by its description and a library file by its

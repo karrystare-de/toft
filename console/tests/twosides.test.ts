@@ -78,6 +78,13 @@ describe('a letter that breaks another side', () => {
     keeper.leave(second)
     expect([keeper.state.untaken, keeper.fails()]).toEqual([false, false])
   })
+  it('is in a side that was made before it, and comes in after it', () => {
+    const late = new Side()
+    sides[0].types(' two')
+    late.its = 'one'
+    late.in(keeper)
+    expect(late.its).toBe('one two')
+  })
   it('that this side did not take is said until this side has it, or is closed', () => {
     const [first, second, third] = sides
     first.types(' one')

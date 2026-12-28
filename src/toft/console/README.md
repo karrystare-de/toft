@@ -388,9 +388,9 @@ address for good, stop the console and delete `console.json`.
     what it would add, what is here already and what it leaves out, and why. Nothing here is changed by it, and
     toft keeps no tie to the calendar.
 - **Tabs, and two pages side by side.** `Alt`+`A` opens the page in a new tab, `Alt`+`J` beside
-  itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
-  the side you are in. A document that is open on both sides is one text: what you type on one side is
-  on the other at once, and is saved once. The tabs of a level show in that level only. They are in the page's memory:
+  itself, and `Alt`+`V` goes to the other side, into the text if that is where you left it. Each side has its own back,
+  and the keys work on the side you are in. A document that is open on both sides is one text: the second side opens at
+  the line you are at, what you type on one side is on the other at once, and it is saved once. The tabs of a level show in that level only. They are in the page's memory:
   a reload leaves the page you are on. Two pages need a window of 1,000 px: in a narrower one, `Alt`+`J`
   and `Alt`+`Enter` open a tab and say so. When you make a window with two pages narrower, the one you are in
   shows, `Alt`+`V` shows the other, and nothing you typed in either is lost.
@@ -738,11 +738,11 @@ address for good, stop the console and delete `console.json`.
     a table, how a task stands. `Esc` closes it, and a click in it opens the link.
   - **Outline** (`Alt`+`Q`) lists the headings of the text beside it, and marks the one you are under as you
     read and write. A long document opens with it. Type some words of a heading and press `Enter`, or walk
-    the list with `↓` and `↑`; a click goes there too. A design has it beside its checklist, and a day's log
+    the list with `↓` and `↑`; a click goes there too. The cursor is then at the end of the heading. A design has it beside its checklist, and a day's log
     under what is due.
   - **Focus mode** (`F8`, also inside the text) leaves the text alone on the window, of a document, a design or a
-    day's log: the menu, the tabs, the properties and the side panels go. The title, whether it is saved,
-    **Save version**, notices and errors stay. **Leave focus mode** (`F8`) brings the rest back, as `Esc` does
+    day's log: the menu, the tabs, the properties and the side panels go. The title, whether it is saved or why it
+    can't be changed, **Save version**, notices and errors stay. **Leave focus mode** (`F8`) brings the rest back, as `Esc` does
     outside the text. It stays as you go to another text, and a reload ends it. `Ctrl`+`\` brings the menu back and
     ends it; in a narrow window the menu opens over the text and goes again, and focus mode stays.
   - **Backlinks** (`Alt`+`B`) lists what links here, each once, with the sentence around each link, and those

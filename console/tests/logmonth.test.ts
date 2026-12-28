@@ -173,6 +173,16 @@ describe('the small month', () => {
     await settled()
     expect(page.all('.log-month')).toEqual([])
   })
+  it('stays while its reader looks at another window', async () => {
+    const page = await opened()
+    const has = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    const leaves = async () => { document.activeElement?.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); await settled() }
+    await leaves()
+    expect(page.all('.log-month')).toHaveLength(1)
+    has.mockReturnValue(true)
+    await leaves()
+    expect(page.all('.log-month')).toEqual([])
+  })
   it('knows of the log that was made meanwhile', async () => {
     let id: string | null = null
     const page = await opened({

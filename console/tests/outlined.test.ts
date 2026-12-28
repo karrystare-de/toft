@@ -227,6 +227,11 @@ describe('beside a document', () => {
       expect([list.scrollTop, into.mock.contexts.filter((one) => (one as Element).closest('.outline-list'))]).toEqual([70, []])
       editor(page).dispatch({ selection: { anchor: 0 } })
       await vi.waitFor(async () => { await settled(); expect(list.scrollTop).toBeLessThanOrEqual(0) }) // a browser stops at 0
+      const was = list.scrollTop
+      await page.press('Alt+Q')
+      editor(page).dispatch({ selection: { anchor: TEXT.indexOf('End') } })
+      await vi.waitFor(async () => { await settled(); expect(under(page)).toEqual(['The customers']) })
+      expect(list.scrollTop).toBe(was) // who walks it sees what is there
     } finally {
       vi.restoreAllMocks()
     }

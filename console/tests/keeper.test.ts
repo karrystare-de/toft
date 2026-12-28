@@ -755,7 +755,9 @@ it('goes on as a new document, with what is typed while that one is made', async
   await later(3000)
   server.fail = null
   server.before.push(async () => { type(keeper, ' three'); return undefined })
+  keeper.seen({ ...server.shown(), status: 'trashed', read_only: true, text: null })
   expect(await keeper.keepAsNew('Plan (kept)', 'note')).toBe('NEW')
+  expect(keeper.about()).toMatchObject({ id: 'NEW', title: 'Plan (kept)', status: 'active', read_only: false })
   expect(keeper.seen({ ...server.shown(), edit: 9, text: 'of the old one' })).toBe(false)
   type(keeper, ' four')
   keeper.leave()

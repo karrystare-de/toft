@@ -2,9 +2,9 @@
 // the text and the focus stay where they were (`focusmode.ts`).
 import { EditorView } from '@codemirror/view'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { createApp, nextTick } from 'vue'
 import { goAnd, stayPut } from '../src/editor/sight'
-import { focusing } from '../src/focusmode'
+import { focusing, useFocusMode } from '../src/focusmode'
 import { fold, folded } from '../src/menu'
 import { show } from '../src/notices'
 import { keepers } from '../src/screens/documents/keeper'
@@ -180,6 +180,20 @@ describe('focus mode', () => {
     expect([times, isHidden()]).toEqual([[2, 2, 2, 2], false])
     goes.mockRestore()
   })
+  it('asks nothing of a text whose page went', async () => {
+    const asked: string[] = []
+    let turn = async (): Promise<void> => undefined
+    const [left, right] = ['left', 'right'].map((name) => createApp({
+      setup() { turn = useFocusMode(async (change) => { asked.push(name); await change() }, () => undefined) },
+      render: () => null,
+    }))
+    for (const one of [left, right]) one?.mount(document.createElement('div'))
+    await turn()
+    left?.unmount()
+    await turn()
+    right?.unmount()
+    expect(asked).toEqual(['right', 'left', 'right'])
+  })
   it('says beside the title why a text can’t be typed in, which stands in what it hides', async () => {
     const levels = START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one))
     const page = await shown({ '/api/start': { ...START, levels } })
@@ -187,6 +201,15 @@ describe('focus mode', () => {
     expect(said()).not.toContain('archived')
     await page.press('F8')
     expect(said()).toContain('acme is archived: nothing in it can be changed')
+    close()
+    const trashed = await shown({ [`${AT}/documents/${ID}`]: { ...one(ID, 'Retention', 'Seven years.\n'), status: 'trashed' } })
+    await trashed.press('F8')
+    expect([trashed.the('.trash-note', '').textContent, trashed.the('.saved-line, .save-line', '').textContent]).toEqual([expect.stringContaining('In the trash'), expect.not.stringContaining('trash')])
+  })
+  it('says that a very long paragraph is shown as it is, which stood under the text', async () => {
+    const page = await shown({ [`${AT}/documents/${ID}`]: one(ID, 'Retention', 'word '.repeat(30_000)) })
+    await page.press('F8')
+    expect(page.text).toContain('One of its paragraphs is very long')
   })
   it('a menu that was folded opens by that key, and one that was folded stays so by F8', async () => {
     fold(true)

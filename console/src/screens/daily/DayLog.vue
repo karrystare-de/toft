@@ -142,7 +142,7 @@ async function leave(): Promise<void> {
           <span v-if="!focusing">Kind <b>{{ visible(document.kind) }}</b></span>
           <span>Level <b>{{ visible(labelOf(level)) }}</b></span>
           <StatusPill v-if="document.status !== 'active'" :status="document.status" />
-          <SaveLine :keeper="keeper" :document="document" :fixed="fixed" :elsewhere="elsewhere" />
+          <SaveLine :keeper="keeper" :document="document" :read-only="!!fixed" :why="fixed" :elsewhere="elsewhere" />
           <span class="row document-acts">
             <RouterLink v-if="!focusing" :to="openIn(level, { id, type: 'document', kind: 'daily' })">Open as a document</RouterLink>
             <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
