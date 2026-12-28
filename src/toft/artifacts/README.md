@@ -521,7 +521,7 @@ toft --tenant acme artifacts views pin weekly
 toft --tenant acme artifacts views pin --id work/q3
 toft --tenant acme artifacts views visit --id work/q3
 toft --tenant acme artifacts views                         # views, pins, recent
-toft --tenant acme artifacts views delete weekly
+toft --tenant acme artifacts views delete weekly           # a terminal asks first
 ```
 
 ## Scopes are artifacts

@@ -654,6 +654,7 @@ class Archive(ProfileHandler):
     asks_first = (
         "No call can use the profile any more, and its secret is deleted from the OS keyring."
     )
+    deletes_for_good = ()
     safety_tier = "S1"
 
     def run(self, cat: VaultCatalog, p: ArchiveParams) -> Outcome:

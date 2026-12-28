@@ -35,10 +35,10 @@ uv run toft runtimes doctor                          # each runtime's first prob
 uv run toft runtimes doctor dev                      # the worker's own doctor, run inside dev
 uv run toft runtimes test dev dataset                # the dataset plugin's tests, run in dev
 uv run toft runtimes remove dev --dry-run            # what removing it would trash
-uv run toft runtimes remove dev                      # trash it
+uv run toft runtimes remove dev                      # trash it; a terminal asks first
 uv run toft storage gc --older-than 0s               # free the disk now: empty the whole trash
 uv run toft runtimes gc --dry-run                    # what gc would remove, and why
-uv run toft runtimes gc
+uv run toft runtimes gc                              # a terminal shows the same, and asks
 uv run toft runtimes explain storage.trash work/2026-q3   # what a call would need and be allowed
 ```
 

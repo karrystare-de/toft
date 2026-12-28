@@ -99,7 +99,8 @@ class Params:
     names the fields that stand in for an `ask` field: it is not asked when one of them is given
     (a lake table, when an SQL query is). asks_first names the field's values that lose
     something, each with what is lost, in a sentence (`{"overwrite": "The file ..."}`): the
-    console asks before it runs a call that gives one (`Handler.asks_first`). piped: a text the
+    console asks before it runs a call that gives one (`Handler.asks_first`). deletes_for_good names
+    those of them that delete for good: the command line asks a person too. piped: a text the
     CLI reads from stdin, all of it and exactly, when it is given as `-` (a document's).
     revision_of names the field whose thing this one gives a revision of (`rev` of `name`), or
     another mark that only one level's has (its id), and
@@ -153,6 +154,8 @@ class FieldInfo:
     mends: tuple[str, ...] = ()
     # the values that lose something, each with what: a form asks before it runs one
     asks_first: tuple[tuple[Any, str], ...] = ()
+    # those of them that delete for good, which a typed command asks about as well
+    deletes_for_good: tuple[Any, ...] = ()
     # of a `params_of` field that names no operation but a call kept earlier (a run, a preset):
     # the operation that says what was kept of it, its operation and its params (`runs.kept`)
     kept_by: str | None = None
@@ -201,6 +204,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 ask_after=tuple(f.metadata.get("ask_after", ())),
                 mends=tuple(f.metadata.get("mends", ())),
                 asks_first=tuple(f.metadata.get("asks_first", {}).items()),
+                deletes_for_good=tuple(f.metadata.get("deletes_for_good", ())),
                 kept_by=f.metadata.get("kept_by"),
                 for_later=bool(f.metadata.get("for_later")),
                 piped=bool(f.metadata.get("piped")),

@@ -12,9 +12,10 @@ from collections.abc import Callable
 
 from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo, describe
-from toft.dispatch import OperationInfo
+from toft.dispatch import OperationInfo, may_delete
 from toft.session import operations
 
+from ..test_asks_first import NO_QUESTION_FOR, NO_QUESTION_IN_A_TERMINAL
 from .calls import VALUES
 from .test_dry_runs import DRY, NO_DRY_RUN
 from .test_names import NAMES, NO_SHORTCUT, NOT_CLOSE, NOTHING_TO_OFFER
@@ -92,6 +93,20 @@ def dry_run(o: OperationInfo) -> str:
     return "it makes or changes one thing, and takes nothing away"
 
 
+def asks_first(o: OperationInfo) -> str:
+    """Whether a terminal asks before it, or why only the console does."""
+    if may_delete(o):
+        return TESTED  # test_deleting.py
+    if o.name in NO_QUESTION_IN_A_TERMINAL:
+        return NO_QUESTION_IN_A_TERMINAL[o.name]
+    why = [
+        NO_QUESTION_FOR.get((f"{o.name}.{f.name}", value)) or NO_QUESTION_FOR[f.name, value]
+        for f in describe(o.params_cls)
+        for value, _ in f.asks_first
+    ]
+    return "; ".join(dict.fromkeys(why)) or "it deletes nothing for good"
+
+
 RULES: dict[str, Callable[[OperationInfo], str]] = {
     "1 refusal": refusal,
     "1 close names": close_names,
@@ -102,6 +117,7 @@ RULES: dict[str, Callable[[OperationInfo], str]] = {
     "4 @last": shortcut,
     "5 notebook": notebook,
     "6 dry run": dry_run,
+    "6 asks first": asks_first,
     "7 exit code": answers,
     "8 no secret": answers,
 }

@@ -50,6 +50,9 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   toft --tenant acme backup delete acme-2026-12-23T0805
   ```
 
+  At a terminal `prune` and `delete` say what would go for good and ask first, and so does `take-secret`
+  with a profile, whose secret it replaces. `--confirm` leaves the question out.
+
   With `--tenant personal` it is personal's. The console has the same on its page Storage,
   Doctor and backups. **Keep the passphrase somewhere safe:** toft keeps it nowhere. Without it
   no secret of the backup can be read, so its logins come back without their passwords and keys.

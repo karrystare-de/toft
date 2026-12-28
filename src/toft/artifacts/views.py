@@ -52,6 +52,7 @@ class ViewsParams(Params):
                 "save": "A saved view of this name is replaced, and toft keeps no copy of it.",
                 "delete": "The saved view is deleted, and toft keeps no copy of it.",
             },
+            "deletes_for_good": ("delete",),
         },
     )
     name: str | None = field(

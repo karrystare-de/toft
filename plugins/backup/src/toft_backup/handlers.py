@@ -198,6 +198,7 @@ class Prune(BackupHandler):
 
     name = "backup.prune"
     asks_first = "The backups it deletes can't be brought back."
+    deletes_for_good = ("deleted", "leftovers")
     params_cls = PruneParams
     safety_tier = "S2"
     history_keys = ("deleted", "size", "dry_run")
@@ -253,6 +254,7 @@ class Delete(BackupHandler):
 
     name = "backup.delete"
     asks_first = "The backup is deleted, and can't be brought back."
+    deletes_for_good = ()
     params_cls = DeleteParams
     safety_tier = "S2"
     history_keys = ("name", "size", "dry_run")

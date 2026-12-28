@@ -758,6 +758,14 @@ class Session(_Facades):
         (`Handler.reads_only`), an S0 one that ends something (`sessions.finish`) included."""
         return self._call(operation, None, params, from_cli=from_cli, personal=False, quiet=True)
 
+    def meant(self, operation: str, params: Mapping[str, Any]) -> dict[str, Any]:
+        """`params` with each shortcut word (`@last`) as the name it stands for now: what a person
+        is asked about is then what the call takes, whatever is opened meanwhile. NOT_AVAILABLE
+        for a word that names nothing."""
+        level = functools.partial(self._call_plain, personal=False)
+        info = self._ops.get(operation)
+        return resolve_shortcuts(info, params, level, self._shortcuts, self._ops)
+
     def _call(
         self,
         operation: str,

@@ -162,13 +162,12 @@ def test_a_command_at_a_terminal_notes_its_level_and_a_script_does_not(run, acme
 
 
 def test_a_command_in_a_console_that_nobody_sees_notes_no_level(run, acme, tty, monkeypatch):
-    monkeypatch.setattr(cli_main, "is_seen", lambda: False)
+    monkeypatch.setattr("toft.cli.prompts.is_seen", lambda: False)
     assert run("--tenant", "acme", "sessions", "list")[0] == 0
     assert last_worked(toft_home()) == ()
 
 
-def test_a_command_that_somebody_types_notes_its_level(run, acme, tty, monkeypatch):
-    monkeypatch.setattr(cli_main, "is_seen", lambda: True)
+def test_a_command_that_somebody_types_notes_its_level(run, acme, tty):
     assert run("--tenant", "acme", "sessions", "list", "--json")[0] == 0  # what a script reads
     assert last_worked(toft_home()) == ()
     assert run("--tenant", "acme", "sessions", "list")[0] == 0

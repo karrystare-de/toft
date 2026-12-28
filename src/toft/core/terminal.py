@@ -44,13 +44,16 @@ def unattended() -> Iterator[None]:
 
 def interactive() -> bool:
     """Whether a person is at a terminal to answer: stdin and stderr both are one
-    (`is_terminal`: on Windows a console, never `< NUL`). A script, CI or a notebook is
-    never asked, so it never hangs; nor is a call made for somebody else (`unattended`)."""
-    return not _elsewhere.get() and is_terminal(sys.stdin) and is_terminal(sys.stderr)
+    (`is_terminal`: on Windows a console, never `< NUL`), and somebody can see it (`is_seen`). A
+    script, CI, a scheduled command or a notebook is never asked, so it never hangs; nor is a call
+    made for somebody else (`unattended`)."""
+    if _elsewhere.get():
+        return False
+    return is_terminal(sys.stdin) and is_terminal(sys.stderr) and is_seen()
 
 
 def is_seen() -> bool:
-    """Whether somebody can see the terminal that `interactive` found. Windows gives a program a
+    """Whether somebody can see the terminal that `is_terminal` found. Windows gives a program a
     console also where nobody looks: for Task Scheduler, a service, or one that was started
     hidden. A terminal's own (Windows Terminal, VS Code, SSH) is hidden too, behind the terminal,
     and says so by its kind. True wherever that can't be told, and on Linux and macOS: what runs

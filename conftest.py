@@ -151,6 +151,17 @@ def coarse_disk(monkeypatch) -> CoarseDisk:
     return disk
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _somebody_sees_the_terminal() -> Iterator[None]:
+    """A test that makes stdin a terminal means one that a person looks at. Windows' answer would be
+    that of the console the tests run in, which CI's runners show to nobody."""
+    from toft.core import terminal
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(terminal, "_console_window", lambda: (terminal._BEHIND_A_TERMINAL, False))
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _no_disk_is_told(monkeypatch) -> None:
     """Every test's level and its backups are on one disk of this computer, which `backup.doctor`

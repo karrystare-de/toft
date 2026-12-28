@@ -11,6 +11,7 @@ toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value
 |---|---|
 | `main.py` | `main()`: builds the parser from `Dispatcher.operations()`, runs the command, closes its session, and reports Ctrl-C and SIGTERM. |
 | `flags.py` | How the CLI spells things: the global flags (one table the parser, the hints and completion read), a field as `--flag` or `NAME`, and the flags each operation takes. |
+| `deleting.py` | The question before a command that deletes for good, and what it shows first. |
 | `prompts.py` | What a terminal asks for, a secret given as `-`, and whether stdin is a terminal at all. |
 | `render.py` | What is printed: a short table or `key: value` lines, the result contract with `--json`, each warning and error with its hint, and the exit code. |
 | `commands.py` | toft's own commands beside the command groups (`completion`, `doctor`, `console`): one table the parser, completion and the unknown-flag hint read. And the short words for one operation (`SHORT`): `toft use` is `toft tenant use-here`, `toft today` is `toft day show`, `toft capture` is `toft inbox capture` and `toft log` is `toft docs daily-line`, each with its params, its help and its Tab. No module may take their names (`MODULE_NAME_RESERVED`). `BESIDE` is what such a word takes beside its operation: `toft capture --window` and `--shortcut` (`toft.capture.command`). |
@@ -200,7 +201,8 @@ hint: Did you mean `--display-name`? Run: toft tenant create --help
 ## Asked for in a terminal
 
 When stdin and stdout are a terminal and `--json` is not given, `toft` asks for what follows.
-On Windows a terminal is a console: `< NUL` is none, though Python calls it a tty.
+On Windows a terminal is a console that somebody sees: `< NUL` is none, though Python calls it a tty, nor
+is the hidden one that Task Scheduler gives a command, where a question would wait for ever.
 
 - each required param left out. A `Literal`'s choices and the known names of a field's
   `complete` type (`toft tenant show` lists the tenants) are numbered, a profile with its environment
@@ -216,11 +218,39 @@ On Windows a terminal is a console: `< NUL` is none, though Python calls it a tt
 - each param that `runs rerun` and `runs preset_run` have to be given again, with why and what is
   left of it (`src/toft/runs/README.md`, "Run it again"), and whether to run a call that deletes,
   stops or replaces something;
+- whether to run a command that deletes for good (below), also with `--json`;
 - whether to show a cursor's next batch (`fetch-many`, above).
 
 A secret field is typed hidden and never shown back. A field marked `confirm`
 (a passphrase that seals an export, say) is typed twice; after three pairs that differ the
 command stops with `CONFIRM_MISMATCH`, having done nothing.
+
+### Before it deletes for good
+
+A command whose work no trash and no other command brings back shows what would go, says what is lost,
+and asks:
+
+```text
+$ toft storage gc --older-than 0s
+...
+items:
+  trash_id                    scope  path  kind    size  deleted_at                 age
+  01MAYKRS5BM0V2BDP1474MGMEB  raw    old   folder  0 B   2026-12-28T15:19:41+00:00  3s
+dry_run: yes
+What has been in the trash longer than older_than is deleted for good.
+Delete for good? [y/N]
+```
+
+Only `y` or `yes` is a yes. Anything else is `NOT_CONFIRMED` (exit 4), and nothing was deleted. When there
+is nothing to delete, nobody is asked. All of it is on stderr, so `--json` on stdout stays the result alone.
+`--confirm` leaves the question out, and `--dry-run` asks nothing. Who isn't at a terminal is not asked: a pipe,
+CI, Task Scheduler, a notebook.
+
+These ask: `storage gc`, `docs gc`, `runtimes gc`, `runtimes remove`, `backup prune`, `backup delete`,
+`backup take-secret` with a profile (whose secret it replaces), `lookups remove`, `vault archive` and
+`artifacts views delete`. The operation says it
+(`deletes_for_good`, [dispatch](../dispatch/README.md)), and `deleting.py` asks. What goes to the trash
+(`storage trash`), or says so in what you typed (`--if-exists overwrite`), just runs.
 
 Off a terminal nothing is asked: a missing param is `INVALID_PARAMS`, whose hint names its
 flag (`Pass `--n` (int).`).

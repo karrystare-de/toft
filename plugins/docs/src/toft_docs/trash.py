@@ -173,6 +173,7 @@ class Gc(DocsChange):
         f"Each document deleted more than {TRASH_DAYS} days ago goes for good, with its versions, "
         "and each library file with its stored file."
     )
+    deletes_for_good = ("deleted", "files")
 
     def change(self, request: Request[GcParams]) -> Outcome:
         documents, dry_run = self.documents, request.params.dry_run

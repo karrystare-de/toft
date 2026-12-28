@@ -1966,7 +1966,8 @@ after it.
   elsewhere. What would not be the same call is refused with what to do instead: a child run, a
   cursor, a run of another level or environment, a param the operation lost. A call that
   deletes, stops or replaces something asks first (`asks_first`), whoever makes it again, and a
-  yes is for one call *(ticket 68)*. It has the day of the run it repeats, for each date word; a
+  yes is for one call *(ticket 68)*. A command typed for the first time asks in a terminal only when it deletes
+  for good ("Quality of life"). It has the day of the run it repeats, for each date word; a
   record with a word and no day asks for the day, as today's would be a guess *(ticket 128)*.
   The console's **Change and run again** *(ticket 127)* always opens that form, filled in, and starts
   nothing by itself *(call)*: it stands beside Re-run and at each of an operation's last runs, with no
@@ -8745,6 +8746,8 @@ criteria come from this text and its mockup.
   only: a reload leaves the page the owner is on *(call, ticket 47)*. A tab is of one level: a step
   into another level is taken in the tab that was last open there, or in a new one, and the key of a
   level goes to that tab as it was left *(ticket 135)*.
+- **A key that can't do its act now says why** *(ticket 99)*: its button is grey, and shows the reason beside
+  it for five seconds, as it does under the mouse. A letter or Del that is meant for what is typed says nothing.
 - **A page that got no answer says why, and one press asks again** *(ticket 99)*: **Try again** (Alt+T)
   asks for all that the page has no answer to, also what a part of the page says itself where the reader
   is, and a level that Global got no count of. It is not there for what the server refused, as it would
@@ -8753,7 +8756,7 @@ criteria come from this text and its mockup.
   `Dispatcher.operations`), with the same defaults, prompts and validation as the CLI. A run
   again and a preset use that form too, filled in *(ticket 68)*. A
   call that deletes, stops or replaces something says so and asks first (the operation's
-  `asks_first`), and each call runs in a session of its own, so a long one holds up nothing
+  `asks_first`; a terminal asks for less, "Quality of life"), and each call runs in a session of its own, so a long one holds up nothing
   *(call, ticket 47)*. An operation of tier S2 asks twice *(owner, ticket 67)*, wherever the console
   starts it: from its form, a preset or a run. The second yes is on another key than the first
   *(call, ticket 101)*.
@@ -11437,6 +11440,32 @@ terminal, `--json` everywhere, shell completion, `@last` / `@last-run`, notebook
   restart ("Sessions");
 - the console: "Console QoL" and the editor's features ("The editor"). The console's forms
   give the same defaults, prompts and hints as the CLI.
+
+**A command that deletes for good asks first *(owner, 2026-12-28, ticket 99)*.** A person who types one at a
+terminal sees what would go (its dry run's answer, or the name it was given), then what is lost (the
+operation's `asks_first`), then `Delete for good? [y/N]`. Only `y` or `yes` is a yes: anything else, an empty
+line and the end of the input are `NOT_CONFIRMED` (exit 4), and nothing ran but the dry run. When the dry
+run finds nothing to delete, nobody is asked.
+- *Which.* The operation says it (`deletes_for_good`), so the command line has no list: `storage.gc`,
+  `docs.gc`, `runtimes.gc`, `runtimes.remove` (its files go to the trash, but which plugins and packages
+  it had goes with its record), `backup.prune`, `backup.delete`, `lookups.remove`, `vault.archive`,
+  `artifacts.views` for `delete`, and `backup.take_secret` when it is given a profile, whose secret it
+  replaces. Without one it replaces none, and a question about nothing teaches a person to answer `y`
+  unread. Not what goes to the trash or is kept, what is made again, what only stops, an edit, what
+  another program does in its own words (`storage.git`), nor a value that says so itself
+  (`--if-exists overwrite`). A test puts each operation that has an `asks_first` in one of these groups.
+- *Who.* Only that person. Never Python, a notebook, a pipe, a job, a child call or the console, which asks
+  by itself. For all of them nothing changed: no refusal, no other exit code. `runs.rerun` and a preset
+  ask as they did, once.
+- *A console that nobody sees* is no terminal: Task Scheduler gives a command one, and a question there
+  would wait for ever. That holds for all that toft asks. `runs.rerun` and `storage.approve_secrets` refuse
+  there (`CONFIRM_REQUIRED`), a missing param is refused, and a large `copy-in` goes on, each as from a
+  pipe.
+- *`--confirm`* says yes beforehand. It is the command line's own, no param: in the help and on Tab of these
+  commands alone. What toft itself tells a person to type leaves it out, so that it asks.
+- *Why not before.* The console asked and a terminal didn't, since a command is typed out where a button is
+  one press. But the net for a slip is the trash, an Undo or an older version, and what these delete has
+  none of the three.
 
 A filter by a tag that nothing has (`--tag`) finds nothing and doesn't warn *(ticket 99)*: history keeps
 no tag, so toft can't tell a mistyped one from one whose last holder is gone. For artifacts Tab offers

@@ -506,6 +506,8 @@ toft storage trash                     # what is in it, oldest first (or: toft s
 toft storage gc --only ID --older-than 0s   # empty that entry alone
 ```
 
+At a terminal `gc` shows what would go and asks before it deletes; `--confirm` leaves the question out.
+
 A scope's artifact is archived while the scope is in the trash, and only its restore makes it active
 again: `toft artifacts set-status ID active` is `ARTIFACT_TRASHED`, with the restore's command as its
 hint. (`storage.whereabouts` tells artifacts where a scope is, by its id.)
@@ -842,8 +844,9 @@ Promote takes a project to personal as text, without its git history. Two parts 
 folder and venv; the words after the task are passed on. toft first runs its own sync,
 `uv sync --python VERSION --project ROOT`, with the version from the project's
 `.python-version` (`3.12` or `3.12.4`; anything else, or no file, is `BAD_PROJECT`), then
-`uv run --no-sync --project ROOT -- COMMAND`. A sync that fails is `SYNC_FAILED`, and no task
-runs.
+`uv run --no-sync --project ROOT -- COMMAND`. While `pyproject.toml`, `uv.lock` and `.python-version`
+are as the venv was made from them, what uv says of that sync isn't shown: the task's own output
+comes first. A sync that fails is `SYNC_FAILED`, shown with uv's last words, and no task runs.
 `lint` (S0), `format` (S1; `--check` is passed to the task) and `test` (S0) run their tasks
 the same way: `toft storage test SCOPE -- -k name`. Every word after `--` goes to the task,
 options too, and toft's own flags work anywhere before it:

@@ -379,6 +379,7 @@ class TakeSecret(BackupHandler):
         "The secret that the OS keyring has for the profile now is replaced, and can't be had "
         "back. Without a profile, only those that have none get the backup's."
     )
+    deletes_for_good = ("profile",)
     params_cls = TakeSecretParams
     safety_tier = "S2"
     history_keys = ("name", "profile")

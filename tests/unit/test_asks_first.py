@@ -227,6 +227,46 @@ NEEDS_NO_QUESTION |= {
     for o in operations()
     if o.module == "toolkit" and o.late
 }
+
+# What asks in the console and doesn't in a terminal, by why: only what deletes for good does there
+# (`deletes_for_good`, the owner's word of 2026-12-28). `runtimes.remove` does, though its files
+# are in the trash: which plugins and packages the runtime had goes with its record, so nothing
+# makes it again as `runtimes.reset` does.
+KEPT = "what it takes away is in the trash, or kept beside, and a command brings it back"
+MADE_AGAIN = "what it deletes is made again, by the call itself or by the next that needs it"
+STOPS = "it only stops something, which can be started again"
+EDIT = "it edits: what is given takes the place of what was there"
+TOOLS = "another program does it, with the words that the person typed for it"
+SAID = "the value itself says so, and a person types it for that"
+NO_QUESTION_IN_A_TERMINAL = {
+    "backup.restore": KEPT,
+    "dataset.annotate": EDIT,
+    "dataset.contract": EDIT,
+    "dataset.drop": KEPT,
+    "docs.delete": KEPT,
+    "docs.library_delete": KEPT,
+    "lookups.set": EDIT,
+    "notebook.stop": STOPS,
+    "notebook.trash": KEPT,
+    "runs.cancel": STOPS,
+    "runtimes.reset": MADE_AGAIN,
+    "storage.command": TOOLS,
+    "storage.git": TOOLS,
+    "storage.project_reset": MADE_AGAIN,
+    "storage.trash": KEPT,
+    "vault.edit": EDIT,
+}
+# the same of a field's value: whatever operation has it, or of one operation's field alone
+NO_QUESTION_FOR = {
+    ("if_exists", "overwrite"): SAID,
+    ("mode", "move"): SAID,
+    ("on_conflict", "replace"): SAID,
+    ("repair", True): SAID,
+    ("without_secrets", True): SAID,
+    ("artifacts.views.action", "save"): EDIT,
+    **{("toolkit.cache.clean", what): MADE_AGAIN
+       for what in ("all", "uv", "python", "wheels", "instantclient")},
+}  # fmt: skip
 HANDLERS = [h for m in MODULES for h in m.handlers]
 SAYS = {o.name for o in operations() if o.asks_first}
 READ_ONLY = {h.name for m in MODULES for h in m.handlers if h.reads_only}
@@ -289,3 +329,34 @@ def test_it_is_a_sentence_and_a_fields_is_said_of_a_value_it_takes(handler):
         assert set(said.get(f.name, ())) <= set(choices)
     if any(f.name == "if_exists" and "overwrite" in (f.choices or ()) for f in fields):
         assert "overwrite" in said["if_exists"]
+
+
+def test_what_asks_first_deletes_for_good_or_is_here_with_why_a_terminal_asks_nothing():
+    """A new operation with an `asks_first` fails here until it says which of the two it is."""
+    ours = [h for h in HANDLERS if opens(h)]
+    asks = {h.name for h in ours if h.asks_first and h.deletes_for_good is None}
+    assert asks == NO_QUESTION_IN_A_TERMINAL.keys()
+    values = {
+        (h.name, f.name, value)
+        for h in ours
+        for f in describe(h.params_cls)
+        for value, _ in f.asks_first
+        if value not in f.deletes_for_good
+    }
+
+    def here(operation: str, field: str, value: object) -> object:
+        own = (f"{operation}.{field}", value)
+        return own if own in NO_QUESTION_FOR else (field, value)
+
+    assert {here(*one) for one in values} == NO_QUESTION_FOR.keys()
+
+
+@pytest.mark.parametrize("handler", [h for h in HANDLERS if opens(h)], ids=lambda h: h.name)
+def test_what_deletes_for_good_says_what_is_lost(handler):
+    fields = describe(handler.params_cls)
+    for f in fields:
+        assert set(f.deletes_for_good) <= {value for value, _ in f.asks_first}
+    if handler.deletes_for_good is not None:
+        assert handler.asks_first
+        if "dry_run" not in {f.name for f in fields}:  # else its report has them: test_deleting
+            assert set(handler.deletes_for_good) <= {f.name for f in fields}

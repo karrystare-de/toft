@@ -2205,6 +2205,7 @@ def _operation_info(handler: type[Handler]) -> OperationInfo:
         needs_terminal=handler.needs_terminal,
         needs_level_alone=handler.needs_level_alone,
         asks_first=handler.asks_first,
+        deletes_for_good=handler.deletes_for_good,
     )
 
 

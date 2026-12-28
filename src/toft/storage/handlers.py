@@ -539,6 +539,7 @@ class Gc(StorageHandler):
 
     name = "storage.gc"
     asks_first = "What has been in the trash longer than older_than is deleted for good."
+    deletes_for_good = ("items",)
     params_cls = GcParams
     history_keys = ("total_bytes", "dry_run")
 

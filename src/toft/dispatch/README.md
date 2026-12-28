@@ -404,6 +404,14 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   whose values does so says it for that value (`asks_first` in its metadata). Every
   operation but a `reads_only` one says it, S0 too, or is listed in
   `tests/unit/test_asks_first.py` with why it needn't.
+- **`deletes_for_good`** says that nothing brings back what the call deletes, so that a command typed at
+  a terminal asks too (`toft.cli.deleting`, with the words of `asks_first`). Its value names the counts
+  and lists of the dry run's report that say what would go (`("items",)`): when all are empty, nobody is
+  asked. Without a dry run it names the params that make the call delete when they are given
+  (`backup.take_secret`: `("profile",)`). `()` is for one that always deletes. A field one of whose
+  values does so names the value (`"deletes_for_good": ("delete",)` in its metadata). An operation with an
+  `asks_first` that doesn't is listed in the same test, with why: its files go to the trash, it only
+  stops something, it is an edit.
 - **`changes_with`** names the params that make an S0 operation change something, as the command
   line has them (`("--repair",)`): its tier says that it reads, so a screen says this too. A test
   (`tests/unit/console/test_tools_screen.py`) finds one that repairs, writes or asks first by a

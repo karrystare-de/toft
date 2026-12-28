@@ -47,7 +47,7 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
   toft lookups get currency
   toft lookups list --tag fx                   # names, tags, sizes; `get` gives a value
   toft lookups search VND                      # a name first, then tags, descriptions, values
-  toft lookups remove codes
+  toft lookups remove codes                    # for good: a terminal asks first
   ```
 
   ```python

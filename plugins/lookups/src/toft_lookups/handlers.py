@@ -293,6 +293,7 @@ class Remove(LookupHandler):
 
     name = "lookups.remove"
     asks_first = "The lookup is deleted, and toft keeps no copy of it."
+    deletes_for_good = ()
     params_cls = NameParams
     safety_tier = "S1"
     history_keys = ("name",)

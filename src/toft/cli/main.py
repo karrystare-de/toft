@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import difflib
+import functools
 import io
 import re
 import signal
@@ -26,8 +27,10 @@ from toft.api import command_groups
 from toft.cli.bash_line import read_line
 from toft.cli.commands import BESIDE, SHORT, TOP_COMMANDS, Beside, meant, short_for, top_command
 from toft.cli.complete import LazyRunner, NameFinder, complete
+from toft.cli.deleting import confirm_help, held_back
 from toft.cli.escaped import ESCAPED, unescaped
 from toft.cli.flags import (
+    CONFIRM,
     GLOBALS,
     HELP,
     JSON,
@@ -66,12 +69,12 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import given_again
 from toft.core.params import FieldInfo, describe, list_type, pairs_type, parse, parse_part
 from toft.core.tenant import toft_home, worked_in
-from toft.core.terminal import is_seen
 from toft.dispatch import (
     OperationInfo,
     Returns,
     cancelled_run,
     failed_result,
+    may_delete,
     moved_hint,
     value_required_error,
 )
@@ -81,6 +84,7 @@ from toft.session import Session, operations
 OWN = "own_"  # ... of a command's own field, given after the operation whose params it takes
 SEEN_AT = "saved_at"  # the field that says which save of a preset was read (`runs.kept`)
 BY_NAME = "named_"  # ... of a word of a kept call, given by its flag
+CONFIRMED = "confirmed"  # argparse dest of --confirm, the command line's own, no param
 PREFIX = "p_"  # argparse dest of a field, so fields never clash with the global flags
 MOST_CHOICES = 40  # an error lists at most so many: with more, only the help does
 REST = "rest_of_operation"  # argparse dest of the words after a `params_of` field's operation
@@ -171,7 +175,7 @@ def _unknown_args(
     where = " ".join(x for x in ("toft", args.command, getattr(args, "op", None)) if x)
     group = command_groups(ops).get(args.command) if args.command else None
     if info is not None:
-        valid = operation_flags(info, describe(info.params_cls))
+        valid = operation_flags(info, describe(info.params_cls), own=True)
     elif group is not None:
         valid = [*(g.spelled for g in globals_of(group.values())), HELP]
     elif (command := top_command(args.command)) is not None:
@@ -408,6 +412,8 @@ def _add_operation(
 ) -> None:
     def fill(op: argparse.ArgumentParser) -> None:
         _fill(op, info)
+        if may_delete(info):
+            op.add_argument(CONFIRM, dest=CONFIRMED, action="store_true", help=confirm_help(info))
         if beside is not None:
             beside.add_arguments(op)
 
@@ -538,10 +544,10 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
         if nested is not None:  # what the call says of its params names their flags too
             names = {f.name for f in fields}
             shown = [*fields, *(f for f in said if f.name not in names)]
-        result = runner.dispatch(info.name, from_cli=True, **raw)
+        result = _call(runner, info, raw, args)
         if ask and finder is not None and (again := asked_after(result, raw, fields, finder)):
-            result = runner.dispatch(info.name, from_cli=True, **again)
-        if ask and isinstance(runner, Session) and is_seen():  # somebody typed it
+            result = _call(runner, info, again, args)
+        if ask and isinstance(runner, Session):  # somebody typed it
             worked_in(toft_home(), runner.context.name)
         if not info.needs_tenant and (ignored := _flags_ignored(args)) is not None:
             result = _with_warning(result, ignored)
@@ -555,6 +561,22 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
             finder.close()
         if runner is not None:
             runner.close()
+
+
+def _call(
+    runner: Runner, info: OperationInfo, given: Mapping[str, Any], args: argparse.Namespace
+) -> ExecutionResult:
+    """The operation's result; of one that deletes for good, once a person at a terminal said yes to
+    what it would delete (`held_back`)."""
+    call = functools.partial(runner.dispatch, info.name, from_cli=True)
+    if may_delete(info) and not getattr(args, CONFIRMED):
+        try:
+            given = runner.meant(info.name, given) if isinstance(runner, Session) else given
+        except HandlerError as exc:
+            return failed_result(info.name, exc)
+        if (instead := held_back(info, given, call)) is not None:
+            return instead
+    return call(**given)
 
 
 @dataclass

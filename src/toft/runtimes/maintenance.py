@@ -256,6 +256,7 @@ class Remove(Removing):
         "The runtime goes to the trash, and its artifact and record with it. No call puts it "
         "back: make it again with toft runtimes create."
     )
+    deletes_for_good = ()
     params_cls = RemoveParams
     safety_tier = "S2"
     history_keys = ("name", "dry_run", "trash_id", "bytes")
@@ -416,6 +417,7 @@ class Gc(GcRules, Removing):
         "The runtimes that are expired, unused or orphaned are removed, and the wheels none "
         "uses. A dry run lists them."
     )
+    deletes_for_good = ("items",)
     params_cls = GcParams
     history_keys = ("dry_run", "removed", "bytes")
     tables = {
