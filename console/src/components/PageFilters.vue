@@ -3,6 +3,7 @@
 // at its `FiltersPlace`. There they are drawn as well while they are closed, so that each keeps its key: that
 // opens them, and goes to it.
 import { computed, nextTick, provide, ref, useTemplateRef, watch } from 'vue'
+import { wentOver } from '../focus'
 import { useKey } from '../keys'
 import { SHOW_FILTERS, usePageRoom } from '../pageroom'
 import KeyButton from './KeyButton.vue'
@@ -15,8 +16,19 @@ const { narrow, place } = usePageRoom()
 const open = ref(false)
 /** Whether it opens to the right: its button stands on the left. */
 const isLeft = ref(false)
-watch(narrow, () => { open.value = false })
-const [button, panel] = [useTemplateRef('button'), useTemplateRef('panel')]
+const [button, panel, column] = [useTemplateRef('button'), useTemplateRef('panel'), useTemplateRef('column')]
+const stopsIn = (box: HTMLElement | null) => [...box?.querySelectorAll<HTMLElement>('input, button, select, a[href]') ?? []]
+/** Where they begin for who comes to them all: at what is picked. */
+const startIn = (box: HTMLElement | null) => box?.querySelector<HTMLElement>('input:checked') ?? stopsIn(box)[0]
+// they are drawn anew at the other place, where the focus goes on: at the button, and in the column at the same one
+watch(narrow, async (is) => {
+  const at = document.activeElement
+  const had = (is ? column : place).value?.contains(at)
+  const which = stopsIn(panel.value).findIndex((one) => one === at)
+  open.value = false
+  await nextTick()
+  if (had) (is ? button.value : stopsIn(column.value)[which] ?? startIn(column.value))?.focus()
+})
 
 async function show(): Promise<void> {
   if (!narrow.value || open.value) return
@@ -34,18 +46,18 @@ function close(): void {
 async function toggle(): Promise<void> {
   if (open.value) return close()
   await show()
-  ;(panel.value?.querySelector<HTMLElement>('input:checked') ?? panel.value?.querySelector<HTMLElement>('input, button'))?.focus()
+  startIn(panel.value)?.focus()
 }
 function left({ relatedTarget: to }: FocusEvent): void {
-  // a dialog, such as the sheet of keys, gives the focus back to it
-  if (to instanceof Element ? place.value?.contains(to) || to.closest('dialog') : !document.hasFocus()) return
+  // the sheet of keys, or the menu, gives the focus back to it
+  if (to instanceof Element ? place.value?.contains(to) || wentOver(to) : !document.hasFocus()) return
   open.value = false
 }
 useKey(() => (open.value ? 'cancel' : undefined), close, { does: () => 'Close the filters', aside: true })
 </script>
 
 <template>
-  <aside v-if="!narrow" aria-label="Filters"><slot /></aside>
+  <aside v-if="!narrow" ref="column" aria-label="Filters"><slot /></aside>
   <Teleport v-else-if="place" :to="place">
     <KeyButton ref="button" act="showFilters" :aria-expanded="open" @press="toggle">
       <ShapeIcon shape="filters" />Filters <span v-if="picked" class="count">{{ picked }} on</span>

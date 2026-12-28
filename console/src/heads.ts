@@ -1,7 +1,7 @@
 // What stays under the header while a list scrolls: the row that has the page's filter, and under it the head
 // of the table. `style.css` places them by three heights, and none is written there by hand: `--over`, what
 // stays over the page itself; `--filters`, that of the row, which goes on in a second line where it has no
-// room; and `--thead`, that of the table's own head, for a row that is walked to (`rows.ts`).
+// room; and `--thead`, that of the table's own head
 //
 // Most tables stand in a box that scrolls sideways (`.scroll`), and a head goes with the nearest box that
 // scrolls at all. A browser that lets a box scroll one way, and only cut off the other, has the head go
@@ -37,13 +37,14 @@ export function underHead(row: Element): void {
   if (table?.tHead) table.style.setProperty('--thead', `${table.tHead.offsetHeight}px`)
 }
 
-/** The row with the filter of the page in `pane` stays, and what is picked in it leads to where the list
- * begins: that is over the edge when its reader had scrolled down. */
+/** The row with the filter of the page in `pane` stays, and as its reader types there they are led to where the
+ * list begins: that is over the edge when they had scrolled down. What is picked is a step of the router, which
+ * begins the page again by itself. */
 export function useHeads(pane: () => HTMLElement | null | undefined): void {
   let row: HTMLElement | null = null
+  let field: HTMLElement | null = null
   const sized = new ResizeObserver(() => { row?.parentElement?.style.setProperty('--filters', `${Math.floor(row.getBoundingClientRect().height)}px`) })
-  async function toStart({ type, target }: Event): Promise<void> {
-    if (type === 'click' && !(target instanceof Element && target.closest('button'))) return
+  async function toStart(): Promise<void> {
     await nextTick()
     const list = row?.nextElementSibling
     if (!row || !list) return
@@ -53,25 +54,28 @@ export function useHeads(pane: () => HTMLElement | null | undefined): void {
     const scroller = box && /auto|scroll/.test(getComputedStyle(box).overflowY) ? box : document.scrollingElement
     scroller?.scrollBy({ top: by })
   }
-  const picked = (event: Event) => void toStart(event)
-  let boxes: Element[] = [] // the row, and the filters beside the list, which stay as it does
-  function hear(how: 'addEventListener' | 'removeEventListener'): void {
-    for (const box of boxes) for (const kind of ['input', 'change', 'click']) box[how](kind, picked)
-  }
+  const typed = () => void toStart()
   function letGo(): void {
     sized.disconnect()
-    hear('removeEventListener')
-    boxes = []
-    row = null
+    field?.removeEventListener('input', typed)
+    row = field = null
   }
-  watch(() => filterIn(pane()), (field) => {
+  watch(() => filterIn(pane()), (now) => {
     letGo()
-    row = field?.closest<HTMLElement>('.row:not(:has(h1))') ?? null // a page's own head goes up with it
-    if (!row) return
+    row = now?.closest<HTMLElement>('.row:not(:has(h1))') ?? null // a page's own head goes up with it
+    if (!now || !row) return
     row.dataset.filters = ''
     sized.observe(row)
-    boxes = [row, ...row.closest('.with-aside')?.querySelectorAll(':scope > aside[aria-label=Filters]') ?? []]
-    hear('addEventListener')
+    field = now
+    field.addEventListener('input', typed)
   }, { flush: 'post', immediate: true })
-  onBeforeUnmount(letGo)
+  // the browser scrolls to what Tab goes to before the page hears that it has the focus
+  function aboutToTab({ key }: KeyboardEvent): void {
+    if (key === 'Tab') for (const table of pane()?.querySelectorAll('table') ?? []) underHead(table)
+  }
+  document.addEventListener('keydown', aboutToTab, true)
+  onBeforeUnmount(() => {
+    letGo()
+    document.removeEventListener('keydown', aboutToTab, true)
+  })
 }

@@ -47,6 +47,16 @@ it('changes no letter of a text that is read-only, whatever key is pressed', () 
   }
 }, 20_000) // each of 100 keys has an editor of its own
 
+it('has the line of its cursor stop under what stays over the page, unless it scrolls by itself', () => {
+  const view = opened('one\ntwo\n')
+  const margins = () => view.state.facet(EditorView.scrollMargins).map((of) => of(view)).filter(Boolean)
+  view.dom.style.setProperty('--over', '55px') // happy-dom hands none down into a shadow tree
+  expect(margins()).toEqual([{ top: 65 }])
+  vi.spyOn(view.scrollDOM, 'scrollHeight', 'get').mockReturnValue(900)
+  vi.spyOn(view.scrollDOM, 'clientHeight', 'get').mockReturnValue(300)
+  expect(margins()).toEqual([])
+})
+
 it('opens at its cursor without scrolling further than it must, so that the head of its page stays in sight', () => {
   const asked = vi.spyOn(EditorView, 'scrollIntoView')
   try {

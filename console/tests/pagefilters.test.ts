@@ -2,6 +2,7 @@
 // wide it is is made up here; that they fit was looked at in Edge.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { REAL } from './answers'
 import { type Answers, close, counts, later, open, row, type ShownPage } from './page'
 import { giveRoom } from './width'
 
@@ -19,6 +20,27 @@ async function narrow(address = '/l/acme/runs', answers = ANSWERS): Promise<Show
   return open(address, answers)
 }
 
+const COLUMN = 'main aside[aria-label=Filters]'
+/** The page with so much room, and what gives it another width. */
+async function resizable(width: number): Promise<[page: ShownPage, sized: (width: number) => void]> {
+  const told: (() => void)[] = []
+  const own = globalThis.ResizeObserver
+  vi.stubGlobal('ResizeObserver', class {
+    readonly tell: () => void
+    constructor(tell: () => void) { this.tell = tell }
+    observe(box: Element): void { if (box.matches('main')) told.push(() => { this.tell() }) }
+    disconnect(): void { return undefined }
+    unobserve(): void { return undefined }
+  })
+  giveRoom(width)
+  const page = await open('/l/acme/runs', ANSWERS)
+  vi.stubGlobal('ResizeObserver', own)
+  return [page, (now) => {
+    giveRoom(now)
+    told.forEach((tell) => { tell() })
+  }]
+}
+
 describe('the filters of a page', () => {
   it('stand beside its list while it has 1,000 px, and else behind one button beside its field', async () => {
     giveRoom(1000)
@@ -34,24 +56,46 @@ describe('the filters of a page', () => {
     expect([said(button(page)), button(page).getAttribute('aria-expanded'), isOpen(page)]).toEqual(['Filters AltF', 'false', false])
   })
   it('go behind it a frame after the page was measured: at once is a fault of the page to a browser', async () => {
-    const told: (() => void)[] = []
-    const own = globalThis.ResizeObserver
-    vi.stubGlobal('ResizeObserver', class {
-      readonly tell: () => void
-      constructor(tell: () => void) { this.tell = tell }
-      observe(box: Element): void { if (box.matches('main')) told.push(() => { this.tell() }) }
-      disconnect(): void { return undefined }
-      unobserve(): void { return undefined }
-    })
-    giveRoom(1000)
-    const page = await open('/l/acme/runs', ANSWERS)
-    vi.stubGlobal('ResizeObserver', own)
-    giveRoom(999)
-    told.forEach((tell) => { tell() })
+    const [page, sized] = await resizable(1000)
+    sized(999)
     await nextTick()
-    expect(page.all('main aside[aria-label=Filters]')).toHaveLength(1)
+    expect(page.all(COLUMN)).toHaveLength(1)
     await later(20)
-    expect([page.all('main aside[aria-label=Filters]').length, isOpen(page)]).toEqual([0, false])
+    expect([page.all(COLUMN).length, isOpen(page)]).toEqual([0, false])
+  })
+  it('give the focus on as they go behind it, and back to the same one in the column', async () => {
+    const [page, sized] = await resizable(1000)
+    page.the(`${COLUMN} label`, 'failed').querySelector('input')?.focus()
+    sized(999)
+    await later(20)
+    expect([isOpen(page), document.activeElement]).toEqual([false, button(page)])
+    await page.press('Alt+F')
+    await page.press('Alt+L') // at one further down
+    const [had, name] = [document.activeElement as HTMLInputElement, () => document.activeElement?.closest('[role=radiogroup]')?.getAttribute('aria-label')]
+    expect([had.closest('.filters-panel') === panel(page), name()]).toEqual([true, 'Module'])
+    sized(1000)
+    await later(20)
+    expect([page.the(COLUMN, '').contains(document.activeElement), name(), (document.activeElement as HTMLInputElement).value]).toEqual([true, 'Module', had.value])
+    sized(999)
+    await later(20)
+    expect([isOpen(page), document.activeElement]).toEqual([false, button(page)]) // it does not open by itself
+    sized(1000)
+    await later(20)
+    expect([page.the(COLUMN, '').contains(document.activeElement), name()]).toEqual([true, 'Status'])
+    page.the('main', '').focus()
+    sized(999)
+    await later(20)
+    expect(document.activeElement).toBe(page.the('main', ''))
+  })
+  it('stay open under the sheet of keys, which gives the focus back to them', async () => {
+    const page = await narrow()
+    await page.click(button(page))
+    const had = document.activeElement
+    await page.press('F1')
+    expect(page.the('dialog', '').contains(document.activeElement)).toBe(true)
+    await page.press('Escape')
+    await later(20)
+    expect([isOpen(page), document.activeElement === had]).toEqual([true, true])
   })
   it('open on it, or on its key, at what is picked, with the dates among them', async () => {
     const page = await narrow('/l/acme/runs?status=failed&started=7d')
@@ -78,6 +122,12 @@ describe('the filters of a page', () => {
     expect([isOpen(page), document.activeElement?.closest('[role=radiogroup]')?.getAttribute('aria-label')]).toEqual([true, 'Module'])
     await page.press('Alt+W')
     expect(document.activeElement?.closest('[role=radiogroup]')?.getAttribute('aria-label')).toBe('Started')
+  })
+  it('open at boxes to tick on their key, too', async () => {
+    const page = await narrow('/l/acme/graph', { '/api/levels/acme/graph': REAL.graph.level })
+    expect(isOpen(page)).toBe(false)
+    await page.press('Alt+K', document.body)
+    expect([isOpen(page), document.activeElement?.closest('[role=group]')?.getAttribute('aria-label')]).toEqual([true, 'Kind'])
   })
   it('close as the focus goes elsewhere, and not at a press between two of them', async () => {
     const page = await narrow()

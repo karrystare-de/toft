@@ -44,6 +44,7 @@ import TopBar from './shell/TopBar.vue'
 import { beside, current, forgetTabs, nameTab, openTab } from './tabs'
 import { visible } from './text'
 import { followClock } from './time'
+import { useTips } from './tips'
 import { title } from './title'
 import { showIcon } from './tones'
 import { present } from './visits'
@@ -58,6 +59,7 @@ const help = useTemplateRef('help')
 provide(LEFT, new Map())
 guardDrops()
 useOneLines()
+useTips()
 useKeeping()
 const inGlobal = computed(() => route.path.startsWith('/global'))
 /** The level this page is in; null in Global. */
@@ -218,7 +220,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
 </script>
 
 <template>
-  <a class="skip" href="#main" @click.prevent="(sideShows ? side : main)?.focus()">Skip to the page</a>
+  <a class="skip" href="#main" :inert="drawer || undefined" @click.prevent="(sideShows ? side : main)?.focus()">Skip to the page</a>
   <SideNav v-if="!folded && !narrow" :level="level" />
   <MenuDrawer v-else-if="drawer" :level="level" :page="() => main" />
   <div class="beside" :inert="drawer || undefined">

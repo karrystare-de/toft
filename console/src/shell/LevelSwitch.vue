@@ -2,7 +2,7 @@
 // The levels to go to: in a row while the header has the room for it, else as one button with a list. The row
 // is laid out in any case, out of sight and reach while it is the one button: it says how wide it would be,
 // and its levels have their keys.
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import KeyButton from '../components/KeyButton.vue'
 import LevelSquare from '../components/LevelSquare.vue'
 import PopList from '../components/PopList.vue'
@@ -28,15 +28,27 @@ const REST = 720 // px, for the other buttons, a field that says what it is, and
 const LEAST = 1010 // px of a header that has a row at all
 const row = useTemplateRef('row')
 const needs = ref(0)
-watch([inRow, archived, () => props.width], () => { needs.value = row.value?.scrollWidth ?? 0 }, { flush: 'post', immediate: true })
+/** From its first level to its last: the row itself is as wide as the header while it is out of sight. */
+function lengthOf(box: HTMLElement): number {
+  const [first, last] = [box.firstElementChild, box.lastElementChild].map((one) => one?.getBoundingClientRect())
+  return first && last ? last.right - first.left : 0
+}
+watch([inRow, archived, () => props.width], () => { needs.value = row.value ? lengthOf(row.value) : 0 }, { flush: 'post', immediate: true })
 const isOne = computed(() => narrow.value || props.width <= LEAST || needs.value + REST > props.width)
 
 /** The level one is in; null in Global, and undefined for one that there is none of. */
 const here = computed(() => (props.level === null ? null : levelNamed(props.level)))
 const name = computed(() => (props.level === null ? 'Global' : visible(labelOf(props.level))))
 const open = ref(false)
-watch(isOne, () => { open.value = false })
 const button = useTemplateRef('button')
+const single = useTemplateRef('single')
+// what takes the place of the other has its focus
+watch(isOne, async (is) => {
+  const had = (is ? row : single).value?.contains(document.activeElement)
+  open.value = false
+  await nextTick()
+  if (had) (is ? button.value : row.value?.querySelector<HTMLElement>('[aria-current=true]') ?? row.value?.querySelector('button'))?.focus({ preventScroll: true })
+})
 function close(back: boolean): void {
   open.value = false
   if (back) button.value?.focus()
@@ -55,7 +67,7 @@ function go(level: string | null): void {
     <ArchivedLevels v-if="archived.length" :levels="archived" :current="level" @go="(to) => emit('go', to)" />
     <LevelButton :of="null" in-row :current="level === null" @go="(to) => emit('go', to)" />
   </div>
-  <div v-if="isOne" class="pop">
+  <div v-if="isOne" ref="single" class="pop">
     <KeyButton ref="button" alike class="one-level" :class="toneOf(here)" :label="`Level: ${name}`" :aria-expanded="open" @press="open = !open">
       <LevelSquare v-if="here !== undefined" :of="here" /><span class="level-name">{{ name }}</span>
       <span v-if="here && isArchived(here)" class="muted">{{ visible(here.status) }}</span><span aria-hidden="true">▾</span>

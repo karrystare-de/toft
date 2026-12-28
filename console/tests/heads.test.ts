@@ -3,7 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import css from '../src/style.css?raw'
 import { markHeads } from '../src/heads'
-import { type Asked, close, counts, later, open, row, type ShownPage } from './page'
+import { close, counts, later, open, row, type ShownPage } from './page'
+import { giveRoom } from './width'
 
 const ANSWERS = { '/api/levels/acme/runs': { runs: ['A', 'B', 'C'].map((id) => row(id)), more: false }, '/api/levels/acme/runs/counts': counts(3) }
 const filters = (page: ShownPage) => page.the('main [data-filters]', '')
@@ -48,9 +49,8 @@ describe('the row with the filter of a page', () => {
     expect(page.the('input[type=search]', 'Light up by name').closest('.row')).not.toBeNull()
     expect(page.all('[data-filters]')).toEqual([])
   })
-  it('leads to where the list begins once something is picked in it or beside it, and not when it only gets the focus', async () => {
-    const asked: string[] = []
-    const page = await open('/l/acme/runs', { ...ANSWERS, '/api/levels/acme/runs': ({ query }: Asked) => { asked.push(query.find ?? query.status ?? ''); return ANSWERS['/api/levels/acme/runs'] } })
+  it('leads to where the list begins as its reader types, and not when it only gets the focus', async () => {
+    const page = await open('/l/acme/runs', ANSWERS)
     const by = vi.spyOn(document.scrollingElement as Element, 'scrollBy').mockImplementation(() => undefined)
     places = [['[data-filters]', 55, 48], ['[data-filters] + *', -400, 5000]]
     const field = page.the('input[type=search]', 'Filter runs') as HTMLInputElement
@@ -61,16 +61,39 @@ describe('the row with the filter of a page', () => {
     field.dispatchEvent(new Event('input', { bubbles: true }))
     await later(5)
     expect(by.mock.calls).toEqual([[{ top: -503 }]])
-    page.all('main aside input')[0]?.dispatchEvent(new Event('change', { bubbles: true }))
-    await later(5)
-    expect(by).toHaveBeenCalledTimes(2)
     places = [['[data-filters]', 300, 48], ['[data-filters] + *', 360, 5000]] // it is in sight
     field.dispatchEvent(new Event('input', { bubbles: true }))
     await later(5)
-    expect(by).toHaveBeenCalledTimes(2)
+    expect(by).toHaveBeenCalledTimes(1)
+  })
+  it('leaves the page where it is at a press only to look, or to tick, and what is picked begins it again', async () => {
+    giveRoom(999)
+    const page = await open('/l/acme/artifacts', ANSWERS)
+    const [by, to] = [vi.spyOn(document.scrollingElement as Element, 'scrollBy').mockImplementation(() => undefined), vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)]
+    places = [['[data-filters]', 55, 48], ['[data-filters] + *', -400, 5000]]
+    await page.click(page.button('Columns'))
+    await page.click(page.the('main button[aria-expanded]', 'Filters'))
+    const box = filters(page).appendChild(document.createElement('input')) // as Select all is in the inbox
+    box.type = 'checkbox'
+    await page.click(box)
+    await later(20)
+    expect([by.mock.calls, to.mock.calls]).toEqual([[], []])
+    await page.click(page.all('.filters-panel input:not(:checked)')[0] as HTMLElement)
+    await later(20)
+    expect(location.search).not.toBe('')
+    expect([by.mock.calls, to.mock.calls]).toEqual([[], [[{ top: 0 }]]])
   })
 })
 
+it('what Tab goes to stops under the head of its table, though no row was walked to', async () => {
+  const page = await open('/l/acme/runs', ANSWERS)
+  places = [['thead', 100, 31]]
+  await page.press('Shift+Tab', page.the('main', ''))
+  expect(ofTable(page)).toBe('31px')
+  places = [['thead', 100, 48]]
+  await page.press('Tab')
+  expect(ofTable(page)).toBe('48px')
+})
 it('a row that is walked to stops under the head of its table, as high as that is', async () => {
   const page = await open('/l/acme/runs', ANSWERS)
   places = [['thead', 100, 31]]

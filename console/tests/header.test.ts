@@ -28,7 +28,12 @@ beforeEach(() => {
     unobserve(): void { return undefined }
   })
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: Element) { return this.matches('header') ? wide : 0 })
-  vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) { return this.matches('header .segments') ? needs : 0 })
+  // out of sight the row is as wide as the header, and never says that it needs less
+  vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) { return this.matches('header .segments') ? Math.max(needs, this.matches('.unseen') ? wide : 0) : 0 })
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    if (!this.matches('header > .segments > *')) return new DOMRect()
+    return this.nextElementSibling ? new DOMRect(0, 0, 10, 26) : new DOMRect(needs - 10, 0, 10, 26)
+  })
 })
 afterEach(() => { resized = () => {}; close(); vi.restoreAllMocks() })
 async function sized(width: number, row = needs): Promise<void> {
@@ -50,6 +55,33 @@ describe('the level switcher', () => {
     expect(one(page)).toEqual([])
     await sized(1000, 200) // with a menu beside it: the board has no row under that
     expect(one(page)).toHaveLength(1)
+  })
+  it('is a row again once there is the room, after it was one button', async () => {
+    const page = await open('/l/acme/runs', ANSWERS)
+    for (const [width, has] of [[1440, 0], [860, 1], [1440, 0], [1040, 1], [1100, 0]] as const) {
+      await sized(width, 322)
+      expect(one(page).length, String(width)).toBe(has)
+    }
+  })
+  it('keeps the focus as the row becomes one button, open or closed, and as that becomes the row', async () => {
+    const page = await open('/l/acme/runs', ANSWERS)
+    await sized(1440, 322)
+    const at = page.the('header .segments button', 'borealis')
+    at.focus()
+    await sized(860)
+    expect(document.activeElement).toBe(one(page)[0])
+    await sized(1440)
+    expect(document.activeElement).toBe(page.the('header .segments button', 'acme')) // the one that the button said
+    await sized(860)
+    await page.click(one(page)[0] as HTMLElement)
+    expect(page.the('header .pop-list', '').contains(document.activeElement)).toBe(true)
+    await sized(1440)
+    expect(page.all('header .pop-list')).toEqual([])
+    expect(document.activeElement).toBe(page.the('header .segments button', 'acme'))
+    page.the('main', '').focus()
+    await sized(860)
+    expect(document.activeElement).toBe(page.the('main', ''))
+    expect(page.all('header .pop-list')).toEqual([]) // it does not open by itself
   })
   it('changes a frame after the header is measured: at once is a fault of the page to a browser', async () => {
     const page = await open('/l/acme/runs', ANSWERS)

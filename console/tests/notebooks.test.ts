@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { show } from '../src/screens/notebooks/frames'
 import { REAL } from './answers'
 import { type Answers, close, later, open, refused, settled, type ShownPage, START } from './page'
+import { widen } from './width'
 
 afterEach(close)
 const at = (level = 'acme') => `/api/levels/${level}`
@@ -70,6 +71,17 @@ const confirm = async (page: ShownPage, keys = 'Enter') => {
   await later(500) // the question takes no key before
   await page.press(keys, page.the('[role=alertdialog]', ''))
 }
+
+it('is out of reach under the menu, where that is a drawer: it lies over the page, and is no part of it', async () => {
+  widen(800)
+  const page = await go()
+  const within = () => frames(page)[0]?.closest('[inert]') !== null
+  expect([frames(page).length, within()]).toEqual([1, false])
+  await page.press('Ctrl+\\')
+  expect([page.all('[role=dialog]').length, within()]).toEqual([1, true])
+  await page.press('Escape')
+  expect(within()).toBe(false)
+})
 
 // -- a notebook that a page has made ----------------------------------------------------------------
 

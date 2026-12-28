@@ -53,11 +53,14 @@ export function give(to: HTMLElement): void {
   given = new WeakRef(to)
   to.focus({ preventScroll: true })
 }
-/** What opened something over the page (`before`) has the focus again as that closes, else what `beside`
- * gives it to. When nothing had it, or both are gone, the page has it: a moment later, as it is for whoever
+/** Whether the focus that goes to `to` went over the page, to a dialog or the menu: what stood open in the
+ * page stays so, as it gets the focus back. */
+export const wentOver = (to: Element): boolean => !!to.closest('dialog, [role=dialog]')
+/** What opened something over the page (`before`) has the focus again as that closes, where it is: nothing
+ * scrolls for it. Else what `beside` gives it to has it. When nothing had it, or both are gone, the page has it: a moment later, as it is for whoever
  * took them away to know better. */
 export function giveBack(before: Element | null, beside?: () => void): void {
-  if (before instanceof HTMLElement && before.isConnected) before.focus()
+  if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true })
   else beside?.()
   void nextTick().then(nextTick).then(() => {
     const page = document.querySelector<HTMLElement>('main')

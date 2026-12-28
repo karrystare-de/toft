@@ -79,6 +79,60 @@ it('nothing makes the page wider than the window: no long name in the header, no
   expect(css).toMatch(/\n\.empty \{[^}]*overflow-wrap: anywhere;/)
 })
 
+it('a word of 300 letters goes on in the next line of a row, and widens no page', () => {
+  // seen in Edge: a lake's purpose, a file that a document uses, and the crumbs of a subtask did
+  expect(css).toMatch(/\n:where\(\.row, \.crumbs\) > \* \{ overflow-wrap: anywhere; \}/)
+})
+
+/** Every rule: its selectors, what it says, and the room it is for. */
+const RULES = (() => {
+  const all: { when: string; selector: string; body: string }[] = []
+  let when = ''
+  for (const [, start, selector = '', body = ''] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?:\n(?=\S))?(?:\s*(@[^{}]+)\{|([^{}@]+)\{([^{}]*)\}|\s*\})/g)) {
+    if (start) when = start.trim()
+    else if (selector) all.push({ when, selector: selector.trim(), body })
+    else when = ''
+  }
+  return all
+})()
+
+it('only what stands in a box that scrolls by itself forgets the header: all else would stop under it', () => {
+  const forgets = RULES.filter(({ body }) => /--over: 0px/.test(body))
+  const boxes = forgets.flatMap(({ when, selector }) => (/^:where\(main, \.beside-page\) :is\((.*)\) > \*$/.exec(selector)?.[1]?.split(', ') ?? [selector.replace(/ > \*$/, '')]).map((box) => ({ when, box })))
+  expect(boxes.length).toBeGreaterThan(8)
+  expect(forgets.filter(({ selector }) => !selector.endsWith(' > *'))).toEqual([]) // Tab may go to the box itself, which scrolls with the page
+  for (const { when, box } of boxes.filter((one) => one.box !== 'dialog')) {
+    const its = RULES.filter((rule) => rule.selector === box && (!rule.when || rule.when === when) && /overflow(-y)?: auto/.test(rule.body))
+    expect(its.length, `${box} ${when}`).toBeGreaterThan(0)
+  }
+  expect(boxes.filter(({ box, when }) => /^aside/.test(box) && !when)).toEqual([]) // beside a wide list only its filters do
+})
+it('what Tab goes to stops clear of the header, the filter and the head of its table, by no number of a page’s own', () => {
+  const [tab] = RULES.filter(({ selector }) => selector.startsWith(':where(main, .beside-page) :where(a[href], button, input'))
+  expect(tab?.body).toContain('scroll-margin-top: calc(var(--over) + var(--filters, 0px) + var(--thead, 0px) + 10px);')
+  const own = RULES.filter(({ selector, body }) => /scroll-margin(-top)?: (?!0|inherit)/.test(body) && !body.includes('var(--over') && !selector.endsWith('.filters-panel'))
+  expect(own.map(({ selector }) => selector)).toEqual([])
+})
+it('no head of a table is seen through, as it stays over the rows', () => {
+  const through = RULES.filter(({ selector, body }) => /\bthead\b|\bth\b/.test(selector) && !/tbody|\.printed/.test(selector) && /background: (none|transparent)/.test(body))
+  expect(through.map(({ selector }) => selector)).toEqual([])
+})
+it('the filters beside a list stay as it scrolls, and scroll by themselves where the window is lower', () => {
+  const [its] = RULES.filter(({ selector, body }) => selector === 'aside[aria-label=Filters]' && body.includes('position'))
+  expect([its?.when, its?.body]).toEqual(['@container (min-width: 761px)', expect.stringMatching(/position: sticky; top: calc\(var\(--over\) \+ 12px\); max-height: calc\(var\(--room\) - 24px\); overflow-y: auto;/)])
+})
+it('of two pages in a narrow window the one under the other is not seen', () => {
+  expect(RULES.find(({ selector }) => selector === '.panes > .beside-page[inert]')).toEqual({ when: '@media (max-width: 999.98px)', selector: '.panes > .beside-page[inert]', body: ' visibility: hidden; ' })
+  expect(RULES.find(({ selector }) => selector === '.panes > .beside-page')?.body).toMatch(/margin-left: -100%; z-index: 14;/) // over the other, where that shows
+})
+it('a list in the header is as high as the window has room for, and scrolls; the tip of its button is gone', () => {
+  expect(RULES.find(({ selector }) => selector === 'header .pop-list')?.body).toMatch(/max-height: calc\(100vh - var\(--header, 53px\) - 4px\); overflow-y: auto;/)
+  const [shows, hides] = ['.button:hover .tip, .button:focus-visible .tip', '.button[aria-expanded=true]:has(+ .pop-list) > .tip'].map((one) => RULES.findIndex(({ selector }) => selector === one))
+  expect(shows).toBeGreaterThan(0)
+  expect(hides).toBeGreaterThan(shows as number)
+  expect(RULES[hides as number]?.body).toContain('display: none;')
+})
+
 it('the menu stays while the page scrolls, as high as the window, and no list of links that a page has does', () => {
   expect(css).toMatch(/\n\.side-menu \{ position: sticky; top: 0;[^}]*height: 100vh;/)
   for (const [, body = ''] of css.matchAll(/\nnav\b[^{]*\{([^}]*)\}/g)) expect(body).not.toMatch(/position|height/)

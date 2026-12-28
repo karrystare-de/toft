@@ -1,8 +1,10 @@
 // The menu in a window of any width: beside the page, folded, or over it as a drawer. How wide and how high
 // things are was looked at in Edge: nothing is laid out here.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { focusedNow } from '../src/keys'
+import { REAL } from './answers'
 import { close, focused, later, level, open, row, settled, type ShownPage, START } from './page'
-import { widen } from './width'
+import { giveRoom, widen } from './width'
 
 const EVERYWHERE = '/personal/screens/everywhere'
 const RUNS = { '/api/levels/acme/runs': { runs: [row('A'), row('B')], more: false } }
@@ -39,6 +41,56 @@ describe('the menu in a narrow window', () => {
     expect(document.activeElement).toBe(field)
     expect(at()).toBe('/l/acme/runs')
   })
+  it.each(['Esc', 'the key', 'a press beside it', 'a window that gets wide'])('closed by %s over a text, leaves its reader in the text', async (by) => {
+    const page = await open('/l/acme/scratch', { '/api/levels/acme/scratch': { profiles: REAL.scratch.page.profiles, left_s: null } })
+    const text = await vi.waitUntil(() => page.all('main *').map((box) => box.shadowRoot?.querySelector<HTMLElement>('.cm-content')).find(Boolean)) as HTMLElement
+    text.focus()
+    await page.press('Ctrl+\\', text)
+    expect([menu(page), page.the('nav', '').contains(document.activeElement)]).toEqual([1, true])
+    if (by === 'Esc') await page.press('Escape')
+    else if (by === 'the key') await page.press('Ctrl+\\')
+    else if (by === 'a press beside it') await page.click(page.the('[role=dialog]', 'Menu'))
+    else widen(1400)
+    await settled()
+    expect(page.all('[role=dialog]')).toEqual([])
+    expect(focusedNow()).toBe(text)
+  })
+  it('moves nothing as it closes: what gets the focus back is where it was', async () => {
+    const page = await open('/l/acme/runs', RUNS)
+    page.the('main', '').focus()
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    await page.press('Ctrl+\\')
+    focus.mockClear()
+    await page.press('Escape')
+    await settled()
+    expect(document.activeElement).toBe(page.the('main', ''))
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]])
+    focus.mockRestore()
+  })
+  it.each([['the filters', 'Alt+F', '.filters-panel'], ['the levels', '', 'header .pop-list']])('leaves %s open under it, with the focus where it was in them', async (_what, key, list) => {
+    giveRoom(700)
+    const page = await open('/l/acme/runs', RUNS)
+    if (key) await page.press(key, document.body)
+    else await page.click(page.the('.one-level', ''))
+    const had = document.activeElement
+    expect(page.the(list, '').contains(had)).toBe(true)
+    await page.press('Ctrl+\\')
+    expect(document.activeElement).toBe(page.the('nav a', 'Runs and jobs'))
+    await page.press('Escape')
+    await settled()
+    expect(document.activeElement).toBe(had)
+    expect((had as HTMLElement).checkVisibility()).toBe(true)
+    await page.press('Escape')
+    expect(document.activeElement).toBe(page.the(key ? 'main button[aria-expanded]' : '.one-level', ''))
+  })
+  it('has the link that skips the menu out of reach too, as it leads under it', async () => {
+    const page = await open('/l/acme/runs', RUNS)
+    expect(page.link('Skip to the page').inert).toBe(false)
+    await page.press('Ctrl+\\')
+    expect(page.link('Skip to the page').inert).toBe(true)
+    await page.press('Escape')
+    expect(page.link('Skip to the page').inert).toBe(false)
+  })
   it('closes as a page opens, by a click, a letter and a level’s key, and the page has the focus', async () => {
     const page = await open('/l/acme/runs', RUNS)
     for (const [go, to] of [
@@ -59,10 +111,14 @@ describe('the menu in a narrow window', () => {
     const page = await open('/l/acme/runs', RUNS)
     await page.press('Ctrl+\\')
     const link = page.link('Runs and jobs')
-    link.addEventListener('click', (event) => event.preventDefault(), { once: true }) // as the browser goes elsewhere with it
+    let isTheirs = false
+    window.addEventListener('click', (event) => { // the last to hear it: the browser goes elsewhere with it then
+      isTheirs = !event.defaultPrevented
+      event.preventDefault()
+    }, { once: true })
     link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }))
     await later(1000) // a click right after another is none
-    expect(menu(page)).toBe(1)
+    expect([isTheirs, menu(page)]).toEqual([true, 1])
     await page.click(link)
     expect(menu(page)).toBe(0)
     expect(document.activeElement).toBe(page.the('main', ''))

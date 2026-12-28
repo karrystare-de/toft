@@ -107,6 +107,17 @@ describe('walking', () => {
     document.activeElement?.dispatchEvent(event)
     expect(event.defaultPrevented).toBe(true) // the page does not scroll away from it
   })
+  it('goes a screen on by what shows under the head of the table, also at the first key', async () => {
+    const { page } = await inRows('ZYXWVUTSRQPONMLKJIHGFEDCBA')
+    window.innerHeight = 500
+    page.all('[data-row]').forEach((one, at) => { one.getBoundingClientRect = () => new DOMRect(0, 300 + at * 100, 900, 100) })
+    vi.spyOn(page.the('main thead', '') as HTMLElement, 'offsetHeight', 'get').mockReturnValue(150)
+    const own = window.getComputedStyle.bind(window)
+    vi.stubGlobal('getComputedStyle', (one: Element) => (one.matches('[data-row]') // as `style.css` has it for a row
+      ? { scrollMarginTop: one.closest('table')?.style.getPropertyValue('--thead') || '0px', scrollMarginBottom: '0px' } : own(one)))
+    page.all<HTMLElement>('[data-row] a.strong')[0]?.focus()
+    expect(await went(page, 'PageDown')).toBe('X') // two more, not four
+  })
   it('goes over a row that does not show', async () => {
     const { page } = await inRows('CBA')
     Object.assign(page.the('[data-row=B]', ''), { checkVisibility: () => false })
