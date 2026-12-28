@@ -1,6 +1,7 @@
 // The filters of a page that has no room for a column of them: behind one button (`PageFilters.vue`). How
 // wide it is is made up here; that they fit was looked at in Edge.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { type Answers, close, counts, later, open, row, type ShownPage } from './page'
 import { giveRoom } from './width'
 
@@ -31,6 +32,26 @@ describe('the filters of a page', () => {
     expect(page.all('main aside[aria-label=Filters]')).toEqual([])
     expect(button(page).closest('.row')?.contains(page.the('input[type=search]', 'Filter runs'))).toBe(true)
     expect([said(button(page)), button(page).getAttribute('aria-expanded'), isOpen(page)]).toEqual(['Filters AltF', 'false', false])
+  })
+  it('go behind it a frame after the page was measured: at once is a fault of the page to a browser', async () => {
+    const told: (() => void)[] = []
+    const own = globalThis.ResizeObserver
+    vi.stubGlobal('ResizeObserver', class {
+      readonly tell: () => void
+      constructor(tell: () => void) { this.tell = tell }
+      observe(box: Element): void { if (box.matches('main')) told.push(() => { this.tell() }) }
+      disconnect(): void { return undefined }
+      unobserve(): void { return undefined }
+    })
+    giveRoom(1000)
+    const page = await open('/l/acme/runs', ANSWERS)
+    vi.stubGlobal('ResizeObserver', own)
+    giveRoom(999)
+    told.forEach((tell) => { tell() })
+    await nextTick()
+    expect(page.all('main aside[aria-label=Filters]')).toHaveLength(1)
+    await later(20)
+    expect([page.all('main aside[aria-label=Filters]').length, isOpen(page)]).toEqual([0, false])
   })
   it('open on it, or on its key, at what is picked, with the dates among them', async () => {
     const page = await narrow('/l/acme/runs?status=failed&started=7d')

@@ -1,6 +1,7 @@
 // The header in one line, whatever is in it and however narrow it is. The sizes here are made up: what they
 // are in a browser was looked at in Edge.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { close, counts, focused, later, level, open, type ShownPage, START } from './page'
 import { widen } from './width'
 
@@ -48,6 +49,16 @@ describe('the level switcher', () => {
     await sized(1240)
     expect(one(page)).toEqual([])
     await sized(1000, 200) // with a menu beside it: the board has no row under that
+    expect(one(page)).toHaveLength(1)
+  })
+  it('changes a frame after the header is measured: at once is a fault of the page to a browser', async () => {
+    const page = await open('/l/acme/runs', ANSWERS)
+    await sized(1400, 500)
+    wide = 1200
+    resized()
+    await nextTick()
+    expect(one(page)).toEqual([])
+    await later(20)
     expect(one(page)).toHaveLength(1)
   })
   it('is one button in a narrow window, whatever fits', async () => {

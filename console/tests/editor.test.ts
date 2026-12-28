@@ -47,6 +47,22 @@ it('changes no letter of a text that is read-only, whatever key is pressed', () 
   }
 }, 20_000) // each of 100 keys has an editor of its own
 
+it('opens at its cursor without scrolling further than it must, so that the head of its page stays in sight', () => {
+  const asked = vi.spyOn(EditorView, 'scrollIntoView')
+  try {
+    const box = document.body.appendChild(document.createElement('div'))
+    editor = openEditor({ box, text: 'one\ntwo', name: 'Text of today', readOnly: false, typed: () => undefined, untaken: () => undefined, follow: () => undefined, start: { kept: { line: 2, letter: 1 } } })
+    expect(asked.mock.calls).toEqual([[5]]) // `y: 'center'` scrolled the page too, past its own head
+  } finally {
+    asked.mockRestore()
+  }
+})
+
+it('wraps its words at its own edge beside a table that is wider than it', () => {
+  const view = opened('| a | b |\n|---|---|\n| 1 | 2 |\n')
+  expect(getComputedStyle(view.contentDOM).minWidth).toBe('0')
+})
+
 // Of a long text only a part is drawn, with a gap above it. When a browser puts several lines in at
 // once, CodeMirror 6.44 reads all of the page back, and forgets the line break behind that gap.
 describe('several lines that come in one piece', () => {

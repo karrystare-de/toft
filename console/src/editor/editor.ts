@@ -240,7 +240,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
         fixed.of(fixedBy(readOnly)), untaken(missed),
       ],
     }),
-    scrollTo: place ? EditorView.scrollIntoView(within(place.top), { y: 'start', yMargin: 0 }) : cursor ? EditorView.scrollIntoView(cursor, { y: 'center' }) : undefined,
+    scrollTo: place ? EditorView.scrollIntoView(within(place.top), { y: 'start', yMargin: 0 }) : cursor ? EditorView.scrollIntoView(cursor) : undefined, // no further than it must: the page's head shows
   })
   chooses?.(chosenNow(view.state))
   return {

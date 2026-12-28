@@ -116,7 +116,9 @@ A part has five minutes, and should stay well under 200 seconds on a slow runner
 | `src/filters.ts` | `useFilters(picked, typed)`: a list screen's filters. Those picked from a list are in the address; those typed are in none (`looking.ts`), and `typing` waits for a pause. |
 | `src/keeps.ts` | What each screen keeps of how it is left, in one table: the filters that hide something, with the words for them, and an order or a view, which hides nothing. A second one, `KEEPS_NOTHING`, says why each other screen keeps nothing. `tests/keeps.test.ts` opens every page of `src/screens.ts` and fails for one that is in neither, and for a filter that is not in the table. |
 | `src/asleft.ts` | Screens open as they were left. `useFilters` tells it what is picked, and the router asks it before a page opens; a page does nothing for it. `shell/AsLeft.vue` is the line that says what is hidden. A link that must show a list as it is by default takes `asItIs(pageIn(…))` of `looking.ts`. |
-| `src/menu.ts` | The menu as it is left: the open groups by level, and `folded`, for every level. |
+| `src/menu.ts` | The menu as it is left: the open groups by level, and `folded`, for every level. `narrow`: the window has under 1,000 px, so the menu is a drawer (`shell/MenuDrawer.vue`) and a second page opens in a tab. `turnMenu` is what its button and its key do at any width. |
+| `src/pageroom.ts` | How much room a page has, which is less than the window's: the menu and a page beside take theirs. Under 1,000 px `components/PageFilters.vue` puts a page's filters behind one button, where the page has its `<FiltersPlace />`. |
+| `src/heads.ts` | What stays under the header while a list scrolls: the row with the filter, and the head of a table. A page does nothing for it: the row is found by its filter, and the heights are measured. |
 | `src/looking.ts` | What is typed on a page to look for something: never in an address, but in the state of the page's step in the browser's history. `lookingFor(pageIn(level, 'search'), text)` and `filteredBy` lead to a page with it; `placeOf` is where a page is, with it, for a tab and the page beside. `tests/everykey.test.ts` types in every field of every screen, and looks for it in the addresses. |
 | `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first. `useSortedList`: one its reader sorts, which asks again for all it shows (`own`: the page shows its failure itself; `now` asks at once). |
 | `src/goto.ts` | The screens, and the levels, by words of their name: `screensLike` says which come first. A screen is found by its label, its tabs and what its pages show one of, in either number, so only a word that is none of these is an `also` of its. `screenIn(level, screen)`: a screen's address. |
@@ -294,6 +296,14 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   when it is printed. Only what has no names takes `isDark` (`src/look.ts`): the graph's canvas is painted again
   (`Drawing.recolour`), and a diagram is drawn in both looks at once and shows the one. What prints takes the light one of each.
   Look at a new part in a real browser in the dark, not only at the numbers.
+- **A page goes by its own width**, not by the window's: `@container (max-width: …)`, as the menu and a page beside take
+  their part. `@media` is for the header, a box over the page, and whether there is room for two at all. Nothing makes a
+  page wider than it is from 700 px on: a name wraps (`overflow-wrap`), a table that needs more is in a `.scroll`.
+  Look at it in a real browser at 700, 860, 1,024 and 1,440 px, with the longest names there are, as a test lays out nothing.
+- **What stays over a list needs nothing of the page**: its filter stands in a `.row` right over the list, and its
+  table in a `.scroll`. What a page has stay by itself goes under them, `top: calc(var(--over) + var(--filters, 0px))`,
+  and a box that scrolls by itself sets `--over: 0px`. Filters in a column are `<PageFilters :on="[…]">`, with what is
+  picked in each, and `<FiltersPlace />` beside the filter's field for where there is no room for a column.
 - **A round dot is a run's**: `StatusDot` alone draws one, and `tests/dots.test.ts` refuses another. Only the card
   of a preset in a text has a copy (`.cm-dot` in `editor/look.ts`), as no style of the page reaches in there; the test holds both to the same colours. Anything
   else is said by a word, or by a sign of its own shape (`ShapeIcon`), and nothing by its colour alone. Whose a

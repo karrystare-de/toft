@@ -45,7 +45,7 @@ watch(open, () => nextTick(reveal))
 </script>
 
 <template>
-  <nav ref="nav" aria-label="toft console" :class="{ lit: going !== null }">
+  <nav ref="nav" class="side-menu" aria-label="toft console" :class="{ lit: going !== null }">
     <div class="brand">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <rect x="2" y="2" width="20" height="20" rx="6" /><path d="M7 9h10M7 13h6M7 17h8" />

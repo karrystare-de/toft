@@ -69,8 +69,24 @@ it('nothing makes the page wider than the window: no long name in the header, no
   expect(css).toMatch(/\nbody \{[^}]*overflow-wrap: break-word;/)
   expect(css).toMatch(/\n\.button\.level \{[^}]*overflow-wrap: anywhere;/)
   // the header is one line: a name is cut off in it, and the row of levels is not there when it has no room
-  for (const one of [/\n\.running \{[^}]*min-width: 0;/, /\n\.running > :last-child \{ overflow: hidden; text-overflow: ellipsis; \}/, /\n\.one-level \{ max-width: 210px; \}/, /\n\.one-level > \.level-name \{ overflow: hidden; text-overflow: ellipsis;/, /\nheader > \.segments\.unseen \{[^}]*height: 0;[^}]*overflow: hidden;/]) expect(css).toMatch(one)
+  for (const one of [/\n\.running \{[^}]*min-width: 0;/, /\n\.running > :last-child \{ overflow: hidden; text-overflow: ellipsis; \}/, /\n\.one-level \{ max-width: min\(210px, 36vw\); \}/, /\n\.one-level > \.level-name \{ overflow: hidden; text-overflow: ellipsis;/, /\nheader > \.segments\.unseen \{[^}]*height: 0;[^}]*overflow: hidden;/]) expect(css).toMatch(one)
   // `.hidden` is laid out from the nearest box with a position: the box that scrolls has none, as what a button in it opens reaches over its edge
   expect(css).toMatch(/\n:where\(\.scroll\) th:has\(> \.hidden\) \{ position: relative; \}/) // and one that stays has one by that
   expect(css).not.toMatch(/\n\.scroll \{[^}]*position:/)
+  // the column of a narrow page doesn't wrap: each of its boxes would be as wide as it likes, and a table widen the page
+  const wrapping = [...css.matchAll(/\n@container ([^{]*)\{([\s\S]*?)\n\}/g)].filter(([, , body = '']) => /\.with-aside[^{]*\{ flex-wrap: wrap/.test(body))
+  expect(wrapping.map(([, when = '']) => when.trim())).toEqual(['(min-width: 761px) and (max-width: 1000px)'])
+  expect(css).toMatch(/\n\.empty \{[^}]*overflow-wrap: anywhere;/)
+})
+
+it('the menu stays while the page scrolls, as high as the window, and no list of links that a page has does', () => {
+  expect(css).toMatch(/\n\.side-menu \{ position: sticky; top: 0;[^}]*height: 100vh;/)
+  for (const [, body = ''] of css.matchAll(/\nnav\b[^{]*\{([^}]*)\}/g)) expect(body).not.toMatch(/position|height/)
+})
+
+it('what goes by the room of a page goes by its own width, not by the window’s, which a menu and a page beside take from', () => {
+  // those in a box over the page go by the window, and so does what is not the page's
+  const byWindow = [...css.matchAll(/\n@media \(max-width: [\d.]+px\) \{([\s\S]*?\})\s*\}/g)].map(([, body = '']) => /[.\w-]+(?= [{>])/.exec(body)?.[0])
+  expect(byWindow).toEqual(['header', '.new-pipeline-two', '.panes', '.vault-fields', '.event-line'])
+  expect(css).toMatch(/\n\.panes > \* \{[^}]*container-type: inline-size;/)
 })
