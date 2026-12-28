@@ -4,9 +4,17 @@
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { keepers } from '../src/screens/documents/keeper'
+import { atWords, soughtIn } from '../src/sought'
 import { beside } from '../src/tabs'
 import { REAL } from './answers'
 import { addressesSeen, type Answers, close, keptByBrowser, later, open, settled, type ShownPage } from './page'
+
+/** The editor is loaded with the first text: until this is over, that is under way. */
+const loading = vi.hoisted(() => ({ until: Promise.resolve() }))
+vi.mock('../src/editor/load', async (its) => {
+  const real = await its<typeof import('../src/editor/load')>()
+  return { ...real, openWhenLoaded: async (...given: Parameters<typeof real.openWhenLoaded>) => { await loading.until; return real.openWhenLoaded(...given) } }
+})
 
 const { documents: DOCS, daily: DAILY } = REAL
 const AT = '/api/levels/acme'
@@ -57,6 +65,11 @@ async function taken(page: ShownPage, keys: string): Promise<boolean> {
   return was
 }
 
+it('what was found in a text is for that one alone', () => {
+  const to = atWords(HERE, { id: ID, text: 'orders', snippet: SNIPPET })
+  const step = (typeof to === 'string' ? {} : to.state) as Parameters<typeof soughtIn>[0]
+  expect([soughtIn(step, ID)?.text, soughtIn(step, LOG), soughtIn({} as typeof step, ID)]).toEqual(['orders', null, null])
+})
 describe('from the Search page', () => {
   it('opens at the line that shows, with all of the words lit, and says how many', async () => {
     const page = await search()
@@ -245,6 +258,20 @@ describe('Ctrl+F', () => {
     window.removeEventListener('error', failed)
     expect([field(), failed.mock.calls.length]).toEqual(['search', 0])
     vi.restoreAllMocks()
+  })
+  it('waits for a text that is not there yet, and opens the find of that', async () => {
+    let there = () => {}
+    loading.until = new Promise<void>((over) => { there = over })
+    const page = await open(HERE, served())
+    await settled()
+    expect([page.all('.editor').length, page.all('.editor')[0]?.shadowRoot]).toEqual([1, null])
+    page.button('Versions').focus()
+    expect(await taken(page, 'Ctrl+F')).toBe(true)
+    there()
+    await ready(page)
+    await settled()
+    expect(field()).toBe('search')
+    loading.until = Promise.resolve()
   })
   it('puts out what a search lit', async () => {
     const page = await search()

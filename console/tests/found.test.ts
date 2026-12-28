@@ -21,6 +21,11 @@ describe('the place of a match', () => {
   })
 })
 
+it('is a word from its start: what only ends so, or has it in its middle, is not found', () => {
+  const text = 'Reorder the preorders. Orders, an order-by and the_orders.'
+  expect(matchesOf(text, 'order').map(({ from, to }) => text.slice(from, to))).toEqual(['Orders', 'order', 'orders'])
+})
+
 describe('in a text that changed since', () => {
   const was = `${LONG}We keep the orders for seven years.\n${LONG}`
   const snippet = (CASES.find(({ what }) => what === 'one word, once') as Case).snippet as string
