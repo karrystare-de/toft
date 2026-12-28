@@ -6796,11 +6796,10 @@ netpath, pdftools, regextest, splitfile, xmltable).
 - **A kit's platform names its settings**, so `vault.add`, `edit` and `import` refuse a setting
   the kit has not (`SETTINGS_INVALID`). A connector's config says which settings its profiles
   take with `ConnectorConfig.profile_settings()`; None leaves it to the plugin that uses one.
-- **A job's files are written one by one.** A job defers a `storage.write_file` for each. One
-  deferred `storage.write_files` can't take their place: only the kit knows its files' names,
-  and a grant for a folder allows `storage.write_file` alone, matched file by file. A file takes
-  main about 0.13 s, two thirds of it the record of its own run. In main a kit's files are one
-  call: 100 files take 1.4 s there, and 14.6 s as a job.
+- **A job defers a `storage.write_file` for each file.** One deferred `storage.write_files` can't take
+  their place: only the kit knows its files' names, and a grant for a folder allows
+  `storage.write_file` alone, matched file by file. Main writes them in parts of a hundred ("How long
+  many small files take"). In main a kit's files are one call.
 - **Three kits need only `tzdata`** (cronexplain, epoch, tzconvert). Main has it on Windows
   alone, so they run in a runtime everywhere.
 - **Progress lines are not passed on yet**: a call's report comes when it ends.

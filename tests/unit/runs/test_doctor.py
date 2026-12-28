@@ -19,6 +19,7 @@ from toft.core.tenant import TenantContext
 from toft.runs import doctor
 from toft.runs.catalog import RunHistory, RunsConfig
 from toft.runs.doctor import REPAIR
+from toft.session import Session
 
 from .conftest import PROBE, err, ok, rows, show
 from .test_cleaning import aged, gc, ids, maker, ran
@@ -181,6 +182,17 @@ def test_from_a_tenant_personal_is_looked_at_and_not_mended(s, home):
     with pytest.raises(HandlerError) as refused:
         s.personal.dispatch("runs.doctor", repair=True).raise_for_error()
     assert refused.value.code == "PERSONAL_READ_ONLY"
+
+
+def test_from_a_tenant_why_personal_s_runs_can_t_be_read(s, home):
+    with Session("personal", opened_by="script") as mine:
+        ok(mine.dispatch("probe.ok"))
+    assert found(s) == []
+    file = home / "tenants/personal/catalogs/runs.sqlite"
+    with closing(sqlite3.connect(file)) as con, con:
+        con.execute("PRAGMA user_version = 1")
+    (one,) = looked(s)["findings"]
+    assert one["code"] == "CATALOG_OUTDATED" and "toft --tenant personal runs presets" in one["fix"]
 
 
 def test_an_archived_tenant_is_looked_at_and_not_mended(s, home, capsys):

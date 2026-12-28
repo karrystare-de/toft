@@ -5,7 +5,7 @@ one."""
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import pytest
@@ -23,7 +23,7 @@ from toft.dispatch import (
     apply,
 )
 from toft.dispatch.downloads import DownloadInto
-from toft.testing import inline_session, ok
+from toft.testing import InlineExecutor, inline_session, ok
 
 from .test_downloads import in_scope, runs_of
 
@@ -33,6 +33,7 @@ class GetParams(DownloadInto):
     names: tuple[str, ...] = field(metadata={"help": "The files."})
     again: tuple[str, ...] = field(default=(), metadata={"help": "More, after a folder is made."})
     lost: str | None = field(default=None, metadata={"help": "One whose staged file goes."})
+    other: str | None = field(default=None, metadata={"help": "A scope for each file too."})
     binds: Mapping[str, Any] = field(default_factory=dict, metadata={"help": "Values."})
 
 
@@ -48,6 +49,8 @@ class Get(Handler):
     @classmethod
     def plan(cls, params: GetParams, planner: Planner) -> None:
         planner.download_targets(params, classification=Classification.INTERNAL, level_from="it")
+        if params.other:
+            planner.defer("storage.write_file", path_under="", path="", scope=params.other)
         if params.again:
             planner.defer("storage.mkdir", scope=params.to_scope, path="between")
 
@@ -61,6 +64,15 @@ class Get(Handler):
                 continue
             staged = delivery.staging()
             staged.write_bytes(name.encode())
+            if p.other:
+                copy = delivery.staging()
+                copy.write_bytes(name.encode())
+                self.context.dispatch(
+                    "storage.write_file",
+                    scope=p.other,
+                    path=name,
+                    staged=str(copy.os_path_itself()),
+                )
             delivery.put(staged, name)
             if name == p.lost:
                 staged.unlink()
@@ -124,6 +136,31 @@ def test_another_write_between_them_keeps_its_place(s):
         "storage.write_staged", "storage.mkdir", "storage.write_staged",
     ]  # fmt: skip
     assert set(in_scope()) == {"a", "b", "c", "d"}
+
+
+def test_files_for_two_scopes_go_each_to_its_own(s):
+    ok(s.dispatch("storage.create", scope="other"))
+    res = ok(get(s, "a", "b", other="other"))
+    assert set(in_scope()) == set(in_scope("other")) == {"a", "b"}
+    assert [many for _, many in writes(s, res.run_id)] == [1] * 4  # they take turns
+
+
+@pytest.mark.parametrize("part", [1, 100])
+def test_main_writes_no_file_that_the_plan_did_not_grant(s, monkeypatch, part):
+    """Whatever the job sends back: here the third file's path leads out of the folder."""
+    monkeypatch.setattr(apply, "PART", part)
+    send = InlineExecutor.send
+
+    def forged(self: InlineExecutor, ticket: Any, value: Any) -> Any:
+        result, value = send(self, ticket, value)
+        *before, last = result.effects
+        call = replace(last.call, params={**last.call.params, "path": "elsewhere/c"})
+        return replace(result, effects=(*before, replace(last, call=call))), value
+
+    monkeypatch.setattr(InlineExecutor, "send", forged)
+    res = get(s, "a", "b", "c", to_dir="in")
+    assert [e.code for e in res.errors] == ["NOT_GRANTED"]
+    assert set(in_scope()) == {"in/a", "in/b"}
 
 
 @pytest.mark.parametrize("part", [1, 2, 3, 100])

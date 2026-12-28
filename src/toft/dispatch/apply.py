@@ -266,19 +266,17 @@ def _write_part(
     context: HandlerContext, grants: Grants, part: Sequence[Effect]
 ) -> list[ExecutionResult]:
     """What each file's write of `part` gives, up to the first that fails. One that may not be
-    written ends the part before it."""
+    written ends the part before it, and is refused as the first of the next."""
     calls: list[Call] = []
-    refused: list[ExecutionResult] = []
     for effect in part:
         try:
             _refuse_scrubbed_file(context, effect.call)
             grants.use(effect.call)
         except HandlerError as exc:  # refused before it ran: nothing recorded
-            refused = [failed_result(FOLDER_WRITE, exc)]
+            if not calls:
+                return [failed_result(FOLDER_WRITE, exc)]
             break
         calls.append(effect.call)
-    if not calls:
-        return refused
     first = calls[0].params
     given = {name: first[name] for name in _EVERY_FILE if name in first}
     try:
@@ -302,7 +300,7 @@ def _write_part(
         for n, report in enumerate(reports)
     ]  # fmt: skip
     if res.status is Status.SUCCESS:
-        return [*written, *refused]
+        return written
     said = () if written else res.warnings
     failed = replace(res, operation=FOLDER_WRITE, status=Status.FAILED, report={}, warnings=said)
     return [*written, failed]

@@ -17,7 +17,7 @@ from toft.core.ages import parse_moment, stamp
 from toft.core.params import Params
 from toft.core.personal import personal_part
 from toft.core.search import folded_words
-from toft.dispatch import Level, OpenedBy
+from toft.dispatch import OPERATION_NAMES, Level, NameSource, OpenedBy
 from toft.runs.catalog import (
     LIVE,
     RUNNING,
@@ -58,6 +58,7 @@ class RunFilters(Params):
         metadata={
             "help": "Only runs of this operation, or of those it starts: storage.",
             "positional": True,
+            "complete": OPERATION_NAMES,
         },
     )
     exact: bool = field(
@@ -96,14 +97,22 @@ class RunFilters(Params):
             "complete": "artifact",
         },
     )
-    module: str | None = field(default=None, metadata={"help": "Only runs of this module."})
+    module: str | None = field(
+        default=None, metadata={"help": "Only runs of this module.", "complete": "module_in_runs"}
+    )
     in_environment: str | None = field(
         default=None,
-        metadata={"help": "Only runs made in this environment, or - for those in none."},
+        metadata={
+            "help": "Only runs made in this environment, or - for those in none.",
+            "complete": "in_environment_in_runs",
+        },
     )
     runtime: str | None = field(
         default=None,
-        metadata={"help": "Only runs that ran in this runtime, or main for those in main."},
+        metadata={
+            "help": "Only runs that ran in this runtime, or main for those in main.",
+            "complete": "runtime_in_runs",
+        },
     )
     opened_by: OpenedBy | None = field(
         default=None,
@@ -397,6 +406,16 @@ class CountRuns(Read):
         where, values = where_text(clauses)
         sql = f"SELECT {columns}, count(*) AS runs FROM runs{where} GROUP BY {columns}"
         return cat.query(sql, values, row=ToldApart)
+
+
+# What Tab offers for a filter: the values that history has for it, so one that is gone, such as a
+# runtime that was removed, is among them. Child runs count: most steps of a pipeline are some.
+IN_RUNS = {
+    f"{name}_in_runs": NameSource(
+        CountRuns.name, "counts", field="value", where={"filter": name}, params={"all": True}
+    )
+    for name in ("module", "in_environment", "runtime")
+}
 
 
 def _values(group: ToldApart) -> dict[str, str]:

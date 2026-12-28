@@ -26,7 +26,7 @@ builder", "Anti-goals"
       `uv run python scripts/gen_plugin_readmes.py --check` and the toolkit's
       `uv run python template/gen_readmes.py --check` pass, and the help text matches what
       each operation does.
-- [ ] Start-up time is measured (a cold `db.fetch_all` with pyarrow and the driver imported,
+- [x] Start-up time is measured (a cold `db.fetch_all` with pyarrow and the driver imported,
       and a `files.fetch_all` of a small CSV), and the numbers and the warm-pool
       recommendation are recorded under "Left to the builder" in the design.
 - [ ] The QoL sweep tests every operation against the baseline (a `hint` and close names,
@@ -53,3 +53,14 @@ builder", "Anti-goals"
 - 2026-12-22, from ticket 75's review: many small files download slowly, about 130 ms a file
   (5,000 of them would take some 10 minutes), mostly storage's one write per file. Measure it
   with the others, and write them in batches if that is where the time goes.
+- 2026-12-28, 99a (measurements, `runs.gc`, `runs.doctor`, `pipeline.doctor`, many small files):
+  - The warm pool is decided (none), so its numbers are not under the design's "Left to the
+    builder" but in a section before it, "How long a start takes"; the line there is gone. What a
+    file of a download takes is in the section after it: 23 ms in place of 57.
+  - For 99c, what the console's main page file holds (1,366 kB before it is made small, 84 ms to
+    compile): CodeMirror's view 309 and state 84, and of the screens documents 196, queries 147,
+    artifacts 119, tasks 116, storage 112, lakes 106, search 96 and runs 94. The file of about 900 kB
+    is another one, the worker that draws diagrams, and loads only for one. To make the main file
+    smaller, each screen would be loaded with its route; no single line does it.
+  - For 99b: `toft console` started with `TOFT_TENANT` set warns at each start that personal's
+    documents in the trash were not deleted (`TENANT_LOCKED`).

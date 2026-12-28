@@ -353,6 +353,9 @@ made smaller, when that is worth it.
 | `--wide` | More columns: what it was about (its first text param), module, where it ran, environment, what opened its session, the UTC start, the code and the first sentence of its error (at most 200 characters), the parent's operation. |
 | `--limit N` | At most N runs (default 50). |
 
+Tab offers the operations there are, and for `--module`, `--in-environment` and `--runtime` what this
+tenant's history has, child runs' too: a runtime that was removed is still offered.
+
 A bad `--since` (an empty one too), `--where`, `--before` or `--limit` is `INVALID_PARAMS`, with
 an example in the hint. Over 100,000 runs a page takes under 0.1 s and the counts about as long;
 `--find` with text that no run has reads them all, in half a second to a second and a half.
