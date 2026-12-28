@@ -63,6 +63,7 @@ OTHERWISE = {
     "backup.create.bytes": "about how large it will be",
     "pipeline.run.samples": "the first rows of each step, which are kept of no real run",
     "runs.gc.before": "90 days before now",
+    "runs.gc.size_was": "the dry run is in the history too, which may be a page larger by then",
     "runtimes.install.packages": "those there are: `would_add` says what comes",
     "runtimes.uninstall.packages": "those there are: `would_remove` says what goes",
     "tenant.set_promote_words.edit": "the number that the words have now",
@@ -110,6 +111,6 @@ def test_what_changes_several_things_or_takes_one_away_has_one():
 
 
 def test_each_reason_is_of_a_field_there_is():
-    named = ("bytes", "samples", "packages", "edit", "before")
+    named = ("bytes", "samples", "packages", "edit", "before", "size_was")
     fields = {f"{o.name}.{f}" for o in DRY for f in named}
     assert OTHERWISE.keys() <= fields
