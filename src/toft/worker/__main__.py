@@ -13,10 +13,11 @@
 3. Check the ticket's schema version (`TICKET_VERSION`) and that this runtime has main's toft
    and plugin versions (`RUNTIME_STALE`).
 4. Register the modules the ticket names (its operation, children, answers and deferred
-   writes), and import no other: a managing module by `toft.modules.managing`, a plugin by importing
-   `toft_<name>` and reading its `MODULE` (a runtime has only the plugins its features
-   install). A module that is neither is `PLUGIN_NOT_INSTALLED`; a plugin that does not
-   import, or whose `MODULE` is not its spec, is `PLUGIN_BROKEN`.
+   writes), and import no other: one of toft's own by `toft.modules.managing`, a plugin by
+   importing `toft_<name>` and reading its `MODULE` (a runtime has only the plugins its features
+   install). A module that is neither is `PLUGIN_NOT_INSTALLED`; one that does not import, or a
+   plugin whose `MODULE` is not its spec, is `PLUGIN_BROKEN`. A call into a module that the
+   ticket does not name is `NOT_GRANTED`, as is any call that main did not plan.
 5. Run the ticket with `TicketRun`, write its value into the ticket's temp scope as an Arrow
    IPC file (`toft.dispatch.values`), send the result frame and exit 0. A result over the
    frame limit goes back failed with `FRAME_TOO_LARGE`, keeping what main must still do:
@@ -102,7 +103,7 @@ from toft.dispatch.debug import debug_on, where_it_happened
 from toft.dispatch.dispatcher import unexpected_error
 from toft.dispatch.jobs import begin, stop_asked, write_result
 from toft.dispatch.values import read_value, ticket_temp, write_value
-from toft.modules import managing
+from toft.modules import OWN, managing
 
 EXIT_OK = 0
 EXIT_NOT_SENT = 1  # no result was sent (main is gone, or something escaped): RUNTIME_CRASHED
@@ -646,22 +647,26 @@ def _specs(ticket: Ticket) -> tuple[ModuleSpec, ...]:
 
 def _spec(name: str, ticket: Ticket) -> ModuleSpec:
     """A managing module's spec, or a plugin's `MODULE` from `toft_<name>`."""
-    if (own := managing(name)) is not None:
+    try:
+        own = managing(name)
+    except BaseException as exc:  # a damaged install: named, as a plugin that does not load is
+        raise _broken(f"toft's own module {name}", ticket, _failure(exc)) from None
+    if own is not None:
         return own
-    package = f"toft_{name}"
+    package, plugin = f"toft_{name}", f"the plugin toft-{name}"
     if not name.isidentifier():
         raise _not_installed(name, ticket)
     try:
         module = importlib.import_module(package)
     except ModuleNotFoundError as exc:
         if exc.name != package:  # the plugin is there, but something it imports is not
-            raise _broken(name, ticket, _failure(exc)) from None
+            raise _broken(plugin, ticket, _failure(exc)) from None
         raise _not_installed(name, ticket) from None
     except BaseException as exc:  # its import failed, exited or was interrupted: the type only
-        raise _broken(name, ticket, _failure(exc)) from None
+        raise _broken(plugin, ticket, _failure(exc)) from None
     spec = getattr(module, "MODULE", None)
     if not isinstance(spec, ModuleSpec) or spec.name != name:
-        raise _broken(name, ticket, f"its MODULE is not the {name!r} module")
+        raise _broken(plugin, ticket, f"its MODULE is not the {name!r} module")
     return spec
 
 
@@ -676,11 +681,11 @@ def _not_installed(name: str, ticket: Ticket) -> HandlerError:
     )
 
 
-def _broken(name: str, ticket: Ticket, why: str) -> HandlerError:
+def _broken(what: str, ticket: Ticket, why: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.INTERNAL,
         "PLUGIN_BROKEN",
-        f"the plugin toft-{name} does not load in this runtime ({why})",
+        f"{what} does not load in this runtime ({why})",
         doctor_hint(ticket.runtime),
     )
 
@@ -728,12 +733,16 @@ def _doctor_report() -> dict[str, Any]:
 
 
 def _imports_here() -> tuple[dict[str, str], dict[str, str]]:
-    """Import toft, every plugin, and the installed packages they need (a plugin's extras:
-    the features installed here; toft's base only: a runtime installs it without extras).
-    The versions of all of them, and what failed to import: its name to the error's type."""
+    """Import toft's own modules, every plugin, and the installed packages they need (a
+    plugin's extras: the features installed here; toft's base only: a runtime installs it
+    without extras). The versions of all of them, and what failed to import: its name to the
+    error's type."""
     packages: dict[str, str] = {}
     failed: dict[str, str] = {}
     imports = _import_names()
+    for package in OWN.values():
+        if (failure := _import_failure(f"{TOFT}.{package}")) is not None:
+            failed[f"{TOFT}.{package}"] = failure
     for dist in _toft_distributions():
         name = normal(dist.metadata["Name"])
         packages[name] = dist.version

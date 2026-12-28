@@ -2474,8 +2474,9 @@ Known limits, where code that is not toft's still runs with the variables *(call
   - the modules the ticket names: its operation, children, answers and deferred writes. A
     managing module comes from `toft.modules`; a plugin `<name>` is imported as
     `toft_<name>` and its `MODULE` read. A module that is neither is `PLUGIN_NOT_INSTALLED`
-    (the hint names `toft runtimes install`); a plugin that fails to import, or whose
-    `MODULE` is not its spec, is `PLUGIN_BROKEN`;
+    (the hint names `toft runtimes install`); one that fails to import, or a plugin whose
+    `MODULE` is not its spec, is `PLUGIN_BROKEN`. It imports no other module *(ticket 99)*:
+    a call into one that the ticket does not name was `NOT_GRANTED` before that too;
   - **ticket-backed stand-ins** for every main-side operation (see the next section);
   - a buffering `RunStore` whose records go back in the result.
 - **Running.** It dispatches the ticket's operation with its params and the input value. It

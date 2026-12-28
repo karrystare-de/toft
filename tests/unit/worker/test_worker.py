@@ -66,22 +66,51 @@ def test_the_worker_runs_echo_say_and_sends_one_result(worker, make_ticket):
     assert worker.exit_code() == 0  # exits once its result is sent
 
 
-def test_a_worker_imports_toft_s_own_modules_only_as_its_ticket_names_them(
-    start_worker, make_ticket
-):
-    """All of them take longer to import than a short call takes to run."""
-    code = (
-        "import sys; from toft.worker.__main__ import main; code = main([]);"
-        "print(*(m for m in sys.modules if m.startswith('toft')), file=sys.stderr); sys.exit(code)"
+SAYS_IMPORTS = (
+    "import sys; from toft.worker.__main__ import main; code = main([]);"
+    "print(*(m for m in sys.modules if m.startswith('toft')), file=sys.stderr); sys.exit(code)"
+)
+
+
+def test_a_worker_imports_the_modules_its_ticket_names_and_no_other(start_worker, make_ticket):
+    """All of toft's own take longer to import than a short call takes to run."""
+    worker = start_worker(args=("-c", SAYS_IMPORTS))
+    ticket = make_ticket(
+        children=(Call("echo", "probe.inner", {}),),
+        answers=(Answer(Call("echo", "vault.resolve", {"name": "shop"}), {}),),
+        deferred=(DeferredGrant(Call("echo", "artifacts.register", {})),),
     )
-    worker = start_worker(args=("-c", code))
-    where = Answer(Call("echo", "vault.resolve", {"name": "shop"}), {})
-    result = worker.run(make_ticket(answers=(where,)))
-    assert result.outcome.status is Status.SUCCESS, result.outcome.errors
+    assert worker.run(ticket).outcome.status is Status.SUCCESS
     assert worker.exit_code() == 0
     imported = set(worker.stderr().split())
-    assert {"toft_echo", "toft.vault"} <= imported
-    assert not {"toft.storage", "toft.artifacts", "toft.runs", "toft.tenants"} & imported
+    assert {"toft_echo", "toft_probe", "toft.vault", "toft.artifacts"} <= imported
+    assert not {"toft.tenants", "toft.sessions", "toft.runs", "toft.storage"} & imported
+
+
+def test_a_call_into_a_module_that_the_ticket_does_not_name_is_refused_by_its_name(
+    start_worker, make_ticket
+):
+    worker = start_worker(args=("-c", SAYS_IMPORTS))
+    (error,) = errors_of(worker.run(make_ticket("probe.write_path", {})))
+    assert error.code == "NOT_GRANTED" and "storage.path is not allowed" in error.message
+    assert "`storage.path` was not planned" in error.hint and "`probe`'s plan()" in error.hint
+    assert worker.exit_code() == 0 and "toft.storage" not in worker.stderr().split()
+
+
+def test_a_module_of_toft_s_own_that_does_not_load_is_named(start_worker, make_ticket):
+    """As with a damaged install: refused for the ticket that names it, and for no other."""
+    without = (
+        "import sys; sys.modules['toft.vault'] = None;"
+        "from toft.worker.__main__ import main; sys.exit(main([]))"
+    )
+    needs = (Answer(Call("echo", "vault.resolve", {"name": "shop"}), {}),)
+    ticket = make_ticket(answers=needs, runtime="default")
+    (error,) = errors_of(start_worker(args=("-c", without), runtime="default").run(ticket))
+    assert error.code == "PLUGIN_BROKEN" and error.hint == FIX_DEFAULT
+    assert "toft's own module vault does not load" in error.message
+    assert "(ModuleNotFoundError: toft.vault)" in error.message
+    other = start_worker(args=("-c", without)).run(make_ticket())
+    assert other.outcome.status is Status.SUCCESS, other.outcome.errors
 
 
 def test_a_plugin_that_prints_never_corrupts_the_channel(worker, make_ticket):
@@ -398,6 +427,12 @@ def test_doctor_output_survives_imports_that_print_exit_or_are_interrupted_and_e
     assert report["packages"]["toft-noisy"] == report["packages"]["toft-quits"] == "0.1.0"
     assert "noisy import" in printed and "noisy fd 1" in printed
     assert IMPORT_MARKER.encode("utf-8") not in done.stdout + done.stderr
+
+
+def test_doctor_names_a_module_of_toft_s_own_that_does_not_load(monkeypatch):
+    monkeypatch.setitem(sys.modules, "toft.vault", None)
+    _, failed = worker_main._imports_here()
+    assert failed == {"toft.vault": "ModuleNotFoundError: toft.vault"}
 
 
 def _wheel(where: Path, name: str, *, names: str, record: str, needs: tuple[str, ...] = ()) -> None:
