@@ -15,6 +15,8 @@ from toft.session import operations
 from ..test_reads_only import CASES
 
 PASSPHRASE = "Zq8planted-passphrase"  # of each backup and export: in no answer, run or log
+# in the secret of each profile, and in nothing that an answer, a run or a log may hold
+PLANTED = "Zq7planted-secret"
 
 # operation -> its params; in braces what `Level.ids` has, `{before}` the run of BEFORE's call
 CALLS: dict[str, dict[str, Any]] = {
@@ -263,6 +265,7 @@ CALLS: dict[str, dict[str, Any]] = {
 # the run of the last of them
 BEFORE: dict[str, list[tuple[str, dict[str, Any]]]] = {
     "artifacts.undo": [("artifacts.describe", {"id": "{artifact}", "text": "Other words."})],
+    "backup.take_secret": [("vault.edit", {"name": "crm", "secret": f"{PLANTED}-since"})],
     "day.undo": [("day.seen", {"runs": ["{failed}"]})],
     "day.week_finish": [
         ("inbox.delete", {"captures": "{captures}"}),

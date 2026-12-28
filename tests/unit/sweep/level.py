@@ -49,11 +49,9 @@ from ..storage.test_env_ops import FakeUv as RuntimesUv
 from ..storage.test_env_ops import fake_checkout
 from ..storage.test_project_uv import FakeUv, venv_python
 from ..test_reads_only import filling
-from .calls import BEFORE, PASSPHRASE, VALUES, call_of, fill
+from .calls import BEFORE, PASSPHRASE, PLANTED, VALUES, call_of, fill
 
 ROOT = Path(__file__).parents[3]
-# in the secret of each profile, and in nothing that an answer, a run or a log may hold
-PLANTED = "Zq7planted-secret"
 WORD = "Zqtitle"  # in each title of the level that a person gave
 
 

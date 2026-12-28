@@ -72,14 +72,9 @@ def _old_runs(at: Place) -> None:
     at.call("runs.doctor", repair=True).raise_for_error()  # what changed what, by those days
 
 
-def _another_secret(at: Place) -> None:
-    at.call("vault.edit", name="crm", secret=f"{PLANTED}-since").raise_for_error()
-
-
 # what is done first, so that there is something to delete
 LEFT: dict[str, Callable[[Place], None]] = {
     "backup.prune": _two_backups,
-    "backup.take_secret": _another_secret,
     "docs.gc": _old_documents,
     "runs.gc": _old_runs,
     "runtimes.gc": _old_runtime,
