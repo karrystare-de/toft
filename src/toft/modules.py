@@ -1,9 +1,10 @@
 """Every module main registers: toft's managing modules, then its first-party plugins.
 
 `MANAGING` holds toft's own modules. `MODULES` adds the first-party plugins, which main
-installs with its `main` extra. A runtime installs toft with no extras and only the plugins
-its call uses, so the worker reads `MANAGING` and loads a plugin by its name: reading
-`MANAGING` imports no plugin, because `MODULES` is built when it is first read.
+installs with its `main` extra. Each is built when it is first read, so to import this module
+imports none of them. A runtime installs toft with no extras and only the plugins its call uses:
+its worker asks `managing` for a module of toft's own, and loads a plugin by its name, each only
+when its ticket names it. To import them all takes longer than a short call does.
 """
 
 from __future__ import annotations
@@ -11,28 +12,26 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING, Any
 
-from toft.artifacts import MODULE as ARTIFACTS
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import ModuleSpec
-from toft.notebook import MODULE as NOTEBOOK
-from toft.runs import MODULE as RUNS
-from toft.runtimes import MODULE as RUNTIMES
-from toft.sessions import MODULE as SESSIONS
-from toft.storage import MODULE as STORAGE
-from toft.tenants import MODULE as TENANTS
-from toft.vault import MODULE as VAULT
 
-# Each managing module's MODULE, as its ticket builds it.
-MANAGING: tuple[ModuleSpec, ...] = (
-    TENANTS,
-    SESSIONS,
-    RUNS,
-    STORAGE,
-    ARTIFACTS,
-    NOTEBOOK,
-    VAULT,
-    RUNTIMES,
-)
+if TYPE_CHECKING:
+    from toft.dispatch import ModuleSpec
+
+    MANAGING: tuple[ModuleSpec, ...]
+    MODULES: tuple[ModuleSpec, ...]
+
+# The managing modules by name, each with its package `toft.<package>`, in the order main
+# registers them.
+OWN: dict[str, str] = {
+    "tenant": "tenants",
+    "sessions": "sessions",
+    "runs": "runs",
+    "storage": "storage",
+    "artifacts": "artifacts",
+    "notebook": "notebook",
+    "vault": "vault",
+    "runtimes": "runtimes",
+}
 # The plugins main installs with its `main` extra, by module name (package `toft_<name>`).
 FIRST_PARTY: tuple[str, ...] = (
     "backup",
@@ -53,16 +52,26 @@ FIRST_PARTY: tuple[str, ...] = (
     "work",
 )
 
-if TYPE_CHECKING:
-    MODULES: tuple[ModuleSpec, ...]
+
+def managing(name: str) -> ModuleSpec | None:
+    """The MODULE of toft's own module `name`, imported now, and no other; None when toft has no
+    such module."""
+    return importlib.import_module(f"toft.{OWN[name]}").MODULE if name in OWN else None
 
 
 def __getattr__(name: str) -> Any:
-    """`MODULES`: `MANAGING` and the first-party plugins, imported on the first read."""
-    if name != "MODULES":
+    """`MANAGING`: toft's own modules. `MODULES`: these and the first-party plugins. Each is
+    imported on the first read."""
+    if name == "MANAGING":
+        listed = tuple(
+            importlib.import_module(f"toft.{package}").MODULE for package in OWN.values()
+        )
+    elif name == "MODULES":
+        own = globals().get("MANAGING") or __getattr__("MANAGING")
+        listed = (*own, *(_plugin(p) for p in FIRST_PARTY))
+    else:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    listed = (*MANAGING, *(_plugin(p) for p in FIRST_PARTY))
-    globals()["MODULES"] = listed  # later reads find it here, without this hook
+    globals()[name] = listed  # later reads find it here, without this hook
     return listed
 
 

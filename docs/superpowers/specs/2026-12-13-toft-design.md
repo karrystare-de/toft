@@ -502,8 +502,8 @@ console/                the console's front end (Vue 3, TypeScript, Vite), built
   plugin, without its extras, from the workspace (`[tool.uv.sources] toft-<name> = {
   workspace = true }`), never the base dependencies: their light parts are importable in main,
   and a runtime gets a plugin only through a call's features. `toft/modules.py` keeps the
-  managing modules in `MANAGING`, which the worker reads, and `MODULES` adds the first-party
-  plugins' `MODULE`s, imported when main first reads it (see "Settled when it was built (Task
+  managing modules in `MANAGING`, of which a worker imports those its ticket names, and `MODULES`
+  adds the first-party plugins' `MODULE`s, imported when main first reads it (see "Settled when it was built (Task
   18a)"); `FIRST_PARTY` names those plugins (`dataset`, `files`).
 - **Main's dependencies.** The base dependencies are `pyarrow` and `tzdata` (Windows only).
   The `main` extra adds what main itself uses (duckdb, keyring, requests, cryptography,
@@ -4614,9 +4614,9 @@ builds `tables`, `drop`, `restore`, `fetch_all(to=)`, completion, the facade and
 docs.
 
 - **Packaging.** First-party plugins go in the root `main` extra, from the workspace, never
-  in the base dependencies. `toft.modules.MANAGING` holds the managing modules, and the
-  worker reads it alone: it loads any plugin, a first-party one too, by importing
-  `toft_<name>`. `MODULES` is `MANAGING` plus the first-party plugins' `MODULE`s, built on
+  in the base dependencies. `toft.modules.MANAGING` holds the managing modules. The worker
+  imports only what its ticket names *(ticket 99)*: a managing module by `managing(name)`, any
+  plugin, a first-party one too, as `toft_<name>`. `MODULES` is `MANAGING` plus the first-party plugins' `MODULE`s, built on
   its first read (a module `__getattr__`), so reading `MANAGING` imports no plugin. Main
   without its plugins is `NOT_INSTALLED` (hint: `uv sync --extra main`). `inline_session`
   registers once a module `toft.modules` already lists (the same `ModuleSpec`); another

@@ -13,7 +13,7 @@
 3. Check the ticket's schema version (`TICKET_VERSION`) and that this runtime has main's toft
    and plugin versions (`RUNTIME_STALE`).
 4. Register the modules the ticket names (its operation, children, answers and deferred
-   writes): managing modules from `toft.modules.MANAGING`, a plugin by importing
+   writes), and import no other: a managing module by `toft.modules.managing`, a plugin by importing
    `toft_<name>` and reading its `MODULE` (a runtime has only the plugins its features
    install). A module that is neither is `PLUGIN_NOT_INSTALLED`; a plugin that does not
    import, or whose `MODULE` is not its spec, is `PLUGIN_BROKEN`.
@@ -102,6 +102,7 @@ from toft.dispatch.debug import debug_on, where_it_happened
 from toft.dispatch.dispatcher import unexpected_error
 from toft.dispatch.jobs import begin, stop_asked, write_result
 from toft.dispatch.values import read_value, ticket_temp, write_value
+from toft.modules import managing
 
 EXIT_OK = 0
 EXIT_NOT_SENT = 1  # no result was sent (main is gone, or something escaped): RUNTIME_CRASHED
@@ -645,11 +646,8 @@ def _specs(ticket: Ticket) -> tuple[ModuleSpec, ...]:
 
 def _spec(name: str, ticket: Ticket) -> ModuleSpec:
     """A managing module's spec, or a plugin's `MODULE` from `toft_<name>`."""
-    from toft.modules import MANAGING
-
-    for spec in MANAGING:
-        if spec.name == name:
-            return spec
+    if (own := managing(name)) is not None:
+        return own
     package = f"toft_{name}"
     if not name.isidentifier():
         raise _not_installed(name, ticket)

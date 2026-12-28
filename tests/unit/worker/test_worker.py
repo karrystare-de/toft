@@ -66,6 +66,24 @@ def test_the_worker_runs_echo_say_and_sends_one_result(worker, make_ticket):
     assert worker.exit_code() == 0  # exits once its result is sent
 
 
+def test_a_worker_imports_toft_s_own_modules_only_as_its_ticket_names_them(
+    start_worker, make_ticket
+):
+    """All of them take longer to import than a short call takes to run."""
+    code = (
+        "import sys; from toft.worker.__main__ import main; code = main([]);"
+        "print(*(m for m in sys.modules if m.startswith('toft')), file=sys.stderr); sys.exit(code)"
+    )
+    worker = start_worker(args=("-c", code))
+    where = Answer(Call("echo", "vault.resolve", {"name": "shop"}), {})
+    result = worker.run(make_ticket(answers=(where,)))
+    assert result.outcome.status is Status.SUCCESS, result.outcome.errors
+    assert worker.exit_code() == 0
+    imported = set(worker.stderr().split())
+    assert {"toft_echo", "toft.vault"} <= imported
+    assert not {"toft.storage", "toft.artifacts", "toft.runs", "toft.tenants"} & imported
+
+
 def test_a_plugin_that_prints_never_corrupts_the_channel(worker, make_ticket):
     result = worker.run(make_ticket(params={"text": "hi", "shout": True}))
     assert result.outcome.status is Status.SUCCESS, result.outcome.errors
