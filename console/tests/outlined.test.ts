@@ -69,9 +69,11 @@ describe('the editor of a text', () => {
     const view = shown('¦# One\n\n## Two\n\n## Two\n\nEnd.\n')
     view.dispatch({ changes: { from: 0, insert: 'New.\n\n' } })
     editorNow()?.goToHead(2)
-    expect(now(view)).toBe('New.\n\n# One\n\n## Two\n\n¦## Two\n\nEnd.\n')
+    expect(now(view)).toBe('New.\n\n# One\n\n## Two\n\n## Two¦\n\nEnd.\n') // what is typed at once leaves it a heading
     editorNow()?.goToHead(9)
-    expect(now(view)).toContain('¦## Two\n\nEnd')
+    expect(now(view)).toContain('## Two¦\n\nEnd')
+    expect(editorNow()?.goTo('Two')).toBe(true) // the first of these, as a link to a section goes there
+    expect(now(view)).toBe('New.\n\n# One\n\n## Two¦\n\n## Two\n\nEnd.\n')
   })
   it('is under the heading whose part shows, once its reader scrolled away from the cursor', async () => {
     const view = shown(`¦# One\n${'\n'.repeat(40)}# Two\n${'\n'.repeat(40)}# Three\n${'\n'.repeat(40)}`)

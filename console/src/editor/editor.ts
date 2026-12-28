@@ -38,7 +38,7 @@ import { preview } from './preview'
 import { type Pictures, type Read, readingOf } from './reading'
 import { sectionAt } from './sections'
 import { sheets } from './sheets'
-import { goAnd, inSight, stayPut } from './sight'
+import { clearOfPage, goAnd, inSight, stayPut } from './sight'
 import { sql, writtenFor } from './sql'
 import { type Spot, spotAt, type Start, startOf } from './starts'
 import { standing, swap } from './stands'
@@ -230,14 +230,6 @@ const forNobody = EditorView.updateListener.of(({ view }) => {
   for (const field of view.dom.querySelectorAll('.cm-panels input')) field.setAttribute('autocomplete', 'one-time-code')
 })
 
-/** In a low window the page scrolls as well as the text in `box`, whose upper lines go under what stays over the
- * page (`style.css`): the line of the cursor stops clear of that. */
-const underHeader = (box: HTMLElement) => EditorView.scrollMargins.of(({ scrollDOM }) => {
-  const over = Number.parseFloat(getComputedStyle(box).getPropertyValue('--over')) || 0
-  const from = box.closest('.beside-page')?.getBoundingClientRect().top ?? 0
-  return scrollDOM.getBoundingClientRect().top < from + over ? { top: over + 10 } : null
-})
-
 /** Where Tab goes, for who can't see the line under the text. */
 const tabDoes = (language: string, isFixed: boolean): string => {
   if (language !== 'sql') return 'Tab leaves the text. In a table it goes to the next cell: there press Esc, then Tab'
@@ -264,7 +256,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
         exact(ends), standing, language === 'sql' ? [words, sql(engine), sqlBox(!!chooses), offers, wants ? wanting(wants) : [], held] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], naming ? linkNames(naming) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies, tasks }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
         takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keymap.of(back ? [{ key: 'Mod-z', run: back }, { mac: 'Ctrl-z', run: back }] : []), hearsLit ? lit(hearsLit) : [], pageFinds ? [keymap.of([{ mac: 'Cmd-f', run: openSearchPanel, scope: 'editor search-panel' }]), keysBut('Mod-f', 'Ctrl-f')] : keysBut(), look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
-        highlightSelectionMatches(), search({ top: true }), underHeader(box), forNobody,
+        highlightSelectionMatches(), search({ top: true }), clearOfPage(box), forNobody,
         EditorView.contentAttributes.of({ 'aria-label': name }), EditorView.contentAttributes.compute([EditorState.readOnly], ({ readOnly: isFixed }) => ({ 'aria-description': tabDoes(language, isFixed) })),
         EditorView.updateListener.of((update) => {
           const { docChanged, selectionSet, startState, state } = update

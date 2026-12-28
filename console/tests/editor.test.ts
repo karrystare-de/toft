@@ -4,7 +4,7 @@ import { Text } from '@codemirror/state'
 import { redo, undo } from '@codemirror/commands'
 import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { EditorView, keymap } from '@codemirror/view'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Editor, openEditor } from '../src/editor/editor'
 import type { Drawn } from '../src/editor/embeds'
 import type { Spot } from '../src/editor/files'
@@ -47,21 +47,52 @@ it('changes no letter of a text that is read-only, whatever key is pressed', () 
   }
 }, 20_000) // each of 100 keys has an editor of its own
 
-it('has the line of its cursor stop under what stays over the page, once its own upper edge is under that', () => {
-  const view = opened('one\ntwo\n')
-  const margins = (top: number) => {
-    view.scrollDOM.getBoundingClientRect = () => new DOMRect(0, top, 600, 400)
-    return view.state.facet(EditorView.scrollMargins).map((of) => of(view)).filter(Boolean)
+describe('what stays over the page', () => {
+  let view: EditorView
+  let box: HTMLElement
+  /** The text is on the page beside, which begins further down, and has a bar of its own. */
+  function isBeside(): void {
+    document.body.className = 'beside-page'
+    document.body.style.overflowY = 'auto'
+    document.body.getBoundingClientRect = () => new DOMRect(900, 60, 500, 700)
+    box.style.setProperty('--over', '37px')
   }
-  const box = (view.root as ShadowRoot).host as HTMLElement
-  box.style.setProperty('--over', '55px')
-  expect([margins(200), margins(55), margins(-20)]).toEqual([[], [], [{ top: 65 }]])
-  document.body.className = 'beside-page' // a page beside begins further down, and has a bar of its own
-  document.body.getBoundingClientRect = () => new DOMRect(900, 60, 500, 700)
-  box.style.setProperty('--over', '37px')
-  expect([margins(97), margins(80)]).toEqual([[], [{ top: 47 }]])
-  document.body.removeAttribute('class')
-  Reflect.deleteProperty(document.body, 'getBoundingClientRect')
+  beforeEach(() => {
+    view = opened('one\ntwo\n')
+    box = (view.root as ShadowRoot).host as HTMLElement
+    box.style.setProperty('--over', '55px')
+  })
+  afterEach(() => {
+    document.body.removeAttribute('class')
+    document.body.removeAttribute('style')
+    document.body.scrollTop = 0
+    Reflect.deleteProperty(document.body, 'getBoundingClientRect')
+  })
+
+  it('covers the text as far as it goes down the window, wherever the text begins', () => {
+    const covered = () => view.state.facet(EditorView.coveredMargins).map((of) => of(view)?.top)
+    expect(covered()).toContain(65)
+    isBeside()
+    expect(covered()).toContain(107)
+  })
+  it('is left where it was by a jump to a line that the text can’t bring to its top', () => {
+    isBeside()
+    /** Where the page beside is after a jump that scrolled it to 330, with its line at `top` once it is back at 30. */
+    const jumped = (y: 'start' | 'center' | 'nearest', top: number) => {
+      document.body.scrollTop = 30
+      let read: (() => unknown) | undefined
+      vi.spyOn(view, 'requestMeasure').mockImplementation((asked) => { read = () => asked?.read(view) })
+      vi.spyOn(view, 'coordsAtPos').mockImplementation(() => ({ left: 0, right: 0, top: top + 30 - document.body.scrollTop, bottom: top + 50 - document.body.scrollTop }))
+      expect(view.state.facet(EditorView.scrollHandler).map((does) => does(view, view.state.selection.main, { x: 'nearest', y, xMargin: 0, yMargin: 0 }))).toEqual([false])
+      document.body.scrollTop = 330 // CodeMirror goes the rest of the way with the page
+      read?.()
+      return document.body.scrollTop
+    }
+    expect([jumped('start', 400), jumped('center', 400)]).toEqual([30, 30])
+    // only as far as its line needs to show: from below, and from under the bar
+    expect([jumped('start', window.innerHeight), jumped('start', 87)]).toEqual([30 + 30, 30 - 20])
+    expect(jumped('nearest', 400)).toBe(330) // typing, an arrow: that is as far as it must, as CodeMirror does it
+  })
 })
 
 it('opens at its cursor without scrolling further than it must, so that the head of its page stays in sight', () => {
