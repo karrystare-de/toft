@@ -61,6 +61,14 @@ UNIT = "tests/unit"
 E2E = "tests/e2e"
 CORE_TESTS = "tests/unit/core"  # also where the scripts' and CI's tests live
 README_TEST = "tests/unit/core/test_plugin_readmes.py"
+# the tests that read every document: its commands, its links, its words, and the root README's
+# examples
+DOCUMENT_TESTS = (
+    "tests/unit/test_every_command.py",
+    "tests/unit/test_every_link.py",
+    "tests/unit/test_every_word.py",
+    "tests/unit/test_readme.py",
+)
 # the stored times `pytest --part` deals test files by (the root conftest.py), and their tests
 DURATIONS, SPLIT_TEST = "tests/durations.json", "tests/unit/core/test_ci_split.py"
 # the tests that import every plugin, which a change to any plugin can break (the inline
@@ -119,7 +127,7 @@ def unit_and_plugin_tests(checkout: Checkout) -> list[str]:
 def _plugin_change(parts: tuple[str, ...], checkout: Checkout) -> set[str]:
     """What a change to `plugins/<name>/<rest>` selects."""
     if parts[2:] == ("README.md",):
-        return {README_TEST}
+        return {README_TEST, *DOCUMENT_TESTS, f"plugins/{parts[1]}/tests/test_readme.py"}
     if parts[2] == "tests":
         return {f"plugins/{parts[1]}/tests"}
     return {f"plugins/{parts[1]}/tests", *PLUGIN_IMPORTERS, *checkout.inline_tests()}
@@ -136,7 +144,7 @@ def affected(changed: Sequence[str], checkout: Checkout) -> list[str]:
         elif parts[:1] == ("plugins",) and len(parts) > 2:
             picked |= _plugin_change(parts, checkout)
         elif path.endswith(".md"):
-            continue  # docs: no test reads them
+            picked |= set(DOCUMENT_TESTS)
         elif parts[:1] in {("scripts",), (".github",)}:
             picked.add(CORE_TESTS)
         elif path in RUN_SCRIPTS:

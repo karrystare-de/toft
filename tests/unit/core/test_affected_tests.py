@@ -28,6 +28,12 @@ PLUGIN_IMPORTERS = [
     "tests/unit/dispatch/test_inline.py",
     "tests/unit/test_modules.py",
 ]
+DOCUMENTS = [
+    "tests/unit/test_every_command.py",
+    "tests/unit/test_every_link.py",
+    "tests/unit/test_every_word.py",
+    "tests/unit/test_readme.py",
+]
 INLINE = ["plugins/echo/tests/test_echo.py"]  # a plugin's tests run through toft.testing
 
 
@@ -82,11 +88,13 @@ def test_a_plugins_tests_select_themselves():
 
 
 def test_a_plugins_readme_selects_the_test_that_keeps_it_current():
-    assert _affected("plugins/db/README.md") == ["tests/unit/core/test_plugin_readmes.py"]
+    own = ["plugins/db/tests/test_readme.py", "tests/unit/core/test_plugin_readmes.py"]
+    assert _affected("plugins/db/README.md") == [*own, *DOCUMENTS]
 
 
 def test_a_path_inside_another_selected_folder_is_left_out():
-    assert _affected("plugins/db/README.md", "scripts/x.py") == ["tests/unit/core"]
+    both = _affected("plugins/db/README.md", "scripts/x.py")
+    assert both == ["plugins/db/tests/test_readme.py", "tests/unit/core", *DOCUMENTS]
     assert _affected("plugins/db/x.py", "tests/unit/core/test_a.py") == [
         "plugins/db/tests",
         *INLINE,
@@ -132,13 +140,16 @@ def test_the_project_files_and_the_root_conftest_select_everything(changed):
     [
         ["docs/superpowers/specs/2026-12-13-toft-design.md"],
         ["README.md", "AGENTS.md", "GLOSSARY.md", "docs/adr/0001-local-runtimes-before-docker.md"],
-        ["toolkit/tools/oracle/oracle.py"],  # the toolkit's own tests run from toolkit/
         ["src/toft/core/README.md", "src/toft/storage/README.md", "plugins/README.md"],
         ["tests/unit/README.md"],
     ],
 )
-def test_docs_only_select_nothing(changed):
-    assert _affected(*changed) == []
+def test_docs_only_select_the_tests_that_read_them(changed):
+    assert _affected(*changed) == DOCUMENTS
+
+
+def test_a_kit_selects_nothing_as_the_toolkits_own_tests_run_from_its_folder():
+    assert _affected("toolkit/tools/oracle/oracle.py") == []
 
 
 def test_the_scripts_and_ci_select_the_core_tests_that_cover_them():

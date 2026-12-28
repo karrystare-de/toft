@@ -15,8 +15,9 @@ request in the conversation conflicts with it, ask, then do what the person says
   the new design. Where the design keeps a behaviour debox built, port debox's code and tests
   to toft's names and shape instead of writing them again, and name the debox commit you
   ported from in your commit message. The design names the two commits that matter.
-- Setup and layout: `README.md`. The toolkit: `toolkit/README.md`, `toolkit/tools/README.md`,
-  `toolkit/utils/README.md`, `toolkit/template/README.md`. Once it exists: `plugins/README.md`.
+- What toft is, and what is where: `README.md`. Setup, tests and CI: `docs/developing.md`. A
+  plugin: `plugins/README.md`. The toolkit: `toolkit/README.md`, `toolkit/tools/README.md`,
+  `toolkit/utils/README.md`, `toolkit/template/README.md`.
 - Read the code you will touch and its tests before you change it. Copy the closest existing
   example (a handler, an adapter, a tool) instead of inventing a new shape.
 
@@ -211,7 +212,7 @@ QoL as a finding.**
   plugin, that plugin's tests and the tests that import every plugin; to a core package, every
   unit test and every plugin's tests; to `runtimes` or `storage`, the end-to-end tests too; to
   `pyproject.toml`, `uv.lock` or the root `conftest.py`, everything; to tests only, the tests you
-  changed; to docs only, nothing.
+  changed; to docs only, the tests that read them.
 - Larger runs go in parallel with pytest-xdist: `-n logical --dist worksteal`. Each test has
   its own `tmp_path` and `TOFT_HOME`, so a test must not rely on another test's files or on a
   fixed port.
@@ -223,8 +224,8 @@ QoL as a finding.**
   N by their stored times on that system in `tests/durations.json` (a file longer than a part's
   share has its tests dealt one by one), so a test must not rely on another test running in the same
   run. A new test file is dealt by its size until it has a stored time, so don't add one by hand;
-  refresh the times when the parts drift apart (README.md, "Set up, lint and test"). To run one part
-  as CI does, see Checks.
+  refresh the times when the parts drift apart (`docs/developing.md`, "When the parts get slow").
+  To run one part as CI does, see Checks.
 - CI runs the console's front end in three parts, and `console/shards.ts` deals the test files to
   them: a new one by its size. A test there that opens every page of the console takes 13 to 40
   seconds, so put a new thing to look for on every page into one that opens them already

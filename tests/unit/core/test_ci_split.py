@@ -66,7 +66,7 @@ def test_the_stored_times_are_of_cis_systems():
 @pytest.mark.parametrize("system", SYSTEMS)
 def test_the_stored_times_name_test_files_by_their_path_from_the_root(system):
     stored = _stored(system)
-    assert stored, "tests/durations.json is missing or empty: see README.md to refresh it"
+    assert stored, "tests/durations.json is missing or empty: see docs/developing.md to refresh it"
     assert all(f.startswith(("tests/", "plugins/")) and f.endswith(".py") for f in stored)
     assert all("\\" not in f and s >= 0.0 for f, s in stored.items())
 

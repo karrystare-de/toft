@@ -216,7 +216,7 @@ def test_every_part_runs_with_the_same_steps(system):
     assert _jobs(CI)[f"{system}-parts"] == _jobs(CI)["ubuntu-parts"]
 
 
-@pytest.mark.parametrize("doc", ["README.md", "AGENTS.md", "console/README.md"])
+@pytest.mark.parametrize("doc", ["docs/developing.md", "AGENTS.md", "console/README.md"])
 def test_the_docs_say_how_many_parts_each_check_has(doc):
     named = ("six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen")
     words = {2: "two", 3: "three", 4: "four", 5: "five"} | dict(enumerate(named, 6))
@@ -229,7 +229,7 @@ def test_the_docs_say_how_many_parts_each_check_has(doc):
     assert (systems in said) == (doc != "console/README.md")
 
 
-@pytest.mark.parametrize("doc", ["README.md", "AGENTS.md"])
+@pytest.mark.parametrize("doc", ["docs/developing.md", "AGENTS.md"])
 def test_the_docs_say_when_macos_runs(doc):
     said = "macOS runs after each merge to main, and on a pull request with the label `macos`"
     assert said in " ".join((ROOT / doc).read_text(encoding="utf-8").split())
