@@ -6,7 +6,7 @@ from toft.artifacts.catalog import ArtifactCatalog
 from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session
 
-from .conftest import err, ok, reg
+from .conftest import as_, err, ok, reg
 
 
 def views(s, **kw) -> dict:
@@ -154,6 +154,24 @@ def test_the_console_reads_the_same_and_how_many_each_view_shows(s):
     (view,) = ok(s.read("artifacts.saved", counted=True))["views"]
     assert view["artifacts"] == 1
     assert s.read("artifacts.views").errors[0].code == "NOT_A_READ"  # it may change something
+
+
+def test_a_view_says_how_many_it_shows_with_what_is_in_the_trash_or_without(s):
+    """The Knowledge home lists the trash by itself, and Artifacts among what is archived."""
+    _, thrown, old, here = (
+        reg(s, name, type_="document", who="writer") for name in ("plan", "thrown", "old", "here")
+    )
+    ok(s.dispatch("artifacts.set_status", id=old, status="archived"))
+    ok(as_(s, "writer", "artifacts.set_status", id=thrown, status="archived", because="gone"))
+    views(s, action="save", name="all of them", filter={"type": "document", "status": "all"})
+    counted = [
+        ok(s.read("artifacts.saved", counted=True, **more))["views"][0]["artifacts"]
+        for more in ({}, {"trash": True}, {"trash": False})
+    ]
+    assert counted == [4, 4, 3]
+    for one in (thrown, here):
+        views(s, action="pin", id=one)
+    assert {one["name"]: one["gone"] for one in views(s)["pins"]} == {"thrown": True, "here": False}
 
 
 def test_a_visit_is_recorded_as_no_run_and_refused_where_a_change_is(home):

@@ -16,7 +16,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from toft.artifacts import fields
@@ -81,6 +81,13 @@ class ViewsParams(Params):
 class SavedParams(Params):
     counted: bool = field(
         default=False, metadata={"help": "How many artifacts each view shows too."}
+    )
+    trash: bool = field(
+        default=True,
+        metadata={
+            "help": "Count what is in the trash among them, as artifacts find lists it. False: "
+            "without it, as the console's list of documents is."
+        },
     )
 
 
@@ -192,17 +199,21 @@ class Saved(Finding, Read):
         for view in report["views"]:
             view["valid"] = is_valid(view)
         for view in report["views"][:VIEWS_COUNTED] if p.counted else ():
-            view["artifacts"] = self.counted(levels, view["filter"])
+            view["artifacts"] = self.counted(levels, view["filter"], p.trash)
         return report
 
-    def counted(self, levels: Levels, given: dict[str, Any]) -> int | None:
+    def counted(self, levels: Levels, given: dict[str, Any], trash: bool) -> int | None:
         """How many artifacts a view shows; None for one an older toft saved with a filter this
         one does not take: the view says so itself when it is opened."""
         try:
             places = self.looked_in(levels, parse(FindParams, given, from_cli=True))
         except HandlerError:
             return None
-        return sum(at.catalog.count(narrowed) for at, narrowed in places if at.catalog is not None)
+        return sum(
+            at.catalog.count(replace(narrowed, trash=trash))
+            for at, narrowed in places
+            if at.catalog is not None
+        )
 
 
 class Visit(ArtifactsHandler):
@@ -245,7 +256,9 @@ def listed(levels: Levels) -> Report:
         found = levels.find(row.artifact)
         gone = {"type": "-", "name": GONE, "status": "missing", "kind": None}
         shown = gone if found is None else found.shown()
-        return {**shown, "id": row.artifact, "at": row.updated_at}
+        # it is archived too, which says nothing of the way back
+        away = found is not None and found.row.archived_because == "gone"
+        return {**shown, "id": row.artifact, "at": row.updated_at, "gone": away}
 
     return {
         "views": [

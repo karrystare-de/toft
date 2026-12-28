@@ -77,7 +77,7 @@ def visit(asked: Action) -> Report:
 
 
 def tag(asked: Action) -> Report:
-    return asked.do("artifacts.tag", id=asked.path["id"], **asked.given)
+    return asked.do("artifacts.tag", id=asked.path["id"], as_known=True, **asked.given)
 
 
 def untag(asked: Action) -> Report:
@@ -159,7 +159,7 @@ ROUTES = (
     Route("POST", "many/tag", tag_many, takes=("tags", *MANY)),
     Route("POST", "many/untag", untag_many, takes=("tags", *MANY)),
     Route("POST", "many/archive", archive_many, takes=MANY),
-    Route("GET", "views", saved, takes=("counted",)),
+    Route("GET", "views", saved, takes=("counted", "trash")),
     Route("POST", "views/save", save_view, takes=("name", "filter", "columns", "sort")),
     Route("POST", "views/delete", delete_view, takes=("name",)),
     Route("POST", "views/pin", pin, takes=("name", "id")),

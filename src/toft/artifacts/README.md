@@ -414,6 +414,10 @@ toft --tenant acme artifacts archive_many work/q3 work/q4
   its `updated_at` from `toft --json artifacts find`. One that changed since, or is gone, is left as it is.
   The report says so (`left`, and `why` for each) with the warning `ARTIFACTS_LEFT`, and the rest goes
   through. The console does this with the rows you tick.
+- **One tag has one spelling.** `tag_many --tags Oracle` puts on `oracle` where the level has that, and
+  `Oracle/new` becomes `oracle/new`; the report's `tags` says what was put on. Of two spellings that are
+  there from before, the one you typed stays, else the one that more things have. `artifacts tag` keeps
+  what you type, as a script may count on it; `--as-known` has it do the same, as the console does.
 - A tag is taken off by its whole name: `untag_many --tags oracle` leaves `oracle/performance`.
 - The kind of many documents is their module's to change: `toft docs set-kind-many`.
 
@@ -432,8 +436,9 @@ It takes back that change and no other. Tags added since stay, and a dropped lin
 it was, with its id. A description, stage or status that was changed again since is
 `CHANGED_SINCE`, and nothing happens: undoing it would take the later change back too. A change to
 many goes back as a whole or not at all: one of them that was changed again since stops it, and the
-error names those (one that somebody put back by hand already is passed over). Several
-changes of one artifact are undone one after the other, the last one first. The
+error names those. One that somebody put back by hand already is passed over, and so is one that
+was removed for good since: the report says how many are back (`artifacts`) and how many are `gone`.
+Several changes of one artifact are undone one after the other, the last one first. The
 catalog keeps what the last 100 changes of a level replaced, each until it is undone, for an hour;
 the first change to the level's artifacts after its hour erases it. Run history never holds it.
 What a module changed for a call of its own (a trashed scope's artifact is archived) is taken back

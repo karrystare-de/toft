@@ -93,6 +93,18 @@ def test_a_change_made_in_a_terminal_is_undone_on_its_page_and_by_no_key(real):
     assert told(real) == [] and can_be_undone(real, run)
 
 
+def test_one_change_of_many_names_one_and_says_how_many_more_there_are(real):
+    """After a reload the page has no words of its own for it: "of raw" alone would be wrong."""
+    make(raw="folder", old="folder")
+    ids = [one["id"] for one in ok(real.get(ACME + "artifacts"))["artifacts"]]
+    ok(real.post(f"{ACME}artifacts/raw/tag", {"tags": ["late"]}))
+    ok(real.post(f"{ACME}many/tag", {"ids": ids, "tags": ["q3"]}))
+    changes = ok(real.get(ACME + "changes"))["changes"]
+    assert [(one["operation"], one["others"]) for one in changes] == [
+        ("artifacts.tag_many", len(ids) - 1), ("artifacts.tag", 0),
+    ]  # fmt: skip
+
+
 def test_the_run_that_took_words_back_can_be_undone_but_ctrl_z_does_not_go_round(real):
     first = ok(real.post(f"{ACME}settings/words", {"words": ["Contoso"], "base": 0}))["undo"]
     again = undo(real, first)["undo"]

@@ -11,7 +11,8 @@ Undo puts that back in one transaction, after it held it against what is there n
 - one whose thing went to the trash since stays archived (`toft.artifacts.whereabouts`);
 - a link it added goes, and one it dropped comes back as it was (its id, its writer, its time);
 - of many that one change set, all go back or none, and a refusal says how many are not as it left
-  them, and which; one that has back already what it had is passed over;
+  them, and which; one that has back already what it had is passed over, and so is one that was
+  removed for good since: what it had was erased with it (`gone`);
 - when nothing else changed the artifact since, it is said to be last changed when it was before:
   so the change before this one finds it as it left it, and can be undone next.
 
@@ -24,7 +25,7 @@ console."""
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
@@ -87,14 +88,19 @@ class Undo(ArtifactsHandler):
                 )
             take_back(cat, kept)
             cat.drop_change(kept.run_id)
-        return {"id": kept.artifact, "undone": kept.operation, "run_id": kept.run_id}
+        report = {"id": kept.artifact, "undone": kept.operation, "run_id": kept.run_id}
+        rows = kept.journal.rows
+        if len(rows) < 2:
+            return report
+        gone = sum(not columns for columns in rows.values())
+        return report | {"artifacts": len(rows) - gone, "gone": gone}
 
     def refuse_away(self, cat: ArtifactCatalog, run_id: str, r: Request) -> None:
         """As `artifacts.set_status` refuses it, for an artifact whose thing went since and that
         would be archived no more. Asked before the catalog is locked."""
         kept = cat.kept_change(run_id.strip().upper())
         rows = kept.journal.rows if kept is not None else {}
-        refused = Refused(len(rows))
+        refused = Refused(rows)
         for artifact_id, columns in rows.items():
             row = cat.artifact(artifact_id)
             before, _ = columns.get("status", ("archived", None))
@@ -127,11 +133,12 @@ class Undoable(Read):
 
 
 class Refused:
-    """Why some of the `many` artifacts of one change can't be put back: `end` refuses the undo of
-    them all, once each was looked at."""
+    """Why some of the artifacts of one change can't be put back: `end` refuses the undo of them
+    all, once each was looked at. `rows`: what the change replaced of each, nothing of one that is
+    gone for good."""
 
-    def __init__(self, many: int) -> None:
-        self.many = many
+    def __init__(self, rows: Mapping[str, object]) -> None:
+        self.many = sum(map(bool, rows.values()))
         self.whys: dict[str, HandlerError] = {}
 
     @contextmanager
@@ -152,21 +159,23 @@ class Refused:
         why = first.message.removeprefix(changed_since("").message)
         first.message = f"{many} of the {self.many} {are}, so none was changed. Of the first: {why}"
         more = f" and {many - NAMED} more" if many > NAMED else ""
-        first.hint = f"{first.hint} The ones to look at: {', '.join(ids[:NAMED])}{more}."
+        hint = first.hint.rstrip(".")
+        first.hint = f"{hint}. The ones to look at: {', '.join(ids[:NAMED])}{more}."
         raise first
 
 
 def take_back(cat: ArtifactCatalog, kept: ChangeRow) -> None:
     """Put back what a change replaced; CHANGED_SINCE when it isn't as the change left it."""
     what = kept.journal
-    refused = Refused(len(what.rows))
+    refused = Refused(what.rows)
     for link in what.added:
         if cat.link(link["id"]) is None:
             raise changed_since("the link it added is gone already")
         cat.drop_link(link["id"])
     for artifact_id, columns in what.rows.items():
-        with refused.of(artifact_id):
-            take_one_back(cat, artifact_id, columns, what)
+        if columns or len(what.rows) == 1:
+            with refused.of(artifact_id):
+                take_one_back(cat, artifact_id, columns, what)
     refused.end()
     for link in what.dropped:
         old = LinkRow(**link)

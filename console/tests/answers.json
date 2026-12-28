@@ -1690,7 +1690,8 @@
         "name": "raw",
         "status": "active",
         "kind": null,
-        "at": "2026-12-22T14:00:00.000+00:00"
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "gone": false
       }
     ],
     "recent": [
@@ -1700,13 +1701,17 @@
         "name": "sales",
         "status": "active",
         "kind": null,
-        "at": "2026-12-22T14:00:00.000+00:00"
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "gone": false
       }
     ],
     "warnings": []
   },
   "at_once": {
     "tag": {
+      "tags": [
+        "orders"
+      ],
       "changed": 1,
       "unchanged": 1,
       "left": 1,
@@ -1749,6 +1754,9 @@
       ]
     },
     "untag": {
+      "tags": [
+        "orders"
+      ],
       "changed": 1,
       "unchanged": 1,
       "left": 1,
@@ -20408,6 +20416,7 @@
       "run_id": "run_id-0",
       "operation": "tenant.use_here",
       "about": "House rules",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20415,6 +20424,7 @@
       "run_id": "run_id-1",
       "operation": "tenant.use_here",
       "about": "rates",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20422,6 +20432,7 @@
       "run_id": "run_id-2",
       "operation": "tenant.use_here",
       "about": "fetch-rates",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20429,6 +20440,7 @@
       "run_id": "run_id-3",
       "operation": "work.set_priority",
       "about": "Time a full load",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20436,6 +20448,7 @@
       "run_id": "run_id-4",
       "operation": "work.set_due",
       "about": "Time a full load",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20443,6 +20456,7 @@
       "run_id": "run_id-5",
       "operation": "work.set_status",
       "about": "Order the disks",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20450,6 +20464,7 @@
       "run_id": "run_id-6",
       "operation": "work.create",
       "about": "Order the disks",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20457,6 +20472,7 @@
       "run_id": "run_id-7",
       "operation": "work.create",
       "about": "Look at the alerts",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20464,6 +20480,7 @@
       "run_id": "run_id-8",
       "operation": "work.add",
       "about": "Time a full load",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20471,6 +20488,7 @@
       "run_id": "run_id-9",
       "operation": "docs.start_project",
       "about": "refunds-feed",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20478,6 +20496,7 @@
       "run_id": "run_id-10",
       "operation": "artifacts.link",
       "about": "01K00000000000000000000270",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20485,6 +20504,7 @@
       "run_id": "run_id-11",
       "operation": "artifacts.link",
       "about": "01K00000000000000000000270",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20492,6 +20512,7 @@
       "run_id": "run_id-12",
       "operation": "docs.new",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20499,6 +20520,7 @@
       "run_id": "run_id-13",
       "operation": "docs.library_rename",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20506,6 +20528,7 @@
       "run_id": "run_id-14",
       "operation": "docs.library_set_source",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20513,6 +20536,7 @@
       "run_id": "run_id-15",
       "operation": "docs.library_delete",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20520,6 +20544,7 @@
       "run_id": "run_id-16",
       "operation": "docs.new",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20527,6 +20552,7 @@
       "run_id": "run_id-17",
       "operation": "docs.new",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20534,6 +20560,7 @@
       "run_id": "run_id-18",
       "operation": "docs.library_put",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20541,6 +20568,7 @@
       "run_id": "run_id-19",
       "operation": "docs.library_put",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20548,6 +20576,7 @@
       "run_id": "run_id-20",
       "operation": "docs.library_put",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20555,6 +20584,7 @@
       "run_id": "run_id-21",
       "operation": "docs.library_put",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20562,6 +20592,7 @@
       "run_id": "run_id-22",
       "operation": "docs.library_put",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20569,6 +20600,7 @@
       "run_id": "run_id-23",
       "operation": "docs.library_put",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20576,6 +20608,7 @@
       "run_id": "run_id-24",
       "operation": "docs.new",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20583,6 +20616,7 @@
       "run_id": "run_id-25",
       "operation": "docs.design_add_line",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20590,6 +20624,7 @@
       "run_id": "run_id-26",
       "operation": "docs.design_tick",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20597,6 +20632,7 @@
       "run_id": "run_id-27",
       "operation": "docs.set_fields",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20604,6 +20640,7 @@
       "run_id": "run_id-28",
       "operation": "docs.save",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": false
     },
@@ -20611,6 +20648,7 @@
       "run_id": "run_id-29",
       "operation": "docs.design_baseline",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20618,6 +20656,7 @@
       "run_id": "run_id-30",
       "operation": "docs.save",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": false
     },
@@ -20625,6 +20664,7 @@
       "run_id": "run_id-31",
       "operation": "docs.new",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20632,6 +20672,7 @@
       "run_id": "run_id-32",
       "operation": "docs.new",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20639,6 +20680,7 @@
       "run_id": "run_id-33",
       "operation": "tenant.promote",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": false
     },
@@ -20646,6 +20688,7 @@
       "run_id": "run_id-34",
       "operation": "tenant.promote",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": false
     },
@@ -20653,6 +20696,7 @@
       "run_id": "run_id-35",
       "operation": "tenant.promote",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": false
     },
@@ -20660,6 +20704,7 @@
       "run_id": "run_id-36",
       "operation": "docs.daily_carry",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": false
     },
@@ -20667,6 +20712,7 @@
       "run_id": "run_id-37",
       "operation": "docs.daily",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20674,6 +20720,7 @@
       "run_id": "run_id-38",
       "operation": "docs.save",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": false
     },
@@ -20681,6 +20728,7 @@
       "run_id": "run_id-39",
       "operation": "docs.daily",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20688,6 +20736,7 @@
       "run_id": "run_id-40",
       "operation": "work.initiative_unlink",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20695,6 +20744,7 @@
       "run_id": "run_id-41",
       "operation": "work.initiative_link",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20702,6 +20752,7 @@
       "run_id": "run_id-42",
       "operation": "work.initiative_set_status",
       "about": "done",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20709,6 +20760,7 @@
       "run_id": "run_id-43",
       "operation": "work.set_status",
       "about": "done",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20716,6 +20768,7 @@
       "run_id": "run_id-44",
       "operation": "work.create",
       "about": "normal",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20723,6 +20776,7 @@
       "run_id": "run_id-45",
       "operation": "work.set_status",
       "about": "waiting",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20730,6 +20784,7 @@
       "run_id": "run_id-46",
       "operation": "work.create",
       "about": "normal",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20737,6 +20792,7 @@
       "run_id": "run_id-47",
       "operation": "work.create",
       "about": "2031-01-06",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20744,6 +20800,7 @@
       "run_id": "run_id-48",
       "operation": "work.update",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20751,6 +20808,7 @@
       "run_id": "run_id-49",
       "operation": "work.set_status",
       "about": "done",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20758,6 +20816,7 @@
       "run_id": "run_id-50",
       "operation": "work.set_status",
       "about": "done",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20765,6 +20824,7 @@
       "run_id": "run_id-51",
       "operation": "work.create",
       "about": "normal",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20772,6 +20832,7 @@
       "run_id": "run_id-52",
       "operation": "work.create",
       "about": "2031-01-20",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20779,6 +20840,7 @@
       "run_id": "run_id-53",
       "operation": "work.create",
       "about": "2031-02-03",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20786,6 +20848,7 @@
       "run_id": "run_id-54",
       "operation": "work.create",
       "about": "2031-01-06",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20793,6 +20856,7 @@
       "run_id": "run_id-55",
       "operation": "work.set_status",
       "about": "waiting",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20800,6 +20864,7 @@
       "run_id": "run_id-56",
       "operation": "work.create",
       "about": "2026-12-01",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20807,6 +20872,7 @@
       "run_id": "run_id-57",
       "operation": "runs.preset_save",
       "about": "storage.list",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20814,6 +20880,7 @@
       "run_id": "run_id-58",
       "operation": "docs.link_mention",
       "about": "01K00000000000000000000057",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20821,6 +20888,7 @@
       "run_id": "run_id-59",
       "operation": "docs.new",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20828,6 +20896,7 @@
       "run_id": "run_id-60",
       "operation": "docs.delete",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20835,6 +20904,7 @@
       "run_id": "run_id-61",
       "operation": "docs.new",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20842,6 +20912,7 @@
       "run_id": "run_id-62",
       "operation": "docs.new",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20849,6 +20920,7 @@
       "run_id": "run_id-63",
       "operation": "docs.new",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20856,6 +20928,7 @@
       "run_id": "run_id-64",
       "operation": "docs.rename",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20863,6 +20936,7 @@
       "run_id": "run_id-65",
       "operation": "docs.name_version",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": false
     },
@@ -20870,6 +20944,7 @@
       "run_id": "run_id-66",
       "operation": "docs.delete",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20877,6 +20952,7 @@
       "run_id": "run_id-67",
       "operation": "docs.set_kind",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20884,6 +20960,7 @@
       "run_id": "run_id-68",
       "operation": "docs.set_fields",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20891,6 +20968,7 @@
       "run_id": "run_id-69",
       "operation": "docs.new",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20898,6 +20976,7 @@
       "run_id": "run_id-70",
       "operation": "docs.new",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20905,6 +20984,7 @@
       "run_id": "run_id-71",
       "operation": "docs.save",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": false
     },
@@ -20912,6 +20992,7 @@
       "run_id": "run_id-72",
       "operation": "docs.save",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": false
     },
@@ -20919,6 +21000,7 @@
       "run_id": "run_id-73",
       "operation": "docs.new",
       "about": null,
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20926,6 +21008,7 @@
       "run_id": "run_id-74",
       "operation": "runs.preset_save",
       "about": "artifacts.describe",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20933,6 +21016,7 @@
       "run_id": "run_id-75",
       "operation": "artifacts.tag",
       "about": "01K00000000000000000000021",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -20940,6 +21024,7 @@
       "run_id": "run_id-76",
       "operation": "runs.cancel",
       "about": "01K00000000000000000000013",
+      "others": 0,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": false
     }

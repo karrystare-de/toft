@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+import toft.artifacts.levels
 from toft.artifacts.many import AT_ONCE
 from toft.dispatch import Where, Whereabouts
 from toft.session import Session
@@ -60,7 +61,10 @@ def test_a_dry_run_says_what_the_change_then_does_and_one_undo_takes_it_back(s, 
     for aid, was, is_ in zip(three, before, now, strict=True):
         assert (was != is_) == (aid in changed), aid
     undone = ok(s.dispatch("artifacts.undo", run_id=made.run_id))
-    assert undone == {"id": changed[0], "undone": operation, "run_id": made.run_id}
+    assert undone == {
+        "id": changed[0], "undone": operation, "run_id": made.run_id,
+        "artifacts": len(changed), "gone": 0,
+    }  # fmt: skip
     assert state(s, *three) == before  # when each was changed last too
     err(s.dispatch("artifacts.undo", run_id=made.run_id), "CHANGE_NOT_FOUND")
 
@@ -146,6 +150,22 @@ def test_one_that_was_changed_or_went_since_it_was_seen_is_left_and_told(s, thre
     assert state(s, a)[0]["status"] == "active"
 
 
+def test_those_that_are_gone_are_left_with_no_search_over_every_name(s, three, monkeypatch):
+    """That search took a second for each in a level with 100,000 names, with the catalog locked."""
+    held = seen(s, *three)
+    for id_ in three[1:]:
+        ok(as_(s, "maker", "artifacts.remove", id=id_))
+
+    def looks(*_: Any) -> None:
+        raise AssertionError("it looked for a name like an id")
+
+    monkeypatch.setattr(toft.artifacts.levels, "did_you_mean", looks)
+    done = s.dispatch("artifacts.archive_many", ids=three, seen=held).report
+    assert (done["changed"], done["left"]) == (1, 2)
+    e = err(s.dispatch("artifacts.get", id=three[1]), "ARTIFACT_NOT_FOUND")
+    assert e.hint == "Find them: toft artifacts find"
+
+
 def test_a_key_of_seen_that_is_none_of_them_is_refused(s, three):
     e = err(
         s.dispatch("artifacts.archive_many", ids=three[:1], seen=seen(s, three[1])),
@@ -207,6 +227,80 @@ def test_undo_of_one_whose_thing_went_to_the_trash_names_it(s):
     del THINGS[ids[1]]
     ok(s.dispatch("artifacts.undo", run_id=made["undo"]))
     assert {one["status"] for one in state(s, *ids)} == {"active"}
+
+
+def test_undo_passes_over_one_that_was_removed_for_good_and_says_so(s, home, three):
+    """One runtime that the garbage collection takes is no reason to keep 199 others tagged."""
+    a, b, c = three
+    ok(s.dispatch("artifacts.link", source=b, type="supersedes", target=c))
+    before = state(s, a, c)
+    made = ok(s.dispatch("artifacts.archive_many", ids=three))
+    ok(as_(s, "maker", "artifacts.remove", id=a))
+    (kept,) = [
+        one for one in ok(s.dispatch("artifacts.undoable"))["changes"]
+        if one["run_id"] == made["undo"]
+    ]  # fmt: skip
+    assert kept["artifact"] == b
+    undone = ok(s.dispatch("artifacts.undo", run_id=made["undo"]))
+    assert (undone["id"], undone["artifacts"], undone["gone"]) == (b, 2, 1)
+    assert state(s, c) == before[1:]
+
+
+def test_what_a_change_replaced_of_one_that_was_removed_is_gone_with_it(s, home, three):
+    made = ok(s.dispatch("artifacts.untag_many", ids=three[:2], tags=["q3"]))
+    tagged = reg(s, "d", tags=[MARKER])
+    ok(s.dispatch("artifacts.untag_many", ids=[tagged, *three[:2]], tags=[MARKER, "oracle"]))
+    ok(as_(s, "maker", "artifacts.remove", id=tagged))
+    assert MARKER.encode() not in catalog_bytes(home)
+    ok(s.dispatch("artifacts.undo", run_id=made["undo"]))
+
+
+def test_the_hint_of_a_refused_undo_ends_before_it_says_which(s):
+    ids = [reg(s, name, type_="document", who="writer") for name in "xy"]
+    made = ok(s.dispatch("artifacts.archive_many", ids=ids))
+    THINGS[ids[1]] = Whereabouts(Where.TRASH, "2027-01-25T10:00:00.000+00:00", "toft bring back")
+    e = err(s.dispatch("artifacts.undo", run_id=made["undo"]), "ARTIFACT_TRASHED")
+    del THINGS[ids[1]]
+    assert f"toft bring back. The ones to look at: {ids[1]}." in e.hint
+
+
+SPELLED = [
+    # the level has `oracle/performance`, `Q3` twice and `q3` once, and `café`
+    (["Oracle"], "oracle"),
+    (["ORACLE/Performance"], "oracle/performance"),
+    (["Oracle/New"], "oracle/New"),  # it is nested under the one there is
+    (["Q3"], "Q3"), (["q3"], "q3"),  # both are there: as it was typed
+    (["CAFE\u0301"], "café"),  # its mark apart
+    (["New", "new/One"], "New, New/One"),  # the one before it in the same call
+    (["reload"], "reload"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("given", "kept"), SPELLED)
+@pytest.mark.parametrize("many", [True, False])
+def test_one_tag_has_one_spelling(s, three, given, kept, many):
+    reg(s, "old", tags=["Q3", "café"])
+    ok(s.dispatch("artifacts.set_status", id=reg(s, "e", tags=["Reload"]), status="archived"))
+    kept = "Reload" if kept == "reload" else kept  # one that is archived has it still
+    d = reg(s, "d")
+    if many:
+        done = ok(s.dispatch("artifacts.tag_many", ids=[d], tags=given))
+        assert ", ".join(done["tags"]) == kept == done["artifacts"][0]["tags"]
+    else:
+        ok(s.dispatch("artifacts.tag", id=d, tags=given, as_known=True))
+    assert ", ".join(state(s, d)[0]["tags"]) == kept
+
+
+def test_a_tag_in_another_spelling_is_the_most_used_one_and_the_same_command_as_ever(s, three):
+    """`artifacts.tag` keeps what it is given, as a script that calls it may count on it."""
+    d = reg(s, "d", tags=["Q3"])
+    ok(s.dispatch("artifacts.untag", id=three[0], tags=["q3"]))
+    e = reg(s, "e", tags=["ORACLE"])
+    ok(s.dispatch("artifacts.tag", id=d, tags=["Oracle"]))
+    assert state(s, d)[0]["tags"] == ["Q3", "Oracle"]
+    ok(s.dispatch("artifacts.untag", id=d, tags=["oracle"]))
+    done = ok(s.dispatch("artifacts.untag_many", ids=[e], tags=["Oracle"]))
+    assert done["changed"] == 1 and state(s, e)[0]["tags"] == []
 
 
 def test_no_tag_reaches_the_run_history(s, home, three):

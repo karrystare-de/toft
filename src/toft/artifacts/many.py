@@ -19,13 +19,14 @@ from __future__ import annotations
 from abc import abstractmethod
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar
 
 from toft.artifacts import fields
 from toft.artifacts.base import WARNINGS, Report, change, move, writer
 from toft.artifacts.catalog import ArtifactCatalog, ArtifactRow
 from toft.artifacts.changes import Change
+from toft.artifacts.known_tags import spelled
 from toft.artifacts.levels import Levels
 from toft.contracts import Issue
 from toft.core.descriptions import checked_tags
@@ -62,7 +63,7 @@ class TagManyParams(ManyParams):
     tags: list[str] = field(
         metadata={
             "help": "Tags: several words, or comma-separated text (a,b); a nested one whole "
-            "(oracle/performance), in any case.",
+            "(oracle/performance), in any case: it is saved as the level spells it already.",
             "unrecorded": True,
         }
     )
@@ -190,6 +191,14 @@ class SetTags(Many[TagManyParams]):
     WHAT = "tags"
     tables = _columns("tags")
 
+    def looked_up(self, levels: Levels, r: Request) -> TagManyParams:
+        """With the tags as the level spells them, looked for before the catalog is locked."""
+        p: TagManyParams = r.params
+        return replace(p, tags=spelled(self.catalog(levels), checked_tags(p.tags)))
+
+    def run(self, levels: Levels, p: TagManyParams, r: Request) -> Report:
+        return {"tags": p.tags} | super().run(levels, p, r)
+
     def write(self, cat: ArtifactCatalog, row: ArtifactRow, value: Any, r: Request) -> None:
         change(cat, row, tags=value)
 
@@ -203,8 +212,8 @@ class TagMany(SetTags):
     params_cls = TagManyParams
 
     def becomes(self, p: TagManyParams, row: ArtifactRow) -> tuple[str, ...]:
-        have = {tag.casefold() for tag in row.tags}
-        return (*row.tags, *(tag for tag in checked_tags(p.tags) if tag.casefold() not in have))
+        have = fields.name_keys(row.tags)
+        return (*row.tags, *(tag for tag in p.tags if fields.name_key(tag) not in have))
 
 
 class UntagMany(SetTags):
@@ -216,8 +225,8 @@ class UntagMany(SetTags):
     params_cls = TagManyParams
 
     def becomes(self, p: TagManyParams, row: ArtifactRow) -> tuple[str, ...]:
-        drop = {tag.casefold() for tag in checked_tags(p.tags)}
-        return tuple(tag for tag in row.tags if tag.casefold() not in drop)
+        drop = fields.name_keys(p.tags)
+        return tuple(tag for tag in row.tags if fields.name_key(tag) not in drop)
 
 
 class ArchiveMany(Many[ManyParams]):

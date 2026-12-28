@@ -48,7 +48,7 @@ def changes(asked: Asked) -> Report:
     names = dict(zip(ids, (one["name"] for one in shown), strict=True))
     told = [
         {"run_id": run["run_id"], "operation": run["operation"],
-         "about": names.get(thing) if thing else run["about"],
+         "about": names.get(thing) if thing else run["about"], "others": _others(run),
          "at": run["at"], "undoable": _kept_by(run) in can or _here(asked, run["run_id"])}
         for run, thing in zip(mine, [*named, *[None] * len(mine)], strict=False)
     ]  # fmt: skip
@@ -88,6 +88,12 @@ def _kept_by(run: Mapping[str, Any]) -> str:
 
 def _thing_of(run: Mapping[str, Any], of: Mapping[str, str | None]) -> str | None:
     return of.get(_kept_by(run)) or next(iter(run["artifacts"]), None)
+
+
+def _others(run: Mapping[str, Any]) -> int:
+    """How many more than the one it names a change of many at once was of. Any other run may touch
+    what it does not change: a task that is made of a line touches the document too."""
+    return len(run["artifacts"]) - 1 if run["operation"].endswith("_many") else 0
 
 
 def _here(asked: Asked, run_id: str) -> bool:
