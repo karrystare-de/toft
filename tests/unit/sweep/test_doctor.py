@@ -627,3 +627,16 @@ def test_each_code_of_a_doctor_is_planted_here_or_says_why_not(doctor):
     assert codes_of(doctor) - planted == not_typed.keys()
     for code, (_, file) in not_typed.items():
         assert file is None or code in (ROOT / file).read_text("utf-8"), file
+
+
+def test_a_toolkit_without_its_package_is_found_with_what_a_person_does_by_hand(
+    well, monkeypatch, capsys
+):
+    """No command of toft's mends it, so it has no plant. The notebook's own finding is seen so in
+    tests/unit/notebook/test_doctor.py, and the doctor of sessions only ever has notes."""
+    monkeypatch.setitem(sys.modules, "toft_kit", None)
+    monkeypatch.setitem(sys.modules, "toft_kit.api", None)
+    code, found, _ = look(well, capsys)
+    ((missing, hint),) = found["toolkit"]
+    assert (code, found.keys(), missing) == (5, {"toolkit"}, "TOOLKIT_MISSING")
+    assert "uv sync" in hint
