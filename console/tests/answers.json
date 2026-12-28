@@ -15851,7 +15851,7 @@
           {
             "code": "LAKE_NOT_FOUND",
             "message": "no lake has the alias 'nowhere'",
-            "hint": "See the lakes and their aliases with: toft storage list --kind lake",
+            "hint": "See the lakes and their aliases with: toft storage list --kind lake. One in the trash comes back: toft storage trash-list",
             "category": "INVALID_INPUT",
             "param": "table",
             "use": [

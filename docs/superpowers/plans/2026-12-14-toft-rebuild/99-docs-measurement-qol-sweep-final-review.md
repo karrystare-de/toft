@@ -29,11 +29,11 @@ builder", "Anti-goals"
 - [x] Start-up time is measured (a cold `db.fetch_all` with pyarrow and the driver imported,
       and a `files.fetch_all` of a small CSV), and the numbers and the warm-pool
       recommendation are recorded under "Left to the builder" in the design.
-- [ ] The QoL sweep tests every operation against the baseline (a `hint` and close names,
+- [x] The QoL sweep tests every operation against the baseline (a `hint` and close names,
       defaults, prompts, `--json`, completion, `@last` and `@last-run`, `_repr_html_`,
       `to_arrow()` and real signatures, `dry_run`, `toft doctor`) and every console screen
       against "Console QoL"; each gap is listed in the PR and fixed.
-- [ ] `toft doctor` on a fresh `TOFT_HOME` exits 0; with one finding of each doctor planted,
+- [x] `toft doctor` on a fresh `TOFT_HOME` exits 0; with one finding of each doctor planted,
       it lists each with the command that fixes it and exits 5, and the console's Doctor
       screen shows the same findings.
 - [ ] The docs and help text use `GLOSSARY.md`'s terms, and none of the words its _Avoid_
@@ -63,4 +63,11 @@ builder", "Anti-goals"
     is another one, the worker that draws diagrams, and loads only for one. To make the main file
     smaller, each screen would be loaded with its route; no single line does it.
   - For 99b: `toft console` started with `TOFT_TENANT` set warns at each start that personal's
-    documents in the trash were not deleted (`TENANT_LOCKED`).
+    documents in the trash were not deleted (`TENANT_LOCKED`). *(Mended in 99b: it tidies that
+    tenant alone.)*
+- 2026-12-29, 99b (the sweep, `toft doctor`):
+  - The sweep is `tests/unit/sweep/`, and `python -m tests.unit.sweep.table` prints operation by
+    rule. A new operation needs a line in `calls.py`, and a new finding of a doctor a plant in
+    `test_doctor.py`, or the reason why not.
+  - What it found is listed in PR 250. Every small gap is mended there. Eight are features of
+    their own: each stands there with what it would do and cost, for the owner to say yes or no.
