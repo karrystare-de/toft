@@ -2158,7 +2158,8 @@ The incremental way needs a `VACUUM` once for every catalog that is there alread
 all pages from then on. *(call)* So gc runs a `VACUUM`, only when a fifth of the file or more is free and
 at least 1 MB, and only when 128 MB or less stay: a write waits 5 s for a lock, and history of 1 GB
 would hold it longer. It is done in memory, so that no copy of the history lies in the computer's temp
-folder. When something else has the catalog, or more stays, the warning `HISTORY_KEEPS_SIZE` says so.
+folder. When something else writes to the catalog or reads it, or more stays, the file keeps its size,
+and the warning `HISTORY_KEEPS_SIZE` says so.
 Run history is the one catalog that may be vacuumed: nothing refers to its rows by their number, as the
 search indexes of `artifacts` and `docs` do.
 

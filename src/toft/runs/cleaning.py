@@ -42,6 +42,8 @@ PART = 500  # runs deleted in one transaction, and more when one tree has more
 FREE = 0.2  # of the file's pages: from there on it is made smaller
 MOST_LEFT = 128 * MIB  # that may be left for it: other programs wait meanwhile, 5 s at most
 KEEPS_SIZE = "HISTORY_KEEPS_SIZE"
+READ = "another program reads it just now"
+LATER = "Run toft runs gc again later."
 LAST = "the last run of an operation or a preset, or the last to change an artifact"
 NO_END = "it has no end: it still runs, or it was cut short (toft runs doctor)"
 
@@ -169,7 +171,9 @@ class Gc(Handler):
             logs = _prune(cat, logs_before)
             cat.empty_log()
             said = None if failed else _smaller(cat)
-            report |= {"logs": logs, "size": human_size(cat.size())}
+            # while the log is not emptied, the file is not what the catalog says of itself
+            size = cat.path.stat().st_size if cat.log_is_due else cat.size()
+            report |= {"logs": logs, "size": human_size(size)}
             if not removed and not failed:
                 report["hint"] = chosen.nothing(p.older_than, logs)
         return Outcome(
@@ -402,14 +406,16 @@ def _smaller(cat: RunCatalog) -> Issue | None:
     if left > MOST_LEFT:
         why = f"{human_size(left)} of history stay, and to write them anew keeps toft waiting"
         return _keeps_size(free * page, why, "Delete more: toft runs gc --older-than 30d")
+    if cat.log_is_due:  # a new file would only wait in the log, as large as that
+        return _keeps_size(free * page, READ, LATER)
     # in memory: a copy of the history has no place in the computer's temp folder
     cat.execute("PRAGMA temp_store = MEMORY")
     try:
         cat.execute("VACUUM")
     except HandlerError as exc:
-        return _keeps_size(free * page, exc.message, "Run toft runs gc again later.")
+        return _keeps_size(free * page, exc.message, LATER)
     cat.empty_log()
-    return None
+    return _keeps_size(free * page, READ, LATER) if cat.log_is_due else None
 
 
 def _keeps_size(free: int, why: str, hint: str) -> Issue:

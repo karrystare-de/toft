@@ -442,6 +442,41 @@ def test_while_another_program_writes_the_file_keeps_its_size_and_a_warning_says
     assert [w.code for w in done.warnings] == ["HISTORY_KEEPS_SIZE"] and done.warnings[0].hint
 
 
+@pytest.mark.parametrize("comes", ["before", "as it is written anew"])
+def test_while_another_program_reads_the_file_keeps_its_size_and_a_warning_says_so(
+    s, home, monkeypatch, comes
+):
+    """What was written anew waits in the log until nobody reads the old file."""
+    ran(s)
+    filled(home, 1500)
+    aged(home)
+    monkeypatch.setattr("toft.core.catalog.BUSY_TIMEOUT_MS", 50)
+    path = home / "tenants/acme/catalogs/runs.sqlite"
+    was, execute = path.stat().st_size, RunCatalog.execute
+    with closing(sqlite3.connect(path, isolation_level=None)) as other:
+
+        def reads() -> None:
+            other.execute("BEGIN")
+            other.execute("SELECT count(*) FROM runs").fetchone()
+
+        def and_reads(cat: RunCatalog, sql: str, *args: Any, **given: Any) -> Any:
+            if sql == "VACUUM" and not other.in_transaction:
+                reads()
+            return execute(cat, sql, *args, **given)
+
+        if comes == "before":
+            reads()
+        with monkeypatch.context() as meanwhile:
+            meanwhile.setattr(RunCatalog, "execute", and_reads)
+            done = s.dispatch("runs.gc")
+        assert done.ok and done.report["removed"] == 1500 and path.stat().st_size >= was
+        assert [w.code for w in done.warnings] == ["HISTORY_KEEPS_SIZE"] and done.warnings[0].hint
+        assert done.report["size"] == done.report["size_was"]
+    ran(s)
+    assert s.dispatch("runs.gc").ok
+    assert path.stat().st_size < was / 10
+
+
 def test_a_long_history_that_stays_is_not_written_anew(s, home, monkeypatch):
     ran(s)
     filled(home, 1500)
