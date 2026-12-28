@@ -81,6 +81,15 @@ describe('what is ticked', () => {
     expect(notice(page)).toContain('Tagged “Two” with #q4')
     expect(document.activeElement?.closest('tr')?.dataset.row).toBe('Two')
   })
+  it('is none of them any more with Select none, whose reader is at their row again', async () => {
+    const page = await show(serving(three()))
+    page.link('Two').focus()
+    await page.press(' ')
+    await page.press('Alt+G')
+    await page.press('Alt+C')
+    expect([ticked(page), bar(page)]).toEqual([[], []])
+    expect(document.activeElement?.closest('tr')?.dataset.row).toBe('Two')
+  })
   it('is nothing any more with other filters, and stays with another order', async () => {
     const page = await show(serving(three()))
     await tick(page, 'Select every document shown')
