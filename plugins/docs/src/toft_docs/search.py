@@ -141,7 +141,7 @@ def parted(
 ) -> Iterator[tuple[str, dict[str, Any]]]:
     """The documents, but for those it `had`, whose text has some of the words and whose title has
     the others: the note "Kafka topics" that says how long the retention is. Those that have the
-    most in their text come first, and of them the last changed."""
+    most in their text come first, and of those with the same ones there the last changed."""
     if len(words) < 2:
         return
     term = starting if p.part else phrase

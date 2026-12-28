@@ -196,6 +196,11 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
         call("docs.set_kind", doc="Plan", kind="design"),
         call("docs.set_kind", doc="Plan", kind="design"),
     ),
+    "docs.set_kind_many": (
+        document("idea"),
+        call("docs.set_kind_many", kind="note", docs=["Plan"]),
+        call("docs.set_kind_many", kind="note", docs=["Plan"]),
+    ),
     "docs.design_tick": (
         document("design"),
         call("docs.design_tick", doc="Plan", line=1),

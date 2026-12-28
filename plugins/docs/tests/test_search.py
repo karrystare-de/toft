@@ -72,6 +72,12 @@ def test_a_word_may_stand_in_the_title_when_another_is_in_the_text(s, personal):
     assert "Kafka topics" not in found(s, "retention kafka")
 
 
+def test_of_those_the_one_with_the_most_words_in_its_text_comes_first(s):
+    new(s, "Topics", "Kafka has a retention of seven days.")
+    new(s, "Kafka retention", "Each topic has its own.")  # changed last, and has one of them
+    assert found(s, "kafka retention topic", part=True) == ["Topics", "Kafka retention"]
+
+
 def test_any_case_and_any_accent_finds_a_word_and_syntax_is_only_text(s):
     new(s, "Vi", "Đơn hàng của khách\n\nError ORA-01031 in a_b")
     for text in ("hang", "HÀNG", "ora-01031", "a_b", 'hang" OR "zebra', "NEAR(hang)"):
