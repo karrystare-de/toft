@@ -132,6 +132,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "notebook.reach": {},
     "pipeline.dates": {"name": "daily"},
     "pipeline.diff": {"name": "daily", "a": 1, "b": 2},
+    "pipeline.doctor": {},
     "pipeline.list": {},
     "pipeline.load": {"name": "daily"},
     "pipeline.named": {"document": {"steps": [{"op": "lake", "args": {"table": "raw.a"}}]}},
@@ -168,6 +169,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runs.show": {"run_id": "{run}"},
     "runs.touching": {"artifacts": {"one": ["{artifact}"]}},
     "runtimes.conflicts": "a child of pipeline.save, which its own tests run",
+    "runtimes.refusals": "a child of pipeline.doctor, which its own tests run",
     "runtimes.explain": {
         "operation": "db.fetch_one",
         "params": {"profile": "app", "sql": "SELECT 1"},

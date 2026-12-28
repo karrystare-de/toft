@@ -11548,6 +11548,26 @@ time, and the others go on without it.
   - `RUNS_HISTORY_LARGE`: more than 256 MB, with the clean-up that would take something.
   - A run that goes on for more than a day is a note *(call)*: debox counted it, and a doctor that ends
     with exit code 5 for each long job is not looked at any more.
+- **`pipeline.doctor`** *(ticket 99)*: the active pipelines of the level whose latest revision can't run
+  any more (`PIPELINE_CANT_RUN`), one finding for each, with the run's own words and hint for the first
+  thing in its way, and how many more there are. It plans each run as `pipeline.run` would and runs
+  none, through the hidden `runtimes.refusals`, which tells what would refuse a call.
+  *(call)* The other way was a list of its own of what a step names. It would have to learn each new
+  kind of step, and could say something else than the run does.
+
+  | what is gone | seen when it is opened | seen by the doctor |
+  |---|---|---|
+  | an op, a function, a param of a step; a revision of a later toft | yes | yes |
+  | a field that only a later toft knows (`PIPELINE_FIELDS_IGNORED`) | yes | yes |
+  | a table, a lake, a scope, a saved query, a lookup, a vault profile | no | yes |
+  | the runtime that its document names, or a plugin that a step needs | no | yes |
+  | rows that are too strict for the lake they go to | no | yes |
+  | a file that is not there | no | no: it may come each day |
+  | a table or a column in a database, a server, a wrong password, rows that a check refuses | no | no: only a run asks |
+
+  A pipeline refers to no preset, so none can be gone. It takes 130 ms for each pipeline of five steps
+  (50 of them: 6.5 s, the middle of 5 looks, at worst 6.9), and its questions are child runs in
+  history, some seven for each pipeline, as those of a run are.
 - **`runtimes.doctor`:** each runtime's first problem (half-removed, expired, unused, broken,
   stale, unpinned packages) and the store's size (see "Settled when it was built (Task 16b)").
 - **Projects** whose template is missing parts, with the `project_update` command.

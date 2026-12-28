@@ -854,6 +854,13 @@ class InlineConflicts(ahead.Conflicts):
     module = EXECUTOR_MODULE
 
 
+class InlineRefusals(ahead.Refusals):
+    """Tell what would refuse a call, as `runtimes.refusals` does, but for its runtime."""
+
+    name = f"{EXECUTOR_MODULE}.refusals"
+    module = EXECUTOR_MODULE
+
+
 class InlineEnsure(ahead.Ensure):
     """The stand-in for `runtimes.ensure`: calls run inline here, so it makes no runtime."""
 
@@ -861,7 +868,7 @@ class InlineEnsure(ahead.Ensure):
     module = EXECUTOR_MODULE
 
 
-_INLINE_HANDLERS = (InlineExplain, InlineConflicts, InlineEnsure)
+_INLINE_HANDLERS = (InlineExplain, InlineConflicts, InlineRefusals, InlineEnsure)
 
 
 def _inline_executor(context: HandlerContext) -> InlineExecutor:
