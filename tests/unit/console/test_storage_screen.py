@@ -24,7 +24,7 @@ from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.scoped_paths import ScopedPath
-from toft.core.tenant import toft_home
+from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session, operations
 
 from ..storage.test_paths import BAD_NAMES, ESCAPES
@@ -413,6 +413,23 @@ def test_doctor_finds_what_toft_doctor_finds(real, capsys, level):
         assert said["storage.doctor"]["state"] == "found"
         fixes = [i["fixes"][0]["command"] for i in said["storage.doctor"]["issues"]]
         assert fixes == [f"toft --tenant acme storage mark --alias {n} {n}" for n in ("dwh", "erp")]
+
+
+def test_a_lake_in_the_trash_is_a_note_with_its_command_and_no_finding(real):
+    """toft doctor exits 0 with it, so the page counts nothing either, and offers what it names."""
+    from toft_dataset.catalog import DatasetCatalog, Key
+
+    make(erp="lake")
+    with Session("acme", record=False) as session:
+        lake = session.dispatch("storage.show", scope="erp").raise_for_error().report["id"]
+        with DatasetCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as catalog:
+            catalog.set_note(Key(lake, "orders"), "kept", stamp(datetime.now(UTC)))
+        away = session.dispatch("storage.trash", scope="erp").raise_for_error().report["trash_id"]
+    said = doctored(real)["dataset.doctor"]
+    (note,) = said["issues"]
+    assert (said["state"], note["kind"], note["code"]) == ("ok", "note", "LAKE_IN_TRASH")
+    command = f"toft --tenant acme storage restore {away}"
+    assert [fix["command"] for fix in note["fixes"]] == [command]
 
 
 def test_doctor_runs_when_it_is_asked_and_is_a_recorded_run_as_in_a_terminal(real):

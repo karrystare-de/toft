@@ -15,7 +15,7 @@ from toft.dispatch import HandlerContext
 from toft_dataset import locking, refs
 from toft_dataset.catalog import DatasetCatalog, Stored, contract_unreadable
 from toft_dataset.doctor.lakes import Finding, LakeReader, ReadLake, Seen, Trash
-from toft_dataset.doctor.repair import GONE_FOR_GOOD, LEFT, REPAIR, leaves
+from toft_dataset.doctor.repair import GONE_FOR_GOOD, LEFT, REPAIR
 from toft_dataset.handlers import Locating
 from toft_dataset.rulesets import constant_in_contract, contract_targets
 
@@ -53,17 +53,8 @@ def in_catalog(
 
 
 def _orphan(context: HandlerContext, row: Stored, lake: ReadLake | None, trash: Trash) -> Finding:
-    """CONTRACT_ORPHAN: a live row whose table is gone (its folder, or its lake). A lake
-    in the trash may come back with the table: never repaired."""
+    """CONTRACT_ORPHAN: a live row whose table is gone (its folder, or its lake)."""
     what = _label(row, lake)
-    mine = frozenset({row.key.lake_id})
-    away = None if lake is not None else trash.lake(row.key.lake_id)
-    if away is not None:
-        message = (
-            f"table {row.key.folder} of lake {away.scope} (scope id {away.lake_id}), which "
-            "is in the trash, has a note or contract"
-        )
-        return Finding(Issue("CONTRACT_ORPHAN", message, leaves(away.why())), mine)
     dropped = trash.table(row.key)
     if lake is None:
         message = (
@@ -81,6 +72,7 @@ def _orphan(context: HandlerContext, row: Stored, lake: ReadLake | None, trash: 
         message = f"{what} has a note or contract, but no table"
         hint = f"{REPAIR} removes them."
     issue = Issue("CONTRACT_ORPHAN", message, hint)
+    mine = frozenset({row.key.lake_id})
     return Finding(issue, mine, what, partial(_remove, context, row, lake))
 
 

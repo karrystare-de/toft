@@ -58,7 +58,7 @@ async function made(): Promise<void> {
 <template>
   <FormBox title="Pick from Personal" @cancel="emit('close')">
     <p class="muted">{{ here }} gets a copy of its own of each that you take. A change of one is no change of the other.</p>
-    <ErrorBox v-if="failure" :issue="failure" />
+    <ErrorBox v-if="failure" :issue="failure"><KeyButton v-if="failure.passing" act="tryAgain" small @press="now">Try again</KeyButton></ErrorBox>
     <WarningList :warnings="warnings" />
     <template v-if="all.length || isCut">
       <label class="field">

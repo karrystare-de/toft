@@ -40,13 +40,15 @@ class Plant:
     """A finding `code`: `plant` puts it there, and `mends` are the commands that its hint has,
     `{name}` standing for what `plant` gives back or what the level has. A command with FILE or
     KEY=VALUE in it is typed with `instead` of that, as a person would. `then`: the findings that
-    those commands leave, each with what is to be done about it."""
+    those commands leave, each with what is to be done about it. A `note` is no finding: with one
+    alone toft doctor exits 0."""
 
     code: str
     plant: Callable[[Place], Made | None]
     mends: tuple[str, ...]
     instead: tuple[str, str] = ("", "")
     then: tuple[str, ...] = ()
+    note: bool = False
 
 
 def catalog(at: Place, name: str, level: str = "acme") -> Path:
@@ -167,14 +169,20 @@ def a_table_artifact(name: str, status: str, tag: str) -> Callable[[Place], None
     return plant
 
 
+def trashed_lake(at: Place) -> Made:
+    away = at.call("storage.trash", scope="sales").raise_for_error()
+    return {"lake_trash": str(away.report["trash_id"])}
+
+
 def no_backup(at: Place) -> None:
     no_backups_folder(at)
     (at.folder / "toft_backups").mkdir()
 
 
 def no_backups_folder(at: Place) -> None:
-    for file in (at.folder / "toft_backups").rglob("*"):
-        file.chmod(stat.S_IWRITE)  # Git's objects are read-only
+    for each in (at.folder / "toft_backups").rglob("*"):
+        if each.is_file():  # Git's objects are read-only, and Windows removes no such file
+            each.chmod(stat.S_IREAD | stat.S_IWRITE)
     shutil.rmtree(at.folder / "toft_backups")
 
 
@@ -187,7 +195,7 @@ def library_files(at: Place) -> None:
     row(at, "artifacts", "DELETE FROM artifacts WHERE name = 'unregistered.txt'")
     ((stored,),) = row(at, "docs", "SELECT stored FROM library_files WHERE name = 'changed.txt'")
     kept = files(at) / "library" / "files"
-    os.chmod(kept / stored, stat.S_IWRITE)
+    os.chmod(kept / stored, stat.S_IREAD | stat.S_IWRITE)
     (kept / stored).write_text("something else", "utf-8")
     found = kept / new_id() / "found.txt"
     found.parent.mkdir()
@@ -252,19 +260,21 @@ PLANTS: dict[str, tuple[Plant, ...]] = {
         Plant("ALIAS_ORPHAN", a_table_artifact("nowhere.went", "active", "lake-"),
               ("toft dataset doctor --repair",)),
     ),
+    "dataset: a lake in the trash": (
+        Plant("LAKE_IN_TRASH", trashed_lake, ("toft storage restore {lake_trash}",), note=True),
+    ),
     "dataset: its folder": (
         Plant("LAKE_FOLDER_MISSING", lambda at: shutil.rmtree(files(at) / "sales"),
-              ("toft storage trash sales",),
-              then=("CONTRACT_ORPHAN", "ALIAS_ORPHAN", "ALIAS_ORPHAN")),  # until gc empties it
+              ("toft storage trash sales",)),
     ),
     "docs: the library": (
         Plant("DOCUMENTS_PAST_RESTORING",
               rows("docs", "UPDATE documents SET trashed_at = :old WHERE trashed_at IS NOT NULL"),
-              ("toft docs gc",)),
+              ("toft docs gc",), note=True),
         Plant("LIBRARY_FILES_PAST_RESTORING",
               rows("docs", "UPDATE library_files SET trashed_at = :old "
                            "WHERE trashed_at IS NOT NULL"),
-              ("toft docs gc",)),
+              ("toft docs gc",), note=True),
         Plant("LIBRARY_FILE_UNLISTED", library_files, (DOCS,)),
         Plant("LIBRARY_FILE_UNREGISTERED", lambda at: None, (DOCS,)),
         Plant("LIBRARY_FILE_CHANGED", lambda at: None, (DOCS,)),
@@ -467,12 +477,15 @@ def test_what_it_finds_is_mended_by_the_command_it_names(which, well, capsys):
         given |= plant.plant(at) or {}
         given[f"new {plant.code}"] = given.get("new", "")
     code, found, noted = look(at, capsys)
-    assert code == 5
-    hints = dict([*noted.get(module, []), *found[module]])
+    noted_here, found_here = dict(noted.get(module, [])), dict(found.get(module, []))
+    notes = {plant.code for plant in PLANTS[which] if plant.note}
+    findings = {plant.code for plant in PLANTS[which]} - notes
+    assert notes <= noted_here.keys() and findings <= found_here.keys(), (found, noted)
+    assert code == (5 if findings else 0) and bool(found) == bool(findings), found
+    hints = noted_here | found_here
     # a repair says what only a person can mend, and exits 5 while it is there: so that goes first
     for plant in sorted(PLANTS[which], key=lambda one: "--repair" in one.mends[0]):
         its = given | {"new": given[f"new {plant.code}"]}
-        assert plant.code in hints, found
         for mend in plant.mends:
             command = mend.format(**its)
             assert command in hints[plant.code]

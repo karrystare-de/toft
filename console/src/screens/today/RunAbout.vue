@@ -22,7 +22,7 @@ const emit = defineEmits<{ started: [id: string]; cancel: [] }>()
 const pipeline = shallowRef<Pipeline | null>(null)
 const form = shallowRef<Made | null>(null)
 const title = computed(() => `Run the ${props.type} ${visible(props.name)}`)
-const { failure } = usePoll<{ pipeline: Pipeline } | { form: Made }>({
+const { failure, now: ask } = usePoll<{ pipeline: Pipeline } | { form: Made }>({
   ask: async (signal) => (props.type === 'pipeline'
     ? { pipeline: await get<Pipeline>(inLevel(props.level, 'pipelines', 'pipeline', props.name), {}, signal) }
     : { form: await get<Made>(inLevel(props.level, 'presets', props.name, 'run'), {}, signal) }),
@@ -43,7 +43,7 @@ const { failure } = usePoll<{ pipeline: Pipeline } | { form: Made }>({
   <FormBox v-else :title="title" @cancel="emit('cancel')">
     <RunForm v-if="form" :level="level" :form="form" :at="['presets', name, 'run']" in-box @started="emit('started', $event)" @cancel="emit('cancel')" />
     <template v-else>
-      <ErrorBox v-if="failure" :issue="failure" />
+      <ErrorBox v-if="failure" :issue="failure"><KeyButton v-if="failure.passing" act="tryAgain" small @press="ask">Try again</KeyButton></ErrorBox>
       <p v-else class="muted">Asking for its form…</p>
       <div class="row end"><KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton></div>
     </template>

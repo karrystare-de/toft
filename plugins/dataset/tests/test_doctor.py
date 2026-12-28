@@ -65,6 +65,20 @@ def found(res: ExecutionResult, code: str) -> list[Issue]:
     return [w for w in res.warnings if w.code == code]
 
 
+def in_trash(res: ExecutionResult) -> list[tuple[str, str]]:
+    """What the doctor notes of the lakes in the trash: each message, and its hint."""
+    notes = ok(res).report.get("notes", [])
+    return [(n["message"], n["hint"]) for n in notes if n["code"] == "LAKE_IN_TRASH"]
+
+
+def lake_note(scope: str, lake: str, waits: str, trash_id: str) -> tuple[str, str]:
+    return (
+        f"lake {scope} (scope id {lake}) is in the trash, and {waits} for it",
+        f"Nothing is wrong. To have them back, restore the lake: toft storage restore {trash_id}. "
+        "Once the trash is emptied, the doctor lists what is left of it, to be removed.",
+    )
+
+
 def stored() -> list[tuple[str, str, str | None]]:
     """The dataset catalog's rows: (lake id, folder, trash id)."""
     with dataset_catalog() as cat:
@@ -532,8 +546,8 @@ def busy(self, *args, **kwargs):
 
 def test_contract_orphan(s, hr, monkeypatch):
     """A note or contract whose table is gone: a drop that could not mark it (it stayed
-    live), or a lake that is gone. A lake in the trash may come back, so nothing of it is
-    repaired until the trash is emptied; then --repair removes it. A live one stays."""
+    live), or a lake that is gone. A lake in the trash may come back, so what is left of it is
+    one note until the trash is emptied; then --repair removes it. A live one stays."""
     for table in ("sales.orders", "sales.lines", "hr.staff"):
         ok(write(s, table, orders()))
         ok(annotate(s, table, "kept"))
@@ -547,40 +561,26 @@ def test_contract_orphan(s, hr, monkeypatch):
     tid = ok(s.dispatch("storage.trash", scope="work/hr")).report["trash_id"]  # the whole lake
 
     res = doctor(s)
-    # hr.staff's artifact is named after an alias no lake has now
-    assert codes(res) == ["ALIAS_ORPHAN", "CONTRACT_ORPHAN", "CONTRACT_ORPHAN"]
-    orphans = sorted(found(res, "CONTRACT_ORPHAN"), key=lambda w: w.message)
-    assert orphans[0].message == "sales.orders has a note or contract, but no table"
-    assert orphans[0].hint == (
+    (orphan,) = res.warnings
+    assert orphan.code == "CONTRACT_ORPHAN"
+    assert orphan.message == "sales.orders has a note or contract, but no table"
+    assert orphan.hint == (
         f"The table is in the trash: toft dataset restore {table_tid} brings it back to them. "
         f"Otherwise {REPAIR} removes them."
     )
-    in_trash = (
-        f"Its lake work/hr (scope id {staff_lake}) is in the trash: restore it (toft storage "
-        f"restore {tid}), or wait until the trash is emptied (toft storage gc); then run the "
-        "doctor again. Until then the repair leaves this."
-    )
-    assert orphans[1].message == (
-        f"table staff of lake work/hr (scope id {staff_lake}), which is in the trash, has a note "
-        "or contract"
-    )
-    assert orphans[1].hint == in_trash
-    (alias,) = found(res, "ALIAS_ORPHAN")
+    # hr.staff's note, and its artifact, which is named after an alias that no lake has now
+    waits = "the notes or contracts of 1 table and 1 artifact wait"
+    assert in_trash(res) == [lake_note("work/hr", staff_lake, waits, tid)]
     staff = artifact_ids(s)["hr.staff"]
-    assert alias.message == (
-        f"artifact {staff} is named hr.staff, but no lake has the alias hr, and its lake "
-        f"work/hr (scope id {staff_lake}) is in the trash"
-    )
-    assert alias.hint == in_trash
     rows = [(staff_lake, "staff", None), (sales, "lines", None), (sales, "orders", None)]
     assert sorted(stored()) == sorted(rows)  # listing changes nothing
     # a named lake lists its own only: the trashed lake's entry is no listed lake's
     only = doctor(s, lake="sales")
-    assert [w.message for w in only.warnings] == [orphans[0].message]
+    assert [w.message for w in only.warnings] == [orphan.message] and in_trash(only) == []
     assert only.report["lakes"][0]["issues"] == 1
 
     fixed = doctor(s, repair=True)  # only what is of no lake in the trash
-    assert sorted(w.message for w in fixed.warnings) == sorted([alias.message, orphans[1].message])
+    assert fixed.warnings == () and in_trash(fixed) == in_trash(res)
     assert [(r["code"], r["what"], r["done"]) for r in fixed.report["repaired"]] == [
         ("CONTRACT_ORPHAN", "sales.orders", "removed")
     ]
@@ -614,9 +614,9 @@ def test_contract_orphan(s, hr, monkeypatch):
 
 
 def test_a_lake_in_the_trash_keeps_its_notes_contracts_and_artifacts(s):
-    """A trashed lake can be restored with its tables: the repair changes nothing of it, the
-    hint names the trash item to restore, and after the restore the table has its note,
-    contract and artifact."""
+    """A trashed lake can be restored with its tables, so nothing is wrong: the doctor finds
+    nothing, one note names the trash item to restore, the repair changes nothing of it, and after
+    the restore the table has its note, contract and artifact."""
     ok(write(s, "sales.orders", orders()))
     ok(contract(s, rules=UNIQUE))
     ok(annotate(s, "sales.orders", "kept"))
@@ -630,15 +630,10 @@ def test_a_lake_in_the_trash_keeps_its_notes_contracts_and_artifacts(s):
     ok(s.dispatch("storage.create", scope="work/sales", kind="lake"))
     ok(s.dispatch("storage.trash", scope="work/sales"))
     res = doctor(s)
-    assert codes(res) == [
-        "ALIAS_ORPHAN",
-        "ARTIFACT_TRASH_GONE",
-        "CONTRACT_ORPHAN",
-        "ENTRY_TRASH_GONE",
-    ]
-    for w in res.warnings:
-        assert f"Its lake work/sales (scope id {sales}) is in the trash" in w.hint, w.code
-        assert f"toft storage restore {tid}" in w.hint and REPAIR not in w.hint, w.code
+    assert res.warnings == () and res.metrics["issues"] == 0
+    # both tables' notes and both artifacts; nothing waits for the lake made since: no note of it
+    waits = "the notes or contracts of 2 tables and 2 artifacts wait"
+    assert in_trash(res) == [lake_note("work/sales", sales, waits, tid)]
     fixed = doctor(s, repair=True)
     assert codes(fixed) == codes(res) and fixed.report["repaired"] == []
     assert [row[:2] for row in stored()] == [(sales, "lines"), (sales, "orders")]
@@ -652,6 +647,42 @@ def test_a_lake_in_the_trash_keeps_its_notes_contracts_and_artifacts(s):
     assert codes(doctor(s)) == ["ARTIFACT_TRASH_GONE", "ENTRY_TRASH_GONE"]
     assert len(doctor(s, repair=True).report["repaired"]) == 2
     assert doctor(s).warnings == ()
+
+
+def test_two_lakes_of_one_name_in_the_trash_are_two_notes(s):
+    made = []
+    for named in (["sales.orders"], ["sales.orders", "sales.lines"]):
+        for table in named:
+            ok(write(s, table, orders()))
+            ok(annotate(s, table, "kept"))
+        tid = ok(s.dispatch("storage.trash", scope="work/sales")).report["trash_id"]
+        made.append(tid)
+        ok(s.dispatch("storage.create", scope="work/sales", kind="lake", alias="sales"))
+    ok(s.dispatch("storage.trash", scope="work/sales"))  # nothing waits for the third
+    res = doctor(s)
+    assert res.warnings == ()
+    first, second = in_trash(res)
+    assert made[0] in first[1] and made[1] in second[1]
+    assert "of 1 table" in first[0] and "of 2 tables" in second[0]
+
+
+def test_what_is_wrong_beside_a_lake_in_the_trash_is_a_finding_still(s, hr):
+    """A live table's contract that names a table of the lake: each write is refused until it is
+    set again. The damaged contract of the lake's own table is one again once the lake is back."""
+    ok(write(s, "hr.staff", orders()))
+    ok(contract(s, "hr.staff", rules=UNIQUE))
+    ok(write(s, "sales.orders", orders()))
+    rel = {"type": "relationship", "column": "id", "to": "hr.staff", "to_column": "id"}
+    ok(contract(s, rules=[rel]))
+    with dataset_catalog() as cat:
+        cat.execute("UPDATE entries SET rules_json = 'x' WHERE folder = 'staff'", ())
+    tid = ok(s.dispatch("storage.trash", scope="work/hr")).report["trash_id"]
+    res = doctor(s)
+    assert codes(res) == ["CONTRACT_TARGET_GONE"] and len(in_trash(res)) == 1
+    assert codes(doctor(s, repair=True)) == ["CONTRACT_TARGET_GONE"]
+    ok(s.dispatch("storage.restore", trash_id=tid))
+    res = doctor(s)
+    assert codes(res) == ["CONTRACT_UNREADABLE"] and in_trash(res) == []
 
 
 def test_entry_trash_gone_repair_leaves_a_new_table_no_old_note_or_contract(s):

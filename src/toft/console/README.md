@@ -47,6 +47,9 @@ time to close them: they show as open until they expire, or until **Finish now**
 tab that was open goes on too: open the link of the new start in the same browser. Until then what you
 typed stays in the tab, and it says that the console does not answer.
 
+**A page that got no answer** says why, and **Try again** (`Alt`+`T`) at its top asks for all of it
+again. Most of a page is also asked again by itself, some seconds later.
+
 While the port is taken, the console answers on another one, says why in the terminal and on the page,
 and tries the first one again at its next start. A second console of the same home does that. For another
 address for good, stop the console and delete `console.json`.
@@ -1234,7 +1237,8 @@ address for good, stop the console and delete `console.json`.
   you ran says how it goes. A fix that can be taken back has **Undo**. A command that does nothing
   but answer (`toft storage show erp`, a dry run) has no Run: a terminal shows the answer. A word in
   capitals (`NAME`) is yours to put in. A finding whose command can't be made out still shows, with
-  its fix in words. A doctor that takes over 15 s shows as running, and the others go on. It never
+  its fix in words. What a doctor only mentions stands below them, with its commands, and counts as no
+  finding: a lake in the trash, say, with the command that brings it back. A doctor that takes over 15 s shows as running, and the others go on. It never
   runs by itself. What the last look found stands beside the screen in the navigation.
 - **Backups** lists the level's backups with their size and what they hold, and says where they
   go and how many are kept. Only the logins in one are encrypted: whoever can read the folder can read

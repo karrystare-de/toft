@@ -14,7 +14,7 @@ from toft_dataset.doctor.artifacts import in_artifacts
 from toft_dataset.doctor.catalog import in_catalog
 from toft_dataset.doctor.folders import in_folder
 from toft_dataset.doctor.lakes import Finding, LakeReader, ReadLake, Trash, read_lake
-from toft_dataset.doctor.repair import held_lakes, repair, without_repair
+from toft_dataset.doctor.repair import apart, held_lakes, repair, without_repair
 from toft_dataset.handlers import DatasetHandler, Locating, Planning, delta_engine
 from toft_dataset.params import DoctorParams, InspectParams
 
@@ -68,12 +68,17 @@ class Doctor(DatasetHandler):
         trash = Trash(items)
         found += in_catalog(self.context, LakeReader(rows, lakes, items), lakes, trash)
         found += in_artifacts(self.context, ask, lakes, trash)
-        held = held_lakes(lakes, found, trash)
-        found = [without_repair(f, held) for f in found]
+        held = held_lakes(lakes, found)
         found = [f for f in found if named is None or f.lakes is None or named in f.lakes]
+        found, waiting = apart(found, lakes, trash)
+        found = [without_repair(f, held) for f in found]
         report = _report(tested, tables, opened, found)
+        away = sorted(waiting, key=lambda lake: (lake.scope, lake.trash_id))
+        notes = [wording.in_trash(lake, waiting[lake]) for lake in away]
         if not p.deep and report["not_opened"]:
-            report["notes"] = [wording.not_opened(report["not_opened"])]
+            notes.append(wording.not_opened(report["not_opened"]))
+        if notes:
+            report["notes"] = notes
         total = sum(row["tables"] for row in report["lakes"])
         metrics = {"lakes": len(tested), "tables": total, "issues": len(found)}
         warnings = [f.issue for f in found]

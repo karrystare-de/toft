@@ -38,7 +38,7 @@ def in_artifacts(
     for row in listed["active"]:  # newest first: the newest left behind takes the name
         left = _left_behind(row, lakes)
         if left is not None:
-            found.append(_alias_orphan(context, ask, left, claimed, trash))
+            found.append(_alias_orphan(context, ask, left, claimed))
     return found
 
 
@@ -106,11 +106,11 @@ def _left_behind(row: Mapping[str, Any], lakes: Sequence[ReadLake]) -> _Left | N
 
 
 def _alias_orphan(
-    context: HandlerContext, ask: Ask, left: _Left, claimed: dict[str, str], trash: Trash
+    context: HandlerContext, ask: Ask, left: _Left, claimed: dict[str, str]
 ) -> Finding:
     """ALIAS_ORPHAN: the artifact is renamed only to a table that is there; with none, it is
-    archived, unless its lake is in the trash, or what stands at its table's place can't be
-    read. When two lakes could be its own, ALIAS_ORPHAN_AMBIGUOUS, never repaired."""
+    archived, unless what stands at its table's place can't be read. When two lakes could be its
+    own, ALIAS_ORPHAN_AMBIGUOUS, never repaired."""
     if left.unclear:  # one of these may hold its table
         shown = ", ".join(lake.alias for lake in left.unclear)
         why = f"toft can't read {left.folder} in lake {shown} (its own finding says why)."
@@ -122,7 +122,7 @@ def _alias_orphan(
     )
     if left.homes:
         return _moved(context, ask, left, left.homes[0], claimed, archive)
-    return _without_table(left, trash, archive)
+    return _without_table(left, archive)
 
 
 def _ambiguous(left: _Left) -> Finding:
@@ -161,9 +161,8 @@ def _moved(
     return left.finding(why, f"{REPAIR} renames it to {new}.", rename)
 
 
-def _without_table(left: _Left, trash: Trash, archive: Callable[[], str]) -> Finding:
-    """No lake it can be of holds its table: it is archived, unless its lake may come back
-    from the trash, with the alias."""
+def _without_table(left: _Left, archive: Callable[[], str]) -> Finding:
+    """No lake it can be of holds its table: it is archived."""
     if left.tagged and left.own:  # its lake is there, its table is not
         why = f", and its lake {left.own[0].alias} holds no table {left.folder}"
         return left.finding(why, f"{REPAIR} archives it.", archive)
@@ -173,12 +172,7 @@ def _without_table(left: _Left, trash: Trash, archive: Callable[[], str]) -> Fin
             f"restore it first; otherwise {REPAIR} archives it."
         )
         return left.finding(f", and no lake holds a table {left.folder}", hint, archive)
-    ids = sorted(left.tagged)
-    away = next(filter(None, map(trash.lake, ids)), None)
-    if away is not None:
-        why = f", and its lake {away.scope} (scope id {away.lake_id}) is in the trash"
-        return left.finding(why, leaves(away.why()))
-    why = f", and its lake (scope id {', '.join(ids)}) is gone"
+    why = f", and its lake (scope id {', '.join(sorted(left.tagged))}) is gone"
     return left.finding(why, f"{GONE_FOR_GOOD} {REPAIR} archives it.", archive)
 
 

@@ -519,7 +519,11 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   body. Bind it with `v-model`: Vue writes a bound `:value` into the page's HTML too. It is never
   given to `useKept`, an address or a `GET`, and is dropped once the call has started.
 - **Nothing to show is an `EmptyState`** that says what to do next. An error is an `ErrorBox`, with
-  its hint; that of a poll, and an error of the page itself, the shell shows. Where a page shows the
+  its hint; that of a poll, and an error of the page itself, the shell shows, with the one **Try again**
+  of the page. A part that says its own (`own`) needs none: the shell's asks for that too. Only a box
+  over the page, which covers it, has one of its own (`act="tryAgain"`, for a failure that is
+  `passing`: what the server refused, it refuses again). `tests/asksagain.test.ts` opens every address
+  with no answer. Where a page shows the
   words of an error itself, it does so with `SaidWords`, which draws what is in backticks as code
   and leaves the text as it was for a copy; `tests/said.test.ts` has a line, with the reason, for each
   template that shows a `.message` or a `.hint` without it. The shell also shows the

@@ -107,7 +107,7 @@ const asCommand = (typed: Record<string, unknown>) =>
       <span><b>Rev {{ latest }} was saved meanwhile.</b> This form runs rev {{ rev }}, as it said.</span>
       <KeyButton act="newest" small :unavailable="wanted === latest && !failure ? 'It is on its way' : null" @press="take">Take rev {{ latest }}</KeyButton>
     </div>
-    <ErrorBox v-if="failure && pipeline" :issue="failure" />
+    <ErrorBox v-if="failure && pipeline" :issue="failure"><KeyButton v-if="failure.passing" act="tryAgain" small @press="ask">Try again</KeyButton></ErrorBox>
     <p v-if="seeks" class="small">
       <template v-if="read"><code>rows</code> has {{ number(read) }}, as many as that run read of a source. Only the first rows are read, so it may still miss those that broke the rule.</template>
       <template v-else>Only the first rows are read, so it may miss those that broke the rule: a larger <code>rows</code> reads more.</template>
@@ -123,7 +123,8 @@ const asCommand = (typed: Record<string, unknown>) =>
       </template>
     </RunForm>
     <template v-else>
-      <ErrorBox v-if="failure ?? noDay" :issue="(failure ?? noDay)!" />
+      <ErrorBox v-if="failure" :issue="failure"><KeyButton v-if="failure.passing" act="tryAgain" small @press="ask">Try again</KeyButton></ErrorBox>
+      <ErrorBox v-else-if="noDay" :issue="noDay" />
       <p v-else class="muted">Asking for its variables…</p>
       <div class="row end"><KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton></div>
     </template>

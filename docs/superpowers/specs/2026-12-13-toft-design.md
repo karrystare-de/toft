@@ -5270,14 +5270,30 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
   at the limit): `ARTIFACT_TRASH_GONE` (archived,
   tagged `trash-<id>`, none of its trash items left), `ALIAS_ORPHAN` and
   `ALIAS_ORPHAN_AMBIGUOUS`.
-- **A lake in the trash** *(final review; ticket 34)*. A finding whose lake is not among the
-  active lakes looks for the lake's scope id in `storage.trash_list` (its rows carry
-  `scope_id`). One it finds is a lake in the trash: the finding is listed without its repair
-  (`CONTRACT_ORPHAN`, `ALIAS_ORPHAN` and any other repairable finding of that lake), and the
-  hint says to restore the lake (`toft storage restore <trash_id>`) or to wait
-  until the trash is emptied. One it does not find is a lake gone for good: the hint says so
-  and the repair removes or archives as before. (debox asked `artifacts.get` for the scope's
-  artifact, which toft keeps, archived, after the trash is emptied.)
+- **A lake in the trash** *(final review; ticket 34; a note since 2026-12-28, ticket 99)*. A finding
+  whose lake is not among the active lakes looks for the lake's scope id in `storage.trash_list`
+  (its rows carry `scope_id`). One it does not find is a lake gone for good: the hint says so and the
+  repair removes or archives. One it finds is a lake in the trash, whose restore brings its tables
+  back to their notes, contracts and artifacts. All that a repair would change of such a lake
+  (`CONTRACT_ORPHAN`, `ENTRY_TRASH_GONE`, `ALIAS_ORPHAN`, `ARTIFACT_TRASH_GONE`) is one note,
+  `LAKE_IN_TRASH`: the lake's name and scope id, how many tables' notes or contracts and how many
+  artifacts wait for it, and the command that brings it back (`toft storage restore <trash_id>`). Two
+  lakes of one name are two notes; one that nothing waits for has none; `--lake` for another lake
+  says nothing of it. No repair is given any of it. Once the trash is emptied, each is a finding again,
+  with its repair.
+  - *What it was, and why it changed.* Until ticket 99 each was a finding without its repair, whose
+    hint said to restore the lake or to wait until the trash is emptied. So `toft doctor` exited 5 for
+    as long as the trash kept `sales` (7 days), with several findings and nothing for the owner to do.
+    Exit code 5 says that there is something to do, so what waits is a note, as a run that has gone on
+    for over a day is.
+  - *What stays a finding* is what has something to do that isn't about the trash:
+    `CONTRACT_TARGET_GONE` of a live table whose contract names a table of the lake (every write to it
+    is refused until the lake is back or the contract is set again). `CONTRACT_UNREADABLE` and
+    `CONTRACT_RULE_CONSTANT` are looked for in active lakes only, as `toft dataset contract` reaches no
+    table in the trash: such a contract is one of those the note counts, and a finding once the lake is
+    back.
+  (debox asked `artifacts.get` for the scope's artifact, which toft keeps, archived, after the trash
+  is emptied.)
 - **An artifact's lake.** `artifacts.register` takes `tags`, and a write's or a restore's
   register tags the artifact `lake-<scope id>` in the same call. A `lake-` or `trash-` tag is
   toft's only when an id follows the dash (`toft.core.ids.is_id`: trash ids and scope ids
@@ -8729,6 +8745,10 @@ criteria come from this text and its mockup.
   only: a reload leaves the page the owner is on *(call, ticket 47)*. A tab is of one level: a step
   into another level is taken in the tab that was last open there, or in a new one, and the key of a
   level goes to that tab as it was left *(ticket 135)*.
+- **A page that got no answer says why, and one press asks again** *(ticket 99)*: **Try again** (Alt+T)
+  asks for all that the page has no answer to, also what a part of the page says itself where the reader
+  is, and a level that Global got no count of. It is not there for what the server refused, as it would
+  refuse it again. A box over the page has one of its own.
 - Every run form is built from the operation's typed params (`params.describe`,
   `Dispatcher.operations`), with the same defaults, prompts and validation as the CLI. A run
   again and a preset use that form too, filled in *(ticket 68)*. A
@@ -11418,10 +11438,16 @@ terminal, `--json` everywhere, shell completion, `@last` / `@last-run`, notebook
 - the console: "Console QoL" and the editor's features ("The editor"). The console's forms
   give the same defaults, prompts and hints as the CLI.
 
+A filter by a tag that nothing has (`--tag`) finds nothing and doesn't warn *(ticket 99)*: history keeps
+no tag, so toft can't tell a mistyped one from one whose last holder is gone. For artifacts Tab offers
+those there are.
+
 ## Doctor
 
 `toft doctor` runs the doctors and lists each finding with the command that fixes it. It
-exits 5 when it finds anything. The console's Doctor screen shows the same findings: both gather
+exits 5 when it finds anything. What a doctor only mentions, as there is nothing to do or it is no
+fault, is a note in its report: it is shown with its command, here and in the console, and counts as no
+finding. The console's Doctor screen shows the same findings: both gather
 them with one function (`cli/doctor.examine`). *(Ticket 49:)* there it runs when the owner asks, never
 at a poll, in workers beside the page. A doctor that is not done in 15 s shows as running with its
 time, and the others go on without it.

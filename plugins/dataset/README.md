@@ -599,8 +599,11 @@ toft dataset doctor --repair
 - The repair never changes a folder, a table or a live contract. It looks at each thing
   again first and leaves one that changed (`left as it is`); one that fails is
   `REPAIR_FAILED`, and the rest are still repaired.
-- What belongs to a lake in the trash is listed, never repaired: its restore brings the
-  tables back.
+- A lake in the trash is no finding, and nothing of it is repaired: its restore brings its tables back
+  to their notes, contracts and artifacts. A note says how many wait for it, with the command that
+  brings it back (`LAKE_IN_TRASH`), and `toft doctor` exits 0 with it. Once the trash is emptied, what is
+  left of the lake is found and repaired. A contract of another lake's table that names a table of it is
+  still a finding (`CONTRACT_TARGET_GONE`): every write there is refused.
 - One bad entry, table or lake never stops the rest. A lake with many stray entries lists 20
   and counts the others.
 - Without `--deep`, the report counts the tables it did not open (`not_opened`). A runtime

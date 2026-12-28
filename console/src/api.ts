@@ -13,6 +13,9 @@ export interface Issue {
   over?: boolean
   /** Of a change: whether nobody can tell that it was not made, as what the console answered got lost. */
   unsure?: boolean
+  /** Whether the server could not answer, where another time it may: a file in use, a busy level, a bug.
+   * What it refused for what was asked, it refuses again. */
+  passing?: boolean
   /** Where in the text it was given, such as SQL, the words are that it is about: both from 1, and
    * the column and how many they are in characters, line ends too. */
   at?: { line: number; column: number; length: number } | null
@@ -25,14 +28,16 @@ export class Failure extends Error implements Issue {
   readonly hint: string | null
   readonly over: boolean
   readonly unsure: boolean
+  readonly passing: boolean
   readonly at: Issue['at']
 
-  constructor({ code, message, hint, over, unsure, at }: Issue) {
+  constructor({ code, message, hint, over, unsure, passing, at }: Issue) {
     super(message)
     this.code = code
     this.hint = hint ?? null
     this.over = over ?? false
     this.unsure = unsure ?? false
+    this.passing = passing ?? AWAY.has(code)
     this.at = at ?? null
   }
 }
@@ -180,7 +185,7 @@ export function unsureOf(error: unknown, gives = false): unknown {
     : { code: said.code, message: LOST, hint: `${LOOK} ${reopen('If the console is gone, start')}`, unsure: true })
 }
 
-interface Answer { ok: boolean; text: string | null; key?: string }
+interface Answer { ok: boolean; status: number; text: string | null; key?: string }
 /** What the server answers. A change has a key of its own: when the answer to it gets lost, it is
  * asked for once more with the same one, and the server does nothing twice. */
 async function answerOf(path: string, init: RequestInit): Promise<Answer> {
@@ -222,7 +227,7 @@ async function send(path: string, init: RequestInit, key?: string): Promise<Answ
   const answer = await fetch(path, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', ...init, headers: said }).catch(gone)
   await check?.((name) => answer.headers.get(name))
   const text = await answer.text().catch(() => (init.method === 'POST' ? gone() : null))
-  return { ok: answer.ok, text, key }
+  return { ok: answer.ok, status: answer.status, text, key }
 }
 const aborted = (signal: AbortSignal) => new Promise<never>((_, failed) => {
   const now = () => failed(signal.reason as Error)
@@ -274,7 +279,7 @@ async function ask<T>(path: string, init: RequestInit): Promise<T> {
 }
 async function askOnce<T>(path: string, init: RequestInit): Promise<T> {
   let said: unknown
-  const { ok, text, key } = await answerOf(path, init)
+  const { ok, status, text, key } = await answerOf(path, init)
   try {
     said = JSON.parse(text ?? '')
   } catch {
@@ -282,7 +287,7 @@ async function askOnce<T>(path: string, init: RequestInit): Promise<T> {
     throw new Failure(UNREADABLE)
   }
   if (ok && init.signal) besides.set(init.signal, [...warningsOf(init.signal), ...warningsIn(said)])
-  return heard<T>(ok, said, key)
+  return heard<T>(ok, said, key, status >= 500)
 }
 
 /** Told of each answer: what was changed for it is kept for Ctrl+Z (`undos.ts`). */
@@ -290,8 +295,8 @@ const hear: ((said: unknown) => void)[] = []
 export const onAnswer = (told: (said: unknown) => void): void => { hear.push(told) }
 
 /** What the server said, or why it did not do it. `key`: that of the change it was asked for. One
- * that lets nobody in and was started again since then may have done it before. */
-export function heard<T>(ok: boolean, said: unknown, key?: string): T {
+ * that lets nobody in and was started again since then may have done it before. `passing`: see `Issue`. */
+export function heard<T>(ok: boolean, said: unknown, key?: string, passing = false): T {
   const error = ok ? undefined : (said as { error?: Issue } | null)?.error
   isThere.value = error?.code !== NOT_LET_IN.code
   if (ok) {
@@ -299,5 +304,5 @@ export function heard<T>(ok: boolean, said: unknown, key?: string): T {
     return said as T
   }
   if (error?.code === NOT_LET_IN.code) throw new Failure(key && isOfBefore(key) ? RESTARTED : NOT_LET_IN)
-  throw new Failure(error?.code ? { ...error, unsure: error.code === UNKNOWN } : UNREADABLE)
+  throw new Failure(error?.code ? { ...error, unsure: error.code === UNKNOWN, passing } : UNREADABLE)
 }

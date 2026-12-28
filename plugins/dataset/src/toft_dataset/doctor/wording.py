@@ -1,5 +1,6 @@
-"""What the doctor's findings about folders, tables and lists say. Those about a contract or an
-artifact are said where they are found, as each says why it is one (light: no driver)."""
+"""What the doctor's findings about folders, tables and lists say, and its notes. The findings
+about a contract or an artifact are said where they are found, as each says why it is one (light:
+no driver)."""
 
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import DoctorNote
 from toft.dispatch.fetch import LAKE_TABLE
 from toft_dataset import refs
-from toft_dataset.doctor.lakes import ReadLake
+from toft_dataset.doctor.lakes import Finding, ReadLake, TrashedLake
 
 DEEP = "toft dataset doctor --deep"
 
@@ -104,6 +105,27 @@ def not_opened(count: int) -> DoctorNote:
         "message": f"{count} table{'s' * (count != 1)} not opened: this run tested folders, "
         "notes, contracts and artifacts only",
         "hint": f"{DEEP} opens each with deltalake, in a runtime.",
+    }
+
+
+# the findings that are of a table's note or contract; the others that wait are an artifact's
+_NOTED = frozenset({"CONTRACT_ORPHAN", "ENTRY_TRASH_GONE"})
+
+
+def in_trash(lake: TrashedLake, waiting: Sequence[Finding]) -> DoctorNote:
+    """What waits for a lake in the trash: how many tables' notes and contracts, and artifacts."""
+    tables = len({f.what for f in waiting if f.issue.code in _NOTED})
+    artifacts = sum(f.issue.code not in _NOTED for f in waiting)  # two may have one name
+    waits = [f"the notes or contracts of {tables} table{'s' * (tables != 1)}"] if tables else []
+    waits += [f"{artifacts} artifact{'s' * (artifacts != 1)}"] if artifacts else []
+    wait = "waits" if (tables, artifacts) == (0, 1) else "wait"
+    return {
+        "code": "LAKE_IN_TRASH",
+        "message": f"lake {lake.scope} (scope id {lake.lake_id}) is in the trash, and "
+        f"{' and '.join(waits)} {wait} for it",
+        "hint": "Nothing is wrong. To have them back, restore the lake: toft storage restore "
+        f"{lake.trash_id}. Once the trash is emptied, the doctor lists what is left of it, to be "
+        "removed.",
     }
 
 
