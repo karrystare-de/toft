@@ -117,6 +117,14 @@ describe('the small month', () => {
     expect(window.location.pathname).toBe('/l/acme/daily/2026-11-30')
     expect(page.all('.log-month')).toEqual([])
   })
+  it('goes on from its last week to a month that has no such week', async () => {
+    const page = await opened({}, 'daily/2026-11-30')
+    await page.press('ArrowDown')
+    expect([at(), page.all('.log-month tbody tr').length]).toEqual(['2026-11-30', 6])
+    await page.press('ArrowRight')
+    await settled()
+    expect([at(), month(page), page.all('.log-month tbody tr').length]).toEqual(['2026-12-01', 'December 2026', 5])
+  })
   it('goes a month back and on, and not on to one that can have no log', async () => {
     const page = await opened()
     await page.press('ArrowDown')
@@ -202,7 +210,7 @@ describe('a day that is typed', () => {
     await page.press('Enter')
     await settled()
     expect(page.all('.log-month .error')[0]?.textContent).toContain(MISREAD.hint)
-    expect([at(), window.location.pathname]).toEqual([FIELD, '/l/acme/daily'])
+    expect([at(), (document.activeElement as HTMLInputElement).value, window.location.pathname]).toEqual([FIELD, 'fry', '/l/acme/daily'])
     await page.fill(FIELD, 'fri')
     expect(page.all('.log-month .error')).toEqual([])
   })

@@ -291,7 +291,19 @@ def test_one_tag_has_one_spelling(s, three, given, kept, many):
     assert ", ".join(state(s, d)[0]["tags"]) == kept
 
 
-def test_a_tag_in_another_spelling_is_the_most_used_one_and_the_same_command_as_ever(s, three):
+@pytest.mark.parametrize(("few", "most"), [("Perf", "perf"), ("perf", "Perf")])
+def test_of_two_spellings_from_before_the_most_used_one_is_taken(s, few, most):
+    reg(s, "one", tags=[few])
+    for name in ("a", "b"):
+        reg(s, name, tags=[most])
+    reg(s, "c", tags=[f"{most}/slow"])  # it has the part above too
+    new, nested = reg(s, "new"), reg(s, "nested")
+    assert ok(s.dispatch("artifacts.tag_many", ids=[new], tags=["PERF"]))["tags"] == [most]
+    ok(s.dispatch("artifacts.tag", id=nested, tags=["PERF/late"], as_known=True))
+    assert state(s, nested)[0]["tags"] == [f"{most}/late"]
+
+
+def test_the_command_for_one_keeps_the_tag_that_it_is_given(s, three):
     """`artifacts.tag` keeps what it is given, as a script that calls it may count on it."""
     d = reg(s, "d", tags=["Q3"])
     ok(s.dispatch("artifacts.untag", id=three[0], tags=["q3"]))

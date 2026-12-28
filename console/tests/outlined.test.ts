@@ -61,7 +61,8 @@ describe('the editor of a text', () => {
   it('says one that was typed once its reader rests', async () => {
     const view = shown('# One\n\n¦')
     view.dispatch({ changes: { from: view.state.doc.length, insert: '## Two' }, selection: { anchor: 13 } })
-    expect(last().heads).toEqual(['One'])
+    await new Promise((ok) => { setTimeout(ok, 60) })
+    expect(last().heads).toEqual(['One']) // a long text is not read again at each letter
     await vi.waitFor(() => expect(last()).toEqual({ heads: ['One', 'Two'], now: 1 }))
   })
   it('goes to one of them, also to the second of the same words, and where a line came above it since', () => {

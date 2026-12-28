@@ -41,7 +41,6 @@ async function send(): Promise<void> {
   const { signal } = (asked = new AbortController())
   try {
     const said = await get<Day>(inLevel(props.level, 'daily', 'days'), { day, count: 1 }, signal)
-    if (signal.aborted) return
     typed.value = ''
     close()
     emit('go', said.day)

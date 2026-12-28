@@ -150,18 +150,19 @@ describe('one document on both sides', () => {
     expect(has[ONE]).toMatchObject({ text: '# One\n\nFirst line.\nMore.', draft: false, latest: 2 })
     expect(page.text.match(/it is version 2/g)).toHaveLength(2)
   })
-  it('goes on being kept as one side is closed', async () => {
+  it('goes on being kept as one side is closed, and no version is made for that', async () => {
     const page = await both(ONE)
+    const [its] = keepers
     type(page, 1, 'Right. ')
     beside.value = null
     await settled()
     type(page, 0, 'Left.')
     await later(3000)
     expect([text(page, 0), has[ONE]?.text]).toEqual(['# One\n\nFirst line.\nRight. Left.', '# One\n\nFirst line.\nRight. Left.'])
-    expect(keepers.size).toBe(1)
+    expect([keepers.size, [...keepers][0] === its, posted(page, ONE, 'save')]).toEqual([1, true, []])
     await page.press('Alt+3') // away from both
     await later(3000)
-    expect(keepers.size).toBe(0)
+    expect([keepers.size, posted(page, ONE, 'save').length]).toEqual([0, 1])
   })
   it('that is given another text by one side has it on both, and says nothing of elsewhere', async () => {
     const page = await both(ONE)

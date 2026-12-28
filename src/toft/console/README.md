@@ -743,7 +743,8 @@ address for good, stop the console and delete `console.json`.
   - **Focus mode** (`F8`, also inside the text) leaves the text alone on the window, of a document, a design or a
     day's log: the menu, the tabs, the properties and the side panels go. The title, whether it is saved,
     **Save version**, notices and errors stay. **Leave focus mode** (`F8`) brings the rest back, as `Esc` does
-    outside the text. It stays as you go to another text, and a reload ends it.
+    outside the text. It stays as you go to another text, and a reload ends it. `Ctrl`+`\` brings the menu back and
+    ends it; in a narrow window the menu opens over the text and goes again, and focus mode stays.
   - **Backlinks** (`Alt`+`B`) lists what links here, each once, with the sentence around each link, and those
     put away last. In a tenant, what links to one of personal's is the tenant's own and personal's, and in
     personal only personal's. A sentence is the one of the version that was last kept.
@@ -801,17 +802,15 @@ address for good, stop the console and delete `console.json`.
   to the days that have a log, `Alt`+`O` comes back to today. `Alt`+`G` goes to a field that takes any
   other day (`fri`, `11 Dec`), and opens a small month under it, in which the days that have a log are bold
   with a dot: `↓` goes into it, the arrows, `PgUp` and `PgDn` walk it, and `Enter` opens a day.
-  Looking makes nothing: **Start today's
-  log** (`Alt`+`N`) makes it from its template, and its **Undo** moves it to the trash, as long as nothing
-  was typed in it. The unticked
-  lines of your last log stand above it, each to be ticked or not; of two that say the same it gives
-  the numbers. `Alt`+`C` carries those that are ticked over into today's plan, with an **Undo**,
-  which says which lines stay and why (later than its notice: `toft docs undo RUN_ID`, for an hour);
-  `Alt`+`L` leaves them all, and again (**Look again**) shows them once more. The text is written and kept
-  as on its document's page, which a link opens. Beside today's are the tasks that are late or due
-  and what runs now; beside every log, what it links to. When a new day begins while the page is
-  open, it stays at its day and says so. Global has no log: it says which levels have started
-  today's.
+  Looking makes nothing: **Start today's log** (`Alt`+`N`) makes it from its template, and its **Undo**
+  moves it to the trash, as long as nothing was typed in it. The unticked lines of your last log stand
+  above it, each to be ticked or not; of two that say the same it gives the numbers. `Alt`+`C` carries
+  those that are ticked over into today's plan, with an **Undo**, which says which lines stay and why
+  (later than its notice: `toft docs undo RUN_ID`, for an hour); `Alt`+`L` leaves them all, and again
+  (**Look again**) shows them once more. The text is written and kept as on its document's page, which a
+  link opens. Beside today's are the tasks that are late or due and what runs now; beside every log,
+  what it links to. When a new day begins while the page is open, it stays at its day and says so.
+  Global has no log: it says which levels have started today's.
 - **Diagrams.** A code block marked `mermaid` in a document is drawn under its text as you type:
   `flowchart LR`, `sequenceDiagram`, `erDiagram` and `stateDiagram-v2`. Another kind stays text, and
   a line under it says so. What is wrong with one is said under it, with its line, and the last

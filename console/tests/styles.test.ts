@@ -132,6 +132,10 @@ it('the filters beside a list stay as it scrolls, and scroll by themselves where
   const [its] = RULES.filter(({ selector, body }) => selector === 'aside[aria-label=Filters]' && body.includes('position'))
   expect([its?.when, its?.body]).toEqual(['@container (min-width: 761px)', expect.stringMatching(/position: sticky; top: calc\(var\(--over\) \+ 12px\); max-height: calc\(var\(--room\) - 24px\); overflow-y: auto;/)])
 })
+it('focus mode takes the menu, the header, the tabs and the line of help away, and no more by the styles', () => {
+  const gone = RULES.filter(({ selector, body }) => selector.includes('.is-focused') && body.includes('display: none'))
+  expect(gone.map(({ selector }) => selector)).toEqual([':root.is-focused :is(#app > nav, .beside > :is(header, .open-tabs), .editor-foot)'])
+})
 it('of two pages in a narrow window the one under the other is not seen', () => {
   expect(RULES.find(({ selector }) => selector === '.panes > .beside-page[inert]')).toEqual({ when: '@media (max-width: 999.98px)', selector: '.panes > .beside-page[inert]', body: ' visibility: hidden; ' })
   expect(RULES.find(({ selector }) => selector === '.panes > .beside-page')?.body).toMatch(/margin-left: -100%; z-index: 14;/) // over the other, where that shows

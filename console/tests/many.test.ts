@@ -1,6 +1,7 @@
 // One change to all that is ticked, on the Knowledge home and on Artifacts: it is of those that their reader
 // sees ticked and of no other, whatever the server says meanwhile, and one Undo is of all of it.
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { hide, tell } from '../src/notices'
 import type { Answer } from '../src/screens/artifacts/many'
 import { REAL } from './answers'
 import { keeping, view } from './keptviews'
@@ -100,6 +101,24 @@ describe('what is ticked', () => {
       expect(page.the('.page', '').style.getPropertyValue('--foot')).toBe('')
     } finally {
       Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+      vi.restoreAllMocks()
+    }
+  })
+  it('has the notice that was there before it make way', async () => {
+    const page = await show(serving(three()))
+    const at = (top: number) => ({ top, bottom: top + 40, left: 0, right: 500 }) as DOMRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.matches('.notice') ? at(this.parentElement?.classList.contains('up') ? 60 : 700) : at(this.matches('.many-bar') ? 710 : -900)
+    })
+    const isUp = () => page.the('.notice-place', '').classList.contains('up')
+    try {
+      tell('Copied')
+      await settled()
+      expect(isUp()).toBe(false)
+      await tick(page, 'Select Three')
+      expect(isUp()).toBe(true)
+    } finally {
+      hide()
       vi.restoreAllMocks()
     }
   })
