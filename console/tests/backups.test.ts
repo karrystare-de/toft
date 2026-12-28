@@ -451,6 +451,30 @@ describe('restoring one', () => {
     await later(200)
     expect(page.text).toContain('This task is not here any more') // and not 15 s later
   })
+  it('asks again as it ends for what a page asks but once', async () => {
+    let now: Partial<Started> = { ended: false }
+    let held = false
+    const page = await open(AT, {
+      ...restoring(),
+      [`${LEVEL}/documents`]: () => (held ? refused(503, 'LEVEL_BUSY', 'backup.restore has this level to itself', 'Wait.') : { documents: [], total: 0 }),
+      [`${LEVEL}/started/backup.restore`]: () => ({ operation: 'backup.restore', run_id: null, warnings: [], ...now }),
+    })
+    await page.click(page.the('table.backups button', 'Restore'))
+    await later(500)
+    await typeSecrets(page, PASSPHRASE)
+    await page.press('Ctrl+Enter')
+    await later(700)
+    held = true
+    await page.press('Enter')
+    await goTo('/l/acme/documents')
+    await later(500)
+    expect(page.of('/acme/documents')).toHaveLength(1) // refused, and nothing asks it again by the clock
+    held = false
+    now = { ended: true, status: 'success', report: { name: 'x', replaced_level: 'y' }, errors: [] }
+    for (let tries = 0; tries < 60 && !page.shown.includes('Restored acme'); tries += 1) await later(100)
+    await later(200)
+    expect(page.of('/acme/documents')).toHaveLength(2)
+  })
   it('says so when a level it does not restore is busy', async () => {
     const page = await open(AT, { ...listed(), [`${LEVEL}/storage/backups`]: () => refused(503, 'LEVEL_BUSY', 'another call still runs', 'Wait.') })
     await later(500)
