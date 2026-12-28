@@ -10297,8 +10297,22 @@ day's log. F8 turns it on and off, also inside the text.
 - **It is kept nowhere:** a reload shows the whole page. *(A: kept as the look of a list is. B, taken: a page without
   its menu is a surprise to who did not ask for it today.)*
 - **The line of the cursor stays where it was** on the text's box as the box gets another size; with the cursor out of
-  sight, the first line that shows does. The lines are as wide as a page of a book lets them be, however wide the
+  sight, the first line that shows does. The text has all the height that is left, so the page itself doesn't scroll. The lines are as wide as a page of a book lets them be, however wide the
   window is.
+
+**Two texts beside each other** *(calls, ticket 138)* are two pages side by side, as any two are: Alt+J, or Alt+Enter on
+a row or in Ctrl+K. Each has its own keys, saved line, versions and find, and those of the side with the focus work. A link in
+a text opens on its own side. Swapping sides takes what was typed along.
+
+- **One document on both sides is one text.** Alt+J opens the page beside itself, so this is where most begin: to read
+  one part and write another. What is typed on one side is on the other with that letter, it is saved once, and Ctrl+S
+  on either makes the one version. Each side keeps its own cursor, the lines it shows and what Ctrl+Z takes back there.
+  *(A: each side has a text of its own, as two windows have. It asked "which text goes on?" of who typed on both within
+  a few seconds. B, taken: nobody writes against themselves.)* A day's log and that log opened as a document are one text too.
+- **Two tabs of the browser are still two writers:** both texts are kept as versions there, and the page asks.
+- **What concerns both is said once:** that the text was changed elsewhere, or that a name in it is another one now. The
+  question of which text goes on stands on both, and either answers it.
+- Two documents are compared by eye. "Compare" is of two versions of one.
 
 **What a document can do** *(calls, ticket 139)*. Nothing of this happens because a document was opened,
 read or saved: each needs a press on that very thing.

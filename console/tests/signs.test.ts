@@ -78,7 +78,7 @@ describe('whether what was typed is kept', () => {
   beforeEach(() => { vi.useFakeTimers({ now: new Date('2026-12-24T12:00:00') }) })
   afterEach(() => { vi.useRealTimers() })
   const at = new Date('2026-12-24T09:58:07').getTime()
-  const KEPT: State = { phase: 'kept', failure: null, stuck: false, untaken: false, apart: null, keptAt: at, renames: 0, carries: 0, carriesSince: 0, latest: 3, draft: false }
+  const KEPT: State = { id: 'D', ended: false, elsewhere: false, phase: 'kept', failure: null, stuck: false, untaken: false, apart: null, keptAt: at, renames: 0, carries: 0, carriesSince: 0, latest: 3, draft: false }
   const failure = new Failure({ code: 'BROKEN', message: 'its disk is full', hint: 'Make room.' })
   const document_ = (state: Partial<State>, more: object = {}, is: object = {}) => lineOf(shown(SaveLine, {
     keeper: { state: { ...KEPT, ...state } } as Keeper, document: { draft: false, draft_at: null, ...is } as Document, readOnly: false, elsewhere: false, ...more,

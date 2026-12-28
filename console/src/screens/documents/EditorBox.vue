@@ -28,7 +28,7 @@ import { visible } from '../../text'
 import { useTextFind } from '../../textfind'
 import { useKept } from '../../visits'
 import type { Bringing } from './bringing'
-import type { Keeper } from './keeper'
+import type { Editing, Keeper } from './keeper'
 import { lookingFor } from './looking'
 import { namingFor } from './naming'
 import { placeKept, usePlace } from './places'
@@ -148,6 +148,7 @@ onBeforeUnmount(router.afterEach(async (to, from, failed) => {
 
 const { find, findIfAsked } = useTextFind(() => box.value, () => editor)
 useKey(() => 'find', find, { does: () => 'Find in the text', enabled: () => !failure.value }) // the browser's, when the text never comes
+let mine: Editing | undefined
 /** Whether the reader asked for the text: with its key, or with what made it or opened it at a place. */
 let isAsked = false
 onMounted(async () => {
@@ -159,7 +160,7 @@ onMounted(async () => {
   try {
     editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
-      place: place.value ?? undefined, start: { kept: placeKept(props.keeper.level, props.keeper.id, props.kept), log: props.log }, moved, typed() { props.keeper.typed(); leftOut.value = editor?.leftOut() ?? null },
+      place: place.value ?? undefined, start: { kept: placeKept(props.keeper.level, props.keeper.id, props.kept), log: props.log }, moved, typed(made) { props.keeper.typed(mine, made); leftOut.value = editor?.leftOut() ?? null },
       untaken: props.keeper.missed, follow: (target) => emit('follow', target), naming: namingFor(props.keeper.level, props.keeper.id),
       peeks: { look: lookingFor(props.keeper.level, props.keeper.id), none: noLook, shows: (is) => { peeks.value = is } },
       lit(now) { lit.value = now; if (!now) putOut() }, pageFinds: true,
@@ -172,8 +173,9 @@ onMounted(async () => {
     failure.value = failureOf(error)
   }
   if (!editor) return isTextAwaited('intoText') || isTextAwaited('find') ? meant() : noText() // it never comes
-  const { text, show } = editor
-  props.keeper.attach({ text, show: (other) => { show(other); leftOut.value = editor?.leftOut() ?? null } })
+  const { text, show, echo, leftOut: isLeftOut } = editor
+  mine = { text, show(other) { show(other); leftOut.value = isLeftOut() }, echo(made) { echo(made); leftOut.value = isLeftOut() } }
+  props.keeper.attach(mine)
   leftOut.value = editor.leftOut()
   open.value = true
   await nextTick() // what is not shown yet takes no focus
@@ -200,7 +202,7 @@ async function isComing(): Promise<boolean> {
   return isAtStart() && document.activeElement !== box.value // who is in it already writes there
 }
 onBeforeUnmount(() => {
-  props.keeper.leave()
+  if (mine) props.keeper.leave(mine)
   const [name, ...more] = waiting.value
   if (name) tell(`The page was left before ${more.length ? `${more.length + 1} files` : `“${visible(name)}”`} could be added.`)
   if (editor) place.value = editor.place()

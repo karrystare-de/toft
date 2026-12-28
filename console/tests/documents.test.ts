@@ -695,7 +695,8 @@ it('opens no editor on a page that was left before it came', async () => {
   app.unmount()
   await import('../src/editor/editor')
   await new Promise((ok) => { setTimeout(ok, 50) })
-  expect([vi.mocked(keeper.attach).mock.calls.length, vi.mocked(keeper.leave).mock.calls.length]).toEqual([0, 1])
+  // nor does it leave for another side that shows the text: the page itself does (`open.ts`)
+  expect([vi.mocked(keeper.attach).mock.calls.length, vi.mocked(keeper.leave).mock.calls.length]).toEqual([0, 0])
 })
 
 /** What has the focus, as a person knows it. */

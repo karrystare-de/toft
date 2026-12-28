@@ -3,10 +3,10 @@
 // others are marked, and a mark goes and comes back (undo) with the line end it is on.
 import { invertedEffects } from '@codemirror/commands'
 import {
-  type EditorState, type Extension, RangeSet, RangeSetBuilder, RangeValue, StateEffect, StateField, Text, Transaction,
+  type ChangeSet, type EditorState, type Extension, RangeSet, RangeSetBuilder, RangeValue, StateEffect, StateField, Text, Transaction,
   type TransactionSpec,
 } from '@codemirror/state'
-import { EditorView } from '@codemirror/view'
+import { EditorView, type ViewUpdate } from '@codemirror/view'
 import { changesOf } from './differ'
 
 type End = '\n' | '\r\n' | '\r'
@@ -121,6 +121,14 @@ export function textOf(state: EditorState, from = 0, to = state.doc.length): str
   }
   return parts.join('')
 }
+
+/** What was typed in one of two editors that hold the same text, for the other one. */
+export interface Typed { changes: ChangeSet; ends: Ends }
+export const typedIn = ({ changes, state }: ViewUpdate): Typed => ({ changes, ends: state.field(field) })
+/** What does it there: no step of its reader's own, as in `showing`. */
+export const echoing = ({ changes, ends }: Typed): TransactionSpec => ({
+  changes, effects: others.of(ends), annotations: Transaction.addToHistory.of(false), filter: false,
+})
 
 /** What shows `text` in place of what `state` holds, changing only where they differ, so the
  * cursor and what can be undone stay with their words. It is no step of the reader's own, and goes

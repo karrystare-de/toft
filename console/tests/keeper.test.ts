@@ -233,7 +233,7 @@ it('a page that comes back while the last text is on its way has the same keeper
   await later(100)
   const back = findKeeper('acme', 'D')
   expect(back).toBe(keeper)
-  back?.stay() // the page is there, its editor not yet
+  back?.stay({}) // the page is there, its editor not yet
   await later(500)
   expect([keeper.ended(), server.text]).toEqual([false, 'one two'])
   keeper.attach({ text: () => text, show: (other) => { text = other } })

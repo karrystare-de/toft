@@ -9,7 +9,7 @@ import {
   moveLineDown, moveLineUp, redo, simplifySelection, standardKeymap, undo,
 } from '@codemirror/commands'
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search'
-import { Compartment, EditorState, type Extension, StateEffect, StateField, type Text } from '@codemirror/state'
+import { Compartment, EditorState, type Extension, StateEffect, StateField, type Text, type TransactionSpec } from '@codemirror/state'
 import {
   EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, type KeyBinding, keymap, lineNumbers,
 } from '@codemirror/view'
@@ -18,7 +18,7 @@ import { type Copies, copyBlock } from './code'
 import { diagrams } from './diagrams'
 import { tabs } from './cells'
 import { type Known, draws, embeds } from './embeds'
-import { exact, opening, showing, textOf } from './exact'
+import { echoing, exact, opening, showing, textOf, type Typed, typedIn } from './exact'
 import { bold, italic } from './emphasis'
 import { type Asks, files, type Put, type Takes } from './files'
 import { links } from './links'
@@ -55,6 +55,8 @@ export interface Editor {
   text: () => string
   /** Show another text, that was written elsewhere: no step of the reader's to take back. */
   show: (text: string) => void
+  /** Do what was typed in another editor that has the same text. */
+  echo: (made: Typed) => void
   /** Put a text in as its reader would, one step to take back: over what is picked, or at the place that
    * is said, with the cursor where that says. */
   put: (text: string, at?: { from: number; to: number; cursor: number }) => void
@@ -134,7 +136,7 @@ export interface Opening {
   /** Called as the reader moves the cursor, or types. */
   moved?: () => void
   /** Called after each change the reader makes. */
-  typed: () => void
+  typed: (made: Typed) => void
   /** Called when something the reader typed is not in the text, as an exception stopped the editor;
    * and with false when it is in it after all. */
   untaken: (is: boolean) => void
@@ -256,8 +258,9 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
         EditorView.contentAttributes.of({ 'aria-label': name }), EditorView.contentAttributes.compute([EditorState.readOnly], ({ readOnly: isFixed }) => ({ 'aria-description': tabDoes(language, isFixed) })),
-        EditorView.updateListener.of(({ docChanged, selectionSet, startState, state }) => {
-          if (docChanged && own) typed()
+        EditorView.updateListener.of((update) => {
+          const { docChanged, selectionSet, startState, state } = update
+          if (docChanged && own) typed(typedIn(update))
           if ((docChanged || selectionSet) && own) moved?.()
           const now = chosenNow(state)
           if (chosenNow(startState) !== now) chooses?.(now)
@@ -270,16 +273,18 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
   })
   holdPage(view)
   chooses?.(chosenNow(view.state))
+  function notOwn(change: TransactionSpec): void {
+    own = false
+    try {
+      view.dispatch(change)
+    } finally {
+      own = true
+    }
+  }
   return {
     text: () => textOf(view.state),
-    show(other) {
-      own = false
-      try {
-        view.dispatch(showing(view.state, other))
-      } finally {
-        own = true
-      }
-    },
+    show: (other) => { notOwn(showing(view.state, other)) },
+    echo: (made) => { notOwn(echoing(made)) },
     put(text, at) {
       const { from, to } = at ?? view.state.selection.main
       const insert = view.state.toText(text)

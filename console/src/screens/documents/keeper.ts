@@ -6,6 +6,9 @@
 // (`number`), and which text it was made from (`base`). So `docs` can tell a text that comes late
 // from a newer one, and never puts one page's in place of another's (plugins/docs/README.md).
 //
+// A document that is open twice, on both sides or in its log and on its own, has one keeper and is one
+// text: what is typed on one side is on the other with that letter, and is sent once.
+//
 // Nothing here puts a text in the editor in place of one that is not kept: when another was
 // written meanwhile, this one becomes a version of its own, and the writer says which goes on.
 // What toft changes itself is no other text: the title of what this one links to, or the lines
@@ -14,6 +17,7 @@
 import { shallowReactive } from 'vue'
 import { Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
 import { tellFailure } from '../../notices'
+import type { Typed } from '../../editor/exact'
 import { failing } from '../../poll'
 import { atClose, bytesOf, type Closing, inTime, isNotRun, pauseAfter } from '../../sending'
 import { type Piece, pieceOf } from './piece'
@@ -44,12 +48,18 @@ const unplacedIs = (links: readonly string[]): Issue => ({
   hint: `Type ${links.join(' and ')} behind ${links.length === 1 ? 'the line' : 'the lines'}.`,
 })
 
-/** The editor, as far as its text goes. */
+/** An editor, as far as its text goes. */
 export interface Editing {
   text: () => string
   show: (text: string) => void
+  /** Do the change that another one with the same text made. */
+  echo?: (made: Typed) => void
 }
 export interface State {
+  /** Of its document: another once `keepAsNew` made one. */
+  id: string
+  /** Whether all it had is kept, or let go, after the last page of it was left. */
+  ended: boolean
   /** `typing`: some of it is not sent yet. `apart`: another text was written meanwhile. */
   phase: 'kept' | 'typing' | 'sending' | 'failing' | 'apart'
   /** Why it is not kept (while two are `apart`: what was typed since is not); or, of one that is,
@@ -63,6 +73,8 @@ export interface State {
   apart: Aside | null
   /** When the document last took a text from here. */
   keptAt: number | null
+  /** Whether the text that shows was written somewhere else. */
+  elsewhere: boolean
   /** How often a rename changed a name in the text while it was here. */
   renames: number
   /** How often lines were carried over into what was typed, in a daily log, or taken out of it;
@@ -78,7 +90,6 @@ export interface Keeper extends Closing {
   readonly writer: string
   readonly state: State
   readonly level: string
-  /** Of its document: another once `keepAsNew` made one. */
   readonly id: string
   /** The text, also while no page shows it. */
   text: () => string
@@ -88,11 +99,12 @@ export interface Keeper extends Closing {
   edit: () => number
   /** Whether its text here is the one that the document has at that edit, and nothing was typed since. */
   isAt: (edit: number) => boolean
+  /** An editor shows the text, from now on what is typed in another one too. */
   attach: (editor: Editing) => void
-  /** A page is there again, its editor in a moment: it goes on, and doesn't end. */
-  stay: () => void
-  /** The writer changed the text. */
-  typed: () => void
+  /** `page` is there, its editor in a moment: this goes on, and doesn't end. */
+  stay: (page: object) => void
+  /** The writer changed the text, in the editor `by`: the others do what was `made` there. */
+  typed: (by?: Editing, made?: Typed) => void
   /** The editor holds not all that was typed; or, after that, it does. */
   missed: (is: boolean) => void
   /** What the document is now: its text is shown if it is a newer one, and nothing here waits.
@@ -110,22 +122,22 @@ export interface Keeper extends Closing {
   /** Go on as the text of a new document, and what is typed while that is made too; its id.
    * `besides`: what else it is given, as `docs.new` takes it. */
   keepAsNew: (title: string, kind: string, besides?: object) => Promise<string>
-  /** The page is left: keep a version, and end once all is kept. */
-  leave: () => void
+  /** The page or the editor `by` is gone. After the last one, or with none said: keep a version, and end
+   * once all is kept. */
+  leave: (by?: object) => void
   /** Let the text go. */
   drop: () => void
-  /** Whether all it had is kept, or let go, after its page was left. */
   ended: () => boolean
 }
 
 /** All there are: of a page that is open, or whose text is not kept yet. */
-export const keepers = new Set<Keeper & { left: () => boolean }>()
-/** The one a page left with a text that is not kept yet. */
+export const keepers = new Set<Keeper>()
+/** The one of a document that is open already, or that a page left with a text that is not kept yet. */
 export const findKeeper = (level: string, id: string): Keeper | undefined =>
-  [...keepers].find((one) => one.left() && one.level === level && one.id === id)
+  [...keepers].find((one) => one.level === level && one.id === id)
 /** Have a document take what is typed of it here, before a change by one who has no keeper of it. */
 export async function flushed(level: string, id: string): Promise<void> {
-  await Promise.all([...keepers].filter((one) => one.level === level && one.id === id).map((one) => one.flush()))
+  await findKeeper(level, id)?.flush()
 }
 
 interface Keeping {
@@ -135,13 +147,14 @@ interface Keeping {
   versionAfter: () => number
 }
 export function keepText({ level, document: first, versionAfter }: Keeping): Keeper {
-  let { id } = first
   const writer = crypto.randomUUID()
   const state = shallowReactive<State>({
+    id: first.id, ended: false, elsewhere: false,
     phase: 'kept', failure: null, stuck: false, untaken: false, apart: null, keptAt: null, renames: 0, carries: 0, carriesSince: 0, latest: first.latest, draft: first.draft,
   })
   let { title } = first
-  let editor: Editing | null = null
+  const open = new Map<object, Editing | null>() // the pages and the editors of it
+  let editor: Editing | null = null // the one that was typed in last
   let last = first.text ?? '' // the text, while no editor has it
   let known = { text: last, edit: first.edit } // what the document held when it last said so
   // The edit of the document that the text here was made from. It has all that toft changed in the
@@ -160,7 +173,6 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   let typedAt = 0
   let owed = false // whether what was typed here is in no version yet
   let left = false
-  let dropped = false
   let tries = 0
   let pace = DRAFT_AFTER
   let turns = 0 // that are being done, or wait for one that is
@@ -174,7 +186,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     toldNo = -1
     return [text(), (sentNo = typedNo)]
   }
-  const at = (...path: string[]) => inLevel(level, 'documents', id, ...path)
+  const at = (...path: string[]) => inLevel(level, 'documents', state.id, ...path)
 
   /** Ask the server: to do `what`, or with no `body` to say what the document is. */
   const asked = <T>(what: string, body?: object, path = at(what)): Promise<T> => inTime(
@@ -208,10 +220,13 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     }
     return now
   }
+  function show(its: string) {
+    last = its
+    for (const one of open.values()) one?.show(its)
+  }
   /** The editor has the text the document has after a change that toft made in it. */
   function shows(its: string, why: 'renames' | 'carries') {
-    last = its
-    editor?.show(its)
+    show(its)
     state[why] += 1
   }
 
@@ -337,7 +352,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   /** Nothing is on its way: say how things stand, and when the next thing is due. */
   function rest() {
     clearTimeout(timer)
-    if (dropped) return
+    if (state.ended) return
     const after = (ms: number, version: 'none' | 'owed') => {
       timer = window.setTimeout(() => void send(version).catch(() => {}), Math.max(ms, 0))
     }
@@ -373,8 +388,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   /** The document has another text now, which the editor shows. */
   function goesWith(now: Document) {
     follows(now, now.text ?? '')
-    last = known.text
-    editor?.show(known.text)
+    show(known.text)
   }
   /** The document has the text of the change `no`, and its page goes on from there. */
   function goesOn(no: number) {
@@ -387,25 +401,35 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   const named = (failure: Failure | null, what: string): Issue =>
     ({ code: failure?.code ?? '', message: `“${title}” ${what}: ${failure?.message}`, hint: failure?.hint })
 
-  const me: Keeper & { left: () => boolean } = {
+  const me: Keeper = {
     writer, state, level, text,
-    get id() { return id },
-    left: () => left,
-    ended: () => dropped,
+    get id() { return state.id },
+    ended: () => state.ended,
     changes: () => typedNo,
     edit: () => known.edit,
     isAt: (edit) => known.edit === edit && known.text === text(),
     leftAt: () => at('left'),
     attach(given) {
-      editor = given
+      if (editor && given.text() !== text()) given.show(text()) // it was typed on as this one opened
+      editor ??= given
+      open.set(given, given)
       left = false
       if (!turns) rest()
     },
-    stay() {
+    stay(page) {
+      open.set(page, null)
       left = false
       if (!turns) rest()
     },
-    typed() {
+    typed(by, made) {
+      if (by) {
+        editor = by
+        for (const one of open.values()) {
+          if (!one || one === by) continue
+          if (made && one.echo) one.echo(made)
+          else one.show(by.text())
+        }
+      }
       typedAt = Date.now()
       if (typedNo === sentNo) changedAt = typedAt
       const isWaiting = isChanged() && !state.stuck
@@ -416,7 +440,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     },
     missed(is) { state.untaken = is },
     seen(now) {
-      if (now.id !== id) return false // it goes on as a new one
+      if (now.id !== state.id) return false // it goes on as a new one
       title = now.title
       if (now.text === null || now.edit <= known.edit || turns || isChanged() || maybe !== null || state.apart) return false
       const isOther = now.text !== known.text
@@ -427,8 +451,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
         shows(now.text, 'renames')
         return false
       }
-      last = now.text
-      editor?.show(now.text)
+      show(now.text)
       return true
     },
     async flush() { await send('owed') },
@@ -471,22 +494,28 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     keepAsNew: (called, kind, besides) => inTurn(async () => {
       const [its, no] = taken()
       const made = await asked<Made>('new', { title: called, kind, text: its, ...besides }, inLevel(level, 'documents', 'new'))
-      ;({ id, title } = made)
+      state.id = made.id
+      title = made.title
       follows({ edit: made.edit, latest: made.version }, its)
       goesOn(no)
       state.keptAt = Date.now()
-      return id
+      return made.id
     }),
-    leave() {
+    leave(by) {
       if (left) return
       last = text()
-      editor = null
-      state.untaken = false
+      if (by) open.delete(by)
+      else open.clear()
+      if (!by || by === editor) {
+        editor = [...open.values()].find((one) => one) ?? null
+        state.untaken = false
+      }
+      if (open.size) return
       left = true
       if (!turns) rest()
     },
     drop() {
-      dropped = true
+      state.ended = true
       clearTimeout(timer)
       failing.delete(me)
       keepers.delete(me)

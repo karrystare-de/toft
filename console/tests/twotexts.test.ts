@@ -1,0 +1,280 @@
+// Two texts beside each other: two documents, each with its keys, its text and its save, and one document
+// twice, which is one text that both sides show (`keeper.ts`).
+import { undo } from '@codemirror/commands'
+import { EditorView } from '@codemirror/view'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { hide } from '../src/notices'
+import { keepers } from '../src/screens/documents/keeper'
+import type { Document } from '../src/screens/documents/shapes'
+import { beside } from '../src/tabs'
+import { artifactOf, REAL } from './answers'
+import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, undoneBy } from './page'
+
+const { documents: DOCS } = REAL
+const AT = '/api/levels/acme/documents'
+const [ONE, TWO] = [DOCS.document.id, '01TWO']
+type Kept = Document & { text: string }
+let has: Record<string, Kept>
+
+/** A server of two documents that takes what is typed in them, and of whatever is asked for as new. */
+function served(more: Answers = {}): Answers {
+  const made = (id: string, title: string, text: string): Kept => ({ ...DOCS.document, id, title, text, edit: 1, latest: 1 })
+  has = { [ONE]: made(ONE, 'One', '# One\n\nFirst line.\n'), [TWO]: made(TWO, 'Two', '# Two\n\nIts line, by [[One]].\n') }
+  const answers: Answers = { [`${AT}/words`]: DOCS.words, [AT]: DOCS.list, [`${AT}/daily/today`]: REAL.daily.offered }
+  const about = (id: string) => ({ edit: has[id]?.edit, draft: has[id]?.draft, draft_at: null, latest: has[id]?.latest })
+  function serve(id: string): void {
+    const one = () => has[id] as Kept
+    const write = (text: string) => { if (text !== one().text) has[id] = { ...one(), text, edit: one().edit + 1, draft: true } }
+    /** As `docs` does: a text that was made from another one than the document has is not taken. */
+    const take = ({ text, base }: { text?: string; base?: number }): Response | null => {
+      if (text === undefined || text === one().text) return null
+      if (base !== undefined && base !== one().edit) return Response.json(DOCS.stale, { status: 409 })
+      write(text)
+      return null
+    }
+    Object.assign(answers, {
+      [`${AT}/${id}`]: ({ query }: Asked) => (query.unless_edit === String(one().edit) ? { ...one(), text: null } : one()),
+      [`POST ${AT}/${id}/draft`]: ({ body }: Asked) => take(body as object) ?? { ...DOCS.drafted, ...about(id) },
+      [`POST ${AT}/${id}/save`]: ({ body }: Asked) => {
+        const { from_version, ...text } = body as { from_version?: number; text?: string }
+        if (from_version) write(`the text of ${from_version}\n`)
+        const refused = take(text)
+        if (refused) return refused
+        const isNew = one().draft
+        has[id] = { ...one(), latest: one().latest + (isNew ? 1 : 0), draft: false }
+        return { ...DOCS.saved, ...about(id), version: one().latest, new: isNew, ...(from_version ? undoneBy() : {}) }
+      },
+      [`POST ${AT}/${id}/rename`]: ({ body }: Asked) => {
+        has[id] = { ...one(), title: (body as { to: string }).to }
+        return { changed: 0, ...undoneBy() }
+      },
+      [`POST ${AT}/${id}/aside`]: { mine: 7, theirs: 8, edit: 9 },
+      [`${AT}/${id}/versions`]: DOCS.versions,
+      [`${AT}/${id}/diff`]: DOCS.diff,
+      [`POST ${AT}/${id}/follow`]: { names: { ...DOCS.followed.names, id: ONE, heading: null }, warnings: [] },
+      [`POST /api/levels/acme/artifacts/${id}/visit`]: {},
+      [`/api/levels/acme/artifacts/${id}`]: { ...artifactOf('linked'), artifact: { ...artifactOf('linked').artifact, id, type: 'document' } },
+    })
+  }
+  serve(ONE)
+  serve(TWO)
+  serve('NEW')
+  answers[`POST ${AT}/new`] = ({ body }: Asked) => {
+    const { title, text } = body as { title: string; text: string }
+    has.NEW = made('NEW', title, text)
+    return { id: 'NEW', title, edit: 1, version: 1, ...undoneBy() }
+  }
+  return Object.assign(answers, more)
+}
+
+const box = (page: ShownPage, at: number) => page.all('.editor')[at] as HTMLElement
+function editor(page: ShownPage, at: number): EditorView {
+  const view = EditorView.findFromDOM(box(page, at)?.shadowRoot?.querySelector('.cm-content') as HTMLElement)
+  if (!view) throw new Error(`no editor at ${at}: ${page.text}`)
+  return view
+}
+const text = (page: ShownPage, at: number) => editor(page, at).state.doc.toString()
+const texts = (page: ShownPage) => page.all('.editor').map((_, at) => text(page, at))
+/** Letters that come at the end of the text on the side `at`, where the cursor goes with them. */
+function type(page: ShownPage, at: number, letters: string): void {
+  for (const letter of letters) {
+    const { length } = editor(page, at).state.doc
+    editor(page, at).dispatch({ changes: { from: length, insert: letter }, selection: { anchor: length + 1 }, userEvent: 'input.type' })
+  }
+}
+const posted = (page: ShownPage, id: string, what: string) => page.of(`${id}/${what}`, 'POST').map(({ body }) => body as Record<string, unknown>)
+const titles = (page: ShownPage) => page.all('h1').map((one) => one.textContent)
+const notices = (page: ShownPage) => page.all('.notice').map((one) => one.textContent).join()
+const there = (page: ShownPage, count = 2) => vi.waitFor(async () => { await settled(); for (let at = 0; at < count; at += 1) editor(page, at) }, { timeout: 5000 })
+
+/** One of them with the other one, or itself, beside it. */
+async function both(id: string, more: Answers = {}): Promise<ShownPage> {
+  const page = await open(`/l/acme/documents/${ONE}`, served(more))
+  await there(page, 1)
+  beside.value = { level: 'acme', place: `/l/acme/documents/${id}` }
+  await there(page)
+  return page
+}
+
+beforeEach(() => { vi.spyOn(document, 'hasFocus').mockReturnValue(true) })
+afterEach(() => {
+  for (const keeper of [...keepers]) keeper.drop()
+  beside.value = null
+  hide()
+  close()
+})
+
+describe('one document on both sides', () => {
+  it('is one text: what is typed on one side is on the other at once, and nobody is asked which goes on', async () => {
+    const page = await both(ONE)
+    type(page, 0, 'Left. ')
+    expect(texts(page)).toEqual(['# One\n\nFirst line.\nLeft. ', '# One\n\nFirst line.\nLeft. '])
+    type(page, 1, 'Right. ')
+    type(page, 0, 'Left again.')
+    await later(3000)
+    const all = '# One\n\nFirst line.\nLeft. Right. Left again.'
+    expect([texts(page), has[ONE]?.text]).toEqual([[all, all], all])
+    expect(page.all('.unkept')).toEqual([])
+    expect(new Set(posted(page, ONE, 'draft').map(({ writer }) => writer)).size).toBe(1)
+    await later(12_000)
+    expect(notices(page)).not.toContain('elsewhere')
+    expect(page.all('.saved-line, .save-line').map((one) => one.textContent).filter((one) => one?.includes('elsewhere'))).toEqual([])
+  })
+  it('leaves the cursor of the other side at its words, and each side takes back what was typed there', async () => {
+    const page = await both(ONE)
+    editor(page, 1).dispatch({ selection: { anchor: 5 } }) // behind "# One"
+    editor(page, 0).dispatch({ changes: { from: 0, insert: 'Before.\n' }, userEvent: 'input.type' })
+    expect(editor(page, 1).state.selection.main.head).toBe(13)
+    type(page, 1, 'Right.')
+    undo(editor(page, 0))
+    expect(texts(page)).toEqual(['# One\n\nFirst line.\nRight.', '# One\n\nFirst line.\nRight.'])
+    undo(editor(page, 1))
+    expect(texts(page)).toEqual(['# One\n\nFirst line.\n', '# One\n\nFirst line.\n'])
+  })
+  it('keeps how each line ends', async () => {
+    const page = await both(ONE)
+    const [mine] = keepers
+    has[ONE] = { ...has[ONE] as Kept, text: 'one\r\ntwo\nthree\r\n', edit: 9 }
+    await later(12_000)
+    expect(mine?.text()).toBe('one\r\ntwo\nthree\r\n')
+    type(page, 1, 'four\n')
+    type(page, 0, 'five')
+    expect(mine?.text()).toBe('one\r\ntwo\nthree\r\nfour\r\nfive')
+  })
+  it('is saved by either, once, and both say so', async () => {
+    const page = await both(ONE)
+    type(page, 0, 'More.')
+    await page.press('Ctrl+S', box(page, 1))
+    await settled()
+    expect(posted(page, ONE, 'save')).toHaveLength(1)
+    expect(has[ONE]).toMatchObject({ text: '# One\n\nFirst line.\nMore.', draft: false, latest: 2 })
+    expect(page.text.match(/it is version 2/g)).toHaveLength(2)
+  })
+  it('goes on being kept as one side is closed', async () => {
+    const page = await both(ONE)
+    type(page, 1, 'Right. ')
+    beside.value = null
+    await settled()
+    type(page, 0, 'Left.')
+    await later(3000)
+    expect([text(page, 0), has[ONE]?.text]).toEqual(['# One\n\nFirst line.\nRight. Left.', '# One\n\nFirst line.\nRight. Left.'])
+    expect(keepers.size).toBe(1)
+    await page.press('Alt+3') // away from both
+    await later(3000)
+    expect(keepers.size).toBe(0)
+  })
+  it('that is given another text by one side has it on both, and says nothing of elsewhere', async () => {
+    const page = await both(ONE)
+    type(page, 0, 'More.')
+    const [versions] = page.all<HTMLButtonElement>('main .document-panel .segment').filter((one) => one.textContent?.includes('Versions'))
+    await page.click(versions as HTMLElement)
+    await settled()
+    for (const tick of page.all<HTMLInputElement>('main .version input').slice(0, 2)) await page.click(tick)
+    await page.click(page.all('main .document-panel button').find((one) => one.textContent?.startsWith('Compare')) as HTMLElement)
+    await settled()
+    await page.click(page.all('button').find((one) => one.textContent?.startsWith('Restore')) as HTMLElement)
+    await later(12_000)
+    expect(texts(page)).toEqual([expect.stringMatching(/^the text of \d\n$/), text(page, 0)])
+    expect(notices(page)).not.toContain('elsewhere')
+  })
+  it('that was changed elsewhere is said so once, and shown on both', async () => {
+    const page = await both(ONE)
+    type(page, 0, 'More.')
+    await later(3000)
+    has[ONE] = { ...has[ONE] as Kept, text: 'Theirs.\n', edit: 50 }
+    await later(6000)
+    expect(texts(page)).toEqual(['Theirs.\n', 'Theirs.\n'])
+    expect(notices(page).match(/“One” was changed elsewhere/g)).toHaveLength(1)
+    expect(page.text.match(/Changed elsewhere, and shown here/g)).toHaveLength(2)
+  })
+  it('asks once which text goes on, on both, and either answers', async () => {
+    const page = await both(ONE)
+    type(page, 0, 'Mine.')
+    has[ONE] = { ...has[ONE] as Kept, text: 'Theirs.\n', edit: 50 }
+    await later(3000)
+    expect(page.all('.unkept')).toHaveLength(2)
+    await page.click(page.all<HTMLButtonElement>('.beside-page .unkept button').find((one) => one.textContent?.includes('Go on with the other')) as HTMLElement)
+    await settled()
+    expect([texts(page), page.all('.unkept')]).toEqual([['Theirs.\n', 'Theirs.\n'], []])
+  })
+  it('whose text is let go has the document’s on both, and what is typed next is kept', async () => {
+    const page = await both(ONE)
+    const { [`POST ${AT}/${ONE}/draft`]: takes } = page.answers
+    page.answers[`POST ${AT}/${ONE}/draft`] = () => refused(409, 'DOCUMENT_TRASHED', 'that document is in the trash', 'Restore it first.')
+    type(page, 0, 'Lost.')
+    await later(3000)
+    await page.click(page.all<HTMLButtonElement>('.beside-page .unkept button').find((one) => one.textContent?.includes('Let it go')) as HTMLElement)
+    await later(600) // a question takes no click at once
+    await page.click(page.all('[role=alertdialog] button').find((one) => one.textContent?.includes('Let it go')) as HTMLElement)
+    await there(page)
+    expect(texts(page)).toEqual(['# One\n\nFirst line.\n', '# One\n\nFirst line.\n'])
+    if (takes) page.answers[`POST ${AT}/${ONE}/draft`] = takes
+    type(page, 1, 'Kept.')
+    await later(3000)
+    expect([texts(page), has[ONE]?.text]).toEqual([['# One\n\nFirst line.\nKept.', '# One\n\nFirst line.\nKept.'], '# One\n\nFirst line.\nKept.'])
+  })
+  it('that goes on as a new one does so on the side that asked, and the other has the document again', async () => {
+    const page = await both(ONE, { [`POST ${AT}/${ONE}/draft`]: () => refused(409, 'DOCUMENT_TRASHED', 'that document is in the trash', 'Restore it first.') })
+    type(page, 0, 'Mine.')
+    await later(3000)
+    await page.click(page.all<HTMLButtonElement>('main .unkept button').find((one) => one.textContent?.includes('Keep it as a new document')) as HTMLElement)
+    await vi.waitFor(async () => { await settled(); expect(location.pathname).toBe(`/l/acme/documents/NEW`) }, { timeout: 5000 })
+    await there(page)
+    expect(texts(page)).toEqual(['# One\n\nFirst line.\nMine.', '# One\n\nFirst line.\n'])
+    type(page, 0, ' On.')
+    await later(3000)
+    expect([has.NEW?.text, has[ONE]?.text, text(page, 1)]).toEqual(['# One\n\nFirst line.\nMine. On.', '# One\n\nFirst line.\n', '# One\n\nFirst line.\n'])
+  })
+})
+
+describe('two documents beside each other', () => {
+  it('are typed in and kept each by itself', async () => {
+    const page = await both(TWO)
+    type(page, 0, 'In one.')
+    type(page, 1, 'In two.')
+    type(page, 0, ' And on.')
+    await later(3000)
+    expect([has[ONE]?.text, has[TWO]?.text]).toEqual(['# One\n\nFirst line.\nIn one. And on.', '# Two\n\nIts line, by [[One]].\nIn two.'])
+    expect(texts(page)).toEqual([has[ONE]?.text, has[TWO]?.text])
+  })
+  it('have their keys where the focus is: a version, a name, the find, the way into the text', async () => {
+    const page = await both(TWO)
+    type(page, 0, 'In one.')
+    type(page, 1, 'In two.')
+    box(page, 1).focus()
+    await page.press('Ctrl+S', box(page, 1))
+    await settled()
+    expect([posted(page, ONE, 'save').length, posted(page, TWO, 'save').length]).toEqual([0, 1])
+    await page.press('F2', box(page, 1))
+    expect([page.all('main .row input').length, page.all<HTMLInputElement>('.beside-page .row input')[0]?.value]).toEqual([0, 'Two'])
+    await page.press('Escape')
+    const finds = () => [0, 1].map((at) => !!box(page, at).shadowRoot?.querySelector('.cm-search'))
+    await page.press('Ctrl+F', box(page, 1))
+    expect(finds()).toEqual([false, true])
+    ;(page.all('main .document-acts button')[0] as HTMLElement).focus() // of the first one
+    await page.press('Ctrl+S')
+    await settled()
+    expect([posted(page, ONE, 'save').length, posted(page, TWO, 'save').length]).toEqual([1, 1])
+    await page.press('Alt+E')
+    expect(document.activeElement).toBe(box(page, 0))
+  })
+  it('open a link of theirs on their own side', async () => {
+    const page = await both(TWO)
+    const view = editor(page, 1)
+    view.dispatch({ selection: { anchor: text(page, 1).indexOf('One]]') + 1 } })
+    await page.press('Ctrl+Enter', view.contentDOM)
+    await vi.waitFor(async () => { await settled(); expect(titles(page)).toEqual(['One', 'One']) }, { timeout: 5000 })
+    expect(location.pathname).toBe(`/l/acme/documents/${ONE}`)
+  })
+  it('change sides with what was typed, and each keeps its own', async () => {
+    const page = await both(TWO)
+    type(page, 0, 'In one.')
+    type(page, 1, 'In two.')
+    await page.click(page.button('Swap sides'))
+    await vi.waitFor(async () => { await there(page); expect(titles(page)).toEqual(['Two', 'One']) }, { timeout: 5000 })
+    expect(texts(page)).toEqual(['# Two\n\nIts line, by [[One]].\nIn two.', '# One\n\nFirst line.\nIn one.'])
+    await later(3000)
+    expect([has[ONE]?.text, has[TWO]?.text]).toEqual(['# One\n\nFirst line.\nIn one.', '# Two\n\nIts line, by [[One]].\nIn two.'])
+    expect(notices(page)).not.toContain('elsewhere')
+  })
+})

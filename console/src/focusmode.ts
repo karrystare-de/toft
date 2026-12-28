@@ -4,7 +4,6 @@
 // side by side; it stays from one text to the next, ends with the last one, and is kept nowhere.
 import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
 import { followLost } from './focus'
-import { isTyping, useKey } from './keys'
 import { fold, folded } from './menu'
 
 const isOn = ref(false)
@@ -35,8 +34,6 @@ export function useFocusMode(around: (change: () => Promise<void>) => Promise<vo
     isOn.value = !isOn.value
     await nextTick()
   })
-  // Esc in a text, or in a field, is that one's own
-  useKey(() => 'cancel', () => void turn(), { does: () => 'Leave focus mode', enabled: () => focusing.value && !isTyping(), spare: true, aside: true })
   followLost(focusing, () => ({ focus: toText }))
   return turn
 }

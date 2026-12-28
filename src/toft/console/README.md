@@ -386,7 +386,8 @@ address for good, stop the console and delete `console.json`.
     toft keeps no tie to the calendar.
 - **Tabs, and two pages side by side.** `Alt`+`A` opens the page in a new tab, `Alt`+`J` beside
   itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
-  the side you are in. The tabs of a level show in that level only. They are in the page's memory:
+  the side you are in. A document that is open on both sides is one text: what you type on one side is
+  on the other at once, and is saved once. The tabs of a level show in that level only. They are in the page's memory:
   a reload leaves the page you are on.
 - **A screen opens as you left it**, the next day too, in each level by itself: the filters you picked,
   its order, its columns, board or list. When a filter hides something, a line over the page says so
