@@ -68,7 +68,7 @@ describe('the list of runs', () => {
       expect(page.text.includes('No run matches these filters')).toBe(!runs.length)
     }
     close()
-    expect((await open('/l/acme/runs', { [RUNS]: answer, [COUNTS]: counts(0) })).text).not.toContain('deleted')
+    expect((await open('/l/acme/runs', { [RUNS]: { runs: [], more: false }, [COUNTS]: counts(0) })).text).not.toContain('deleted')
   })
   it('shows an error with its hint, and keeps what it had', async () => {
     let answer: unknown = { runs: [row('A')], more: false }
