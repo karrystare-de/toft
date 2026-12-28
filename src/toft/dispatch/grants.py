@@ -448,6 +448,19 @@ class Grants:
             return None
         return file_key(params.get("path"), grant.path_under or "")
 
+    def staged_size(self, call: Call) -> int:
+        """How many bytes the file has that `call` moves out of the call's temp folder; 0 when it
+        names none there, which is refused later."""
+        source = call.params.get("staged")
+        if not isinstance(source, str) or ".." in Path(source).parts:
+            return 0
+        if not any(source.startswith(top) for top in self._temps):
+            return 0
+        try:
+            return os.lstat(source).st_size
+        except (OSError, ValueError):
+            return 0
+
     def _staged(self, source: Any) -> bool:
         """`source` is a file inside this call's temp scope (links resolved)."""
         if not isinstance(source, str) or not self.temp or not Path(source).is_absolute():

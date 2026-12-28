@@ -460,10 +460,15 @@ class WriteStaged(StorageHandler):
             find = functools.partial(in_temp, cat, self.tenant, session=session, what="a file")
             files = _Staged(p, folder, extra, find, notes)
             while problem is None and files.left:
-                ready, problem = files.ready()
+                ready, refused = files.ready()
+                if not ready:
+                    problem = refused
+                    break  # else it is tested again at its turn: somebody may take it away
                 if any(file.source is not None for file in ready):
                     notes.keep()
-                problem = self._write(p, ready, held, done) or problem
+                before = len(done)
+                problem = self._write(p, ready, files, held, done)
+                files.again(len(ready) - (len(done) - before))
         if problem is not None and not done:
             raise problem
         skipped = sum(said["action"] == "skipped" for said in done)
@@ -480,10 +485,17 @@ class WriteStaged(StorageHandler):
 
     @staticmethod
     def _write(
-        p: WriteStagedParams, ready: Sequence[Ready], held: HeldFolders, done: list[dict[str, Any]]
+        p: WriteStagedParams,
+        ready: Sequence[Ready],
+        files: _Staged,
+        held: HeldFolders,
+        done: list[dict[str, Any]],
     ) -> HandlerError | None:
-        """Move each file into place, what is said of it into `done`; why one could not be."""
+        """Move each file into place, what is said of it into `done`; why one could not be. Ends
+        before one of whose place another program made something else since it was tested."""
         for file in ready:
+            if files.changed(file):
+                return None
             if file.source is not None:
                 move = _move(file.source, held, new=p.if_exists != "overwrite")
                 try:
@@ -539,6 +551,28 @@ class _Staged:
             return found, exc
         return found, None
 
+    def again(self, many: int) -> None:
+        """The last `many` that were `ready` are still to be written: they are tested again."""
+        self._place -= many
+
+    def changed(self, file: Ready) -> bool:
+        """Whether a write would now do something else there than when `file` was tested."""
+        action = file.report["action"]
+        if file.source is None and action != "skipped":  # it is there: a session moved it
+            return False
+        try:
+            return bool(self._action(file.where) != action)
+        except HandlerError:
+            return True
+
+    def _action(self, path: ScopedPath) -> Action:
+        found, rule = self._folders.look(path), self._p.if_exists
+        if found is None:
+            return "written"
+        if regular_file(found) and rule != "fail":
+            return ON_EXISTING[rule]
+        return write_action(path, rule)
+
     def _where(self, path: str) -> Target:
         check_names(path)
         where = Target(self._folder.row, self._folder.path / path, self._folder.folder)
@@ -562,9 +596,7 @@ class _Staged:
             if exc.code == "PATH_OUTSIDE_SCOPE":
                 exc = staged_error("`staged` is a link that leads out of its temp scope")
             raise exc from None
-        action: Action = "written"
-        if self._folders.look(where.path) is not None:
-            action = write_action(where.path, self._p.if_exists)
+        action = self._action(where.path)
         skipped = action == "skipped"
         report = {
             "path": where.shown,

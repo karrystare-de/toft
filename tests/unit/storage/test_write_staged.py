@@ -232,6 +232,37 @@ def test_one_that_came_meanwhile_is_never_replaced(d, work, monkeypatch):
     assert held(work) == {"a.csv": b"1", "in/b.csv": b"theirs"}
 
 
+@pytest.mark.parametrize("comes", [True, False], ids=["comes", "goes"])
+@pytest.mark.parametrize("rule", ["fail", "skip", "overwrite"])
+def test_what_comes_or_goes_before_a_file_s_turn_is_ruled_as_write_file_would(
+    d, work, monkeypatch, rule, comes
+):
+    """Somebody makes `b.csv`, or takes it away, just before the file ahead of it is moved."""
+    theirs = work / "b.csv"
+    if not comes:
+        theirs.write_bytes(b"theirs")
+
+    def meanwhile(_: str, name: str) -> None:
+        if name == "a.csv":
+            theirs.write_bytes(b"theirs") if comes else theirs.unlink()
+
+    ours = {"a.csv": b"1", "b.csv": b"22", "c.csv": b"333"}
+    with monkeypatch.context() as moves:
+        on_each_move(moves, meanwhile)
+        res = write(d, ours, if_exists=rule)
+    if comes and rule == "fail":
+        assert [e.code for e in res.errors] == ["FILE_EXISTS"] and "b.csv" in res.errors[0].message
+        assert held(work) == {"a.csv": b"1", "b.csv": b"theirs"}
+        return
+    done = ok(res)
+    action = {"skip": "skipped", "overwrite": "overwritten"}[rule] if comes else "written"
+    assert [f["action"] for f in done["files"]] == ["written", action, "written"]
+    kept = action == "skipped"
+    assert held(work) == ours | ({"b.csv": b"theirs"} if kept else {})
+    assert (done["written_count"], done["skipped_count"]) == ((2, 1) if kept else (3, 0))
+    assert done["files"][1]["size"] == (6 if kept else 2)
+
+
 def test_the_system_s_own_words_are_never_shown(d, work, monkeypatch):
     def full(_: str, name: str) -> None:
         if name == "b.csv":

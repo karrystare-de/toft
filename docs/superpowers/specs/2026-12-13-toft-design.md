@@ -1594,6 +1594,9 @@ writes one. Main calls it as it applies the effects of a job; it is hidden, and 
   call: `PARTIAL` once one before it is there. That is the difference to `write_files`, which tests
   every target first: here each file has a grant of its own, and what a call says of its files must not
   depend on how they were cut into parts.
+- **Each place is looked at again right before its file is moved**, as another program may have made or
+  deleted a file there since the part began: `skip` then skips it and goes on, and `overwrite` says
+  `overwritten`.
 - **What makes it faster:** the scope, its gate and its level, the catalog and the folders are looked for
   once, and there is one run in history for the part.
 - **Killed in the middle of a part.** Before the first file is moved, the moves of all of them are noted
@@ -2092,10 +2095,10 @@ somebody says what it needs.
 | `pipeline`: its index of runs | each pipeline's runs, with their steps and writes | each pipeline's last run, and one whose end the index was not told; of the others the index says enough by itself |
 | `query`: none, it asks `runs.latest` | when each query ran last, and how | each query's last run |
 | `vault`: none, it asks `runs.latest` | how each profile's last test went | that test |
+| `db`, `dataset`: none, Scratch asks `runs.latest` | the last six texts that ran, which nothing else keeps | the newest run of each of the last six on a profile, and of the last six over the lakes |
 | `dataset`: the commits in a table's own log | which run wrote each version | each table's last write, and its last check by its contract; an older version keeps its time and operation |
 | `day`: none, it asks `runs.failures` | Today's failures, after a time away as far back as that | those that the owner has not seen, and the run that went well since |
 | `storage`: `project_results`, `project_outdated` | a project's last results | those runs |
-| `db`, `dataset`: none, Scratch asks `runs.latest` | the last six texts that ran, which nothing else keeps | the newest run of each of the last six on a profile, and of the last six over the lakes |
 | `sessions`: `jobs` | a job that nobody was told the end of | nothing more: its run has no end yet, so it stays |
 | `day`: `seen` | the failures that need not show again | nothing: one that is gone does not |
 | `schedule`: an entry's `edit` | whether another change came between | nothing: it is only compared |
@@ -2750,8 +2753,10 @@ When the worker exits, main:
    ticket 27 review; ticket 28 review)*.
 3. **Applies the effects in order,** each as a child dispatch from the effect's module, through
    the normal gates, and only those the ticket allowed. Files that follow each other, for one scope
-   and by one rule, go in parts of up to 100, each part one `storage.write_staged` *(ticket 99)*: every
-   file still takes its own free grant, and what is said of it is the same. The first effect that does not fully
+   and by one rule, go in parts of up to 100 and of 128 MiB together, each part one
+   `storage.write_staged` *(ticket 99)*: every file still takes its own free grant, and what is said of
+   it is the same. A Ctrl-C waits for the end of the part, so that history is right about each of its
+   files; the call then ends as cancelled, and says how many files are there. The first effect that does not fully
    succeed stops the effects after it, since they may depend on it: a FAILED effect and a
    PARTIAL one (applied in part) alike, read from the effect's status, not its errors. The
    call is then PARTIAL and gets every error and warning of that effect; an
@@ -11906,7 +11911,9 @@ before they would take 285 s.
   Defender) and moving it. What is left in the job is the transfer: opening, reading and closing a file
   over SFTP, one after another.
 - Parts of 100 *(call)*: a part costs some 40 ms of toft's own, which a hundred files don't feel, and a
-  larger one would only make what a killed session has to find again larger.
+  larger one would only make what a killed session has to find again larger. And of 128 MiB together, as
+  Ctrl-C waits for a part: reading so much once more for the digests takes some 0.1 s. A file that is
+  larger goes alone.
 - What could still be had: reading several files from the server at once. It needs several connections,
   which some servers of banks refuse, and was left.
 
