@@ -20,6 +20,7 @@ NO_THING = {
     "artifact_type": "every level has the types",
     "backup": "a backup is of the whole home",
     "context_personal": "one of personal's to pick, which no preset keeps",
+    "db_object": "a name that a database keeps, in the profile that is named beside it",
     "design_personal": "one of personal's to pick, which no preset keeps",
     "dir_entry": "a file, in the scope that is named beside it",
     "document_kind": "a level's setting, which a document's own module refuses",

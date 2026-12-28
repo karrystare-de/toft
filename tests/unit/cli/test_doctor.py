@@ -171,12 +171,12 @@ def test_with_no_tenant_chosen_the_tenants_doctors_are_skipped(run):
     code, out, _ = run("doctor")  # a fresh install: no tenant yet
     assert code == 0, out
     lines = out.splitlines()
-    assert "checkup.doctor: skipped" in lines and "storage.doctor: skipped" in lines
+    skipped = "artifacts, checkup, runtimes, sessions, storage, vault"
+    assert f"skipped, as no tenant is chosen: {skipped}" in lines  # one line for them all
     assert "setup.doctor: ok" in lines  # it needs no tenant: it ran
     assert "notebook.doctor: ok" in lines  # nor does this one
-    assert "  hint: Run: toft tenant create NAME" in lines
-    assert "artifacts.doctor: skipped" in lines and "sessions.doctor: skipped" in lines
-    assert "vault.doctor: skipped" in lines and "runtimes.doctor: skipped" in lines
+    assert lines.count("  hint: Run: toft tenant create NAME") == 1
+    assert len(lines) == 7  # two doctors and a note, those skipped, the sum
     assert lines[-1] == "8 doctors, 0 with findings, 6 skipped"
     code, out, _ = run("--json", "doctor")
     docs = {d["operation"]: d for d in json.loads(out)["doctors"]}
@@ -187,7 +187,7 @@ def test_with_no_tenant_chosen_the_tenants_doctors_are_skipped(run):
 
 def test_the_tenant_is_chosen_with_the_global_flags(run, acme):
     assert run("tenant", "create", "beta")[0] == 0  # two tenants: none is chosen alone
-    assert "storage.doctor: skipped" in run("doctor")[1]
+    assert "skipped, as no tenant is chosen: artifacts, checkup," in run("doctor")[1]
     code, out, _ = run("doctor", "--tenant", "beta", "--json")
     (checkup,) = [d for d in json.loads(out)["doctors"] if d["operation"] == "checkup.doctor"]
     assert code == 0 and checkup["report"] == {"tenant": "beta"}

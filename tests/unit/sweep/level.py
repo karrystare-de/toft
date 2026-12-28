@@ -27,6 +27,7 @@ from toft.cli.main import build_parser as _build_parser
 from toft.contracts import ExecutionResult
 from toft.core import jupyter
 from toft.core.ids import new_id
+from toft.core.personal import PERSONAL
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore, OperationInfo
 from toft.session import Session, TenantCommands, operations, reset_process
@@ -418,15 +419,25 @@ class Place:
             printed.append((result, how.get("value")))
             return real(result, **how)
 
+        with self.patch.context() as patched:
+            patched.setattr(main, "render", render)
+            code, out, err = self.toft(*words, capsys=capsys, tty=tty)
+        return Typed(code, out, err, *printed[-1])
+
+    def toft(self, *words: str, capsys: Any, tty: bool = False) -> tuple[int, str, str]:
+        """`toft WORDS...`: its exit code, and what it prints."""
+        main = importlib.import_module("toft.cli.main")
+
         def runner(needs_tenant: bool, args: Any) -> Any:
+            if needs_tenant and args.tenant == PERSONAL:
+                return a_session(PERSONAL, self.secrets)
             return self.session() if needs_tenant else TenantCommands()
 
         with self.patch.context() as patched:
-            patched.setattr(main, "runner_for", runner)
-            patched.setattr(main, "render", render)
+            for module in (main, importlib.import_module("toft.cli.doctor")):
+                patched.setattr(module, "runner_for", runner)
             patched.setattr(main, "build_parser", _parser)
-            code, out, err = run_cli(words, capsys, patched, tty=tty)
-        return Typed(code, out, err, *printed[-1])
+            return run_cli(words, capsys, patched, tty=tty)
 
     def closed(self) -> None:
         reset_process()

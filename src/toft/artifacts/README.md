@@ -541,21 +541,22 @@ registering fails, the scope is undone; when the undo fails too, the call warns
 
 | Code | What | Fix |
 |---|---|---|
+| `SEARCH_INDEX_STALE` | The search index is missing, a trigger that keeps it in step is gone, it is damaged (FTS5's integrity check fails), or it holds other text than the artifacts (a VACUUM by hand renumbered their rows, say). | `--repair` makes it again from the artifacts. |
 | `ARTIFACT_ORPHANED` | An active scope artifact whose scope is gone. | `toft artifacts set_status ID archived` |
 | `ARTIFACT_MISSING` | A scope with no artifact. | `--repair` registers it, under the scope's id. |
 | `ARTIFACT_STALE` | A scope whose artifact has another name or classification. | `--repair` brings it in step. |
 | `ARTIFACT_INACTIVE` | A scope back from the trash whose artifact is still archived because the scope went. | `--repair` makes it active, at the stage it had. |
 | `ARTIFACT_SUPERSEDER_GONE` | An artifact superseded by one that is gone. | `--repair` clears `superseded_by`: it is active again. |
 | `ARTIFACT_LINKS_BROKEN` | A link whose target is gone. A live scope's id is alive, even while its artifact is missing. | `toft artifacts unlink LINK_ID` |
-| `SEARCH_INDEX_STALE` | The search index is missing, a trigger that keeps it in step is gone, it is damaged (FTS5's integrity check fails), or it holds other text than the artifacts (a VACUUM by hand renumbered their rows, say). | `--repair` makes it again from the artifacts. |
 | `CATALOG_OUTDATED` | From a tenant: personal's catalog is older than this toft, so every read leaves personal out. `--repair` can't fix it (it lists it as `failed`). | `toft --tenant personal artifacts doctor` |
 | `LEVEL_MISSING` | From a tenant: personal's folder is gone, so every read leaves personal out. `--repair` can't fix it (it lists it as `failed`). | Put the folder back where the hint says. |
 
 Doctor never reactivates what a person or module archived or superseded: only an artifact
 archived because its scope went, once the scope is back.
 
-`toft artifacts doctor --repair` fixes each finding on its own, in the order above (an orphan
-archived frees its name for the scope that needs it), and lists how each went in `repaired`:
+`toft artifacts doctor --repair` fixes each finding on its own, in the order above (what
+mends the others writes to the index, and an orphan archived frees its name for the scope that
+needs it), and lists how each went in `repaired`:
 `fixed` with what was done, or `failed` with the error and a hint. A failure leaves the rest
 fixed and the run `partial`. Storage registers and updates a scope's artifact for it, as only
 storage changes those. Two scopes whose artifacts hold each other's names fail with a hint

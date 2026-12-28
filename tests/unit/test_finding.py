@@ -60,6 +60,7 @@ OTHERS = {
     "tenant.overview.name",
     "tenant.personal_things.typed",  # of names that have small letters and digits alone
     "storage.entries.typed",  # the start of a path, for the shell to complete
+    "db.object_names.typed",  # the start of a name that a database keeps, for the shell too
     "db.list.pattern", "db.sqlite.pattern", "files.fetch_all.name", "files.fetch_many.name",
     "files.fetch_one.name", "mail.fetch_all.query", "mail.fetch_many.query",
     "mail.fetch_one.query", "mail.list.query", "transfer.list.name",

@@ -33,11 +33,11 @@ class Skipped:
     hint: str | None
 
     def to_dict(self) -> dict[str, Any]:
-        return {"operation": self.operation, "status": "skipped", "message": _NO_TENANT,
+        return {"operation": self.operation, "status": "skipped", "message": "no tenant chosen",
                 "hint": self.hint}  # fmt: skip
 
 
-_NO_TENANT = "no tenant chosen"
+_NO_TENANT = "no tenant is chosen"
 type Examined = ExecutionResult | Skipped  # what became of one doctor
 
 
@@ -97,7 +97,10 @@ def _lines(results: Sequence[Examined]) -> list[str]:
     if not results:
         return ["no doctors yet"]
     lines, told = [], False
+    skipped = [r for r in results if isinstance(r, Skipped)]
     for result in results:
+        if isinstance(result, Skipped):
+            continue
         lines.append(f"{result.operation}: {state(result)}")
         for kind, issue in issues(result):
             if kind == "error" and issue.code == MISSING:  # each doctor of the level says it
@@ -105,20 +108,20 @@ def _lines(results: Sequence[Examined]) -> list[str]:
                     continue
                 told = True
             lines += ["  " + x for x in issue_lines(kind, issue)]
+    if skipped:  # one reason and one thing to do about it, for them all
+        names = ", ".join(r.operation.partition(".")[0] for r in skipped)
+        lines += [f"skipped, as {_NO_TENANT}: {names}", f"  hint: {skipped[0].hint}"]
     with_findings = sum(map(found, results))
-    skipped = sum(isinstance(r, Skipped) for r in results)
     lines.append(
         f"{len(results)} doctor{'s' * (len(results) != 1)}, {with_findings} with findings"
-        + (f", {skipped} skipped" if skipped else "")
+        + (f", {len(skipped)} skipped" if skipped else "")
     )
     return lines
 
 
-def state(result: Examined) -> str:
+def state(result: ExecutionResult) -> str:
     """ok, found (it ran and found something: "success" beside its findings would read as a
-    contradiction), skipped, or the status of a doctor that failed."""
-    if isinstance(result, Skipped):
-        return "skipped"
+    contradiction), or the status of a doctor that failed."""
     if not found(result):
         return "ok"
     return "found" if result.status is Status.SUCCESS else result.status.value
@@ -131,11 +134,8 @@ def found(result: Examined) -> bool:
     return result.status is not Status.SUCCESS or bool(result.warnings)
 
 
-def issues(result: Examined) -> list[tuple[str, Issue]]:
+def issues(result: ExecutionResult) -> list[tuple[str, Issue]]:
     """What to show under a doctor's line: its errors and warnings, then what it notes
-    without counting it as a finding (`DoctorNote`s in `report["notes"]`); for a skipped
-    one, how to choose a tenant."""
-    if isinstance(result, Skipped):
-        return [("note", Issue("SKIPPED_NO_TENANT", f"skipped: {_NO_TENANT}", result.hint))]
+    without counting it as a finding (`DoctorNote`s in `report["notes"]`)."""
     shown = [("error", i) for i in result.errors] + [("warning", i) for i in result.warnings]
     return shown + [("note", n) for n in (notes_of(result.report) if result.ok else ())]

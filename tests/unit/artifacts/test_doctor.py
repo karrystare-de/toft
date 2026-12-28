@@ -60,6 +60,18 @@ def test_broken_links_are_listed_with_their_fix_and_repair_drops_them(s):
     assert doctor(s).warnings == ()
 
 
+def test_a_damaged_index_is_made_again_before_what_writes_through_it(s, home):
+    ok(s.dispatch("storage.create", scope="work"))
+    _sql(_art(home), "DELETE FROM artifacts WHERE name = 'work'")
+    _sql(_art(home), "DELETE FROM artifacts_words_data")
+    assert codes(doctor(s)) == ["SEARCH_INDEX_STALE", "ARTIFACT_MISSING"]
+    assert [(o["code"], o["outcome"]) for o in doctor(s, repair=True).report["repaired"]] == [
+        ("SEARCH_INDEX_STALE", "fixed"),
+        ("ARTIFACT_MISSING", "fixed"),
+    ]
+    assert doctor(s).warnings == ()
+
+
 def test_scopes_out_of_step_with_their_artifacts_are_listed_and_repaired(s, home):
     for name in ("missing", "stale", "inactive", "orphaned"):
         ok(s.dispatch("storage.create", scope=name, classification="internal"))
