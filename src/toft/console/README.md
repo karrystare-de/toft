@@ -402,19 +402,22 @@ address for good, stop the console and delete `console.json`.
   click in it.
   - *In a window under 1,000 px* it is a drawer over the page, closed at first. The same button and key open
     it. It closes as a page opens, and the page has the focus; `Esc`, the key or a click beside it closes it too.
-    How you left the menu holds again once the window is wide.
+    When you close it, the focus is back where it was, also in the middle of a text. How you left the menu holds
+    again once the window is wide.
   - *While it is not there*, the header still says what runs, the number on **Menu** is what Doctor found, and
     `G` shows the letters of the screens. **Light or dark** is in Ctrl+K, too.
   - *On a keyboard that has `\` only with `AltGr`*, as a German one, the browser never hears `Ctrl`+`\`. Press the
     button, or type `menu` in Ctrl+K: **Fold or open the menu**.
 - **A narrow window**, and a large zoom, which is the same to a page. No page scrolls sideways from 700 px on; a
   wide table does, in its own box.
-  - *Filters* that have no room beside their list are behind the button **Filters**, which says how many are
-    picked. `Alt`+`F` opens them, `Esc` closes them, and the key of each filter opens them at that one.
-  - *Runs* leave out the column of the environment, and say it beside **Runs in**.
+  - *Filters* stand beside their list where the page has 1,000 px, and stay there as it scrolls. In less room they
+    are behind the button **Filters**, which says how many are picked. `Alt`+`F` opens them, `Esc` closes them,
+    and the key of each filter opens them at that one.
+  - *Runs* say the environment beside **Runs in** where the page itself has 800 px or less: in a window of 700 px,
+    or in one of 1,024 px with the menu beside the page. At 860 px it has its column, as in a wide window.
 - **What stays while you scroll**: the header, the field with the filter and what stands in its row, and under
-  them the head of the table, also in a table that scrolls sideways. When you pick a filter, you see the
-  first rows of what it leaves. In a window less than 480 px high only the header stays. In a browser
+  them the head of the table, also in a table that scrolls sideways. When you pick a filter or type in its
+  field, you see the first rows of what it leaves; opening **Filters** or **Columns** moves nothing. In a window less than 480 px high only the header stays. In a browser
   other than Edge and Chrome the head of a table that scrolls sideways may go up with its rows; all else stays.
 - **Projects** (screen 24) lists the level's own projects: kind, stage, purpose, how the last lint
   and test ended, where git stands and the Python. Filter by kind or stage, or type part of a name.

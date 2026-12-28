@@ -36,6 +36,8 @@ export function underHead(row: Element): void {
   const table = row.closest('table')
   if (table?.tHead) table.style.setProperty('--thead', `${table.tHead.offsetHeight}px`)
 }
+/** And so for all that Tab may go to in `pane`: a browser scrolls to it before the page hears that it has the focus. */
+export const underHeads = (pane?: HTMLElement | null): void => { for (const table of pane?.querySelectorAll('table') ?? []) underHead(table) }
 
 /** The row with the filter of the page in `pane` stays, and as its reader types there they are led to where the
  * list begins: that is over the edge when they had scrolled down. What is picked is a step of the router, which
@@ -69,13 +71,5 @@ export function useHeads(pane: () => HTMLElement | null | undefined): void {
     field = now
     field.addEventListener('input', typed)
   }, { flush: 'post', immediate: true })
-  // the browser scrolls to what Tab goes to before the page hears that it has the focus
-  function aboutToTab({ key }: KeyboardEvent): void {
-    if (key === 'Tab') for (const table of pane()?.querySelectorAll('table') ?? []) underHead(table)
-  }
-  document.addEventListener('keydown', aboutToTab, true)
-  onBeforeUnmount(() => {
-    letGo()
-    document.removeEventListener('keydown', aboutToTab, true)
-  })
+  onBeforeUnmount(letGo)
 }

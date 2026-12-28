@@ -22,7 +22,7 @@ import { inject, type InjectionKey, nextTick, onBeforeUnmount, onMounted, shallo
 import { type Act, ACTS } from './acts'
 import { type Asked, provideAsked } from './behind'
 import { type Focusable, give, isNobodys } from './focus'
-import { underHead } from './heads'
+import { underHead, underHeads } from './heads'
 import { filterIn, focusedNow, matches, type PartKeys, usePartKeys } from './keys'
 import { MOMENT } from './moment'
 import { tell } from './notices'
@@ -423,6 +423,7 @@ export function useRowKeys(pane: () => HTMLElement | null | undefined): RowKeys 
    * since another row had it. The arrow to the row that the focus went to by then has been obeyed. */
   function tooEarly(event: KeyboardEvent): void {
     const { target: at, key, repeat } = event
+    if (key === 'Tab') underHeads(pane())
     const row = at instanceof HTMLElement && !at.matches(FIELD) && pane()?.contains(at) ? rowOf(at) : null
     if (!row) return
     const isHeld = repeat && (key === 'Enter' || !!tickOf(row) || (at as HTMLElement).matches('button, summary')) // else Space scrolls

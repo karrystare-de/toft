@@ -47,14 +47,21 @@ it('changes no letter of a text that is read-only, whatever key is pressed', () 
   }
 }, 20_000) // each of 100 keys has an editor of its own
 
-it('has the line of its cursor stop under what stays over the page, unless it scrolls by itself', () => {
+it('has the line of its cursor stop under what stays over the page, once its own upper edge is under that', () => {
   const view = opened('one\ntwo\n')
-  const margins = () => view.state.facet(EditorView.scrollMargins).map((of) => of(view)).filter(Boolean)
-  view.dom.style.setProperty('--over', '55px') // happy-dom hands none down into a shadow tree
-  expect(margins()).toEqual([{ top: 65 }])
-  vi.spyOn(view.scrollDOM, 'scrollHeight', 'get').mockReturnValue(900)
-  vi.spyOn(view.scrollDOM, 'clientHeight', 'get').mockReturnValue(300)
-  expect(margins()).toEqual([])
+  const margins = (top: number) => {
+    view.scrollDOM.getBoundingClientRect = () => new DOMRect(0, top, 600, 400)
+    return view.state.facet(EditorView.scrollMargins).map((of) => of(view)).filter(Boolean)
+  }
+  const box = (view.root as ShadowRoot).host as HTMLElement
+  box.style.setProperty('--over', '55px')
+  expect([margins(200), margins(55), margins(-20)]).toEqual([[], [], [{ top: 65 }]])
+  document.body.className = 'beside-page' // a page beside begins further down, and has a bar of its own
+  document.body.getBoundingClientRect = () => new DOMRect(900, 60, 500, 700)
+  box.style.setProperty('--over', '37px')
+  expect([margins(97), margins(80)]).toEqual([[], [{ top: 47 }]])
+  document.body.removeAttribute('class')
+  Reflect.deleteProperty(document.body, 'getBoundingClientRect')
 })
 
 it('opens at its cursor without scrolling further than it must, so that the head of its page stays in sight', () => {

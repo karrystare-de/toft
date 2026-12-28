@@ -9236,7 +9236,8 @@ criteria of the tickets that were still open.
   who reads large.
   - **Two widths count.** The window's, 1,000 px, says whether the menu stands beside the page or over it, as
     a drawer, and whether two pages fit beside each other. All else goes by the page's own width, as a menu and
-    a page beside take from it: under 1,000 px its filters stand behind one button, **Filters** (Alt+F).
+    a page beside take from it: under 1,000 px its filters stand behind one button, **Filters** (Alt+F). With more they
+    are a column beside the list, which stays as the list scrolls, and scrolls by itself where the window is lower.
   - **One button and one key turn the menu**, Ctrl+\ also inside a text: they fold it in a wide window, which
     Personal keeps, and open the drawer in a narrow one, which nothing keeps. A click in the drawer closes it and
     gives the page the focus. A keyboard that has `\` only with AltGr can't press that key in a browser: the button and
@@ -9254,7 +9255,7 @@ criteria of the tickets that were still open.
     at the median, as before, and 73 to 91 ms for the slowest twentieth (71 before). Moving the head by a script was
     tried and refused: 90 ms at the median, and a pixel behind. The line that counts the rows goes up with them,
     not as in the mockup: each line that stays takes one from the list. In a window under 480 px high only the
-    header stays.
+    header stays. The list begins anew as something is picked or typed, and not at a press only to look.
 - **Colours have names** *(ticket 131)*, all in one file of the console, each with what it is for, and a
   test refuses one that is written out anywhere else. Near-equal ones became one name. A text has a
   contrast of 4.5 to 1 on its ground, and a sign 3 to 1, in both looks. The dark look gives the same names

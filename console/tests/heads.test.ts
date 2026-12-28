@@ -132,7 +132,7 @@ it('stays by one rule for every page: under what is over it, by its own height, 
   expect(css).toMatch(/\n:root\[data-heads\] \.scroll \{ overflow-y: clip; \}/) // else a browser cuts it off there too
   expect(css).toMatch(/\nmain \{ --over: var\(--header, 53px\);/)
   // a box that scrolls by itself has nothing over it
-  expect(css).toMatch(/:is\(dialog, [^)]*\.runtime-packages[^)]*\) \{ --over: 0px; --filters: 0px; \}/)
+  expect(css).toMatch(/:is\(dialog, [^)]*\.runtime-packages[^)]*\) > \* \{ --over: 0px; --filters: 0px; \}/)
 })
 it('a card that is picked up on the board keeps the colour of its title', () => {
   expect(css).not.toMatch(/\n\.held \{/) // that word is another thing's on two other pages

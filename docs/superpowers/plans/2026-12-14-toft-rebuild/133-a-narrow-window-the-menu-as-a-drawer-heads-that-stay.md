@@ -37,3 +37,4 @@ table keeps its filters and its head in sight.
   `PageFilters` and `FiltersPlace`, and what stays over a list by `heads.ts`, with no line in the page itself. Alt+F is
   Filters in a narrow page, so the graph's Fit is on Alt+B. Where the head of a table stays depends on the browser:
   Edge and Chrome have it, and one that can't cut off one way and scroll the other has the head go up with its rows.
+  A new box that scrolls by itself is named in the one rule of `style.css` for them (`--over: 0px`), and no other box.

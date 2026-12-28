@@ -116,6 +116,7 @@ describe('the menu in a narrow window', () => {
       isTheirs = !event.defaultPrevented
       event.preventDefault()
     }, { once: true })
+    await later(5) // Vue takes no event of the very moment in which the drawer opened
     link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }))
     await later(1000) // a click right after another is none
     expect([isTheirs, menu(page)]).toEqual([true, 1])
