@@ -7,6 +7,7 @@ import { start } from '../levels'
 import { leave, leftOpen } from '../menu'
 import { GLOBAL, type Group, GROUPS, RUNS, screenAt, STORAGE } from '../screens'
 import { askFound, foundIn } from './findings'
+import LookSwitch from './LookSwitch.vue'
 import { going, saidOf } from './going'
 import { running } from './running'
 
@@ -60,6 +61,7 @@ const found = computed(() => (props.level ? foundIn.get(props.level) : 0))
         <span v-if="screen.go" class="go-key" aria-hidden="true">{{ screen.go }}</span>
       </RouterLink>
     </details>
+    <LookSwitch />
     <p class="muted nav-note"><KeyHint act="keys" said /> shows the keys of this page.</p>
     <p class="muted nav-note">Press G, then the letter. Screens in grey are not built yet.</p>
   </nav>

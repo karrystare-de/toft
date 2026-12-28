@@ -103,7 +103,8 @@ export const look = EditorView.theme({
   '.cm-elsewhere': { color: 'var(--muted)' },
   '.cm-shows': { display: 'block', width: 'fit-content', maxWidth: '100%', padding: '4px 0 8px', color: 'var(--ink)' },
   '.cm-shows-card, .cm-shows-picture': { color: 'inherit !important', textDecoration: 'none' },
-  '.cm-shows-picture img': { display: 'block', maxWidth: '100%', maxHeight: '360px', border: '1px solid var(--line)', borderRadius: '6px' },
+  // a picture is as it was made, and most that let the ground through were made for a light one
+  '.cm-shows-picture img': { colorScheme: 'light', forcedColorAdjust: 'none', backgroundColor: 'var(--paper)', display: 'block', maxWidth: '100%', maxHeight: '360px', border: '1px solid var(--line)', borderRadius: '6px' },
   '.cm-shows-card': { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--soft)', fontSize: '13px', lineHeight: '1.4' },
   '.cm-shows-card b': { overflowWrap: 'anywhere' },
   '.cm-shows-card > :last-child': { color: 'var(--muted)', whiteSpace: 'nowrap' },
@@ -129,9 +130,12 @@ export const look = EditorView.theme({
   // no margin at its edges: CodeMirror measures a line without it, and a click would land beside its place
   '.cm-diagram': { padding: '4px 10px 0 0' },
   '.cm-diagram > div': { padding: '8px 10px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--soft)', overflowX: 'auto' },
-  // a drawing has the colours that Mermaid gave it, so it has a light ground of its own to stand on:
-  // in a dark look, and where the computer sets the colours (forced colours), it would not be seen
-  '.cm-diagram img': { display: 'block', maxWidth: '100%', height: 'auto', backgroundColor: 'var(--drawing)', forcedColorAdjust: 'none' },
+  // a drawing has the colours that Mermaid gave it for the look, so it has a ground of its own to stand on:
+  // where the computer sets the colours (forced colours), it would not be seen on what is there
+  '.cm-diagram > div > div': { display: 'grid', gridTemplateColumns: '100%' },
+  '.cm-diagram img': { gridArea: '1 / 1', maxWidth: '100%', height: 'auto', colorScheme: 'light', backgroundColor: 'var(--drawing)', forcedColorAdjust: 'none' },
+  '.cm-diagram .is-dark': { colorScheme: 'dark', pointerEvents: 'none' },
+  '@media print': { '.cm-diagram .is-dark': { display: 'none' } },
   '.cm-diagram .is-old': { opacity: '.45' },
   '.cm-diagram p': { margin: '0', fontSize: '12.5px', color: 'var(--ink-2)', overflowWrap: 'anywhere' },
   '.cm-panels': { backgroundColor: 'var(--soft)', color: 'var(--ink)', borderColor: 'var(--line)' },
@@ -139,12 +143,15 @@ export const look = EditorView.theme({
   '.cm-search': { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 8px', padding: '8px 34px 8px 12px !important', fontSize: '12.5px' },
   '.cm-search br': { flexBasis: '100%', content: '""' },
   '.cm-textfield': { height: '28px', margin: '0 !important', padding: '0 8px', border: '1px solid var(--line-strong)', borderRadius: '6px', backgroundColor: 'var(--paper)', font: 'inherit' },
+  '.cm-textfield::placeholder': { color: 'var(--muted)', opacity: '1' },
   '.cm-button': { height: '28px', margin: '0 !important', padding: '0 10px', border: '1px solid var(--line-strong)', borderRadius: '6px', backgroundImage: 'none', backgroundColor: 'var(--paper)', color: 'var(--ink)', font: 'inherit', cursor: 'pointer' },
+  '.cm-button:active': { backgroundImage: 'none', backgroundColor: 'var(--inset)' },
   '.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: '4px', margin: '0 !important', fontSize: 'inherit !important' },
   '.cm-search button[name=close]': { width: '24px', height: '24px', top: '8px !important', right: '6px !important', fontSize: '16px' },
   ':is(button, input):focus-visible': { outline: '2px solid var(--accent)', outlineOffset: '1px' },
-  '.cm-lit': { backgroundColor: 'var(--found)' },
-  '.cm-lit-now': { backgroundColor: 'var(--found-now)', outline: '1px solid var(--accent)' },
-  '.cm-searchMatch': { backgroundColor: 'var(--found)' },
-  '.cm-searchMatch-selected': { backgroundColor: 'var(--found-now)' },
+  // what was found, by a search or by its own find, in whatever it stands: a link, code with a ground of its own
+  '.cm-selectionMatch': { backgroundColor: 'var(--same)' },
+  '.cm-lit, .cm-lit *, .cm-searchMatch, .cm-searchMatch *': { backgroundColor: 'var(--found)' },
+  '.cm-lit-now, .cm-lit-now *, .cm-searchMatch-selected, .cm-searchMatch-selected *': { backgroundColor: 'var(--found-now)', color: 'var(--ink)' },
+  '.cm-lit-now': { outline: '1px solid var(--accent)' },
 })

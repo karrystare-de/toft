@@ -13,6 +13,7 @@ import { pressNow, pressSoon, type Wanted } from './keys'
 import { meant } from './letters'
 import { onceLeft } from './modal'
 import { firstLevel, labelOf, levelNamed, loadStart, notActive, pageIn, start } from './levels'
+import { withLook } from './look'
 import { type Place, placeOf } from './looking'
 import { folded } from './menu'
 import { show, tell } from './notices'
@@ -74,7 +75,7 @@ const none = computed(() => !!start.value && (making.value || !start.value.level
 
 // tenants come and go while the console runs
 const levels = usePoll({
-  ask: loadStart,
+  ask: withLook(loadStart),
   got: (answer) => {
     if (!start.value && answer.address?.said) show({ text: answer.address.said, stays: true })
     start.value = answer

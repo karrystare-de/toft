@@ -2,14 +2,14 @@
 
 const givenTo = (name: string): string => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 
-/** Its value now, as a canvas takes it. It goes with the look of the page, so it is asked for as
- * something is drawn, and not kept from one drawing to the next. */
-export function valueOf(name: string): string {
+/** Its value in the dark or in the light, as a canvas takes it: what is drawn so has to be told of another look. */
+export function valueOf(name: string, isDark: boolean): string {
   // of a name that nobody gave a page would take the colour of its text, and say nothing
   if (import.meta.env.DEV && givenTo('--ink') && !givenTo(name)) throw new Error(`colours.css has no ${name}`)
   const probe = document.body.appendChild(document.createElement('span'))
   // under Windows' contrast themes every element computes the system's colours, but for one that keeps its own
   probe.style.setProperty('forced-color-adjust', 'none')
+  probe.style.colorScheme = isDark ? 'dark' : 'light' // `light-dark(...)` goes by the element that asks
   probe.style.color = `var(${name})`
   const { color } = getComputedStyle(probe)
   probe.remove()

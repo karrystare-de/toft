@@ -359,18 +359,22 @@ class Levels:
         return await self._answer(self._commands, work)
 
     async def across[T](
-        self, work: Callable[[Calls], T], gone: asyncio.Future[None], level: str = EVERY
+        self,
+        work: Callable[[Calls], T],
+        gone: asyncio.Future[None],
+        level: str = EVERY,
+        opens: OpenCommands | None = None,
     ) -> T:
-        """What `work` reads of every level, or of one, with tenant commands of its own: it may take
-        seconds, and each request asks the others which levels there are. It takes its turn as
-        `apart` does. A level that a call has to itself is not read by itself; among all of them,
-        what replaces its folder says so (LEVEL_BEING_RESTORED)."""
+        """What `work` reads of every level, or of one, with tenant commands of its own, or with
+        what `opens`: it may take seconds, and each request asks the others which levels there are.
+        It takes its turn as `apart` does. A level that a call has to itself is not read by itself;
+        among all of them, what replaces its folder says so (LEVEL_BEING_RESTORED)."""
         async with self._turns.turn(level, gone, self._busy_s):
             with self._reading:
                 worker = self._workers.get(level)
                 if worker is not None and worker.alone:
                     raise held_by(worker.alone)
-                reader = self._begun(level or "global", self._open_commands, level)
+                reader = self._begun(level or "global", opens or self._open_commands, level)
             return await self._read(reader, work)
 
     async def ask[T](self, level: str, work: Callable[[LevelSession], T]) -> T:

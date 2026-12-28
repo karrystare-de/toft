@@ -38,6 +38,7 @@ from .conftest import START_S, Browser, Reply, failed, result, until
 
 TOKEN = "jupyters-own-token-0123456789abcdefghijklmno"
 CONFIG = '<script id="jupyter-config-data" type="application/json">'
+BOTH = '<meta name="color-scheme" content="light dark">'
 BIG = 3 * 1024 * 1024
 # for SO_LINGER: a socket that closes says no farewell. Windows takes shorts, the others ints
 NO_FAREWELL = struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0)
@@ -499,9 +500,24 @@ def test_its_page_has_no_token_and_what_the_console_needs_of_it(start, lab):
     assert config["quitButton"] is False
     # no news box: it would ask the internet, and the frame is toft's
     assert config["disabledExtensions"] == ["a:b", "@jupyterlab/apputils-extension:announcements"]
-    script = f'<head><script src="/toft/lab.js" data-console="{up.console.origin}"></script>'
+    script = f'<head>{BOTH}<script src="/toft/lab.js" data-console="{up.console.origin}"></script>'
     assert script in reply.text and reply.headers["Cache-Control"] == "no-store"
     assert TOKEN not in reply.text
+
+
+# -- its look --------------------------------------------------------------------------------------
+
+
+def test_every_page_of_it_begins_in_the_look_that_the_console_has(start, lab):
+    """The frames go by the page around them, and would be white first if they did not say so."""
+    up = start(reached(lab))
+    around = up.browser.get("/lab/acme").text
+    assert BOTH in around.partition("<style>")[0]
+    page = inside(up.browser).get("/lab").text
+    assert BOTH in page.partition(CONFIG)[0]
+    lab.stop()  # and the console's own words in the frame, when nothing answers
+    refused = inside(up.browser).get("/lab")
+    assert refused.status == 503 and BOTH in refused.text
 
 
 def test_a_text_that_ends_the_script_in_its_page_stays_text(start, lab):

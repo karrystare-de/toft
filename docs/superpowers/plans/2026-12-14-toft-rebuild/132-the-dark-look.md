@@ -5,7 +5,7 @@
 **Blocked by:** 112 Mockups: what the screen review adds, 131 Colours by name, one form for
 times, dots for runs only
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Design:** "What the screen review settled", "Console QoL"
 
@@ -14,14 +14,14 @@ step.
 
 ## Acceptance criteria
 
-- [ ] It follows the computer as it changes, and a switch (light, dark, as the computer) is kept
+- [x] It follows the computer as it changes, and a switch (light, dark, as the computer) is kept
       for all levels; a page never flashes white first.
-- [ ] Every screen, the editor, diagrams, the graph, diffs, pills, the grid and JupyterLab
+- [x] Every screen, the editor, diagrams, the graph, diffs, pills, the grid and JupyterLab
       inside the console are dark; pictures and PDFs stay as they are; printing is light.
-- [ ] Text and signs keep their contrast in both looks, held by a test over the named colours;
+- [x] Text and signs keep their contrast in both looks, held by a test over the named colours;
       forced colours still work.
-- [ ] Matches the approved mockup (ticket 112).
-- [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria
+- [x] Matches the approved mockup (ticket 112).
+- [x] The README, the help text and this ticket's status are updated (`Status: done`, criteria
       ticked).
 
 ## Comments
@@ -40,3 +40,19 @@ step.
   changes. `lightOf` reads the first of two colours, so `vite.config.ts` has the built page keep
   `light-dark(…)` as it is written. A dot on a picked chip has a ring of `--on-ink`, and `opacity` stands only
   where `tests/contrast.test.ts` lists why.
+- 2026-12-28, built. The design has the calls ("What the screen review settled"). What the board and
+  ticket 131's table do not have was chosen here: `--teal-soft`, `--teal-ink`, `--drawing`, `--halo`, the
+  graph's `--kind-…`, a new name `--same` (the picked word where it stands again in a text), and the white that
+  a picture stands on. `--found` is `#4b390c` in place of the table's `#5f4a12`, on which grey text had 3.5 to 1.
+  `--on-fill`, `--on-notice`, `--on-log`, `--log-note`, `--log-found`, `--notice-bad`, `--pdf` and `--wash` are the
+  same in both looks.
+- 2026-12-28, for the tickets that go on:
+  - *A new colour* needs both values at its name, or its line in `ALIKE` of `tests/contrast.test.ts`.
+  - *Ticket 133* rebuilds the menu: the switch is one line in `SideNav.vue`, `<LookSwitch />`, and shows
+    only while the menu is not folded. Ctrl+K has it always.
+  - *A new JupyterLab* has to be looked at in the frame again, in both looks: that it follows, and that only a
+    pick is written, rests on how it reads and writes its settings, and on its command `apputils:change-theme`
+    (`lab.js`). `tests/lab.test.ts` has a JupyterLab that does it as 4.7 does.
+- 2026-12-28, after the two reviews. A diagram with colours of its own stays light, and paper is light in every
+  editor. A pick in JupyterLab is written whole at the first try: its `adaptive-theme` is left alone. No page
+  brings Personal's catalog up to date (`as_it_stands` in `toft.session`).

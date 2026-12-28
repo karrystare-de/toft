@@ -6,9 +6,10 @@ import { Failure } from '../src/api'
 import { valueOf } from '../src/colours'
 import { place, type Point } from '../src/graph/layout'
 import { litOf } from '../src/graph/lit'
-import { giveNames, valueIn } from './coloured'
+import { giveNames, takeLooks, valueIn } from './coloured'
 import { besideName, colourOf, isRound, lineOf, nameOf, sizeOf, tipOf, WIDEST } from '../src/graph/look'
 import { directionOf, fitting, shortened } from '../src/graph/names'
+import { pick } from '../src/look'
 import { forgetPlaces, keepPlaces, placesOf, REMEMBERED } from '../src/graph/places'
 import type { GraphAnswer, GraphLink, GraphNode } from '../src/graph/shapes'
 import { toward } from '../src/graph/walk'
@@ -154,6 +155,7 @@ describe('the drawing', () => {
   /** What was written on a canvas of the test's own, and where: its middle, and its top. */
   let written: string[]
   let spots: Map<string, [number, number]>
+  const inked: string[] = [] // the colours that it was written in
   const NODES = [
     node('A', { name: '<b>Bold</b>' }), node('personal:B', { name: 'personal:orders', status: 'archived' }),
     node('S', { type: 'scope', kind: null, name: 'sales' }),
@@ -167,7 +169,7 @@ describe('the drawing', () => {
       get: (_, name) => name === 'measureText' ? (text: string) => ({ width: text.length * 6 })
         : name === 'fillText' ? (text: string, x: number, y: number) => { written.push(text); spots.set(text, [x, y]) }
           : name === 'canvas' ? document.createElement('canvas') : () => pen,
-      set: () => true,
+      set: (_, name, to: string) => { if (name === 'fillStyle' || name === 'strokeStyle') inked.push(to); return true },
     })
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(pen as never)
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
@@ -180,7 +182,7 @@ describe('the drawing', () => {
     const none = () => undefined
     vi.useFakeTimers() // no frame is drawn: none could be
     const { openDrawing } = await vi.importActual<typeof import('../src/graph/draw')>('../src/graph/draw')
-    const drawn = openDrawing({ box, names, wheel: true, pressed: none, opened: none, over: none, zoomed: none, tip: (id) => `all of ${id}`, ...more })
+    const drawn = openDrawing({ box, names, isDark: false, wheel: true, pressed: none, opened: none, over: none, zoomed: none, tip: (id) => `all of ${id}`, ...more })
     drawn.show(NODES, LINKS, PLACES, 'A', true)
     written = []
     drawn.light(null, null, null)
@@ -217,33 +219,50 @@ describe('the drawing', () => {
     drawn.close()
   })
   it('takes the values that the page’s names of colours have as it draws: a canvas knows no name', async () => {
-    const { drawn, one, line } = await draw()
     const names = giveNames()
-    const show = () => {
-      drawn.show(NODES, LINKS, PLACES, 'A', true)
-      return [one('S'), one('A'), line('S-mentions-A')].map((it) => it.data('colour'))
-    }
+    takeLooks()
+    const { drawn, one, line } = await draw()
     const its = [colourOf('scope'), colourOf('design'), lineOf('mentions').colour]
     expect(its).toEqual(['--kind-dark', '--kind-violet', '--kind-pale'])
-    expect(show()).toEqual(its.map((name) => valueIn('light', name)))
-    names.textContent = names.textContent?.replace(/(--kind-dark: )#\w+/, '$1#c8cbd2') ?? '' // another look
-    expect(show()[0]).toBe('#c8cbd2')
+    expect([one('S'), one('A'), line('S-mentions-A')].map((it) => it.data('colour'))).toEqual(its.map((name) => valueIn('light', name)))
+    names.remove()
+    drawn.close()
+  })
+  it('has those of the other look at once, with each thing where it was and what was picked still picked', async () => {
+    const names = giveNames()
+    takeLooks()
+    const { drawn, cy, one, line } = await draw()
+    vi.stubGlobal('OffscreenCanvas', undefined) // it has no pen here
+    drawn.light(null, 'S', null)
+    drawn.zoom(2)
+    const [zoom, pan] = [cy.zoom(), cy.pan()]
+    const rgb = (name: string, look: 'light' | 'dark') => (valueIn(look, name).slice(1).replace(/^(.)(.)(.)$/, '$1$1$2$2$3$3').match(/../g) ?? []).map((two) => parseInt(two, 16)).join(',')
+    const has = () => [one('S').style('background-color'), one('S').style('border-color'), one('A').style('border-color'), one('personal:B').style('border-color'), line('S-mentions-A').style('line-color'), line('S-mentions-A').style('target-arrow-color')].map((one) => one.replace(/^rgb\(|\)$/g, ''))
+    const as = (look: 'light' | 'dark') => ['--kind-dark', '--ink', '--ink', '--muted', '--kind-pale', '--kind-pale'].map((name) => rgb(name, look))
+    expect(has()).toEqual(as('light'))
+    inked.length = 0
+    drawn.recolour(true)
+    expect(has()).toEqual(as('dark'))
+    expect(inked).toEqual(expect.arrayContaining(['--ink', '--muted', '--halo'].map((name) => valueIn('dark', name)))) // the names on it, too
+    expect(inked).toContain(`rgba(${rgb('--kind-dark', 'dark')},1)`) // and no frame had to come: paper waits for none
+    expect([cy.zoom(), cy.pan(), one('S').hasClass('picked')]).toEqual([zoom, pan, true])
+    drawn.show([...NODES, node('T', { type: 'task', kind: null })], LINKS, PLACES, 'A', false)
+    expect(one('T').data('colour')).toBe(valueIn('dark', '--kind-purple')) // what comes later has it
+    drawn.recolour(false)
+    expect(has()).toEqual(as('light'))
+    vi.unstubAllGlobals()
     names.remove()
     drawn.close()
   })
   it('has its colours too where the system puts its own in place of a page’s (Windows’ contrast themes)', async () => {
     const names = giveNames()
-    const real = window.getComputedStyle.bind(window)
-    // as a browser does there: what an element computes is the system's, unless it keeps its own
-    const forced = (is: CSSStyleDeclaration) => Object.create(is, { color: { value: 'rgb(255, 255, 255)' }, getPropertyValue: { value: (name: string) => is.getPropertyValue(name) } }) as CSSStyleDeclaration
-    vi.spyOn(window, 'getComputedStyle').mockImplementation((el) =>
-      ((el as HTMLElement).style.getPropertyValue('forced-color-adjust') === 'none' ? real(el) : forced(real(el))))
-    expect(['--ink', '--halo', '--kind-red'].map(valueOf)).toEqual(['--ink', '--halo', '--kind-red'].map((name) => valueIn('light', name)))
+    takeLooks({ isForced: true })
+    for (const look of ['light', 'dark'] as const) expect(['--ink', '--halo', '--kind-red'].map((name) => valueOf(name, look === 'dark'))).toEqual(['--ink', '--halo', '--kind-red'].map((name) => valueIn(look, name)))
     names.remove()
   })
   it('says which name nobody gave, and draws in no other colour instead', () => {
     const names = giveNames()
-    expect(() => valueOf('--kind-rde')).toThrow('--kind-rde')
+    expect(() => valueOf('--kind-rde', false)).toThrow('--kind-rde')
     names.remove()
   })
   it('draws each with its shape, and an edge that says whose it is and what became of it', async () => {
@@ -641,6 +660,32 @@ describe('screen 13', () => {
     expect(drawing().shown.at(-1)?.nodes).toContain('NEW')
     await later(15_100)
     expect(states()).toEqual([undefined, 'one', 'one', 'two', 'three'])
+  })
+  it('has the colours of the look as that changes, and the light ones on paper', async () => {
+    await show()
+    expect([drawing().opening.isDark, drawing().calls]).toEqual([false, []])
+    pick('dark')
+    expect(drawing().calls).toEqual(['dark'])
+    window.dispatchEvent(new Event('beforeprint'))
+    expect(drawing().calls).toEqual(['dark', 'light']) // by the time the page is told, as the browser waits for nothing
+    window.dispatchEvent(new Event('afterprint'))
+    expect(drawing().calls).toEqual(['dark', 'light', 'dark'])
+    expect(drawing().shown).toHaveLength(1)
+    pick('')
+  })
+  it('opens in the look that the page has, and hears nothing of paper once it is left', async () => {
+    const heard = new Map<string, Set<unknown>>()
+    const [add, remove] = [window.addEventListener.bind(window), window.removeEventListener.bind(window)]
+    vi.spyOn(window, 'addEventListener').mockImplementation((...given: Parameters<typeof add>) => { heard.set(given[0], (heard.get(given[0]) ?? new Set()).add(given[1])); add(...given) })
+    vi.spyOn(window, 'removeEventListener').mockImplementation((...given: Parameters<typeof remove>) => { heard.get(given[0])?.delete(given[1]); remove(...given) })
+    const written = document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'color-scheme', content: 'dark' })) // as the server does
+    const page = await show()
+    expect([drawing().opening.isDark, drawing().calls]).toEqual([true, []])
+    const paper = () => ['beforeprint', 'afterprint'].map((name) => heard.get(name)?.size)
+    expect(paper()).toEqual([1, 1])
+    await page.click(page.the('nav a', 'Tasks'))
+    expect([page.all('.graph').length, paper()]).toEqual([0, [0, 0]])
+    written.remove()
   })
   it('zooms and fits by its buttons, and says how large it is', async () => {
     const page = await show()
