@@ -156,9 +156,14 @@ def test_a_visit_is_recorded_as_no_run_and_refused_where_a_change_is(home):
     with Session("acme") as s:
         aid = reg(s, "a")
         before = ok(s.read("runs.list", all=True))["runs"]
-        assert ok(s.dispatch("artifacts.visit", id=aid)) == {"id": aid, "name": "a"}
+        said = {"id": aid, "name": "a"}
+        assert ok(s.dispatch("artifacts.visit", id=aid)) == {**said, "pinned": False}
+        views(s, action="pin", id=aid)
+        assert ok(s.dispatch("artifacts.visit", id=aid)) == {**said, "pinned": True}
+        views(s, action="unpin", id=aid)
         ok(s.dispatch("artifacts.visit", id=f"personal:{mine}"))
-        assert ok(s.read("runs.list", all=True))["runs"] == before
+        after = ok(s.read("runs.list", all=True))["runs"]
+        assert [r for r in after if r["operation"] != "artifacts.views"] == before
         recent = [(r["id"], r["name"]) for r in ok(s.read("artifacts.saved"))["recent"]]
         assert recent == [(f"personal:{mine}", "personal:mine"), (aid, "a")]
         err(s.personal.dispatch("artifacts.visit", id=mine), "PERSONAL_READ_ONLY")

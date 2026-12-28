@@ -214,9 +214,10 @@ class Visit(ArtifactsHandler):
         return True
 
     def run(self, levels: Levels, p: VisitParams, r: Request) -> Report:
-        found = levels.resolve(p.id)
-        visit(self.catalog(levels), found)
-        return {"id": found.ref, "name": found.name}
+        found, cat = levels.resolve(p.id), self.catalog(levels)
+        visit(cat, found)
+        pinned = cat.view("pin", found.ref) is not None  # which its page says
+        return {"id": found.ref, "name": found.name, "pinned": pinned}
 
 
 def visit(cat: ArtifactCatalog, found: Found) -> None:

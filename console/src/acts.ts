@@ -68,7 +68,8 @@ export const SHARED = {
 /** What one screen has alone. */
 export const ALONE = {
   // documents and designs
-  versions: 'Alt+S', backlinks: 'Alt+B', links: 'Alt+L', graphPanel: 'Alt+O', unlinkedPanel: 'Alt+P', checklist: 'Alt+F',
+  versions: 'Alt+S', backlinks: 'Alt+B', links: 'Alt+L', graphPanel: 'Alt+O', checklist: 'Alt+F',
+  unlinkedPanel: 'Alt+B', // from the backlinks, whose key it is until they show: the two are a pair
   markVersion: 'Alt+W', project: 'Alt+Y', template: 'Alt+K', title: 'Alt+N',
   addSection: 'Alt+S', addField: 'Alt+F', // to a template
   questionsAsTasks: 'Alt+O', bringOwn: 'Alt+P', besideIt: 'Alt+B',
@@ -94,7 +95,7 @@ export const ALONE = {
   // the schedule: of the entry that has the focus, else of the next one
   join: 'Alt+C', intoNotes: 'Alt+E', importFile: 'Alt+S',
   // files
-  saveCopy: 'Alt+S', source: 'Alt+O', intoPreview: 'Alt+P', wide: 'Alt+W', giveFile: 'Alt+F',
+  saveCopy: 'Alt+S', source: 'Alt+O', intoPreview: 'Alt+E', wide: 'Alt+W', giveFile: 'Alt+F',
   pickFiles: 'Alt+F', path: 'Alt+P',
   // lakes, queries, pipelines
   copyNames: 'Alt+B', saveRows: 'Alt+S', // of the rows that a page shows
@@ -102,7 +103,7 @@ export const ALONE = {
   fromQuery: 'Alt+S', fromFile: 'Alt+F', // what a new pipeline reads
   runOn: 'Alt+P', openForm: 'Alt+G', askAgain: 'Alt+W', // the Scratch page's
   loadNames: 'Alt+K', // of a profile's tables, for a SQL box; not Alt+L, which discards a query's edit
-  queryIt: 'Alt+P', // and the way to it from a lake's table
+  queryIt: 'Alt+N', // a new statement there, from a lake's table
   // projects and runtimes
   lint: 'Alt+L', reset: 'Alt+W', approve: 'Alt+K',
   install: 'Alt+P', downloadAhead: 'Alt+L',

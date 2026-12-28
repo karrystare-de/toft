@@ -54,7 +54,7 @@ export function useDocument({ level, id, isMine, hasCarried = () => false }: Ope
     tell('A line was carried over into this text, taken out of it or ticked, or a name in it was made a link, elsewhere: what you typed has that too.', { hint: 'Its versions show what changed.' })
   }, { flush: 'sync' })
 
-  useVisit(level, () => document.value?.id)
+  const visit = useVisit(level, () => document.value?.id)
 
   const personal = computed(() => level !== 'personal' && document.value?.level === 'personal')
   const trashed = computed(() => document.value?.status === 'trashed')
@@ -67,7 +67,7 @@ export function useDocument({ level, id, isMine, hasCarried = () => false }: Ope
   })
   useComing(() => !!failure.value || !!fixed.value)
   return {
-    words, document, keeper, elsewhere, fixed, failure, now, personal, trashed,
+    words, document, keeper, elsewhere, fixed, failure, now, personal, trashed, visit,
     title: computed(() => (document.value ? titleOf(document.value) : '')),
     /** It is not in the level (any more). What was typed here is still shown, when there is any. */
     gone: computed(() => (failure.value?.code === 'DOCUMENT_NOT_FOUND' ? failure.value : null)),

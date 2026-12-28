@@ -31,7 +31,7 @@ async function show(found: object | ((asked: Asked) => unknown), more: Answers =
     await settled()
     if (!EditorView.findFromDOM(page.all('.editor')[0]?.shadowRoot?.querySelector('.cm-content') as HTMLElement)) throw new Error('no editor')
   }, { timeout: 5000 })
-  if (isOpen) await page.press('Alt+P')
+  if (isOpen) await page.press('Alt+B')
   return page
 }
 const tab = (page: ShownPage) => page.the('.segment', 'Unlinked')
@@ -46,7 +46,7 @@ describe('the places that say the title in plain words', () => {
   it('are counted on their tab as the page opens, and shown by text with the sentence around each', async () => {
     const page = await show({ ...NONE, documents: [plan, book] }, {}, false)
     expect(tab(page).querySelector('.count')?.textContent).toBe('7')
-    await page.press('Alt+P')
+    await page.press('Alt+B')
     expect(tab(page).getAttribute('aria-current')).toBe('true')
     expect(page.all('.backlinks li').map((one) => [...one.querySelectorAll('a, .muted, .place')].map((part) => part.textContent?.trim()))).toEqual([
       ['Plan', 'note', 'Of the orders of a day.', 'orders'], ['Runbook', 'runbook', 'Of the orders of a day.', 'and 4 more times in it'],
@@ -84,7 +84,7 @@ describe('the places that say the title in plain words', () => {
     const page = await show(NONE, {}, false)
     await later(5 * 60_000)
     expect(page.of('/unlinked')).toHaveLength(1)
-    await page.press('Alt+P')
+    await page.press('Alt+B')
     expect(page.of('/unlinked')).toHaveLength(2)
     await later(61_000)
     expect(page.of('/unlinked')).toHaveLength(3)
@@ -93,7 +93,7 @@ describe('the places that say the title in plain words', () => {
     let say: () => void = () => undefined
     const page = await show(() => new Promise((ok) => { say = () => { ok({ ...NONE, documents: [plan] }) } }), {}, false)
     await later(40_000)
-    await page.press('Alt+P')
+    await page.press('Alt+B')
     expect(page.of('/unlinked')).toHaveLength(1)
     say()
     await settled()
@@ -185,7 +185,7 @@ describe('“Link it”', () => {
       [`POST ${LEVEL}/artifacts/personal%3A${ID}/visit`]: {}, [MADE]: { ...DOCS.mentioned, ...undoneBy() },
     })
     await vi.waitFor(async () => { await settled(); tab(page) }, { timeout: 5000 })
-    await page.press('Alt+P')
+    await page.press('Alt+B')
     await page.click(presses(page)[0] as HTMLElement)
     expect((page.of('/link_mention', 'POST')[0]?.body as { to: string }).to).toBe(`personal:${ID}`)
   })

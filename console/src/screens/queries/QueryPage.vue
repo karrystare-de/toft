@@ -30,6 +30,7 @@ import type { Writing } from '../../typed'
 import { inPage, takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
+import PinButton from '../artifacts/PinButton.vue'
 import { useVisit } from '../artifacts/visit'
 import MakeTask from '../inbox/MakeTask.vue'
 import UsedIn from '../pipelines/UsedIn.vue'
@@ -122,7 +123,7 @@ function isAnother({ id, name, engine }: QueryAnswer['query'], its: Keeper<Edit>
 const gone = computed(() => (failure.value?.code === 'QUERY_NOT_FOUND' ? failure.value : null))
 const query = computed(() => page.value?.query)
 useTitle(() => query.value?.name)
-useVisit(props.level, () => query.value?.id)
+const visit = useVisit(props.level, () => query.value?.id)
 const { uses, failure: noUses } = useUses(props.level, { query: props.name })
 
 const personal = computed(() => props.level !== 'personal' && props.name.startsWith('personal:'))
@@ -384,6 +385,7 @@ async function copyEdited(): Promise<void> {
           <MadeFrom :id="query.id" :level="level" />
         </div>
         <KeyButton ref="renameButton" act="rename" :unavailable="fixed" @press="renaming = true">Rename…</KeyButton>
+        <PinButton :level="level" :of="query" :visit="visit" />
         <MakeTask :level="level" :about="{ id: query.id, what: 'query', name: query.name }" />
       </div>
       <div ref="tabs" class="tabs">

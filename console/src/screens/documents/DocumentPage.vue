@@ -26,6 +26,7 @@ import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import NameForm from '../artifacts/NameForm.vue'
 import { type ArtifactPage, implementing } from '../artifacts/shapes'
+import PinButton from '../artifacts/PinButton.vue'
 import TagsRow from '../artifacts/TagsRow.vue'
 import { useDesign } from '../designs/design'
 import { ChecklistPanel, DesignBar, DesignSections, ProjectButton } from '../designs/load'
@@ -60,7 +61,7 @@ const name = computed(() => visible(labelOf(props.level)))
 
 const first = wasMadeNow(props.id)
 const heading = openedAt(props.id)
-const { words, document, keeper, elsewhere, failure, now, title, gone, personal, trashed, fixed, letGo } =
+const { words, document, keeper, elsewhere, failure, now, title, gone, personal, trashed, fixed, letGo, visit } =
   useDocument({ level: props.level, id: props.id, isMine: () => acts.isRewriting(), hasCarried: (edit) => acts.hasPut(edit) })
 useTitle(() => document.value && title.value)
 
@@ -128,6 +129,9 @@ const panels = computed<{ name: Panel; label: string; act: Act; count?: number |
   { name: 'links', label: 'Links', act: 'links', count: brokenCount.value },
   { name: 'graph', label: 'Graph', act: 'graphPanel' },
 ])
+/** Alt+B goes to the backlinks, and from them to the unlinked ones; the links that show have their key for
+ * one that is broken. */
+const isKeyless = (name: Panel) => (name === 'unlinked' ? panel.value !== 'backlinks' : name === panel.value && (name === 'links' || name === 'backlinks'))
 /** Restore, or the choice between two texts, is on the key that compares then. */
 const comparesElsewhere = computed(() => trashed.value || !!keeper.value?.state.apart)
 const segment = () => page.value?.querySelector<HTMLElement>('.document-panel .segment[aria-current]')
@@ -180,6 +184,7 @@ const size = computed(() => {
           <SaveLine v-if="keeper" :keeper="keeper" :document="document" :read-only="!!fixed" :elsewhere="elsewhere" />
           <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
           <ProjectButton v-if="isDesign && !trashed" :level="level" :acts="design" :projects="projects" :fixed="fixed" :change="changeArtifact" :making="linking" :keyless="!keeper || ['failing', 'apart'].includes(keeper.state.phase)" @links="showPanel('links')" />
+          <PinButton v-if="!trashed" :level="level" :of="{ id: document.id, name: title }" :visit="visit" />
           <MoreMenu v-if="!trashed" ref="more" :level="level" :document="document" :fixed="fixed" :making="making" :todo="() => editorBox?.todo() ?? null" @rename="renaming = true" @sections="addingSections = true" @task="acts.makeTask" @print="editorBox?.print()" @copy="copyLink" @archive="acts.toggleArchive" @trash="acts.trash" />
         </div>
       </div>
@@ -202,7 +207,7 @@ const size = computed(() => {
         <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :heading="heading" :document="document" :kept="document?.place" :back="acts.undoTask" @follow="follow" @task="acts.makeTask" />
         <aside v-if="document && !gone" class="document-panel" :aria-label="isDesign ? 'Checklist, backlinks, unlinked mentions, versions, links and graph' : 'Backlinks, unlinked mentions, versions, links and graph'">
           <div class="segments">
-            <KeyButton v-for="one in panels" :key="one.name" v-bind="one.name === 'links' && panel === 'links' ? { alike: true as const } : { act: one.act }" look="segment" :current="panel === one.name" @press="picked = one.name">{{ one.label }} <span v-if="one.count !== undefined" class="count">{{ one.count }}</span></KeyButton>
+            <KeyButton v-for="one in panels" :key="one.name" v-bind="isKeyless(one.name) ? { alike: true as const } : { act: one.act }" look="segment" :current="panel === one.name" @press="picked = one.name">{{ one.label }} <span v-if="one.count !== undefined" class="count">{{ one.count }}</span></KeyButton>
           </div>
           <ErrorBox v-if="panel === 'unlinked' ? notLooked : panel !== 'versions' && panel !== 'checklist' && notLinked" :issue="(panel === 'unlinked' ? notLooked : notLinked)!" />
           <ChecklistPanel v-if="panel === 'checklist'" :acts="design" :fixed="fixed" />

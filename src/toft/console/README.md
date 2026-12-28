@@ -99,6 +99,9 @@ address for good, stop the console and delete `console.json`.
   Before you type it has the level's pinned views and artifacts and those opened last, by whatever
   way (a runtime and a scope: from here). The arrows move, `Enter` opens, `Ctrl`+`Enter` opens in a
   tab, `Alt`+`Enter` beside the page, `Esc` closes.
+  **Pin** (`Alt`+`P`) on the page of a document, a query, a lake table, a pipeline, a task, a project, a file, a
+  preset or an initiative puts it there, for the level you are in; **Unpin** takes it out again, and so does
+  Undo. One of Personal's can be pinned in a tenant.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
   - *It looks deeper than names*, a moment after you stop typing (from two letters on): into the SQL of
     saved queries, into tasks (title and description, those left to do first) and into the columns of lake tables,
@@ -692,7 +695,7 @@ address for good, stop the console and delete `console.json`.
   - **Backlinks** (`Alt`+`B`) lists what links here, each once, with the sentence around each link, and those
     put away last. In a tenant, what links to one of personal's is the tenant's own and personal's, and in
     personal only personal's. A sentence is the one of the version that was last kept.
-  - **Unlinked** (`Alt`+`P`) lists where other texts say this title in plain words. **Link it** makes a link of
+  - **Unlinked** (`Alt`+`B`, once the backlinks show) lists where other texts say this title in plain words. **Link it** makes a link of
     that place alone, and its **Undo** has the words back. When that text was changed since the list was made,
     nothing is linked, and the list shows it as it is now. **Undo** leaves the link where it can't tell which one it
     made, as when you wrote the same link beside it, and says so.
@@ -1047,7 +1050,7 @@ address for good, stop the console and delete `console.json`.
   version and how many rows broke each rule, and never a value.
 - **A table's rows** come 50 at a time, when you press **Read the first 50 rows** (`Ctrl`+`Enter`): that
   is a run, as every fetch is. They come from a cursor, as a query's do.
-- **A table in SQL.** **Query it** (`Alt`+`P`) opens the Scratch page with `select * from sales.orders`
+- **A table in SQL.** **Query it** (`Alt`+`N`) opens the Scratch page with `select * from sales.orders`
   at the end of what you have there. It does not run: change it first, or press `Ctrl`+`Enter`. In
   **History**, **Read these rows** beside an older version does the same with that version, and shows
   its rows, as that is what you asked for: the statement above them says which version they are of. A

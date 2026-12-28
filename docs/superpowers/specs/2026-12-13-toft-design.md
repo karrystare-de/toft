@@ -9787,7 +9787,7 @@ kept with it, never a value.
   reads 64 MB of the log at most; of the versions before that it says nothing, and the button stands
   there: a read that finds a file missing refuses, and says which version. A file that the newest version
   has too is not looked at: when that is missing, the table is damaged, and every read says so.
-- **"Query it"** (Alt+P) stands beside the table's name *(ticket 124)*, and Ctrl+K has it on that page as
+- **"Query it"** (Alt+N; Alt+P is the Pin's since ticket 138) stands beside the table's name *(ticket 124)*, and Ctrl+K has it on that page as
   "Query it in SQL". The statement names the table
   without quotes where DuckDB takes it so (`sales.orders`), and with them for a word of SQL, a dash or a
   number at the start (`"order".orders`).
@@ -10165,6 +10165,22 @@ text; the document opens at that very line, and never says it is there when it i
   log and a template. Of two texts side by side it is the one of the side with the focus; while neither has it, the
   one that had it last. A project's README, a SQL box, rows and a run's log keep their own find for while they
   have the focus, and on a list Ctrl+F stays the browser's.
+
+**Pins** *(calls, ticket 138)*. One button, **Pin**, with one key, Alt+P, stands in the head of every document,
+design, file, query, lake table, pipeline, task, project, preset and initiative, and on the artifact page of all
+else. Pressed again, as **Unpin**, it takes that back.
+
+- **A pin is the level's that shows the thing.** Personal's note that is pinned in a tenant stands first in that
+  tenant, and nothing of Personal changes. An archived tenant takes none.
+- **It is a change like any other:** a run (`artifacts.views`), a notice, and Undo. *(A: a press that says nothing,
+  as the button itself turns. B, taken: Alt+P was another key's on four of these pages, so a hand that is used to
+  that one has to be told what it did.)*
+- **The page asks nothing more for it.** The visit that every page tells of anyway answers whether the thing is pinned.
+- **A thing in the trash keeps its pin,** and has it when it comes back; one that is gone for good has none.
+- **A log and a weekly summary have none.** They are found by their day, and Alt+P goes to the day before there.
+- **What had Alt+P on such a page moved:** "Query it" is on Alt+N, a preview's "Go into it" and "Real size" on Alt+E.
+  The unlinked mentions share Alt+B with the backlinks: it goes to the backlinks, and from them to the unlinked ones.
+  *(A: a key of its own. A document's page has none left. B, taken: the two are a pair, and one key walks both.)*
 
 **What a document can do** *(calls, ticket 139)*. Nothing of this happens because a document was opened,
 read or saved: each needs a press on that very thing.

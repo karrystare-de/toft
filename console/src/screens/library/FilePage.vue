@@ -23,6 +23,7 @@ import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import LinksCard from '../artifacts/LinksCard.vue'
 import type { ArtifactPage } from '../artifacts/shapes'
+import PinButton from '../artifacts/PinButton.vue'
 import { useVisit } from '../artifacts/visit'
 import { useWords } from '../artifacts/words'
 import UnsortedLine from '../inbox/UnsortedLine.vue'
@@ -66,7 +67,7 @@ const now = () => Promise.all([askFile(), askArtifact()])
 const gone = computed(() => (failure.value && failure.value.code === 'LIBRARY_FILE_NOT_FOUND' ? failure.value : null))
 const title = computed(() => bareOf(file.value?.title ?? ''))
 useTitle(() => file.value && title.value)
-useVisit(props.level, () => file.value?.id)
+const visit = useVisit(props.level, () => file.value?.id)
 
 const trashed = computed(() => file.value?.status === 'trashed')
 /** Why nothing of it can be changed here. */
@@ -195,6 +196,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
           <KeyButton act="saveCopy" :unavailable="file.missing ? 'Its file is missing: give it again first' : trashed ? 'It is in the trash: restore it first' : null" @press="download">Download</KeyButton>
           <template v-if="!trashed">
             <KeyButton ref="renameButton" act="rename" :unavailable="fixed ?? (renaming ? 'Its title is below' : null)" @press="start">Rename</KeyButton>
+            <PinButton :level="level" :of="{ id: file.id, name: title }" :visit="visit" />
             <FileMenu ref="more" :level="level" :file="file" :fixed="fixed" :making="making" @link="copyLink" @archive="acts.toggleArchive" @trash="acts.trash" />
           </template>
         </div>

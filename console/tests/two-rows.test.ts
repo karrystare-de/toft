@@ -97,7 +97,7 @@ const LISTS: List[] = [
       [`${LEVEL}/documents/words`]: REAL.documents.words, [`${LEVEL}/documents/${PAPER.id}`]: PAPER, [`${LEVEL}/artifacts/${PAPER.id}`]: REAL.documents.linked,
       [`POST ${LEVEL}/artifacts/${PAPER.id}/visit`]: {}, [`${LEVEL}/documents/${PAPER.id}/unlinked`]: { ...REAL.documents.unlinked, documents: ['Plan', 'Runbook'].map((title, at) => ({ ...saying, title, id: `U${at}`, places: saying?.places.slice(0, 1) })) },
     },
-    go: (page) => page.press('Alt+P'), says: ['Link it in Plan', 'Link it in Runbook'], sends: [`${LEVEL}/documents/U0/link_mention`, `${LEVEL}/documents/U1/link_mention`], told: REAL.documents.mentioned,
+    go: (page) => page.press('Alt+B'), says: ['Link it in Plan', 'Link it in Runbook'], sends: [`${LEVEL}/documents/U0/link_mention`, `${LEVEL}/documents/U1/link_mention`], told: REAL.documents.mentioned,
   },
   ...[
     { name: 'the notes that a document’s links would lead to', says: ['New note “Ana”', 'New note “Bo”'], sends: [`${LEVEL}/documents/new`, `${LEVEL}/documents/new`], of: (body: object) => (body as { title: string }).title, broken: ['Ana', 'Bo'].map((title, letter) => ({ ...lost, letter, why: 'nobody', of: null, fixes: [], new: title })) },
